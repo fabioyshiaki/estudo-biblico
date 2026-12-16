@@ -23,9 +23,18 @@
  * `previousDeletionFailures`) são lidos defensivamente: ausência mantém o
  * comportamento anterior, falha ao excluir o anterior é aviso próprio
  * (não transforma versão boa em parcial nem finge que o duplicado sumiu)
- * e o relato sai em três tamanhos — `report` completo para o log,
- * `shortReport` para barra/toast e `noteReport` para o cartão — para a
- * mesma frase não se repetir nas três superfícies ao mesmo tempo.
+ * e o relato sai em três tamanhos — `report` completo para o log
+ * expandido, `shortReport` para barra/toast e `noteReport` para o
+ * cartão — para a mesma frase não se repetir nas três superfícies.
+ * CONTAGEM ÚNICA do PDF gerado real (remainingSpreadSheets/
+ * remainingLandscapePages/textLayerPages/pagesWithoutText/pages):
+ * esperado+derivado+reverificado nunca somam, derivado só sem medição
+ * (ausente/-1), teto no total de folhas/páginas e zero medido é
+ * medição (0 paisagem não vira "restam duplas"; pendente de OCR é
+ * dito como OCR). Motivos folha a folha são agrupados por motivo com
+ * contagem e folhas. `keptPreviousBetter` (nova pior descartada,
+ * anterior melhor mantida) é relatado como tal, nunca como não
+ * concluída nem substituída.
  *
  * Dúvida/sem OCR vai para a correção local avançada. Se o algoritmo local já
  * tentou e a dúvida persistiu, o livro fica `manualEligible` (elegível à
@@ -149,30 +158,319 @@ export function normalizeNativeTextList(raw, { limit = 6 } = {}) {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// Motivos agrupados: o nativo relata folha a folha ("Folha 2 — metade em
+// branco sem contexto", "Página 3: metade em branco sem contexto", ...).
+// Repetir a mesma frase dezenas de vezes na barra, no log e no cartão era
+// a parede de texto vista na tela. Aqui o motivo repetido vira UMA linha
+// com a contagem e as folhas: "7 folhas (2, 3, 5, 7): metade em branco
+// sem contexto". A mesma folha relatada em mais de uma lista (sheetReport
+// + incompleteReasons + attemptsReport) conta uma vez só.
+// ---------------------------------------------------------------------------
+
+function cleanReasonText(raw) {
+  let text = String(raw || '').trim().replace(/\s+/g, ' ');
+  text = text.replace(/^(?:motivo|raz[aã]o)\s*:\s*/i, '');
+  text = text.replace(/^(?:folha|p[aá]gina)\s+(?:mantida inteira|sem separar|pendente)\s*[:—–-]\s*/i, '');
+  // "mantida inteira (motivo; calha=..., OCR=...)" / "dupla restante
+  // mantida inteira mesmo com padrão... (motivo; métricas)": o motivo
+  // é o que está entre parênteses, sem as métricas folha a folha.
+  const keptMatch = text.match(
+    /^(?:dupla restante\s+)?mantida inteira[^()]*\((.+)\)$/i);
+  if (keptMatch) {
+    text = keptMatch[1].split(';')[0].trim();
+  }
+  text = text.replace(/[.。]+$/, '').trim();
+  return text;
+}
+
+/** Lê uma linha do nativo: { sheet, attempt, reason } (parse defensivo). */
+export function parseNativeReasonLine(item) {
+  if (!item) return null;
+  if (typeof item === 'object') {
+    const sheet = count(
+      item.sheet ?? item.page ?? item.sheetNumber ?? item.pageNumber ??
+      (item.pageIndex !== undefined && item.pageIndex !== null
+        ? Number(item.pageIndex) + 1 : 0) ??
+      (item.sheetIndex !== undefined && item.sheetIndex !== null
+        ? Number(item.sheetIndex) + 1 : 0));
+    const attempt = count(item.attempt ?? item.attemptNumber ??
+      item.currentAttempt);
+    let reason = cleanReasonText(item.reason || item.message ||
+      item.detail || item.note || item.text || item.result || '');
+    // Objeto pode trazer o motivo já prefixado com a folha.
+    const inner = parseNativeReasonLine(reason);
+    if (inner && inner.sheet > 0) {
+      return {
+        sheet: sheet || inner.sheet,
+        attempt: attempt || inner.attempt,
+        reason: inner.reason
+      };
+    }
+    if (!reason) return null;
+    return { sheet, attempt, reason };
+  }
+  let text = String(item).trim();
+  if (!text) return null;
+  let attempt = 0;
+  const attemptMatch = text.match(/^tentativa\s+(\d+)\s*(?:de\s+\d+)?\s*[:—–-]\s*/i);
+  if (attemptMatch) {
+    attempt = count(attemptMatch[1]);
+    text = text.slice(attemptMatch[0].length).trim();
+  }
+  // Linha já agrupada pelo nativo: "motivo: N folha(s)/pág.: 3, 5, 9
+  // … (+X)" — e o nosso formato "N folhas (3, 5 e mais X): motivo".
+  // As duas voltam a ser motivo + lista de folhas (idempotente).
+  const nativeGrouped = text.match(
+    /^(.+?):\s*(\d+)\s+folha\(s\)\/p[aá]g\.:\s*([\d,\s…]+?)(?:\s*\(\+(\d+)\))?$/i);
+  if (nativeGrouped) {
+    const sheets = nativeGrouped[3].split(',')
+      .map((n) => count(n)).filter((n) => n > 0);
+    return {
+      sheet: sheets[0] || 0,
+      sheets,
+      groupedCount: count(nativeGrouped[2]),
+      attempt,
+      reason: cleanReasonText(nativeGrouped[1])
+    };
+  }
+  const ourGrouped = text.match(
+    /^(\d+)\s+folhas\s*\(([\d,\s]+?)(?:\s+e mais\s+(\d+))?\):\s*(.+)$/i);
+  if (ourGrouped) {
+    const sheets = ourGrouped[2].split(',')
+      .map((n) => count(n)).filter((n) => n > 0);
+    return {
+      sheet: sheets[0] || 0,
+      sheets,
+      groupedCount: count(ourGrouped[1]),
+      attempt,
+      reason: cleanReasonText(ourGrouped[4])
+    };
+  }
+  let sheet = 0;
+  const headMatch = text.match(
+    /^(?:folha|p[aá]gina|p[aá]g\.?)\s+(\d+)\s*(?:[:—–-]\s*)?(.*)$/i);
+  if (headMatch) {
+    sheet = count(headMatch[1]);
+    text = String(headMatch[2] || '').trim();
+    // "Folha 2 mantida inteira: motivo" / "Folha 2 — mantida inteira, motivo"
+    text = text.replace(
+      /^(?:mantida inteira|sem separar|pendente|em d[uú]vida)\s*[:—,–-]\s*/i, '');
+  } else {
+    const tailMatch = text.match(/\(\s*(?:folha|p[aá]gina)\s+(\d+)\s*\)\s*$/i);
+    if (tailMatch) {
+      sheet = count(tailMatch[1]);
+      text = text.slice(0, tailMatch.index).trim();
+    }
+  }
+  const reason = cleanReasonText(text);
+  if (!reason) return null;
+  return { sheet, attempt, reason };
+}
+
+function reasonGroupKey(reason) {
+  // Números dentro do motivo (confiança, largura da calha) variam folha a
+  // folha e não podem impedir o agrupamento do mesmo motivo.
+  return normalizedPhraseKey(reason).replace(/\d+/g, '#');
+}
+
+/**
+ * Linha de manchete com contagem ("restam 45 folhas duplas...", "13
+ * páginas sem texto") não é motivo por folha: a contagem exibida é uma
+ * só, a medida no PDF gerado. Essas linhas são descartadas do relato
+ * agrupado para o número antigo/derivado não voltar pela porta dos fundos.
+ */
+export function isHeadlineCountReason(reason) {
+  const text = String(reason || '').toLowerCase();
+  if (/^(?:folha|p[aá]gina)\s+\d+/.test(text)) return false;
+  return /(restam?|restantes?|ainda h[aá])\s+\d+/.test(text) ||
+    /^\d+\s+restantes?\b/.test(text) ||
+    /\d+\s+folha\(s\)\s+dupla/.test(text) ||
+    /\d+\s+folhas?\s+duplas?\s+(?:sem separar|restantes?)/.test(text) ||
+    /\d+\s+p[aá]gina\(s\)\s+(?:sem texto|em paisagem|sem camada|falharam)/.test(text) ||
+    /\d+\s+p[aá]ginas?\s+(?:sem texto|em paisagem|sem camada|falharam)/.test(text) ||
+    /\d+\s+defeito\(s\)/.test(text) ||
+    /^sem camada de texto/.test(text) ||
+    /^corre[cç][aã]o\s+(?:parcial|completa|n[aã]o conclu)/.test(text);
+}
+
+/**
+ * Agrupa linhas do nativo por motivo. Devolve
+ * [{ reason, sheets: [n...], occurrences, count }] ordenado por
+ * contagem (maior primeiro). Folha repetida conta uma vez.
+ */
+export function groupNativeReasons(rawItems, { dropHeadlines = true } = {}) {
+  const items = Array.isArray(rawItems) ? rawItems.slice(0, 5000) : [];
+  const groups = new Map();
+  for (const item of items) {
+    const parsed = parseNativeReasonLine(item);
+    if (!parsed || !parsed.reason) continue;
+    if (dropHeadlines && parsed.sheet === 0 &&
+        isHeadlineCountReason(parsed.reason)) continue;
+    const key = reasonGroupKey(parsed.reason);
+    if (!key) continue;
+    let group = groups.get(key);
+    if (!group) {
+      group = {
+        reason: parsed.reason,
+        sheets: [],
+        sheetSet: new Set(),
+        occurrences: 0,
+        extraSheets: 0,
+        noSheetKeys: new Set()
+      };
+      groups.set(key, group);
+    }
+    const parsedSheets = Array.isArray(parsed.sheets) && parsed.sheets.length
+      ? parsed.sheets
+      : (parsed.sheet > 0 ? [parsed.sheet] : []);
+    if (parsedSheets.length) {
+      for (const sheet of parsedSheets) {
+        if (!group.sheetSet.has(sheet)) {
+          group.sheetSet.add(sheet);
+          group.sheets.push(sheet);
+        }
+      }
+      // Linha agrupada pode declarar mais folhas do que lista
+      // ("… (+X)"): o total declarado entra como ocorrência anônima,
+      // sem inventar número de folha.
+      const declared = count(parsed.groupedCount);
+      if (declared > group.sheets.length) {
+        group.extraSheets = Math.max(group.extraSheets,
+          declared - group.sheets.length);
+      }
+    } else {
+      // Linha genérica repetida (mesma frase em listas diferentes) é uma
+      // ocorrência só; frases genéricas diferentes do mesmo motivo somam.
+      const occKey = normalizedPhraseKey(parsed.reason);
+      if (!group.noSheetKeys.has(occKey)) {
+        group.noSheetKeys.add(occKey);
+        group.occurrences += 1;
+      }
+    }
+  }
+  const out = [...groups.values()].map((g) => {
+    const sheets = g.sheets.slice().sort((a, b) => a - b);
+    return {
+      reason: g.reason,
+      sheets,
+      occurrences: g.occurrences,
+      extraSheets: g.extraSheets,
+      count: sheets.length > 0
+        ? sheets.length + g.extraSheets
+        : g.occurrences
+    };
+  });
+  out.sort((a, b) => (b.count - a.count) ||
+    ((a.sheets[0] || Number.MAX_SAFE_INTEGER) -
+      (b.sheets[0] || Number.MAX_SAFE_INTEGER)) ||
+    a.reason.localeCompare(b.reason, 'pt-BR'));
+  return out;
+}
+
+/** Uma linha agrupada: "7 folhas (2, 3, 5, 7 e mais 3): motivo". */
+export function formatGroupedReason(group, { maxSheets = 8 } = {}) {
+  if (!group || !group.reason) return '';
+  const sheets = Array.isArray(group.sheets) ? group.sheets : [];
+  if (sheets.length === 1) return `folha ${sheets[0]}: ${group.reason}`;
+  if (sheets.length > 1) {
+    const shown = sheets.slice(0, maxSheets);
+    const total = Math.max(group.count || 0, sheets.length);
+    const extra = total - shown.length;
+    return `${total} folhas (${shown.join(', ')}` +
+      `${extra > 0 ? ` e mais ${extra}` : ''}): ${group.reason}`;
+  }
+  if (group.count > 1) return `${group.reason} (${group.count} ocorrências)`;
+  return group.reason;
+}
+
+/**
+ * Relato agrupado curto: no máximo `maxGroups` motivos, o resto vira
+ * "e mais X motivo(s) agrupado(s)" — nunca uma parede de linhas.
+ */
+export function formatGroupedReasons(groups, {
+  maxGroups = 6,
+  maxSheets = 8,
+  reasonsOnly = false
+} = {}) {
+  const list = Array.isArray(groups) ? groups.filter((g) => g && g.reason) : [];
+  if (!list.length) return '';
+  const shown = list.slice(0, maxGroups);
+  const parts = shown.map((g) => reasonsOnly
+    ? g.reason
+    : formatGroupedReason(g, { maxSheets }));
+  const extra = list.length - shown.length;
+  if (extra > 0) parts.push(`e mais ${extra} motivo(s) agrupado(s)`);
+  return parts.join('; ');
+}
+
+/** Linhas agrupadas (para reviewReport/attemptsReport já resumidos). */
+export function groupedReasonLines(rawItems, { maxGroups = 8 } = {}) {
+  return groupNativeReasons(rawItems)
+    .slice(0, maxGroups)
+    .map((g) => formatGroupedReason(g));
+}
+
+/**
+ * Nova versão pior descartada, anterior melhor mantida
+ * (`keptPreviousBetter` do nativo, lido defensivamente com apelidos).
+ */
+export function normalizeKeptPreviousBetter(result = {}) {
+  const res = result && typeof result === 'object' ? result : {};
+  const flag = firstBool(res, [
+    'keptPreviousBetter', 'keptPrevious', 'previousKept',
+    'discardedWorse', 'discardedNewWorse', 'keptBetterPrevious',
+    'previousBetterKept'
+  ]);
+  if (flag !== null) return flag;
+  const text = String(res.result || res.outcome || '').toLowerCase();
+  return /(kept_previous|previous_better|mantida_anterior|anterior_melhor)/.test(text);
+}
+
+export const KEPT_PREVIOUS_BETTER_MSG =
+  'A nova versão ficou pior e foi descartada; a versão anterior, ' +
+  'melhor, foi mantida. Nada foi substituído.';
+
 /**
  * Tentativas do ciclo refazer-analisar-refazer, lidas defensivamente.
- * Sem os campos novos, devolve zero/lista vazia (comportamento atual).
+ * O relato volta AGRUPADO por motivo (folha a folha repetido vira uma
+ * linha com contagem e folhas), nunca a parede de frases repetidas.
  */
 export function normalizeCorrectionAttempts(result = {}) {
   const res = result && typeof result === 'object' ? result : {};
-  const attemptsReport = normalizeNativeTextList(
-    res.attemptsReport ?? res.attemptReport ?? res.attemptsLog, { limit: 6 });
+  const raw = res.attemptsReport ?? res.attemptReport ?? res.attemptsLog;
+  const rawList = Array.isArray(raw) ? raw.slice(0, 5000) : [];
+  let maxAttemptSeen = 0;
+  for (const item of rawList) {
+    const parsed = parseNativeReasonLine(item);
+    if (parsed && parsed.attempt > maxAttemptSeen) {
+      maxAttemptSeen = parsed.attempt;
+    }
+    if (item && typeof item === 'object') {
+      maxAttemptSeen = Math.max(maxAttemptSeen,
+        count(item.attempt ?? item.attemptNumber ?? item.currentAttempt));
+    }
+  }
+  const attemptsReport = groupedReasonLines(rawList, { maxGroups: 6 });
   const attemptsUsed = Math.max(
     count(res.attemptsUsed ?? res.attempts ?? res.attemptCount ??
       res.currentAttempt),
-    attemptsReport.length);
+    maxAttemptSeen);
   return { attemptsUsed, attemptsReport };
 }
 
 /** Resumo pt-BR das tentativas ('' quando houve uma só e sem relato). */
 export function formatAttemptsSummary(attemptsUsed, attemptsReport) {
   const used = count(attemptsUsed);
-  const report = normalizeNativeTextList(attemptsReport, { limit: 6 });
-  if (used <= 1 && !report.length) return '';
+  // Agrupar de novo é idempotente para linhas já agrupadas e protege
+  // quem chama com a lista crua folha a folha.
+  const lines = groupedReasonLines(
+    Array.isArray(attemptsReport) ? attemptsReport : [], { maxGroups: 4 });
+  if (used <= 1 && !lines.length) return '';
   const head = used > 1
     ? `Foram ${used} tentativas (refazer, analisar e refazer até acertar ou esgotar o ciclo)`
     : 'Relato da tentativa';
-  return report.length ? `${head}: ${report.join('; ')}.` : `${head}.`;
+  return lines.length ? `${head}: ${lines.join('; ')}.` : `${head}.`;
 }
 
 /**
@@ -204,9 +502,12 @@ export function formatPreviousDeletionSummary(
       : `${replaced} versões corrigidas anteriores foram excluídas; fica só esta versão.`);
   }
   if (failures.length) {
+    const shown = failures.slice(0, 3);
+    const extra = failures.length - shown.length;
     bits.push(
       'Atenção: não foi possível excluir a versão anterior, então ela ' +
-      `continua no aparelho e pode aparecer duplicada: ${failures.join('; ')}. ` +
+      `continua no aparelho e pode aparecer duplicada: ${shown.join('; ')}` +
+      `${extra > 0 ? `; e mais ${extra} falha(s) de exclusão` : ''}. ` +
       'Nada foi escondido; exclua a antiga manualmente se ela não for mais necessária.');
   }
   return bits.join(' ');
@@ -243,66 +544,357 @@ const TEXT_LAYER_FIELDS = [
 const PAGES_OCRED_FIELDS = ['pagesOcred', 'ocrPages', 'pagesWithOcr', 'ocredPages'];
 
 // Normaliza o relato folha a folha do nativo (`sheetReport`), aceitando
-// objetos ou textos. Só carrega folha/status/motivo já saneados por quem
-// chama (serviço JS); aqui é tradução pura para contagens e resumo pt-BR.
+// objetos ou textos ("Folha N — motivo" / "Página N: motivo"). Só carrega
+// folha/status/motivo já saneados por quem chama (serviço JS); aqui é
+// tradução pura para contagens e resumo agrupado em pt-BR.
 export function normalizeSheetReport(raw) {
   if (!Array.isArray(raw)) return [];
   const entries = [];
-  for (const item of raw) {
+  for (const item of raw.slice(0, 5000)) {
     if (!item) continue;
     if (typeof item === 'string') {
-      const match = item.match(/(?:folha|página|pagina)\s+(\d+)/i);
-      entries.push({
-        sheet: match ? count(match[1]) : 0,
-        status: '',
-        reason: item.replace(/^(?:folha|página|pagina)\s+\d+\s*[:—-]?\s*/i, '')
-      });
+      const parsed = parseNativeReasonLine(item);
+      if (parsed && Array.isArray(parsed.sheets) && parsed.sheets.length) {
+        // Linha já agrupada pelo nativo expande para as folhas listadas
+        // (+ anônimas do total declarado) para a contagem derivada e o
+        // reagrupamento enxergarem as mesmas folhas uma vez só.
+        for (const sheet of parsed.sheets) {
+          entries.push({ sheet, status: '', reason: parsed.reason });
+        }
+        const extra = count(parsed.groupedCount) - parsed.sheets.length;
+        for (let i = 0; i < Math.min(extra, 500); i++) {
+          entries.push({ sheet: 0, status: '', reason: parsed.reason });
+        }
+      } else {
+        entries.push({
+          sheet: parsed ? parsed.sheet : 0,
+          status: '',
+          reason: parsed ? parsed.reason : cleanReasonText(item)
+        });
+      }
       continue;
     }
     if (typeof item !== 'object') continue;
     const sheet = count(
       item.sheet ?? item.page ?? item.sheetNumber ?? item.pageNumber ??
-      (item.pageIndex !== undefined ? Number(item.pageIndex) + 1 : 0) ??
-      (item.sheetIndex !== undefined ? Number(item.sheetIndex) + 1 : 0)
+      (item.pageIndex !== undefined && item.pageIndex !== null
+        ? Number(item.pageIndex) + 1 : 0) ??
+      (item.sheetIndex !== undefined && item.sheetIndex !== null
+        ? Number(item.sheetIndex) + 1 : 0)
     );
+    const parsed = parseNativeReasonLine(
+      item.reason || item.message || item.note || item.detail || '');
     entries.push({
-      sheet,
+      sheet: sheet || (parsed ? parsed.sheet : 0),
       status: String(item.status || item.action || item.result || '').toLowerCase(),
-      reason: String(item.reason || item.message || item.note || item.detail || '')
+      reason: parsed ? parsed.reason : ''
     });
   }
   return entries;
 }
 
 function sheetEntryKind(entry) {
-  const s = String((entry && entry.status) || '') ||
-    String((entry && entry.reason) || '').toLowerCase();
+  const status = String((entry && entry.status) || '').toLowerCase();
+  const reason = String((entry && entry.reason) || '').toLowerCase();
+  const s = status || reason;
+  // Capa/contracapa deitada mantida inteira é legítima, não pendência.
+  if (/(capa|contracapa)/.test(reason) && /(mantida|sem corte)/.test(reason)) {
+    return 'cover';
+  }
   if (/(uncertain|doubt|duvid|dúvid)/.test(s)) return 'uncertain';
-  if (/(remaining|kept|pending|restante|mantid|failed|falh|error|erro|skipped|pulad)/.test(s)) {
+  if (/(remaining|kept|pending|restante|mantid|failed|falh|error|erro|skipped|pulad|sem separar|sem texto|sem camada)/.test(s)) {
     return 'remaining';
   }
   if (/(split|separat|corrigid|rotat|girad|ok|done|complete)/.test(s)) return 'separated';
+  // Sem status: motivo de pendência conhecido conta como restante; o
+  // resto não inventa pendência nem sucesso.
+  if (/(metade em branco|calha|sem contexto|atravess|faixa|scanner|fatia|cortad|branco em excesso|geometria)/.test(reason)) {
+    return 'remaining';
+  }
   return '';
 }
 
+function uniqueSheets(entries) {
+  const set = new Set();
+  let anonymous = 0;
+  for (const e of entries) {
+    if (e.sheet > 0) set.add(e.sheet);
+    else anonymous += 1;
+  }
+  return { sheets: [...set], total: set.size + anonymous };
+}
+
 // Resumo pt-BR do relato por folha: só folhas pendentes (restantes/em
-// dúvida/com falha), agrupadas com motivo, sem despejar centenas de linhas.
-export function summarizeSheetReport(entries) {
-  const list = Array.isArray(entries) ? entries : normalizeSheetReport(entries);
+// dúvida/com falha), AGRUPADAS por motivo com contagem e folhas — a
+// mesma frase repetida folha a folha vira uma linha só.
+export function summarizeSheetReport(entries, { maxGroups = 6 } = {}) {
+  const list = Array.isArray(entries) && entries.length &&
+      typeof entries[0] === 'object' && 'kind' in entries[0]
+    ? entries
+    : (Array.isArray(entries) && entries.length &&
+        typeof entries[0] === 'object' && ('sheet' in entries[0] || 'status' in entries[0])
+      ? entries
+      : normalizeSheetReport(entries));
   const pending = list.filter((e) => {
     const kind = sheetEntryKind(e);
     return kind === 'remaining' || kind === 'uncertain';
   });
   if (!pending.length) return '';
-  const shown = pending.slice(0, 6).map((e) => {
-    const label = e.sheet > 0 ? `folha ${e.sheet}` : 'folha sem número informado';
-    const reason = String(e.reason || '').trim();
-    return reason ? `${label} — ${reason}` : label;
+  const grouped = formatGroupedReasons(
+    groupNativeReasons(pending.map((e) => ({
+      sheet: e.sheet,
+      reason: e.reason || 'folha mantida inteira sem motivo detalhado'
+    }))),
+    { maxGroups });
+  return grouped ? `Motivos agrupados: ${grouped}.` : '';
+}
+
+const LANDSCAPE_FIELDS = [
+  'remainingLandscapePages', 'landscapePagesRemaining',
+  'remainingLandscape', 'landscapeRemainingPages'
+];
+const PAGES_WITHOUT_TEXT_FIELDS = [
+  'pagesWithoutText', 'pagesWithoutTextLayer', 'withoutTextPages',
+  'pagesMissingText'
+];
+const OUTPUT_PAGES_FIELDS = [
+  'outputPages', 'pagesOut', 'generatedPages', 'pages', 'pageCount'
+];
+const ORIGINAL_PAGES_FIELDS = [
+  'originalPages', 'sourcePages', 'inputPages', 'originalPageCount'
+];
+
+function capAt(value, ceiling) {
+  const v = count(value);
+  return ceiling > 0 ? Math.min(v, ceiling) : v;
+}
+
+// Monta as três superfícies a partir de UM estado de contagens:
+// - report (log expandido): resultado + contagens + motivos agrupados
+//   + tentativas + exclusão do anterior;
+// - shortReport (barra/toast): uma linha de resultado;
+// - noteReport (cartão): pendência + motivos agrupados curtos +
+//   próximo passo, sem copiar barra nem log.
+// O número de cada pendência é o mesmo nas três (e nos selos/filas,
+// que leem os mesmos campos do resumo).
+function buildCorrectionReports(state) {
+  const {
+    created, complete, partial, keptPreviousBetter,
+    remainingSpreadSheets, remainingRotatedSheets, uncertainSpreadPages,
+    remainingLandscapePages, pagesWithoutText, textLayerPages,
+    pagesOcred, failedPages, separatedSheets, originalPages, outputPages,
+    needsStage3, missingTextLayer, unconfirmedTextLayer,
+    unconfirmedSpreads, nativeComplete, nativePartial,
+    groupedReasons, attemptsUsed, attemptsReport,
+    replacedPreviousCount, previousDeletionFailures, manualEligible
+  } = state;
+
+  const headlines = [];
+  if (created && remainingSpreadSheets > 0) {
+    const subsets = [];
+    if (remainingRotatedSheets > 0) {
+      subsets.push(remainingRotatedSheets >= remainingSpreadSheets
+        ? 'todas ainda giradas na vertical'
+        : `${remainingRotatedSheets} ainda girada(s) na vertical`);
+    }
+    if (uncertainSpreadPages > 0) {
+      subsets.push(uncertainSpreadPages >= remainingSpreadSheets
+        ? 'todas em dúvida, mantidas inteiras sem cortar'
+        : `${uncertainSpreadPages} em dúvida, mantida(s) inteira(s) sem cortar`);
+    }
+    headlines.push(
+      `restam ${remainingSpreadSheets} folha(s) dupla(s) sem separar` +
+      (subsets.length ? ` (${subsets.join('; ')})` : ''));
+  } else if (created && uncertainSpreadPages > 0) {
+    // Dúvida sem dupla confirmada restante não vira "restam duplas":
+    // o pendente é a dúvida, nomeada como dúvida.
+    headlines.push(
+      `${uncertainSpreadPages} folha(s) em dúvida mantida(s) inteira(s), sem cortar`);
+  }
+  if (created && missingTextLayer) {
+    const without = pagesWithoutText !== null && pagesWithoutText > 0
+      ? pagesWithoutText
+      : outputPages;
+    headlines.push(
+      'a saída ficou sem camada de texto' +
+      (without > 0 ? ` (${without} página(s) sem texto)` : '') +
+      ' — etapa 3 (OCR local) pendente');
+  } else if (created && pagesWithoutText !== null && pagesWithoutText > 0 &&
+      (needsStage3 || !complete)) {
+    headlines.push(
+      `${pagesWithoutText} página(s) ainda sem camada de texto` +
+      ' — etapa 3 (OCR local) pendente');
+  } else if (created && needsStage3) {
+    headlines.push(
+      'falta a etapa 3 (OCR local): livro escaneado sem texto, e a ' +
+      'separação sozinha não cria camada de texto');
+  } else if (created && unconfirmedTextLayer) {
+    headlines.push(
+      'a correção não confirmou camada de texto na saída: reverifique ' +
+      'a etapa 3 antes de considerar o livro pronto');
+  }
+  if (created && failedPages > 0 &&
+      (pagesWithoutText === null || failedPages < pagesWithoutText)) {
+    headlines.push(`${failedPages} página(s) falharam na leitura/OCR`);
+  }
+  if (created && unconfirmedSpreads) {
+    headlines.push(
+      'a separação não confirmou quantas folhas duplas foram separadas: ' +
+      'reverifique as etapas 1-2 no PDF gerado');
+  }
+  if (created && !headlines.length && nativePartial) {
+    headlines.push('o motor local marcou o resultado como parcial');
+  }
+  if (created && !headlines.length && nativeComplete === false) {
+    headlines.push('o motor local não confirmou a correção como completa');
+  }
+
+  // Motivos agrupados cuja soma de folhas passaria da contagem medida
+  // do PDF gerado não exibem contagem/lista de folhas (seria somar
+  // relato com medição): ficam só os motivos, uma vez cada.
+  const groupedSheetTotal = (groupedReasons || [])
+    .reduce((sum, g) => sum + (g.sheets ? g.sheets.length : 0), 0);
+  const motivosExceedMeasured = remainingSpreadSheets > 0 &&
+    groupedSheetTotal > remainingSpreadSheets;
+  const motivosReport = formatGroupedReasons(groupedReasons, {
+    maxGroups: 6, maxSheets: 8, reasonsOnly: motivosExceedMeasured
   });
-  const extra = pending.length > shown.length
-    ? `; e mais ${pending.length - shown.length} folha(s) pendente(s)`
+  const motivosNote = formatGroupedReasons(groupedReasons, {
+    maxGroups: 3, maxSheets: 6, reasonsOnly: motivosExceedMeasured
+  });
+  const sheetReportSummary = motivosReport
+    ? `Motivos agrupados: ${motivosReport}.`
     : '';
-  return `Relato por folha: ${shown.join('; ')}${extra}.`;
+
+  const countsBits = [];
+  if (originalPages > 0 && outputPages > 0) {
+    countsBits.push(`${originalPages} folha(s) de origem → ${outputPages} página(s) gerada(s)`);
+  } else if (outputPages > 0) {
+    countsBits.push(`${outputPages} página(s) gerada(s)`);
+  }
+  if (separatedSheets !== null && separatedSheets !== undefined) {
+    countsBits.push(`${separatedSheets} folha(s) dupla(s) separada(s)`);
+  }
+  if (remainingLandscapePages !== null &&
+      remainingLandscapePages !== undefined && remainingLandscapePages > 0) {
+    countsBits.push(`${remainingLandscapePages} página(s) em paisagem na saída`);
+  }
+  if (textLayerPages !== null && textLayerPages !== undefined) {
+    countsBits.push(`${textLayerPages} página(s) com camada de texto`);
+  }
+  if (pagesOcred !== null && pagesOcred !== undefined && pagesOcred > 0) {
+    countsBits.push(`${pagesOcred} página(s) com OCR local`);
+  }
+  if (pagesWithoutText !== null && pagesWithoutText !== undefined &&
+      pagesWithoutText > 0 && !missingTextLayer) {
+    countsBits.push(`${pagesWithoutText} página(s) sem texto`);
+  }
+
+  const attemptsSummary = formatAttemptsSummary(attemptsUsed, attemptsReport);
+  const previousDeletionSummary = keptPreviousBetter
+    ? ''
+    : formatPreviousDeletionSummary(
+      replacedPreviousCount, previousDeletionFailures);
+  const attemptsBit = attemptsUsed > 1 ? ` em ${attemptsUsed} tentativas` : '';
+  const deletionBit = keptPreviousBetter
+    ? ''
+    : (previousDeletionFailures && previousDeletionFailures.length
+      ? ' A versão anterior não pôde ser excluída e continua no aparelho (pode aparecer duplicada).'
+      : (replacedPreviousCount > 0
+        ? ' A versão anterior foi excluída; fica só esta.'
+        : ''));
+  const nextStep = (needsStage3 || missingTextLayer || unconfirmedTextLayer)
+    ? 'Rode a correção local (etapas 1 a 3) para fazer o OCR'
+    : 'Rode a correção local de novo';
+  const manualBit = manualEligible
+    ? ' ou use Editar manualmente nas folhas pendentes'
+    : '';
+
+  let report;
+  let shortReport;
+  let noteReport;
+  let logHeadline;
+  if (keptPreviousBetter) {
+    const pendency = headlines.length
+      ? ` Pendência da versão mantida: ${headlines.join('; ')}.`
+      : (complete
+        ? ' A versão mantida está completa nas etapas 1 a 3.'
+        : ' Confira a versão mantida no revisor antes de considerar o livro pronto.');
+    report = KEPT_PREVIOUS_BETTER_MSG + pendency +
+      (countsBits.length ? ` Contagens da versão mantida: ${countsBits.join(', ')}.` : '') +
+      (motivosReport ? ` Motivos agrupados: ${motivosReport}.` : '');
+    shortReport = 'Nova versão pior descartada; a versão anterior, ' +
+      `melhor, foi mantida${attemptsBit}.` +
+      (headlines.length ? ` Pendência: ${headlines[0]}.` : '');
+    noteReport = 'Versão anterior melhor mantida (a nova, pior, foi ' +
+      'descartada; nada foi substituído).' +
+      (headlines.length ? ` Pendente: ${headlines.join('; ')}.` : '') +
+      (motivosNote ? ` Motivos agrupados: ${motivosNote}.` : '') +
+      (headlines.length ? ` ${nextStep}${manualBit}.` : '');
+    logHeadline = 'Versão anterior melhor mantida (nova pior descartada)' +
+      (headlines.length ? ` — ${headlines[0]}` : '');
+  } else if (!created) {
+    report = 'Correção não concluída: nenhum PDF novo foi entregue como ' +
+      'pronto, a versão anterior (se houver) e o original continuam ' +
+      'visíveis. Tente de novo; se repetir, use Editar manualmente.';
+    shortReport = 'Correção não concluída: nenhum PDF novo foi ' +
+      'entregue; o anterior e o original continuam visíveis.';
+    noteReport = 'Última tentativa não gerou PDF novo; nada foi ' +
+      'substituído. Tente de novo; se repetir, use Editar manualmente.';
+    logHeadline = 'Não concluída — nenhum PDF novo entregue';
+  } else if (complete) {
+    report = 'Correção completa' +
+      (countsBits.length ? `: ${countsBits.join(', ')}` : '') +
+      '. Nenhuma folha dupla restante ou em dúvida e camada de texto ' +
+      'presente; o livro passou nas etapas 1 a 3.';
+    shortReport = `Correção completa${attemptsBit}: o livro passou ` +
+      `nas etapas 1 a 3.${deletionBit}`;
+    noteReport = 'Última correção completa' +
+      (countsBits.length ? ` (${countsBits.join(', ')})` : '') + '.';
+    logHeadline = 'Completa — etapas 1 a 3' +
+      (outputPages > 0 ? ` (${outputPages} página(s) gerada(s))` : '');
+  } else {
+    report = 'Correção parcial — o livro ainda não está pronto' +
+      (countsBits.length ? ` (${countsBits.join(', ')})` : '') +
+      `: ${headlines.join('; ') || 'ainda há pendência'}.` +
+      (motivosReport ? ` Motivos agrupados: ${motivosReport}.` : '') +
+      ' O PDF gerado foi salvo, mas o original continua visível e o ' +
+      `livro não entra em Já Prontos. ${nextStep}${manualBit}.`;
+    shortReport = `Correção parcial${attemptsBit}: ` +
+      `${headlines[0] || 'ainda há pendência'}; o original continua ` +
+      `visível.${deletionBit}`;
+    noteReport = `Pendente nesta correção: ${headlines.join('; ') || 'ainda há pendência'}.` +
+      (motivosNote ? ` Motivos agrupados: ${motivosNote}.` : '') +
+      ` ${nextStep}${manualBit}.`;
+    logHeadline = 'Parcial' +
+      (originalPages > 0 && outputPages > 0
+        ? ` (${originalPages} folha(s) → ${outputPages} página(s))`
+        : '') +
+      (headlines.length ? ` — ${headlines[0]}` : '');
+  }
+  // Tentativas e exclusão do anterior são detalhe do log; no cartão só
+  // o aviso de duplicado (que muda o que o usuário vê na lista).
+  report = appendUniqueSentence(report, attemptsSummary);
+  report = appendUniqueSentence(report, previousDeletionSummary);
+  if (!keptPreviousBetter && previousDeletionFailures &&
+      previousDeletionFailures.length && created) {
+    noteReport = appendUniqueSentence(noteReport,
+      'A versão anterior não pôde ser excluída e continua no aparelho ' +
+      '(pode aparecer duplicada).');
+  }
+
+  return {
+    reasons: headlines,
+    groupedReasons: groupedReasons || [],
+    motivosReport,
+    sheetReportSummary,
+    attemptsSummary,
+    previousDeletionSummary,
+    report,
+    shortReport,
+    noteReport,
+    logHeadline
+  };
 }
 
 /**
@@ -310,30 +902,39 @@ export function summarizeSheetReport(entries) {
  * completo × parcial com relato pt-BR. `context` diz o que era esperado:
  * { operation: 'separator'|'local'|'manual', needsOcr, ocrStatus,
  *   expectedSpreadSheets, expectedRotatedSheets }.
- * Regras inegociáveis:
- * - etapa 3 é obrigatória quando falta texto nativo: separador sozinho em
- *   livro escaneado gera parcial (sem OCR), salvo se a saída já trouxer
- *   camada de texto confirmada;
- * - saída sem camada de texto esperada (textLayerPages=0) é parcial;
- * - folha dupla restante/em dúvida ou página falha é parcial;
- * - `complete=true` do nativo não vence contagem contraditória;
- * - sem confirmação de texto após correção local que devia fazer OCR,
- *   não é completo: é parcial a reverificar (nunca pronto no escuro).
+ *
+ * CONTAGEM ÚNICA (casos Monarquia/Resenha): o número exibido vem da
+ * medição do PDF GERADO feita pelo nativo (remainingSpreadSheets,
+ * remainingLandscapePages, textLayerPages, pagesWithoutText, pages).
+ * Esperado da auditoria, relato folha a folha e reverificação são
+ * estimativas da MESMA quantidade: nunca somam entre si nem com o
+ * medido ("45 + 11 + 13"). Derivado só entra quando o nativo não
+ * mediu (campo ausente ou -1), e toda contagem tem teto no total de
+ * folhas/páginas. Zero medido é medição: saída com 0 página em
+ * paisagem e 0 girada não tem "restam 8 duplas" — se o pendente é
+ * OCR, a mensagem diz OCR.
  */
 export function summarizePdfCorrectionResult(res = {}, context = {}) {
   const result = res && typeof res === 'object' ? res : {};
   const operation = String(context.operation || 'local');
+  const keptPreviousBetter = normalizeKeptPreviousBetter(result);
   // Arquivo gerado é fato, mesmo se um caminho do nativo esquecer o campo
-  // `created`: dizer "não concluída" com um "(OCR Local)" bom salvo e
-  // registrado era a incoerência vista na tela. Sem arquivo, continua
-  // não concluída.
+  // `created`. Versão anterior melhor mantida também é arquivo válido
+  // entregue — nunca "não concluída" nem substituída pela pior.
   const outputPath = String(result.outputPath || result.newPath ||
+    result.keptPath || result.previousPath ||
     (result.registeredBook && result.registeredBook.path) || '').trim();
   const created = Boolean(result.created || outputPath ||
+    keptPreviousBetter ||
     (result.ok && String(result.fileName || '').trim()));
   const { attemptsUsed, attemptsReport } = normalizeCorrectionAttempts(result);
   const deletion = normalizePreviousDeletion(result);
   let { replacedPreviousCount, previousDeletionFailures } = deletion;
+  if (keptPreviousBetter) {
+    // Anterior mantida não foi excluída nem substituída.
+    replacedPreviousCount = 0;
+    previousDeletionFailures = [];
+  }
   const ocrStatus = String(context.ocrStatus || result.ocrStatus || '');
   const needsOcr = Boolean(context.needsOcr) ||
     ocrStatus === 'needs_ocr' || ocrStatus === 'needs_local' ||
@@ -343,48 +944,150 @@ export function summarizePdfCorrectionResult(res = {}, context = {}) {
   const expectedSpreadSheets = count(context.expectedSpreadSheets);
   const expectedRotatedSheets = count(context.expectedRotatedSheets);
 
+  // Detalhe folha a folha (quando o nativo o manda) alimenta o
+  // agrupamento com o motivo real; o sheetReport já agrupado é a
+  // reserva. Nunca os dois somados: é o mesmo relato em dois formatos.
   const sheetReport = [
-    ...normalizeSheetReport(result.sheetReport),
-    ...normalizeSheetReport(result.ocrFailureReport)
+    ...normalizeSheetReport(
+      Array.isArray(result.sheetReportDetail) && result.sheetReportDetail.length
+        ? result.sheetReportDetail
+        : result.sheetReport),
+    ...normalizeSheetReport(
+      Array.isArray(result.ocrFailureReportDetail) &&
+        result.ocrFailureReportDetail.length
+        ? result.ocrFailureReportDetail
+        : result.ocrFailureReport)
   ];
-  const incompleteReasons = normalizeNativeTextList(
-    result.incompleteReasons, { limit: 12 });
-  const pagesWithoutTextField = firstCount(result, ['pagesWithoutText']);
-  const pagesWithoutText = pagesWithoutTextField.present
-    ? pagesWithoutTextField.value : null;
-  const remainingLandscapePages = firstCount(result, [
-    'remainingLandscapePages', 'landscapePagesRemaining'
-  ]).value;
-  const sheetRemaining = sheetReport.filter((e) => sheetEntryKind(e) === 'remaining').length;
-  const sheetUncertain = sheetReport.filter((e) => sheetEntryKind(e) === 'uncertain').length;
-  const sheetSeparated = sheetReport.filter((e) => sheetEntryKind(e) === 'separated').length;
+  const rawIncomplete = Array.isArray(result.incompleteReasons)
+    ? result.incompleteReasons.slice(0, 5000) : [];
 
+  const outputPagesField = firstCount(result, OUTPUT_PAGES_FIELDS);
+  const originalPagesField = firstCount(result, ORIGINAL_PAGES_FIELDS);
+  const outputPages = outputPagesField.present ? outputPagesField.value : 0;
+  const originalPages = originalPagesField.present ? originalPagesField.value : 0;
+  // Teto físico: folha restante não passa das folhas de origem nem das
+  // páginas geradas; página sem texto não passa das geradas.
+  const sheetCeiling = [originalPages, outputPages]
+    .filter((n) => n > 0)
+    .reduce((min, n) => (min === 0 ? n : Math.min(min, n)), 0);
+  const pageCeiling = outputPages;
+
+  const landscapeField = firstCount(result, LANDSCAPE_FIELDS);
+  const remainingLandscapePages = landscapeField.present
+    ? capAt(landscapeField.value, pageCeiling || sheetCeiling)
+    : null;
+  const rotatedField = firstCount(result, REMAINING_ROTATED_FIELDS);
+  const rotatedMeasured = rotatedField.present
+    ? capAt(rotatedField.value, sheetCeiling) : null;
+  const remainingField = firstCount(result, REMAINING_SPREAD_FIELDS);
+  const remainingMeasured = remainingField.present
+    ? capAt(remainingField.value, sheetCeiling) : null;
   const uncertainField = firstCount(result, [
     'uncertainSpreadPages', 'uncertainSpreadPagesCount', 'uncertainSheets'
   ]);
-  const uncertainSpreadPages = Math.max(uncertainField.value, sheetUncertain);
   const separatedField = firstCount(result, SEPARATED_SHEET_FIELDS);
+
+  const pendingEntries = sheetReport.filter((e) => {
+    const kind = sheetEntryKind(e);
+    return kind === 'remaining' || kind === 'uncertain';
+  });
+  const sheetPending = uniqueSheets(pendingEntries);
+  const sheetUncertain = uniqueSheets(
+    sheetReport.filter((e) => sheetEntryKind(e) === 'uncertain'));
+  const sheetRotated = uniqueSheets(pendingEntries.filter((e) =>
+    /(girad|rotat|vertical)/.test(
+      `${e.status || ''} ${String(e.reason || '').toLowerCase()}`)));
+  const sheetSeparated = uniqueSheets(
+    sheetReport.filter((e) => sheetEntryKind(e) === 'separated'));
   const separatedSheets = separatedField.present
-    ? separatedField.value
-    : (sheetSeparated > 0 ? sheetSeparated : null);
-  const remainingField = firstCount(result, REMAINING_SPREAD_FIELDS);
-  let remainingSpreadSheets = Math.max(remainingField.value, sheetRemaining);
-  if (!remainingField.present && separatedSheets !== null &&
+    ? capAt(separatedField.value, originalPages || sheetCeiling)
+    : (sheetSeparated.total > 0 ? capAt(sheetSeparated.total, sheetCeiling) : null);
+
+  // --- Folhas duplas restantes: uma fonte, nesta prioridade. ---
+  let remainingSpreadSheets;
+  if (remainingLandscapePages !== null && rotatedMeasured !== null) {
+    // Geometria do gerado: dupla restante deitada é paisagem; girada é
+    // retrato. São subconjuntos disjuntos medidos na saída.
+    remainingSpreadSheets = capAt(
+      remainingLandscapePages + rotatedMeasured, sheetCeiling);
+  } else if (remainingMeasured !== null) {
+    remainingSpreadSheets = remainingMeasured;
+    if (remainingLandscapePages !== null) {
+      // Paisagem real na saída é piso da contagem (13 paisagens não
+      // viram "11 restantes"), sem somar as duas medições.
+      remainingSpreadSheets = Math.max(
+        remainingSpreadSheets, remainingLandscapePages);
+      if (expectedRotatedSheets === 0 && rotatedMeasured === null) {
+        // Sem folha girada esperada/medida, dupla restante seria
+        // paisagem: 0 paisagem = 0 dupla restante (caso Resenha).
+        remainingSpreadSheets = Math.min(
+          remainingSpreadSheets, remainingLandscapePages);
+      }
+    }
+  } else if (remainingLandscapePages !== null) {
+    remainingSpreadSheets = capAt(
+      remainingLandscapePages + (rotatedMeasured || 0), sheetCeiling);
+  } else if (sheetReport.length > 0) {
+    remainingSpreadSheets = capAt(sheetPending.total, sheetCeiling);
+  } else if (separatedSheets !== null &&
       expectedSpreadSheets > separatedSheets) {
-    // Separou menos do que as folhas duplas confirmadas da auditoria:
-    // a diferença continua dupla na saída, mesmo sem campo novo do nativo.
-    remainingSpreadSheets = Math.max(
-      remainingSpreadSheets, expectedSpreadSheets - separatedSheets);
+    // Último recurso derivado: esperado da auditoria menos separado.
+    // Só sem nenhuma medição do gerado — nunca somado a ela.
+    remainingSpreadSheets = capAt(
+      expectedSpreadSheets - separatedSheets, sheetCeiling);
+  } else {
+    remainingSpreadSheets = 0;
   }
-  const remainingRotatedField = firstCount(result, REMAINING_ROTATED_FIELDS);
-  const remainingRotatedSheets = remainingRotatedField.value;
+  remainingSpreadSheets = capAt(remainingSpreadSheets, sheetCeiling);
+
+  const remainingRotatedSheets = remainingSpreadSheets === 0
+    ? 0
+    : Math.min(remainingSpreadSheets,
+      rotatedMeasured !== null
+        ? rotatedMeasured
+        : capAt(sheetRotated.total, sheetCeiling));
+  const uncertainRaw = uncertainField.present
+    ? capAt(uncertainField.value, sheetCeiling)
+    : capAt(sheetUncertain.total, sheetCeiling);
+  // Dúvida é subconjunto das restantes quando há restantes; sem
+  // restante confirmado, a dúvida continua nomeada como dúvida.
+  const uncertainSpreadPages = remainingSpreadSheets > 0
+    ? Math.min(uncertainRaw, remainingSpreadSheets)
+    : uncertainRaw;
+
+  // --- Texto/OCR: idem, uma fonte com teto nas páginas geradas. ---
   const textLayerField = firstCount(result, TEXT_LAYER_FIELDS);
-  const textLayerPages = textLayerField.present ? textLayerField.value : null;
+  let textLayerPages = textLayerField.present
+    ? capAt(textLayerField.value, pageCeiling) : null;
+  const pagesWithoutField = firstCount(result, PAGES_WITHOUT_TEXT_FIELDS);
+  let pagesWithoutText = pagesWithoutField.present
+    ? capAt(pagesWithoutField.value, pageCeiling) : null;
+  if (textLayerPages !== null && pagesWithoutText !== null &&
+      pageCeiling > 0 && textLayerPages + pagesWithoutText > pageCeiling) {
+    // Medições contraditórias não somam além do livro: sem texto é o
+    // complemento das páginas com camada.
+    pagesWithoutText = Math.max(0, pageCeiling - textLayerPages);
+  }
+  if (textLayerPages === null && pagesWithoutText !== null && pageCeiling > 0) {
+    textLayerPages = Math.max(0, pageCeiling - pagesWithoutText);
+  }
+  if (pagesWithoutText === null && textLayerPages !== null && pageCeiling > 0 &&
+      (needsOcr || textLayerPages === 0)) {
+    pagesWithoutText = Math.max(0, pageCeiling - textLayerPages);
+  }
+  // Página em branco legítima não tem texto nem precisa de OCR: a
+  // pendência da etapa 3 é página COM conteúdo sem camada de texto.
+  const blankPages = capAt(
+    firstCount(result, ['blankPages', 'blankPageCount']).value, pageCeiling);
+  if (pagesWithoutText !== null && blankPages > 0) {
+    pagesWithoutText = Math.max(0, pagesWithoutText - blankPages);
+  }
   const pagesOcredField = firstCount(result, PAGES_OCRED_FIELDS);
-  const pagesOcred = pagesOcredField.present ? pagesOcredField.value : null;
-  const failedPages = firstCount(result, ['failedPages', 'failedPageCount']).value;
-  const outputPages = firstCount(result, ['outputPages', 'pagesOut']).value;
-  const originalPages = firstCount(result, ['originalPages', 'sourcePages']).value;
+  const pagesOcred = pagesOcredField.present
+    ? capAt(pagesOcredField.value, pageCeiling) : null;
+  const failedPages = capAt(
+    firstCount(result, ['failedPages', 'failedPageCount']).value,
+    pageCeiling || sheetCeiling);
   const nativeComplete = firstBool(result, [
     'complete', 'isComplete', 'correctionComplete', 'completed'
   ]);
@@ -392,203 +1095,103 @@ export function summarizePdfCorrectionResult(res = {}, context = {}) {
     String(result.result || '').toLowerCase() === 'partial';
 
   const missingTextLayer = Boolean(created && textExpected &&
-    textLayerPages === 0);
-  // Separador/manual de duplas não faz OCR: livro sem texto continua sem
-  // texto na saída até a etapa 3, salvo camada já confirmada na saída.
+    (textLayerPages === 0 ||
+      (pagesWithoutText !== null && pageCeiling > 0 &&
+        pagesWithoutText >= pageCeiling)));
   const doesOcr = operation === 'local' || operation === 'manual-ocr';
   const needsStage3 = Boolean(created && needsOcr &&
-    !(textLayerPages !== null && textLayerPages > 0) &&
-    (!doesOcr || missingTextLayer || pagesOcred === 0));
+    (missingTextLayer ||
+      (pagesWithoutText !== null && pagesWithoutText > 0) ||
+      pagesOcred === 0 ||
+      (!doesOcr && !(textLayerPages !== null && textLayerPages > 0 &&
+        (pagesWithoutText === null || pagesWithoutText === 0)))));
   const unconfirmedTextLayer = Boolean(created && needsOcr &&
-    doesOcr && textLayerPages === null && pagesOcred === null);
+    doesOcr && textLayerPages === null && pagesOcred === null &&
+    pagesWithoutText === null);
   const unconfirmedSpreads = Boolean(created && expectedSpreadSheets > 0 &&
-    separatedSheets === null && !remainingField.present &&
-    sheetReport.length === 0 && nativeComplete === null &&
-    operation === 'separator');
+    separatedSheets === null && remainingMeasured === null &&
+    remainingLandscapePages === null && sheetReport.length === 0 &&
+    nativeComplete === null && operation === 'separator');
 
-  const reasons = [];
-  if (created && remainingSpreadSheets > 0) {
-    reasons.push(
-      `restam ${remainingSpreadSheets} folha(s) dupla(s) sem separar` +
-      (remainingRotatedSheets > 0
-        ? `, sendo ${remainingRotatedSheets} ainda girada(s) na vertical`
-        : ''));
-  } else if (created && remainingRotatedSheets > 0) {
-    reasons.push(
-      `restam ${remainingRotatedSheets} folha(s) dupla(s) ainda girada(s) na vertical`);
-  }
-  if (created && uncertainSpreadPages > 0 &&
-      uncertainSpreadPages > remainingSpreadSheets) {
-    reasons.push(
-      `${uncertainSpreadPages} folha(s) em dúvida foram mantidas inteiras, sem cortar`);
-  }
-  if (created && remainingLandscapePages > 0 && remainingSpreadSheets === 0) {
-    reasons.push(
-      `restam ${remainingLandscapePages} página(s) em paisagem na saída, ` +
-      'possível folha dupla sem separar');
-  }
-  if (missingTextLayer) {
-    reasons.push(
-      'a saída ficou sem camada de texto' +
-      (outputPages > 0 ? ` nas ${outputPages} página(s) gerada(s)` : '') +
-      ' e a etapa 3 (OCR local) ainda é obrigatória');
-  } else if (needsStage3) {
-    reasons.push(
-      'falta a etapa 3 (OCR local): este livro é escaneado sem texto e a ' +
-      'separação sozinha não cria camada de texto');
-  } else if (unconfirmedTextLayer) {
-    reasons.push(
-      'a correção não confirmou camada de texto na saída: reverifique a ' +
-      'etapa 3 antes de considerar o livro pronto');
-  }
-  if (created && failedPages > 0) {
-    reasons.push(`${failedPages} página(s) falharam na leitura/OCR`);
-  }
-  if (unconfirmedSpreads) {
-    reasons.push(
-      'a separação não confirmou quantas folhas duplas foram separadas: ' +
-      'reverifique as etapas 1-2 no PDF gerado');
-  }
-  if (created && nativePartial && !reasons.length) {
-    reasons.push('o motor local marcou o resultado como parcial');
-  }
-  if (created && nativeComplete === false && !reasons.length) {
-    reasons.push('o motor local não confirmou a correção como completa');
-  }
-  if (created) {
-    for (const nativeReason of incompleteReasons) {
-      const lower = nativeReason.toLowerCase();
-      // Exclusão do anterior não é defeito desta versão: sucesso só é
-      // relatado à parte e falha vira aviso de duplicado, sem rebaixar
-      // uma versão boa a parcial/"não concluída".
-      const aboutPreviousDeletion =
-        /(exclu|apag|remov)/.test(lower) &&
-        /(anterior|antiga|duplicad)/.test(lower);
-      if (aboutPreviousDeletion) {
-        if (/(não|nao|falh|erro|imposs)/.test(lower) &&
-            previousDeletionFailures.length === 0 &&
-            !previousDeletionFailures.some((f) =>
-              normalizedPhraseKey(f) === normalizedPhraseKey(nativeReason))) {
+  // --- Motivos agrupados (sheetReport + incompleteReasons). ---
+  const motivoItems = pendingEntries.map((e) => ({
+    sheet: e.sheet,
+    reason: e.reason || 'folha mantida inteira sem motivo detalhado'
+  }));
+  const incompleteReasons = [];
+  for (const rawReason of rawIncomplete) {
+    const parsed = parseNativeReasonLine(rawReason);
+    if (!parsed || !parsed.reason) continue;
+    const lower = parsed.reason.toLowerCase();
+    // Exclusão do anterior não é defeito desta versão (ver abaixo).
+    const aboutPreviousDeletion =
+      /(exclu|apag|remov)/.test(lower) &&
+      /(anterior|antiga|duplicad)/.test(lower);
+    if (aboutPreviousDeletion && !keptPreviousBetter) {
+      if (/(não|nao|falh|erro|imposs)/.test(lower)) {
+        if (!previousDeletionFailures.some((f) =>
+          normalizedPhraseKey(f) === normalizedPhraseKey(parsed.reason))) {
           previousDeletionFailures = normalizeNativeTextList(
-            [...previousDeletionFailures, nativeReason], { limit: 6 });
-        } else if (replacedPreviousCount === 0 &&
-            !/(não|nao|falh|erro|imposs)/.test(lower)) {
-          replacedPreviousCount = 1;
+            [...previousDeletionFailures, parsed.reason], { limit: 6 });
         }
-        continue;
+      } else if (replacedPreviousCount === 0) {
+        replacedPreviousCount = 1;
       }
-      const coveredKey = normalizedPhraseKey(reasons.join(' '));
-      const reasonKey = normalizedPhraseKey(nativeReason);
-      const numbers = lower.match(/\d+/g) || [];
-      const sameTopic = ['dupla', 'restante', 'texto', 'falha', 'dúvida', 'duvida', 'paisagem']
-        .some((word) => lower.includes(word) &&
-          reasons.join(' ').toLowerCase().includes(word));
-      const duplicated = (reasonKey && coveredKey.includes(reasonKey)) ||
-        (sameTopic && numbers.length > 0 &&
-          numbers.every((num) => coveredKey.split(' ').includes(num)));
-      if (!duplicated) reasons.push(nativeReason);
+      continue;
     }
+    if (aboutPreviousDeletion) continue;
+    // Manchete com contagem antiga/derivada não volta ao relato.
+    if (parsed.sheet === 0 && isHeadlineCountReason(parsed.reason)) continue;
+    incompleteReasons.push(parsed.reason);
+    motivoItems.push({ sheet: parsed.sheet, reason: parsed.reason });
+  }
+  let groupedReasons = groupNativeReasons(motivoItems);
+  if (remainingSpreadSheets === 0 && remainingLandscapePages === 0) {
+    // Saída sem paisagem e sem dupla restante: motivo de dupla de uma
+    // tentativa anterior não descreve o PDF gerado (pendente é OCR).
+    groupedReasons = groupedReasons.filter((g) =>
+      !/(dupla|calha|metade em branco|sem separar|paisagem)/i.test(g.reason));
+  }
+  if (!needsStage3 && !missingTextLayer &&
+      (pagesWithoutText === null || pagesWithoutText === 0) &&
+      textLayerPages !== null && textLayerPages > 0) {
+    groupedReasons = groupedReasons.filter((g) =>
+      !/(sem texto|sem camada|ocr)/i.test(g.reason));
   }
 
-  const partial = Boolean(created && reasons.length > 0);
-  const complete = Boolean(created && !partial && nativeComplete !== false);
-  // Manual só pós-algoritmo: a tentativa já aconteceu; restando folha
-  // dupla/dúvida/sem texto/falha, a ferramenta manual é o próximo passo.
-  // Parcial só por falta da etapa 3 após separar volta primeiro para a
-  // correção local (OCR), não direto para o manual.
+  const hasPendency = Boolean(created && (
+    remainingSpreadSheets > 0 || uncertainSpreadPages > 0 ||
+    missingTextLayer || needsStage3 || unconfirmedTextLayer ||
+    failedPages > 0 || unconfirmedSpreads));
+  const partial = Boolean(created && (hasPendency || nativePartial ||
+    (nativeComplete === false && !keptPreviousBetter) ||
+    (keptPreviousBetter && nativeComplete === false && hasPendency)));
+  const complete = Boolean(created && !partial && !hasPendency &&
+    nativeComplete !== false &&
+    (!keptPreviousBetter || nativeComplete === true));
   const manualEligible = Boolean(
     result.manualEligible ||
-    (partial && (remainingSpreadSheets > 0 || remainingRotatedSheets > 0 ||
-      remainingLandscapePages > 0 || uncertainSpreadPages > 0 ||
-      missingTextLayer || unconfirmedTextLayer || failedPages > 0))
+    (partial && (remainingSpreadSheets > 0 || uncertainSpreadPages > 0 ||
+      missingTextLayer || unconfirmedTextLayer || failedPages > 0)) ||
+    (keptPreviousBetter && hasPendency)
   );
 
-  const countsBits = [];
-  if (separatedSheets !== null) {
-    countsBits.push(`${separatedSheets} folha(s) dupla(s) separada(s)`);
-  }
-  if (originalPages > 0 && outputPages > 0) {
-    countsBits.push(`${originalPages} folha(s) de origem → ${outputPages} página(s) gerada(s)`);
-  } else if (outputPages > 0) {
-    countsBits.push(`${outputPages} página(s) gerada(s)`);
-  }
-  if (textLayerPages !== null) {
-    countsBits.push(`${textLayerPages} página(s) com camada de texto`);
-  }
-  if (pagesOcred !== null && pagesOcred > 0) {
-    countsBits.push(`${pagesOcred} página(s) com OCR local`);
-  }
-  if (pagesWithoutText !== null && pagesWithoutText > 0) {
-    countsBits.push(`${pagesWithoutText} página(s) sem texto`);
-  }
-  const sheetReportSummary = summarizeSheetReport(sheetReport);
-
-  let report;
-  if (!created) {
-    report = 'Correção não concluída: nenhum PDF novo foi entregue como ' +
-      'pronto e o original continua visível. Tente de novo; se repetir, ' +
-      'use Editar manualmente.';
-  } else if (complete) {
-    report = 'Correção completa' +
-      (countsBits.length ? `: ${countsBits.join(', ')}` : '') +
-      '. Nenhuma folha dupla restante ou em dúvida' +
-      (textExpected ? ' e camada de texto presente' : '') +
-      '; o livro passou nas etapas 1 a 3.';
-  } else {
-    report = 'Correção parcial — o livro ainda não está pronto' +
-      (countsBits.length ? ` (${countsBits.join(', ')})` : '') +
-      `: ${reasons.join('; ')}. ` +
-      'O PDF gerado foi salvo, mas o original continua visível e o livro ' +
-      'não entra em Já Prontos. ' +
-      (needsStage3 || missingTextLayer || unconfirmedTextLayer
-        ? 'Rode a correção local (etapas 1 a 3) para fazer o OCR'
-        : 'Rode a correção local de novo') +
-      (manualEligible
-        ? ' ou use Editar manualmente nas folhas pendentes.'
-        : '.');
-  }
-  const attemptsSummary = formatAttemptsSummary(attemptsUsed, attemptsReport);
-  const previousDeletionSummary = formatPreviousDeletionSummary(
-    replacedPreviousCount, previousDeletionFailures);
-  report = appendUniqueSentence(report, sheetReportSummary);
-  report = appendUniqueSentence(report, attemptsSummary);
-  report = appendUniqueSentence(report, previousDeletionSummary);
-
-  // Barra/toast: veredito curto, sem repetir o relato inteiro do log.
-  // Cartão: nota própria (pendência/contagens), sem copiar barra nem log.
-  const attemptsBit = attemptsUsed > 1 ? ` em ${attemptsUsed} tentativas` : '';
-  const deletionBit = previousDeletionFailures.length
-    ? ' A versão anterior não pôde ser excluída e continua no aparelho (pode aparecer duplicada).'
-    : (replacedPreviousCount > 0
-      ? ' A versão anterior foi excluída; fica só esta.'
-      : '');
-  let shortReport;
-  let noteReport;
-  if (!created) {
-    shortReport = 'Correção não concluída: nenhum PDF novo foi entregue; ' +
-      'o original continua visível.';
-    noteReport = 'Última tentativa não gerou PDF novo. Tente de novo; ' +
-      'se repetir, use Editar manualmente.';
-  } else if (complete) {
-    shortReport = `Correção completa${attemptsBit}: o livro passou nas ` +
-      `etapas 1 a 3.${deletionBit}`;
-    noteReport = 'Última correção completa' +
-      (countsBits.length ? ` (${countsBits.join(', ')})` : '') + '.' +
-      (attemptsSummary ? ` ${attemptsSummary}` : '') +
-      (previousDeletionSummary ? ` ${previousDeletionSummary}` : '');
-  } else {
-    shortReport = `Correção parcial${attemptsBit}: ${reasons[0] || 'ainda há pendência'}; ` +
-      `o original continua visível.${deletionBit}`;
-    noteReport = `Pendente nesta correção: ${reasons.join('; ')}.` +
-      (sheetReportSummary ? ` ${sheetReportSummary}` : '') +
-      (attemptsSummary ? ` ${attemptsSummary}` : '') +
-      (previousDeletionSummary ? ` ${previousDeletionSummary}` : '');
-  }
+  const built = buildCorrectionReports({
+    created, complete, partial, keptPreviousBetter,
+    remainingSpreadSheets, remainingRotatedSheets, uncertainSpreadPages,
+    remainingLandscapePages, pagesWithoutText, textLayerPages,
+    pagesOcred, failedPages, separatedSheets, originalPages, outputPages,
+    needsStage3, missingTextLayer, unconfirmedTextLayer,
+    unconfirmedSpreads, nativeComplete, nativePartial,
+    groupedReasons, attemptsUsed, attemptsReport,
+    replacedPreviousCount, previousDeletionFailures, manualEligible
+  });
 
   return {
     created,
     complete,
     partial,
+    keptPreviousBetter,
     nativeComplete,
     operation,
     needsOcr,
@@ -600,36 +1203,43 @@ export function summarizePdfCorrectionResult(res = {}, context = {}) {
     remainingRotatedSheets,
     remainingLandscapePages,
     pagesWithoutText,
+    blankPages,
     incompleteReasons,
     uncertainSpreadPages,
     separatedSheets,
     outputPages,
+    pages: outputPages,
     originalPages,
     textLayerPages,
     pagesOcred,
     failedPages,
     manualEligible,
     sheetReport,
-    sheetReportSummary,
+    groupedReasons: built.groupedReasons,
+    sheetReportSummary: built.sheetReportSummary,
     attemptsUsed,
     attemptsReport,
-    attemptsSummary,
+    attemptsSummary: built.attemptsSummary,
     replacedPreviousCount,
     previousDeletionFailures,
-    previousDeletionSummary,
+    previousDeletionSummary: built.previousDeletionSummary,
     outputPath,
-    reasons,
-    report,
-    shortReport,
-    noteReport
+    reasons: built.reasons,
+    report: built.report,
+    shortReport: built.shortReport,
+    noteReport: built.noteReport,
+    logHeadline: built.logHeadline
   };
 }
 
 /**
- * Reauditoria do PDF gerado: se a auditoria da saída mostrar folha dupla
- * restante/em dúvida, falta de OCR/texto ou página falha, o veredito cai
- * para parcial mesmo que o retorno da correção tenha dito completo.
- * Auditoria sem pendência não promove parcial a completo sozinha.
+ * Reauditoria do PDF gerado: é outra medição da MESMA saída, não uma
+ * pendência a somar ("11 restantes; reverificação encontrou 13" vira
+ * um número só: 13). Se a reverificação medir mais pendência que o
+ * retorno da correção, o veredito cai para parcial e as três
+ * superfícies são remontadas com o número único; se medir menos ou
+ * igual, nada muda. Auditoria sem pendência não promove parcial a
+ * completo sozinha.
  */
 export function mergeOutputAuditIntoSummary(summary, outputAudit, context = {}) {
   if (!summary || !summary.created || !outputAudit ||
@@ -637,89 +1247,139 @@ export function mergeOutputAuditIntoSummary(summary, outputAudit, context = {}) 
     return summary;
   }
   const cls = classifyPdfAudit({}, outputAudit);
-  const extraReasons = [];
-  const remaining = Math.max(
-    summary.remainingSpreadSheets || 0, cls.spreadPagesCount || 0,
-    cls.remainingSpreadSheets || 0);
-  if (remaining > (summary.remainingSpreadSheets || 0)) {
-    extraReasons.push(
-      `a reverificação do PDF gerado encontrou ${remaining} folha(s) ` +
-      'dupla(s) ainda sem separar');
-  }
+  const auditPages = count(outputAudit.pageCount) ||
+    count(outputAudit.pages) || summary.outputPages || 0;
+  const auditLandscapeField = firstCount(outputAudit, LANDSCAPE_FIELDS);
+  const auditLandscape = auditLandscapeField.present
+    ? capAt(auditLandscapeField.value, auditPages) : null;
+  const auditRemaining = capAt(Math.max(
+    cls.spreadPagesCount || 0,
+    cls.remainingSpreadSheets || 0,
+    auditLandscape || 0), auditPages || summary.outputPages || 0);
+  const remaining = Math.max(summary.remainingSpreadSheets || 0, auditRemaining);
   const uncertain = Math.max(
-    summary.uncertainSpreadPages || 0, cls.uncertainSpreadPagesCount || 0);
-  if (uncertain > (summary.uncertainSpreadPages || 0)) {
-    extraReasons.push(
-      `a reverificação do PDF gerado encontrou ${uncertain} folha(s) ` +
-      'possivelmente dupla(s) em dúvida, mantidas inteiras');
+    summary.uncertainSpreadPages || 0,
+    capAt(cls.uncertainSpreadPagesCount || 0, auditPages));
+  const failedPages = Math.max(
+    summary.failedPages || 0, capAt(cls.failedPages || 0, auditPages));
+  const auditTextField = firstCount(outputAudit, TEXT_LAYER_FIELDS);
+  const auditWithoutField = firstCount(outputAudit, PAGES_WITHOUT_TEXT_FIELDS);
+  let textLayerPages = summary.textLayerPages;
+  let pagesWithoutText = summary.pagesWithoutText;
+  if (auditTextField.present && auditWithoutField.present) {
+    // Par medido na reverificação anda junto: texto e sem-texto da
+    // mesma saída, sem misturar com o par do retorno da correção.
+    textLayerPages = capAt(auditTextField.value, auditPages);
+    pagesWithoutText = Math.min(
+      capAt(auditWithoutField.value, auditPages),
+      auditPages > 0
+        ? Math.max(0, auditPages - textLayerPages)
+        : capAt(auditWithoutField.value, auditPages));
+  } else if (auditTextField.present) {
+    const auditText = capAt(auditTextField.value, auditPages);
+    // Medição da saída vence ausência; zero medido na saída é fato.
+    if (textLayerPages === null || textLayerPages === undefined ||
+        auditText === 0) {
+      textLayerPages = auditText;
+      if (auditPages > 0 && summary.needsOcr) {
+        pagesWithoutText = Math.max(0, auditPages - textLayerPages);
+      }
+    }
+  } else if (auditWithoutField.present) {
+    const auditWithout = capAt(auditWithoutField.value, auditPages);
+    if (pagesWithoutText === null || pagesWithoutText === undefined) {
+      pagesWithoutText = auditWithout;
+    } else if (textLayerPages !== null && textLayerPages !== undefined &&
+        auditPages > 0) {
+      pagesWithoutText = Math.min(
+        Math.max(pagesWithoutText, auditWithout),
+        Math.max(0, auditPages - textLayerPages));
+    }
   }
-  const outputNeedsText = cls.needsLocalText || cls.missingTextLayer;
-  if (outputNeedsText && !summary.needsStage3 && !summary.missingTextLayer) {
-    extraReasons.push(
-      'a reverificação do PDF gerado mostrou falta de texto/OCR ' +
-      '(etapa 3 pendente)');
-  }
-  if ((cls.failedPages || 0) > (summary.failedPages || 0)) {
-    extraReasons.push(
-      `a reverificação do PDF gerado encontrou ${cls.failedPages} ` +
-      'página(s) com falha de leitura/OCR');
-  }
-  if (!extraReasons.length) return summary;
+  const outputNeedsText = Boolean(cls.needsLocalText || cls.missingTextLayer ||
+    textLayerPages === 0 ||
+    (pagesWithoutText !== null && pagesWithoutText !== undefined &&
+      pagesWithoutText > 0 && summary.needsOcr));
+  const needsStage3 = Boolean(summary.needsStage3 || outputNeedsText);
+  const missingTextLayer = Boolean(summary.missingTextLayer ||
+    cls.missingTextLayer || textLayerPages === 0);
 
-  const reasons = [...(summary.reasons || []), ...extraReasons];
-  const textLayerPages = summary.textLayerPages !== null &&
-    summary.textLayerPages !== undefined
-    ? summary.textLayerPages
-    : cls.textLayerPages;
-  const merged = {
+  const changed =
+    remaining !== (summary.remainingSpreadSheets || 0) ||
+    uncertain !== (summary.uncertainSpreadPages || 0) ||
+    failedPages !== (summary.failedPages || 0) ||
+    textLayerPages !== summary.textLayerPages ||
+    pagesWithoutText !== summary.pagesWithoutText ||
+    needsStage3 !== Boolean(summary.needsStage3) ||
+    missingTextLayer !== Boolean(summary.missingTextLayer);
+  if (!changed) return summary;
+
+  const remainingRotatedSheets = Math.min(remaining,
+    Math.max(summary.remainingRotatedSheets || 0,
+      capAt(cls.rotatedSpreadPagesCount || 0, auditPages)));
+  const uncertainSpreadPages = remaining > 0
+    ? Math.min(uncertain, remaining) : uncertain;
+  const remainingLandscapePages = auditLandscape !== null
+    ? Math.max(summary.remainingLandscapePages || 0, auditLandscape)
+    : summary.remainingLandscapePages;
+  const partial = Boolean(remaining > 0 || uncertainSpreadPages > 0 ||
+    needsStage3 || missingTextLayer || failedPages > 0 || summary.partial);
+  const manualEligible = Boolean(summary.manualEligible || remaining > 0 ||
+    uncertainSpreadPages > 0 || missingTextLayer || failedPages > 0);
+  const built = buildCorrectionReports({
+    created: true,
+    complete: false,
+    partial,
+    keptPreviousBetter: Boolean(summary.keptPreviousBetter),
+    remainingSpreadSheets: remaining,
+    remainingRotatedSheets,
+    uncertainSpreadPages,
+    remainingLandscapePages,
+    pagesWithoutText,
+    textLayerPages,
+    pagesOcred: summary.pagesOcred,
+    failedPages,
+    separatedSheets: summary.separatedSheets,
+    originalPages: summary.originalPages || 0,
+    outputPages: summary.outputPages || auditPages,
+    needsStage3,
+    missingTextLayer,
+    unconfirmedTextLayer: Boolean(summary.unconfirmedTextLayer &&
+      textLayerPages === null),
+    unconfirmedSpreads: false,
+    nativeComplete: summary.nativeComplete,
+    nativePartial: partial,
+    groupedReasons: summary.groupedReasons || [],
+    attemptsUsed: summary.attemptsUsed || 0,
+    attemptsReport: summary.attemptsReport || [],
+    replacedPreviousCount: summary.replacedPreviousCount || 0,
+    previousDeletionFailures: summary.previousDeletionFailures || [],
+    manualEligible
+  });
+  return {
     ...summary,
     complete: false,
-    partial: true,
+    partial,
     remainingSpreadSheets: remaining,
-    uncertainSpreadPages: uncertain,
-    failedPages: Math.max(summary.failedPages || 0, cls.failedPages || 0),
-    needsStage3: Boolean(summary.needsStage3 || outputNeedsText),
-    missingTextLayer: Boolean(summary.missingTextLayer || cls.missingTextLayer),
+    remainingRotatedSheets,
+    remainingLandscapePages,
+    uncertainSpreadPages,
+    failedPages,
+    needsStage3,
+    missingTextLayer,
     textLayerPages,
-    manualEligible: Boolean(summary.manualEligible || remaining > 0 ||
-      uncertain > 0 || cls.missingTextLayer || cls.failedPages > 0),
-    reasons
+    pagesWithoutText,
+    manualEligible,
+    reasons: built.reasons,
+    groupedReasons: built.groupedReasons,
+    sheetReportSummary: built.sheetReportSummary,
+    attemptsSummary: built.attemptsSummary,
+    previousDeletionSummary: built.previousDeletionSummary,
+    report: built.report,
+    shortReport: built.shortReport,
+    noteReport: built.noteReport,
+    logHeadline: built.logHeadline
   };
-  merged.report =
-    'Correção parcial — o livro ainda não está pronto: ' +
-    `${reasons.join('; ')}. ` +
-    'O PDF gerado foi salvo, mas o original continua visível e o livro ' +
-    'não entra em Já Prontos. Rode a correção local (etapas 1 a 3)' +
-    (merged.manualEligible
-      ? ' ou use Editar manualmente nas folhas pendentes.'
-      : '.');
-  // Tentativas e exclusão do anterior sobrevivem ao rebaixamento a
-  // parcial: são parte do que aconteceu, não do veredito.
-  merged.report = appendUniqueSentence(merged.report,
-    summary.sheetReportSummary);
-  merged.report = appendUniqueSentence(merged.report,
-    summary.attemptsSummary ||
-    formatAttemptsSummary(summary.attemptsUsed, summary.attemptsReport));
-  merged.report = appendUniqueSentence(merged.report,
-    summary.previousDeletionSummary ||
-    formatPreviousDeletionSummary(summary.replacedPreviousCount,
-      summary.previousDeletionFailures));
-  const attemptsBit = count(summary.attemptsUsed) > 1
-    ? ` em ${count(summary.attemptsUsed)} tentativas` : '';
-  const deletionBit = (summary.previousDeletionFailures || []).length
-    ? ' A versão anterior não pôde ser excluída e continua no aparelho (pode aparecer duplicada).'
-    : (count(summary.replacedPreviousCount) > 0
-      ? ' A versão anterior foi excluída; fica só esta.'
-      : '');
-  merged.shortReport = `Correção parcial${attemptsBit}: ` +
-    `${extraReasons[0] || reasons[0] || 'ainda há pendência'}; ` +
-    `o original continua visível.${deletionBit}`;
-  merged.noteReport = `Pendente nesta correção: ${reasons.join('; ')}.` +
-    (summary.sheetReportSummary ? ` ${summary.sheetReportSummary}` : '') +
-    (summary.attemptsSummary ? ` ${summary.attemptsSummary}` : '') +
-    (summary.previousDeletionSummary
-      ? ` ${summary.previousDeletionSummary}` : '');
-  return merged;
 }
 
 export function classifyPdfAudit(book = {}, audit = null) {
@@ -746,8 +1406,16 @@ export function classifyPdfAudit(book = {}, audit = null) {
     ? Math.max(count(audit.rotatedSpreadPagesCount), count(audit.rotatedSpreadPages)) : 0;
   const singleVerticalPagesCount = detailedLayoutChecked
     ? Math.max(count(audit.singleVerticalPagesCount), count(audit.singleVerticalPages)) : 0;
-  const uncertainSpreadPagesCount = detailedLayoutChecked
+  let uncertainSpreadPagesCount = detailedLayoutChecked
     ? Math.max(count(audit.uncertainSpreadPagesCount), count(audit.uncertainSpreadPages)) : 0;
+  const auditPageTotal = count(audit && audit.pageCount) ||
+    count(book && book.totalPages);
+  // Teto físico: nenhuma contagem de folhas passa do total do livro.
+  if (auditPageTotal > 0) {
+    normalSpreadPagesCount = capAt(normalSpreadPagesCount, auditPageTotal);
+    rotatedSpreadPagesCount = capAt(rotatedSpreadPagesCount, auditPageTotal);
+    uncertainSpreadPagesCount = capAt(uncertainSpreadPagesCount, auditPageTotal);
+  }
   if (detailedLayoutChecked) {
     // Reconciliação com os agregados da MESMA lógica detalhada: se o
     // nativo marcou folha girada/dupla no agregado mas o detalhado veio
@@ -764,46 +1432,112 @@ export function classifyPdfAudit(book = {}, audit = null) {
       normalSpreadPagesCount += aggregateSpread - detailedSpread;
     }
   }
-  // Completude gravada da última correção: folha dupla restante volta
-  // para a etapa 2 mesmo se as contagens da auditoria vierem zeradas.
-  const remainingSpreadSheets = firstCount(audit, REMAINING_SPREAD_FIELDS).value;
-  const remainingRotatedSheets = firstCount(audit, REMAINING_ROTATED_FIELDS).value;
-  if (remainingRotatedSheets > rotatedSpreadPagesCount) {
-    rotatedSpreadPagesCount = remainingRotatedSheets;
+  // Completude gravada da última correção é a contagem do PDF GERADO:
+  // selos, nota e filas usam esse número, sem somar com a auditoria
+  // antiga do original ("45 na auditoria + 13 restantes" no cartão).
+  // Campo ausente/-1 = não medido; aí vale a auditoria detalhada.
+  const remainingFieldAudit = firstCount(audit, REMAINING_SPREAD_FIELDS);
+  const rotatedFieldAudit = firstCount(audit, REMAINING_ROTATED_FIELDS);
+  const landscapeFieldAudit = firstCount(audit, LANDSCAPE_FIELDS);
+  const remainingLandscapePages = landscapeFieldAudit.present
+    ? capAt(landscapeFieldAudit.value, auditPageTotal) : null;
+  let remainingSpreadSheets = remainingFieldAudit.present
+    ? capAt(remainingFieldAudit.value, auditPageTotal) : null;
+  let remainingRotatedSheets = rotatedFieldAudit.present
+    ? capAt(rotatedFieldAudit.value, auditPageTotal) : null;
+  if (remainingLandscapePages !== null && remainingRotatedSheets !== null) {
+    remainingSpreadSheets = capAt(
+      remainingLandscapePages + remainingRotatedSheets, auditPageTotal);
+  } else if (remainingSpreadSheets !== null &&
+      remainingLandscapePages !== null) {
+    remainingSpreadSheets = Math.max(
+      remainingSpreadSheets, remainingLandscapePages);
+    if (rotatedSpreadPagesCount === 0 && remainingRotatedSheets === null) {
+      // Sem girada: dupla restante seria paisagem. 0 paisagem = 0
+      // dupla restante; o pendente, se houver, é OCR (caso Resenha).
+      remainingSpreadSheets = Math.min(
+        remainingSpreadSheets, remainingLandscapePages);
+    }
+  } else if (remainingSpreadSheets === null &&
+      remainingLandscapePages !== null) {
+    remainingSpreadSheets = capAt(
+      remainingLandscapePages + (remainingRotatedSheets || 0),
+      auditPageTotal);
   }
-  const detailedSpreadTotal = normalSpreadPagesCount + rotatedSpreadPagesCount;
-  const confirmedRemaining = Math.max(
-    0, remainingSpreadSheets - uncertainSpreadPagesCount);
-  if (confirmedRemaining > detailedSpreadTotal) {
-    normalSpreadPagesCount += confirmedRemaining - detailedSpreadTotal;
+  if (remainingSpreadSheets !== null) {
+    // Breakdown das etapas reconciliado ao total medido: giradas são
+    // subconjunto, dúvida é subconjunto, deitadas são o resto.
+    if (remainingRotatedSheets !== null) {
+      rotatedSpreadPagesCount = Math.min(
+        remainingRotatedSheets, remainingSpreadSheets);
+    } else {
+      rotatedSpreadPagesCount = Math.min(
+        rotatedSpreadPagesCount, remainingSpreadSheets);
+      remainingRotatedSheets = rotatedSpreadPagesCount;
+    }
+    uncertainSpreadPagesCount = remainingSpreadSheets > 0
+      ? Math.min(uncertainSpreadPagesCount, remainingSpreadSheets)
+      : uncertainSpreadPagesCount;
+    const confirmedRemaining = Math.max(
+      0, remainingSpreadSheets - uncertainSpreadPagesCount);
+    if (rotatedSpreadPagesCount > confirmedRemaining) {
+      rotatedSpreadPagesCount = confirmedRemaining;
+      remainingRotatedSheets = rotatedSpreadPagesCount;
+    }
+    normalSpreadPagesCount = Math.max(
+      0, confirmedRemaining - rotatedSpreadPagesCount);
+  } else {
+    remainingSpreadSheets = normalSpreadPagesCount +
+      rotatedSpreadPagesCount + uncertainSpreadPagesCount;
+    remainingSpreadSheets = capAt(remainingSpreadSheets, auditPageTotal);
+    remainingRotatedSheets = rotatedSpreadPagesCount;
   }
   const spreadPagesCount = normalSpreadPagesCount + rotatedSpreadPagesCount;
   const hasSpreadPages = spreadPagesCount > 0;
   const legacySpreadHint = Boolean(!detailedLayoutChecked && audit && audit.hasSpreadPages);
   const legacyRotationHint = Boolean(!detailedLayoutChecked && audit && audit.needsRotation);
-  const failedPages = count(audit && audit.failedPages);
+  const failedPages = capAt(count(audit && audit.failedPages), auditPageTotal);
 
   const correctionComplete = firstBool(audit, [
     'complete', 'isComplete', 'correctionComplete', 'completed'
   ]);
   const textLayerField = firstCount(audit, TEXT_LAYER_FIELDS);
-  const textLayerPages = textLayerField.present ? textLayerField.value : null;
+  const textLayerPages = textLayerField.present
+    ? capAt(textLayerField.value, auditPageTotal) : null;
   const pagesOcredField = firstCount(audit, PAGES_OCRED_FIELDS);
-  const pagesOcred = pagesOcredField.present ? pagesOcredField.value : null;
-  const auditPageCount = count(audit && audit.pageCount) ||
-    count(book && book.totalPages);
+  const pagesOcred = pagesOcredField.present
+    ? capAt(pagesOcredField.value, auditPageTotal) : null;
+  const pagesWithoutFieldAudit = firstCount(audit, PAGES_WITHOUT_TEXT_FIELDS);
+  let pagesWithoutText = pagesWithoutFieldAudit.present
+    ? capAt(pagesWithoutFieldAudit.value, auditPageTotal) : null;
+  if (pagesWithoutText !== null && textLayerPages !== null &&
+      auditPageTotal > 0 &&
+      textLayerPages + pagesWithoutText > auditPageTotal) {
+    pagesWithoutText = Math.max(0, auditPageTotal - textLayerPages);
+  }
+  const blankPagesAudit = capAt(
+    firstCount(audit, ['blankPages', 'blankPageCount']).value, auditPageTotal);
+  if (pagesWithoutText !== null && blankPagesAudit > 0) {
+    pagesWithoutText = Math.max(0, pagesWithoutText - blankPagesAudit);
+  }
+  const auditPageCount = auditPageTotal;
   // Saída registrada como texto bom mas sem nenhuma página com camada de
   // texto é parcial da etapa 3, não livro pronto (caso Resenha).
   const missingTextLayer = Boolean(
-    textLayerPages === 0 && auditPageCount > 0 &&
-    (ocrStatus === 'digital' || ocrStatus === 'ocr_cached'));
+    auditPageCount > 0 &&
+    (textLayerPages === 0 ||
+      (pagesWithoutText !== null && pagesWithoutText >= auditPageTotal)) &&
+    (ocrStatus === 'digital' || ocrStatus === 'ocr_cached' ||
+      ocrStatus === 'needs_local' || ocrStatus === 'needs_ocr'));
   const textReady = (ocrStatus === 'digital' || ocrStatus === 'ocr_cached') &&
     failedPages === 0 && !missingTextLayer;
   const needsOcr = ocrStatus === 'needs_ocr';
   // Página que falhou na leitura também é texto faltando: entra na etapa 3
   // local em vez de ficar só no cartão sem fila nenhuma.
   const needsLocalText = ocrStatus === 'needs_local' || needsOcr ||
-    failedPages > 0 || missingTextLayer;
+    failedPages > 0 || missingTextLayer ||
+    (pagesWithoutText !== null && pagesWithoutText > 0 &&
+      correctionComplete === false);
   const uncertainSpread = uncertainSpreadPagesCount > 0;
 
   // Tentativas do algoritmo local (registradas no banco de auditoria).
@@ -820,8 +1554,10 @@ export function classifyPdfAudit(book = {}, audit = null) {
   // num caminho parcial.
   const nativeManualEligible = Boolean(audit && audit.manualEligible);
   const partialCorrection = Boolean(
-    correctionComplete === false || remainingSpreadSheets > 0 ||
-    remainingRotatedSheets > 0 || missingTextLayer ||
+    correctionComplete === false ||
+    (remainingFieldAudit.present && remainingSpreadSheets > 0) ||
+    (rotatedFieldAudit.present && remainingRotatedSheets > 0) ||
+    missingTextLayer ||
     localLastResult === 'partial');
 
   const stage1RotatedSpread = rotatedSpreadPagesCount > 0;
@@ -880,6 +1616,12 @@ export function classifyPdfAudit(book = {}, audit = null) {
     hasSpreadPages,
     remainingSpreadSheets,
     remainingRotatedSheets,
+    remainingLandscapePages,
+    pagesWithoutText,
+    // True só quando remaining veio de medição gravada do gerado;
+    // derivado da auditoria não marca correção parcial sozinho.
+    remainingSpreadSheetsMeasured: Boolean(remainingFieldAudit.present ||
+      landscapeFieldAudit.present),
     legacySpreadHint,
     legacyRotationHint,
     // Compatibilidade: needsRotation agora significa somente folha dupla

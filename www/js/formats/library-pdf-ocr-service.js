@@ -29,8 +29,12 @@ import {
   isCorrectedPdfBook,
   normalizeCorrectionAttempts,
   normalizePreviousDeletion,
+  normalizeKeptPreviousBetter,
+  groupNativeReasons,
+  formatGroupedReasons,
   formatAttemptsSummary,
-  formatPreviousDeletionSummary
+  formatPreviousDeletionSummary,
+  KEPT_PREVIOUS_BETTER_MSG
 } from '../ai/library-pdf-layout-classification.js';
 
 // Reexportado: motor/tela já importam daqui; a definição é única na
@@ -102,7 +106,9 @@ function withCorrectionVerdict(res, context, { keepNativeOk = false } = {}) {
   const cleanRes = {
     ...res,
     sheetReport: cleanSheetReport(res.sheetReport),
+    sheetReportDetail: cleanSheetReport(res.sheetReportDetail),
     ocrFailureReport: cleanSheetReport(res.ocrFailureReport),
+    ocrFailureReportDetail: cleanSheetReport(res.ocrFailureReportDetail),
     incompleteReasons: cleanNativeTextList(res.incompleteReasons,
       'correção parcial: confira as folhas pendentes'),
     attemptsReport: cleanNativeTextList(res.attemptsReport,
@@ -115,7 +121,11 @@ function withCorrectionVerdict(res, context, { keepNativeOk = false } = {}) {
   const nativeMessage = cleanNativeNote(res.message, '');
   return {
     ...cleanRes,
-    ok: keepNativeOk ? Boolean(res.ok) : summary.complete,
+    ok: keepNativeOk
+      ? Boolean(res.ok || summary.keptPreviousBetter)
+      : summary.complete,
+    created: summary.created,
+    keptPreviousBetter: summary.keptPreviousBetter,
     complete: summary.complete,
     partial: summary.partial,
     remainingSpreadSheets: summary.remainingSpreadSheets,
@@ -132,6 +142,7 @@ function withCorrectionVerdict(res, context, { keepNativeOk = false } = {}) {
     missingTextLayer: summary.missingTextLayer,
     manualEligible: summary.manualEligible,
     sheetReport: summary.sheetReport,
+    groupedReasons: summary.groupedReasons,
     sheetReportSummary: summary.sheetReportSummary,
     attemptsUsed: summary.attemptsUsed,
     attemptsReport: summary.attemptsReport,
@@ -144,7 +155,8 @@ function withCorrectionVerdict(res, context, { keepNativeOk = false } = {}) {
     nativeMessage,
     message: summary.report,
     shortMessage: summary.shortReport,
-    noteMessage: summary.noteReport
+    noteMessage: summary.noteReport,
+    logHeadline: summary.logHeadline
   };
 }
 
@@ -1132,17 +1144,22 @@ export async function applyManualSpreadFix(book, specs, options = {}) {
       correctionContext(book, options, 'manual'),
       { keepNativeOk: true });
     return {
-      ok: Boolean(res && res.ok),
-      outputPath: String((res && res.outputPath) || ''),
+      ok: Boolean((res && res.ok) || verdict.keptPreviousBetter),
+      outputPath: verdict.outputPath ||
+        String((res && res.outputPath) || ''),
       message: verdict.created
         ? verdict.message
         : cleanNativeNote(res && res.message,
           'A correção manual não pôde ser concluída. Suas marcações foram preservadas para tentar de novo.'),
       created: verdict.created,
+      keptPreviousBetter: verdict.keptPreviousBetter,
       complete: verdict.complete,
       partial: verdict.partial,
       remainingSpreadSheets: verdict.remainingSpreadSheets,
+      remainingLandscapePages: verdict.remainingLandscapePages,
+      pagesWithoutText: verdict.pagesWithoutText,
       textLayerPages: verdict.textLayerPages,
+      groupedReasons: verdict.groupedReasons,
       sheetReportSummary: verdict.sheetReportSummary,
       manualEligible: verdict.manualEligible,
       attemptsUsed: verdict.attemptsUsed,
@@ -1151,7 +1168,8 @@ export async function applyManualSpreadFix(book, specs, options = {}) {
       previousDeletionFailures: verdict.previousDeletionFailures,
       shortMessage: verdict.shortMessage,
       noteMessage: verdict.noteMessage,
-      outputPages: Number(res && res.outputPages) || 0,
+      logHeadline: verdict.logHeadline,
+      outputPages: verdict.outputPages || Number(res && res.outputPages) || 0,
       fileName: String((res && res.fileName) || '')
     };
   } finally {
@@ -1209,18 +1227,23 @@ export async function applyManualOcrRegions(book, regionsByPage, options = {}) {
       correctionContext(book, { ...options, needsOcr: true }, 'manual-ocr'),
       { keepNativeOk: true });
     return {
-      ok: Boolean(res && res.ok),
-      outputPath: String((res && res.outputPath) || ''),
+      ok: Boolean((res && res.ok) || verdict.keptPreviousBetter),
+      outputPath: verdict.outputPath ||
+        String((res && res.outputPath) || ''),
       message: verdict.created
         ? verdict.message
         : cleanNativeNote(res && res.message,
           'O OCR manual por regiões não pôde ser concluído. Suas marcações foram preservadas para tentar de novo.'),
-      pagesOcred: Number(res && res.pagesOcred) || 0,
+      pagesOcred: verdict.pagesOcred ?? (Number(res && res.pagesOcred) || 0),
       created: verdict.created,
+      keptPreviousBetter: verdict.keptPreviousBetter,
       complete: verdict.complete,
       partial: verdict.partial,
       remainingSpreadSheets: verdict.remainingSpreadSheets,
+      remainingLandscapePages: verdict.remainingLandscapePages,
+      pagesWithoutText: verdict.pagesWithoutText,
       textLayerPages: verdict.textLayerPages,
+      groupedReasons: verdict.groupedReasons,
       sheetReportSummary: verdict.sheetReportSummary,
       manualEligible: verdict.manualEligible,
       attemptsUsed: verdict.attemptsUsed,
@@ -1229,6 +1252,7 @@ export async function applyManualOcrRegions(book, regionsByPage, options = {}) {
       previousDeletionFailures: verdict.previousDeletionFailures,
       shortMessage: verdict.shortMessage,
       noteMessage: verdict.noteMessage,
+      logHeadline: verdict.logHeadline,
       fileName: String((res && res.fileName) || '')
     };
   } finally {
@@ -1311,54 +1335,154 @@ export async function reviewCorrectedPdf(book, options = {}) {
         getEffectivePdfOutputDir(),
       categoryPath: bookCategoryOf(book, options)
     });
-    const defectsAfter = Math.max(0, Math.trunc(Number(
-      res && res.defectsAfter) || 0));
+    const countField = (names) => {
+      for (const name of names) {
+        if (res && res[name] !== undefined && res[name] !== null &&
+            res[name] !== '' && Number(res[name]) >= 0) {
+          return Math.max(0, Math.trunc(Number(res[name]) || 0));
+        }
+      }
+      return null;
+    };
+    const pages = countField(['pages', 'outputPages', 'pageCount']) || 0;
+    const capPages = (v) => (v === null ? null
+      : (pages > 0 ? Math.min(v, pages) : v));
+    const defectsAfterRaw = countField(['defectsAfter', 'defects']);
+    const defectsAfter = defectsAfterRaw === null ? 0 : defectsAfterRaw;
+    // Contagens do PDF corrigido real (o mantido, se o reparo pior foi
+    // descartado): uma fonte, com teto nas páginas, sem somar relato.
+    const remainingLandscapePages = capPages(countField([
+      'remainingLandscapePages', 'remainingSpreadSheets']));
+    const remainingSpreadSheets = remainingLandscapePages;
+    const pagesWithoutText = capPages(countField(['pagesWithoutText']));
+    const textLayerPages = capPages(countField(['textLayerPages']));
+    const keptPreviousBetter = normalizeKeptPreviousBetter(res || {});
+    const repaired = Boolean(res && res.repaired) && !keptPreviousBetter;
     // Aprovado só sem defeito restante: contagem contraditória vence o
     // selo, e mensagem antiga de "não concluída" não vence aprovação.
     const approved = Boolean(res && res.approved) && defectsAfter === 0 &&
-      !(res && res.complete === false);
-    const repaired = Boolean(res && res.repaired);
+      !(res && res.complete === false) &&
+      !(remainingLandscapePages > 0) && !(pagesWithoutText > 0);
     const outputPath = String((res && (res.outputPath || res.newPath ||
+      res.keptPreviousPath ||
       (res.registeredBook && res.registeredBook.path))) ||
-      (repaired ? bookPathOf(book) : ''));
+      bookPathOf(book));
     const { attemptsUsed, attemptsReport } = normalizeCorrectionAttempts({
       ...(res || {}),
       attemptsReport: cleanNativeTextList(res && res.attemptsReport,
         'tentativa registrada sem detalhe legível')
     });
-    const { replacedPreviousCount, previousDeletionFailures } =
-      normalizePreviousDeletion({
-        ...(res || {}),
-        previousDeletionFailures: cleanNativeTextList(
-          res && res.previousDeletionFailures,
-          'não foi possível excluir a versão anterior; ela continua no aparelho')
-      });
+    const deletion = normalizePreviousDeletion({
+      ...(res || {}),
+      previousDeletionFailures: cleanNativeTextList(
+        res && res.previousDeletionFailures,
+        'não foi possível excluir a versão anterior; ela continua no aparelho')
+    });
+    const replacedPreviousCount = keptPreviousBetter
+      ? 0 : deletion.replacedPreviousCount;
+    const previousDeletionFailures = keptPreviousBetter
+      ? [] : deletion.previousDeletionFailures;
     const attemptsSummary = formatAttemptsSummary(attemptsUsed, attemptsReport);
     const previousDeletionSummary = formatPreviousDeletionSummary(
       replacedPreviousCount, previousDeletionFailures);
     const nativeMessage = cleanNativeNote(res && res.message, '');
-    const nativeContradicts = approved &&
-      /(não conclu|nao conclu|parcial|pendência|pendencia)/i.test(nativeMessage);
-    const baseMessage = approved
-      ? 'Revisor: livro corrigido aprovado, sem defeitos nas páginas conferidas' +
-        (repaired ? ' após o reparo automático' : '') + '.'
-      : 'Revisor: o corrigido ainda tem pendência para edição manual. ' +
-        'Não é livro pronto e o original continua visível.';
-    const detailMessage = nativeMessage && !nativeContradicts &&
-        !baseMessage.toLowerCase().includes(nativeMessage.toLowerCase().slice(0, 32))
-      ? ` ${nativeMessage}` : '';
-    const message = [baseMessage + detailMessage, attemptsSummary,
-      previousDeletionSummary].filter(Boolean).join(' ');
+
+    // Motivos agrupados: detalhe página a página quando houver, senão
+    // o relatório já agrupado do nativo — nunca os dois somados.
+    const rawReport = (Array.isArray(res && res.reviewReportDetail) &&
+        res.reviewReportDetail.length)
+      ? res.reviewReportDetail
+      : (Array.isArray(res && res.sheetReportDetail) &&
+          res.sheetReportDetail.length)
+        ? res.sheetReportDetail
+        : (res && (res.reviewReport || res.sheetReport));
+    const groupedReasons = groupNativeReasons(
+      cleanSheetReport(rawReport) || []);
+    const motivosReport = formatGroupedReasons(groupedReasons,
+      { maxGroups: 6, maxSheets: 8 });
+    const motivosNote = formatGroupedReasons(groupedReasons,
+      { maxGroups: 3, maxSheets: 6 });
+    const reviewReport = groupedReasons.slice(0, 8).map((g) =>
+      formatGroupedReasons([g], { maxGroups: 1 }));
+
+    const pendencyBits = [];
+    if (remainingLandscapePages > 0) {
+      pendencyBits.push(
+        `restam ${remainingLandscapePages} folha(s) dupla(s) sem separar`);
+    }
+    if (pagesWithoutText > 0) {
+      pendencyBits.push(
+        `${pagesWithoutText} página(s) ainda sem camada de texto ` +
+        '(etapa 3 pendente)');
+    }
+    const otherDefects = [
+      ['slicePages', 'página(s)-fatia'],
+      ['edgeCutPages', 'página(s) com conteúdo cortado na borda'],
+      ['grayBandPages', 'página(s) com faixa de scanner'],
+      ['incoherentGeometryPages', 'página(s) com geometria incoerente']
+    ];
+    for (const [field, label] of otherDefects) {
+      const value = capPages(countField([field]));
+      if (value > 0) pendencyBits.push(`${value} ${label}`);
+    }
+    const pendency = pendencyBits.length
+      ? pendencyBits.join('; ')
+      : (approved ? '' : 'pendência para edição manual');
+
     const attemptsBit = attemptsUsed > 1 ? ` em ${attemptsUsed} tentativas` : '';
     const deletionBit = previousDeletionFailures.length
       ? ' A versão anterior não pôde ser excluída e continua no aparelho (pode aparecer duplicada).'
       : (replacedPreviousCount > 0
         ? ' A versão anterior foi excluída; fica só esta.'
         : '');
-    const shortMessage = (approved
-      ? `Revisor: corrigido aprovado${attemptsBit}.`
-      : `Revisor: pendência restante${attemptsBit}; vai para edição manual.`) +
-      deletionBit;
+    let message;
+    let shortMessage;
+    let noteMessage;
+    let logHeadline;
+    if (keptPreviousBetter && !approved) {
+      message = `Revisor: ${KEPT_PREVIOUS_BETTER_MSG} ` +
+        `Pendência da versão mantida: ${pendency}.` +
+        (motivosReport ? ` Motivos agrupados: ${motivosReport}.` : '') +
+        ' Não é livro pronto; o original continua visível.';
+      shortMessage = 'Revisor: reparo pior descartado; o corrigido ' +
+        `anterior, melhor, foi mantido${attemptsBit}. Pendência: ${pendencyBits[0] || pendency}.`;
+      noteMessage = 'Revisor manteve o corrigido anterior (o reparo ' +
+        `ficou pior e foi descartado). Pendente: ${pendency}.` +
+        (motivosNote ? ` Motivos agrupados: ${motivosNote}.` : '') +
+        ' Use Editar manualmente nas folhas pendentes.';
+      logHeadline = `Revisor: anterior melhor mantido — ${pendencyBits[0] || pendency}`;
+    } else if (approved) {
+      message = 'Revisor: livro corrigido aprovado, sem defeitos nas ' +
+        'páginas conferidas' +
+        (repaired ? ' após o reparo automático' : '') +
+        (keptPreviousBetter
+          ? '; a versão mantida já estava melhor e nada foi substituído'
+          : '') + '.' +
+        (pages > 0 ? ` ${pages} página(s) conferida(s)` : '') +
+        (textLayerPages !== null
+          ? `, ${textLayerPages} com camada de texto.` : '.');
+      shortMessage = `Revisor: corrigido aprovado${attemptsBit}.` + deletionBit;
+      noteMessage = 'Revisado e aprovado página por página' +
+        (pages > 0 ? ` (${pages} página(s))` : '') + '.' +
+        (previousDeletionFailures.length
+          ? ' A versão anterior não pôde ser excluída e continua no aparelho (pode aparecer duplicada).'
+          : '');
+      logHeadline = 'Revisor: aprovado' +
+        (pages > 0 ? ` (${pages} página(s))` : '');
+    } else {
+      message = 'Revisor: o corrigido ainda tem pendência para edição ' +
+        `manual: ${pendency}.` +
+        (motivosReport ? ` Motivos agrupados: ${motivosReport}.` : '') +
+        ' Não é livro pronto e o original continua visível.';
+      shortMessage = `Revisor: pendência restante${attemptsBit}: ` +
+        `${pendencyBits[0] || pendency}; vai para edição manual.` + deletionBit;
+      noteMessage = `Revisor encontrou pendência: ${pendency}.` +
+        (motivosNote ? ` Motivos agrupados: ${motivosNote}.` : '') +
+        ' Use Editar manualmente nas folhas pendentes.';
+      logHeadline = `Revisor: pendência — ${pendencyBits[0] || pendency}`;
+    }
+    message = [message, attemptsSummary, previousDeletionSummary]
+      .filter(Boolean).join(' ');
     recordPdfReviewedBadge(outputPath || bookPathOf(book), approved);
     if (repaired || replacedPreviousCount > 0 ||
         previousDeletionFailures.length) {
@@ -1369,25 +1493,32 @@ export async function reviewCorrectedPdf(book, options = {}) {
       ok: true,
       approved,
       repaired,
+      keptPreviousBetter,
+      created: repaired,
       outputPath,
       manualEligible: !approved,
       complete: approved,
       partial: !approved,
       defectsAfter,
+      pages,
+      outputPages: pages,
+      remainingSpreadSheets,
+      remainingLandscapePages,
+      pagesWithoutText,
+      textLayerPages,
+      groupedReasons,
       attemptsUsed,
       attemptsReport,
       attemptsSummary,
       replacedPreviousCount,
       previousDeletionFailures,
       previousDeletionSummary,
-      reviewReport: cleanNativeTextList(res && res.reviewReport,
-        'pendência sem detalhe legível; confira na edição manual') || [],
+      reviewReport,
       nativeMessage,
       message,
       shortMessage,
-      noteMessage: approved
-        ? `Revisado e aprovado página por página.${attemptsSummary ? ` ${attemptsSummary}` : ''}${previousDeletionSummary ? ` ${previousDeletionSummary}` : ''}`
-        : `Revisor encontrou pendência para edição manual.${attemptsSummary ? ` ${attemptsSummary}` : ''}${previousDeletionSummary ? ` ${previousDeletionSummary}` : ''}`
+      noteMessage,
+      logHeadline
     };
   } finally {
     unsubscribe();

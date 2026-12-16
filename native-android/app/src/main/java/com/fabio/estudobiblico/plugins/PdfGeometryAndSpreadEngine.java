@@ -1,5 +1,6 @@
 package com.fabio.estudobiblico.plugins;
 
+import android.app.ActivityManager;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -47,6 +48,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Motor nativo complementar 100% OFF-LINE (0 tokens) para PDFs da Biblioteca (v6.4):
@@ -82,6 +84,46 @@ public class PdfGeometryAndSpreadEngine {
     private final Object ocrLock = new Object();
     private volatile boolean pdfBoxReady = false;
     private TextRecognizer recognizer = null;
+    /**
+     * Serializa TODO o trabalho pesado de PDF (auditoria, separador,
+     * correção, revisor, manuais): duas tarefas pesadas ao mesmo tempo
+     * (ex.: auditoria + revisão de livro de 159 págs.) somam PdfRenderer
+     * + PDFBox + ML Kit e podem matar o processo por memória (LMK),
+     * fechando o app sem exceção Java para capturar. Reentrante: o
+     * ciclo que chama o separador/OCR na mesma thread não trava.
+     */
+    private final ReentrantLock heavyPdfLock = new ReentrantLock();
+
+    /**
+     * Memória apertada para tentar MAIS uma passada pesada (reparo,
+     * refaz, OCR em maior resolução)? Heap Java sem folga, sistema em
+     * lowMemory ou pouca RAM disponível = pular a tentativa extra e
+     * relatar em pt-BR mantendo a melhor versão, em vez de tentar e o
+     * processo morrer por memória fechando o aplicativo.
+     */
+    boolean isMemoryTightForHeavyPass() {
+        try {
+            Runtime rt = Runtime.getRuntime();
+            long heapHeadroom = rt.maxMemory() - (rt.totalMemory() - rt.freeMemory());
+            if (heapHeadroom < 40L * 1024L * 1024L) return true;
+            ActivityManager am = (ActivityManager)
+                appContext.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am != null) {
+                ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
+                am.getMemoryInfo(info);
+                if (info.lowMemory) return true;
+                if (info.availMem > 0 && info.availMem < 160L * 1024L * 1024L) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    static final String MEMORY_SKIP_NOTE =
+        "tentativa extra pulada por memória apertada no aparelho "
+        + "(para não fechar o aplicativo); mantida a melhor versão até ali";
 
     public PdfGeometryAndSpreadEngine(Context context, PdfTextCacheDb cacheDb) {
         this.appContext = context.getApplicationContext();
@@ -668,6 +710,15 @@ public class PdfGeometryAndSpreadEngine {
     }
 
     public JSObject auditPdfOffline(String rawPath, boolean forceRefresh) throws Exception {
+        heavyPdfLock.lock();
+        try {
+            return auditPdfOfflineLocked(rawPath, forceRefresh);
+        } finally {
+            heavyPdfLock.unlock();
+        }
+    }
+
+    private JSObject auditPdfOfflineLocked(String rawPath, boolean forceRefresh) throws Exception {
         ensurePdfBoxReady();
         File file = LibraryCatalogDb.resolveReadableFile(rawPath);
         if (file == null || !file.exists() || !file.isFile()) {
@@ -1273,6 +1324,22 @@ public class PdfGeometryAndSpreadEngine {
      * resolução, texto digital e imagens originais são preservados.
      */
     public JSObject splitConfirmedSpreadPages(
+        String rawPath,
+        double minAspectRatio,
+        boolean rightToLeft,
+        double overlapPct,
+        String customOutputDir
+    ) throws Exception {
+        heavyPdfLock.lock();
+        try {
+            return splitConfirmedSpreadPagesLocked(
+                rawPath, minAspectRatio, rightToLeft, overlapPct, customOutputDir);
+        } finally {
+            heavyPdfLock.unlock();
+        }
+    }
+
+    private JSObject splitConfirmedSpreadPagesLocked(
         String rawPath,
         double minAspectRatio,
         boolean rightToLeft,
@@ -2030,7 +2097,8 @@ public class PdfGeometryAndSpreadEngine {
                 noOp.put("uncertainSpreadPages", uncertainCount);
                 noOp.put("singleVerticalPages", singleVerticalCount);
                 noOp.put("blankHalfPages", blankHalfCount);
-                noOp.put("sheetReport", new JSONArray(sheetNotes));
+                noOp.put("sheetReport", groupedReportArray(sheetNotes));
+                noOp.put("sheetReportDetail", detailReportArray(sheetNotes));
                 noOp.put("firstUncertainSheet", firstUncertainSheet);
                 noOp.put("firstUncertainReason", firstUncertainReason);
                 noOp.put("remainingSpreadSheets", remainingSpreadSheets);
@@ -2135,6 +2203,7 @@ public class PdfGeometryAndSpreadEngine {
                     ? " • sem camada de texto: etapa 3 (OCR local) ainda pendente"
                     : " • " + splitStats.textLayerPages + " pág. com camada de texto") + ").";
             boolean splitComplete = remainingSpreadSheets == 0
+                && splitStats.remainingLandscapePages == 0
                 && splitStats.textLayerPages > 0
                 && splitStats.incoherentGeometryPages == 0;
             JSONArray splitReasons = new JSONArray();
@@ -2170,12 +2239,17 @@ public class PdfGeometryAndSpreadEngine {
             out.put("uncertainSpreadPages", uncertainCount);
             out.put("singleVerticalPages", singleVerticalCount);
             out.put("blankHalfPages", blankHalfCount);
-            out.put("sheetReport", new JSONArray(sheetNotes));
+            out.put("sheetReport", groupedReportArray(sheetNotes));
+            out.put("sheetReportDetail", detailReportArray(sheetNotes));
             out.put("firstUncertainSheet", firstUncertainSheet);
             out.put("firstUncertainReason", firstUncertainReason);
             out.put("keptSinglePages", keptSinglePages);
             out.put("rightToLeft", rightToLeft);
-            out.put("remainingSpreadSheets", remainingSpreadSheets);
+            out.put("pages", outputPages);
+            // Contagem do PDF GERADO real (paisagens únicas fora capa),
+            // sem somar dúvida esperada + derivado + reverificado. A
+            // dúvida da fonte segue em uncertainSpreadPages.
+            out.put("remainingSpreadSheets", splitStats.remainingLandscapePages);
             out.put("remainingLandscapePages", splitStats.remainingLandscapePages);
             out.put("textLayerPages", splitStats.textLayerPages);
             out.put("pagesWithoutText", splitStats.pagesWithoutText);
@@ -2449,7 +2523,12 @@ public class PdfGeometryAndSpreadEngine {
                             "Validação do PDF separado falhou: página de saída pequena demais. Nenhum arquivo foi gerado.");
                     }
                     if (rot != 0) stats.nonZeroRotationPages++;
-                    if (effW > effH * 1.16f) stats.remainingLandscapePages++;
+                    boolean coverOut = (outIdx - 1 == 0
+                        || outIdx - 1 == expectedOutputPages - 1)
+                        && expectedOutputPages > 4;
+                    if (effW > effH * 1.16f && !coverOut) {
+                        stats.remainingLandscapePages++;
+                    }
                     if (splitPerPage[i]) {
                         float halfRatio = effW / effH;
                         if (halfRatio < 0.30f || halfRatio > 1.08f) {
@@ -2484,28 +2563,246 @@ public class PdfGeometryAndSpreadEngine {
         }
     }
 
+    /**
+     * Conta caracteres não-espaço por página numa ÚNICA passada do
+     * PDFTextStripper. O jeito anterior (setStartPage/setEndPage +
+     * getText por página) reprocessava o documento página a página —
+     * em livro de 159 págs. eram 159 passadas sobre o PDFBox aberto,
+     * somando CPU/memória ao render de análise. writeString recebe o
+     * texto já agrupado; startPage(PDPage) marca a página corrente.
+     */
+    private static class PageTextCharCounter extends PDFTextStripper {
+        final int[] charsPerPage;
+        private int currentPage = -1;
+
+        PageTextCharCounter(int totalPages) throws IOException {
+            super();
+            setSortByPosition(true);
+            this.charsPerPage = new int[Math.max(0, totalPages)];
+        }
+
+        @Override
+        protected void startPage(PDPage page) throws IOException {
+            currentPage++;
+            super.startPage(page);
+        }
+
+        @Override
+        protected void writeString(String text, List<TextPosition> textPositions)
+            throws IOException {
+            if (text != null && currentPage >= 0
+                && currentPage < charsPerPage.length) {
+                charsPerPage[currentPage] += countNonSpace(text);
+            }
+            // Sem super.writeString: não acumula o livro inteiro em memória.
+        }
+    }
+
+    /** Caracteres de texto por página, 1 passada; falha = zeros. */
+    private static int[] countTextCharsPerPage(PDDocument doc) {
+        int total = doc.getNumberOfPages();
+        int[] zeros = new int[Math.max(0, total)];
+        try {
+            PageTextCharCounter counter = new PageTextCharCounter(total);
+            counter.getText(doc);
+            return counter.charsPerPage;
+        } catch (Throwable ignored) {
+            return zeros;
+        }
+    }
+
     /** Conta páginas com texto extraível (≥4 caracteres não-espaço). */
     private static void countTextLayerPages(PDDocument doc, GeneratedPdfStats stats) {
-        PDFTextStripper stripper;
-        try {
-            stripper = new PDFTextStripper();
-        } catch (Exception e) {
-            stats.pagesWithoutText += doc.getNumberOfPages();
-            return;
-        }
-        stripper.setSortByPosition(true);
-        int total = doc.getNumberOfPages();
-        for (int i = 1; i <= total; i++) {
-            int chars = 0;
-            try {
-                stripper.setStartPage(i);
-                stripper.setEndPage(i);
-                chars = countNonSpace(normalizeText(stripper.getText(doc)));
-            } catch (Exception ignored) {
-            }
-            if (chars >= 4) stats.textLayerPages++;
+        int[] chars = countTextCharsPerPage(doc);
+        for (int c : chars) {
+            if (c >= 4) stats.textLayerPages++;
             else stats.pagesWithoutText++;
         }
+    }
+
+    /**
+     * Avaliação LEVE de um PDF gerado (só geometria + camada de texto,
+     * sem renderizar página nenhuma): é a régua do "nunca substituir
+     * versão melhor por pior" no plugin, comparando a nova versão com
+     * a(s) anterior(es) do mesmo original sem somar pico de memória.
+     * Paisagem exclui capa/contracapa (1ª/última folha de livro com
+     * mais de 4 págs.), igual ao revisor.
+     */
+    public JSObject assessGeneratedPdfLight(String rawPath) throws Exception {
+        ensurePdfBoxReady();
+        File file = requirePdfFile(rawPath);
+        PDDocument doc = null;
+        try {
+            doc = PDDocument.load(file, MemoryUsageSetting.setupTempFileOnly());
+            int total = doc.getNumberOfPages();
+            if (total <= 0) {
+                throw new IllegalStateException("PDF sem páginas legíveis para avaliar.");
+            }
+            float[] effW = new float[total];
+            float[] effH = new float[total];
+            int[] rots = new int[total];
+            java.util.List<Float> portraitWidths = new java.util.ArrayList<>();
+            for (int i = 0; i < total; i++) {
+                PDPage pg = doc.getPage(i);
+                PDRectangle box = PdfOrientationAndLayoutHelper.getEffectiveBox(pg);
+                int rot = PdfOrientationAndLayoutHelper.normalizeRotation(pg.getRotation());
+                boolean swapped = rot == 90 || rot == 270;
+                effW[i] = swapped ? box.getHeight() : box.getWidth();
+                effH[i] = swapped ? box.getWidth() : box.getHeight();
+                rots[i] = rot;
+                if (effW[i] <= effH[i] * 1.16f) portraitWidths.add(effW[i]);
+            }
+            float medianW = medianFloat(portraitWidths);
+            int[] textChars = countTextCharsPerPage(doc);
+            int landscape = 0;
+            int slice = 0;
+            int incoherent = 0;
+            int rotated = 0;
+            int textLayer = 0;
+            int withoutText = 0;
+            for (int i = 0; i < total; i++) {
+                boolean coverSheet = (i == 0 || i == total - 1) && total > 4;
+                float ratio = effH[i] > 0f ? effW[i] / effH[i] : 0f;
+                if (ratio > 1.16f && !coverSheet) landscape++;
+                if (rots[i] != 0) rotated++;
+                if (!coverSheet && medianW > 0f && ratio <= 1.16f) {
+                    if (effW[i] < medianW * 0.55f || ratio < 0.42f) slice++;
+                    else if (Math.abs(effW[i] - medianW) > medianW * 0.12f) incoherent++;
+                }
+                if (textChars[i] >= 4) textLayer++;
+                else withoutText++;
+            }
+            int defects = landscape + slice + rotated + withoutText + incoherent;
+            int score = 1000 - 10 * landscape - 8 * slice - 6 * withoutText
+                - 4 * rotated - 2 * incoherent;
+            JSObject out = new JSObject();
+            out.put("ok", true);
+            out.put("path", file.getAbsolutePath());
+            out.put("pages", total);
+            out.put("remainingLandscapePages", landscape);
+            out.put("remainingSpreadSheets", landscape);
+            out.put("slicePages", slice);
+            out.put("incoherentGeometryPages", incoherent);
+            out.put("rotatedPages", rotated);
+            out.put("textLayerPages", textLayer);
+            out.put("pagesWithoutText", withoutText);
+            out.put("defects", defects);
+            out.put("score", score);
+            return out;
+        } finally {
+            closeQuietly(doc);
+        }
+    }
+
+    /**
+     * A versão nova está PIOR que a anterior do mesmo livro?
+     * - Perda catastrófica de texto (anterior pesquisável, nova sem
+     *   texto ou com menos da metade das páginas com texto): sempre
+     *   pior, inclusive na edição manual — foi o caso Resenha ("OCR
+     *   Local" com texto virou "Corrigido e Separado" com 0 caracteres).
+     * - Pontuação menor piorando paisagem, sem-texto ou fatia: pior no
+     *   automático; na edição manual exatamente como marcada o usuário
+     *   pode querer o resultado mesmo com pontuação menor, então só a
+     *   perda catastrófica de texto bloqueia (com aviso em pt-BR).
+     * Empate/melhor: pode substituir.
+     */
+    static boolean isWorseThanPrevious(
+        int newScore, int newLandscape, int newNoText, int newSlice, int newTextLayer,
+        int prevScore, int prevLandscape, int prevNoText, int prevSlice, int prevTextLayer,
+        boolean manualIntentional
+    ) {
+        boolean textCatastrophe = prevTextLayer >= 4
+            && (newTextLayer == 0 || newTextLayer * 2 < prevTextLayer);
+        if (textCatastrophe) return true;
+        if (manualIntentional) return false;
+        return newScore < prevScore
+            && (newLandscape > prevLandscape
+                || newNoText > prevNoText
+                || newSlice > prevSlice);
+    }
+
+    /**
+     * Agrupa relatório folha a folha por motivo: "motivo: N folha(s):
+     * 3, 5, 9..." em vez de repetir o mesmo motivo em parede de texto.
+     * Métricas entre parênteses/após ";" saem da chave do grupo (ficam
+     * no relatório detalhado, campo separado). Ordem de 1ª aparição.
+     */
+    static java.util.List<String> groupReportLines(java.util.List<String> lines) {
+        java.util.Map<String, java.util.List<Integer>> groups =
+            new java.util.LinkedHashMap<>();
+        java.util.List<String> ungrouped = new java.util.ArrayList<>();
+        if (lines != null) {
+            for (String line : lines) {
+                if (line == null || line.trim().isEmpty()) continue;
+                String t = line.trim();
+                int colon = t.indexOf(':');
+                String head = colon > 0 ? t.substring(0, colon).trim() : "";
+                int sheet = -1;
+                if (head.startsWith("Folha ") || head.startsWith("Página ")) {
+                    try {
+                        sheet = Integer.parseInt(
+                            head.substring(head.indexOf(' ') + 1).trim());
+                    } catch (Exception ignored) {
+                        sheet = -1;
+                    }
+                }
+                if (sheet < 0 || colon < 0) {
+                    ungrouped.add(t);
+                    continue;
+                }
+                String reason = t.substring(colon + 1).trim();
+                int cut = reason.length();
+                int paren = reason.indexOf(" (");
+                if (paren >= 0) cut = Math.min(cut, paren);
+                int semi = reason.indexOf(';');
+                if (semi >= 0) cut = Math.min(cut, semi);
+                reason = reason.substring(0, cut).trim();
+                if (reason.isEmpty()) reason = "motivo não detalhado";
+                java.util.List<Integer> sheets = groups.get(reason);
+                if (sheets == null) {
+                    sheets = new java.util.ArrayList<>();
+                    groups.put(reason, sheets);
+                }
+                if (!sheets.contains(sheet)) sheets.add(sheet);
+            }
+        }
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (java.util.Map.Entry<String, java.util.List<Integer>> e
+                : groups.entrySet()) {
+            java.util.List<Integer> sheets = e.getValue();
+            java.util.Collections.sort(sheets);
+            StringBuilder sb = new StringBuilder();
+            sb.append(e.getKey()).append(": ").append(sheets.size())
+                .append(" folha(s)/pág.: ");
+            int show = Math.min(sheets.size(), 40);
+            for (int i = 0; i < show; i++) {
+                if (i > 0) sb.append(", ");
+                sb.append(sheets.get(i));
+            }
+            if (sheets.size() > show) {
+                sb.append(" … (+").append(sheets.size() - show).append(")");
+            }
+            out.add(sb.toString());
+        }
+        out.addAll(ungrouped);
+        return out;
+    }
+
+    static JSONArray groupedReportArray(java.util.List<String> lines) {
+        JSONArray arr = new JSONArray();
+        for (String line : groupReportLines(lines)) arr.put(line);
+        return arr;
+    }
+
+    static JSONArray detailReportArray(java.util.List<String> lines) {
+        JSONArray arr = new JSONArray();
+        if (lines != null) {
+            for (String line : lines) {
+                if (arr.length() >= 200) break;
+                arr.put(line);
+            }
+        }
+        return arr;
     }
 
     private static String buildOutputSuffix(boolean hadRotations, boolean hadSpreads) {
@@ -2781,6 +3078,38 @@ public class PdfGeometryAndSpreadEngine {
         String customOutputDir,
         LocalProgressListener listener
     ) throws Exception {
+        return correctPdfLocally(rawPath, rightToLeft, customOutputDir, listener, false);
+    }
+
+    /**
+     * {@code forceSplit=true}: caminho "Separar duplas" — entra no MESMO
+     * ciclo analisa→refaz (até 3 tentativas) e completa a etapa 3 (OCR
+     * local) quando falta texto; separador direto sem ciclo gerou a
+     * Resenha sem camada de texto substituindo a versão boa com texto.
+     */
+    public JSObject correctPdfLocally(
+        String rawPath,
+        boolean rightToLeft,
+        String customOutputDir,
+        LocalProgressListener listener,
+        boolean forceSplit
+    ) throws Exception {
+        heavyPdfLock.lock();
+        try {
+            return correctPdfLocallyLocked(
+                rawPath, rightToLeft, customOutputDir, listener, forceSplit);
+        } finally {
+            heavyPdfLock.unlock();
+        }
+    }
+
+    private JSObject correctPdfLocallyLocked(
+        String rawPath,
+        boolean rightToLeft,
+        String customOutputDir,
+        LocalProgressListener listener,
+        boolean forceSplit
+    ) throws Exception {
         ensurePdfBoxReady();
         resetLocalCorrectionControls();
         resetRepairGuidance();
@@ -2803,8 +3132,9 @@ public class PdfGeometryAndSpreadEngine {
                 JSObject candRes;
                 try {
                     candRes = correctPdfLocallyOnce(
-                        rawPath, rightToLeft, customOutputDir, listener);
-                } catch (Exception genErr) {
+                        rawPath, rightToLeft, customOutputDir, listener, forceSplit);
+                } catch (Throwable genErr) {
+                    if (genErr instanceof OutOfMemoryError) System.gc();
                     resetRepairGuidance();
                     String genMsg = userFacingMessage(genErr,
                         "a geração não concluiu nesta tentativa");
@@ -2817,7 +3147,9 @@ public class PdfGeometryAndSpreadEngine {
                         interrupted = stopped;
                         break;
                     }
-                    throw genErr;
+                    if (genErr instanceof Exception) throw (Exception) genErr;
+                    throw new IllegalStateException(userFacingMessage(genErr,
+                        "Não foi possível concluir a correção local deste PDF. Nenhum arquivo quebrado foi entregue e o original não foi alterado."));
                 }
                 resetRepairGuidance();
                 boolean candCreated = candRes.optBoolean("created", false);
@@ -2827,7 +3159,8 @@ public class PdfGeometryAndSpreadEngine {
                     File candFile = new File(candRes.optString("outputPath", ""));
                     try {
                         candStats = analyzeCorrectedPdf(candFile, listener);
-                    } catch (Exception analysisErr) {
+                    } catch (Throwable analysisErr) {
+                        if (analysisErr instanceof OutOfMemoryError) System.gc();
                         String aMsg = userFacingMessage(analysisErr,
                             "análise página a página não concluiu");
                         if (aMsg.startsWith("LOCAL_STOPPED")
@@ -2910,6 +3243,11 @@ public class PdfGeometryAndSpreadEngine {
                         bestRes.optInt("remainingSpreadSheets", 0),
                         bestRes.optInt("failedPages", 0));
                 if (!repairable) break;
+                if (isMemoryTightForHeavyPass()) {
+                    attemptsReport.add("Tentativa " + (attempt + 1)
+                        + ": " + MEMORY_SKIP_NOTE + ".");
+                    break;
+                }
                 boolean crossingHint = bestRes.optString("firstUncertainReason", "")
                         .contains("atravessa o centro")
                     || sheetReportContains(bestRes, "atravessa o centro");
@@ -2990,14 +3328,34 @@ public class PdfGeometryAndSpreadEngine {
         // Biblioteca); aqui só as intermediárias do ciclo, sem registro.
         bestRes.put("replacedPreviousCount", 0);
         bestRes.put("previousDeletionFailures", deletionFailures);
-        if (bestStats != null) {
+        if (bestStats != null && created) {
+            // Contagens coerentes do PDF gerado real (análise da
+            // melhor versão), sem somar esperado+derivado+reverificado:
+            // era daí que saíam "restam 45; 11 restantes; reverificação
+            // 13" para o mesmo livro.
+            bestRes.put("pages", bestStats.pages);
+            bestRes.put("outputPages", bestStats.pages);
+            bestRes.put("score", bestStats.score);
+            bestRes.put("defects", bestStats.defects);
             bestRes.put("reviewScore", bestStats.score);
             bestRes.put("reviewDefects", bestStats.defects);
             bestRes.put("remainingLandscapePages", bestStats.landscapePages);
+            bestRes.put("remainingSpreadSheets", bestStats.landscapePages);
+            bestRes.put("textLayerPages", bestStats.textLayerPages);
+            bestRes.put("pagesWithoutText", bestStats.pagesWithoutText);
             bestRes.put("slicePages", bestStats.slicePages);
             bestRes.put("edgeCutPages", bestStats.edgeCutPages);
             bestRes.put("grayBandPages", bestStats.grayBandPages);
+            JSONArray grouped = new JSONArray();
+            for (String line : bestStats.report) grouped.put(line);
+            bestRes.put("reviewReport", grouped);
+            bestRes.put("reviewReportDetail", detailReportArray(bestStats.reportDetail));
+            if (bestRes.optJSONArray("sheetReport") == null
+                || bestRes.optJSONArray("sheetReport").length() == 0) {
+                bestRes.put("sheetReport", grouped);
+            }
         }
+        bestRes.put("keptPreviousBetter", false);
         return bestRes;
     }
 
@@ -3098,6 +3456,16 @@ public class PdfGeometryAndSpreadEngine {
         String customOutputDir,
         LocalProgressListener listener
     ) throws Exception {
+        return correctPdfLocallyOnce(rawPath, rightToLeft, customOutputDir, listener, false);
+    }
+
+    private JSObject correctPdfLocallyOnce(
+        String rawPath,
+        boolean rightToLeft,
+        String customOutputDir,
+        LocalProgressListener listener,
+        boolean forceSplit
+    ) throws Exception {
         ensurePdfBoxReady();
         File srcFile = requirePdfFile(rawPath);
         String absPath = srcFile.getAbsolutePath();
@@ -3120,17 +3488,19 @@ public class PdfGeometryAndSpreadEngine {
         String firstUncertainReason = "";
         int remainingSpreadSheets = uncertain;
         int splitTextLayerPages = -1;
+        int generatedLandscapePages = -1;
 
         // Também tenta separar quando a auditoria só viu dúvida: metade em
         // branco/esparsa e livro misto confirmam na revalidação folha a
         // folha com contexto, que a auditoria amostral não faz.
-        if (hasSpread || uncertain > 0 || layoutOutdated) {
+        if (forceSplit || hasSpread || uncertain > 0 || layoutOutdated) {
             if (listener != null) listener.onProgress(0, Math.max(1, outputPagesHint),
                 "Etapas 1-2: confirmando e separando páginas duplas (local)...");
             JSObject split = splitConfirmedSpreadPages(rawPath, 0, rightToLeft, 0.01, customOutputDir);
             uncertain = split.optInt("uncertainSpreadPages", uncertain);
             remainingSpreadSheets = split.optInt("remainingSpreadSheets", uncertain);
             splitTextLayerPages = split.optInt("textLayerPages", -1);
+            generatedLandscapePages = split.optInt("remainingLandscapePages", -1);
             splitSourcePages = split.optInt("splitSourcePages", 0);
             splitMessage = split.optString("message", "");
             JSONArray sr = split.optJSONArray("sheetReport");
@@ -3153,8 +3523,13 @@ public class PdfGeometryAndSpreadEngine {
                 ocrSource, customOutputDir,
                 splitCreated ? null : " (OCR Local)",
                 null, listener);
-        } catch (Exception ocrErr) {
-            if (!splitCreated) throw ocrErr;
+        } catch (Throwable ocrErr) {
+            if (ocrErr instanceof OutOfMemoryError) System.gc();
+            if (!splitCreated) {
+                if (ocrErr instanceof Exception) throw (Exception) ocrErr;
+                throw new IllegalStateException(userFacingMessage(ocrErr,
+                    "Não foi possível concluir o OCR local deste PDF. Nenhum arquivo parcial foi entregue e o original não foi alterado."));
+            }
             // Separação já gerou PDF válido: entrega parcial em vez de
             // rejeitar e deixar arquivo órfão sem registro.
             ocr = new JSObject();
@@ -3183,6 +3558,14 @@ public class PdfGeometryAndSpreadEngine {
             Math.max(0, totalPages - textLayerPages));
         JSONArray ocrFailureReport = ocr.optJSONArray("ocrFailureReport");
         if (ocrFailureReport == null) ocrFailureReport = new JSONArray();
+        if (ocr.has("remainingLandscapePages")) {
+            generatedLandscapePages = ocr.optInt("remainingLandscapePages", generatedLandscapePages);
+        }
+        // Restante = paisagem/dupla única do PDF gerado real. Sem
+        // gerado, resta a dúvida da fonte (uncertainSpreadPages).
+        if ((splitCreated || ocrCreated) && generatedLandscapePages >= 0) {
+            remainingSpreadSheets = generatedLandscapePages;
+        }
 
         boolean created = splitCreated || ocrCreated;
         String outputPath = ocrCreated
@@ -3191,7 +3574,8 @@ public class PdfGeometryAndSpreadEngine {
         // Completo só com: nenhuma dupla restante, nenhuma página com
         // conteúdo sem leitura e camada de texto presente. Parcial nunca
         // é apresentado como completo (nem esconde o original).
-        boolean complete = remainingSpreadSheets == 0 && failedPages == 0
+        boolean complete = remainingSpreadSheets == 0 && uncertain == 0
+            && failedPages == 0
             && textLayerPages > 0
             && textLayerPages + blankPages >= totalPages;
         JSONArray incompleteReasons = new JSONArray();
@@ -3260,6 +3644,9 @@ public class PdfGeometryAndSpreadEngine {
         out.put("pagesWithoutText", pagesWithoutText);
         out.put("complete", complete);
         out.put("incompleteReasons", incompleteReasons);
+        out.put("pages", totalPages);
+        out.put("remainingLandscapePages",
+            generatedLandscapePages >= 0 ? generatedLandscapePages : remainingSpreadSheets);
         out.put("ocrFailureReport", ocrFailureReport);
         out.put("sheetReport", sheetReport);
         out.put("firstUncertainSheet", firstUncertainSheet);
@@ -3297,7 +3684,10 @@ public class PdfGeometryAndSpreadEngine {
         int textLayerPages = 0;
         int defects = 0;
         int score = 0;
+        /** Relatório agrupado por motivo (para a tela). */
         final java.util.List<String> report = new java.util.ArrayList<>();
+        /** Detalhe página a página (log/campo separado, teto 200). */
+        final java.util.List<String> reportDetail = new java.util.ArrayList<>();
     }
 
     private static boolean isGeneratedPdfName(String name) {
@@ -3347,32 +3737,16 @@ public class PdfGeometryAndSpreadEngine {
             }
             float medianW = medianFloat(portraitWidths);
 
-            // Camada de texto por página (construtor lança IOException).
-            int[] textChars = new int[total];
-            PDFTextStripper stripper = null;
-            try {
-                stripper = new PDFTextStripper();
-                stripper.setSortByPosition(true);
-            } catch (IOException ignored) {
-                stripper = null;
-            }
-            if (stripper != null) {
-                for (int i = 1; i <= total; i++) {
-                    try {
-                        stripper.setStartPage(i);
-                        stripper.setEndPage(i);
-                        textChars[i - 1] = countNonSpace(
-                            normalizeText(stripper.getText(doc)));
-                    } catch (Exception ignored) {
-                        textChars[i - 1] = 0;
-                    }
-                }
-            }
+            // Camada de texto por página numa única passada (sem
+            // reprocessar o documento 159 vezes, página a página).
+            int[] textChars = countTextCharsPerPage(doc);
 
             boolean[] blank = new boolean[total];
             for (int i = 0; i < total; i++) {
                 checkLocalControls();
-                if (listener != null) {
+                // Progresso em lotes: notificar a cada página de livro
+                // grande satura a ponte sem ganho visual.
+                if (listener != null && (i % 4 == 0 || i == total - 1)) {
                     listener.onProgress(i + 1, total,
                         "Revisor: conferindo página " + (i + 1) + "/" + total + "...");
                 }
@@ -3397,7 +3771,9 @@ public class PdfGeometryAndSpreadEngine {
                     }
                 }
 
-                Bitmap bmp = renderPageBitmap(renderer, i, 720);
+                // 512px basta p/ tinta/borda/faixa e corta ~metade dos
+                // bytes do bitmap vs 720px em cada página analisada.
+                Bitmap bmp = renderPageBitmap(renderer, i, 512);
                 float inkDensity = 0f;
                 boolean edgeCut = false;
                 boolean grayBand = false;
@@ -3427,14 +3803,10 @@ public class PdfGeometryAndSpreadEngine {
                     st.grayBandPages++;
                     pageIssues.add("faixa cinza de scanner na borda");
                 }
-                if (!pageIssues.isEmpty() && st.report.size() < 200) {
-                    StringBuilder sb = new StringBuilder();
-                    sb.append("Página ").append(i + 1).append(": ");
-                    for (int k = 0; k < pageIssues.size(); k++) {
-                        if (k > 0) sb.append("; ");
-                        sb.append(pageIssues.get(k));
+                if (!pageIssues.isEmpty()) {
+                    for (String issue : pageIssues) {
+                        st.reportDetail.add("Página " + (i + 1) + ": " + issue);
                     }
-                    st.report.add(sb.toString());
                 }
             }
             // Branco indevido: página em branco cercada de páginas com
@@ -3445,7 +3817,7 @@ public class PdfGeometryAndSpreadEngine {
                 if (blank[i] && !blank[i - 1] && !blank[i + 1]) suspiciousBlank++;
             }
             if (suspiciousBlank > Math.max(2, total / 10)) {
-                st.report.add("Livro: " + suspiciousBlank
+                st.reportDetail.add("Livro: " + suspiciousBlank
                     + " página(s) em branco entre páginas com conteúdo (branco indevido)");
             } else {
                 suspiciousBlank = 0;
@@ -3462,6 +3834,7 @@ public class PdfGeometryAndSpreadEngine {
                 - 4 * st.rotatedPages
                 - 2 * st.incoherentPages
                 - suspiciousBlank;
+            st.report.addAll(groupReportLines(st.reportDetail));
             return st;
         } finally {
             if (renderer != null) try { renderer.close(); } catch (Exception ignored) {}
@@ -3479,7 +3852,12 @@ public class PdfGeometryAndSpreadEngine {
     private static float[] reviewInkStats(Bitmap bmp) {
         int w = bmp.getWidth();
         int h = bmp.getHeight();
+        // Amostragem nos DOIS eixos (antes: todas as colunas em cada
+        // linha amostrada, com arrays por coluna/linha e getPixel em
+        // ~metade da página). Colunas amostradas têm arrays próprios;
+        // a largura da faixa é convertida de volta p/ fração da página.
         int step = 2;
+        int cols = Math.max(1, (w + step - 1) / step);
         int[] hist = new int[256];
         int sampled = 0;
         int ink = 0;
@@ -3487,39 +3865,35 @@ public class PdfGeometryAndSpreadEngine {
         int edgeBandY = Math.max(2, Math.round(h * 0.008f));
         int edgeInk = 0;
         int edgeSampled = 0;
-        double[] colSum = new double[w];
-        double[] colSumSq = new double[w];
-        int[] colDark = new int[w];
-        int[] colCount = new int[w];
+        double[] colSum = new double[cols];
+        double[] colSumSq = new double[cols];
+        int[] colDark = new int[cols];
+        int[] colCount = new int[cols];
         double[] rowSum = new double[h];
         double[] rowSumSq = new double[h];
         int[] rowDark = new int[h];
         int[] rowCount = new int[h];
         for (int y = 0; y < h; y += step) {
-            for (int x = 0; x < w; x++) {
+            for (int x = 0, cx = 0; x < w; x += step, cx++) {
                 int px = bmp.getPixel(x, y);
                 int lum = ((Color.red(px) * 299) + (Color.green(px) * 587)
                     + (Color.blue(px) * 114)) / 1000;
-                if (x % step == 0) {
-                    hist[Math.max(0, Math.min(255, lum))]++;
-                    sampled++;
-                    if (lum < 155) ink++;
-                    if (x < edgeBand || x >= w - edgeBand
-                        || y < edgeBandY || y >= h - edgeBandY) {
-                        edgeSampled++;
-                        if (lum < 155) edgeInk++;
-                    }
+                hist[Math.max(0, Math.min(255, lum))]++;
+                sampled++;
+                if (lum < 155) ink++;
+                if (x < edgeBand || x >= w - edgeBand
+                    || y < edgeBandY || y >= h - edgeBandY) {
+                    edgeSampled++;
+                    if (lum < 155) edgeInk++;
                 }
-                colSum[x] += lum;
-                colSumSq[x] += (double) lum * (double) lum;
-                if (lum < 140) colDark[x]++;
-                colCount[x]++;
-                if (x % step == 0) {
-                    rowSum[y] += lum;
-                    rowSumSq[y] += (double) lum * (double) lum;
-                    if (lum < 140) rowDark[y]++;
-                    rowCount[y]++;
-                }
+                colSum[cx] += lum;
+                colSumSq[cx] += (double) lum * (double) lum;
+                if (lum < 140) colDark[cx]++;
+                colCount[cx]++;
+                rowSum[y] += lum;
+                rowSumSq[y] += (double) lum * (double) lum;
+                if (lum < 140) rowDark[y]++;
+                rowCount[y]++;
             }
         }
         int paper = 255;
@@ -3531,23 +3905,25 @@ public class PdfGeometryAndSpreadEngine {
         }
         float grayFrac = 0f;
         if (paper >= 150) {
+            int maxCols = Math.max(1, Math.round(cols * 0.20f));
             for (int dir = 0; dir < 2; dir++) {
                 int run = 0;
-                for (int k = 0; k < Math.round(w * 0.20f); k++) {
-                    int x = dir == 0 ? k : (w - 1 - k);
-                    int n = Math.max(1, colCount[x]);
-                    double mean = colSum[x] / n;
-                    double var = Math.max(0d, colSumSq[x] / n - mean * mean);
+                for (int k = 0; k < maxCols; k++) {
+                    int cx = dir == 0 ? k : (cols - 1 - k);
+                    int n = Math.max(1, colCount[cx]);
+                    double mean = colSum[cx] / n;
+                    double var = Math.max(0d, colSumSq[cx] / n - mean * mean);
                     double std = Math.sqrt(var);
-                    float darkFrac = (float) colDark[x] / (float) n;
+                    float darkFrac = (float) colDark[cx] / (float) n;
                     boolean band = mean <= paper - 14d && std <= 42d
                         && darkFrac <= 0.015f;
-                    boolean tail = run >= 3 && mean <= paper - 7d
+                    boolean tail = run >= 2 && mean <= paper - 7d
                         && std <= 32d && darkFrac <= 0.010f;
                     if (!band && !tail) break;
                     run++;
                 }
-                grayFrac = Math.max(grayFrac, (float) run / (float) w);
+                grayFrac = Math.max(grayFrac,
+                    (float) (run * step) / (float) w);
             }
             // Faixa de topo/base (scanner) conta igual à lateral.
             for (int dir = 0; dir < 2; dir++) {
@@ -3607,6 +3983,22 @@ public class PdfGeometryAndSpreadEngine {
         String customOutputDir,
         LocalProgressListener listener
     ) throws Exception {
+        heavyPdfLock.lock();
+        try {
+            return reviewCorrectedPdfLocked(
+                correctedPath, originalPath, rightToLeft, customOutputDir, listener);
+        } finally {
+            heavyPdfLock.unlock();
+        }
+    }
+
+    private JSObject reviewCorrectedPdfLocked(
+        String correctedPath,
+        String originalPath,
+        boolean rightToLeft,
+        String customOutputDir,
+        LocalProgressListener listener
+    ) throws Exception {
         ensurePdfBoxReady();
         resetLocalCorrectionControls();
         resetRepairGuidance();
@@ -3644,6 +4036,11 @@ public class PdfGeometryAndSpreadEngine {
                     if (attempt <= 2 && original == null) continue;
                     if (attempt == 3 && before.pagesWithoutText == 0
                         && (bestStats == null || bestStats.pagesWithoutText == 0)) continue;
+                    if (isMemoryTightForHeavyPass()) {
+                        attemptNotes.add("Tentativa " + (attemptsUsed + 1)
+                            + ": " + MEMORY_SKIP_NOTE + ".");
+                        break;
+                    }
                     attemptsUsed++;
                     File candidate = null;
                     ReviewStats baseStats = bestStats != null ? bestStats : before;
@@ -3727,7 +4124,8 @@ public class PdfGeometryAndSpreadEngine {
                             }
                             break;
                         }
-                    } catch (Exception attemptErr) {
+                    } catch (Throwable attemptErr) {
+                        if (attemptErr instanceof OutOfMemoryError) System.gc();
                         resetRepairGuidance();
                         String errMsg = userFacingMessage(attemptErr,
                             "reparo não concluiu nesta tentativa");
@@ -3762,28 +4160,23 @@ public class PdfGeometryAndSpreadEngine {
                     copyFileBytes(corrected, backup);
                     try {
                         copyFileBytes(bestFile, corrected);
-                        if (interrupted) {
-                            // Parada do usuário: a melhor versão já foi
-                            // analisada como candidata; aplicar sem
-                            // reanalisar (a parada bloquearia a análise).
+                        // Candidato já foi analisado página a página e a
+                        // cópia é byte a byte do mesmo arquivo: reusar as
+                        // estatísticas dele em vez de reanalisar o livro
+                        // inteiro outra vez (era mais uma passada completa
+                        // de render+texto em livro de 159 págs.). Confere
+                        // só o tamanho copiado; divergiu, restaura.
+                        if (corrected.length() != bestFile.length()) {
+                            copyFileBytes(backup, corrected);
+                            after = before;
+                            attemptNotes.add("Reparo descartado: cópia do reparo não conferiu; o corrigido anterior foi mantido");
+                        } else {
                             after = bestStats;
                             repaired = true;
-                        } else {
-                            after = analyzeCorrectedPdf(corrected, listener);
-                            if (!isBetterCandidate(
-                                    before.score, before.landscapePages,
-                                    before.pagesWithoutText, before.slicePages,
-                                    after.score, after.landscapePages,
-                                    after.pagesWithoutText, after.slicePages)) {
-                                copyFileBytes(backup, corrected);
-                                after = before;
-                                attemptNotes.add("Reparo descartado: não melhorou o corrigido anterior, que foi mantido");
-                            } else {
-                                repaired = true;
-                            }
                         }
-                    } catch (Exception replaceErr) {
-                        try { copyFileBytes(backup, corrected); } catch (Exception ignored) {}
+                    } catch (Throwable replaceErr) {
+                        if (replaceErr instanceof OutOfMemoryError) System.gc();
+                        try { copyFileBytes(backup, corrected); } catch (Throwable ignored) {}
                         after = before;
                         attemptNotes.add("Reparo descartado: "
                             + userFacingMessage(replaceErr,
@@ -3847,6 +4240,9 @@ public class PdfGeometryAndSpreadEngine {
             out.put("outputPath", corrected.getAbsolutePath());
             out.put("originalPath", original != null ? original.getAbsolutePath() : "");
             out.put("attemptsUsed", attemptsUsed);
+            out.put("score", after.score);
+            out.put("defects", after.defects);
+            out.put("keptPreviousBetter", !repaired && attemptsUsed > 0);
             out.put("scoreBefore", before.score);
             out.put("scoreAfter", after.score);
             out.put("defectsBefore", before.defects);
@@ -3861,11 +4257,14 @@ public class PdfGeometryAndSpreadEngine {
             out.put("blankPages", after.blankPages);
             out.put("textLayerPages", after.textLayerPages);
             out.put("pagesWithoutText", after.pagesWithoutText);
+            // Relatório agrupado por motivo p/ a tela; detalhe página
+            // a página em campo separado (log), sem parede de texto.
             JSONArray report = new JSONArray();
             for (String line : after.report) report.put(line);
-            for (String line : attemptNotes) report.put(line);
             out.put("reviewReport", report);
             out.put("sheetReport", report);
+            out.put("reviewReportDetail", detailReportArray(after.reportDetail));
+            out.put("sheetReportDetail", detailReportArray(after.reportDetail));
             JSONArray attemptsArr = new JSONArray();
             for (String line : attemptNotes) attemptsArr.put(line);
             out.put("attemptsReport", attemptsArr);
@@ -3953,34 +4352,40 @@ public class PdfGeometryAndSpreadEngine {
                         : (repairAttempt >= 2 ? 2200
                             : (repairAttempt == 1 ? 1900 : 1600));
                     Bitmap bmp = renderPageBitmap(renderer, i, ocrWidth);
+                    OcrPageResult res;
                     try {
-                        OcrPageResult res = bmp != null ? ocrBitmapMultiPass(bmp) : new OcrPageResult();
-                        if (res.letters < MIN_VALID_OCR_ALNUM) {
-                            // Segunda passada em maior resolução antes de
-                            // declarar a página sem leitura (etapa 3 não
-                            // pode falhar em silêncio nem desistir cedo).
-                            Bitmap big = renderPageBitmap(renderer, i,
-                                repairStrongerOcr ? 2600 : 2400);
-                            if (big != null) {
-                                try {
-                                    OcrPageResult retry = ocrBitmapMultiPass(big);
-                                    if (retry.letters > res.letters) res = retry;
-                                } finally {
-                                    big.recycle();
-                                }
+                        res = bmp != null ? ocrBitmapMultiPass(bmp) : new OcrPageResult();
+                    } finally {
+                        // Libera o bitmap da 1ª passada ANTES de renderizar
+                        // o maior da 2ª: os dois vivos + cópias do ML Kit
+                        // eram o pico de memória do OCR.
+                        if (bmp != null) bmp.recycle();
+                    }
+                    if (res.letters < MIN_VALID_OCR_ALNUM
+                        && !isMemoryTightForHeavyPass()) {
+                        // Segunda passada em maior resolução antes de
+                        // declarar a página sem leitura (etapa 3 não
+                        // pode falhar em silêncio nem desistir cedo) —
+                        // pulada com memória apertada, relatada na falha.
+                        Bitmap big = renderPageBitmap(renderer, i,
+                            repairStrongerOcr ? 2600 : 2400);
+                        if (big != null) {
+                            try {
+                                OcrPageResult retry = ocrBitmapMultiPass(big);
+                                if (retry.letters > res.letters) res = retry;
+                            } finally {
+                                big.recycle();
                             }
                         }
-                        boxes = res.boxes;
-                        pageOcrError = res.error;
-                        if (res.letters < MIN_VALID_OCR_ALNUM) {
-                            // Reaproveita texto já salvo localmente (OCR/IA
-                            // anterior) só como reserva, sem enviar nada.
-                            List<PdfOrientationAndLayoutHelper.TextBox> cached =
-                                cachedBoxesForPage(srcFile, i + 1);
-                            if (countBoxesLetters(cached) > res.letters) boxes = cached;
-                        }
-                    } finally {
-                        if (bmp != null) bmp.recycle();
+                    }
+                    boxes = res.boxes;
+                    pageOcrError = res.error;
+                    if (res.letters < MIN_VALID_OCR_ALNUM) {
+                        // Reaproveita texto já salvo localmente (OCR/IA
+                        // anterior) só como reserva, sem enviar nada.
+                        List<PdfOrientationAndLayoutHelper.TextBox> cached =
+                            cachedBoxesForPage(srcFile, i + 1);
+                        if (countBoxesLetters(cached) > res.letters) boxes = cached;
                     }
                 }
 
@@ -4009,6 +4414,7 @@ public class PdfGeometryAndSpreadEngine {
 
             JSObject out = new JSObject();
             out.put("ok", true);
+            out.put("pages", totalPages);
             out.put("totalPages", totalPages);
             out.put("pagesOcred", pagesOcred);
             out.put("failedPages", failedPages);
@@ -4095,6 +4501,21 @@ public class PdfGeometryAndSpreadEngine {
      * Folhas não marcadas são copiadas inteiras, sem girar/cortar.
      */
     public JSObject applyManualSpreadFix(
+        String rawPath,
+        String specsJson,
+        boolean rightToLeft,
+        String customOutputDir,
+        LocalProgressListener listener
+    ) throws Exception {
+        heavyPdfLock.lock();
+        try {
+            return applyManualSpreadFixLocked(rawPath, specsJson, rightToLeft, customOutputDir, listener);
+        } finally {
+            heavyPdfLock.unlock();
+        }
+    }
+
+    private JSObject applyManualSpreadFixLocked(
         String rawPath,
         String specsJson,
         boolean rightToLeft,
@@ -4221,8 +4642,14 @@ public class PdfGeometryAndSpreadEngine {
             out.put("originalPages", totalPages);
             out.put("outputPages", expectedPages);
             out.put("manualPages", byPage.size());
-            out.put("remainingSpreadSheets", -1);
+            out.put("pages", expectedPages);
+            out.put("remainingSpreadSheets", manualStats.remainingLandscapePages);
             out.put("remainingLandscapePages", manualStats.remainingLandscapePages);
+            out.put("defects", manualStats.remainingLandscapePages
+                + manualStats.pagesWithoutText + manualStats.nonZeroRotationPages);
+            out.put("score", 1000 - 10 * manualStats.remainingLandscapePages
+                - 6 * manualStats.pagesWithoutText
+                - 4 * manualStats.nonZeroRotationPages);
             out.put("textLayerPages", manualStats.textLayerPages);
             out.put("pagesWithoutText", manualStats.pagesWithoutText);
             // Manual trata só as folhas marcadas: nunca declara o livro
@@ -4253,6 +4680,20 @@ public class PdfGeometryAndSpreadEngine {
      * `regionsJson`: [{pageIndex (0-based), regions:[{x,y,w,h} normalizado]}].
      */
     public JSObject applyManualOcrRegions(
+        String rawPath,
+        String regionsJson,
+        String customOutputDir,
+        LocalProgressListener listener
+    ) throws Exception {
+        heavyPdfLock.lock();
+        try {
+            return applyManualOcrRegionsLocked(rawPath, regionsJson, customOutputDir, listener);
+        } finally {
+            heavyPdfLock.unlock();
+        }
+    }
+
+    private JSObject applyManualOcrRegionsLocked(
         String rawPath,
         String regionsJson,
         String customOutputDir,
@@ -4309,6 +4750,10 @@ public class PdfGeometryAndSpreadEngine {
         out.put("fileName", ocr.optString("fileName", ""));
         out.put("pagesOcred", pagesOcred);
         out.put("failedPages", ocr.optInt("failedPages", 0));
+        out.put("pages", ocr.optInt("totalPages", 0));
+        out.put("outputPages", ocr.optInt("totalPages", 0));
+        out.put("remainingLandscapePages", ocr.optInt("remainingLandscapePages", 0));
+        out.put("remainingSpreadSheets", ocr.optInt("remainingLandscapePages", 0));
         out.put("textLayerPages", ocr.optInt("textLayerPages", 0));
         out.put("pagesWithoutText", ocr.optInt("pagesWithoutText", 0));
         out.put("ocrFailureReport", ocr.optJSONArray("ocrFailureReport") != null
@@ -4400,7 +4845,11 @@ public class PdfGeometryAndSpreadEngine {
                 float effW = swapped ? box.getHeight() : box.getWidth();
                 float effH = swapped ? box.getWidth() : box.getHeight();
                 if (rot != 0) stats.nonZeroRotationPages++;
-                if (effW > effH * 1.16f) stats.remainingLandscapePages++;
+                boolean coverSheet = (i == 0 || i == expectedPages - 1)
+                    && expectedPages > 4;
+                if (effW > effH * 1.16f && !coverSheet) {
+                    stats.remainingLandscapePages++;
+                }
             }
             countTextLayerPages(check, stats);
             if (minTextLayerPages > 0 && stats.textLayerPages < minTextLayerPages) {
@@ -4635,6 +5084,19 @@ public class PdfGeometryAndSpreadEngine {
      */
     private OcrPageResult ocrBitmapMultiPass(Bitmap src) {
         OcrPageResult best = ocrBitmapOnce(src);
+        // Memória apertada: fica só a passada original (sem cópias
+        // binarizada/deskew/girada somando ao bitmap fonte + ML Kit).
+        if (isMemoryTightForHeavyPass()) {
+            if (best.letters < 4 && best.error.isEmpty()) {
+                best.error = "OCR local não encontrou texto legível nesta página";
+            }
+            List<PdfOrientationAndLayoutHelper.TextBox> orderedTight =
+                PdfOrientationAndLayoutHelper.reorderBoxesInReadingOrder(best.boxes);
+            best.boxes.clear();
+            best.boxes.addAll(orderedTight);
+            best.text = normalizeText(PdfOrientationAndLayoutHelper.joinBoxesToPlainText(orderedTight));
+            return best;
+        }
         Bitmap binarized = null;
         Bitmap deskewed = null;
         try {
@@ -4642,6 +5104,8 @@ public class PdfGeometryAndSpreadEngine {
             if (binarized != null) {
                 OcrPageResult alt = ocrBitmapOnce(binarized);
                 if (alt.score > best.score * 1.04f) best = alt;
+                binarized.recycle();
+                binarized = null;
             }
             float skew = estimateSkewDegrees(src);
             if (Math.abs(skew) >= 0.4f) {
@@ -4652,6 +5116,8 @@ public class PdfGeometryAndSpreadEngine {
                         remapBoxesAfterRotation(alt.boxes, skew);
                         best = alt;
                     }
+                    deskewed.recycle();
+                    deskewed = null;
                 }
             }
             if (best.letters < 60) {
@@ -4728,7 +5194,11 @@ public class PdfGeometryAndSpreadEngine {
             out.avgConfidence = confCount > 0 ? confSum / confCount : 0.55f;
             out.score = scoreOcrResult(out);
             return out;
-        } catch (Exception e) {
+        } catch (OutOfMemoryError oom) {
+            System.gc();
+            throw new IllegalStateException(
+                "PDF muito grande/complexo (memória insuficiente para o OCR local com segurança). Nenhum arquivo parcial foi entregue e o original não foi alterado.");
+        } catch (Throwable e) {
             // Falha reportada, não silenciosa: quem chama registra página
             // e motivo em pt-BR no relatório da correção.
             String detail = String.valueOf(e);
@@ -4785,9 +5255,9 @@ public class PdfGeometryAndSpreadEngine {
             // a memória. As caixas são normalizadas, então reduzir não afeta
             // o alinhamento da camada invisível.
             Bitmap work = src;
-            if (src.getWidth() > 1500) {
-                float down = 1500f / (float) src.getWidth();
-                scaled = Bitmap.createScaledBitmap(src, 1500,
+            if (src.getWidth() > 1200) {
+                float down = 1200f / (float) src.getWidth();
+                scaled = Bitmap.createScaledBitmap(src, 1200,
                     Math.max(1, Math.round(src.getHeight() * down)), true);
                 work = scaled;
             }
@@ -5240,7 +5710,8 @@ public class PdfGeometryAndSpreadEngine {
             "Correção ", "OCR local", "O OCR", "O PDF", "Página ",
             "Informe ", "Marcação manual", "Erro de leitura",
             "Erro no OCR", "Falha na", "Falha ao", "PDF muito grande",
-            "PDF protegido", "PDF sem páginas"
+            "PDF protegido", "PDF sem páginas", "Memória insuficiente",
+            "Versão nova descartada"
         };
         for (String p : prefixes) {
             if (m.startsWith(p)) return true;
