@@ -366,6 +366,7 @@ export function openExegesisModal({
   let activeDropdown = ''; // '' | 'primary' | 'secondary'
   let overflowMarksExpanded = true;
   let overflowCatalogExpanded = false;
+  let overflowTranslateExpanded = true;
 
   const toast = (msg) => eventBus.emit(EVENTS.TOAST, msg);
 
@@ -908,7 +909,33 @@ export function openExegesisModal({
     const cCount = store.getCommentaries().length;
     const dCount = store.getDictionaries().length;
 
+    // "Traduzir e IA" mora aqui, no menu ⋮, somente quando o recurso
+    // ativo é o Texto Original (decisão do Fabio em 16/12/2026): não
+    // é aba na linha de funções. As linhas abrem a gaveta de tradução
+    // e as fontes instaladas no próprio painel, sem perder o estado.
+    const translateGroupHtml = exgState.activeResource === 'macula' ? `
+      <section class="ms-ov-group">
+        <button type="button" class="ms-ov-group-head" id="exg-ov-toggle-translate">
+          <span>Traduzir e IA</span>
+          <span class="ms-ov-group-chevron">${overflowTranslateExpanded ? '▾' : '▸'}</span>
+        </button>
+        ${overflowTranslateExpanded ? `
+          <div class="ms-ov-group-body">
+            <button type="button" class="ms-ov-row" style="width:100%;border-left:0;border-right:0;border-top:0;background:transparent;cursor:pointer;text-align:left;" id="exg-ov-translate-pt">
+              <span class="ms-ov-label">Traduzir PT-BR</span>
+              <span class="ms-ov-label-muted">Abrir</span>
+            </button>
+            <button type="button" class="ms-ov-row" style="width:100%;border-left:0;border-right:0;border-top:0;background:transparent;cursor:pointer;text-align:left;" id="exg-ov-installed-sources">
+              <span class="ms-ov-label">Fontes instaladas</span>
+              <span class="ms-ov-label-muted">Abrir</span>
+            </button>
+          </div>
+        ` : ''}
+      </section>
+    ` : '';
+
     hostEl.innerHTML = `
+      ${translateGroupHtml}
       <section class="ms-ov-group">
         <button type="button" class="ms-ov-group-head" id="exg-ov-toggle-marks">
           <span>Marcações (Caneta)</span>
@@ -945,6 +972,22 @@ export function openExegesisModal({
       </section>
     `;
 
+    hostEl.querySelector('#exg-ov-toggle-translate')?.addEventListener('click', () => {
+      overflowTranslateExpanded = !overflowTranslateExpanded;
+      rerender();
+    });
+    hostEl.querySelector('#exg-ov-translate-pt')?.addEventListener('click', () => {
+      close();
+      if (primaryCtrl && typeof primaryCtrl.openTranslation === 'function') {
+        primaryCtrl.openTranslation();
+      }
+    });
+    hostEl.querySelector('#exg-ov-installed-sources')?.addEventListener('click', () => {
+      close();
+      if (primaryCtrl && typeof primaryCtrl.openInstalledSources === 'function') {
+        primaryCtrl.openInstalledSources();
+      }
+    });
     hostEl.querySelector('#exg-ov-toggle-marks')?.addEventListener('click', () => {
       overflowMarksExpanded = !overflowMarksExpanded;
       rerender();

@@ -78,14 +78,17 @@ import {
 // deduplica o mesmo recurso da mesma fonte. Sacrifícios foi para o
 // Estúdio Visual e a Gramática Unificada sai da navegação principal
 // (sem análise do versículo) até ter conteúdo — dados preservados.
+// "Traduzir e IA" NÃO é aba (correção do Fabio em 16/12/2026): as
+// opções dela (Traduzir PT-BR e Fontes instaladas) vivem no menu de
+// três pontos (⋮) da página do Texto Original na Exegese, que chama
+// openTranslation()/openInstalledSources() deste painel.
 const MAC_FUNCTIONS = [
   { id: 'palavra', label: 'Palavra por palavra' },
   { id: 'significado', label: 'Significado' },
   { id: 'frase', label: 'Frase e sintaxe' },
   { id: 'quem', label: 'Quem faz o quê' },
   { id: 'variantes', label: 'Variantes e versões' },
-  { id: 'ocorrencias', label: 'Ocorrências' },
-  { id: 'traduzir', label: 'Traduzir e IA' }
+  { id: 'ocorrencias', label: 'Ocorrências' }
 ];
 
 // Hierarquia estrita de três níveis (correção de Fabio em
@@ -177,10 +180,6 @@ const MAC_HIERARCHY = {
     { id: 'colostrucoes', label: 'Colostruções', sources: [
       { sourceId: 'chjensen_semantic_roles', subTab: 'collo' }
     ] }
-  ],
-  traduzir: [
-    { id: 'traduzir-pt', label: 'Traduzir PT-BR', sources: [] },
-    { id: 'fontes', label: 'Fontes instaladas', sources: [] }
   ]
 };
 
@@ -195,6 +194,9 @@ function macFindSubFunction(fnId, subId, isNT) {
 // Caminho função → subfunção para uma entrada (etiqueta, menu ou
 // abertura direta), a partir da fonte/sub-aba/seção pedidas.
 function macEntryFor({ sourceId = '', tab = '', subTab = '', focusSection = '', functionId = '', subFunctionId = '' } = {}, isNT = true) {
+  // Entrada antiga "Traduzir e IA": não é mais função; cai em Palavra
+  // por palavra e o painel abre a gaveta/fontes pelo menu ⋮.
+  if (functionId === 'traduzir') return { functionId: 'palavra', subFunctionId: 'interlinear' };
   if (functionId && MAC_HIERARCHY[functionId]) {
     const subs = macSubFunctionsFor(functionId, isNT);
     const sub = subs.find((sf) => sf.id === subFunctionId)
@@ -1394,7 +1396,7 @@ export function openMaculaVersePanel({
   chapter = 1,
   verse = 1,
   initialTab = 'interlinear', // 'interlinear' | 'syntax' | 'participants' | 'discourse'
-  initialFunction = '',       // 'palavra' | 'significado' | 'frase' | 'quem' | 'variantes' | 'ocorrencias' | 'traduzir'
+  initialFunction = '',       // 'palavra' | 'significado' | 'frase' | 'quem' | 'variantes' | 'ocorrencias' ('traduzir' antigo abre a gaveta do menu ⋮)
   initialSubFunction = '',    // subfunção dentro da função (ex.: 'interlinear' | 'critica' | 'nomes')
   initialSourceId = 'clear_bible',
   initialSubTab = '',         // ex.: 'interlinear' | 'criticism' | 'names' (STEPBible) | 'discourse' (BHSA / OpenText) | 'verse' | 'search' (BDB Raízes) | 'roles' | 'aktionsart' | 'locdir' | 'participles' | 'collo' (C. H. Jensen) | 'interlinear' | 'syntax' | 'synopsis' (Nestle 1904 TF) | 'verse' | 'types' | 'consult' | 'calculator' | 'history' | 'context' (Sistema Sacrificial)
@@ -1445,14 +1447,22 @@ export function openMaculaVersePanel({
     tab: activeTab,
     subTab: pendingInitialSubTab,
     focusSection: pendingFocusSection,
-    functionId: MAC_FUNCTIONS.some((f) => f.id === initialFunction) ? initialFunction : '',
+    functionId: initialFunction,
     subFunctionId: initialSubFunction
   }, isNT);
   let activeFunction = initialEntry.functionId;
   let activeSubFunction = initialEntry.subFunctionId;
-  if (activeFunction === 'traduzir') {
-    // gaveta de tradução abre junto (showTrDrawer declarado abaixo)
-    pendingOpenTranslation = true;
+  // Visão aberta pelo menu ⋮ ('' | 'traduzir-pt' | 'fontes'); não é
+  // função e não aparece na linha de abas.
+  let overflowView = '';
+  if (initialFunction === 'traduzir') {
+    if (initialSubFunction === 'fontes') {
+      overflowView = 'fontes';
+    } else {
+      // gaveta de tradução abre junto (showTrDrawer declarado abaixo)
+      pendingOpenTranslation = true;
+      overflowView = 'traduzir-pt';
+    }
   }
 
   let activeEdition = isNT ? 'SBLGNT' : 'WLC';
@@ -1691,6 +1701,7 @@ export function openMaculaVersePanel({
     if (MAC_EXCLUDED_SOURCE_IDS.has(cleanId) || destroyed) return;
     const entry = subFunctionSourceEntry(cleanId);
     if (!entry) return;
+    overflowView = '';
 
     if (cleanId === 'clear_bible') {
       activeSourceId = 'clear_bible';
@@ -1719,14 +1730,6 @@ export function openMaculaVersePanel({
     const sf = currentSubFunction();
     if (!sf) { render(); return; }
     activeSubFunction = sf.id;
-    if (activeFunction === 'traduzir') {
-      showTrDrawer = activeSubFunction === 'traduzir-pt';
-      render();
-      if (showTrDrawer && !trInspectLoading && (!trInspect || computeInspectionScopeKey() !== lastInspectedScopeKey)) {
-        refreshTranslationInspection();
-      }
-      return;
-    }
     if (subFunctionSourceEntry(activeSourceId) && isSourceAvailable(activeSourceId)) {
       await selectSource(activeSourceId);
       return;
@@ -1746,6 +1749,7 @@ export function openMaculaVersePanel({
 
   async function selectSubFunction(nextSubFunction) {
     if (destroyed || !macFindSubFunction(activeFunction, nextSubFunction, isNT)) return;
+    overflowView = '';
     activeSubFunction = nextSubFunction;
     pendingSacrificesRedirect = false;
     await openCurrentSubFunction();
@@ -1753,6 +1757,7 @@ export function openMaculaVersePanel({
 
   async function selectFunction(nextFunction) {
     if (!MAC_FUNCTIONS.some((f) => f.id === nextFunction) || destroyed) return;
+    overflowView = '';
     activeFunction = nextFunction;
     pendingSacrificesRedirect = false;
     // Primeira subfunção da função; a fonte atual é mantida se ela
@@ -1761,6 +1766,26 @@ export function openMaculaVersePanel({
     const keep = subs.find((sf) => sf.sources.some((e) => e.sourceId === activeSourceId));
     activeSubFunction = (keep || subs[0] || {}).id || '';
     await openCurrentSubFunction();
+  }
+
+  // Opções do menu ⋮ do Texto Original (Exegese): abrem sobre a
+  // função atual, sem virar aba e sem perder referência/palavra.
+  function openTranslation() {
+    if (destroyed) return;
+    trErrorText = '';
+    overflowView = 'traduzir-pt';
+    showTrDrawer = true;
+    render();
+    if (!trInspectLoading && (!trInspect || computeInspectionScopeKey() !== lastInspectedScopeKey)) {
+      refreshTranslationInspection();
+    }
+  }
+
+  function openInstalledSources() {
+    if (destroyed) return;
+    overflowView = 'fontes';
+    showTrDrawer = false;
+    render();
   }
 
   async function loadBundle({ preserveSelection = false, forceRefreshExternal = false } = {}) {
@@ -1801,7 +1826,7 @@ export function openMaculaVersePanel({
     if (!preserveSelection) syntaxVerseOnly = false;
     loading = false;
 
-    if (activeFunction !== 'traduzir' && !subFunctionSourceEntry(activeSourceId)) {
+    if (!subFunctionSourceEntry(activeSourceId)) {
       const sf0 = currentSubFunction();
       const first0 = sf0 && sf0.sources.find((e) => isSourceAvailable(e.sourceId));
       if (first0) activeSourceId = first0.sourceId;
@@ -3030,11 +3055,15 @@ export function openMaculaVersePanel({
             : '');
       rows.push(`<div><strong>${escapeHtml(db.displayName || db.shortLabel || db.projectId)}</strong> <span style="color:var(--text-muted);">— ${escapeHtml(db.author || '')}${db.license ? ` (${escapeHtml(db.license)})` : ''}${escapeHtml(note)}</span></div>`);
     }
-    if (!rows.length) return '';
     return `
       <section class="mac-card">
-        <div class="mac-card-title">Fontes instaladas</div>
-        <div style="display:flex;flex-direction:column;gap:4px;font-size:12.4px;">${rows.join('')}</div>
+        <div class="mac-card-head">
+          <div class="mac-card-title">Fontes instaladas</div>
+          <button type="button" class="mac-btn mac-btn--sm" id="mac-fontes-close">Fechar</button>
+        </div>
+        ${rows.length
+          ? `<div style="display:flex;flex-direction:column;gap:4px;font-size:12.4px;">${rows.join('')}</div>`
+          : '<div style="color:var(--text-muted);">Nenhuma fonte instalada encontrada para este livro.</div>'}
       </section>
     `;
   }
@@ -3085,10 +3114,8 @@ export function openMaculaVersePanel({
 
     if (loading) {
       bodyHtml = '<div class="mac-card" style="text-align:center;padding:24px;">Consultando base do Texto Original off-line...</div>';
-    } else if (activeFunction === 'traduzir') {
-      bodyHtml = activeSubFunction === 'fontes'
-        ? `${sacrificesRedirectHtml}${buildInstalledSourcesHtml()}`
-        : `${sacrificesRedirectHtml}${trHtml}`;
+    } else if (overflowView === 'fontes') {
+      bodyHtml = `${sacrificesRedirectHtml}${buildInstalledSourcesHtml()}`;
     } else if (isExternalActive) {
       bodyHtml = `${sacrificesRedirectHtml}${trHtml}${extCtrl.renderBodyHtml()}`;
     } else if (!hasClearBible) {
@@ -3117,7 +3144,7 @@ export function openMaculaVersePanel({
             <div class="mac-sub">${escapeHtml(headerSub)}</div>
           </div>
           <div class="mac-btn-row">
-            ${hasAnyDb ? `
+            ${hasAnyDb && !isEmbedded ? `
               <button type="button" class="mac-btn${showTrDrawer ? ' mac-btn--ok' : ''}" id="mac-btn-toggle-tr" title="Traduzir e alternar exibição (PT-BR / Ambos / Original)">Traduzir PT-BR</button>
             ` : ''}
             ${!isExternalActive && isNT && hasClearBible ? `
@@ -3179,8 +3206,11 @@ export function openMaculaVersePanel({
     });
 
     backdrop.querySelector('#mac-btn-toggle-tr')?.addEventListener('click', () => {
-      trErrorText = '';
-      selectFunction('traduzir');
+      openTranslation();
+    });
+    backdrop.querySelector('#mac-fontes-close')?.addEventListener('click', () => {
+      overflowView = '';
+      render();
     });
     backdrop.querySelectorAll('[data-mac-function]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -3205,11 +3235,8 @@ export function openMaculaVersePanel({
     });
     backdrop.querySelector('#mac-tr-close')?.addEventListener('click', () => {
       showTrDrawer = false;
-      if (activeFunction === 'traduzir') {
-        selectFunction('palavra');
-      } else {
-        render();
-      }
+      overflowView = '';
+      render();
     });
     backdrop.querySelector('#mac-tr-chapter-glosses')?.addEventListener('click', () =>
       runTranslationTask('chapter_glosses', { forceRetranslate: false })
@@ -3546,6 +3573,8 @@ export function openMaculaVersePanel({
 
   return {
     destroy: close,
+    openTranslation,
+    openInstalledSources,
     getLocation() {
       return { book: b, chapter: c, verse: v };
     },

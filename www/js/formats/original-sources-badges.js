@@ -45,15 +45,14 @@ const PILL_LABELS_BY_PROJECT_ID = Object.freeze({
 // etiqueta lista função e subfunção e abre no caminho certo do
 // Texto Original. Sacrifícios abre no Estúdio Visual. A Gramática
 // Unificada sai da navegação (sem análise do versículo) e fica
-// registrada em Texto Original → Traduzir e IA → Fontes instaladas.
+// registrada em Texto Original → menu ⋮ → Fontes instaladas.
 const FUNCTION_LABELS = Object.freeze({
   palavra: 'Palavra por palavra',
   significado: 'Significado',
   frase: 'Frase e sintaxe',
   quem: 'Quem faz o quê',
   variantes: 'Variantes e versões',
-  ocorrencias: 'Ocorrências',
-  traduzir: 'Traduzir e IA'
+  ocorrencias: 'Ocorrências'
 });
 
 function functionIdForResource(res) {
@@ -96,9 +95,7 @@ const SUBFUNCTION_LABELS = Object.freeze({
   sinopse: 'Sinopse Aland',
   buscar: 'Buscar ocorrências',
   'pesquisa-bdb': 'Pesquisa BDB e Strong',
-  colostrucoes: 'Colostruções',
-  'traduzir-pt': 'Traduzir PT-BR',
-  fontes: 'Fontes instaladas'
+  colostrucoes: 'Colostruções'
 });
 
 function subFunctionIdForResource(res) {
