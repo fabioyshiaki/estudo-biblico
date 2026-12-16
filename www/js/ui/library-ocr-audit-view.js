@@ -277,6 +277,8 @@ export function mountLibraryOcrAuditView({
     singleBusyPath: '',
     singleBusyKind: '', // 'local' | 'recheck'
     resetReport: null,
+    moreOpen: false, // Modelo E1: opções secundárias recolhidas
+    howOpen: false,
     job: initJob
   };
 
@@ -307,7 +309,7 @@ export function mountLibraryOcrAuditView({
   let renderedRowCount = 0;
 
   containerEl.innerHTML = `
-    <div class="lib-ai-stats-grid" id="lib-ocr-stats"></div>
+    <div class="lib-ocr-e1-summary" id="lib-ocr-stats"></div>
     <section class="lib-ai-panel" id="lib-ocr-controls"></section>
     <div class="lib-ai-tabs-row" id="lib-ocr-tabs"></div>
     <div class="lib-ai-tabs-row" id="lib-ocr-ready-filters" hidden></div>
@@ -448,27 +450,18 @@ export function mountLibraryOcrAuditView({
     const gc = state.globalCache;
 
     statsEl.innerHTML = `
-      <div class="lib-ai-stat-card">
-        <span class="lib-ai-stat-label">Prontos (após etapas 1-3)</span>
-        <strong class="lib-ai-stat-val">${formatNumber(c.ready)}</strong>
-        <span class="lib-ai-stat-sub">
-          Digital ${formatNumber(c.digital)} • OCR Local ${formatNumber(c.ocrCached)}
-        </span>
+      <div class="lib-ocr-e1-summary-title">${formatNumber(c.ready)} prontos após as etapas 1-3</div>
+      <div class="lib-ocr-e1-summary-cols">
+        <span>Digital ${formatNumber(c.digital)} • OCR Local ${formatNumber(c.ocrCached)}</span>
+        <span>Corrigidos p/ revisar ${formatNumber(c.correctedBooks || 0)}</span>
+        <span>1) folha girada ${formatNumber(c.stage1RotatedSpread)}</span>
+        <span>2) duplas ${formatNumber(c.stage2DoublePages)}${c.uncertainSpread ? ` + ${formatNumber(c.uncertainSpread)} em dúvida` : ''}</span>
+        <span>3) OCR ${formatNumber(c.stage3NativeOcr)}${c.uncertainSpread ? ` + ${formatNumber(c.uncertainSpread)} em dúvida` : ''}</span>
+        <span>A verificar ${formatNumber(c.pendingAuditTotal)} de ${formatNumber(c.totalPdfs)} PDFs</span>
+        <span>Cache local ${formatBytes(gc.sizeBytes)} (${formatNumber(gc.cachedPages)} pág. em ${formatNumber(gc.cachedBooks)} PDF(s))</span>
+        <span>Lote: ${state.ocrBatchLimit === 0 ? 'contínuo (todos)' : formatNumber(state.ocrBatchLimit)}</span>
       </div>
-      <div class="lib-ai-stat-card">
-        <span class="lib-ai-stat-label">Etapas 1 / 2 / 3</span>
-        <strong class="lib-ai-stat-val">${formatNumber(c.stage1RotatedSpread)} / ${formatNumber(c.stage2DoublePages)} / ${formatNumber(c.stage3NativeOcr)}</strong>
-        <span class="lib-ai-stat-sub">
-          Só separar (texto já bom): ${formatNumber(c.separatorOnlyQueue)} • Dúvida sem cortar: ${formatNumber(c.uncertainSpread)} • Correção local 1-3: ${formatNumber(c.needsAi)}${c.partialCorrection ? ` • Correção parcial: ${formatNumber(c.partialCorrection)}` : ''}${c.manualEligible ? ` • Elegível ao manual: ${formatNumber(c.manualEligible)}` : ''} • A verificar: ${formatNumber(c.pendingAuditTotal)}
-        </span>
-      </div>
-      <div class="lib-ai-stat-card">
-        <span class="lib-ai-stat-label">Cache Local (sem internet)</span>
-        <strong class="lib-ai-stat-val">${formatBytes(gc.sizeBytes)}</strong>
-        <span class="lib-ai-stat-sub">
-          ${formatNumber(gc.cachedPages)} pág. em ${formatNumber(gc.cachedBooks)} PDF(s)
-        </span>
-      </div>
+      <div class="lib-ocr-e1-summary-dir">Pasta de destino: ${escapeHtml(state.outputDir || DEFAULT_PDF_OUTPUT_DIR_LABEL)}</div>
     `;
   }
 
@@ -489,7 +482,77 @@ export function mountLibraryOcrAuditView({
         </div>
       ` : ''}
 
-      <div style="font-size:12.3px;color:var(--text-muted);line-height:1.45;">
+      <div class="lib-ocr-e1-stages">
+        <div class="lib-ocr-e1-stage${state.subTab === 'stage1_rotated_spread' ? ' is-active' : ''}" data-ocr-stage-card="stage1_rotated_spread" role="button" tabindex="0">
+          <div class="lib-ocr-e1-stage-text">
+            <strong>1. Folha dupla girada</strong>
+            <span>${formatNumber(c.stage1RotatedSpread)} livro(s) • girar primeiro, depois separar</span>
+          </div>
+          <button type="button" class="lib-btn lib-btn--soft lib-btn--sm lib-ocr-sep-btn" id="lib-ocr-separator-batch" ${(!geomOk || isRunning || c.separatorOnlyQueue <= 0) ? 'disabled' : ''} title="Etapas 1 e 2 somente para livro cujo texto já está bom: girar folha dupla girada primeiro e separar somente folhas confirmadas. Livro sem OCR vai para a correção local 1-3, porque separar sozinho geraria PDF sem texto (parcial).">Separar duplas</button>
+        </div>
+        <div class="lib-ocr-e1-stage${state.subTab === 'stage2_double_pages' ? ' is-active' : ''}" data-ocr-stage-card="stage2_double_pages" role="button" tabindex="0">
+          <div class="lib-ocr-e1-stage-text">
+            <strong>2. Páginas duplas</strong>
+            <span>${formatNumber(c.stage2DoublePages)} confirmado(s)${c.uncertainSpread ? ` + ${formatNumber(c.uncertainSpread)} em dúvida` : ''} • só separa com calha confirmada</span>
+          </div>
+          <button type="button" class="lib-btn lib-btn--soft lib-btn--sm lib-ocr-sep-btn" ${(!geomOk || isRunning || c.separatorOnlyQueue <= 0) ? 'disabled' : ''} title="Separar somente folhas duplas confirmadas pelo conteúdo e pela calha central. Na dúvida, a folha fica inteira.">Separar duplas</button>
+        </div>
+        <div class="lib-ocr-e1-stage${state.subTab === 'stage3_native_ocr' ? ' is-active' : ''}" data-ocr-stage-card="stage3_native_ocr" role="button" tabindex="0">
+          <div class="lib-ocr-e1-stage-text">
+            <strong>3. OCR nativo / local</strong>
+            <span>${formatNumber(c.stage3NativeOcr)} sem texto${c.uncertainSpread ? ` + ${formatNumber(c.uncertainSpread)} em dúvida` : ''} • OCR local, sem IA e sem internet</span>
+          </div>
+          <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-local-batch" ${(isRunning || c.needsAi <= 0) ? 'disabled' : ''} title="Correção local completa 1→2→3: gira/separa folhas duplas confirmadas e faz OCR local da etapa 3 no próprio aparelho, preservando a imagem original. Resultado com folha restante ou sem camada de texto é relatado como parcial, nunca pronto. Pode demorar em livros grandes.">Correção local 1-3</button>
+        </div>
+      </div>
+
+      <div class="lib-toolbar-row lib-ocr-e1-actions">
+        ${isRunning ? `
+          ${typeof onMinimize === 'function' ? `
+            <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-minimize">Continuar em 2º plano</button>
+          ` : ''}
+          ${isPaused ? `
+            <button type="button" class="lib-btn lib-btn--primary lib-btn--sm" id="lib-ocr-resume">Retomar</button>
+          ` : `
+            <button type="button" class="lib-btn lib-btn--sm" id="lib-ocr-pause">Pausar</button>
+          `}
+          <button type="button" class="lib-btn lib-btn--danger lib-btn--sm" id="lib-ocr-stop">Parar</button>
+        ` : `
+          <button type="button" class="lib-btn lib-btn--primary lib-btn--sm" id="lib-ocr-scan-new" ${(!geomOk || c.totalPdfs <= 0) ? 'disabled' : ''}>
+            ${c.pendingAuditTotal > 0 ? `Verificar etapas 1-3 (${formatNumber(c.pendingAuditTotal)})` : `Reverificar Todos (${formatNumber(c.totalPdfs)})`}
+          </button>
+          <button type="button" class="lib-btn lib-btn--sm" id="lib-ocr-more-toggle" aria-expanded="${state.moreOpen}">Mais opções ${state.moreOpen ? '▾' : '›'}</button>
+        `}
+      </div>
+
+      ${!isRunning && state.moreOpen ? `
+      <div class="lib-ocr-e1-more">
+        <div class="lib-toolbar-row" style="gap:6px;flex-wrap:wrap;">
+          ${c.pendingAuditTotal > 0 && alreadyCheckedCount > 0 ? `
+            <button type="button" class="lib-btn lib-btn--sm" id="lib-ocr-recheck-all" ${!geomOk ? 'disabled' : ''} title="Reanalisa todos os PDFs deste filtro nas etapas 1, 2 e 3, nesta ordem">Reverificar Todos (${formatNumber(c.totalPdfs)})</button>
+          ` : ''}
+          <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-review-batch" ${(!geomOk || c.correctedBooks <= 0) ? 'disabled' : ''} title="Revisor dos corrigidos: confere página por página somente os livros que já passaram pela correção nesta classificação Pessoal. Repara automaticamente o que der a partir do original e manda só o não resolvido para a edição manual. Nunca roda na biblioteca inteira nem altera o original.">Revisar corrigidos (${c.correctedBooks > 0 ? (state.ocrBatchLimit === 0 ? `todos • ${formatNumber(c.correctedBooks)}` : `até ${Math.min(state.ocrBatchLimit, c.correctedBooks)}`) : '0'})</button>
+          <select class="lib-ai-select" id="lib-ocr-limit-sel" style="width:136px;min-height:30px;font-size:12px;" aria-label="Limite do lote de correção local">
+            ${[3, 5, 10, 20, 40].map((n) => `<option value="${n}"${state.ocrBatchLimit === n ? ' selected' : ''}>Lote: ${n}</option>`).join('')}
+            <option value="0"${state.ocrBatchLimit === 0 ? ' selected' : ''}>Contínuo (todos)</option>
+          </select>
+          <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text-muted);" title="Para livro hebraico, a primeira página da folha é a da direita">
+            <input type="checkbox" id="lib-ocr-rtl" ${state.rightToLeft ? 'checked' : ''} />
+            Hebraico (direita → esquerda)
+          </label>
+        </div>
+        <div class="lib-toolbar-row" style="gap:8px;margin-top:6px;align-items:center;flex-wrap:wrap;">
+          <span style="font-size:12.3px;color:var(--text-muted);overflow-wrap:anywhere;">
+            <strong>Pasta de destino dos PDFs separados/corrigidos</strong>: ${escapeHtml(state.outputDir || DEFAULT_PDF_OUTPUT_DIR_LABEL)}
+          </span>
+          <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-choose-output-dir" ${!geomOk ? 'disabled' : ''} title="Escolher em qual pasta do tablet os novos PDFs separados/corrigidos serão salvos">Escolher pasta</button>
+          ${state.outputDir ? `
+            <button type="button" class="lib-btn lib-btn--sm" id="lib-ocr-reset-output-dir" title="Voltar a salvar na pasta padrão Documents/EstudoBiblico/PDFs_Separados">Voltar ao padrão</button>
+          ` : ''}
+        </div>
+        <details class="lib-ocr-e1-how" id="lib-ocr-how"${state.howOpen ? ' open' : ''}>
+          <summary>Como funciona</summary>
+                <div style="font-size:12.3px;color:var(--text-muted);line-height:1.45;">
         <strong>Três tarefas preliminares, nesta ordem:</strong><br/>
         <strong>1. Texto na vertical:</strong> somente folha dupla girada na vertical (duas páginas numa folha só). Primeiro girar para a orientação de leitura. Página simples com texto vertical não entra aqui e nunca é cortada.<br/>
         <strong>2. Páginas duplas:</strong> separar esquerda/direita somente folha confirmada pelo conteúdo e pela calha central. Na dúvida, a folha fica inteira.<br/>
@@ -500,72 +563,15 @@ export function mountLibraryOcrAuditView({
         Um livro só é <strong>pronto</strong> depois das três verificações e da validação do PDF gerado. Ele pode aparecer em mais de uma etapa, mas o tratamento segue 1 → 2 → 3.<br/>
         <strong>Correção parcial não é livro pronto:</strong> se restar folha dupla sem separar, folha em dúvida ou saída sem camada de texto, o resultado é relatado como parcial com as contagens (folhas separadas, restantes com motivo e páginas com texto), o original continua visível e o livro não entra em Já Prontos. Livro escaneado sem texto precisa da etapa 3: separar duplas sozinho gera parcial sem OCR — use <strong>Corrigir localmente (1-3)</strong>.
       </div>
-
-      <div class="lib-toolbar-row" style="gap:8px;margin-top:4px;align-items:center;">
-        <span style="font-size:12.3px;color:var(--text-muted);">
-          <strong>Pasta de destino dos PDFs separados/corrigidos</strong>:<br/>
-          <span style="word-break:break-all;">${escapeHtml(state.outputDir || DEFAULT_PDF_OUTPUT_DIR_LABEL)}</span>
-        </span>
-        <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-choose-output-dir" ${(!geomOk || isRunning) ? 'disabled' : ''} title="Escolher em qual pasta do tablet os novos PDFs separados/corrigidos serão salvos">
-          Escolher pasta
-        </button>
-        ${state.outputDir ? `
-          <button type="button" class="lib-btn lib-btn--sm" id="lib-ocr-reset-output-dir" ${isRunning ? 'disabled' : ''} title="Voltar a salvar na pasta padrão Documents/EstudoBiblico/PDFs_Separados">
-            Voltar ao padrão
-          </button>
-        ` : ''}
-      </div>
-
-      <div class="lib-toolbar-row" style="justify-content:space-between;margin-top:4px;">
-        <div class="lib-toolbar-row" style="gap:6px;">
-          ${isRunning ? `
-            ${typeof onMinimize === 'function' ? `
-              <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-minimize">Continuar em 2º plano</button>
-            ` : ''}
-            ${isPaused ? `
-              <button type="button" class="lib-btn lib-btn--primary lib-btn--sm" id="lib-ocr-resume">Retomar</button>
-            ` : `
-              <button type="button" class="lib-btn lib-btn--sm" id="lib-ocr-pause">Pausar</button>
-            `}
-            <button type="button" class="lib-btn lib-btn--danger lib-btn--sm" id="lib-ocr-stop">Parar</button>
-          ` : `
-            <button type="button" class="lib-btn lib-btn--primary lib-btn--sm" id="lib-ocr-scan-new" ${(!geomOk || c.totalPdfs <= 0) ? 'disabled' : ''}>
-              ${c.pendingAuditTotal > 0 ? `Verificar etapas 1-3 (${formatNumber(c.pendingAuditTotal)})` : `Reverificar Todos (${formatNumber(c.totalPdfs)})`}
-            </button>
-            ${c.pendingAuditTotal > 0 && alreadyCheckedCount > 0 ? `
-              <button type="button" class="lib-btn lib-btn--sm" id="lib-ocr-recheck-all" ${!geomOk ? 'disabled' : ''} title="Reanalisa todos os PDFs deste filtro nas etapas 1, 2 e 3, nesta ordem">
-                Reverificar Todos (${formatNumber(c.totalPdfs)})
-              </button>
-            ` : ''}
-            <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-separator-batch" ${(!geomOk || c.separatorOnlyQueue <= 0) ? 'disabled' : ''} title="Etapas 1 e 2 somente para livro cujo texto já está bom: girar folha dupla girada primeiro e separar somente folhas confirmadas. Livro sem OCR vai para a correção local 1-3, porque separar sozinho geraria PDF sem texto (parcial).">
-              Separar duplas (${c.separatorOnlyQueue > 0 ? (state.ocrBatchLimit === 0 ? `todos • ${formatNumber(c.separatorOnlyQueue)}` : `até ${Math.min(state.ocrBatchLimit, c.separatorOnlyQueue)}`) : '0'})
-            </button>
-            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text-muted);" title="Para livro hebraico, a primeira página da folha é a da direita">
-              <input type="checkbox" id="lib-ocr-rtl" ${state.rightToLeft ? 'checked' : ''} />
-              Hebraico (direita → esquerda)
-            </label>
-            <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-local-batch" ${c.needsAi <= 0 ? 'disabled' : ''} title="Correção local completa 1→2→3: gira/separa folhas duplas confirmadas e faz OCR local da etapa 3 no próprio aparelho, preservando a imagem original. Resultado com folha restante ou sem camada de texto é relatado como parcial, nunca pronto. Pode demorar em livros grandes.">
-              Correção local 1-3 (${c.needsAi > 0 ? (state.ocrBatchLimit === 0 ? `todos • ${formatNumber(c.needsAi)}` : `até ${Math.min(state.ocrBatchLimit, c.needsAi)}`) : '0'})
-            </button>
-            <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-review-batch" ${(!geomOk || c.correctedBooks <= 0) ? 'disabled' : ''} title="Revisor dos corrigidos: confere página por página somente os livros que já passaram pela correção (virar duplas, duplas e OCR) nesta classificação Pessoal, sem a busca de texto — mesma contagem da aba Corrigidos p/ revisar. Repara automaticamente o que der a partir do original e manda só o não resolvido para a edição manual. Nunca roda na biblioteca inteira nem altera o original.">
-              Revisar corrigidos (${c.correctedBooks > 0 ? (state.ocrBatchLimit === 0 ? `todos • ${formatNumber(c.correctedBooks)}` : `até ${Math.min(state.ocrBatchLimit, c.correctedBooks)}`) : '0'})
-            </button>
-            <button type="button" class="lib-btn lib-btn--danger lib-btn--sm" id="lib-ocr-reset-corrections" ${!geomOk ? 'disabled' : ''} title="Apaga somente os PDFs gerados pelo app nas pastas de destino e limpa o estado de auditoria. Os originais nunca são apagados.">
-              Resetar correções
-            </button>
-            <select class="lib-ai-select" id="lib-ocr-limit-sel" style="width:136px;min-height:30px;font-size:12px;" aria-label="Limite do lote de correção local">
-              ${[3, 5, 10, 20, 40].map((n) => `<option value="${n}"${state.ocrBatchLimit === n ? ' selected' : ''}>Lote: ${n}</option>`).join('')}
-              <option value="0"${state.ocrBatchLimit === 0 ? ' selected' : ''}>Contínuo (todos)</option>
-            </select>
-          `}
+        </details>
+        <div class="lib-toolbar-row" style="gap:6px;margin-top:6px;flex-wrap:wrap;">
+          ${geomOk && state.globalCache.cachedPages > 0 ? `
+            <button type="button" class="lib-btn lib-btn--sm" id="lib-ocr-clear-cache" title="Apaga apenas o cache local de texto/OCR (nunca altera seus PDFs)">Limpar cache OCR</button>
+          ` : ''}
+          <button type="button" class="lib-btn lib-btn--danger lib-btn--sm" id="lib-ocr-reset-corrections" ${!geomOk ? 'disabled' : ''} title="Apaga somente os PDFs gerados pelo app nas pastas de destino e limpa o estado de auditoria. Os originais nunca são apagados.">Resetar correções</button>
         </div>
-
-        ${!isRunning && geomOk && state.globalCache.cachedPages > 0 ? `
-          <button type="button" class="lib-btn lib-btn--sm" id="lib-ocr-clear-cache" title="Apaga apenas o cache local de texto/OCR (nunca altera seus PDFs)">
-            Limpar cache OCR
-          </button>
-        ` : ''}
       </div>
+      ` : ''}
 
       ${(isRunning || j.statusMsg) ? `
         <div class="lib-ai-progress-box">
@@ -618,6 +624,29 @@ export function mountLibraryOcrAuditView({
       renderControls();
     });
 
+    controlsEl.querySelector('#lib-ocr-more-toggle')?.addEventListener('click', () => {
+      state.moreOpen = !state.moreOpen;
+      renderControls();
+    });
+    controlsEl.querySelector('#lib-ocr-how')?.addEventListener('toggle', (ev) => {
+      state.howOpen = Boolean(ev.target.open);
+    });
+    controlsEl.querySelectorAll('[data-ocr-stage-card]').forEach((card) => {
+      const selectStage = () => {
+        const next = card.getAttribute('data-ocr-stage-card') || 'stage1_rotated_spread';
+        if (next === state.subTab) return;
+        state.subTab = next;
+        state.visibleLimit = RENDER_PAGE_SIZE;
+        renderControls();
+        renderTabs();
+        renderList({ preserveScrollTop: 0 });
+      };
+      card.addEventListener('click', selectStage);
+      card.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); selectStage(); }
+      });
+    });
+
     controlsEl.querySelector('#lib-ocr-scan-new')?.addEventListener('click', () => {
       startOfflinePdfAuditScan({
         personalFilter: state.personalFilter,
@@ -665,7 +694,8 @@ export function mountLibraryOcrAuditView({
       state.rightToLeft = Boolean(ev.target.checked);
     });
 
-    controlsEl.querySelector('#lib-ocr-separator-batch')?.addEventListener('click', () => {
+    controlsEl.querySelectorAll('.lib-ocr-sep-btn').forEach((sepBtn) => sepBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
       startSpreadSeparatorBatch({
         personalFilter: state.personalFilter,
         searchQuery: state.searchQuery,
@@ -673,9 +703,10 @@ export function mountLibraryOcrAuditView({
         rightToLeft: state.rightToLeft
       }).catch((err) => toastError(onToast, err,
         'Não foi possível iniciar o separador de páginas duplas. Nenhuma folha foi cortada; tente de novo.'));
-    });
+    }));
 
-    controlsEl.querySelector('#lib-ocr-local-batch')?.addEventListener('click', () => {
+    controlsEl.querySelector('#lib-ocr-local-batch')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
       const startLocalBatch = resolveLocalOcrBatchFn();
       if (typeof startLocalBatch !== 'function') {
         onToast(LOCAL_OCR_UNAVAILABLE_MSG);
@@ -774,10 +805,9 @@ export function mountLibraryOcrAuditView({
   function renderTabs() {
     if (!tabsEl) return;
     const c = state.counts;
+    // Modelo E1: as etapas 1-3 são os cartões acima; aqui ficam só
+    // Corrigidos p/ revisar, Já Prontos, A Verificar e Todos.
     const tabs = [
-      { id: 'stage1_rotated_spread', label: `1. Folha dupla girada (${formatNumber(c.stage1RotatedSpread)})` },
-      { id: 'stage2_double_pages', label: `2. Páginas duplas (${formatNumber(c.stage2DoublePages)}${c.uncertainSpread ? ` + ${formatNumber(c.uncertainSpread)} dúvida` : ''})` },
-      { id: 'stage3_native_ocr', label: `3. OCR nativo / local (${formatNumber(c.stage3NativeOcr)}${c.uncertainSpread ? ` + ${formatNumber(c.uncertainSpread)} dúvida` : ''})` },
       { id: 'corrected', label: `Corrigidos p/ revisar (${formatNumber(c.correctedBooks || 0)})` },
       { id: 'ready', label: `Já Prontos (${formatNumber(c.ready)})` },
       { id: 'unchecked', label: `A Verificar (${formatNumber(c.pendingAuditTotal)})` },
