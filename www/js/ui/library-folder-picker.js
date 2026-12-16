@@ -44,7 +44,7 @@ function ensurePickerStyles() {
   style.id = 'lib-folder-picker-styles';
   style.textContent = `
     .lib-folder-picker-backdrop {
-      position: fixed; inset: 0; z-index: 96;
+      position: fixed; inset: 0; z-index: 1580;
       background: rgba(12, 16, 22, 0.56);
       display: flex; align-items: center; justify-content: center;
       padding: 14px;
@@ -111,14 +111,26 @@ export function pickLibraryFolder({
     const backdrop = document.createElement('div');
     backdrop.className = 'lib-folder-picker-backdrop';
     backdrop.id = 'lib-folder-picker-backdrop';
+    // Acima do Organizador da Biblioteca (.lib-ai-backdrop, z-index 1530);
+    // inline para vencer folha de estilos antiga já presente na página.
+    backdrop.style.zIndex = '1580';
     document.body.appendChild(backdrop);
 
     function close(result) {
       if (closed) return;
       closed = true;
+      window.removeEventListener('keydown', onPickerKeyDown, true);
       backdrop.remove();
       resolve(result);
     }
+
+    function onPickerKeyDown(ev) {
+      if (ev.key !== 'Escape') return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      close(null);
+    }
+    window.addEventListener('keydown', onPickerKeyDown, true);
 
     function render() {
       if (closed) return;
