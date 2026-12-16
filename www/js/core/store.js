@@ -20,7 +20,7 @@ export const READER_THEMES = Object.freeze([
 ]);
 
 export const READER_FONTS = Object.freeze([
-  { id: 'serif', label: 'Literata / Georgia (Serifa)', css: "'Literata', 'Newsreader', 'Noto Serif', Georgia, serif" },
+  { id: 'serif', label: 'Literata (Serifa)', css: "'Literata', Georgia, 'Noto Serif', serif" },
   { id: 'classic_serif', label: 'Clássica (Times / Garamond)', css: "'Times New Roman', 'Noto Serif', Garamond, Georgia, serif" },
   { id: 'palatino', label: 'Editorial (Palatino / Book)', css: "'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif" },
   { id: 'merriweather', label: 'Merriweather (Livro)', css: "'Merriweather', 'Noto Serif', Georgia, serif" },
@@ -35,7 +35,7 @@ export const READER_FONTS = Object.freeze([
   { id: 'humanist', label: 'Humanista (Suave)', css: "'Trebuchet MS', 'Segoe UI', 'Noto Sans', sans-serif" },
   { id: 'open_sans', label: 'Open Sans (Alta legibilidade)', css: "'Open Sans', 'Noto Sans', Roboto, sans-serif" },
   { id: 'verdana', label: 'Verdana (Letras largas)', css: "Verdana, Geneva, 'Noto Sans', sans-serif" },
-  { id: 'source_sans', label: 'Source Sans (Editorial limpa)', css: "'Source Sans 3', 'Source Sans Pro', 'Noto Sans', sans-serif" },
+  { id: 'source_sans', label: 'Source Sans (Editorial limpa)', css: "'Source Sans 3', 'Source Sans Pro', 'Inter', 'Noto Sans', sans-serif" },
   { id: 'condensed', label: 'Roboto Condensed (Compacta)', css: "'Roboto Condensed', 'Arial Narrow', sans-serif" },
   { id: 'mono', label: 'Monoespaçada (Estudo)', css: "'JetBrains Mono', 'Roboto Mono', 'Courier New', monospace" }
 ]);
@@ -86,6 +86,8 @@ const DEFAULT_PREFS = Object.freeze({
   lineHeight: 1.72,
   lineSpacing: 'normal',
   verseGap: 6,
+  // Padrão do documento de design: leitura em Literata, alinhada à esquerda.
+  // Justificado é só opção do usuário (com hifenização pt-BR na leitura).
   fontFamily: 'serif',
   justifyText: false,
   titleAlign: 'left',
@@ -185,6 +187,11 @@ function mergePrefs(basePrefs, incoming = {}) {
       }
     }
   };
+
+  if (!READER_FONTS.some((f) => f.id === merged.fontFamily)) {
+    merged.fontFamily = DEFAULT_PREFS.fontFamily;
+  }
+  merged.justifyText = Boolean(merged.justifyText);
 
   merged.fontSize = clampInt(merged.fontSize, 13, 34, 19);
   merged.titleFontSize = clampInt(merged.titleFontSize, 16, 44, 26);

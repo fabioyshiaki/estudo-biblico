@@ -137,9 +137,9 @@ export function ensureSacrificesPanelStyles() {
       font-size: 13px;
       line-height: 1.48;
     }
-    .sac-card--accent { border-left: 4px solid var(--sac-col, #b91c1c); }
-    .sac-card--warn { border-left: 4px solid #b45309; background: rgba(180, 83, 9, 0.07); }
-    .sac-card--sec { border-left: 4px solid #7c3aed; background: rgba(124, 58, 237, 0.05); }
+    .sac-card--accent { border-left: 1px solid var(--border); }
+    .sac-card--warn { border-left: 1px solid var(--border); }
+    .sac-card--sec { border-left: 1px solid var(--border); }
     .sac-head-row {
       display: flex;
       align-items: center;
@@ -148,14 +148,13 @@ export function ensureSacrificesPanelStyles() {
       flex-wrap: wrap;
     }
     .sac-title { font-size: 14.4px; font-weight: 800; color: var(--text-main); }
-    .sac-heb { font-size: 18px; font-weight: 700; direction: rtl; color: #b91c1c; }
+    .sac-heb { font-size: 18px; font-weight: 700; direction: rtl; color: var(--text-main); }
     .sac-badge {
       display: inline-flex;
       align-items: center;
       padding: 2px 8px;
       border-radius: 999px;
-      background: var(--sac-col, #b91c1c);
-      color: #ffffff;
+      background: transparent; color: var(--text-muted); border: 1px solid var(--border);
       font-size: 10.6px;
       font-weight: 800;
       line-height: 1.4;
@@ -219,7 +218,7 @@ export function ensureSacrificesPanelStyles() {
       padding: 9px 10px;
       border-radius: 9px;
       border: 1px solid var(--border);
-      border-top: 3px solid var(--sac-col, #b91c1c);
+      border-top: 2px solid var(--border);
       background: var(--bg-app);
       display: flex;
       flex-direction: column;
@@ -265,7 +264,7 @@ export function ensureSacrificesPanelStyles() {
       justify-content: space-between;
       gap: 8px;
     }
-    .sac-menu-item.is-active { color: var(--accent); background: rgba(185, 28, 28, 0.1); }
+    .sac-menu-item.is-active { color: var(--accent); background: var(--accent-soft); }
   `;
   document.head.appendChild(st);
 }
@@ -464,7 +463,7 @@ function renderConsultTabHtml(atlas, state, { hasDict = false, hideInlineControl
                 <span class="sac-kv-v">${escapeHtml([r.parts_offerer !== 'Nenhum' ? `Ofertante: ${r.parts_offerer}` : '', r.parts_outside_camp !== 'Nenhum' ? `Fora do arraial: ${r.parts_outside_camp}` : ''].filter(Boolean).join(' • ') || 'Nenhum')}</span>
               </div>
             </div>
-            ${r.harmonic_note_pt ? `<div style="font-size:11.8px;color:#92400e;font-weight:600;">Nota exegética/harmônica: ${escapeHtml(r.harmonic_note_pt)}</div>` : ''}
+            ${r.harmonic_note_pt ? `<div style="font-size:11.8px;color:var(--text-main);font-weight:600;">Nota exegética/harmônica: ${escapeHtml(r.harmonic_note_pt)}</div>` : ''}
             <div class="sac-btn-row">
               ${hasDict && r.elementStrong ? `<button type="button" class="sac-btn" data-sac-dict="${escapeHtml(r.elementStrong)}">Strong Animal (${escapeHtml(r.elementStrong)})</button>` : ''}
               ${hasDict && r.sacrificeStrong ? `<button type="button" class="sac-btn" data-sac-dict="${escapeHtml(r.sacrificeStrong)}">Strong Oferta (${escapeHtml(r.sacrificeStrong)})</button>` : ''}
@@ -487,7 +486,7 @@ function renderCalculatorTabHtml(state, { hasAi = false, hideInlineControls = fa
 
   return `
     <section class="sac-card sac-card--warn">
-      <div class="sac-title" style="color:#92400e;">Distinção Metodológica — Prescrição Ritual &times; História Efetiva</div>
+      <div class="sac-title" style="color:var(--text-main);">Distinção Metodológica — Prescrição Ritual &times; História Efetiva</div>
       <div style="font-size:12.2px;">
         Esta calculadora contabiliza exclusivamente os <strong>sacrifícios públicos obrigatórios prescritos</strong> em
         Números 28–29, Levítico 16/23 e Êxodo 29.
@@ -598,7 +597,7 @@ function renderHistoryTabHtml(atlas, state, { hideInlineControls = false } = {})
         ${atlas.periods.map((p) => {
           const isSel = periodFilter === p.code;
           return `
-            <div style="padding:9px 10px;border-radius:8px;border:1.5px solid ${isSel ? 'var(--accent)' : 'var(--border)'};background:${isSel ? 'rgba(185,28,28,0.06)' : 'var(--bg-app)'};display:flex;flex-direction:column;gap:4px;">
+            <div style="padding:9px 10px;border-radius:8px;border:1.5px solid ${isSel ? 'var(--accent)' : 'var(--border)'};background:${isSel ? 'var(--accent-soft)' : 'var(--bg-app)'};display:flex;flex-direction:column;gap:4px;">
               <div class="sac-head-row">
                 <strong>${p.order_idx}. ${escapeHtml(p.name_pt)} <span style="font-weight:600;color:var(--text-muted);">(${escapeHtml(p.approx_span)})</span></strong>
                 <button type="button" class="sac-btn${isSel ? ' sac-btn--primary' : ''}" data-sac-hist-period="${escapeHtml(isSel ? 'all' : p.code)}">
@@ -660,7 +659,7 @@ function renderContextTabHtml(atlas, state, { hideInlineControls = false } = {})
     innerHtml = `
       ${!hideInlineControls ? `
         <section class="sac-card sac-card--sec">
-          <div class="sac-title" style="color:#6d28d9;">Camada Secundária — Tradição Judaica Posterior (Mishná)</div>
+          <div class="sac-title" style="color:var(--text-main);">Camada Secundária — Tradição Judaica Posterior (Mishná)</div>
           <div class="sac-filters-grid">
             <div class="sac-field">
               <label for="sac-mish-trac">Tratado da Mishná</label>
@@ -830,14 +829,14 @@ function renderVerseBundleHtml(bnd, { hasAi = false, hasDict = false, showOpenFu
       <section class="sac-card">
         <div class="sac-title">1. Prescrições Legais neste Versículo (${bnd.rules.length})</div>
         ${bnd.rules.map((r) => `
-          <div style="padding:9px 10px;border-radius:8px;border:1px solid var(--border);border-left:4px solid #b91c1c;background:var(--bg-app);display:flex;flex-direction:column;gap:5px;">
+          <div style="padding:9px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);display:flex;flex-direction:column;gap:5px;">
             <div class="sac-head-row">
               <strong>${escapeHtml(r.sacrificeTypeNamePt)} (${escapeHtml(r.sacrificeHebrew)})</strong>
               <span class="sac-badge sac-badge--soft">${escapeHtml(r.occasionNamePt)}</span>
             </div>
             <div><strong>${escapeHtml(r.condition_pt)}</strong> — ${escapeHtml(formatQty(r.quantity_num, r.quantity_unit))} de <strong>${escapeHtml(r.elementNamePt)}</strong> (${escapeHtml(r.offererRoleLabelPt)})</div>
             <div style="font-size:11.8px;color:var(--text-muted);">Altar: ${escapeHtml(r.parts_altar)} • Sacerdote: ${escapeHtml(r.parts_priest)} • Ofertante: ${escapeHtml(r.parts_offerer)}</div>
-            ${r.harmonic_note_pt ? `<div style="font-size:11.6px;color:#92400e;">${escapeHtml(r.harmonic_note_pt)}</div>` : ''}
+            ${r.harmonic_note_pt ? `<div style="font-size:11.6px;color:var(--text-main);">${escapeHtml(r.harmonic_note_pt)}</div>` : ''}
             ${hasDict && (r.elementStrong || r.sacrificeStrong) ? `
               <div class="sac-btn-row">
                 ${r.sacrificeStrong ? `<button type="button" class="sac-btn" data-sac-dict="${escapeHtml(r.sacrificeStrong)}">Strong ${escapeHtml(r.sacrificeStrong)}</button>` : ''}
@@ -871,7 +870,7 @@ function renderVerseBundleHtml(bnd, { hasAi = false, hasDict = false, showOpenFu
     ` : ''}
     ${bnd.mishnah.length ? `
       <section class="sac-card sac-card--sec">
-        <div class="sac-title" style="color:#6d28d9;">4. Tradição Judaica Posterior — Mishná (${bnd.mishnah.length})</div>
+        <div class="sac-title" style="color:var(--text-main);">4. Tradição Judaica Posterior — Mishná (${bnd.mishnah.length})</div>
         ${bnd.mishnah.slice(0, 6).map((ms) => `
           <div style="padding:8px 9px;border-radius:7px;background:var(--bg-surface);border:1px solid var(--border);display:flex;flex-direction:column;gap:4px;">
             <strong>${escapeHtml(ms.ref_en)} — ${escapeHtml(ms.topic_pt)}</strong>

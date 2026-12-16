@@ -5,7 +5,10 @@
  * Arquitetura:
  * - Exibe NO MÁXIMO 1 etiqueta limpa por projeto/autor instalado que possua dados no versículo
  *   (ex.: `Clear-Bible`, `Septuaginta`, `STEPBible`, `Peshitta`, `BibCrit`, `BHSA`, `OpenText`, `Sacrifícios`).
- * - Padrão visual unificado: fundo colorido sólido, letra branca e sem borda.
+ * - Padrão visual unificado e discreto (docs/design.md): etiqueta pequena
+ *   (26px de altura visual), cores só dos tokens (fundo sutil, texto
+ *   secundário, borda fina), sem cor forte por fonte; o alvo de toque de
+ *   48px vem de uma área invisível ao redor, sem inflar o visual nem a linha.
  * - Ao tocar na etiqueta de uma fonte, abre um menu listando apenas os recursos realmente
  *   disponíveis daquela fonte naquele versículo, entrando direto na aba/sub-aba/seção escolhida.
  * - Suporta registro modular de provedores de resumo por capítulo (`registerExternalSourceSummaryProvider`)
@@ -68,34 +71,48 @@ export function ensureOriginalSourceBadgesStyles() {
   const st = document.createElement('style');
   st.id = 'orig-src-badges-styles';
   st.textContent = `
-    /* Etiquetas unificadas por fonte no final do versículo: fundo sólido, letra branca, sem borda */
+    /* Etiquetas por fonte no fim do versículo: pequenas, sóbrias (só tokens),
+       fluindo inline com o texto — a barra é inline comum para as etiquetas
+       quebrarem entre si no fim da linha, sem ocupar uma linha inteira.
+       min-height/height próprios vencem o min-height:48px genérico de
+       button da camada de padronização, que inflava cada etiqueta num
+       oval de 48px; o toque de 48px fica na área invisível do ::after. */
     .v-orig-bar {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      flex-wrap: wrap;
-      margin-left: 5px;
-      vertical-align: middle;
+      display: inline;
+      margin-left: 2px;
+      vertical-align: baseline;
     }
     .v-orig-pill {
+      position: relative;
       display: inline-flex;
       align-items: center;
-      gap: 4px;
-      padding: 2px 8px;
-      border-radius: 999px;
-      border: none;
-      background: var(--osrc-bg, #274c77);
-      color: #ffffff;
+      height: 26px;
+      min-height: 26px;
+      margin: 1px 0 1px 4px;
+      padding: 0 8px;
+      border-radius: var(--radius-control, 8px);
+      border: 1px solid var(--border);
+      background: var(--bg-subtle);
+      color: var(--text-muted);
       font-family: var(--font-ui, system-ui, sans-serif);
-      font-size: 10.6px;
-      font-weight: 700;
-      line-height: 1.35;
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1;
+      vertical-align: middle;
       cursor: pointer;
       white-space: nowrap;
       text-decoration: none;
+      box-shadow: none;
+    }
+    .v-orig-pill::after {
+      content: "";
+      position: absolute;
+      inset: -11px -2px;
     }
     .v-orig-pill:active {
-      opacity: 0.85;
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
     }
 
     /* Modal seletor de recursos disponíveis de uma fonte no versículo (acima do Leitor e da Exegese) */
@@ -116,7 +133,7 @@ export function ensureOriginalSourceBadgesStyles() {
       display: flex;
       flex-direction: column;
       overflow: hidden;
-      border-radius: var(--v3-radius-card, 12px);
+      border-radius: var(--radius-sheet, 12px);
       border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
       background: var(--bg-elevated, var(--bg-surface, #fbf9f4));
       color: var(--text-main, #1f2328);
@@ -129,7 +146,6 @@ export function ensureOriginalSourceBadgesStyles() {
       gap: 10px;
       padding: 12px 14px 10px;
       border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      border-top: 4px solid var(--osrc-bg, #274c77);
       background: var(--bg-surface, #fbf9f4);
     }
     .osrc-title {
@@ -145,8 +161,8 @@ export function ensureOriginalSourceBadgesStyles() {
       color: var(--text-muted, #5a616a);
     }
     .osrc-close {
-      min-height: 30px;
-      min-width: 30px;
+      min-height: 48px;
+      min-width: 48px;
       padding: 2px 8px;
       border-radius: 8px;
       border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
@@ -169,7 +185,7 @@ export function ensureOriginalSourceBadgesStyles() {
       padding: 10px 12px;
       border-radius: 10px;
       border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      border-left: 4px solid var(--osrc-item-col, var(--osrc-bg, #274c77));
+      border-left: 3px solid var(--accent);
       background: var(--bg-surface, #ffffff);
       color: var(--text-main, #1f2328);
       font-family: inherit;
@@ -546,7 +562,6 @@ export function buildVerseOriginalSourcePillsHtml(chapterSummary, verseNum) {
     const title = `${src.fullName}: ${resNames} (toque para escolher o recurso)`;
     return (
       `<button type="button" class="v-orig-pill" ` +
-        `style="--osrc-bg:${escapeHtml(src.badgeColor)};" ` +
         `data-orig-src-pill="1" ` +
         `data-orig-source-id="${escapeHtml(src.sourceId)}" ` +
         `data-orig-verse="${Number(verseNum)}" ` +
@@ -583,7 +598,6 @@ export function openOriginalSourceResourcePicker({
   }
 
   const refPt = formatReference(book, chapter, verse);
-  const bg = sourceEntry.badgeColor || '#274c77';
 
   const backdrop = document.createElement('div');
   backdrop.className = 'osrc-backdrop';
@@ -594,7 +608,7 @@ export function openOriginalSourceResourcePicker({
   backdrop.setAttribute('data-ai-no-translate', '1');
 
   backdrop.innerHTML = `
-    <div class="osrc-sheet" style="--osrc-bg:${escapeHtml(bg)};">
+    <div class="osrc-sheet">
       <div class="osrc-head">
         <div style="min-width:0;">
           <h3 class="osrc-title">${escapeHtml(sourceEntry.fullName)} — ${escapeHtml(refPt)}</h3>
@@ -604,7 +618,7 @@ export function openOriginalSourceResourcePicker({
       </div>
       <div class="osrc-list">
         ${sourceEntry.resources.map((res, idx) => `
-          <button type="button" class="osrc-item" data-osrc-idx="${idx}" style="--osrc-item-col:${escapeHtml(res.accentColor || bg)};">
+          <button type="button" class="osrc-item" data-osrc-idx="${idx}">
             <span class="osrc-item-main">
               <span class="osrc-item-title">${escapeHtml(res.label)}</span>
               ${res.sub ? `<span class="osrc-item-sub">${escapeHtml(res.sub)}</span>` : ''}

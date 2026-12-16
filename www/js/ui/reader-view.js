@@ -137,16 +137,18 @@ function ensureReaderMaculaStyles() {
     .verse-speaker-tag {
       display: inline-flex;
       align-items: center;
-      font-size: 11px;
-      font-weight: 700;
-      line-height: 1.35;
-      padding: 1px 7px;
+      min-height: 24px;
+      font-family: var(--font-ui);
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1;
+      padding: 0 7px;
       margin-right: 6px;
-      border-radius: 999px;
-      vertical-align: 1px;
-      color: var(--v-spk-col, #2563eb);
-      background: color-mix(in srgb, var(--v-spk-col, #2563eb) 11%, transparent);
-      border: 1px solid color-mix(in srgb, var(--v-spk-col, #2563eb) 28%, transparent);
+      border-radius: var(--radius-control, 8px);
+      vertical-align: middle;
+      color: var(--text-muted);
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
     }
   `;
   document.head.appendChild(style);
@@ -202,6 +204,22 @@ function ensureShebanqActionStyles() {
     }
   `;
   document.head.appendChild(style);
+}
+
+/**
+ * Tipografia da leitura (docs/design.md): alinhado à esquerda por padrão;
+ * justificado só quando o usuário escolheu nas preferências — e aí com
+ * hifenização automática em pt-BR (classe .is-justified no contêiner,
+ * regras em reader.css) para não abrir buracos entre palavras.
+ * Não altera a preferência salva: apenas reflete o que já está salvo.
+ */
+let readerTypographySyncBound = false;
+function syncReaderTypographyClass(prefs = store.getPrefs()) {
+  if (typeof document === 'undefined') return;
+  const container = document.getElementById('reader-content');
+  if (!container) return;
+  container.setAttribute('lang', 'pt-BR');
+  container.classList.toggle('is-justified', Boolean(prefs && prefs.justifyText));
 }
 
 function stripHebrewMarks(str) {
@@ -587,6 +605,11 @@ export function initReaderView(opts = {}) {
   ensureOriginalSourceBadgesStyles();
   ensureReaderMaculaStyles();
   ensureVerseActionsMenuStyles();
+  syncReaderTypographyClass();
+  if (!readerTypographySyncBound) {
+    readerTypographySyncBound = true;
+    eventBus.on(EVENTS.PREFS_CHANGED, (prefs) => syncReaderTypographyClass(prefs));
+  }
 
   const container = document.getElementById('reader-content');
   if (!container) return;
@@ -1673,6 +1696,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
     const hasInterlinear = verses.some((v) => v.html.includes('il-block'));
     const container = document.getElementById('reader-content');
     if (container) {
+      syncReaderTypographyClass(prefs);
       container.classList.toggle('has-interlinear', hasInterlinear);
       container.innerHTML = buildFullChapterHtml(targetBook, targetChapter, verses, chapterEditsMap, prefs);
     }

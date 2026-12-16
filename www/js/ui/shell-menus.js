@@ -257,8 +257,8 @@ function ensureActiveFolderStyles() {
   style.id = 'ms-active-folder-styles';
   style.textContent = `
     .ms-active-folder-bar {
-      padding: 9px 12px 11px;
-      background: var(--bg-subtle);
+      padding: 8px 16px 12px;
+      background: transparent;
       border-bottom: 1px solid var(--border);
       display: flex;
       flex-direction: column;
@@ -284,9 +284,10 @@ function ensureActiveFolderStyles() {
     .ms-active-folder-btn {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      padding: 5px 10px;
-      border-radius: 7px;
+      gap: 6px;
+      min-height: 48px;
+      padding: 0 12px;
+      border-radius: 8px;
       border: 1px solid var(--border);
       background: var(--bg-surface);
       color: var(--text-main);
@@ -323,9 +324,9 @@ function ensureActiveFolderStyles() {
     }
     .ms-mod-rename-input {
       width: 100%;
-      height: 32px;
-      padding: 0 8px;
-      border-radius: 7px;
+      height: 48px;
+      padding: 0 12px;
+      border-radius: 8px;
       border: 1px solid var(--border);
       background: var(--bg-surface);
       color: var(--text-main);
@@ -333,26 +334,6 @@ function ensureActiveFolderStyles() {
       font-size: 12.5px;
       font-weight: 600;
       box-sizing: border-box;
-    }
-    .ms-dropdown-tr-wrap {
-      display: flex;
-      align-items: center;
-      margin-top: 3px;
-    }
-    .ms-dropdown-tr-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 1px 7px;
-      border-radius: var(--v3-radius-tag, 6px);
-      border: 1px solid var(--border);
-      background: var(--accent-soft);
-      color: var(--accent);
-      font-family: var(--font-ui, system-ui, sans-serif);
-      font-size: 11.2px;
-      font-weight: 600;
-      line-height: 1.3;
-      white-space: nowrap;
     }
   `;
   document.head.appendChild(style);
@@ -626,7 +607,7 @@ export function openViewsDropdown({
   const menuItem = (id, label, iconName, isActive) => `
     <div class="ms-dropdown-row${isActive ? ' is-active' : ''}">
       <button type="button" class="ms-dropdown-btn" data-drawer-act="${id}">
-        <span class="ms-menu-ic">${renderUiIcon(iconName, { size: 17 })}</span>
+        <span class="ms-menu-ic">${renderUiIcon(iconName, { size: 20 })}</span>
         <span class="ms-dropdown-title">${escapeHtml(label)}</span>
       </button>
     </div>
@@ -954,12 +935,9 @@ export async function openModuleDropdown({
       ? 'Online • Pesquisa livre'
       : [m.language, m.hasStrongs ? 'Strong' : ''].filter(Boolean).join(' • ');
 
-    let hitLineHtml = '';
-    if (hitInfo) {
-      hitLineHtml = isCmt
-        ? `<span class="ms-dropdown-hit">${escapeHtml(hitInfo.badge)} • ${escapeHtml(hitInfo.label)}</span>`
-        : `<span class="ms-dropdown-hit">Verbete • ${escapeHtml(hitInfo.word)}</span>`;
-    }
+    const hitText = hitInfo
+      ? (isCmt ? `${hitInfo.badge}: ${hitInfo.label}` : `Verbete: ${hitInfo.word}`)
+      : '';
 
     const hasSavedTr = !isWiki && hasSavedTranslationForModule({
       kind: normKind,
@@ -970,19 +948,18 @@ export async function openModuleDropdown({
       word: isDict ? ((hitInfo && hitInfo.word) || cleanFilter || '') : ''
     });
 
-    const savedTrHtml = hasSavedTr
-      ? `<span class="ms-dropdown-tr-wrap"><span class="ms-dropdown-tr-badge">${renderUiIcon('geminiAi', { size: 11 })}<span>Tradução PT-BR</span></span></span>`
-      : '';
+    // Linha plana: título + uma única linha de metadados
+    // (descrição • idioma • contexto), sem caixas empilhadas.
+    const metaLine = [secondary, extraMeta, hitText, hasSavedTr ? 'Tradução PT-BR' : '']
+      .filter(Boolean)
+      .join(' • ');
 
     return `
       <div class="ms-dropdown-row${isAct ? ' is-active' : ''}">
-        <button type="button" class="ms-dropdown-btn" data-pop-select="${escapeHtml(m.path)}"${isAct ? ' data-pop-is-active="1"' : ''}>
+        <button type="button" class="ms-dropdown-btn" data-pop-select="${escapeHtml(m.path)}"${isAct ? ' data-pop-is-active="1"' : ''} title="${escapeHtml(metaLine ? `${primary} — ${metaLine}` : primary)}">
           <span class="ms-dropdown-text">
             <span class="ms-dropdown-title">${escapeHtml(primary)}</span>
-            ${savedTrHtml}
-            ${hitLineHtml}
-            ${secondary ? `<span class="ms-dropdown-sub">${escapeHtml(secondary)}</span>` : ''}
-            ${extraMeta ? `<span class="ms-dropdown-sub" style="opacity:0.78;">${escapeHtml(extraMeta)}</span>` : ''}
+            ${metaLine ? `<span class="ms-dropdown-sub">${escapeHtml(metaLine)}</span>` : ''}
           </span>
         </button>
         <button
@@ -992,6 +969,7 @@ export async function openModuleDropdown({
           data-pop-fav-path="${escapeHtml(m.path)}"
           data-pop-fav-next="${m.isFavorite ? '0' : '1'}"
           aria-label="Favoritar módulo"
+          aria-pressed="${m.isFavorite ? 'true' : 'false'}"
         >${m.isFavorite ? '&#9733;' : '&#9734;'}</button>
       </div>
       ${isExpanded ? buildActiveFolderBarHtml(m) : ''}

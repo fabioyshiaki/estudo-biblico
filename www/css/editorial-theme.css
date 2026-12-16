@@ -589,61 +589,166 @@ body .ed-ws-subtitle {
 .ms-popover-panel {
   z-index: 1520 !important;
   border-radius: var(--ui-radius-lg) !important;
-  border: 1px solid var(--ms-dropdown-border) !important;
-  box-shadow: 0 14px 36px rgba(15, 20, 28, 0.18), 0 2px 6px rgba(15, 20, 28, 0.08) !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: var(--shadow) !important;
 }
 
-.ms-popover-list--menu {
-  padding: 8px !important;
+/* Lista limpa (docs/design.md): linha plana de 48px, ícone de contorno sem
+   bolha, sem cartão/sombra por item, separador fino, ativo só com fundo
+   suave + texto em destaque. Os seletores com html[data-theme] body
+   neutralizam as regras genéricas de superfície (cartão/sombra) que
+   atingiam cada elemento aninhado da linha. */
+html[data-theme] body .ms-popover-panel[role="menu"] .ms-popover-list {
+  padding: 4px 0 !important;
 }
 
-.ms-popover-list--menu .ms-dropdown-row {
+html[data-theme] body .ms-popover-panel[role="menu"] .ms-popover-list .ms-dropdown-row {
+  display: flex !important;
+  align-items: stretch !important;
+  min-height: 48px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--border) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+html[data-theme] body .ms-popover-panel[role="menu"] .ms-popover-list .ms-dropdown-row:last-child {
   border-bottom: 0 !important;
-  min-height: 46px !important;
-  border-radius: var(--ui-radius-md) !important;
-  margin-bottom: 2px !important;
 }
 
-.ms-popover-list--menu .ms-dropdown-btn {
-  min-height: 46px !important;
-  padding: 7px 12px !important;
-  border-radius: var(--ui-radius-md) !important;
-  gap: 12px !important;
-  font-size: var(--ui-font-md) !important;
-  font-weight: 500 !important;
-  color: var(--text-main) !important;
+html[data-theme] body .ms-popover-panel[role="menu"] .ms-popover-list .ms-dropdown-row:hover {
+  background: var(--bg-subtle) !important;
 }
 
-.ms-popover-list--menu .ms-dropdown-row.is-active {
+html[data-theme] body .ms-popover-panel[role="menu"] .ms-popover-list .ms-dropdown-row.is-active {
   background: var(--accent-soft) !important;
 }
 
-.ms-popover-list--menu .ms-dropdown-row.is-active .ms-dropdown-title {
+html[data-theme] body .ms-popover-panel[role="menu"] .ms-popover-list .ms-dropdown-btn {
+  display: flex !important;
+  align-items: center !important;
+  gap: 12px !important;
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  min-height: 48px !important;
+  padding: 8px 16px !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: var(--text-main) !important;
+  font-size: 15px !important;
+  font-weight: 500 !important;
+  text-align: left !important;
+}
+
+html[data-theme] body .ms-popover-panel[role="menu"] .ms-popover-list .ms-dropdown-text,
+html[data-theme] body .ms-popover-panel[role="menu"] .ms-popover-list .ms-dropdown-title,
+html[data-theme] body .ms-popover-panel[role="menu"] .ms-popover-list .ms-dropdown-sub,
+html[data-theme] body .ms-popover-panel[role="menu"] .ms-popover-list .ms-menu-sec-label,
+html[data-theme] body .ms-popover-panel[role="menu"] .ms-popover-list .ms-drawer-section-label {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+html[data-theme] body .ms-popover-panel[role="menu"] .ms-popover-list .ms-dropdown-text {
+  display: flex !important;
+  flex-direction: column !important;
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+}
+
+html[data-theme] body .ms-popover-panel[role="menu"] .ms-popover-list .ms-dropdown-title {
+  display: block !important;
+  font-size: 15px !important;
+  line-height: 1.35 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+html[data-theme] body .ms-popover-panel[role="menu"] .ms-popover-list .ms-dropdown-sub {
+  display: block !important;
+  margin-top: 2px !important;
+  font-size: 12.5px !important;
+  line-height: 1.35 !important;
+  color: var(--text-muted) !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+html[data-theme] body .ms-popover-panel[role="menu"] .ms-popover-list .ms-dropdown-row.is-active .ms-dropdown-title {
   color: var(--accent) !important;
-  font-weight: 700 !important;
+  font-weight: 600 !important;
 }
 
-.ms-menu-ic {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--ui-radius-sm);
-  background: var(--bg-subtle);
-  color: var(--text-muted);
-  flex: 0 0 32px;
+/* Ícone de contorno, sem bolha nem fundo */
+html[data-theme] body .ms-popover-panel[role="menu"] .ms-popover-list .ms-menu-ic {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 24px !important;
+  height: 24px !important;
+  flex: 0 0 24px !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: var(--text-muted) !important;
 }
 
-.ms-popover-list--menu .ms-dropdown-row.is-active .ms-menu-ic {
-  background: var(--accent);
-  color: var(--accent-text);
+html[data-theme] body .ms-popover-panel[role="menu"] .ms-popover-list .ms-dropdown-row.is-active .ms-menu-ic {
+  background: transparent !important;
+  color: var(--accent) !important;
 }
 
-.ms-popover-list--menu .ms-drawer-sep {
-  height: 1px;
-  background: var(--border);
-  margin: 6px 10px;
+html[data-theme] body .ms-popover-panel[role="menu"] .ms-popover-list .ms-menu-ic svg {
+  color: currentColor !important;
+}
+
+/* Estrela discreta, alvo de 48px, sem caixa */
+html[data-theme] body .ms-popover-panel[role="menu"] .ms-popover-list .ms-dropdown-star {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 48px !important;
+  min-width: 48px !important;
+  min-height: 48px !important;
+  padding: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: var(--text-muted) !important;
+  font-size: 18px !important;
+  flex: 0 0 auto !important;
+}
+
+html[data-theme] body .ms-popover-panel[role="menu"] .ms-popover-list .ms-dropdown-star.is-fav {
+  color: var(--warning) !important;
+}
+
+/* Rótulo de seção e separador entre grupos: texto e espaço, sem caixa */
+html[data-theme] body .ms-popover-panel[role="menu"] .ms-popover-list .ms-menu-sec-label,
+html[data-theme] body .ms-popover-panel[role="menu"] .ms-popover-list .ms-drawer-section-label {
+  padding: 12px 16px 4px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.04em !important;
+  color: var(--text-muted) !important;
+}
+
+html[data-theme] body .ms-popover-panel[role="menu"] .ms-popover-list .ms-drawer-sep {
+  height: 8px !important;
+  margin: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
 }
 
 .ms-popover-input {
@@ -653,12 +758,6 @@ body .ed-ws-subtitle {
   padding: 0 32px 0 12px !important;
 }
 
-.ms-dropdown-btn {
-  font-size: var(--ui-font-md) !important;
-}
-
-.ms-dropdown-sub,
-.ms-dropdown-hit,
 .ms-popover-meta {
   font-size: var(--ui-font-xs) !important;
 }
@@ -679,16 +778,24 @@ body .ed-ws-subtitle {
    3. LEITOR EDITORIAL AMPLIADO (BÍBLIA, COMENTÁRIO, DICIONÁRIO)
    =========================== */
 .reader-content {
-  max-width: 100% !important;
+  /* Coluna de leitura do documento (docs/design.md): até ~70 caracteres,
+     acompanhando a fonte escolhida; margens entre 16 e 32. Antes era
+     100%/1120px, com linhas longas demais no tablet (e buracos maiores
+     no justificado). Interlinear mantém coluna larga logo abaixo. */
+  max-width: min(100%, 880px, calc(var(--reader-font-size, 19px) * 40)) !important;
   width: 100% !important;
-  padding: 18px var(--reader-margin-x, 20px) 88px !important;
+  margin-inline: auto !important;
+  padding: 18px clamp(16px, var(--reader-margin-x, 24px), 32px) 88px !important;
   box-sizing: border-box !important;
+}
+
+.reader-content.has-interlinear {
+  max-width: 1120px !important;
 }
 
 @media (min-width: 1024px) {
   .reader-content {
-    max-width: 1120px !important;
-    padding: 22px var(--reader-margin-x, 26px) 88px !important;
+    padding-top: 22px !important;
   }
 }
 
@@ -732,6 +839,7 @@ body .ed-ws-subtitle {
   font-family: var(--reader-font-family, var(--font-serif)) !important;
   font-size: var(--reader-font-size, 19px) !important;
   line-height: var(--reader-line-height, 1.72) !important;
+  text-align: var(--reader-align, left) !important;
   letter-spacing: -0.003em;
   text-rendering: optimizeLegibility;
 }

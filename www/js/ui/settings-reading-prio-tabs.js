@@ -4,7 +4,7 @@
  * Inclui o painel de Backup Incremental no Google Drive (Fase 5 — OAuth 2.0 drive.file).
  */
 
-import { store } from '../core/store.js';
+import { store, READER_FONTS } from '../core/store.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import {
   setActiveWorkspace,
@@ -170,10 +170,14 @@ export function createReadingPrioDataTabs({
         <div class="setting-row">
           <span>Família da fonte</span>
           <div class="cfg-segmented">
-            <button type="button" class="cfg-seg-btn${prefs.fontFamily === 'serif' ? ' is-active' : ''}" data-set-font="serif">Serifa</button>
-            <button type="button" class="cfg-seg-btn${prefs.fontFamily === 'sans' ? ' is-active' : ''}" data-set-font="sans">Sem serifa</button>
+            <button type="button" class="cfg-seg-btn${prefs.fontFamily === 'serif' ? ' is-active' : ''}" data-set-font="serif">Literata (serifa)</button>
+            <button type="button" class="cfg-seg-btn${prefs.fontFamily === 'sans' ? ' is-active' : ''}" data-set-font="sans">Inter (sem serifa)</button>
           </div>
         </div>
+        ${prefs.fontFamily !== 'serif' && prefs.fontFamily !== 'sans' ? `
+        <div class="setting-row">
+          <span style="color:var(--text-muted);">Fonte atual: ${escapeHtml((READER_FONTS.find((f) => f.id === prefs.fontFamily) || {}).label || prefs.fontFamily)} (escolhida no menu de leitura; tocar acima troca)</span>
+        </div>` : ''}
         <div class="setting-row">
           <span>Espaçamento entre linhas</span>
           <div class="cfg-segmented">
@@ -185,7 +189,7 @@ export function createReadingPrioDataTabs({
           </div>
         </div>
         <div class="setting-row">
-          <label for="chk-justify" style="cursor:pointer;">Texto justificado</label>
+          <label for="chk-justify" style="cursor:pointer;">Texto justificado (com hifenização)</label>
           <input type="checkbox" class="cfg-switch" id="chk-justify" ${prefs.justifyText ? 'checked' : ''} />
         </div>
       </div>

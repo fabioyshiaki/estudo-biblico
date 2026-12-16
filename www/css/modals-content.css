@@ -125,6 +125,92 @@
   color: #d99b00;
 }
 
+/* Lista de módulos plana (docs/design.md): sem cartão por linha, título +
+   uma linha de metadados, separador fino, estrela discreta de 48px.
+   Escopo só em .module-list para não alterar Fontes/navegador de pastas. */
+html[data-theme] body .module-list {
+  gap: 0 !important;
+}
+
+html[data-theme] body .module-list .module-row {
+  align-items: stretch !important;
+  gap: 0 !important;
+  min-height: 48px !important;
+  padding: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--border) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+html[data-theme] body .module-list .module-row:last-child {
+  border-bottom: 0 !important;
+}
+
+html[data-theme] body .module-list .module-row:hover {
+  background: var(--bg-subtle) !important;
+}
+
+html[data-theme] body .module-list .module-row.active {
+  background: var(--accent-soft) !important;
+  border-bottom: 1px solid var(--border) !important;
+}
+
+html[data-theme] body .module-list .row-main {
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: center !important;
+  min-height: 48px !important;
+  padding: 8px 16px !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+html[data-theme] body .module-list .row-title {
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  line-height: 1.35 !important;
+  color: var(--text-main) !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+html[data-theme] body .module-list .module-row.active .row-title {
+  color: var(--accent) !important;
+}
+
+html[data-theme] body .module-list .row-sub {
+  margin-top: 2px !important;
+  font-size: 12.5px !important;
+  line-height: 1.35 !important;
+  color: var(--text-muted) !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+html[data-theme] body .module-list .fav-btn {
+  align-self: center !important;
+  width: 48px !important;
+  min-width: 48px !important;
+  height: 48px !important;
+  min-height: 48px !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: var(--text-muted) !important;
+  font-size: 18px !important;
+}
+
+html[data-theme] body .module-list .fav-btn.is-fav {
+  color: var(--warning) !important;
+}
+
 .settings-card {
   padding: 14px;
   border-radius: var(--radius-md);

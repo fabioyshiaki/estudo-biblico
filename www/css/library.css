@@ -40,8 +40,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 48px;
-  padding: 5px 10px 5px 12px;
+  min-height: 56px;
+  padding: 4px 8px 4px 12px;
   background: var(--bg-surface, var(--bg-surface));
   border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.14));
   flex-shrink: 0;
@@ -54,8 +54,8 @@
   align-items: center;
   gap: 7px;
   min-width: 0;
-  max-width: calc(100% - 134px);
-  min-height: 36px;
+  max-width: calc(100% - 150px);
+  min-height: 48px;
   padding: 0 10px 0 6px;
   border: 0;
   border-radius: var(--v3-radius-ctrl, 8px);
@@ -93,8 +93,8 @@
 }
 
 .lib-icon-btn {
-  width: 38px;
-  height: 38px;
+  width: 48px;
+  height: 48px;
   border: 0;
   border-radius: var(--v3-radius-ctrl, 8px);
   background: transparent;
@@ -276,7 +276,7 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 8px 10px 84px;
+  padding: 8px 10px 24px;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -292,7 +292,11 @@
   align-items: stretch;
   gap: 12px;
   padding: 11px 4px 12px;
-  border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.13));
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
   min-width: 0;
 }
 
@@ -307,7 +311,7 @@
   overflow: hidden;
   position: relative;
   cursor: pointer;
-  box-shadow: 0 2px 7px rgba(0, 0, 0, 0.12);
+  box-shadow: none;
 }
 
 .lib-book-cover-img {
@@ -542,7 +546,7 @@
   overflow: hidden;
   position: relative;
   cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  box-shadow: none;
 }
 
 .lib-cover-tile-meta {
@@ -585,27 +589,36 @@
   height: 92px;
 }
 
-/* BOTÃO FLUTUANTE PARA RETOMAR ÚLTIMO LIVRO */
-.lib-fab-resume {
-  position: absolute;
-  right: 16px;
-  bottom: 18px;
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
-  border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
-  background: var(--accent, var(--accent));
-  color: var(--accent-text, var(--bg-surface));
-  box-shadow: 0 8px 22px rgba(15, 20, 28, 0.28);
+/* CONTINUAR LEITURA: ação na barra superior, nunca flutuante sobre capas */
+.lib-resume-btn {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-control, 8px);
+  background: transparent;
+  color: var(--accent);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
   cursor: pointer;
-  z-index: 25;
+  white-space: nowrap;
 }
 
-.lib-fab-resume:active {
-  transform: scale(0.95);
+.lib-resume-btn:hover {
+  background: var(--accent-soft);
+}
+
+.lib-resume-btn.hidden {
+  display: none;
+}
+
+@media (max-width: 599px) {
+  .lib-resume-label {
+    display: none;
+  }
 }
 
 .lib-load-more-wrap {
@@ -615,10 +628,11 @@
 }
 
 .lib-empty-card {
-  padding: 22px 18px;
-  border-radius: var(--v3-radius-card, 10px);
-  border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-  background: var(--bg-surface, var(--bg-surface));
+  padding: 32px 16px;
+  border-radius: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
   text-align: center;
   display: flex;
   flex-direction: column;

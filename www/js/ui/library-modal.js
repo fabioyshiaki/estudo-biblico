@@ -392,6 +392,10 @@ export async function openLibraryModal({
           </button>
 
           <div class="lib-topbar-actions">
+            <button type="button" class="lib-resume-btn hidden" id="lib-resume-btn" title="Continuar leitura" aria-label="Continuar leitura">
+              ${ICON_OPEN_BOOK_SVG}
+              <span class="lib-resume-label">Continuar leitura</span>
+            </button>
             <button type="button" class="lib-icon-btn" id="lib-btn-search-toggle" title="Buscar livros" aria-label="Buscar livros">
               ${renderUiIcon('search', { size: 18 })}
             </button>
@@ -422,9 +426,6 @@ export async function openLibraryModal({
           <div class="lib-empty-card"><p>Carregando biblioteca...</p></div>
         </div>
 
-        <button type="button" class="lib-fab-resume hidden" id="lib-fab-resume" title="Continuar última leitura" aria-label="Continuar última leitura">
-          ${ICON_OPEN_BOOK_SVG}
-        </button>
       </div>
 
       <div class="lib-shell hidden" id="lib-reader-view"></div>
@@ -448,7 +449,7 @@ export async function openLibraryModal({
   const searchInpEl = overlay.querySelector('#lib-search-input');
   const activeFilterBarEl = overlay.querySelector('#lib-active-filter-bar');
   const shelfScrollEl = overlay.querySelector('#lib-shelf-scroll');
-  const fabResumeEl = overlay.querySelector('#lib-fab-resume');
+  const resumeBtnEl = overlay.querySelector('#lib-resume-btn');
   const menuHostEl = overlay.querySelector('#lib-menu-host');
   const dialogHostEl = overlay.querySelector('#lib-dialog-host');
 
@@ -978,7 +979,17 @@ export async function openLibraryModal({
       secondaryActive: state.activeMenu === 'filter',
       secondaryHasDot: hasActiveSecondaryFilter(),
       onSecondaryClick: toggleFilterPopover,
-      extraButtons: []
+      extraButtons: (() => {
+        const lastBook = (state.summary && state.summary.lastBook) || null;
+        if (!lastBook) return [];
+        const resumeTitle = `Continuar leitura: ${lastBook.title || lastBook.fileName || ''}`;
+        return [{
+          id: 'lib-top-resume',
+          title: resumeTitle,
+          iconHtml: ICON_OPEN_BOOK_SVG,
+          onClick: () => openBookInReader(lastBook)
+        }];
+      })()
     });
   }
 
@@ -1032,10 +1043,12 @@ export async function openLibraryModal({
     }
 
     const lastBook = (state.summary && state.summary.lastBook) || null;
-    if (fabResumeEl) {
-      fabResumeEl.classList.toggle('hidden', !lastBook);
+    if (resumeBtnEl) {
+      resumeBtnEl.classList.toggle('hidden', !lastBook);
       if (lastBook) {
-        fabResumeEl.title = `Continuar: ${lastBook.title || lastBook.fileName}`;
+        const resumeTitle = `Continuar leitura: ${lastBook.title || lastBook.fileName || ''}`;
+        resumeBtnEl.title = resumeTitle;
+        resumeBtnEl.setAttribute('aria-label', resumeTitle);
       }
     }
   }
@@ -2940,7 +2953,7 @@ function openBookQuickMenu(book, anchorEl) {
     }, 180);
   });
 
-  fabResumeEl?.addEventListener('click', () => {
+  resumeBtnEl?.addEventListener('click', () => {
     const lastBook = state.summary && state.summary.lastBook;
     if (lastBook) openBookInReader(lastBook);
   });

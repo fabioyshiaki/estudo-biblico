@@ -350,7 +350,12 @@ html[data-theme] body .photo-viewer-backdrop .map-drawer .secondary-btn {
 }
 
 /* ============================================================================
-   5. LINKS NO FINAL DO VERSÍCULO + TRÊS PONTOS ⋮ SOLTOS E DISCRETOS (SEM CAIXA)
+   5. SELOS NO FINAL DO VERSÍCULO + TRÊS PONTOS ⋮ SOLTOS E DISCRETOS
+   Selos pequenos e sóbrios (docs/design.md): 26px de altura visual, cores
+   só dos tokens (fundo sutil, texto secundário, borda fina), sem cor forte
+   por categoria — o ícone e a contagem identificam; o destaque (accent)
+   aparece só no versículo selecionado/ao tocar. Alvo de toque de 48px na
+   área invisível do ::after, sem inflar o visual nem a linha do texto.
    ============================================================================ */
 html[data-theme] body .v-companion-btn,
 html[data-theme] body .verse-xref-btn,
@@ -362,16 +367,19 @@ html[data-theme] body .verse-note-btn {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
+  position: relative !important;
   gap: 3px !important;
-  height: 23px !important;
-  min-height: 23px !important;
-  min-width: 24px !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  min-width: 26px !important;
   padding: 0 7px !important;
-  margin-left: 5px !important;
-  border: 1px solid transparent !important;
-  border-radius: var(--v3-radius-tag) !important;
+  margin-left: 4px !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--radius-control, 8px) !important;
+  background: var(--bg-subtle) !important;
+  color: var(--text-muted) !important;
   font-family: var(--font-ui) !important;
-  font-size: 11.8px !important;
+  font-size: 12px !important;
   font-weight: 600 !important;
   line-height: 1 !important;
   opacity: 0.94 !important;
@@ -381,8 +389,42 @@ html[data-theme] body .verse-note-btn {
   transition: box-shadow 0.14s ease, border-color 0.14s ease, opacity 0.14s ease !important;
 }
 
-html[data-theme] body .v-companion-bar .v-companion-btn {
-  margin-left: 0 !important;
+html[data-theme] body .v-companion-bar {
+  display: inline;
+  margin-left: 0;
+  vertical-align: baseline;
+}
+
+html[data-theme] body .verse-item.is-interlinear > .v-companion-bar,
+html[data-theme] body .verse-item.has-block-content > .v-companion-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+html[data-theme] body .v-companion-btn::after,
+html[data-theme] body .verse-xref-btn::after,
+html[data-theme] body .v-map-pin-btn::after,
+html[data-theme] body .verse-people-btn::after,
+html[data-theme] body .verse-event-btn::after,
+html[data-theme] body .verse-measure-btn::after,
+html[data-theme] body .verse-note-btn::after {
+  content: "";
+  position: absolute;
+  inset: -11px -2px;
+}
+
+html[data-theme] body .v-companion-btn:active,
+html[data-theme] body .verse-xref-btn:active,
+html[data-theme] body .v-map-pin-btn:active,
+html[data-theme] body .verse-people-btn:active,
+html[data-theme] body .verse-event-btn:active,
+html[data-theme] body .verse-measure-btn:active,
+html[data-theme] body .verse-note-btn:active {
+  background: var(--accent-soft) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent) !important;
 }
 
 html[data-theme] body .v-companion-btn svg,
@@ -392,14 +434,15 @@ html[data-theme] body .verse-people-btn svg,
 html[data-theme] body .verse-event-btn svg,
 html[data-theme] body .verse-measure-btn svg,
 html[data-theme] body .verse-note-btn svg {
-  width: 13px !important;
-  height: 13px !important;
+  width: 14px !important;
+  height: 14px !important;
   fill: currentColor !important;
   flex-shrink: 0 !important;
 }
 
 /* Três pontos (⋮) soltos ao final de cada versículo — sem caixa, sem borda, discreto */
 html[data-theme] body .verse-more-btn {
+  position: relative !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -419,6 +462,12 @@ html[data-theme] body .verse-more-btn {
   cursor: pointer !important;
   -webkit-tap-highlight-color: transparent !important;
   transition: opacity 0.14s ease, color 0.14s ease !important;
+}
+
+html[data-theme] body .verse-more-btn::after {
+  content: "";
+  position: absolute;
+  inset: -13px -8px;
 }
 
 html[data-theme] body .verse-more-btn svg {
@@ -441,115 +490,21 @@ html[data-theme] body .verse-item.is-selected .verse-more-btn {
 html[data-theme] body .v-edited-badge {
   display: inline-flex;
   align-items: center;
-  margin-left: 5px;
-  padding: 1px 6px;
-  border-radius: var(--v3-radius-tag);
+  min-height: 24px;
+  margin-left: 4px;
+  padding: 0 7px;
+  border-radius: var(--radius-control, 8px);
   border: 1px solid var(--border);
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
   font-family: var(--font-ui);
-  font-size: 10.5px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
   vertical-align: middle;
 }
 
-/* 1. Animais — Terracota */
-html[data-theme] body .v-companion-btn--animals {
-  background: rgba(156, 74, 43, 0.12) !important;
-  color: #9c4a2b !important;
-}
-html[data-theme="dark"] body .v-companion-btn--animals,
-html[data-theme="midnight"] body .v-companion-btn--animals,
-html[data-theme="oled"] body .v-companion-btn--animals {
-  background: rgba(235, 160, 120, 0.16) !important;
-  color: #eba078 !important;
-}
-
-/* 2. Plantas — Verde Folha */
-html[data-theme] body .v-companion-btn--plants {
-  background: rgba(31, 115, 67, 0.12) !important;
-  color: #1f7343 !important;
-}
-html[data-theme="dark"] body .v-companion-btn--plants,
-html[data-theme="midnight"] body .v-companion-btn--plants,
-html[data-theme="oled"] body .v-companion-btn--plants {
-  background: rgba(103, 217, 149, 0.16) !important;
-  color: #67d995 !important;
-}
-
-/* 3. Objetos — Violeta / Roxo */
-html[data-theme] body .v-companion-btn--objects {
-  background: rgba(109, 62, 168, 0.12) !important;
-  color: #6d3ea8 !important;
-}
-html[data-theme="dark"] body .v-companion-btn--objects,
-html[data-theme="midnight"] body .v-companion-btn--objects,
-html[data-theme="oled"] body .v-companion-btn--objects {
-  background: rgba(195, 155, 255, 0.16) !important;
-  color: #c39bff !important;
-}
-
-/* 4. Referências Cruzadas — Petróleo / Teal */
-html[data-theme] body .verse-xref-btn {
-  background: rgba(14, 116, 144, 0.12) !important;
-  color: #0e7490 !important;
-}
-html[data-theme="dark"] body .verse-xref-btn,
-html[data-theme="midnight"] body .verse-xref-btn,
-html[data-theme="oled"] body .verse-xref-btn {
-  background: rgba(78, 210, 224, 0.16) !important;
-  color: #5ee2f0 !important;
-}
-
-/* 5. Localização / Mapa — Azul Cobalto */
-html[data-theme] body .v-map-pin-btn {
-  background: rgba(29, 98, 176, 0.12) !important;
-  color: #195599 !important;
-}
-html[data-theme="dark"] body .v-map-pin-btn,
-html[data-theme="midnight"] body .v-map-pin-btn,
-html[data-theme="oled"] body .v-map-pin-btn {
-  background: rgba(102, 170, 245, 0.16) !important;
-  color: #7ebdf7 !important;
-}
-
-/* 6. Pessoas / Genealogia — Carmesim / Vinho */
-html[data-theme] body .verse-people-btn {
-  background: rgba(168, 44, 62, 0.12) !important;
-  color: #962435 !important;
-}
-html[data-theme="dark"] body .verse-people-btn,
-html[data-theme="midnight"] body .verse-people-btn,
-html[data-theme="oled"] body .verse-people-btn {
-  background: rgba(235, 118, 134, 0.16) !important;
-  color: #f28c9a !important;
-}
-
-/* 7. Eventos / Cronologia — Âmbar / Ocre */
-html[data-theme] body .verse-event-btn {
-  background: rgba(176, 102, 20, 0.13) !important;
-  color: #94520c !important;
-}
-html[data-theme="dark"] body .verse-event-btn,
-html[data-theme="midnight"] body .verse-event-btn,
-html[data-theme="oled"] body .verse-event-btn {
-  background: rgba(235, 168, 82, 0.16) !important;
-  color: #f0b86c !important;
-}
-
-/* 8. Notas do Utilizador — Magenta Editorial */
-html[data-theme] body .verse-note-btn {
-  background: rgba(190, 24, 93, 0.12) !important;
-  color: #be185d !important;
-}
-html[data-theme="dark"] body .verse-note-btn,
-html[data-theme="midnight"] body .verse-note-btn,
-html[data-theme="oled"] body .verse-note-btn {
-  background: rgba(244, 114, 182, 0.18) !important;
-  color: #f472b6 !important;
-}
-
-/* Versículo selecionado: borda brilhante padronizada */
+/* Versículo selecionado: selos ganham o destaque único (accent) */
 html[data-theme] body .verse-item.is-selected .v-companion-btn,
 html[data-theme] body .verse-item.is-selected .verse-xref-btn,
 html[data-theme] body .verse-item.is-selected .v-map-pin-btn,
@@ -563,8 +518,10 @@ html[data-theme] body .verse-item.is-jump-target .verse-people-btn,
 html[data-theme] body .verse-item.is-jump-target .verse-event-btn,
 html[data-theme] body .verse-item.is-jump-target .verse-note-btn {
   opacity: 1 !important;
-  border-color: currentColor !important;
-  box-shadow: 0 0 0 1px currentColor !important;
+  background: var(--accent-soft) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent) !important;
+  box-shadow: none !important;
 }
 
 /* ============================================================================
