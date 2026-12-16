@@ -517,6 +517,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         " (texto vertical corrigido)",
         " (corrigido e separado)",
         " (corrigido por ia)",
+        " (corrigido)",
         " (ocr local)"
     };
 

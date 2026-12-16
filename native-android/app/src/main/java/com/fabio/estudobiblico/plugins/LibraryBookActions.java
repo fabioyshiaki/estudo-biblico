@@ -11,7 +11,10 @@ import com.getcapacitor.JSObject;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -479,6 +482,270 @@ public final class LibraryBookActions {
         out.put("deletedPaths", deletedPaths);
         out.put("alreadyMissingPaths", alreadyMissingPaths);
         return out;
+    }
+
+    // =========================================================================
+    // SUBSTITUIÇÃO AUTOMÁTICA: UM ÚNICO CORRIGIDO POR LIVRO
+    // Pedido do Fabio: "se criar mais de um, exclua o anterior". Ao gerar
+    // uma nova versão corrigida de um livro, as anteriores do MESMO
+    // original são apagadas (arquivo + registro + dependentes, reusando
+    // deleteBooks sem confirmação interativa: é substituição pedida).
+    // Travas: nunca o original, nunca o arquivo recém-gerado (keepPath),
+    // só gerados reconhecidos — vinculados por corrected_from_lower_path
+    // OU com sufixo gerado + mesmo nome-base nas pastas de destino
+    // (atual/padrão/pasta do novo arquivo). Candidata sem vínculo é
+    // preservada se houver outro original de mesmo nome-base (dúvida de
+    // a qual livro ela pertence) ou se o vínculo apontar para outro
+    // original. Falha de exclusão volta em previousDeletionFailures
+    // (pt-BR), sem fingir sucesso; as demais anteriores ainda são
+    // apagadas (uma falha não bloqueia as outras).
+    // =========================================================================
+
+    private static String escapeLike(String raw) {
+        return raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+
+    private static String parentKeyOf(String path) {
+        if (path == null || path.trim().isEmpty()) return "";
+        File parent = new File(path.trim()).getParentFile();
+        return parent == null ? ""
+            : LibraryCatalogDb.canonicalPathKey(parent.getAbsolutePath());
+    }
+
+    public static JSObject replacePreviousCorrectedVersions(
+        Context ctx,
+        LibraryCatalogDb catalogDb,
+        PdfTextCacheDb pdfTextCacheDb,
+        String originalPath,
+        String keepPath,
+        List<String> outputDirs
+    ) {
+        JSObject out = new JSObject();
+        JSArray failures = new JSArray();
+        JSArray deletedPaths = new JSArray();
+        out.put("replacedPreviousCount", 0);
+        out.put("previousDeletionFailures", failures);
+        out.put("deletedPaths", deletedPaths);
+        try {
+            if (keepPath == null || keepPath.trim().isEmpty()) {
+                failures.put("Substituição não aplicada: caminho da nova versão corrigida não informado; nenhuma versão anterior foi apagada.");
+                out.put("ok", false);
+                return out;
+            }
+            String keepKey = LibraryCatalogDb.canonicalPathKey(keepPath.trim());
+            String immediateKey = (originalPath == null || originalPath.trim().isEmpty())
+                ? "" : LibraryCatalogDb.canonicalPathKey(originalPath.trim());
+            // Fonte igual ao arquivo mantido não identifica o original:
+            // trata como original desconhecido (só sufixo + nome-base).
+            if (immediateKey.equals(keepKey)) immediateKey = "";
+
+            SQLiteDatabase db = catalogDb.getReadableDatabase();
+            // Original de verdade: se a fonte já era uma corrigida (ex.:
+            // manual/refazer sobre a corrigida), o vínculo dela aponta o
+            // original; a intermediária também é anterior a substituir.
+            String ultimateKey = immediateKey;
+            if (!immediateKey.isEmpty()) {
+                BookRef source = loadBookByLowerPath(db, immediateKey);
+                if (source != null && source.isCorrectedVersion()) {
+                    ultimateKey = source.correctedFrom.trim().toLowerCase(Locale.ROOT);
+                }
+            }
+            if (ultimateKey.equals(keepKey)) ultimateKey = "";
+
+            String baseSourceName = !immediateKey.isEmpty()
+                ? new File(originalPath.trim()).getName()
+                : new File(keepPath.trim()).getName();
+            String baseKey = LibraryCatalogDb.stripGeneratedSuffixes(baseSourceName)
+                .toLowerCase(Locale.ROOT);
+            if (baseKey.isEmpty()) {
+                failures.put("Substituição não aplicada: nome-base do livro não identificado; nenhuma versão anterior foi apagada.");
+                out.put("ok", false);
+                return out;
+            }
+
+            Set<String> dirKeys = new HashSet<>();
+            List<File> dirs = new ArrayList<>();
+            if (outputDirs != null) {
+                for (String raw : outputDirs) {
+                    if (raw == null || raw.trim().isEmpty()) continue;
+                    File dir = new File(raw.trim());
+                    if (dirKeys.add(LibraryCatalogDb.canonicalPathKey(dir.getAbsolutePath()))) {
+                        dirs.add(dir);
+                    }
+                }
+            }
+            File keepParent = new File(keepPath.trim()).getParentFile();
+            if (keepParent != null
+                && dirKeys.add(LibraryCatalogDb.canonicalPathKey(keepParent.getAbsolutePath()))) {
+                dirs.add(keepParent);
+            }
+
+            Map<String, BookRef> recordCandidates = new LinkedHashMap<>();
+            Set<String> linkedKeys = new HashSet<>();
+            // 1) Vinculadas ao original (ou à intermediária): índice
+            // idx_lib_corrected_from, custo pontual.
+            Set<String> linkTargets = new HashSet<>();
+            if (!ultimateKey.isEmpty()) linkTargets.add(ultimateKey);
+            if (!immediateKey.isEmpty()) linkTargets.add(immediateKey);
+            for (String target : linkTargets) {
+                try (Cursor c = db.rawQuery(
+                    "SELECT " + BOOK_COLS + " FROM library_books " +
+                    "WHERE corrected_from_lower_path=?",
+                    new String[] { target }
+                )) {
+                    while (c.moveToNext()) {
+                        BookRef ref = readRef(c);
+                        String key = LibraryCatalogDb.canonicalPathKey(ref.path);
+                        if (key.equals(keepKey) || key.equals(ultimateKey)) continue;
+                        if (!LibraryCatalogDb.isGeneratedCorrectedFileName(ref.fileName)) {
+                            failures.put("Versão anterior preservada por segurança (vinculada, mas sem sufixo de arquivo gerado pelo app): "
+                                + ref.path);
+                            continue;
+                        }
+                        recordCandidates.put(key, ref);
+                        linkedKeys.add(key);
+                    }
+                }
+            }
+            // 2) Mesmo nome-base (prefixo via LIKE só como pré-filtro; a
+            // conferência exata é em Java): sufixo gerado nas pastas de
+            // destino e contagem de outros originais homônimos.
+            int otherOriginals = 0;
+            try (Cursor c = db.rawQuery(
+                "SELECT " + BOOK_COLS + " FROM library_books " +
+                "WHERE format='pdf' AND file_name LIKE ? ESCAPE '\\'",
+                new String[] { escapeLike(LibraryCatalogDb.stripGeneratedSuffixes(baseSourceName)) + "%" }
+            )) {
+                while (c.moveToNext()) {
+                    BookRef ref = readRef(c);
+                    String refBase = LibraryCatalogDb.stripGeneratedSuffixes(ref.fileName)
+                        .toLowerCase(Locale.ROOT);
+                    if (!refBase.equals(baseKey)) continue;
+                    String key = LibraryCatalogDb.canonicalPathKey(ref.path);
+                    if (key.equals(keepKey)) continue;
+                    if (!LibraryCatalogDb.isGeneratedCorrectedFileName(ref.fileName)) {
+                        if (!key.equals(ultimateKey) && !key.equals(immediateKey)) {
+                            otherOriginals++;
+                        }
+                        continue;
+                    }
+                    if (key.equals(ultimateKey)) continue;
+                    if (recordCandidates.containsKey(key)) continue;
+                    if (!dirKeys.contains(parentKeyOf(ref.path))) continue;
+                    String link = ref.correctedFrom == null ? ""
+                        : ref.correctedFrom.trim().toLowerCase(Locale.ROOT);
+                    if (!link.isEmpty() && !link.equals(ultimateKey)
+                        && !link.equals(immediateKey)) {
+                        failures.put("Versão anterior preservada por dúvida (sufixo gerado de mesmo nome-base, mas vinculada a outro original): "
+                            + ref.path);
+                        continue;
+                    }
+                    recordCandidates.put(key, ref);
+                    if (!link.isEmpty()) linkedKeys.add(key);
+                }
+            }
+            // 3) Arquivos gerados nas pastas de destino sem registro (ou
+            // com registro já coletado): mesmo nome-base + sufixo gerado.
+            Map<String, File> fileOnlyCandidates = new LinkedHashMap<>();
+            for (File dir : dirs) {
+                File[] files = dir.isDirectory() ? dir.listFiles() : null;
+                if (files == null) continue;
+                for (File f : files) {
+                    if (f == null || !f.isFile()) continue;
+                    if (!LibraryCatalogDb.isGeneratedCorrectedFileName(f.getName())) continue;
+                    String fBase = LibraryCatalogDb.stripGeneratedSuffixes(f.getName())
+                        .toLowerCase(Locale.ROOT);
+                    if (!fBase.equals(baseKey)) continue;
+                    String key = LibraryCatalogDb.canonicalPathKey(f.getAbsolutePath());
+                    if (key.equals(keepKey) || key.equals(ultimateKey)) continue;
+                    if (recordCandidates.containsKey(key)) continue;
+                    // Registro existente fora dos critérios acima (ex.:
+                    // vinculado a outro original) preserva o arquivo.
+                    if (loadBookByLowerPath(db, key) != null) continue;
+                    fileOnlyCandidates.put(key, f);
+                }
+            }
+
+            // Dúvida de homônimo: sem vínculo, não dá para saber de qual
+            // original de mesmo nome-base a candidata nasceu. Com original
+            // desconhecido, um único homônimo é o próprio original.
+            int allowedOtherOriginals = ultimateKey.isEmpty() ? 1 : 0;
+            boolean ambiguousBase = otherOriginals > allowedOtherOriginals;
+
+            int replaced = 0;
+            Set<String> deletedKeys = new HashSet<>();
+            for (Map.Entry<String, BookRef> entry : recordCandidates.entrySet()) {
+                String key = entry.getKey();
+                BookRef ref = entry.getValue();
+                if (ambiguousBase && !linkedKeys.contains(key)) {
+                    failures.put("Versão anterior preservada por dúvida (há outro livro original de mesmo nome-base e esta versão não tem vínculo gravado): "
+                        + ref.path);
+                    continue;
+                }
+                List<BookRef> single = new ArrayList<>();
+                single.add(ref);
+                JSObject del = deleteBooks(ctx, catalogDb, pdfTextCacheDb,
+                    single, new ArrayList<BookRef>());
+                if (del.optBoolean("ok", false)) {
+                    replaced++;
+                    deletedKeys.add(key);
+                    deletedPaths.put(ref.path);
+                } else {
+                    failures.put("Não foi possível excluir a versão anterior "
+                        + ref.fileName + " (" + ref.path + "): "
+                        + del.optString("message", "motivo não informado."));
+                }
+            }
+            for (Map.Entry<String, File> entry : fileOnlyCandidates.entrySet()) {
+                File f = entry.getValue();
+                if (ambiguousBase) {
+                    failures.put("Arquivo gerado anterior preservado por dúvida (há outro livro original de mesmo nome-base): "
+                        + f.getAbsolutePath());
+                    continue;
+                }
+                boolean deleted = false;
+                try {
+                    deleted = !f.exists() || f.delete();
+                } catch (Exception ignored) {
+                    deleted = false;
+                }
+                if (deleted && !f.exists()) {
+                    replaced++;
+                    deletedKeys.add(entry.getKey());
+                    deletedPaths.put(f.getAbsolutePath());
+                } else {
+                    failures.put("Não foi possível excluir o arquivo da versão anterior "
+                        + f.getName() + " (" + f.getAbsolutePath()
+                        + "). Ele continua na pasta de destino.");
+                }
+            }
+
+            // A nova versão herdou vínculo para a intermediária apagada:
+            // reaponta para o original de verdade, senão o original
+            // voltaria a aparecer e o vínculo ficaria órfão. Só quando a
+            // intermediária foi mesmo excluída nesta substituição.
+            if (!ultimateKey.isEmpty() && !immediateKey.isEmpty()
+                && !ultimateKey.equals(immediateKey)
+                && deletedKeys.contains(immediateKey)) {
+                BookRef keep = loadBookByLowerPath(db, keepKey);
+                if (keep != null && keep.correctedFrom != null
+                    && keep.correctedFrom.trim().equalsIgnoreCase(immediateKey)) {
+                    ContentValues cv = new ContentValues();
+                    cv.put("corrected_from_lower_path", ultimateKey);
+                    catalogDb.getWritableDatabase().update(
+                        "library_books", cv, "id=?",
+                        new String[] { String.valueOf(keep.id) });
+                }
+            }
+
+            out.put("ok", failures.length() == 0);
+            out.put("replacedPreviousCount", replaced);
+            return out;
+        } catch (Exception e) {
+            failures.put("Não foi possível verificar/excluir versões anteriores deste livro; a nova versão foi mantida e nenhuma anterior foi apagada nesta tentativa.");
+            out.put("ok", false);
+            return out;
+        }
     }
 
     /**

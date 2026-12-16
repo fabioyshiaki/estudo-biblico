@@ -25,8 +25,17 @@ import { startBackgroundTask } from '../ai/ai-background-controller.js';
 import { invalidateLibraryCache } from './library-service.js';
 import { sanitizeUserMessage } from '../core/user-facing-error.js';
 import {
-  summarizePdfCorrectionResult
+  summarizePdfCorrectionResult,
+  isCorrectedPdfBook,
+  normalizeCorrectionAttempts,
+  normalizePreviousDeletion,
+  formatAttemptsSummary,
+  formatPreviousDeletionSummary
 } from '../ai/library-pdf-layout-classification.js';
+
+// Reexportado: motor/tela já importam daqui; a definição é única na
+// classificação (vínculo ou qualquer sufixo gerado, inclusive OCR Local).
+export { isCorrectedPdfBook };
 
 // Mensagem/nota vinda do nativo só sai deste serviço saneada: pt-BR passa
 // intacta; exceção crua vira explicação em pt-BR (detalhe só no console).
@@ -62,6 +71,23 @@ function cleanSheetReport(raw) {
   });
 }
 
+// Lista pt-BR do nativo (tentativas, falhas de exclusão, relato do
+// revisor): cada item saneado, sem exceção crua chegar à tela.
+function cleanNativeTextList(raw, fallback) {
+  if (!Array.isArray(raw)) return raw;
+  return raw.map((item) => {
+    if (typeof item === 'string') return cleanNativeNote(item, fallback);
+    if (item && typeof item === 'object') {
+      const clean = { ...item };
+      for (const key of ['message', 'detail', 'reason', 'note', 'text', 'result']) {
+        if (key in clean) clean[key] = cleanNativeNote(clean[key], fallback);
+      }
+      return clean;
+    }
+    return item;
+  });
+}
+
 /**
  * Anexa ao retorno nativo o veredito completo × parcial e o relato pt-BR
  * com contagens (folhas separadas/restantes com motivo, páginas com
@@ -77,10 +103,13 @@ function withCorrectionVerdict(res, context, { keepNativeOk = false } = {}) {
     ...res,
     sheetReport: cleanSheetReport(res.sheetReport),
     ocrFailureReport: cleanSheetReport(res.ocrFailureReport),
-    incompleteReasons: Array.isArray(res.incompleteReasons)
-      ? res.incompleteReasons.map((r) => cleanNativeNote(r,
-        'correção parcial: confira as folhas pendentes'))
-      : res.incompleteReasons
+    incompleteReasons: cleanNativeTextList(res.incompleteReasons,
+      'correção parcial: confira as folhas pendentes'),
+    attemptsReport: cleanNativeTextList(res.attemptsReport,
+      'tentativa registrada sem detalhe legível'),
+    previousDeletionFailures: cleanNativeTextList(
+      res.previousDeletionFailures,
+      'não foi possível excluir a versão anterior; ela continua no aparelho')
   };
   const summary = summarizePdfCorrectionResult(cleanRes, context);
   const nativeMessage = cleanNativeNote(res.message, '');
@@ -104,9 +133,18 @@ function withCorrectionVerdict(res, context, { keepNativeOk = false } = {}) {
     manualEligible: summary.manualEligible,
     sheetReport: summary.sheetReport,
     sheetReportSummary: summary.sheetReportSummary,
+    attemptsUsed: summary.attemptsUsed,
+    attemptsReport: summary.attemptsReport,
+    attemptsSummary: summary.attemptsSummary,
+    replacedPreviousCount: summary.replacedPreviousCount,
+    previousDeletionFailures: summary.previousDeletionFailures,
+    previousDeletionSummary: summary.previousDeletionSummary,
+    outputPath: summary.outputPath || String(res.outputPath || ''),
     correctionSummary: summary,
     nativeMessage,
-    message: summary.report
+    message: summary.report,
+    shortMessage: summary.shortReport,
+    noteMessage: summary.noteReport
   };
 }
 
@@ -621,18 +659,24 @@ export async function splitDoublePagesToNewPdf(path, options = {}) {
   // ele não ocultar o original nem marcar pronto sem OCR) e o retorno é
   // validado aqui — separador sozinho em livro escaneado é parcial.
   const context = correctionContext(options, options, 'separator');
-  const res = await plugin.splitDoublePagesToNewPdf({
-    path: String(path || ''),
-    rightToLeft: Boolean(rightToLeft),
-    outputDir: normalizePdfOutputDir(outputDir) || getEffectivePdfOutputDir(),
-    categoryPath: String(categoryPath || ''),
-    needsOcr: context.needsOcr,
-    needsStage3: context.needsOcr,
-    ocrStatus: context.ocrStatus,
-    expectedSpreadSheets: context.expectedSpreadSheets,
-    expectedRotatedSheets: context.expectedRotatedSheets
-  });
-  if (res && res.created) {
+  const unsubscribe = subscribeLocalProgress(plugin, options.onProgress);
+  let res;
+  try {
+    res = await plugin.splitDoublePagesToNewPdf({
+      path: String(path || ''),
+      rightToLeft: Boolean(rightToLeft),
+      outputDir: normalizePdfOutputDir(outputDir) || getEffectivePdfOutputDir(),
+      categoryPath: String(categoryPath || ''),
+      needsOcr: context.needsOcr,
+      needsStage3: context.needsOcr,
+      ocrStatus: context.ocrStatus,
+      expectedSpreadSheets: context.expectedSpreadSheets,
+      expectedRotatedSheets: context.expectedRotatedSheets
+    });
+  } finally {
+    unsubscribe();
+  }
+  if (res && (res.created || res.outputPath)) {
     invalidateLibraryCache({ keepCovers: true });
   }
   return withCorrectionVerdict(res, context);
@@ -915,8 +959,18 @@ function subscribeLocalProgress(plugin, onProgress) {
     handle = plugin.addListener('pdfLocalCorrectionProgress', (data) => {
       try {
         const safe = data && typeof data === 'object' ? { ...data } : {};
-        if ('stage' in safe) {
-          safe.stage = cleanNativeNote(safe.stage, 'processando uma folha deste livro');
+        // Progresso do ciclo (tentativa/análise/refazer) também é texto
+        // de tela: saneado aqui, exibido sem corte pela interface.
+        for (const key of ['stage', 'message', 'detail', 'finding',
+          'analysis', 'strategy', 'nextStrategy']) {
+          if (key in safe) {
+            safe[key] = cleanNativeNote(safe[key],
+              'processando uma folha deste livro');
+          }
+        }
+        if (Array.isArray(safe.attemptsReport)) {
+          safe.attemptsReport = cleanNativeTextList(safe.attemptsReport,
+            'tentativa registrada sem detalhe legível');
         }
         onProgress(safe);
       } catch (err) { /* ignora */ }
@@ -1003,7 +1057,7 @@ export async function correctPdfLocally(book, options = {}) {
       failedPages: Math.max(0, Math.trunc(Number(
         options.failedPages ?? (book && book.failedPages)) || 0))
     });
-    if (res && res.created) {
+    if (res && (res.created || res.outputPath)) {
       invalidateLibraryCache({ keepCovers: true });
     }
     // Sem camada de texto confirmada em livro que precisava de OCR, ou
@@ -1074,23 +1128,29 @@ export async function applyManualSpreadFix(book, specs, options = {}) {
     // Manual de duplas também é validado: folha restante/dúvida ou falta
     // da etapa 3 (livro sem texto) é parcial relatado, nunca completo.
     const verdict = withCorrectionVerdict(
-      { ...res, created: Boolean(res && (res.created || res.ok)) },
+      { ...res, created: Boolean(res && (res.created || res.ok || res.outputPath)) },
       correctionContext(book, options, 'manual'),
       { keepNativeOk: true });
     return {
       ok: Boolean(res && res.ok),
       outputPath: String((res && res.outputPath) || ''),
-      message: (res && (res.created || res.ok))
+      message: verdict.created
         ? verdict.message
         : cleanNativeNote(res && res.message,
           'A correção manual não pôde ser concluída. Suas marcações foram preservadas para tentar de novo.'),
-      created: Boolean(res && res.created),
+      created: verdict.created,
       complete: verdict.complete,
       partial: verdict.partial,
       remainingSpreadSheets: verdict.remainingSpreadSheets,
       textLayerPages: verdict.textLayerPages,
       sheetReportSummary: verdict.sheetReportSummary,
       manualEligible: verdict.manualEligible,
+      attemptsUsed: verdict.attemptsUsed,
+      attemptsReport: verdict.attemptsReport,
+      replacedPreviousCount: verdict.replacedPreviousCount,
+      previousDeletionFailures: verdict.previousDeletionFailures,
+      shortMessage: verdict.shortMessage,
+      noteMessage: verdict.noteMessage,
       outputPages: Number(res && res.outputPages) || 0,
       fileName: String((res && res.fileName) || '')
     };
@@ -1145,24 +1205,30 @@ export async function applyManualOcrRegions(book, regionsByPage, options = {}) {
       invalidateLibraryCache({ keepCovers: true });
     }
     const verdict = withCorrectionVerdict(
-      { ...res, created: Boolean(res && (res.created || res.ok)) },
+      { ...res, created: Boolean(res && (res.created || res.ok || res.outputPath)) },
       correctionContext(book, { ...options, needsOcr: true }, 'manual-ocr'),
       { keepNativeOk: true });
     return {
       ok: Boolean(res && res.ok),
       outputPath: String((res && res.outputPath) || ''),
-      message: (res && (res.created || res.ok))
+      message: verdict.created
         ? verdict.message
         : cleanNativeNote(res && res.message,
           'O OCR manual por regiões não pôde ser concluído. Suas marcações foram preservadas para tentar de novo.'),
       pagesOcred: Number(res && res.pagesOcred) || 0,
-      created: Boolean(res && res.created),
+      created: verdict.created,
       complete: verdict.complete,
       partial: verdict.partial,
       remainingSpreadSheets: verdict.remainingSpreadSheets,
       textLayerPages: verdict.textLayerPages,
       sheetReportSummary: verdict.sheetReportSummary,
       manualEligible: verdict.manualEligible,
+      attemptsUsed: verdict.attemptsUsed,
+      attemptsReport: verdict.attemptsReport,
+      replacedPreviousCount: verdict.replacedPreviousCount,
+      previousDeletionFailures: verdict.previousDeletionFailures,
+      shortMessage: verdict.shortMessage,
+      noteMessage: verdict.noteMessage,
       fileName: String((res && res.fileName) || '')
     };
   } finally {
@@ -1180,17 +1246,6 @@ export async function applyManualOcrRegions(book, regionsByPage, options = {}) {
 // ============================================================================
 
 const REVIEWED_KEY = 'estudo_biblico_pdf_reviewed_v1';
-const CORRECTED_SUFFIX_RE =
-  /\((Páginas Separadas|Corrigido e Separado|Texto Vertical Corrigido|Corrigido por IA|OCR Local)\)/i;
-
-/** Livro já corrigido pelo app (vínculo do catálogo ou sufixo gerado). */
-export function isCorrectedPdfBook(book) {
-  if (!book) return false;
-  if (book.isCorrectedVersion) return true;
-  if (String(book.correctedFromPath || '').trim()) return true;
-  return CORRECTED_SUFFIX_RE.test(
-    `${book.fileName || ''} ${book.title || ''} ${book.path || ''}`);
-}
 
 function readReviewedMap() {
   try {
@@ -1203,10 +1258,15 @@ function readReviewedMap() {
   }
 }
 
-/** Selo "Revisado" aprovado deste caminho, ou null. Leitura O(1). */
-export function getPdfReviewedBadge(path) {
-  const map = readReviewedMap();
-  const entry = map[String(path || '').toLowerCase()];
+/** Mapa de selos "Revisado" lido uma vez (lista grande não relê o JSON). */
+export function getPdfReviewedBadgeMap() {
+  return readReviewedMap();
+}
+
+/** Selo "Revisado" aprovado deste caminho, ou null. */
+export function getPdfReviewedBadge(path, map = null) {
+  const source = map && typeof map === 'object' ? map : readReviewedMap();
+  const entry = source[String(path || '').toLowerCase()];
   return entry && entry.approved ? entry : null;
 }
 
@@ -1251,21 +1311,83 @@ export async function reviewCorrectedPdf(book, options = {}) {
         getEffectivePdfOutputDir(),
       categoryPath: bookCategoryOf(book, options)
     });
-    const approved = Boolean(res && res.approved);
-    recordPdfReviewedBadge(bookPathOf(book), approved);
-    if (res && res.repaired) invalidateLibraryCache({ keepCovers: true });
+    const defectsAfter = Math.max(0, Math.trunc(Number(
+      res && res.defectsAfter) || 0));
+    // Aprovado só sem defeito restante: contagem contraditória vence o
+    // selo, e mensagem antiga de "não concluída" não vence aprovação.
+    const approved = Boolean(res && res.approved) && defectsAfter === 0 &&
+      !(res && res.complete === false);
+    const repaired = Boolean(res && res.repaired);
+    const outputPath = String((res && (res.outputPath || res.newPath ||
+      (res.registeredBook && res.registeredBook.path))) ||
+      (repaired ? bookPathOf(book) : ''));
+    const { attemptsUsed, attemptsReport } = normalizeCorrectionAttempts({
+      ...(res || {}),
+      attemptsReport: cleanNativeTextList(res && res.attemptsReport,
+        'tentativa registrada sem detalhe legível')
+    });
+    const { replacedPreviousCount, previousDeletionFailures } =
+      normalizePreviousDeletion({
+        ...(res || {}),
+        previousDeletionFailures: cleanNativeTextList(
+          res && res.previousDeletionFailures,
+          'não foi possível excluir a versão anterior; ela continua no aparelho')
+      });
+    const attemptsSummary = formatAttemptsSummary(attemptsUsed, attemptsReport);
+    const previousDeletionSummary = formatPreviousDeletionSummary(
+      replacedPreviousCount, previousDeletionFailures);
+    const nativeMessage = cleanNativeNote(res && res.message, '');
+    const nativeContradicts = approved &&
+      /(não conclu|nao conclu|parcial|pendência|pendencia)/i.test(nativeMessage);
+    const baseMessage = approved
+      ? 'Revisor: livro corrigido aprovado, sem defeitos nas páginas conferidas' +
+        (repaired ? ' após o reparo automático' : '') + '.'
+      : 'Revisor: o corrigido ainda tem pendência para edição manual. ' +
+        'Não é livro pronto e o original continua visível.';
+    const detailMessage = nativeMessage && !nativeContradicts &&
+        !baseMessage.toLowerCase().includes(nativeMessage.toLowerCase().slice(0, 32))
+      ? ` ${nativeMessage}` : '';
+    const message = [baseMessage + detailMessage, attemptsSummary,
+      previousDeletionSummary].filter(Boolean).join(' ');
+    const attemptsBit = attemptsUsed > 1 ? ` em ${attemptsUsed} tentativas` : '';
+    const deletionBit = previousDeletionFailures.length
+      ? ' A versão anterior não pôde ser excluída e continua no aparelho (pode aparecer duplicada).'
+      : (replacedPreviousCount > 0
+        ? ' A versão anterior foi excluída; fica só esta.'
+        : '');
+    const shortMessage = (approved
+      ? `Revisor: corrigido aprovado${attemptsBit}.`
+      : `Revisor: pendência restante${attemptsBit}; vai para edição manual.`) +
+      deletionBit;
+    recordPdfReviewedBadge(outputPath || bookPathOf(book), approved);
+    if (repaired || replacedPreviousCount > 0 ||
+        previousDeletionFailures.length) {
+      invalidateLibraryCache({ keepCovers: true });
+    }
     return {
       ...res,
       ok: true,
       approved,
-      repaired: Boolean(res && res.repaired),
+      repaired,
+      outputPath,
       manualEligible: !approved,
       complete: approved,
       partial: !approved,
-      reviewReport: cleanSheetReport(res && res.reviewReport) || [],
-      message: cleanNativeNote(res && res.message, approved
-        ? 'Revisor: livro corrigido aprovado, sem defeitos nas páginas conferidas.'
-        : 'Revisor: o corrigido ainda tem pendência para edição manual. Não é livro pronto.')
+      defectsAfter,
+      attemptsUsed,
+      attemptsReport,
+      attemptsSummary,
+      replacedPreviousCount,
+      previousDeletionFailures,
+      previousDeletionSummary,
+      reviewReport: cleanNativeTextList(res && res.reviewReport,
+        'pendência sem detalhe legível; confira na edição manual') || [],
+      nativeMessage,
+      message,
+      shortMessage,
+      noteMessage: approved
+        ? `Revisado e aprovado página por página.${attemptsSummary ? ` ${attemptsSummary}` : ''}${previousDeletionSummary ? ` ${previousDeletionSummary}` : ''}`
+        : `Revisor encontrou pendência para edição manual.${attemptsSummary ? ` ${attemptsSummary}` : ''}${previousDeletionSummary ? ` ${previousDeletionSummary}` : ''}`
     };
   } finally {
     unsubscribe();

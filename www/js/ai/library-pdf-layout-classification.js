@@ -19,6 +19,13 @@
  * `textLayerPages`, `sheetReport`, lidos defensivamente com apelidos) num
  * relato pt-BR completo × parcial com contagens; dúvida/folha restante/sem
  * texto após a tentativa do algoritmo fica elegível à edição manual.
+ * O ciclo de refazer (até 3 tentativas) e a exclusão da versão anterior (`attemptsUsed`, `attemptsReport`, `replacedPreviousCount`,
+ * `previousDeletionFailures`) são lidos defensivamente: ausência mantém o
+ * comportamento anterior, falha ao excluir o anterior é aviso próprio
+ * (não transforma versão boa em parcial nem finge que o duplicado sumiu)
+ * e o relato sai em três tamanhos — `report` completo para o log,
+ * `shortReport` para barra/toast e `noteReport` para o cartão — para a
+ * mesma frase não se repetir nas três superfícies ao mesmo tempo.
  *
  * Dúvida/sem OCR vai para a correção local avançada. Se o algoritmo local já
  * tentou e a dúvida persistiu, o livro fica `manualEligible` (elegível à
@@ -85,6 +92,135 @@ function firstBool(obj, names) {
     }
   }
   return null;
+}
+
+// Sufixos gerados pelo app (fonte única: serviço, motor e tela usam esta
+// definição, para "corrigido" não depender de qual regex cada arquivo tinha).
+export const CORRECTED_PDF_SUFFIX_RE =
+  /\((Páginas Separadas|Corrigido e Separado|Texto Vertical Corrigido|Corrigido por IA|Corrigido localmente|Corrigido manualmente|OCR Local)\)/i;
+
+/** Livro já corrigido pelo app (vínculo do catálogo ou sufixo gerado). */
+export function isCorrectedPdfBook(book) {
+  if (!book) return false;
+  if (book.isCorrectedVersion || book.isCorrectedBook) return true;
+  if (String(book.correctedFromPath || book.corrected_from_path || '').trim()) {
+    return true;
+  }
+  return CORRECTED_PDF_SUFFIX_RE.test(
+    `${book.fileName || ''} ${book.title || ''} ${book.path || ''}`);
+}
+
+function normalizedPhraseKey(text) {
+  return String(text || '').toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+/** Lista de textos pt-BR do nativo (strings ou objetos), sem duplicar. */
+export function normalizeNativeTextList(raw, { limit = 6 } = {}) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of raw) {
+    let text = '';
+    if (typeof item === 'string') {
+      text = item.trim();
+    } else if (item && typeof item === 'object') {
+      text = String(item.message || item.detail || item.reason ||
+        item.note || item.text || item.result || '').trim();
+      const attempt = count(item.attempt ?? item.attemptNumber ??
+        item.currentAttempt);
+      if (text && attempt > 0 && !/^tentativa\s+\d+/i.test(text)) {
+        text = `Tentativa ${attempt}: ${text}`;
+      }
+    }
+    if (!text) continue;
+    const key = normalizedPhraseKey(text);
+    if (!key || seen.has(key)) continue;
+    // Frase contida numa já aceita (ou que a contém) é a mesma informação.
+    if (out.some((prev) => {
+      const prevKey = normalizedPhraseKey(prev);
+      return prevKey.includes(key) || key.includes(prevKey);
+    })) continue;
+    seen.add(key);
+    out.push(text);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/**
+ * Tentativas do ciclo refazer-analisar-refazer, lidas defensivamente.
+ * Sem os campos novos, devolve zero/lista vazia (comportamento atual).
+ */
+export function normalizeCorrectionAttempts(result = {}) {
+  const res = result && typeof result === 'object' ? result : {};
+  const attemptsReport = normalizeNativeTextList(
+    res.attemptsReport ?? res.attemptReport ?? res.attemptsLog, { limit: 6 });
+  const attemptsUsed = Math.max(
+    count(res.attemptsUsed ?? res.attempts ?? res.attemptCount ??
+      res.currentAttempt),
+    attemptsReport.length);
+  return { attemptsUsed, attemptsReport };
+}
+
+/** Resumo pt-BR das tentativas ('' quando houve uma só e sem relato). */
+export function formatAttemptsSummary(attemptsUsed, attemptsReport) {
+  const used = count(attemptsUsed);
+  const report = normalizeNativeTextList(attemptsReport, { limit: 6 });
+  if (used <= 1 && !report.length) return '';
+  const head = used > 1
+    ? `Foram ${used} tentativas (refazer, analisar e refazer até acertar ou esgotar o ciclo)`
+    : 'Relato da tentativa';
+  return report.length ? `${head}: ${report.join('; ')}.` : `${head}.`;
+}
+
+/**
+ * Exclusão da versão anterior ao gerar uma nova, lida defensivamente.
+ * Falha de exclusão NÃO é defeito da versão nova: é aviso de que o
+ * duplicado continua no aparelho e precisa ser mostrado como tal.
+ */
+export function normalizePreviousDeletion(result = {}) {
+  const res = result && typeof result === 'object' ? result : {};
+  const previousDeletionFailures = normalizeNativeTextList(
+    res.previousDeletionFailures ?? res.deletionFailures ??
+    res.previousDeleteFailures, { limit: 6 });
+  const replacedPreviousCount = count(
+    res.replacedPreviousCount ?? res.deletedPreviousCount ??
+    res.replacedCount);
+  return { replacedPreviousCount, previousDeletionFailures };
+}
+
+/** Frase pt-BR sobre o anterior excluído / que não pôde ser excluído. */
+export function formatPreviousDeletionSummary(
+  replacedPreviousCount, previousDeletionFailures) {
+  const replaced = count(replacedPreviousCount);
+  const failures = normalizeNativeTextList(previousDeletionFailures,
+    { limit: 6 });
+  const bits = [];
+  if (replaced > 0) {
+    bits.push(replaced === 1
+      ? 'A versão corrigida anterior foi excluída; fica só esta versão.'
+      : `${replaced} versões corrigidas anteriores foram excluídas; fica só esta versão.`);
+  }
+  if (failures.length) {
+    bits.push(
+      'Atenção: não foi possível excluir a versão anterior, então ela ' +
+      `continua no aparelho e pode aparecer duplicada: ${failures.join('; ')}. ` +
+      'Nada foi escondido; exclua a antiga manualmente se ela não for mais necessária.');
+  }
+  return bits.join(' ');
+}
+
+function appendUniqueSentence(report, sentence) {
+  const base = String(report || '').trim();
+  const extra = String(sentence || '').trim();
+  if (!extra) return base;
+  if (!base) return extra;
+  const baseKey = normalizedPhraseKey(base);
+  const extraKey = normalizedPhraseKey(extra);
+  if (extraKey && baseKey.includes(extraKey)) return base;
+  return `${base} ${extra}`;
 }
 
 const REMAINING_SPREAD_FIELDS = [
@@ -187,7 +323,17 @@ export function summarizeSheetReport(entries) {
 export function summarizePdfCorrectionResult(res = {}, context = {}) {
   const result = res && typeof res === 'object' ? res : {};
   const operation = String(context.operation || 'local');
-  const created = Boolean(result.created);
+  // Arquivo gerado é fato, mesmo se um caminho do nativo esquecer o campo
+  // `created`: dizer "não concluída" com um "(OCR Local)" bom salvo e
+  // registrado era a incoerência vista na tela. Sem arquivo, continua
+  // não concluída.
+  const outputPath = String(result.outputPath || result.newPath ||
+    (result.registeredBook && result.registeredBook.path) || '').trim();
+  const created = Boolean(result.created || outputPath ||
+    (result.ok && String(result.fileName || '').trim()));
+  const { attemptsUsed, attemptsReport } = normalizeCorrectionAttempts(result);
+  const deletion = normalizePreviousDeletion(result);
+  let { replacedPreviousCount, previousDeletionFailures } = deletion;
   const ocrStatus = String(context.ocrStatus || result.ocrStatus || '');
   const needsOcr = Boolean(context.needsOcr) ||
     ocrStatus === 'needs_ocr' || ocrStatus === 'needs_local' ||
@@ -201,9 +347,8 @@ export function summarizePdfCorrectionResult(res = {}, context = {}) {
     ...normalizeSheetReport(result.sheetReport),
     ...normalizeSheetReport(result.ocrFailureReport)
   ];
-  const incompleteReasons = Array.isArray(result.incompleteReasons)
-    ? result.incompleteReasons.map((r) => String(r || '').trim()).filter(Boolean)
-    : [];
+  const incompleteReasons = normalizeNativeTextList(
+    result.incompleteReasons, { limit: 12 });
   const pagesWithoutTextField = firstCount(result, ['pagesWithoutText']);
   const pagesWithoutText = pagesWithoutTextField.present
     ? pagesWithoutTextField.value : null;
@@ -311,14 +456,36 @@ export function summarizePdfCorrectionResult(res = {}, context = {}) {
     reasons.push('o motor local não confirmou a correção como completa');
   }
   if (created) {
-    const covered = reasons.join(' ').toLowerCase();
     for (const nativeReason of incompleteReasons) {
       const lower = nativeReason.toLowerCase();
+      // Exclusão do anterior não é defeito desta versão: sucesso só é
+      // relatado à parte e falha vira aviso de duplicado, sem rebaixar
+      // uma versão boa a parcial/"não concluída".
+      const aboutPreviousDeletion =
+        /(exclu|apag|remov)/.test(lower) &&
+        /(anterior|antiga|duplicad)/.test(lower);
+      if (aboutPreviousDeletion) {
+        if (/(não|nao|falh|erro|imposs)/.test(lower) &&
+            previousDeletionFailures.length === 0 &&
+            !previousDeletionFailures.some((f) =>
+              normalizedPhraseKey(f) === normalizedPhraseKey(nativeReason))) {
+          previousDeletionFailures = normalizeNativeTextList(
+            [...previousDeletionFailures, nativeReason], { limit: 6 });
+        } else if (replacedPreviousCount === 0 &&
+            !/(não|nao|falh|erro|imposs)/.test(lower)) {
+          replacedPreviousCount = 1;
+        }
+        continue;
+      }
+      const coveredKey = normalizedPhraseKey(reasons.join(' '));
+      const reasonKey = normalizedPhraseKey(nativeReason);
       const numbers = lower.match(/\d+/g) || [];
       const sameTopic = ['dupla', 'restante', 'texto', 'falha', 'dúvida', 'duvida', 'paisagem']
-        .some((word) => lower.includes(word) && covered.includes(word));
-      const duplicated = covered.includes(lower.slice(0, 24)) ||
-        (sameTopic && numbers.some((num) => covered.includes(num)));
+        .some((word) => lower.includes(word) &&
+          reasons.join(' ').toLowerCase().includes(word));
+      const duplicated = (reasonKey && coveredKey.includes(reasonKey)) ||
+        (sameTopic && numbers.length > 0 &&
+          numbers.every((num) => coveredKey.split(' ').includes(num)));
       if (!duplicated) reasons.push(nativeReason);
     }
   }
@@ -351,7 +518,7 @@ export function summarizePdfCorrectionResult(res = {}, context = {}) {
   if (pagesOcred !== null && pagesOcred > 0) {
     countsBits.push(`${pagesOcred} página(s) com OCR local`);
   }
-  if (pagesWithoutText !== null && pagesWithoutText > 0 && partial) {
+  if (pagesWithoutText !== null && pagesWithoutText > 0) {
     countsBits.push(`${pagesWithoutText} página(s) sem texto`);
   }
   const sheetReportSummary = summarizeSheetReport(sheetReport);
@@ -380,7 +547,43 @@ export function summarizePdfCorrectionResult(res = {}, context = {}) {
         ? ' ou use Editar manualmente nas folhas pendentes.'
         : '.');
   }
-  if (sheetReportSummary) report += ` ${sheetReportSummary}`;
+  const attemptsSummary = formatAttemptsSummary(attemptsUsed, attemptsReport);
+  const previousDeletionSummary = formatPreviousDeletionSummary(
+    replacedPreviousCount, previousDeletionFailures);
+  report = appendUniqueSentence(report, sheetReportSummary);
+  report = appendUniqueSentence(report, attemptsSummary);
+  report = appendUniqueSentence(report, previousDeletionSummary);
+
+  // Barra/toast: veredito curto, sem repetir o relato inteiro do log.
+  // Cartão: nota própria (pendência/contagens), sem copiar barra nem log.
+  const attemptsBit = attemptsUsed > 1 ? ` em ${attemptsUsed} tentativas` : '';
+  const deletionBit = previousDeletionFailures.length
+    ? ' A versão anterior não pôde ser excluída e continua no aparelho (pode aparecer duplicada).'
+    : (replacedPreviousCount > 0
+      ? ' A versão anterior foi excluída; fica só esta.'
+      : '');
+  let shortReport;
+  let noteReport;
+  if (!created) {
+    shortReport = 'Correção não concluída: nenhum PDF novo foi entregue; ' +
+      'o original continua visível.';
+    noteReport = 'Última tentativa não gerou PDF novo. Tente de novo; ' +
+      'se repetir, use Editar manualmente.';
+  } else if (complete) {
+    shortReport = `Correção completa${attemptsBit}: o livro passou nas ` +
+      `etapas 1 a 3.${deletionBit}`;
+    noteReport = 'Última correção completa' +
+      (countsBits.length ? ` (${countsBits.join(', ')})` : '') + '.' +
+      (attemptsSummary ? ` ${attemptsSummary}` : '') +
+      (previousDeletionSummary ? ` ${previousDeletionSummary}` : '');
+  } else {
+    shortReport = `Correção parcial${attemptsBit}: ${reasons[0] || 'ainda há pendência'}; ` +
+      `o original continua visível.${deletionBit}`;
+    noteReport = `Pendente nesta correção: ${reasons.join('; ')}.` +
+      (sheetReportSummary ? ` ${sheetReportSummary}` : '') +
+      (attemptsSummary ? ` ${attemptsSummary}` : '') +
+      (previousDeletionSummary ? ` ${previousDeletionSummary}` : '');
+  }
 
   return {
     created,
@@ -408,8 +611,17 @@ export function summarizePdfCorrectionResult(res = {}, context = {}) {
     manualEligible,
     sheetReport,
     sheetReportSummary,
+    attemptsUsed,
+    attemptsReport,
+    attemptsSummary,
+    replacedPreviousCount,
+    previousDeletionFailures,
+    previousDeletionSummary,
+    outputPath,
     reasons,
-    report
+    report,
+    shortReport,
+    noteReport
   };
 }
 
@@ -480,8 +692,33 @@ export function mergeOutputAuditIntoSummary(summary, outputAudit, context = {}) 
     'não entra em Já Prontos. Rode a correção local (etapas 1 a 3)' +
     (merged.manualEligible
       ? ' ou use Editar manualmente nas folhas pendentes.'
-      : '.') +
-    (summary.sheetReportSummary ? ` ${summary.sheetReportSummary}` : '');
+      : '.');
+  // Tentativas e exclusão do anterior sobrevivem ao rebaixamento a
+  // parcial: são parte do que aconteceu, não do veredito.
+  merged.report = appendUniqueSentence(merged.report,
+    summary.sheetReportSummary);
+  merged.report = appendUniqueSentence(merged.report,
+    summary.attemptsSummary ||
+    formatAttemptsSummary(summary.attemptsUsed, summary.attemptsReport));
+  merged.report = appendUniqueSentence(merged.report,
+    summary.previousDeletionSummary ||
+    formatPreviousDeletionSummary(summary.replacedPreviousCount,
+      summary.previousDeletionFailures));
+  const attemptsBit = count(summary.attemptsUsed) > 1
+    ? ` em ${count(summary.attemptsUsed)} tentativas` : '';
+  const deletionBit = (summary.previousDeletionFailures || []).length
+    ? ' A versão anterior não pôde ser excluída e continua no aparelho (pode aparecer duplicada).'
+    : (count(summary.replacedPreviousCount) > 0
+      ? ' A versão anterior foi excluída; fica só esta.'
+      : '');
+  merged.shortReport = `Correção parcial${attemptsBit}: ` +
+    `${extraReasons[0] || reasons[0] || 'ainda há pendência'}; ` +
+    `o original continua visível.${deletionBit}`;
+  merged.noteReport = `Pendente nesta correção: ${reasons.join('; ')}.` +
+    (summary.sheetReportSummary ? ` ${summary.sheetReportSummary}` : '') +
+    (summary.attemptsSummary ? ` ${summary.attemptsSummary}` : '') +
+    (summary.previousDeletionSummary
+      ? ` ${summary.previousDeletionSummary}` : '');
   return merged;
 }
 

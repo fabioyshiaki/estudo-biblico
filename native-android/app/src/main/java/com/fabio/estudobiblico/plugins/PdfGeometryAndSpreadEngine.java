@@ -1284,7 +1284,12 @@ public class PdfGeometryAndSpreadEngine {
         float ratioThreshold = (float) Math.max(1.16d,
             Math.min(1.60d, minAspectRatio <= 0 ? DEFAULT_SPREAD_RATIO : minAspectRatio));
         float overlap = (float) Math.max(0.0d, Math.min(0.015d, overlapPct));
-        if (repairAttempt >= 2) overlap = Math.max(overlap, 0.018f);
+        if (repairOverlapOverride >= 0f) {
+            // Guiado pela análise: fatia pede menos sobreposição, texto
+            // cortado na borda pede mais (sempre dentro do vão branco;
+            // o corte continua limitado pelas bordas de tinta).
+            overlap = Math.max(0f, Math.min(0.022f, repairOverlapOverride));
+        } else if (repairAttempt >= 2) overlap = Math.max(overlap, 0.018f);
         else if (repairAttempt == 1) overlap = Math.max(overlap, 0.014f);
         final long deadlineMs = System.currentTimeMillis() + 900_000L; // precisão > velocidade
         final int maxVisualOrientChecks = 64;
@@ -1820,7 +1825,8 @@ public class PdfGeometryAndSpreadEngine {
                         boolean bothHalves = minShare >= 0.16f;
                         boolean blankHalf = content.blankHalfSide >= 0 && maxShare >= 0.80f;
                         boolean gutterClean = content.centerInkDensity
-                            <= (patternCount >= 8 ? 0.020f
+                            <= (repairRelaxCrossing && patternCount >= 8 ? 0.030f
+                                : patternCount >= 8 ? 0.020f
                                 : (patternCount >= 2 ? 0.015f : 0.010f));
                         boolean ocrBoth = content.leftOcrLetters >= 8
                             && content.rightOcrLetters >= 8;
@@ -1840,12 +1846,34 @@ public class PdfGeometryAndSpreadEngine {
                         // de miolo idênticas às já separadas.
                         boolean strongPattern = patternCount >= 8
                             || patternCount * 4 >= totalPages;
+                        // Ciclo analisa→refaz (caso Monarquia, folha 17+):
+                        // a tentativa anterior deixou dúvidas "o conteúdo
+                        // atravessa o centro" no miolo de livro com padrão
+                        // forte. Aí a evidência contrária é relaxada por
+                        // nível — só nesta folha de mesma geometria, não
+                        // fraca, com o motivo de atravessamento; página
+                        // simples de livro sem padrão continua intacta e
+                        // candidata fraca continua exigindo calha limpa.
+                        boolean relaxCrossingHere = repairRelaxCrossing
+                            && strongPattern && !candidateWeak[i]
+                            && content.reason != null
+                            && content.reason.contains("atravessa o centro");
+                        float contraryCenter = relaxCrossingHere
+                            ? (repairAttempt >= 2 ? 0.085f : 0.065f) : 0.050f;
+                        float contraryCrossing = relaxCrossingHere
+                            ? (repairAttempt >= 2 ? 0.45f : 0.35f) : 0.25f;
+                        float contraryCenterHard = relaxCrossingHere
+                            ? (repairAttempt >= 2 ? 0.120f : 0.100f) : 0.080f;
+                        float contraryCrossingHard = relaxCrossingHere
+                            ? (repairAttempt >= 2 ? 0.65f : 0.55f) : 0.40f;
+                        float contraryCenterSoft = relaxCrossingHere
+                            ? (repairAttempt >= 2 ? 0.045f : 0.030f) : 0.020f;
                         boolean strongContrary =
-                            (content.centerInkDensity > 0.050f
-                                && content.crossingRatio > 0.25f)
-                            || content.centerInkDensity > 0.080f
-                            || (content.crossingRatio > 0.40f
-                                && content.centerInkDensity > 0.020f);
+                            (content.centerInkDensity > contraryCenter
+                                && content.crossingRatio > contraryCrossing)
+                            || content.centerInkDensity > contraryCenterHard
+                            || (content.crossingRatio > contraryCrossingHard
+                                && content.centerInkDensity > contraryCenterSoft);
                         // Evidência de tinta sozinha também vale com
                         // padrão forte: página de capítulo/fonte grande
                         // pode render poucas letras no OCR da metade e
@@ -1862,7 +1890,14 @@ public class PdfGeometryAndSpreadEngine {
                                 && maxOcr >= 4 && minOcr <= 3
                                 && content.centerInkDensity <= 0.012f)
                             || (minShare >= 0.10f && minOcr >= 6
-                                && content.centerInkDensity <= 0.008f);
+                                && content.centerInkDensity <= 0.008f)
+                            // Refaz guiado: duas metades com conteúdo e
+                            // OCR dos dois lados, mesmo com sombra de
+                            // lombada atravessando parte do centro.
+                            || (relaxCrossingHere && repairAttempt >= 2
+                                && minShare >= 0.12f && minOcr >= 6
+                                && content.centerInkDensity <= 0.045f
+                                && content.crossingRatio <= 0.45f);
                         if (candidateWeak[i]) {
                             // Fraca (parecia simples/em pé): exige calha
                             // limpa de verdade, sem atravessamento.
@@ -1884,7 +1919,8 @@ public class PdfGeometryAndSpreadEngine {
                                 // perto da borda não pode ser comida.
                                 patternTrim[e] = Math.max(patternTrim[e],
                                     Math.min(medianFloat(trims[e]),
-                                        patternTrim[e] + 0.03f));
+                                        patternTrim[e]
+                                            + (repairTrimMore ? 0.055f : 0.03f)));
                             }
                         }
                     }
@@ -2024,7 +2060,8 @@ public class PdfGeometryAndSpreadEngine {
             // desvio é ruído de detecção — sem isso as metades saíam com
             // largura variando dezenas de pontos folha a folha.
             canonicalizeSplitGeometry(splitPerPage, rotatedSpreadPerPage,
-                addCWPerPage, gutterPerPage, trimPerPage);
+                addCWPerPage, gutterPerPage, trimPerPage,
+                repairTrimMore ? 0.055f : 0.03f);
 
             outDoc = new PDDocument(MemoryUsageSetting.setupTempFileOnly());
             int keptSinglePages = 0;
@@ -2236,7 +2273,8 @@ public class PdfGeometryAndSpreadEngine {
         boolean[] rotatedSpreadPerPage,
         int[] addCWPerPage,
         float[] gutterPerPage,
-        float[][] trimPerPage
+        float[][] trimPerPage,
+        float trimInheritCap
     ) {
         java.util.Map<String, java.util.List<Integer>> groups =
             new java.util.HashMap<>();
@@ -2274,7 +2312,8 @@ public class PdfGeometryAndSpreadEngine {
                     // aparo do livro em vez de manter a faixa.
                     if (Math.abs(trimPerPage[i][e] - medianTrim[e]) <= 0.10f) {
                         trimPerPage[i][e] = medianTrim[e] > trimPerPage[i][e]
-                            ? Math.min(medianTrim[e], trimPerPage[i][e] + 0.03f)
+                            ? Math.min(medianTrim[e],
+                                trimPerPage[i][e] + trimInheritCap)
                             : medianTrim[e];
                     }
                 }
@@ -2553,6 +2592,133 @@ public class PdfGeometryAndSpreadEngine {
      * Só o revisor liga; sempre volta a 0 ao terminar.
      */
     private volatile int repairAttempt = 0;
+    /**
+     * Ajustes guiados pela análise da tentativa anterior (ciclo
+     * analisa→refaz da correção local e reparo do revisor). Ligados só
+     * para a tentativa seguinte e limpos ao terminar: relaxar a
+     * evidência contrária de "conteúdo atravessa o centro" quando há
+     * padrão forte de duplas e folha paisagem/dúvida restante (caso
+     * Monarquia, folhas do miolo), OCR em maior resolução quando falta
+     * texto, aparo de faixa mais generoso quando sobra faixa cinza e
+     * sobreposição do corte menor/maior conforme fatia/texto cortado.
+     */
+    private volatile boolean repairRelaxCrossing = false;
+    private volatile boolean repairStrongerOcr = false;
+    private volatile boolean repairTrimMore = false;
+    private volatile float repairOverlapOverride = -1f;
+
+    private void resetRepairGuidance() {
+        repairAttempt = 0;
+        repairRelaxCrossing = false;
+        repairStrongerOcr = false;
+        repairTrimMore = false;
+        repairOverlapOverride = -1f;
+    }
+
+    /**
+     * Liga os ajustes da próxima tentativa a partir dos defeitos achados
+     * na análise e devolve a descrição pt-BR do que foi ajustado (para o
+     * relatório por tentativa). {@code level} 1 ou 2 = força progressiva.
+     * Nunca afrouxa livro sem padrão de duplas: o relaxamento de
+     * atravessamento só atua dentro da 2ª passada com padrão forte e
+     * mesma geometria, e candidata fraca continua exigindo calha limpa.
+     */
+    private String applyRepairGuidance(
+        ReviewStats stats,
+        int remainingSpreadSheets,
+        int failedPages,
+        boolean crossingHint,
+        int level
+    ) {
+        resetRepairGuidance();
+        repairAttempt = Math.max(1, Math.min(2, level));
+        int landscape = stats != null ? stats.landscapePages : 0;
+        int slice = stats != null ? stats.slicePages : 0;
+        int edgeCut = stats != null ? stats.edgeCutPages : 0;
+        int grayBand = stats != null ? stats.grayBandPages : 0;
+        int noText = stats != null ? stats.pagesWithoutText : 0;
+        java.util.List<String> adjustments = new java.util.ArrayList<>();
+        if (landscape > 0 || remainingSpreadSheets > 0 || crossingHint) {
+            repairRelaxCrossing = true;
+            adjustments.add("padrão de duplas do livro mais tolerante e evidência contrária de atravessamento do centro relaxada (nível "
+                + repairAttempt + "), só em folha de mesma geometria do miolo");
+        }
+        if (noText > 0 || failedPages > 0) {
+            repairStrongerOcr = true;
+            adjustments.add("OCR local em maior resolução (nível " + repairAttempt + ")");
+        }
+        if (grayBand > 0) {
+            repairTrimMore = true;
+            adjustments.add("aparo da faixa cinza de scanner mais generoso pela mediana do livro, sem comer texto");
+        }
+        if (slice > 0 && edgeCut == 0) {
+            repairOverlapOverride = repairAttempt >= 2 ? 0.002f : 0.006f;
+            adjustments.add("sobreposição do corte reduzida para não deixar fatia da página vizinha");
+        } else if (edgeCut > 0 && slice == 0) {
+            repairOverlapOverride = repairAttempt >= 2 ? 0.020f : 0.016f;
+            adjustments.add("sobreposição do corte aumentada dentro do vão branco para não cortar texto da borda");
+        } else if (slice > 0 && edgeCut > 0) {
+            repairOverlapOverride = 0.010f;
+            adjustments.add("sobreposição do corte intermediária (fatia e texto na borda ao mesmo tempo)");
+        }
+        if (adjustments.isEmpty()) {
+            adjustments.add("parâmetros progressivamente ajustados (nível " + repairAttempt
+                + "): padrão do livro mais tolerante e OCR em maior resolução");
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < adjustments.size(); i++) {
+            if (i > 0) sb.append("; ");
+            sb.append(adjustments.get(i));
+        }
+        return sb.toString();
+    }
+
+    /** Defeito que vale refazer do original (dúvida de verdade vai manual depois das tentativas). */
+    static boolean hasRepairableDefect(
+        int landscapePages, int slicePages, int pagesWithoutText,
+        int edgeCutPages, int grayBandPages, int rotatedPages,
+        int incoherentPages, int remainingSpreadSheets, int failedPages
+    ) {
+        return landscapePages > 0 || slicePages > 0 || pagesWithoutText > 0
+            || edgeCutPages > 0 || grayBandPages > 0 || rotatedPages > 0
+            || incoherentPages > 0 || remainingSpreadSheets > 0
+            || failedPages > 0;
+    }
+
+    /**
+     * Escolha da melhor versão: candidata só substitui a melhor até ali
+     * se a pontuação subir SEM piorar paisagem, páginas sem texto nem
+     * fatias. Empate mantém a anterior (não troca por trocar).
+     */
+    static boolean isBetterCandidate(
+        int bestScore, int bestLandscape, int bestNoText, int bestSlice,
+        int candScore, int candLandscape, int candNoText, int candSlice
+    ) {
+        return candScore > bestScore
+            && candLandscape <= bestLandscape
+            && candNoText <= bestNoText
+            && candSlice <= bestSlice;
+    }
+
+    private static String defectSummaryPtBr(ReviewStats st) {
+        if (st == null) return "análise página a página não concluída";
+        if (st.defects == 0) return "nenhum defeito nas páginas conferidas";
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        if (st.landscapePages > 0) parts.add(st.landscapePages + " pág. paisagem/dupla restante");
+        if (st.slicePages > 0) parts.add(st.slicePages + " pág.-fatia");
+        if (st.pagesWithoutText > 0) parts.add(st.pagesWithoutText + " pág. sem camada de texto");
+        if (st.edgeCutPages > 0) parts.add(st.edgeCutPages + " pág. com conteúdo na borda/cortado");
+        if (st.grayBandPages > 0) parts.add(st.grayBandPages + " pág. com faixa cinza de scanner");
+        if (st.rotatedPages > 0) parts.add(st.rotatedPages + " pág. com rotação não normalizada");
+        if (st.incoherentPages > 0) parts.add(st.incoherentPages + " pág. fora da geometria do livro");
+        if (parts.isEmpty()) parts.add(st.defects + " defeito(s)");
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < parts.size(); i++) {
+            if (i > 0) sb.append(", ");
+            sb.append(parts.get(i));
+        }
+        return sb.toString();
+    }
 
     public void setLocalCorrectionPaused(boolean paused) {
         localPaused = paused;
@@ -2594,12 +2760,20 @@ public class PdfGeometryAndSpreadEngine {
     }
 
     /**
-     * Correção local completa de um livro, reaproveitando a auditoria já
-     * feita (não reaudita do zero): separa folhas duplas confirmadas
-     * (etapas 1-2) e aplica OCR local com camada invisível nas páginas sem
-     * texto (etapa 3/dúvida), num único PDF novo na pasta de destino.
-     * Folha duvidosa fica inteira; persistindo a dúvida/falha, o resultado
-     * marca `manualEligible=true` para a UI oferecer a ferramenta manual.
+     * Correção local com ciclo analisa→refaz (pedido do Fabio: "tentar
+     * refazer o serviço duas ou três vezes até acertar, faz analisa,
+     * refaz e assim por diante"). Gera, analisa o gerado página a página
+     * com os critérios/pontuação do revisor e, havendo defeito reparável
+     * (dupla restante/dúvida, sem texto, fatia, faixa, texto cortado),
+     * refaz a partir do ORIGINAL com parâmetros ajustados pela análise,
+     * até 3 gerações no total. Mantém sempre a melhor versão pela
+     * pontuação (sem piorar paisagem/sem-texto/fatia); piores e
+     * intermediárias são excluídas (arquivo; registro é do plugin, que
+     * só registra a versão final e substitui as anteriores do livro).
+     * Para ao aprovar (sem defeito) ou quando uma tentativa não melhora.
+     * Pausar/parar interrompe o ciclo mantendo a melhor versão até ali.
+     * Completo só sem defeito na análise; parcial nunca vira completo e
+     * dúvida de verdade após as tentativas vai para a edição manual.
      */
     public JSObject correctPdfLocally(
         String rawPath,
@@ -2609,6 +2783,322 @@ public class PdfGeometryAndSpreadEngine {
     ) throws Exception {
         ensurePdfBoxReady();
         resetLocalCorrectionControls();
+        resetRepairGuidance();
+        File srcFile = requirePdfFile(rawPath);
+        String absPath = srcFile.getAbsolutePath();
+        java.util.List<String> attemptsReport = new java.util.ArrayList<>();
+        JSONArray deletionFailures = new JSONArray();
+        int attemptsUsed = 0;
+        JSObject bestRes = null;
+        ReviewStats bestStats = null;
+        boolean interrupted = false;
+        String pendingAdjustment = "parâmetros padrão da correção local";
+        try {
+            for (int attempt = 1; attempt <= 3; attempt++) {
+                attemptsUsed = attempt;
+                if (listener != null && attempt > 1) {
+                    listener.onProgress(0, 1,
+                        "Analisa→refaz: tentativa " + attempt + " de 3 a partir do original...");
+                }
+                JSObject candRes;
+                try {
+                    candRes = correctPdfLocallyOnce(
+                        rawPath, rightToLeft, customOutputDir, listener);
+                } catch (Exception genErr) {
+                    resetRepairGuidance();
+                    String genMsg = userFacingMessage(genErr,
+                        "a geração não concluiu nesta tentativa");
+                    boolean stopped = genMsg.startsWith("LOCAL_STOPPED")
+                        || (genErr.getMessage() != null
+                            && genErr.getMessage().startsWith("LOCAL_STOPPED"));
+                    attemptsReport.add("Tentativa " + attempt + ": ajuste aplicado ("
+                        + pendingAdjustment + "); " + genMsg);
+                    if (bestRes != null && bestRes.optBoolean("created", false)) {
+                        interrupted = stopped;
+                        break;
+                    }
+                    throw genErr;
+                }
+                resetRepairGuidance();
+                boolean candCreated = candRes.optBoolean("created", false);
+                ReviewStats candStats = null;
+                String analysisNote = "";
+                if (candCreated) {
+                    File candFile = new File(candRes.optString("outputPath", ""));
+                    try {
+                        candStats = analyzeCorrectedPdf(candFile, listener);
+                    } catch (Exception analysisErr) {
+                        String aMsg = userFacingMessage(analysisErr,
+                            "análise página a página não concluiu");
+                        if (aMsg.startsWith("LOCAL_STOPPED")
+                            || (analysisErr.getMessage() != null
+                                && analysisErr.getMessage().startsWith("LOCAL_STOPPED"))) {
+                            interrupted = true;
+                            analysisNote = "análise interrompida pelo usuário";
+                        } else {
+                            analysisNote = "análise página a página falhou (" + aMsg + ")";
+                        }
+                    }
+                }
+                int candRemaining = candRes.optInt("remainingSpreadSheets", 0);
+                int candFailed = candRes.optInt("failedPages", 0);
+                String found = candCreated
+                    ? (candStats != null
+                        ? defectSummaryPtBr(candStats)
+                            + " (pontuação " + candStats.score + ")"
+                        : analysisNote)
+                    : (candRes.optBoolean("complete", false)
+                        ? "nada a corrigir; nenhum arquivo gerado"
+                        : candRemaining + " folha(s) duvidosa(s) e "
+                            + candFailed + " pág. sem leitura; nenhum arquivo gerado");
+
+                if (bestRes == null) {
+                    bestRes = candRes;
+                    bestStats = candStats;
+                    attemptsReport.add("Tentativa " + attempt + ": análise achou "
+                        + found + "; ajuste aplicado (" + pendingAdjustment + ")");
+                } else {
+                    boolean better;
+                    boolean bestCreated = bestRes.optBoolean("created", false);
+                    if (candCreated && !bestCreated) {
+                        better = true;
+                    } else if (!candCreated && bestCreated) {
+                        better = false;
+                    } else if (candCreated && candStats != null && bestStats != null) {
+                        better = isBetterCandidate(
+                            bestStats.score, bestStats.landscapePages,
+                            bestStats.pagesWithoutText, bestStats.slicePages,
+                            candStats.score, candStats.landscapePages,
+                            candStats.pagesWithoutText, candStats.slicePages);
+                    } else if (!candCreated) {
+                        better = (candRemaining + candFailed)
+                            < (bestRes.optInt("remainingSpreadSheets", 0)
+                                + bestRes.optInt("failedPages", 0));
+                    } else {
+                        better = false;
+                    }
+                    attemptsReport.add("Tentativa " + attempt + ": análise achou "
+                        + found + "; ajuste aplicado (" + pendingAdjustment + "); "
+                        + (better
+                            ? "melhorou e substituiu a versão anterior do ciclo"
+                            : "não melhorou a melhor versão até ali, que foi mantida; ciclo encerrado"));
+                    if (better) {
+                        deleteCycleIntermediate(bestRes, absPath, deletionFailures);
+                        bestRes = candRes;
+                        bestStats = candStats;
+                    } else {
+                        deleteCycleIntermediate(candRes, absPath, deletionFailures);
+                        break;
+                    }
+                }
+
+                if (interrupted) break;
+                boolean approvedNow = bestRes.optBoolean("complete", false)
+                    && (!bestRes.optBoolean("created", false)
+                        || (bestStats != null && bestStats.defects == 0));
+                if (approvedNow) break;
+                if (attempt >= 3) break;
+                boolean repairable = bestStats != null
+                    ? hasRepairableDefect(
+                        bestStats.landscapePages, bestStats.slicePages,
+                        bestStats.pagesWithoutText, bestStats.edgeCutPages,
+                        bestStats.grayBandPages, bestStats.rotatedPages,
+                        bestStats.incoherentPages,
+                        bestRes.optInt("remainingSpreadSheets", 0),
+                        bestRes.optInt("failedPages", 0))
+                    : hasRepairableDefect(0, 0, 0, 0, 0, 0, 0,
+                        bestRes.optInt("remainingSpreadSheets", 0),
+                        bestRes.optInt("failedPages", 0));
+                if (!repairable) break;
+                boolean crossingHint = bestRes.optString("firstUncertainReason", "")
+                        .contains("atravessa o centro")
+                    || sheetReportContains(bestRes, "atravessa o centro");
+                pendingAdjustment = applyRepairGuidance(
+                    bestStats,
+                    bestRes.optInt("remainingSpreadSheets", 0),
+                    bestRes.optInt("failedPages", 0),
+                    crossingHint,
+                    attempt);
+            }
+        } finally {
+            resetRepairGuidance();
+        }
+
+        // Veredito final coerente com a análise: completo só sem defeito.
+        boolean created = bestRes.optBoolean("created", false);
+        // Sem análise concluída não se declara completo (exceto parada
+        // do usuário, em que vale o veredito da geração + aviso no texto).
+        boolean complete = bestRes.optBoolean("complete", false)
+            && (!created || interrupted
+                || (bestStats != null && bestStats.defects == 0));
+        boolean manualEligible = !complete;
+        if (!created && complete) manualEligible = false;
+        String result = !created
+            ? (complete ? "ok" : "failed")
+            : (complete ? "ok"
+                : (bestRes.optInt("remainingSpreadSheets", 0) > 0
+                    || (bestStats != null && bestStats.landscapePages > 0)
+                    ? "uncertain" : "partial"));
+        JSONArray incompleteReasons = bestRes.optJSONArray("incompleteReasons");
+        if (incompleteReasons == null) incompleteReasons = new JSONArray();
+        if (created && bestStats != null && bestStats.defects > 0
+            && bestRes.optBoolean("complete", false)) {
+            incompleteReasons.put("análise página a página achou "
+                + defectSummaryPtBr(bestStats));
+        }
+        if (created && bestStats == null && !interrupted
+            && bestRes.optBoolean("complete", false)) {
+            incompleteReasons.put("análise página a página não concluiu; completo não confirmado");
+        }
+        StringBuilder msg = new StringBuilder(bestRes.optString("message", ""));
+        if (created && bestStats != null && bestStats.defects > 0
+            && bestRes.optBoolean("complete", false)) {
+            msg = new StringBuilder("Correção local parcial (não é o livro pronto): a análise página a página achou ")
+                .append(defectSummaryPtBr(bestStats))
+                .append(". Elegível à ferramenta manual. Original intacto no tablet.");
+        } else if (created && bestStats == null && !interrupted
+            && bestRes.optBoolean("complete", false)) {
+            msg = new StringBuilder("Correção local gerada, mas a análise página a página não concluiu; não é livro pronto confirmado. Elegível à revisão/manual. Original intacto no tablet.");
+        }
+        if (attemptsUsed > 1) {
+            msg.append(" Ciclo analisa→refaz: ").append(attemptsUsed)
+                .append(" tentativa(s), mantida a melhor versão");
+            if (complete && created) msg.append(" aprovada sem defeito na análise");
+            msg.append(".");
+        }
+        if (interrupted) {
+            msg.append(" Ciclo interrompido pelo usuário; mantida a melhor versão até ali.");
+        }
+        if (deletionFailures.length() > 0) {
+            msg.append(" Atenção: ").append(deletionFailures.length())
+                .append(" versão(ões) intermediária(s) do ciclo não puderam ser excluídas (ver relatório).");
+        }
+        cacheDb.recordLocalCorrectionAttempt(absPath, result, manualEligible, msg.toString());
+        if (created && complete) {
+            markPdfAuditStatus(absPath, "ocr_cached", msg.toString(), true, true);
+        }
+        bestRes.put("complete", complete);
+        bestRes.put("manualEligible", manualEligible);
+        bestRes.put("result", result);
+        bestRes.put("incompleteReasons", incompleteReasons);
+        bestRes.put("message", msg.toString());
+        bestRes.put("attemptsUsed", attemptsUsed);
+        JSONArray reportArr = new JSONArray();
+        for (String line : attemptsReport) reportArr.put(line);
+        bestRes.put("attemptsReport", reportArr);
+        // Substituir anteriores já registradas é do plugin (registro na
+        // Biblioteca); aqui só as intermediárias do ciclo, sem registro.
+        bestRes.put("replacedPreviousCount", 0);
+        bestRes.put("previousDeletionFailures", deletionFailures);
+        if (bestStats != null) {
+            bestRes.put("reviewScore", bestStats.score);
+            bestRes.put("reviewDefects", bestStats.defects);
+            bestRes.put("remainingLandscapePages", bestStats.landscapePages);
+            bestRes.put("slicePages", bestStats.slicePages);
+            bestRes.put("edgeCutPages", bestStats.edgeCutPages);
+            bestRes.put("grayBandPages", bestStats.grayBandPages);
+        }
+        return bestRes;
+    }
+
+    private static boolean sheetReportContains(JSObject res, String needle) {
+        JSONArray report = res != null ? res.optJSONArray("sheetReport") : null;
+        if (report == null) return false;
+        for (int i = 0; i < report.length(); i++) {
+            if (report.optString(i, "").contains(needle)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Exclui o arquivo de uma versão intermediária/pior do ciclo.
+     * Travas: só arquivo gerado reconhecido, nunca o original. Falha
+     * entra em {@code deletionFailures} em pt-BR, sem fingir sucesso.
+     */
+    private static void deleteCycleIntermediate(
+        JSObject res, String originalAbsPath, JSONArray deletionFailures
+    ) {
+        if (res == null || !res.optBoolean("created", false)) return;
+        String outPath = res.optString("outputPath", "");
+        if (outPath.isEmpty()) return;
+        File f = new File(outPath);
+        if (!isGeneratedPdfName(f.getName())) {
+            deletionFailures.put("Versão intermediária preservada por segurança (nome sem sufixo de arquivo gerado pelo app): "
+                + outPath);
+            return;
+        }
+        try {
+            if (f.getCanonicalPath().equals(new File(originalAbsPath).getCanonicalPath())) {
+                deletionFailures.put("Versão intermediária preservada por segurança (caminho igual ao do original): "
+                    + outPath);
+                return;
+            }
+        } catch (Exception ignored) {
+        }
+        boolean deleted = false;
+        try {
+            deleted = !f.exists() || f.delete();
+        } catch (Exception ignored) {
+            deleted = false;
+        }
+        if (!deleted || f.exists()) {
+            deletionFailures.put("Não foi possível excluir a versão intermediária do ciclo "
+                + f.getName() + " (" + outPath + "). Ela continua na pasta de destino.");
+        }
+    }
+
+    /**
+     * Exclui arquivo intermediário gerado (revisor), nunca o corrigido
+     * mantido nem arquivo sem sufixo gerado. Falha vai para o relatório.
+     */
+    private static void deleteGeneratedIntermediate(
+        File f, File keepFile, JSONArray deletionFailures
+    ) {
+        if (f == null || !f.exists()) return;
+        if (!isGeneratedPdfName(f.getName())) {
+            deletionFailures.put("Versão intermediária preservada por segurança (nome sem sufixo de arquivo gerado pelo app): "
+                + f.getAbsolutePath());
+            return;
+        }
+        try {
+            if (keepFile != null
+                && f.getCanonicalPath().equals(keepFile.getCanonicalPath())) {
+                deletionFailures.put("Versão intermediária preservada por segurança (caminho igual ao do corrigido mantido): "
+                    + f.getAbsolutePath());
+                return;
+            }
+        } catch (Exception ignored) {
+        }
+        boolean deleted = false;
+        try {
+            deleted = f.delete();
+        } catch (Exception ignored) {
+            deleted = false;
+        }
+        if (!deleted && f.exists()) {
+            deletionFailures.put("Não foi possível excluir a versão intermediária do revisor "
+                + f.getName() + " (" + f.getAbsolutePath()
+                + "). Ela continua na pasta de destino.");
+        }
+    }
+
+    /**
+     * Uma geração da correção local completa, reaproveitando a auditoria
+     * já feita (não reaudita do zero): separa folhas duplas confirmadas
+     * (etapas 1-2) e aplica OCR local com camada invisível nas páginas
+     * sem texto (etapa 3/dúvida), num único PDF novo na pasta de
+     * destino. Folha duvidosa fica inteira; persistindo a dúvida/falha,
+     * o resultado marca `manualEligible=true`. Quem chama (ciclo da
+     * correção local ou revisor) controla pausar/parar e os ajustes de
+     * reparo; esta geração não limpa esses controles.
+     */
+    private JSObject correctPdfLocallyOnce(
+        String rawPath,
+        boolean rightToLeft,
+        String customOutputDir,
+        LocalProgressListener listener
+    ) throws Exception {
+        ensurePdfBoxReady();
         File srcFile = requirePdfFile(rawPath);
         String absPath = srcFile.getAbsolutePath();
         JSObject prevAudit = cacheDb.getAuditStatus(absPath, srcFile.lastModified());
@@ -2746,10 +3236,10 @@ public class PdfGeometryAndSpreadEngine {
             msg.append(" ").append(splitMessage);
         }
 
-        cacheDb.recordLocalCorrectionAttempt(absPath, result, manualEligible, msg.toString());
-        if (created && complete) {
-            markPdfAuditStatus(absPath, "ocr_cached", msg.toString(), true, true);
-        }
+        // Sem registrar tentativa/marcar pronto aqui: esta é uma geração
+        // intermediária do ciclo ou do revisor; quem chama registra o
+        // resultado final da melhor versão (parcial nunca vira pronto
+        // por uma geração descartada).
 
         JSObject out = new JSObject();
         out.put("ok", true);
@@ -2818,6 +3308,7 @@ public class PdfGeometryAndSpreadEngine {
             || low.contains("(corrigido e separado)")
             || low.contains("(texto vertical corrigido)")
             || low.contains("(corrigido por ia)")
+            || low.contains("(corrigido)")
             || low.contains("(ocr local)");
     }
 
@@ -3118,6 +3609,7 @@ public class PdfGeometryAndSpreadEngine {
     ) throws Exception {
         ensurePdfBoxReady();
         resetLocalCorrectionControls();
+        resetRepairGuidance();
         File corrected = requirePdfFile(correctedPath);
         File original = null;
         if (originalPath != null && !originalPath.trim().isEmpty()) {
@@ -3132,33 +3624,46 @@ public class PdfGeometryAndSpreadEngine {
             ReviewStats before = analyzeCorrectedPdf(corrected, listener);
             ReviewStats after = before;
             boolean repaired = false;
+            boolean interrupted = false;
             int attemptsUsed = 0;
             java.util.List<String> attemptNotes = new java.util.ArrayList<>();
+            JSONArray deletionFailures = new JSONArray();
 
             if (before.defects > 0) {
                 File bestFile = null;
                 ReviewStats bestStats = null;
                 // Tentativas 1-2: reprocessar do original vinculado com
-                // parâmetros ajustados. Tentativa 3: OCR sobre o próprio
-                // corrigido, quando o defeito é falta de camada de texto.
+                // parâmetros guiados pela análise (uma geração por
+                // tentativa, sem aninhar o ciclo da correção local).
+                // Tentativa 3: OCR sobre o próprio corrigido, quando o
+                // defeito é falta de camada de texto. Mantém a melhor
+                // versão sem piorar paisagem/sem-texto/fatia; tentativa
+                // que não melhora encerra (salvo pular para o OCR quando
+                // falta texto). Parar do usuário mantém a melhor até ali.
                 for (int attempt = 1; attempt <= 3; attempt++) {
                     if (attempt <= 2 && original == null) continue;
-                    if (attempt == 3 && before.pagesWithoutText == 0) continue;
+                    if (attempt == 3 && before.pagesWithoutText == 0
+                        && (bestStats == null || bestStats.pagesWithoutText == 0)) continue;
                     attemptsUsed++;
                     File candidate = null;
+                    ReviewStats baseStats = bestStats != null ? bestStats : before;
+                    String adjustment = applyRepairGuidance(
+                        baseStats, baseStats.landscapePages,
+                        baseStats.pagesWithoutText,
+                        baseStats.landscapePages > 0,
+                        Math.min(2, attempt));
                     try {
                         if (listener != null) {
                             listener.onProgress(0, Math.max(1, before.pages),
                                 "Revisor: tentativa de reparo " + attempt + " de 3...");
                         }
                         if (attempt <= 2) {
-                            repairAttempt = attempt;
                             JSObject res;
                             try {
-                                res = correctPdfLocally(original.getAbsolutePath(),
+                                res = correctPdfLocallyOnce(original.getAbsolutePath(),
                                     rightToLeft, customOutputDir, listener);
                             } finally {
-                                repairAttempt = 0;
+                                resetRepairGuidance();
                             }
                             if (res != null && res.optBoolean("created", false)) {
                                 String outPath = res.optString("outputPath", "");
@@ -3169,13 +3674,12 @@ public class PdfGeometryAndSpreadEngine {
                                 }
                             }
                         } else {
-                            repairAttempt = 2;
                             JSObject res;
                             try {
                                 res = createLocalOcrLayerPdf(corrected,
                                     customOutputDir, " (OCR Local)", null, listener);
                             } finally {
-                                repairAttempt = 0;
+                                resetRepairGuidance();
                             }
                             if (res != null && res.optBoolean("created", false)) {
                                 String outPath = res.optString("outputPath", "");
@@ -3183,41 +3687,72 @@ public class PdfGeometryAndSpreadEngine {
                             }
                         }
                         if (candidate == null || !candidate.exists()) {
-                            attemptNotes.add("Tentativa " + attempt
-                                + ": reparo não gerou PDF novo");
+                            attemptNotes.add("Tentativa " + attemptsUsed
+                                + ": análise achou " + defectSummaryPtBr(baseStats)
+                                + "; ajuste aplicado (" + adjustment
+                                + "); reparo não gerou PDF novo");
                             continue;
                         }
                         ReviewStats candStats = analyzeCorrectedPdf(candidate, listener);
-                        attemptNotes.add("Tentativa " + attempt + ": pontuação "
-                            + candStats.score + " (antes " + before.score + "), "
-                            + candStats.defects + " defeito(s)");
-                        if (bestStats == null || candStats.score > bestStats.score) {
-                            if (bestFile != null && isGeneratedPdfName(bestFile.getName())) {
-                                try { bestFile.delete(); } catch (Exception ignored) {}
+                        boolean better = isBetterCandidate(
+                            baseStats.score, baseStats.landscapePages,
+                            baseStats.pagesWithoutText, baseStats.slicePages,
+                            candStats.score, candStats.landscapePages,
+                            candStats.pagesWithoutText, candStats.slicePages);
+                        attemptNotes.add("Tentativa " + attemptsUsed
+                            + ": análise achou " + defectSummaryPtBr(baseStats)
+                            + "; ajuste aplicado (" + adjustment
+                            + "); resultado: " + defectSummaryPtBr(candStats)
+                            + " (pontuação " + candStats.score
+                            + ", antes " + before.score + "); "
+                            + (better
+                                ? "melhorou e virou a melhor versão até ali"
+                                : "não melhorou a melhor versão até ali e foi descartada"));
+                        if (better) {
+                            if (bestFile != null) {
+                                deleteGeneratedIntermediate(bestFile, corrected,
+                                    deletionFailures);
                             }
                             bestFile = candidate;
                             bestStats = candStats;
-                        } else if (isGeneratedPdfName(candidate.getName())) {
-                            try { candidate.delete(); } catch (Exception ignored) {}
+                            if (bestStats.defects == 0) break;
+                        } else {
+                            deleteGeneratedIntermediate(candidate, corrected,
+                                deletionFailures);
+                            // Não melhorou: encerra, salvo ainda caber a
+                            // tentativa de OCR por falta de texto.
+                            if (attempt == 1 && baseStats.pagesWithoutText > 0) {
+                                attempt = 2;
+                                continue;
+                            }
+                            break;
                         }
-                        if (bestStats != null && bestStats.defects == 0) break;
                     } catch (Exception attemptErr) {
-                        repairAttempt = 0;
-                        attemptNotes.add("Tentativa " + attempt + ": "
-                            + userFacingMessage(attemptErr,
-                                "reparo não concluiu nesta tentativa"));
-                        if (candidate != null && candidate.exists()
-                            && isGeneratedPdfName(candidate.getName())) {
-                            try { candidate.delete(); } catch (Exception ignored) {}
+                        resetRepairGuidance();
+                        String errMsg = userFacingMessage(attemptErr,
+                            "reparo não concluiu nesta tentativa");
+                        attemptNotes.add("Tentativa " + attemptsUsed
+                            + ": análise achou " + defectSummaryPtBr(baseStats)
+                            + "; ajuste aplicado (" + adjustment + "); " + errMsg);
+                        if (candidate != null && candidate.exists()) {
+                            deleteGeneratedIntermediate(candidate, corrected,
+                                deletionFailures);
+                        }
+                        if (errMsg.startsWith("LOCAL_STOPPED")
+                            || (attemptErr.getMessage() != null
+                                && attemptErr.getMessage().startsWith("LOCAL_STOPPED"))) {
+                            interrupted = true;
+                            break;
                         }
                     }
                 }
 
                 boolean improves = bestFile != null && bestStats != null
-                    && bestStats.score > before.score
-                    && bestStats.landscapePages <= before.landscapePages
-                    && bestStats.pagesWithoutText <= before.pagesWithoutText
-                    && bestStats.slicePages <= before.slicePages;
+                    && isBetterCandidate(
+                        before.score, before.landscapePages,
+                        before.pagesWithoutText, before.slicePages,
+                        bestStats.score, bestStats.landscapePages,
+                        bestStats.pagesWithoutText, bestStats.slicePages);
                 if (improves) {
                     // Substitui o conteúdo do corrigido mantendo nome e
                     // registro; o anterior fica em backup até concluir.
@@ -3227,13 +3762,25 @@ public class PdfGeometryAndSpreadEngine {
                     copyFileBytes(corrected, backup);
                     try {
                         copyFileBytes(bestFile, corrected);
-                        after = analyzeCorrectedPdf(corrected, listener);
-                        if (after.score <= before.score) {
-                            copyFileBytes(backup, corrected);
-                            after = before;
-                            attemptNotes.add("Reparo descartado: não melhorou o corrigido anterior, que foi mantido");
-                        } else {
+                        if (interrupted) {
+                            // Parada do usuário: a melhor versão já foi
+                            // analisada como candidata; aplicar sem
+                            // reanalisar (a parada bloquearia a análise).
+                            after = bestStats;
                             repaired = true;
+                        } else {
+                            after = analyzeCorrectedPdf(corrected, listener);
+                            if (!isBetterCandidate(
+                                    before.score, before.landscapePages,
+                                    before.pagesWithoutText, before.slicePages,
+                                    after.score, after.landscapePages,
+                                    after.pagesWithoutText, after.slicePages)) {
+                                copyFileBytes(backup, corrected);
+                                after = before;
+                                attemptNotes.add("Reparo descartado: não melhorou o corrigido anterior, que foi mantido");
+                            } else {
+                                repaired = true;
+                            }
                         }
                     } catch (Exception replaceErr) {
                         try { copyFileBytes(backup, corrected); } catch (Exception ignored) {}
@@ -3243,15 +3790,13 @@ public class PdfGeometryAndSpreadEngine {
                                 "não foi possível aplicar o reparo; o corrigido anterior foi mantido"));
                     } finally {
                         try { backup.delete(); } catch (Exception ignored) {}
-                        if (isGeneratedPdfName(bestFile.getName())) {
-                            try { bestFile.delete(); } catch (Exception ignored) {}
-                        }
+                        deleteGeneratedIntermediate(bestFile, corrected,
+                            deletionFailures);
                     }
                 } else if (bestFile != null) {
                     attemptNotes.add("Reparo descartado: não melhorou o corrigido anterior, que foi mantido");
-                    if (isGeneratedPdfName(bestFile.getName())) {
-                        try { bestFile.delete(); } catch (Exception ignored) {}
-                    }
+                    deleteGeneratedIntermediate(bestFile, corrected,
+                        deletionFailures);
                 }
             }
 
@@ -3269,7 +3814,27 @@ public class PdfGeometryAndSpreadEngine {
                     .append(after.defects)
                     .append(" defeito(s) e o reparo automático não resolveu; elegível à edição manual. Não é livro pronto.");
             }
+            if (attemptsUsed > 0) {
+                msg.append(" Tentativas de reparo: ").append(attemptsUsed).append(".");
+            }
+            if (interrupted) {
+                msg.append(" Revisão interrompida pelo usuário; mantida a melhor versão até ali.");
+            }
+            if (deletionFailures.length() > 0) {
+                msg.append(" Atenção: ").append(deletionFailures.length())
+                    .append(" versão(ões) intermediária(s) do revisor não puderam ser excluídas (ver relatório).");
+            }
             msg.append(" Original intacto no tablet.");
+            if (original != null && attemptsUsed > 0) {
+                cacheDb.recordLocalCorrectionAttempt(
+                    original.getAbsolutePath(),
+                    approved ? "ok" : (repaired ? "partial" : "uncertain"),
+                    !approved, msg.toString());
+                if (approved) {
+                    markPdfAuditStatus(original.getAbsolutePath(),
+                        "ocr_cached", msg.toString(), true, true);
+                }
+            }
 
             JSObject out = new JSObject();
             out.put("ok", true);
@@ -3301,10 +3866,22 @@ public class PdfGeometryAndSpreadEngine {
             for (String line : attemptNotes) report.put(line);
             out.put("reviewReport", report);
             out.put("sheetReport", report);
+            JSONArray attemptsArr = new JSONArray();
+            for (String line : attemptNotes) attemptsArr.put(line);
+            out.put("attemptsReport", attemptsArr);
+            // Substituir anteriores já registradas é do plugin.
+            out.put("replacedPreviousCount", 0);
+            out.put("previousDeletionFailures", deletionFailures);
+            JSONArray reviewReasons = new JSONArray();
+            if (!approved) {
+                reviewReasons.put(after.defects + " defeito(s) restante(s): "
+                    + defectSummaryPtBr(after));
+            }
+            out.put("incompleteReasons", reviewReasons);
             out.put("message", msg.toString());
             return out;
         } finally {
-            repairAttempt = 0;
+            resetRepairGuidance();
             restorePriority(prevPrio);
         }
     }
@@ -3371,8 +3948,10 @@ public class PdfGeometryAndSpreadEngine {
                         boxes.addAll(ocrRegionBoxes(renderer, i, r));
                     }
                 } else {
-                    int ocrWidth = repairAttempt >= 2 ? 2200
-                        : (repairAttempt == 1 ? 1900 : 1600);
+                    int ocrWidth = repairStrongerOcr
+                        ? (repairAttempt >= 2 ? 2400 : 2200)
+                        : (repairAttempt >= 2 ? 2200
+                            : (repairAttempt == 1 ? 1900 : 1600));
                     Bitmap bmp = renderPageBitmap(renderer, i, ocrWidth);
                     try {
                         OcrPageResult res = bmp != null ? ocrBitmapMultiPass(bmp) : new OcrPageResult();
@@ -3380,7 +3959,8 @@ public class PdfGeometryAndSpreadEngine {
                             // Segunda passada em maior resolução antes de
                             // declarar a página sem leitura (etapa 3 não
                             // pode falhar em silêncio nem desistir cedo).
-                            Bitmap big = renderPageBitmap(renderer, i, 2400);
+                            Bitmap big = renderPageBitmap(renderer, i,
+                                repairStrongerOcr ? 2600 : 2400);
                             if (big != null) {
                                 try {
                                     OcrPageResult retry = ocrBitmapMultiPass(big);
@@ -3523,6 +4103,7 @@ public class PdfGeometryAndSpreadEngine {
     ) throws Exception {
         ensurePdfBoxReady();
         resetLocalCorrectionControls();
+        resetRepairGuidance();
         File srcFile = requirePdfFile(rawPath);
         JSONArray specs;
         try {
@@ -3678,6 +4259,7 @@ public class PdfGeometryAndSpreadEngine {
         LocalProgressListener listener
     ) throws Exception {
         resetLocalCorrectionControls();
+        resetRepairGuidance();
         File srcFile = requirePdfFile(rawPath);
         JSONArray arr;
         try {
