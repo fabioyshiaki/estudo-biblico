@@ -294,3 +294,28 @@ html[data-theme] body .ms-popover-input {
   border-radius: 999px !important;
   box-shadow: none !important;
 }
+
+/* "Ir para passagem" menor e sem corte (captura de Fabio em
+   16/12/2026): abas Livros/Capítulos/Versículos e opções de livro,
+   capítulo e versículo um pouco menores; aba escolhida com texto
+   branco legível sobre o azul; faixa das abas com respiro embaixo
+   para não esconder a busca nem o título da seção. */
+html[data-theme] body .modal-tabs {
+  padding: 8px 16px 10px !important;
+}
+html[data-theme] body .modal-tab {
+  min-height: 34px !important;
+  height: 34px;
+  padding: 0 14px !important;
+  font-size: 13px !important;
+}
+html[data-theme] body .modal-tab.active {
+  background: var(--accent, #274c77) !important;
+  border-color: var(--accent, #274c77) !important;
+  color: #ffffff !important;
+}
+html[data-theme] body .modal-body .grid-chip {
+  min-height: 36px !important;
+  padding: 4px 10px !important;
+  font-size: 13.5px !important;
+}
