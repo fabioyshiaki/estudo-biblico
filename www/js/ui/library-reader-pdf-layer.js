@@ -218,8 +218,17 @@ function bindPdfLayerCopySanitizer(layerEl) {
 // SELEÇÃO POR TOQUE LONGO + ARRASTAR SOBRE A CAMADA DE TEXTO DO PDF
 // ============================================================================
 
-const PDF_SELECT_LONG_PRESS_MS = 380;
-const PDF_SELECT_MOVE_TOLERANCE_PX = 12;
+// 260 ms: rápido o bastante para parecer imediato, mas acima de um toque
+// curto comum (100-200 ms). Os 380 ms anteriores somados à tolerância de
+// só 12 px faziam o dedo "tentar várias vezes": micro-movimento natural ao
+// segurar cancelava o temporizador para sempre, sem nenhum retorno.
+const PDF_SELECT_LONG_PRESS_MS = 260;
+const PDF_SELECT_MOVE_TOLERANCE_PX = 26;
+// Toque antes de a camada de caixas ficar pronta (debounce + busca nativa/
+// OCR da página) não pode ser perdido: ele fica enfileirado, com o dedo
+// ainda na tela, até as caixas chegarem ou este prazo vencer.
+const PDF_SELECT_LAYER_WAIT_MS = 2500;
+const PDF_SELECT_LAYER_RETRY_MS = 70;
 const PDF_WORD_CHAR_RE = /[0-9A-Za-zÀ-ÖØ-öø-ÿĀ-ſƀ-ɏͰ-Ͽἀ-῿'’ʼ-]/;
 
 /** Limites [início, fim) da palavra em `offset` (ou da mais próxima). */
@@ -246,7 +255,36 @@ export function pdfWordBoundsAt(text, offset) {
   return end > start ? { start, end } : null;
 }
 
-function pdfCaretAtPoint(layerEl, clientX, clientY) {
+function collectPdfCaretCandidates(layerEl, clientX, clientY) {
+  // Só as caixas da própria página e das vizinhas cujo quadro está perto do
+  // dedo. Antes varria TODAS as caixas do palco medindo cada uma com
+  // getBoundingClientRect: no modo contínuo são milhares de spans (raio de
+  // 18 páginas), o que atrasava o reconhecimento e cada movimento do arrasto.
+  const out = [];
+  const stageEl = layerEl.closest('.lib-reader-stage');
+  const layers = stageEl
+    ? stageEl.querySelectorAll('.lib-pdf-text-layer')
+    : [layerEl];
+  for (let li = 0; li < layers.length; li++) {
+    const layer = layers[li];
+    if (layer !== layerEl) {
+      const lr = layer.getBoundingClientRect();
+      if (clientY < lr.top - 90 || clientY > lr.bottom + 90 ||
+          clientX < lr.left - 90 || clientX > lr.right + 90) continue;
+    }
+    const spans = layer.querySelectorAll('.lib-pdf-text-box');
+    for (let i = 0; i < spans.length; i++) {
+      const sp = spans[i];
+      if (!sp.firstChild || sp.firstChild.nodeType !== 3) continue;
+      const r = sp.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) continue;
+      out.push({ span: sp, rect: r });
+    }
+  }
+  return out;
+}
+
+function pdfCaretAtPoint(layerEl, clientX, clientY, candidates = null) {
   // 1. Caret nativo, quando o WebView acerta o span sob o dedo.
   try {
     if (typeof document !== 'undefined' && typeof document.caretRangeFromPoint === 'function') {
@@ -263,26 +301,22 @@ function pdfCaretAtPoint(layerEl, clientX, clientY) {
   // proporcional na horizontal. Cobre toque sobre botão de passagem
   // (camada acima), entre linhas e onde o caret nativo falha no span
   // transparente/transformado. Vale também para a página vizinha no
-  // modo contínuo, porque procura em todas as camadas do palco.
-  const stageEl = layerEl.closest('.lib-reader-stage');
-  const scope = stageEl || layerEl;
-  const spans = scope.querySelectorAll('.lib-pdf-text-box');
+  // modo contínuo. `candidates` traz retângulos já medidos (cache da
+  // seleção em andamento) para o arrasto não remediar a página inteira.
+  const pool = candidates || collectPdfCaretCandidates(layerEl, clientX, clientY);
   let best = null;
   let bestScore = Infinity;
-  for (let i = 0; i < spans.length; i++) {
-    const sp = spans[i];
-    if (!sp.firstChild || sp.firstChild.nodeType !== 3) continue;
-    const r = sp.getBoundingClientRect();
-    if (r.width < 2 || r.height < 2) continue;
+  for (let i = 0; i < pool.length; i++) {
+    const r = pool[i].rect;
     const cy = r.top + (r.height / 2);
     const dy = Math.abs(clientY - cy);
-    if (dy > Math.max(26, r.height * 1.6)) continue;
+    if (dy > Math.max(36, r.height * 2)) continue;
     const dx = clientX < r.left ? (r.left - clientX)
       : (clientX > r.right ? (clientX - r.right) : 0);
     const score = (dy * 3) + dx;
     if (score < bestScore) {
       bestScore = score;
-      best = { span: sp, rect: r };
+      best = pool[i];
     }
   }
   if (!best) return null;
@@ -323,8 +357,14 @@ export function attachPdfTextSelection(layerEl) {
   let timer = null;
   let startX = 0;
   let startY = 0;
+  let lastX = 0;
+  let lastY = 0;
+  let touchDown = false;
+  let pressDeadline = 0;
   let selecting = false;
   let anchor = null; // { node, start, end } palavra inicial
+  let caretCandidates = null; // retângulos medidos 1x por seleção
+  let moveRaf = 0;
   let suppressClickUntil = 0;
 
   function clearTimer() {
@@ -341,9 +381,9 @@ export function attachPdfTextSelection(layerEl) {
     if (stageEl) stageEl.setAttribute('data-pdf-selection-at', String(Date.now()));
   }
 
-  function applySelectionTo(clientX, clientY) {
+  function applySelectionTo(clientX, clientY, knownCaret = null) {
     if (!anchor || typeof window === 'undefined' || !window.getSelection) return false;
-    const caret = pdfCaretAtPoint(layerEl, clientX, clientY);
+    const caret = knownCaret || pdfCaretAtPoint(layerEl, clientX, clientY, caretCandidates);
     if (!caret) return false;
     const word = pdfWordBoundsAt(caret.node.nodeValue || '', caret.offset);
     if (!word) return false;
@@ -365,13 +405,14 @@ export function attachPdfTextSelection(layerEl) {
   }
 
   function beginSelection(clientX, clientY) {
-    const caret = pdfCaretAtPoint(layerEl, clientX, clientY);
-    if (!caret) return false;
+    caretCandidates = collectPdfCaretCandidates(layerEl, clientX, clientY);
+    const caret = pdfCaretAtPoint(layerEl, clientX, clientY, caretCandidates);
+    if (!caret) { caretCandidates = null; return false; }
     const word = pdfWordBoundsAt(caret.node.nodeValue || '', caret.offset);
-    if (!word) return false;
+    if (!word) { caretCandidates = null; return false; }
     anchor = { node: caret.node, start: word.start, end: word.end };
     selecting = true;
-    const ok = applySelectionTo(clientX, clientY);
+    const ok = applySelectionTo(clientX, clientY, caret);
     if (ok) {
       try {
         if (navigator && typeof navigator.vibrate === 'function') navigator.vibrate(12);
@@ -379,14 +420,29 @@ export function attachPdfTextSelection(layerEl) {
     } else {
       selecting = false;
       anchor = null;
+      caretCandidates = null;
     }
     return ok;
+  }
+
+  function tryBeginSelection() {
+    timer = null;
+    if (!touchDown || selecting) return;
+    if (beginSelection(lastX, lastY)) return;
+    // Camada de caixas ainda não chegou (página recém-aberta/virada): o
+    // toque fica enfileirado com o dedo na tela e tenta de novo até as
+    // caixas aparecerem, em vez de exigir soltar e tocar outra vez.
+    if (Date.now() < pressDeadline) {
+      timer = window.setTimeout(tryBeginSelection, PDF_SELECT_LAYER_RETRY_MS);
+    }
   }
 
   frameEl.addEventListener('touchstart', (ev) => {
     clearTimer();
     selecting = false;
     anchor = null;
+    caretCandidates = null;
+    touchDown = false;
     if (!ev.touches || ev.touches.length !== 1) return; // pinça é do zoom
     const t = ev.touches[0];
     if (t.touchType === 'stylus') return; // caneta é das marcações
@@ -394,40 +450,58 @@ export function attachPdfTextSelection(layerEl) {
     if (target && target.closest('button:not(.lib-pdf-bref-hit), input, textarea, select, a, .lib-reader-drawer')) {
       return;
     }
-    if (!layerEl.querySelector('.lib-pdf-text-box')) return; // página sem texto
-    startX = t.clientX;
-    startY = t.clientY;
-    timer = window.setTimeout(() => {
-      timer = null;
-      beginSelection(startX, startY);
-    }, PDF_SELECT_LONG_PRESS_MS);
+    // Sem exigir caixas já prontas: em página recém-aberta a camada chega
+    // de forma assíncrona e o toque antigo era simplesmente descartado.
+    touchDown = true;
+    startX = lastX = t.clientX;
+    startY = lastY = t.clientY;
+    pressDeadline = Date.now() + PDF_SELECT_LONG_PRESS_MS + PDF_SELECT_LAYER_WAIT_MS;
+    timer = window.setTimeout(tryBeginSelection, PDF_SELECT_LONG_PRESS_MS);
   }, { passive: true });
 
   frameEl.addEventListener('touchmove', (ev) => {
     if (!ev.touches || ev.touches.length !== 1) {
       clearTimer();
+      if (!selecting) touchDown = false;
       return;
     }
     const t = ev.touches[0];
+    lastX = t.clientX;
+    lastY = t.clientY;
     if (selecting) {
-      // Arrastando a seleção: nem rola o palco nem vira a página.
+      // Arrastando a seleção: nem rola o palco nem vira a página. Um
+      // quadro por vez (rAF) com retângulos em cache: sem remediar a
+      // página a cada evento de movimento.
       if (ev.cancelable) ev.preventDefault();
-      applySelectionTo(t.clientX, t.clientY);
+      if (!moveRaf) {
+        moveRaf = window.requestAnimationFrame(() => {
+          moveRaf = 0;
+          if (selecting) applySelectionTo(lastX, lastY);
+        });
+      }
       return;
     }
     if (timer && Math.hypot(t.clientX - startX, t.clientY - startY) > PDF_SELECT_MOVE_TOLERANCE_PX) {
       clearTimer(); // virou rolagem/arrasto de página, não toque longo
+      touchDown = false;
     }
   }, { passive: false });
 
   function finishTouch() {
     clearTimer();
+    touchDown = false;
+    if (moveRaf) {
+      window.cancelAnimationFrame(moveRaf);
+      moveRaf = 0;
+      if (selecting) applySelectionTo(lastX, lastY); // fecha no ponto final
+    }
     if (selecting) {
       suppressClickUntil = Date.now() + 700;
       markSelectionGesture();
     }
     selecting = false;
     anchor = null;
+    caretCandidates = null;
   }
   frameEl.addEventListener('touchend', finishTouch, { passive: true });
   frameEl.addEventListener('touchcancel', finishTouch, { passive: true });

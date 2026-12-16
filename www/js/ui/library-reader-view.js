@@ -51,6 +51,7 @@ import {
 } from './library-reader-tools-drawer.js';
 import { attachLibraryReaderGestures } from './library-reader-gestures.js';
 import {
+  attachPdfTextSelection,
   clearPdfTextLayerSessionCache,
   fetchPdfPageLayoutCached,
   syncPdfTextLayerMetrics,
@@ -71,8 +72,11 @@ const ICON_TTS_SVG =
   '<path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>';
 
 const MAX_CONT_PDF_RADIUS = 18;
-const TEXT_LAYER_DEBOUNCE_MS = 220;
-const CONT_TEXT_LAYER_DEBOUNCE_MS = 180;
+// Curtos de propósito: a camada de caixas é o que permite selecionar, e
+// cada ms de espera é toque longo sem resposta em página recém-virada. O
+// controlador de seleção ainda enfileira o toque até as caixas chegarem.
+const TEXT_LAYER_DEBOUNCE_MS = 70;
+const CONT_TEXT_LAYER_DEBOUNCE_MS = 90;
 
 function escapeHtml(str) {
   return String(str || '')
@@ -790,7 +794,12 @@ export function mountLibraryReader({
     `;
     stageEl.scrollTop = 0;
     stageEl.scrollLeft = 0;
-    return stageEl.querySelector('.lib-pdf-page-frame');
+    const frameEl = stageEl.querySelector('.lib-pdf-page-frame');
+    // Controlador de seleção ligado já na montagem, antes de as caixas
+    // chegarem: toque longo imediato fica enfileirado, não perdido.
+    const layerEl = frameEl && frameEl.querySelector('.lib-pdf-text-layer');
+    if (layerEl) attachPdfTextSelection(layerEl);
+    return frameEl;
   }
 
   async function renderPdfPagedAt(targetIdx, { scrollToHighlight = false } = {}) {
@@ -962,7 +971,10 @@ export function mountLibraryReader({
         <span class="lib-pdf-page-num-badge">${pageIdx + 1}</span>
       </div>
     `;
-    return slot.querySelector('.lib-pdf-page-frame');
+    const frameEl = slot.querySelector('.lib-pdf-page-frame');
+    const layerEl = frameEl && frameEl.querySelector('.lib-pdf-text-layer');
+    if (layerEl) attachPdfTextSelection(layerEl);
+    return frameEl;
   }
 
   async function loadPdfContinuousSlot(pageIdx, seq, { scrollToHighlight = false, isPriority = false } = {}) {
