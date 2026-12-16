@@ -266,6 +266,10 @@ export async function openLibraryAiOrganizerModal({
   let unsubOcrJob = null;
   let ocrAuditCtrl = null;
   let ocrMountedModelId = '';
+  // Conferência de livro: Organizador apenas escondido (estado preservado),
+  // nunca destruído, enquanto o leitor está aberto por cima da estante.
+  let hiddenForReaderCheck = false;
+  let savedOrganizerScrolls = [];
 
   const backdrop = document.createElement('div');
   backdrop.className = 'lib-dialog-backdrop lib-ai-backdrop';
@@ -381,8 +385,56 @@ export async function openLibraryAiOrganizerModal({
     removeTab('panel:lib-ai-organizer', { invokeOnClose: false, activatePrevious: true, force: true });
   }
 
+  function hideOrganizerForReaderCheck() {
+    savedOrganizerScrolls = [];
+    backdrop.querySelectorAll('*').forEach((el) => {
+      if (el.scrollTop > 0 || el.scrollLeft > 0) {
+        savedOrganizerScrolls.push({ el, top: el.scrollTop, left: el.scrollLeft });
+      }
+    });
+    hiddenForReaderCheck = true;
+    backdrop.setAttribute('data-tab-hidden', '1');
+    backdrop.style.display = 'none';
+  }
+
+  function restoreOrganizerAfterReaderCheck() {
+    if (destroyed || !backdrop.isConnected) return;
+    hiddenForReaderCheck = false;
+    backdrop.removeAttribute('data-tab-hidden');
+    backdrop.style.display = '';
+    savedOrganizerScrolls.forEach(({ el, top, left }) => {
+      if (el.isConnected) {
+        el.scrollTop = top;
+        el.scrollLeft = left;
+      }
+    });
+    savedOrganizerScrolls = [];
+  }
+
+  // Abre o livro para conferir mantendo o Organizador (aba, filtros e
+  // rolagem) exatamente como estava; ao fechar o leitor, ele reaparece.
+  async function openBookForCheckKeepingOrganizer(book) {
+    if (!book || destroyed || typeof onOpenBook !== 'function') return;
+    hideOrganizerForReaderCheck();
+    try {
+      const opened = await onOpenBook(book, {
+        onReaderClosed: restoreOrganizerAfterReaderCheck
+      });
+      if (opened === false) {
+        throw new Error('o leitor não pôde ser aberto.');
+      }
+    } catch (err) {
+      restoreOrganizerAfterReaderCheck();
+      onToast(`Não foi possível abrir o livro para conferir: ${(err && err.message) || 'erro inesperado.'}`);
+    }
+  }
+
   const onKeyDown = (ev) => {
     if (ev.key !== 'Escape') return;
+    // Escondido atrás do leitor (conferência) ou com o seletor de pasta
+    // aberto por cima: o Escape é do leitor/seletor, não fecha o Organizador.
+    if (hiddenForReaderCheck) return;
+    if (document.getElementById('lib-folder-picker-backdrop')) return;
     if (subdialogHostEl && subdialogHostEl.children.length) {
       closeSubdialog();
       return;
@@ -451,10 +503,7 @@ export async function openLibraryAiOrganizerModal({
       initialPersonal: state.personalFilter,
       modelId: state.modelId,
       onOpenBook: typeof onOpenBook === 'function'
-        ? (book) => {
-            closeKeepingBackground();
-            onOpenBook(book);
-          }
+        ? (book) => { openBookForCheckKeepingOrganizer(book); }
         : null,
       onCatalogMutated: () => {
         state.dirty = true;
@@ -1377,8 +1426,7 @@ export async function openLibraryAiOrganizerModal({
       const idx = Number(openBtn.getAttribute('data-ai-open-idx'));
       const b = state.books[idx];
       if (b && typeof onOpenBook === 'function') {
-        closeKeepingBackground();
-        onOpenBook(b);
+        openBookForCheckKeepingOrganizer(b);
       }
       return;
     }

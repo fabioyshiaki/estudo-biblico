@@ -418,6 +418,9 @@ export async function openLibraryModal({
   let suspended = false;
   let restoringScroll = false;
   let savedShelfScrollTop = state.pendingRestoreScroll;
+  // Retorno único de quem abriu o leitor para conferir (Organizador):
+  // disparado uma só vez ao fechar o leitor, por qualquer caminho.
+  let pendingReaderClosedCallback = null;
   let savedReaderScrollTop = 0;
 
   function persistState(extra = {}) {
@@ -627,6 +630,8 @@ export async function openLibraryModal({
   }
 
   function closeActiveReader({ persistClosed = true } = {}) {
+    const readerClosedCallback = pendingReaderClosedCallback;
+    pendingReaderClosedCallback = null;
     if (state.activeReaderHandle) {
       try { state.activeReaderHandle.destroy(); } catch (err) {}
       state.activeReaderHandle = null;
@@ -644,6 +649,9 @@ export async function openLibraryModal({
       persistState({ openBook: null });
     }
     syncTopChrome();
+    if (typeof readerClosedCallback === 'function') {
+      try { readerClosedCallback(); } catch (err) { /* noop */ }
+    }
   }
 
   function maybeTriggerInfiniteLoad() {
@@ -792,9 +800,7 @@ export async function openLibraryModal({
         onChanged: () => {
           refreshAll({ keepScroll: true, forceSummary: true });
         },
-        onOpenBook: (book) => {
-          openBookInReader(book);
-        },
+        onOpenBook: (book, options) => openBookInReader(book, options),
         onToast: emitToast
       });
     } else if (action === 'backup') {
@@ -850,6 +856,9 @@ export async function openLibraryModal({
         return;
       }
       if (state.activeReaderBook) {
+        // Conferência vinda do Organizador: este Escape fecha só o leitor
+        // (e o Organizador reaparece); não pode seguir para o ouvinte dele.
+        if (pendingReaderClosedCallback) ev.stopImmediatePropagation();
         closeActiveReader({ persistClosed: true });
         refreshAll({ keepScroll: true, forceSummary: false });
       }
@@ -2450,14 +2459,17 @@ function openBookQuickMenu(book, anchorEl) {
     }
   }
 
-  function openBookInReader(book) {
-    if (!book || !book.path || !readerViewEl || !organizerViewEl) return;
+  function openBookInReader(book, { onReaderClosed = null } = {}) {
+    if (!book || !book.path || !readerViewEl || !organizerViewEl) return false;
     closeMenus();
     closeDialog();
     if (shelfScrollEl && !suspended) {
       savedShelfScrollTop = Math.max(0, Math.round(shelfScrollEl.scrollTop));
     }
+    // Troca de livro não dispara o retorno do leitor anterior.
+    pendingReaderClosedCallback = null;
     closeActiveReader({ persistClosed: false });
+    pendingReaderClosedCallback = typeof onReaderClosed === 'function' ? onReaderClosed : null;
 
     state.activeReaderBook = { ...book };
     persistState({
@@ -2468,7 +2480,8 @@ function openBookQuickMenu(book, anchorEl) {
     readerViewEl.classList.remove('hidden');
     syncTopChrome();
 
-    state.activeReaderHandle = mountLibraryReader({
+    try {
+      state.activeReaderHandle = mountLibraryReader({
       containerEl: readerViewEl,
       book: state.activeReaderBook,
       onClose: () => {
@@ -2520,8 +2533,14 @@ function openBookQuickMenu(book, anchorEl) {
       onEditBook: (b, onUpdated) => {
         openEditBookModal(b, onUpdated);
       },
-      onToast: emitToast
-    });
+        onToast: emitToast
+      });
+    } catch (err) {
+      pendingReaderClosedCallback = null;
+      closeActiveReader({ persistClosed: true });
+      throw err;
+    }
+    return true;
   }
 
   navTriggerEl?.addEventListener('click', toggleNavDropdown);

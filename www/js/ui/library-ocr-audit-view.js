@@ -427,17 +427,21 @@ export function mountLibraryOcrAuditView({
     });
 
     controlsEl.querySelector('#lib-ocr-choose-output-dir')?.addEventListener('click', async () => {
-      const chosen = await pickLibraryFolder({
-        title: 'Pasta de destino dos PDFs corrigidos',
-        initialPath: getEffectivePdfOutputDir(),
-        confirmLabel: 'Usar esta pasta'
-      });
-      if (!chosen) return;
-      state.outputDir = setPdfOutputDirPreference(chosen);
-      onToast(state.outputDir
-        ? `Pasta de destino salva: ${state.outputDir}`
-        : `Pasta de destino: ${DEFAULT_PDF_OUTPUT_DIR_LABEL}.`);
-      renderControls();
+      try {
+        const chosen = await pickLibraryFolder({
+          title: 'Pasta de destino dos PDFs corrigidos',
+          initialPath: getEffectivePdfOutputDir(),
+          confirmLabel: 'Usar esta pasta'
+        });
+        if (!chosen) return;
+        state.outputDir = setPdfOutputDirPreference(chosen);
+        onToast(state.outputDir
+          ? `Pasta de destino salva: ${state.outputDir}`
+          : `Pasta de destino: ${DEFAULT_PDF_OUTPUT_DIR_LABEL}.`);
+        renderControls();
+      } catch (err) {
+        onToast(`Não foi possível abrir o seletor de pasta: ${(err && err.message) || 'erro inesperado.'}`);
+      }
     });
 
     controlsEl.querySelector('#lib-ocr-reset-output-dir')?.addEventListener('click', () => {
