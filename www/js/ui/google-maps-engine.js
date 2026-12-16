@@ -7,9 +7,18 @@
  * chama decide a interface e cai para o Leaflet quando `init()` (ou
  * `isGoogleMapsAvailable()`) devolver `{ ok: false, reason }` em pt-BR.
  *
- * Chave e franquia:
- * - A chave vem SOMENTE de `resolveGooglePublicApiKey({ allowFreeFallback: false })`
- *   (chave salva no aparelho). Nunca é gravada em log, erro ou retorno.
+ * Chave e franquia (uma chave por recurso, pedido do Fabio em 16/12/2026):
+ * - O mapa interativo carrega UMA vez com a chave do recurso `mapsJs`
+ *   (`resolveGoogleResourceApiKey('mapsJs', { allowFreeFallback: false })`:
+ *   específica do Maps JavaScript > chave geral > Pro; nunca Free).
+ * - Places/Directions/Geocoding pela biblioteca JS usam essa mesma chave
+ *   carregada. Se houver chave ESPECÍFICA do recurso (`places`/`directions`/
+ *   `geocoding`) DIFERENTE da do `mapsJs`, o pedido vai pelo endpoint REST
+ *   oficial daquele recurso com a chave dele; específica igual ou ausente
+ *   mantém o caminho JS. Nunca é gravada em log, erro ou retorno.
+ * - O panorama Street View embutido é da biblioteca JS: usa a chave do
+ *   `mapsJs`. A chave específica `streetView` vale para a foto estática
+ *   (fora deste motor), não para o panorama.
  * - Franquia local `maps` (9.500/mês, trava em 95%): 1 chamada por
  *   carregamento bem-sucedido da API (reuso não consome), 1 por pedido de
  *   rota/lugares/geocodificação despachado. Ver `checkGoogleCloudServiceQuota`
@@ -24,14 +33,15 @@
  * rótulo permanente (mesma regra de densidade do mapa Leaflet atual);
  * os demais continuam com `title` e clique.
  *
- * APIs a ativar no projeto da chave salva: Maps JavaScript API, Places API,
- * Directions API e Geocoding API (Street View vem com a Maps JavaScript API).
+ * APIs a ativar no projeto de cada chave usada: Maps JavaScript API (mapa e
+ * panorama Street View), Places API, Directions API e Geocoding API.
  */
 
 import {
   checkGoogleCloudServiceQuota,
+  hasGoogleResourceApiKey,
   recordGoogleCloudServiceUsage,
-  resolveGooglePublicApiKey
+  resolveGoogleResourceApiKey
 } from '../ai/google-cloud-auth.js';
 
 export const GOOGLE_MAPS_MAP_TYPES = Object.freeze([
@@ -42,6 +52,23 @@ export const GOOGLE_MAPS_MAP_TYPES = Object.freeze([
 ]);
 
 const MAPS_JS_URL = 'https://maps.googleapis.com/maps/api/js';
+// Endpoints REST oficiais (só quando a chave específica do recurso difere
+// da chave do Maps JavaScript carregada — ver `restKeyForResource`).
+const PLACES_NEARBY_URL = 'https://maps.googleapis.com/maps/api/place/nearbysearch/json';
+const DIRECTIONS_URL = 'https://maps.googleapis.com/maps/api/directions/json';
+const GEOCODING_URL = 'https://maps.googleapis.com/maps/api/geocode/json';
+const REST_TIMEOUT_MS = 20_000;
+// Recusa do mapa nomeia o recurso e onde conferir a chave dele (o chamador
+// volta ao OpenStreetMap, como antes).
+const MAPS_JS_DENIED_REASON = 'O Google recusou a chave do Maps JavaScript (mapa interativo). '
+  + 'Confira a chave específica dele em Configurações → Google Cloud '
+  + '(ou a chave geral, se o campo dele estiver vazio) e se a Maps JavaScript API '
+  + 'está ativada no projeto dela; voltando ao OpenStreetMap.';
+const RESOURCE_LABELS = Object.freeze({
+  places: 'Places (lugares próximos)',
+  directions: 'Directions (rotas e distância)',
+  geocoding: 'Geocoding (endereço moderno)'
+});
 const DEFAULT_TIMEOUT_MS = 15_000;
 const DEFAULT_CENTER = Object.freeze({ lat: 31.7767, lng: 35.2353 }); // Jerusalém
 const DEFAULT_ZOOM = 7;
@@ -54,6 +81,7 @@ let loadPromise = null;
 let apiLoaded = false;
 let authFailed = false;
 let authFailedKeyFingerprint = '';
+let loadedKeyFingerprint = ''; // chave do mapsJs com que a biblioteca entrou
 let callbackSeq = 0;
 const authFailureListeners = new Set();
 
@@ -82,16 +110,53 @@ function isOnline(deps) {
   return !nav || nav.onLine !== false;
 }
 
-function resolveApiKey(deps) {
+/**
+ * Resolve a chave de um recurso (`mapsJs`, `places`, ...) sem nunca expô-la.
+ * Devolve `{ apiKey, specific }`: `specific` diz se veio do campo próprio do
+ * recurso (e não da chave geral/Pro). Simulações antigas que só injetam
+ * `deps.resolveApiKey` (sem `source`) continuam valendo como chave geral —
+ * sem específica conhecida, Places/Directions/Geocoding ficam no caminho JS.
+ */
+function resolveResourceKey(deps, resourceId) {
   try {
-    const fn = deps && typeof deps.resolveApiKey === 'function'
-      ? deps.resolveApiKey
-      : () => resolveGooglePublicApiKey({ allowFreeFallback: false });
-    const resolved = fn() || {};
-    return typeof resolved === 'string' ? resolved : String(resolved.apiKey || '');
+    let resolved;
+    if (deps && typeof deps.resolveResourceApiKey === 'function') {
+      resolved = deps.resolveResourceApiKey(resourceId) || {};
+    } else if (deps && typeof deps.resolveApiKey === 'function') {
+      resolved = deps.resolveApiKey(resourceId) || {};
+    } else {
+      resolved = resolveGoogleResourceApiKey(resourceId, { allowFreeFallback: false }) || {};
+    }
+    if (typeof resolved === 'string') return { apiKey: resolved, specific: false };
+    const apiKey = String(resolved.apiKey || '');
+    let specific = resolved.source === 'resource_key';
+    if (!specific && deps && typeof deps.hasResourceApiKey === 'function') {
+      specific = Boolean(deps.hasResourceApiKey(resourceId));
+    } else if (!specific && !(deps && (deps.resolveResourceApiKey || deps.resolveApiKey))) {
+      specific = hasGoogleResourceApiKey(resourceId);
+    }
+    return { apiKey, specific: specific && Boolean(apiKey) };
   } catch (err) {
-    return '';
+    return { apiKey: '', specific: false };
   }
+}
+
+/** Chave do mapa interativo (recurso `mapsJs`). */
+function resolveApiKey(deps) {
+  return resolveResourceKey(deps, 'mapsJs').apiKey;
+}
+
+/**
+ * Chave específica do recurso para o caminho REST, ou '' para ficar na
+ * biblioteca JS: só há REST quando existe chave própria do recurso E ela
+ * difere da chave do `mapsJs` com que a biblioteca foi carregada (a JS não
+ * troca de chave depois de entrar). Específica igual/ausente = caminho JS.
+ */
+function restKeyForResource(deps, resourceId) {
+  const { apiKey, specific } = resolveResourceKey(deps, resourceId);
+  if (!apiKey || !specific) return '';
+  const mapsFingerprint = loadedKeyFingerprint || keyFingerprint(resolveApiKey(deps));
+  return keyFingerprint(apiKey) !== mapsFingerprint ? apiKey : '';
 }
 
 function checkQuota(deps, units) {
@@ -238,7 +303,7 @@ export function isGoogleMapsAvailable(deps) {
     authFailedKeyFingerprint = '';
   }
   if (authFailed) {
-    return { ok: false, code: 'AUTH_FAILED', reason: 'O Google recusou a chave salva para o Maps. Confira a chave e as APIs ativadas no Google Cloud.', jaCarregado, franquia: null };
+    return { ok: false, code: 'AUTH_FAILED', reason: MAPS_JS_DENIED_REASON, jaCarregado, franquia: null };
   }
   // API já carregada: abrir outro mapa não consome franquia de carregamento
   // (e não depende mais da chave), mas respeita o serviço desativado.
@@ -250,7 +315,7 @@ export function isGoogleMapsAvailable(deps) {
     return { ok: true, code: 'OK_ALREADY_LOADED', reason: '', jaCarregado: true, franquia: quotaInfo(quota) };
   }
   if (!resolveApiKey(deps)) {
-    return { ok: false, code: 'NO_API_KEY', reason: 'Configure a chave de API do Google Cloud em Configurações → IA para usar o Google Maps.', jaCarregado, franquia: null };
+    return { ok: false, code: 'NO_API_KEY', reason: 'Configure a chave específica do Maps JavaScript (ou a chave geral) em Configurações → Google Cloud para usar o Google Maps.', jaCarregado, franquia: null };
   }
   const quota = checkQuota(deps, 1);
   if (!quota.allowed) {
@@ -336,10 +401,7 @@ function loadGoogleMapsApi(deps, timeoutMs) {
 
     const onAuthFailure = () => {
       authFailedKeyFingerprint = keyFingerprint(apiKey);
-      finish(failure(
-      'AUTH_FAILED',
-      'O Google recusou a chave salva para o Maps. Confira a chave, o faturamento e se a Maps JavaScript API está ativada.'
-      ));
+      finish(failure('AUTH_FAILED', MAPS_JS_DENIED_REASON));
     };
     authFailureListeners.add(onAuthFailure);
 
@@ -354,6 +416,7 @@ function loadGoogleMapsApi(deps, timeoutMs) {
         return;
       }
       apiLoaded = true;
+      loadedKeyFingerprint = keyFingerprint(apiKey);
       recordUsage(deps, 1); // 1 chamada de franquia por carregamento bem-sucedido
       finish({ ok: true, jaCarregado: false });
     };
@@ -389,19 +452,181 @@ function loadGoogleMapsApi(deps, timeoutMs) {
 // Mensagens pt-BR para status das APIs de serviço
 // ---------------------------------------------------------------------------
 
-function serviceStatusReason(status, apiLabel) {
+function serviceStatusReason(status, apiLabel, resourceId = '', viaRest = false) {
   switch (String(status || '')) {
     case 'ZERO_RESULTS': return 'Nenhum resultado encontrado para este pedido.';
     case 'NOT_FOUND': return 'Um dos pontos informados não foi encontrado.';
     case 'INVALID_REQUEST': return 'Pedido inválido para o Google Maps.';
     case 'OVER_QUERY_LIMIT': return 'Limite de consultas do Google Maps atingido. Tente mais tarde.';
-    case 'REQUEST_DENIED':
-      return `O Google recusou o pedido. Ative a ${apiLabel} no Google Cloud Console para a chave salva.`;
+    case 'REQUEST_DENIED': {
+      const label = RESOURCE_LABELS[resourceId] || apiLabel;
+      // REST: a recusa é da chave específica do recurso. Biblioteca JS: o
+      // pedido saiu com a chave do Maps JavaScript carregada no mapa.
+      return viaRest
+        ? `O Google recusou a chave específica de ${label}. Confira essa chave em Configurações → Google Cloud e se a ${apiLabel} está ativada no projeto dela.`
+        : `O Google recusou o pedido de ${label}, feito com a chave do Maps JavaScript do mapa. Confira essa chave em Configurações → Google Cloud e se a ${apiLabel} está ativada no projeto dela (ou cadastre uma chave específica de ${label}).`;
+    }
     case 'MAX_WAYPOINTS_EXCEEDED': return 'Pontos demais neste pedido de rota.';
     case 'UNKNOWN_ERROR': return 'O Google Maps respondeu com erro temporário. Tente de novo.';
     case 'TIMEOUT': return 'O Google Maps demorou demais para responder. Verifique a conexão e tente de novo.';
+    case 'NETWORK_ERROR': {
+      const label = RESOURCE_LABELS[resourceId] || apiLabel;
+      return viaRest
+        ? `Não foi possível consultar ${label} com a chave específica dele. Verifique a conexão e tente de novo.`
+        : `Não foi possível consultar ${label}. Verifique a conexão e tente de novo.`;
+    }
     default: return 'O Google Maps não conseguiu concluir o pedido. Tente de novo.';
   }
+}
+
+
+// ---------------------------------------------------------------------------
+// Caminho REST (chave específica do recurso diferente da do mapsJs)
+// ---------------------------------------------------------------------------
+
+/**
+ * GET JSON num endpoint REST oficial, com a chave só na URL do pedido —
+ * nunca em log, erro ou retorno (a URL não sai daqui). Consome 1 chamada de
+ * franquia ao despachar, igual ao caminho JS. No aparelho prefere o
+ * CapacitorHttp nativo (sem bloqueio de CORS da WebView); simulação pode
+ * injetar `deps.fetch`. Devolve `{ json, httpStatus }` ou lança
+ * `{ code: 'TIMEOUT' | 'NETWORK_ERROR' }` sem detalhe sensível.
+ */
+async function restGetJson(deps, url) {
+  const win = getWindow(deps);
+  const injectedFetch = deps && typeof deps.fetch === 'function' ? deps.fetch : null;
+  const plugins = !injectedFetch && win && win.Capacitor ? win.Capacitor.Plugins : null;
+  const capHttp = plugins && (plugins.CapacitorHttp || plugins.Http);
+  const nativeGet = capHttp && typeof capHttp.get === 'function' ? capHttp : null;
+  const fetchFn = injectedFetch
+    || (win && typeof win.fetch === 'function' ? win.fetch.bind(win) : null)
+    || (typeof fetch === 'function' ? fetch : null);
+  if (!nativeGet && !fetchFn) {
+    throw { code: 'NETWORK_ERROR' };
+  }
+
+  recordUsage(deps, 1); // pedido despachado consome 1, mesmo sem resposta
+
+  let timer = null;
+  const timeout = new Promise((unused, reject) => {
+    timer = setTimeout(() => reject({ code: 'TIMEOUT' }), REST_TIMEOUT_MS);
+  });
+  try {
+    if (nativeGet) {
+      const res = await Promise.race([
+        nativeGet.get({
+          url,
+          headers: { Accept: 'application/json' },
+          responseType: 'text',
+          connectTimeout: REST_TIMEOUT_MS,
+          readTimeout: REST_TIMEOUT_MS
+        }),
+        timeout
+      ]);
+      const data = res ? res.data : null;
+      let json = null;
+      if (data && typeof data === 'object') json = data;
+      else if (typeof data === 'string' && data.trim()) {
+        try { json = JSON.parse(data); } catch (err) { json = null; }
+      }
+      return { json, httpStatus: Number(res && res.status) || 0 };
+    }
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const resp = await Promise.race([
+      fetchFn(url, controller ? { signal: controller.signal } : undefined),
+      timeout.catch((err) => { if (controller) controller.abort(); throw err; })
+    ]);
+    let json = null;
+    try { json = resp && typeof resp.json === 'function' ? await resp.json() : null; } catch (err) { json = null; }
+    return { json, httpStatus: Number(resp && resp.status) || 0 };
+  } catch (err) {
+    if (err && (err.code === 'TIMEOUT' || err.code === 'NETWORK_ERROR')) throw err;
+    // Rede/CORS/recusa de transporte: sem URL nem chave na mensagem.
+    throw { code: 'NETWORK_ERROR' };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** Status do corpo REST (`OK`, `REQUEST_DENIED`, ...) ou erro de transporte. */
+async function restStatusJson(deps, url) {
+  try {
+    const { json } = await restGetJson(deps, url);
+    if (!json || typeof json !== 'object') return { json: null, status: 'UNKNOWN_ERROR' };
+    return { json, status: String(json.status || 'UNKNOWN_ERROR') };
+  } catch (err) {
+    return { json: null, status: err && err.code === 'TIMEOUT' ? 'TIMEOUT' : 'NETWORK_ERROR' };
+  }
+}
+
+/** Decodifica a polyline codificada da rota REST para [{lat, lng}]. */
+function decodeEncodedPolyline(encoded) {
+  const text = String(encoded || '');
+  const path = [];
+  let index = 0;
+  let lat = 0;
+  let lng = 0;
+  const readDelta = () => {
+    let shift = 0;
+    let result = 0;
+    let byte = 0;
+    do {
+      if (index >= text.length) return null;
+      byte = text.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20);
+    return (result & 1) ? ~(result >> 1) : (result >> 1);
+  };
+  while (index < text.length) {
+    const dLat = readDelta();
+    const dLng = dLat === null ? null : readDelta();
+    if (dLat === null || dLng === null) break;
+    lat += dLat;
+    lng += dLng;
+    path.push({ lat: lat / 1e5, lng: lng / 1e5 });
+  }
+  return path;
+}
+
+/** Lugar no formato já devolvido (biblioteca JS e REST têm os mesmos campos). */
+function mapPlace(place) {
+  const position = place && place.geometry ? toLatLng(place.geometry.location) : null;
+  let abertoAgora = null;
+  try {
+    const hours = place && place.opening_hours;
+    if (hours && typeof hours.isOpen === 'function') abertoAgora = Boolean(hours.isOpen());
+    else if (hours && typeof hours.open_now === 'boolean') abertoAgora = hours.open_now;
+  } catch (err) { abertoAgora = null; }
+  return {
+    placeId: String((place && place.place_id) || ''),
+    nome: String((place && place.name) || ''),
+    lat: position ? position.lat : null,
+    lng: position ? position.lng : null,
+    avaliacao: Number.isFinite(Number(place && place.rating)) ? Number(place.rating) : null,
+    totalAvaliacoes: Number.isFinite(Number(place && place.user_ratings_total))
+      ? Number(place.user_ratings_total)
+      : null,
+    endereco: String((place && place.vicinity) || ''),
+    tipos: Array.isArray(place && place.types) ? place.types.slice() : [],
+    abertoAgora
+  };
+}
+
+/** Resultado de geocodificação no formato já devolvido (JS e REST iguais). */
+function mapGeocodeResult(result) {
+  return {
+    enderecoFormatado: String((result && result.formatted_address) || ''),
+    placeId: String((result && result.place_id) || ''),
+    tipos: Array.isArray(result && result.types) ? result.types.slice() : [],
+    componentes: (Array.isArray(result && result.address_components)
+      ? result.address_components
+      : []).map((component) => ({
+      nomeLongo: String(component.long_name || ''),
+      nomeCurto: String(component.short_name || ''),
+      tipos: Array.isArray(component.types) ? component.types.slice() : []
+    }))
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -428,6 +653,7 @@ export function createGoogleMapsEngine(options = {}, deps) {
   let map = null;
   let infoWindow = null;
   let directionsRenderer = null;
+  let directionsPolyline = null; // rota vinda do REST (chave própria de Directions)
   let groundOverlay = null;
   let markers = []; // [{ pin, name, position, marker }]
   let destroyed = false;
@@ -654,6 +880,69 @@ export function createGoogleMapsEngine(options = {}, deps) {
         done({ result: null, status: 'UNKNOWN_ERROR' });
       }
     });
+  }
+
+
+  /** Rota pelo endpoint REST de Directions, com a chave específica dele. */
+  async function requestRouteRest(origin, destination, travelMode, apiKey) {
+    const point = (value) => (typeof value === 'string' ? value : `${value.lat},${value.lng}`);
+    const url = `${DIRECTIONS_URL}?origin=${encodeURIComponent(point(origin))}`
+      + `&destination=${encodeURIComponent(point(destination))}`
+      + `&mode=${travelMode === 'DRIVING' ? 'driving' : 'walking'}`
+      + `&language=pt-BR&region=br&key=${encodeURIComponent(apiKey)}`;
+    const { json, status } = await restStatusJson(deps, url);
+    return { result: status === 'OK' ? json : null, status };
+  }
+
+  function clearRouteDrawing() {
+    let had = false;
+    if (directionsRenderer) {
+      try { directionsRenderer.setMap(null); } catch (err) { /* noop */ }
+      had = true;
+    }
+    if (directionsPolyline) {
+      try { directionsPolyline.setMap(null); } catch (err) { /* noop */ }
+      directionsPolyline = null;
+      had = true;
+    }
+    return had;
+  }
+
+  /** Desenha a rota REST: polyline decodificada do `overview_polyline`. */
+  function drawRestRoute(result) {
+    const g = google();
+    const route = result && Array.isArray(result.routes) ? result.routes[0] : null;
+    if (!map || !g || !route || typeof g.maps.Polyline !== 'function') return false;
+    let path = decodeEncodedPolyline(route.overview_polyline && route.overview_polyline.points);
+    if (path.length < 2) {
+      // Reserva: extremos das etapas da primeira perna.
+      const leg = Array.isArray(route.legs) ? route.legs[0] : null;
+      path = [];
+      for (const step of (leg && Array.isArray(leg.steps) ? leg.steps : [])) {
+        const start = toLatLng(step && step.start_location);
+        const end = toLatLng(step && step.end_location);
+        if (start && !path.length) path.push(start);
+        if (end) path.push(end);
+      }
+    }
+    if (path.length < 2) return false;
+    clearRouteDrawing();
+    directionsPolyline = new g.maps.Polyline({
+      map,
+      path,
+      strokeColor: '#b91c1c',
+      strokeWeight: 4,
+      strokeOpacity: 0.9
+    });
+    // Mesmo enquadramento que o DirectionsRenderer faria no caminho JS.
+    const bounds = route.bounds && toBounds({
+      south: route.bounds.southwest && route.bounds.southwest.lat,
+      west: route.bounds.southwest && route.bounds.southwest.lng,
+      north: route.bounds.northeast && route.bounds.northeast.lat,
+      east: route.bounds.northeast && route.bounds.northeast.lng
+    });
+    if (bounds) engine.fitBounds(bounds, 48);
+    return true;
   }
 
   // -- API pública do motor ----------------------------------------------------
@@ -885,14 +1174,26 @@ export function createGoogleMapsEngine(options = {}, deps) {
      * Abre o Street View (panorama do próprio mapa) no ponto.
      * Sem consulta extra de franquia; se não houver imagem no local, o
      * próprio Google mostra o aviso dentro do panorama.
+     * O panorama embutido é da biblioteca JS e usa a chave do `mapsJs` —
+     * a chave específica de Street View é só para a foto estática, fora
+     * daqui. Devolve `true` ou `{ ok: false, code, reason }` nomeando isso
+     * (recusa de autenticação posterior cai no `onError`, também nomeando
+     * o Maps JavaScript, e o chamador volta ao OpenStreetMap).
      */
     openStreetView(lat, lng, povOptions = {}) {
       const position = toLatLng(
         lat && typeof lat === 'object' ? lat : { lat, lng }
       );
-      if (!map || !position || typeof map.getStreetView !== 'function') return false;
+      const unavailable = () => failure(
+        'STREET_VIEW_UNAVAILABLE',
+        'Street View embutido indisponível: ele usa a biblioteca e a chave do Maps JavaScript. '
+        + 'Confira a chave específica dele em Configurações → Google Cloud e se a Maps JavaScript API '
+        + 'está ativada no projeto dela (a chave específica de Street View vale só para a foto estática).'
+      );
+      if (!position) return failure('INVALID_POINTS', 'Informe um ponto válido para abrir o Street View.');
+      if (!map || typeof map.getStreetView !== 'function') return unavailable();
       const panorama = map.getStreetView();
-      if (!panorama) return false;
+      if (!panorama) return unavailable();
       const pov = povOptions && typeof povOptions === 'object' ? povOptions : {};
       try {
         panorama.setPosition(position);
@@ -906,7 +1207,7 @@ export function createGoogleMapsEngine(options = {}, deps) {
         panorama.setVisible(true);
         return true;
       } catch (err) {
-        return false;
+        return unavailable();
       }
     },
 
@@ -926,6 +1227,9 @@ export function createGoogleMapsEngine(options = {}, deps) {
      * Rota entre dois pontos ({lat, lng}, pino ou endereço em texto).
      * Padrão: a pé, 1 chamada de franquia, desenhando a rota no mapa.
      * Com `{ incluirCarro: true }`, pede também de carro (+1 chamada).
+     * Chave específica de Directions diferente da do `mapsJs`: endpoint REST
+     * com a chave dela e rota desenhada pela polyline decodificada; igual ou
+     * ausente: DirectionsService da biblioteca JS (chave do mapa).
      * Devolve distância/duração/resumo no topo (a pé, ou de carro se só ela
      * existir) e o detalhe em `aPe` / `deCarro`.
      */
@@ -947,19 +1251,24 @@ export function createGoogleMapsEngine(options = {}, deps) {
       }
 
       const g = google();
-      if (typeof g.maps.DirectionsService !== 'function') {
+      const restKey = restKeyForResource(deps, 'directions');
+      const viaRest = Boolean(restKey);
+      if (!viaRest && typeof g.maps.DirectionsService !== 'function') {
         return failure('DIRECTIONS_UNAVAILABLE', 'Serviço de rotas do Google Maps indisponível.');
       }
-      const service = new g.maps.DirectionsService();
+      const service = viaRest ? null : new g.maps.DirectionsService();
       const travelMode = g.maps.TravelMode || { WALKING: 'WALKING', DRIVING: 'DRIVING' };
+      const askRoute = (mode) => (viaRest
+        ? requestRouteRest(origin, destination, mode, restKey)
+        : requestRoute(service, origin, destination, mode));
 
-      const walking = await requestRoute(service, origin, destination, travelMode.WALKING);
+      const walking = await askRoute(travelMode.WALKING);
       const aPe = walking.status === 'OK' ? routeSummary(walking.result, 'WALKING') : null;
 
       let driving = null;
       let deCarro = null;
       if (incluirCarro) {
-        driving = await requestRoute(service, origin, destination, travelMode.DRIVING);
+        driving = await askRoute(travelMode.DRIVING);
         deCarro = driving.status === 'OK' ? routeSummary(driving.result, 'DRIVING') : null;
       }
 
@@ -970,14 +1279,17 @@ export function createGoogleMapsEngine(options = {}, deps) {
       if (!chosen) {
         const status = walking.status !== 'OK' ? walking.status : (driving && driving.status);
         return {
-          ...failure(status || 'UNKNOWN_ERROR', serviceStatusReason(status, 'Directions API')),
+          ...failure(status || 'UNKNOWN_ERROR', serviceStatusReason(status, 'Directions API', 'directions', viaRest)),
           aPe: null,
           deCarro: null,
           chamadasFranquia: units
         };
       }
 
-      if (typeof g.maps.DirectionsRenderer === 'function') {
+      if (viaRest) {
+        drawRestRoute(chosen.result);
+      } else if (typeof g.maps.DirectionsRenderer === 'function') {
+        if (directionsPolyline) clearRouteDrawing();
         if (!directionsRenderer) {
           directionsRenderer = new g.maps.DirectionsRenderer({
             suppressMarkers: true,
@@ -993,27 +1305,23 @@ export function createGoogleMapsEngine(options = {}, deps) {
         ...chosen.summary,
         aPe,
         deCarro,
-        erroAPe: aPe ? '' : serviceStatusReason(walking.status, 'Directions API'),
+        erroAPe: aPe ? '' : serviceStatusReason(walking.status, 'Directions API', 'directions', viaRest),
         erroDeCarro: !incluirCarro || deCarro
           ? ''
-          : serviceStatusReason(driving && driving.status, 'Directions API'),
+          : serviceStatusReason(driving && driving.status, 'Directions API', 'directions', viaRest),
         chamadasFranquia: units
       };
     },
 
     clearDirections() {
-      if (!directionsRenderer) return false;
-      try {
-        directionsRenderer.setMap(null);
-        return true;
-      } catch (err) {
-        return false;
-      }
+      return clearRouteDrawing();
     },
 
     /**
      * Lugares próximos (Places, 1 chamada de franquia, primeira página).
      * `raioMetros` é limitado a 10–50.000 m. Opções: {keyword, type}.
+     * Chave específica de Places diferente da do `mapsJs`: nearbysearch REST
+     * com a chave dela; igual ou ausente: PlacesService da biblioteca JS.
      */
     async searchNearbyPlaces(lat, lng, raioMetros = 1_000, placeOptions = {}) {
       const blocked = guardService(1);
@@ -1022,6 +1330,28 @@ export function createGoogleMapsEngine(options = {}, deps) {
       if (!center) return failure('INVALID_POINTS', 'Informe um ponto válido para buscar lugares próximos.');
       const radius = Math.max(10, Math.min(50_000, Number(raioMetros) || 1_000));
       const placeOpts = placeOptions && typeof placeOptions === 'object' ? placeOptions : {};
+
+      const restKey = restKeyForResource(deps, 'places');
+      if (restKey) {
+        let url = `${PLACES_NEARBY_URL}?location=${center.lat},${center.lng}`
+          + `&radius=${radius}&language=pt-BR`;
+        if (placeOpts.keyword) url += `&keyword=${encodeURIComponent(String(placeOpts.keyword))}`;
+        if (placeOpts.type) url += `&type=${encodeURIComponent(String(placeOpts.type))}`;
+        url += `&key=${encodeURIComponent(restKey)}`;
+        const { json, status } = await restStatusJson(deps, url);
+        if (status === 'ZERO_RESULTS') return { ok: true, lugares: [], chamadasFranquia: 1 };
+        if (status !== 'OK') {
+          return {
+            ...failure(status, serviceStatusReason(status, 'Places API', 'places', true)),
+            lugares: [],
+            chamadasFranquia: 1
+          };
+        }
+        const lugares = (Array.isArray(json.results) ? json.results : [])
+          .map(mapPlace)
+          .filter((place) => place.lat !== null && place.lng !== null);
+        return { ok: true, lugares, chamadasFranquia: 1 };
+      }
 
       const g = google();
       const PlacesService = g.maps.places && g.maps.places.PlacesService;
@@ -1045,7 +1375,7 @@ export function createGoogleMapsEngine(options = {}, deps) {
         timer = setTimeout(() => {
           if (settled) return;
           recordUsage(deps, 1);
-          done({ ...failure('TIMEOUT', serviceStatusReason('TIMEOUT', 'Places API')), lugares: [], chamadasFranquia: 1 });
+          done({ ...failure('TIMEOUT', serviceStatusReason('TIMEOUT', 'Places API', 'places')), lugares: [], chamadasFranquia: 1 });
         }, 20_000);
         try {
           const service = new PlacesService(map);
@@ -1059,34 +1389,15 @@ export function createGoogleMapsEngine(options = {}, deps) {
             }
             if (statusText !== 'OK') {
               done({
-                ...failure(statusText || 'UNKNOWN_ERROR', serviceStatusReason(statusText, 'Places API')),
+                ...failure(statusText || 'UNKNOWN_ERROR', serviceStatusReason(statusText, 'Places API', 'places')),
                 lugares: [],
                 chamadasFranquia: 1
               });
               return;
             }
-            const lugares = (Array.isArray(results) ? results : []).map((place) => {
-              const position = place && place.geometry ? toLatLng(place.geometry.location) : null;
-              let abertoAgora = null;
-              try {
-                if (place.opening_hours && typeof place.opening_hours.isOpen === 'function') {
-                  abertoAgora = Boolean(place.opening_hours.isOpen());
-                }
-              } catch (err) { abertoAgora = null; }
-              return {
-                placeId: String((place && place.place_id) || ''),
-                nome: String((place && place.name) || ''),
-                lat: position ? position.lat : null,
-                lng: position ? position.lng : null,
-                avaliacao: Number.isFinite(Number(place && place.rating)) ? Number(place.rating) : null,
-                totalAvaliacoes: Number.isFinite(Number(place && place.user_ratings_total))
-                  ? Number(place.user_ratings_total)
-                  : null,
-                endereco: String((place && place.vicinity) || ''),
-                tipos: Array.isArray(place && place.types) ? place.types.slice() : [],
-                abertoAgora
-              };
-            }).filter((place) => place.lat !== null && place.lng !== null);
+            const lugares = (Array.isArray(results) ? results : [])
+              .map(mapPlace)
+              .filter((place) => place.lat !== null && place.lng !== null);
             done({ ok: true, lugares, chamadasFranquia: 1 });
           });
         } catch (err) {
@@ -1098,12 +1409,42 @@ export function createGoogleMapsEngine(options = {}, deps) {
     /**
      * Endereço moderno do ponto (Geocoder, 1 chamada de franquia).
      * Devolve `enderecoFormatado`, `placeId`, `componentes` e `resultados`.
+     * Chave específica de Geocoding diferente da do `mapsJs`: geocode REST
+     * (reverso) com a chave dela; igual ou ausente: Geocoder da biblioteca JS.
      */
     async reverseGeocode(lat, lng) {
       const blocked = guardService(1);
       if (blocked) return blocked;
       const position = toLatLng(lat && typeof lat === 'object' ? lat : { lat, lng });
       if (!position) return failure('INVALID_POINTS', 'Informe um ponto válido para identificar o endereço.');
+
+      const restKey = restKeyForResource(deps, 'geocoding');
+      if (restKey) {
+        const url = `${GEOCODING_URL}?latlng=${position.lat},${position.lng}`
+          + `&language=pt-BR&key=${encodeURIComponent(restKey)}`;
+        const { json, status } = await restStatusJson(deps, url);
+        const results = json && Array.isArray(json.results) ? json.results : [];
+        if (status !== 'OK' || !results.length) {
+          return {
+            ...failure(
+              status,
+              status === 'ZERO_RESULTS'
+                ? 'Nenhum endereço moderno encontrado neste ponto.'
+                : serviceStatusReason(status, 'Geocoding API', 'geocoding', true)
+            ),
+            chamadasFranquia: 1
+          };
+        }
+        const mapped = results.map(mapGeocodeResult);
+        return {
+          ok: true,
+          enderecoFormatado: mapped[0].enderecoFormatado,
+          placeId: mapped[0].placeId,
+          componentes: mapped[0].componentes,
+          resultados: mapped,
+          chamadasFranquia: 1
+        };
+      }
 
       const g = google();
       if (typeof g.maps.Geocoder !== 'function') {
@@ -1122,7 +1463,7 @@ export function createGoogleMapsEngine(options = {}, deps) {
         timer = setTimeout(() => {
           if (settled) return;
           recordUsage(deps, 1);
-          done({ ...failure('TIMEOUT', serviceStatusReason('TIMEOUT', 'Geocoding API')), chamadasFranquia: 1 });
+          done({ ...failure('TIMEOUT', serviceStatusReason('TIMEOUT', 'Geocoding API', 'geocoding')), chamadasFranquia: 1 });
         }, 20_000);
         try {
           const geocoder = new g.maps.Geocoder();
@@ -1136,25 +1477,13 @@ export function createGoogleMapsEngine(options = {}, deps) {
                   statusText || 'UNKNOWN_ERROR',
                   statusText === 'ZERO_RESULTS'
                     ? 'Nenhum endereço moderno encontrado neste ponto.'
-                    : serviceStatusReason(statusText, 'Geocoding API')
+                    : serviceStatusReason(statusText, 'Geocoding API', 'geocoding')
                 ),
                 chamadasFranquia: 1
               });
               return;
             }
-            const mapResult = (result) => ({
-              enderecoFormatado: String((result && result.formatted_address) || ''),
-              placeId: String((result && result.place_id) || ''),
-              tipos: Array.isArray(result && result.types) ? result.types.slice() : [],
-              componentes: (Array.isArray(result && result.address_components)
-                ? result.address_components
-                : []).map((component) => ({
-                nomeLongo: String(component.long_name || ''),
-                nomeCurto: String(component.short_name || ''),
-                tipos: Array.isArray(component.types) ? component.types.slice() : []
-              }))
-            });
-            const mapped = results.map(mapResult);
+            const mapped = results.map(mapGeocodeResult);
             done({
               ok: true,
               enderecoFormatado: mapped[0].enderecoFormatado,
@@ -1183,10 +1512,8 @@ export function createGoogleMapsEngine(options = {}, deps) {
         try { groundOverlay.setMap(null); } catch (err) { /* noop */ }
         groundOverlay = null;
       }
-      if (directionsRenderer) {
-        try { directionsRenderer.setMap(null); } catch (err) { /* noop */ }
-        directionsRenderer = null;
-      }
+      clearRouteDrawing();
+      directionsRenderer = null;
       if (infoWindow) {
         try { infoWindow.close(); } catch (err) { /* noop */ }
         infoWindow = null;
@@ -1206,10 +1533,7 @@ export function createGoogleMapsEngine(options = {}, deps) {
   const onAuthFailure = () => {
     if (typeof opts.onError === 'function') {
       try {
-        opts.onError(failure(
-          'AUTH_FAILED',
-          'O Google recusou a chave salva para o Maps. Confira a chave e as APIs ativadas no Google Cloud.'
-        ));
+        opts.onError(failure('AUTH_FAILED', MAPS_JS_DENIED_REASON));
       } catch (err) { /* noop */ }
     }
   };

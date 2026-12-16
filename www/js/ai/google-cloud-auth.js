@@ -100,9 +100,44 @@ export const GCLOUD_SERVICE_LIMITS = Object.freeze({
   }
 });
 
+// Recursos com chave de API própria opcional (pedido do Fabio em 16/12/2026:
+// uma chave restrita a uma API não serve para outra — era a causa provável da
+// recusa do Maps). Campo vazio = chave geral (publicApiKey) -> Pro -> Free
+// (quando permitido), comportamento anterior preservado.
+export const GCLOUD_RESOURCE_API_KEYS = Object.freeze([
+  { id: 'mapsJs', label: 'Maps JavaScript (mapa interativo)', apiId: 'maps-backend.googleapis.com', quotaService: 'maps' },
+  { id: 'places', label: 'Places (lugares próximos)', apiId: 'places-backend.googleapis.com', quotaService: 'maps' },
+  { id: 'directions', label: 'Directions (rotas e distância)', apiId: 'directions-backend.googleapis.com', quotaService: 'maps' },
+  { id: 'geocoding', label: 'Geocoding (endereço moderno)', apiId: 'geocoding-backend.googleapis.com', quotaService: 'maps' },
+  { id: 'mapsStatic', label: 'Maps Static (foto de satélite)', apiId: 'static-maps-backend.googleapis.com', quotaService: 'maps' },
+  { id: 'streetView', label: 'Street View (foto/panorama)', apiId: 'street-view-image-backend.googleapis.com', quotaService: 'maps' },
+  { id: 'elevation', label: 'Elevation (perfil de relevo)', apiId: 'elevation-backend.googleapis.com', quotaService: 'maps' },
+  { id: 'vision', label: 'Cloud Vision (OCR)', apiId: 'vision.googleapis.com', quotaService: 'vision' },
+  { id: 'translation', label: 'Cloud Translation (tradução)', apiId: 'translate.googleapis.com', quotaService: 'translation' },
+  { id: 'naturalLanguage', label: 'Natural Language (etiquetas)', apiId: 'language.googleapis.com', quotaService: 'naturalLanguage' },
+  { id: 'stt', label: 'Speech-to-Text (voz para texto)', apiId: 'speech.googleapis.com', quotaService: 'stt' },
+  { id: 'tts', label: 'Text-to-Speech (leitura em voz alta)', apiId: 'texttospeech.googleapis.com', quotaService: null },
+  { id: 'youtube', label: 'YouTube Data API v3 (vídeos)', apiId: 'youtube.googleapis.com', quotaService: 'youtube' },
+  { id: 'books', label: 'Google Books (capas e metadados)', apiId: 'books.googleapis.com', quotaService: 'books' }
+]);
+
+export function googleResourceApiKeyMeta(resourceId) {
+  return GCLOUD_RESOURCE_API_KEYS.find((r) => r.id === resourceId) || null;
+}
+
+function normalizeResourceApiKeys(saved) {
+  const src = saved && typeof saved === 'object' ? saved : {};
+  const out = {};
+  for (const r of GCLOUD_RESOURCE_API_KEYS) {
+    out[r.id] = typeof src[r.id] === 'string' ? src[r.id].trim() : '';
+  }
+  return out;
+}
+
 const DEFAULT_GCLOUD_CFG = Object.freeze({
   serviceAccount: null, // { client_email, private_key, project_id, token_uri }
-  publicApiKey: '', // Chave API para Maps / Books / YouTube (se vazia, usa proApiKey)
+  publicApiKey: '', // Chave geral (se vazia, usa proApiKey); específica do recurso vence
+  resourceApiKeys: Object.freeze(normalizeResourceApiKeys(null)),
   allowProCreditsAfterFreeTier: false, // Padrão conservador: R$ 0,00 (somente franquia grátis)
   enabledServices: {
     stt: true,
@@ -211,6 +246,7 @@ export function getGoogleCloudConfig() {
   return {
     serviceAccount: sa,
     publicApiKey: typeof saved.publicApiKey === 'string' ? saved.publicApiKey.trim() : '',
+    resourceApiKeys: normalizeResourceApiKeys(saved.resourceApiKeys),
     allowProCreditsAfterFreeTier: Boolean(saved.allowProCreditsAfterFreeTier),
     enabledServices: mergedServices,
     pausedMonth,
@@ -233,6 +269,10 @@ export function updateGoogleCloudConfig(partial = {}) {
     publicApiKey: Object.prototype.hasOwnProperty.call(patch, 'publicApiKey')
       ? String(patch.publicApiKey || '').trim()
       : cur.publicApiKey,
+    resourceApiKeys: normalizeResourceApiKeys({
+      ...cur.resourceApiKeys,
+      ...(patch.resourceApiKeys && typeof patch.resourceApiKeys === 'object' ? patch.resourceApiKeys : {})
+    }),
     allowProCreditsAfterFreeTier: Object.prototype.hasOwnProperty.call(patch, 'allowProCreditsAfterFreeTier')
       ? Boolean(patch.allowProCreditsAfterFreeTier)
       : cur.allowProCreditsAfterFreeTier,
@@ -276,19 +316,32 @@ export function hasGoogleCloudServiceAccount() {
  * Resolve chave de API pública para serviços que aceitam API Key (Google Maps, Books, YouTube).
  * Prioridade: chave dedicada do Google Cloud -> chave Pro (Projeto A) -> chave Free.
  */
-export function resolveGooglePublicApiKey({ allowFreeFallback = false } = {}) {
+export function resolveGoogleResourceApiKey(resourceId, { allowFreeFallback = false } = {}) {
   const gcfg = getGoogleCloudConfig();
+  const specific = resourceId ? String(gcfg.resourceApiKeys[resourceId] || '').trim() : '';
+  if (specific) {
+    return { apiKey: specific, source: 'resource_key', resourceId };
+  }
   if (gcfg.publicApiKey) {
-    return { apiKey: gcfg.publicApiKey, source: 'gcloud_key' };
+    return { apiKey: gcfg.publicApiKey, source: 'gcloud_key', resourceId: resourceId || '' };
   }
   const gemCfg = getGeminiConfig();
   if (gemCfg.proEnabled && gemCfg.proApiKey) {
-    return { apiKey: gemCfg.proApiKey, source: 'pro' };
+    return { apiKey: gemCfg.proApiKey, source: 'pro', resourceId: resourceId || '' };
   }
   if (allowFreeFallback && gemCfg.freeEnabled && gemCfg.freeApiKey) {
-    return { apiKey: gemCfg.freeApiKey, source: 'free' };
+    return { apiKey: gemCfg.freeApiKey, source: 'free', resourceId: resourceId || '' };
   }
-  return { apiKey: '', source: '' };
+  return { apiKey: '', source: '', resourceId: resourceId || '' };
+}
+
+export function hasGoogleResourceApiKey(resourceId) {
+  const gcfg = getGoogleCloudConfig();
+  return Boolean(resourceId && String(gcfg.resourceApiKeys[resourceId] || '').trim());
+}
+
+export function resolveGooglePublicApiKey({ allowFreeFallback = false } = {}) {
+  return resolveGoogleResourceApiKey('', { allowFreeFallback });
 }
 
 // ============================================================================
@@ -519,7 +572,7 @@ export function checkGoogleCloudServiceQuota(serviceId, requestedUnits = 1) {
     };
   }
 
-  if (meta.authType === 'oauth2' && !hasGoogleCloudServiceAccount()) {
+  if (meta.authType === 'oauth2' && !hasGoogleCloudServiceAccount() && !hasGoogleResourceApiKey(serviceId)) {
     return {
       allowed: false,
       code: 'NO_SERVICE_ACCOUNT',
@@ -530,11 +583,15 @@ export function checkGoogleCloudServiceQuota(serviceId, requestedUnits = 1) {
     };
   }
 
-  if (meta.authType === 'apikey' && !resolveGooglePublicApiKey({ allowFreeFallback: serviceId === 'youtube' }).apiKey) {
+  const mapsResourceIds = ['mapsJs', 'places', 'directions', 'geocoding', 'mapsStatic', 'streetView', 'elevation'];
+  const hasApiKey = serviceId === 'maps'
+    ? mapsResourceIds.some((id) => resolveGoogleResourceApiKey(id).apiKey)
+    : Boolean(resolveGoogleResourceApiKey(serviceId, { allowFreeFallback: serviceId === 'youtube' }).apiKey);
+  if (meta.authType === 'apikey' && !hasApiKey) {
     return {
       allowed: false,
       code: 'NO_API_KEY',
-      reason: `Configure a chave de API do Google Cloud em Configurações → IA para usar ${meta.label}.`,
+      reason: `Configure a chave de API de ${meta.label} (ou a chave geral) em Configurações → Google Cloud para usar este recurso.`,
       used,
       safeFree: meta.safeFree,
       estimatedCostUsd
@@ -629,7 +686,12 @@ export function getGoogleCloudStatusSummary() {
     const ready = enabled && (
       meta.authType === 'public'
         ? true
-        : (meta.authType === 'oauth2' ? hasGoogleCloudServiceAccount() : Boolean(pubKey.apiKey))
+        : (meta.authType === 'oauth2'
+          ? (hasGoogleCloudServiceAccount() || hasGoogleResourceApiKey(meta.id))
+          : (meta.id === 'maps'
+            ? ['mapsJs', 'places', 'directions', 'geocoding', 'mapsStatic', 'streetView', 'elevation']
+              .some((id) => resolveGoogleResourceApiKey(id).apiKey)
+            : Boolean(resolveGoogleResourceApiKey(meta.id, { allowFreeFallback: meta.id === 'youtube' }).apiKey)))
     );
     return {
       ...meta,
@@ -647,6 +709,9 @@ export function getGoogleCloudStatusSummary() {
     serviceAccountProjectId: cfg.serviceAccount ? cfg.serviceAccount.project_id : '',
     hasPublicApiKey: Boolean(pubKey.apiKey),
     publicApiKeySource: pubKey.source,
+    resourceApiKeysPresent: Object.fromEntries(
+      GCLOUD_RESOURCE_API_KEYS.map((r) => [r.id, hasGoogleResourceApiKey(r.id)])
+    ),
     allowProCreditsAfterFreeTier: cfg.allowProCreditsAfterFreeTier,
     estimatedUsd: usage.estimatedUsd,
     items

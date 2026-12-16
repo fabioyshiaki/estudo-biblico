@@ -9,6 +9,9 @@
  *   • Chirp 3 HD: 1 milhão de caracteres/mês grátis (trava 950k)
  * - Autentica via `getGoogleCloudAccessToken()` (Bearer OAuth 2.0 da Conta de Serviço JSON),
  *   eliminando definitivamente o erro 401 ("API keys are not supported by this API").
+ *   Exceção: se houver chave específica do recurso 'tts' cadastrada, autentica com ela
+ *   (header x-goog-api-key) em vez do OAuth — só a específica; chave geral/Pro/Free não
+ *   substitui o OAuth. Sem específica, OAuth atual intacto.
  * - Qualquer uso acima da franquia grátis só ocorre se permitido pelo usuário e é debitado no
  *   cofre mensal da Instância Pro (`recordExternalProUsdSpend`), com trava rígida antes da chamada.
  * - Sem internet, sem Conta de Serviço ou ao atingir o limite, alterna automaticamente para a
@@ -26,6 +29,8 @@ import {
 import {
   getGoogleCloudAccessToken,
   hasGoogleCloudServiceAccount,
+  hasGoogleResourceApiKey,
+  resolveGoogleResourceApiKey,
   clearGoogleCloudTokenCache
 } from './google-cloud-auth.js';
 
@@ -276,11 +281,34 @@ export function resetCloudTtsMonthlyPause() {
   return updateCloudTtsConfig({ pausedMonth: '', pausedReason: '' });
 }
 
+// Chave específica do recurso 'tts' (se cadastrada): só ela substitui o
+// OAuth; chave geral/Pro/Free não conta aqui.
+function specificTtsApiKey() {
+  if (!hasGoogleResourceApiKey('tts')) return '';
+  return resolveGoogleResourceApiKey('tts').apiKey;
+}
+
+// Disponibilidade de autenticação do Cloud TTS. O valor real da chave nunca
+// é retornado (só um marcador), para não vazar em log/tela de quem chama.
 export function resolveCloudTtsApiKey() {
+  if (specificTtsApiKey()) {
+    return { apiKey: 'resource-key', source: 'resource_key' };
+  }
   if (hasGoogleCloudServiceAccount()) {
     return { apiKey: 'oauth2-service-account', source: 'service_account' };
   }
   return { apiKey: '', source: '' };
+}
+
+// Apaga qualquer ocorrência do valor da chave de um texto do Google/exceção.
+function redactTtsApiKey(text, apiKey) {
+  let out = String(text || '');
+  if (apiKey) {
+    out = out.split(apiKey).join('•••');
+    const encoded = encodeURIComponent(apiKey);
+    if (encoded !== apiKey) out = out.split(encoded).join('•••');
+  }
+  return out;
 }
 
 function createEmptyMonthlyUsage(month) {
@@ -351,13 +379,15 @@ export function checkCloudTtsBudget(voiceName = DEFAULT_CLOUD_TTS_VOICE, text = 
   const monthlyPro = getMonthlyProUsageSnapshot();
   const proCheck = isProAvailableNow(gemCfg);
   const hasSa = hasGoogleCloudServiceAccount();
+  const hasSpecificKey = Boolean(specificTtsApiKey());
+  const hasAuth = hasSa || hasSpecificKey;
   const costInfo = estimateCloudTtsRequestCost(voiceName, text);
   const remainingProUsd = Math.max(0, Number((gemCfg.proMonthlyBudgetUsd - monthlyPro.estimatedUsd).toFixed(6)));
   const curMonth = getPacificMonthStamp();
 
   const baseInfo = {
     ...costInfo,
-    keySource: hasSa ? 'service_account' : '',
+    keySource: hasSpecificKey ? 'resource_key' : (hasSa ? 'service_account' : ''),
     proSpentUsd: monthlyPro.estimatedUsd,
     proBudgetUsd: gemCfg.proMonthlyBudgetUsd,
     remainingProUsd,
@@ -384,13 +414,13 @@ export function checkCloudTtsBudget(voiceName = DEFAULT_CLOUD_TTS_VOICE, text = 
     };
   }
 
-  if (!hasSa) {
+  if (!hasAuth) {
     return {
       ...baseInfo,
       allowed: false,
       fallbackToLocal: true,
       code: 'NO_SERVICE_ACCOUNT',
-      reason: 'Importe o JSON da Conta de Serviço em Configurações → IA → Google Cloud para ativar o Google Cloud TTS (OAuth2). Usando voz local do Android.'
+      reason: 'Importe o JSON da Conta de Serviço ou cadastre a chave específica de Text-to-Speech (leitura em voz alta) em Configurações → IA → Google Cloud para ativar o Google Cloud TTS. Usando voz local do Android.'
     };
   }
 
@@ -474,8 +504,8 @@ export function getCloudTtsStatusSnapshot(voiceName = DEFAULT_CLOUD_TTS_VOICE) {
   return {
     enabled: ttsCfg.enabled,
     allowProCreditsAfterFreeTier: ttsCfg.allowProCreditsAfterFreeTier,
-    hasCustomApiKey: false,
-    hasEffectiveKey: hasGoogleCloudServiceAccount(),
+    hasCustomApiKey: Boolean(specificTtsApiKey()),
+    hasEffectiveKey: hasGoogleCloudServiceAccount() || Boolean(specificTtsApiKey()),
     keySource: budget.keySource,
     availableNow: budget.allowed,
     code: budget.code,
@@ -530,7 +560,8 @@ function isBillingOrQuotaStopError(status, apiMsg) {
 }
 
 /**
- * Sintetiza um trecho de texto em MP3 usando Google Cloud Text-to-Speech (OAuth 2.0 Bearer).
+ * Sintetiza um trecho de texto em MP3 usando Google Cloud Text-to-Speech
+ * (chave específica de 'tts', se houver; senão OAuth 2.0 Bearer).
  * Não gasta nenhuma requisição da Gemini API.
  */
 export async function synthesizeCloudTts({
@@ -556,9 +587,14 @@ export async function synthesizeCloudTts({
     };
   }
 
-  let tokenInfo;
+  // Com chave específica de 'tts', autentica com ela e nem busca token
+  // OAuth; sem específica, OAuth da Conta de Serviço como antes.
+  const specificKey = specificTtsApiKey();
+  let tokenInfo = null;
   try {
-    tokenInfo = await getGoogleCloudAccessToken({ signal });
+    if (!specificKey) {
+      tokenInfo = await getGoogleCloudAccessToken({ signal });
+    }
   } catch (err) {
     if (err && err.name === 'AbortError') {
       return { ok: false, fallbackToLocal: false, aborted: true, code: 'ABORTED', reason: 'Cancelado.' };
@@ -593,12 +629,14 @@ export async function synthesizeCloudTts({
     audioConfig
   };
 
-  const headers = {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${tokenInfo.accessToken}`
-  };
-  if (tokenInfo.projectId) {
-    headers['x-goog-user-project'] = tokenInfo.projectId;
+  const headers = { 'Content-Type': 'application/json' };
+  if (specificKey) {
+    headers['x-goog-api-key'] = specificKey;
+  } else {
+    headers.Authorization = `Bearer ${tokenInfo.accessToken}`;
+    if (tokenInfo.projectId) {
+      headers['x-goog-user-project'] = tokenInfo.projectId;
+    }
   }
 
   let resp;
@@ -623,9 +661,12 @@ export async function synthesizeCloudTts({
 
   const json = await resp.json().catch(() => null);
   if (!resp.ok) {
-    const apiMsg = String((json && json.error && json.error.message) || '').trim();
+    const apiMsg = redactTtsApiKey(
+      String((json && json.error && json.error.message) || '').trim(),
+      specificKey
+    );
 
-    if (resp.status === 401) {
+    if (resp.status === 401 && !specificKey) {
       clearGoogleCloudTokenCache();
     }
 
@@ -643,10 +684,18 @@ export async function synthesizeCloudTts({
       };
     }
 
-    if (resp.status === 403) {
-      const hint = /has not been used|disabled|not enabled/i.test(apiMsg)
-        ? 'Ative a "Cloud Text-to-Speech API" no seu projeto Google Cloud (Projeto A). Usando voz local do Android.'
-        : `Acesso negado ao Cloud TTS (403): ${apiMsg || 'verifique as permissões da Conta de Serviço'}. Usando voz local do Android.`;
+    const isKeyRefusal = specificKey
+      && (resp.status === 401 || resp.status === 403
+        || /api[ _-]?key|key not valid|has not been used|disabled|not enabled|permission|denied/i.test(apiMsg));
+    if (resp.status === 403 || isKeyRefusal) {
+      let hint;
+      if (specificKey) {
+        hint = `Text-to-Speech recusou a chamada (${resp.status}): confira a chave específica de Text-to-Speech (leitura em voz alta) em Configurações → IA → Google Cloud (valor e restrições de API/aplicativo) e se a "Cloud Text-to-Speech API" está ativada no projeto dessa chave.${apiMsg ? ` Detalhe do Google: ${apiMsg}` : ''} Usando voz local do Android.`;
+      } else if (/has not been used|disabled|not enabled/i.test(apiMsg)) {
+        hint = 'Ative a "Cloud Text-to-Speech API" no seu projeto Google Cloud (Projeto A). Usando voz local do Android.';
+      } else {
+        hint = `Acesso negado ao Cloud TTS (403): ${apiMsg || 'verifique as permissões da Conta de Serviço'}. Usando voz local do Android.`;
+      }
       return {
         ok: false,
         fallbackToLocal: true,

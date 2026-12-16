@@ -7,14 +7,22 @@
  * 5. Google Maps Platform (10.000 chamadas/mês grátis por SKU — Elevação, Rotas, Satélite e Street View)
  * 6. Google Books API (100% gratuita — capas HD e metadados da Biblioteca)
  * 7. YouTube Data API v3 (100% gratuita — busca de aulas e documentários bíblicos)
+ *
+ * Chave por recurso: cada consumo resolve a chave do seu recurso
+ * (específica > geral > Pro > Free onde já permitido). Nos serviços OAuth2
+ * (STT/Translation/Vision/Natural Language), só a chave específica do
+ * recurso substitui o OAuth da Conta de Serviço; sem específica, OAuth
+ * intacto. Franquias/travas inalteradas; valor da chave nunca em mensagem.
  */
 
 import {
   checkGoogleCloudServiceQuota,
   clearGoogleCloudTokenCache,
   getGoogleCloudAccessToken,
+  googleResourceApiKeyMeta,
+  hasGoogleResourceApiKey,
   recordGoogleCloudServiceUsage,
-  resolveGooglePublicApiKey
+  resolveGoogleResourceApiKey
 } from './google-cloud-auth.js';
 
 function arrayBufferToBase64(buffer) {
@@ -29,17 +37,91 @@ function arrayBufferToBase64(buffer) {
     : Buffer.from(bytes).toString('base64');
 }
 
-async function fetchWithOAuth2(url, payload, { signal = null } = {}) {
-  const tokenInfo = await getGoogleCloudAccessToken({ signal });
-  const headers = {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${tokenInfo.accessToken}`
-  };
-  if (tokenInfo.projectId) {
-    headers['x-goog-user-project'] = tokenInfo.projectId;
+// Chave específica do recurso (se cadastrada): só ela troca a autenticação
+// OAuth2 dos serviços abaixo; chave geral/Pro/Free NÃO substitui o OAuth.
+function specificResourceApiKey(resourceId) {
+  if (!resourceId || !hasGoogleResourceApiKey(resourceId)) return '';
+  return resolveGoogleResourceApiKey(resourceId).apiKey;
+}
+
+// O valor da chave nunca aparece em mensagem/log: apaga qualquer ocorrência
+// (inclusive codificada para URL) de um texto vindo do Google ou de exceção.
+function redactApiKey(text, apiKey) {
+  let out = String(text || '');
+  if (apiKey) {
+    out = out.split(apiKey).join('•••');
+    const encoded = encodeURIComponent(apiKey);
+    if (encoded !== apiKey) out = out.split(encoded).join('•••');
+  }
+  return out;
+}
+
+const RESOURCE_SHORT_NAMES = Object.freeze({
+  stt: 'Speech-to-Text',
+  translation: 'Cloud Translation',
+  vision: 'Cloud Vision',
+  naturalLanguage: 'Natural Language',
+  elevation: 'Elevation API',
+  books: 'Google Books',
+  youtube: 'YouTube API'
+});
+
+const RESOURCE_API_NAMES = Object.freeze({
+  stt: 'Cloud Speech-to-Text API',
+  translation: 'Cloud Translation API',
+  vision: 'Cloud Vision API',
+  naturalLanguage: 'Cloud Natural Language API',
+  elevation: 'Elevation API',
+  books: 'Books API',
+  youtube: 'YouTube Data API v3'
+});
+
+// Mensagem de erro nomeando o recurso. Recusa de chave/permissão orienta
+// conferir a chave específica do recurso e a API ativada no projeto dela
+// (authMode 'specific'/'apikey'); no OAuth, orienta API ativada/Conta de
+// Serviço. Nunca inclui o valor da chave.
+function resourceErrorReason(resourceId, { status = 0, apiMsg = '', authMode = 'oauth', apiKey = '' } = {}) {
+  const shortName = RESOURCE_SHORT_NAMES[resourceId] || resourceId;
+  const apiName = RESOURCE_API_NAMES[resourceId] || shortName;
+  const detail = redactApiKey(String(apiMsg || '').trim(), apiKey);
+  const isRefusal = status === 401
+    || /api[ _-]?key|key not valid|not enabled|has not been used|disabled|permission|denied|not authorized|unauthorized|forbidden|accessNotConfigured|SERVICE_DISABLED/i.test(detail);
+  if (isRefusal && authMode !== 'oauth') {
+    const meta = googleResourceApiKeyMeta(resourceId);
+    const label = (meta && meta.label) || shortName;
+    return `${shortName} recusou a chamada${status ? ` (${status})` : ''}: confira a chave específica de ${label} em Configurações → IA → Google Cloud (valor e restrições de API/aplicativo) e se a "${apiName}" está ativada no projeto dessa chave.${detail ? ` Detalhe do Google: ${detail}` : ''}`;
+  }
+  if (/not enabled|has not been used|disabled/i.test(detail)) {
+    return `Ative a "${apiName}" no seu Google Cloud Console.`;
+  }
+  if (isRefusal) {
+    return `${shortName} recusou a chamada${status ? ` (${status})` : ''}: confira as permissões da Conta de Serviço e se a "${apiName}" está ativada no projeto dela.${detail ? ` Detalhe do Google: ${detail}` : ''}`;
+  }
+  return `${shortName} indisponível${status ? ` (${status})` : ''}${detail ? `: ${detail}` : ''}`;
+}
+
+// POST autenticado: com chave específica do recurso, usa a chave
+// (x-goog-api-key; Translation v2 pede ?key= na URL); sem específica,
+// OAuth2 da Conta de Serviço, como antes.
+async function fetchGoogleCloudPost(url, payload, { signal = null, resourceId = '' } = {}) {
+  const specificKey = specificResourceApiKey(resourceId);
+  const headers = { 'Content-Type': 'application/json' };
+  let requestUrl = url;
+  if (specificKey) {
+    if (resourceId === 'translation') {
+      requestUrl = `${url}?key=${encodeURIComponent(specificKey)}`;
+    } else {
+      headers['x-goog-api-key'] = specificKey;
+    }
+  } else {
+    const tokenInfo = await getGoogleCloudAccessToken({ signal });
+    headers.Authorization = `Bearer ${tokenInfo.accessToken}`;
+    if (tokenInfo.projectId) {
+      headers['x-goog-user-project'] = tokenInfo.projectId;
+    }
   }
 
-  const resp = await fetch(url, {
+  const resp = await fetch(requestUrl, {
     method: 'POST',
     headers,
     body: JSON.stringify(payload),
@@ -47,10 +129,10 @@ async function fetchWithOAuth2(url, payload, { signal = null } = {}) {
   });
 
   const json = await resp.json().catch(() => null);
-  if (resp.status === 401) {
+  if (resp.status === 401 && !specificKey) {
     clearGoogleCloudTokenCache();
   }
-  return { resp, json };
+  return { resp, json, usedSpecificKey: Boolean(specificKey), specificKey };
 }
 
 // ============================================================================
@@ -90,13 +172,13 @@ export async function transcribeAudioBlobWithCloudStt(blob, {
     };
     if (enc.sampleRateHertz) config.sampleRateHertz = enc.sampleRateHertz;
 
-    const { resp, json } = await fetchWithOAuth2(
+    const { resp, json, usedSpecificKey, specificKey } = await fetchGoogleCloudPost(
       'https://speech.googleapis.com/v1/speech:recognize',
       {
         config,
         audio: { content: audioBase64 }
       },
-      { signal }
+      { signal, resourceId: 'stt' }
     );
 
     if (!resp.ok) {
@@ -104,9 +186,12 @@ export async function transcribeAudioBlobWithCloudStt(blob, {
       return {
         ok: false,
         code: `HTTP_${resp.status}`,
-        reason: /not enabled|has not been used/i.test(apiMsg)
-          ? 'Ative a "Cloud Speech-to-Text API" no seu Google Cloud Console.'
-          : `Speech-to-Text indisponível (${resp.status}): ${apiMsg}`
+        reason: resourceErrorReason('stt', {
+          status: resp.status,
+          apiMsg,
+          authMode: usedSpecificKey ? 'specific' : 'oauth',
+          apiKey: specificKey
+        })
       };
     }
 
@@ -133,7 +218,7 @@ export async function transcribeAudioBlobWithCloudStt(blob, {
     return {
       ok: false,
       code: 'ERROR',
-      reason: (err && err.message) || 'Falha ao transcrever áudio.'
+      reason: redactApiKey((err && err.message) || 'Falha ao transcrever áudio.', specificResourceApiKey('stt'))
     };
   }
 }
@@ -166,10 +251,10 @@ export async function translateTextsWithCloudTranslation(texts, {
       body.source = sourceLang;
     }
 
-    const { resp, json } = await fetchWithOAuth2(
+    const { resp, json, usedSpecificKey, specificKey } = await fetchGoogleCloudPost(
       'https://translation.googleapis.com/language/translate/v2',
       body,
-      { signal }
+      { signal, resourceId: 'translation' }
     );
 
     if (!resp.ok) {
@@ -177,9 +262,12 @@ export async function translateTextsWithCloudTranslation(texts, {
       return {
         ok: false,
         code: `HTTP_${resp.status}`,
-        reason: /not enabled|has not been used/i.test(apiMsg)
-          ? 'Ative a "Cloud Translation API" no seu Google Cloud Console.'
-          : `Cloud Translation indisponível (${resp.status}): ${apiMsg}`
+        reason: resourceErrorReason('translation', {
+          status: resp.status,
+          apiMsg,
+          authMode: usedSpecificKey ? 'specific' : 'oauth',
+          apiKey: specificKey
+        })
       };
     }
 
@@ -201,7 +289,7 @@ export async function translateTextsWithCloudTranslation(texts, {
     return {
       ok: false,
       code: 'ERROR',
-      reason: (err && err.message) || 'Falha ao chamar Cloud Translation.'
+      reason: redactApiKey((err && err.message) || 'Falha ao chamar Cloud Translation.', specificResourceApiKey('translation'))
     };
   }
 }
@@ -225,7 +313,7 @@ export async function ocrImageWithCloudVision(imageBase64OrDataUrl, {
   }
 
   try {
-    const { resp, json } = await fetchWithOAuth2(
+    const { resp, json, usedSpecificKey, specificKey } = await fetchGoogleCloudPost(
       'https://vision.googleapis.com/v1/images:annotate',
       {
         requests: [
@@ -236,7 +324,7 @@ export async function ocrImageWithCloudVision(imageBase64OrDataUrl, {
           }
         ]
       },
-      { signal }
+      { signal, resourceId: 'vision' }
     );
 
     if (!resp.ok) {
@@ -244,15 +332,26 @@ export async function ocrImageWithCloudVision(imageBase64OrDataUrl, {
       return {
         ok: false,
         code: `HTTP_${resp.status}`,
-        reason: /not enabled|has not been used/i.test(apiMsg)
-          ? 'Ative a "Cloud Vision API" no seu Google Cloud Console.'
-          : `Cloud Vision indisponível (${resp.status}): ${apiMsg}`
+        reason: resourceErrorReason('vision', {
+          status: resp.status,
+          apiMsg,
+          authMode: usedSpecificKey ? 'specific' : 'oauth',
+          apiKey: specificKey
+        })
       };
     }
 
     const first = json && Array.isArray(json.responses) ? json.responses[0] : null;
     if (first && first.error && first.error.message) {
-      return { ok: false, code: 'VISION_ERROR', reason: first.error.message };
+      return {
+        ok: false,
+        code: 'VISION_ERROR',
+        reason: resourceErrorReason('vision', {
+          apiMsg: first.error.message,
+          authMode: usedSpecificKey ? 'specific' : 'oauth',
+          apiKey: specificKey
+        })
+      };
     }
 
     const text = String(
@@ -276,7 +375,7 @@ export async function ocrImageWithCloudVision(imageBase64OrDataUrl, {
     return {
       ok: false,
       code: 'ERROR',
-      reason: (err && err.message) || 'Falha no OCR do Google Cloud Vision.'
+      reason: redactApiKey((err && err.message) || 'Falha no OCR do Google Cloud Vision.', specificResourceApiKey('vision'))
     };
   }
 }
@@ -302,7 +401,7 @@ export async function analyzeEntitiesWithCloudNl(text, {
   }
 
   try {
-    const { resp, json } = await fetchWithOAuth2(
+    const { resp, json, usedSpecificKey, specificKey } = await fetchGoogleCloudPost(
       'https://language.googleapis.com/v1/documents:analyzeEntities',
       {
         document: {
@@ -312,7 +411,7 @@ export async function analyzeEntitiesWithCloudNl(text, {
         },
         encodingType: 'UTF8'
       },
-      { signal }
+      { signal, resourceId: 'naturalLanguage' }
     );
 
     if (!resp.ok) {
@@ -320,9 +419,12 @@ export async function analyzeEntitiesWithCloudNl(text, {
       return {
         ok: false,
         code: `HTTP_${resp.status}`,
-        reason: /not enabled|has not been used/i.test(apiMsg)
-          ? 'Ative a "Cloud Natural Language API" no seu Google Cloud Console.'
-          : `Natural Language indisponível (${resp.status}): ${apiMsg}`
+        reason: resourceErrorReason('naturalLanguage', {
+          status: resp.status,
+          apiMsg,
+          authMode: usedSpecificKey ? 'specific' : 'oauth',
+          apiKey: specificKey
+        })
       };
     }
 
@@ -356,7 +458,7 @@ export async function analyzeEntitiesWithCloudNl(text, {
     return {
       ok: false,
       code: 'ERROR',
-      reason: (err && err.message) || 'Falha ao analisar texto.'
+      reason: redactApiKey((err && err.message) || 'Falha ao analisar texto.', specificResourceApiKey('naturalLanguage'))
     };
   }
 }
@@ -369,30 +471,34 @@ export async function analyzeEntitiesWithCloudNl(text, {
 // 'maps' como qualquer outra chamada: checa ANTES de gerar a URL (trava de
 // 95% da franquia grátis, custo zero com créditos Pro desligados; a checagem
 // também barra serviço desativado, offline e falta de chave) e registra o
-// uso ao gerar. Bloqueado/sem chave/offline retorna '' — quem chama
-// (map-place-card.js) simplesmente não mostra a imagem e mantém os links
-// externos do Google Maps, que não consomem franquia.
-function authorizeGoogleMapsImageUrl(lat, lon) {
+// uso ao gerar. A chave é a do recurso ('mapsStatic' / 'streetView'):
+// específica > geral > Pro, sem fallback Free (como antes). Bloqueado/sem
+// chave/offline retorna '' — quem chama (map-place-card.js) simplesmente não
+// mostra a imagem e mantém os links externos do Google Maps, que não
+// consomem franquia; recusa da imagem em si não tem canal de erro aqui (o
+// <img> some), então a orientação de conferir chave/API ativada vale para
+// Elevation/Books/YouTube, que retornam motivo.
+function authorizeGoogleMapsImageUrl(lat, lon, resourceId) {
   const la = Number(lat);
   const lo = Number(lon);
   if (!Number.isFinite(la) || !Number.isFinite(lo)) return null;
   const quota = checkGoogleCloudServiceQuota('maps', 1);
   if (!quota.allowed) return null;
-  const { apiKey } = resolveGooglePublicApiKey({ allowFreeFallback: false });
+  const { apiKey } = resolveGoogleResourceApiKey(resourceId, { allowFreeFallback: false });
   if (!apiKey) return null;
   recordGoogleCloudServiceUsage('maps', 1);
   return { la, lo, apiKey };
 }
 
 export function buildGoogleMapsStaticSatelliteUrl(lat, lon, { zoom = 14, width = 600, height = 280, maptype = 'hybrid' } = {}) {
-  const auth = authorizeGoogleMapsImageUrl(lat, lon);
+  const auth = authorizeGoogleMapsImageUrl(lat, lon, 'mapsStatic');
   if (!auth) return '';
   const { la, lo, apiKey } = auth;
   return `https://maps.googleapis.com/maps/api/staticmap?center=${la},${lo}&zoom=${zoom}&size=${width}x${height}&scale=2&maptype=${maptype}&markers=color:red%7C${la},${lo}&key=${encodeURIComponent(apiKey)}`;
 }
 
 export function buildGoogleMapsStreetViewImageUrl(lat, lon, { width = 600, height = 280, fov = 90 } = {}) {
-  const auth = authorizeGoogleMapsImageUrl(lat, lon);
+  const auth = authorizeGoogleMapsImageUrl(lat, lon, 'streetView');
   if (!auth) return '';
   const { la, lo, apiKey } = auth;
   return `https://maps.googleapis.com/maps/api/streetview?size=${width}x${height}&location=${la},${lo}&fov=${fov}&source=outdoor&key=${encodeURIComponent(apiKey)}`;
@@ -426,7 +532,8 @@ export async function fetchGoogleMapsElevationProfile(points, { samples = 24, si
     return { ok: false, code: quota.code, reason: quota.reason };
   }
 
-  const { apiKey } = resolveGooglePublicApiKey({ allowFreeFallback: false });
+  // Chave do recurso 'elevation': específica > geral > Pro, sem Free.
+  const { apiKey } = resolveGoogleResourceApiKey('elevation', { allowFreeFallback: false });
   // Limita a 20 vértices na URL para manter requisição curta
   const step = Math.max(1, Math.ceil(valid.length / 20));
   const sampledVerts = valid.filter((_, idx) => idx % step === 0 || idx === valid.length - 1);
@@ -441,9 +548,12 @@ export async function fetchGoogleMapsElevationProfile(points, { samples = 24, si
       return {
         ok: false,
         code: 'MAPS_ELEVATION_ERROR',
-        reason: /not authorized|REQUEST_DENIED/i.test(msg)
-          ? 'Ative a "Elevation API" no Google Cloud Console para ver o perfil de relevo real.'
-          : `Elevation API indisponível: ${msg}`
+        reason: resourceErrorReason('elevation', {
+          status: resp.ok ? 0 : resp.status,
+          apiMsg: msg,
+          authMode: 'apikey',
+          apiKey
+        })
       };
     }
 
@@ -482,7 +592,7 @@ export async function fetchGoogleMapsElevationProfile(points, { samples = 24, si
     return {
       ok: false,
       code: 'NETWORK_ERROR',
-      reason: (err && err.message) || 'Falha ao consultar relevo no Google Maps.'
+      reason: redactApiKey((err && err.message) || 'Falha ao consultar relevo no Google Maps.', apiKey)
     };
   }
 }
@@ -505,14 +615,18 @@ export async function searchGoogleBooksCatalog({ title = '', author = '', maxRes
     return { ok: false, code: quota.code, reason: quota.reason };
   }
 
-  const { apiKey } = resolveGooglePublicApiKey({ allowFreeFallback: true });
+  // Chave do recurso 'books': específica > geral > Pro > Free (como hoje);
+  // sem nenhuma, chamada pública anônima.
+  const { apiKey } = resolveGoogleResourceApiKey('books', { allowFreeFallback: true });
   const keyParam = apiKey ? `&key=${encodeURIComponent(apiKey)}` : '';
   const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(query)}&maxResults=${Math.max(1, Math.min(12, maxResults))}&printType=books${keyParam}`;
 
   try {
     let resp = await fetch(url, { signal });
+    let triedAnonymous = false;
     // Se a chave tiver restrição da Books API, tenta chamada pública anônima (também gratuita!)
     if ((resp.status === 400 || resp.status === 403) && keyParam) {
+      triedAnonymous = true;
       resp = await fetch(
         `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(query)}&maxResults=${Math.max(1, Math.min(12, maxResults))}&printType=books`,
         { signal }
@@ -522,7 +636,19 @@ export async function searchGoogleBooksCatalog({ title = '', author = '', maxRes
     const json = await resp.json().catch(() => null);
     if (!resp.ok) {
       const msg = (json && json.error && json.error.message) || `HTTP ${resp.status}`;
-      return { ok: false, code: `HTTP_${resp.status}`, reason: `Google Books indisponível: ${msg}` };
+      const base = resourceErrorReason('books', {
+        status: resp.status,
+        apiMsg: msg,
+        authMode: 'apikey',
+        apiKey
+      });
+      return {
+        ok: false,
+        code: `HTTP_${resp.status}`,
+        reason: triedAnonymous
+          ? `${base} A tentativa pública anônima (sem chave) também não funcionou.`
+          : base
+      };
     }
 
     const items = (Array.isArray(json && json.items) ? json.items : []).map((it) => {
@@ -555,7 +681,7 @@ export async function searchGoogleBooksCatalog({ title = '', author = '', maxRes
     return {
       ok: false,
       code: 'NETWORK_ERROR',
-      reason: (err && err.message) || 'Falha ao consultar Google Books.'
+      reason: redactApiKey((err && err.message) || 'Falha ao consultar Google Books.', apiKey)
     };
   }
 }
@@ -575,7 +701,8 @@ export async function searchYouTubeBibleVideos(query, { maxResults = 6, signal =
     return { ok: false, code: quota.code, reason: quota.reason };
   }
 
-  const { apiKey } = resolveGooglePublicApiKey({ allowFreeFallback: true });
+  // Chave do recurso 'youtube': específica > geral > Pro > Free (como hoje).
+  const { apiKey } = resolveGoogleResourceApiKey('youtube', { allowFreeFallback: true });
   const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&relevanceLanguage=pt&maxResults=${Math.max(1, Math.min(10, maxResults))}&q=${encodeURIComponent(cleanQuery)}&key=${encodeURIComponent(apiKey)}`;
 
   try {
@@ -586,9 +713,12 @@ export async function searchYouTubeBibleVideos(query, { maxResults = 6, signal =
       return {
         ok: false,
         code: `HTTP_${resp.status}`,
-        reason: /not been used|disabled|accessNotConfigured/i.test(msg)
-          ? 'Ative a "YouTube Data API v3" no seu Google Cloud Console.'
-          : `YouTube API indisponível (${resp.status}): ${msg}`
+        reason: resourceErrorReason('youtube', {
+          status: resp.status,
+          apiMsg: msg,
+          authMode: 'apikey',
+          apiKey
+        })
       };
     }
 
@@ -613,7 +743,7 @@ export async function searchYouTubeBibleVideos(query, { maxResults = 6, signal =
     return {
       ok: false,
       code: 'NETWORK_ERROR',
-      reason: (err && err.message) || 'Falha ao buscar vídeos no YouTube.'
+      reason: redactApiKey((err && err.message) || 'Falha ao buscar vídeos no YouTube.', apiKey)
     };
   }
 }
