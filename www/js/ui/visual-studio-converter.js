@@ -122,8 +122,8 @@ function ensureConverterStyles() {
     .vs-conv-result-box {
       padding: 14px;
       border-radius: 10px;
-      border: 1.5px solid var(--accent, #274c77);
-      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+      border: 1.5px solid var(--accent);
+      background: var(--accent-soft);
       display: flex;
       flex-direction: column;
       gap: 4px;
@@ -131,7 +131,7 @@ function ensureConverterStyles() {
     .vs-conv-result-val {
       font-size: 20px;
       font-weight: 800;
-      color: var(--accent, #274c77);
+      color: var(--accent);
       line-height: 1.25;
     }
     .vs-conv-grid {

@@ -83,7 +83,7 @@ export function createDataPackagesSection({ onToast } = {}) {
           ${pkg.sourceUrl ? ` • <a href="${escapeHtml(pkg.sourceUrl)}" target="_blank" rel="noopener noreferrer">Fonte oficial</a>` : ''}
         </p>
         ${isBusy ? `<div style="height:8px;border-radius:999px;background:rgba(127,127,127,.25);overflow:hidden;margin-bottom:8px;">
-          <div style="height:100%;width:${pct}%;background:var(--accent,#2563eb);transition:width .2s;"></div>
+          <div style="height:100%;width:${pct}%;background:var(--accent);transition:width .2s;"></div>
         </div>` : ''}
         <div class="browser-actions" style="margin:0;">
           ${isBusy
@@ -110,7 +110,7 @@ export function createDataPackagesSection({ onToast } = {}) {
           <strong>Tópicos de Nave</strong>. Sem custo e sem chave. Cada pacote mostra
           tamanho, licença e crédito da fonte.
         </p>
-        ${lastError ? `<p class="row-sub" style="margin:8px 0 0;color:var(--danger,#b42318);">${escapeHtml(lastError)}</p>` : ''}
+        ${lastError ? `<p class="row-sub" style="margin:8px 0 0;color:var(--danger);">${escapeHtml(lastError)}</p>` : ''}
       </div>
       ${packages.map(packageCardHtml).join('')}
     `;

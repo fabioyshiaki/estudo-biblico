@@ -121,7 +121,7 @@ function ensureInsertDialogStyles() {
     .eri-tab.is-active {
       background: var(--accent);
       border-color: var(--accent);
-      color: var(--accent-text, #fff);
+      color: var(--accent-text);
     }
     .eri-body {
       flex: 1 1 auto;
@@ -170,7 +170,7 @@ function ensureInsertDialogStyles() {
     .eri-btn--primary {
       background: var(--accent);
       border-color: var(--accent);
-      color: var(--accent-text, #fff);
+      color: var(--accent-text);
     }
     .eri-preview {
       border-radius: 10px;
@@ -356,7 +356,7 @@ export function openResourceInsertDialog({
     const plainBody = linesPlain.join(' ');
     const plainText = `${refTitle} (${modLabel})\n"${plainBody}"`;
     const htmlBlock =
-      `<blockquote style="margin:10px 0;padding:8px 12px;border-left:3.5px solid var(--accent, #274c77);background:var(--bg-app, #f5f1e8);border-radius:6px;">` +
+      `<blockquote style="margin:10px 0;padding:8px 12px;border-left:3.5px solid var(--accent);background:var(--bg-app, #f5f1e8);border-radius:6px;">` +
         `<div style="font-weight:700;font-size:0.92em;margin-bottom:4px;">${escapeHtml(refTitle)} (${escapeHtml(modLabel)})</div>` +
         `<div>${escapeHtml(plainBody)}</div>` +
       '</blockquote><p><br></p>';

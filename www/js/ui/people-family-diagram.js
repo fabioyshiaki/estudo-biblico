@@ -443,7 +443,7 @@ export function buildFamilyDiagramLayout(context, expandedChildIds = new Set()) 
 export function renderFamilyDiagramSvgContent(layout) {
   if (!layout) return { linksSvg: '', nodesSvg: '' };
 
-  const labelHaloStyle = 'paint-order:stroke;stroke:var(--bg-main,#ffffff);stroke-width:4px;stroke-linejoin:round;';
+  const labelHaloStyle = 'paint-order:stroke;stroke:var(--bg-surface);stroke-width:4px;stroke-linejoin:round;';
 
   const normalLinksSvg = layout.links.map((lk) => {
     const d = makeBezierPath(lk.x1, lk.y1, lk.x2, lk.y2);

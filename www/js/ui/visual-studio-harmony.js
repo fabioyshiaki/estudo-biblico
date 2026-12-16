@@ -131,7 +131,7 @@ function ensureHarmonyStyles() {
       width: 100%;
       overflow-x: auto;
       border-radius: 10px;
-      border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
+      border: 1px solid var(--border);
     }
     .vs-harm-table {
       width: 100%;
@@ -141,16 +141,16 @@ function ensureHarmonyStyles() {
     }
     .vs-harm-table th {
       padding: 8px 8px;
-      background: var(--bg-app, #f7f5f0);
-      color: var(--text-muted, #626d7a);
+      background: var(--bg-app);
+      color: var(--text-muted);
       font-size: 11px;
-      text-transform: uppercase;
-      border-bottom: 1px solid var(--border, rgba(0, 0, 0, 0.1));
+      text-transform: none;
+      border-bottom: 1px solid var(--border);
       text-align: left;
     }
     .vs-harm-table td {
       padding: 7px 8px;
-      border-bottom: 1px solid var(--border, rgba(0, 0, 0, 0.07));
+      border-bottom: 1px solid var(--border);
       vertical-align: middle;
     }
     .vs-harm-ref {
@@ -158,14 +158,14 @@ function ensureHarmonyStyles() {
       padding: 3px 7px;
       border-radius: 6px;
       border: 1px solid rgba(37, 97, 160, 0.3);
-      background: var(--bg-app, #f7f5f0);
-      color: var(--accent, #2561a0);
+      background: var(--bg-app);
+      color: var(--accent);
       font-size: 11.5px;
       font-weight: 800;
       cursor: pointer;
       white-space: nowrap;
     }
-    .vs-harm-empty { color: var(--text-muted, #94a3b8); opacity: 0.45; font-size: 12px; }
+    .vs-harm-empty { color: var(--text-muted); opacity: 0.45; font-size: 12px; }
     .vs-harm-tag {
       display: inline-block;
       padding: 1px 6px;
@@ -179,13 +179,13 @@ function ensureHarmonyStyles() {
       width: 100%;
       overflow-x: auto;
       border-radius: 12px;
-      border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
-      background: var(--bg-app, #f7f5f0);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
       padding: 8px;
       -webkit-overflow-scrolling: touch;
     }
     [data-theme="dark"] .vs-harm-flow-stage {
-      background: #10151c;
+      background: var(--bg-app);
     }
   `;
   document.head.appendChild(style);
@@ -226,12 +226,12 @@ function buildParallelsFlowSvgHtml(events, selectedIdx) {
     const startGuideX = isShared ? CONVERGE_X : LANE_X[presentKeys[0]];
     nodesHtml.push(`
       <g data-harm-sel="${idx}" style="cursor:pointer;">
-        ${isSel ? `<rect x="12" y="${y - 11}" width="${W - 24}" height="22" rx="6" fill="var(--accent,#2561a0)" fill-opacity="0.12"></rect>` : ''}
+        ${isSel ? `<rect x="12" y="${y - 11}" width="${W - 24}" height="22" rx="6" fill="var(--accent)" fill-opacity="0.12"></rect>` : ''}
         <line x1="${startGuideX}" y1="${y}" x2="${LABEL_X - 8}" y2="${y}" stroke="currentColor" stroke-opacity="${isSel ? '0.35' : '0.12'}" stroke-dasharray="2 2"></line>
         ${isShared
-          ? `<circle cx="${CONVERGE_X}" cy="${y}" r="${isSel ? 7 : 5.2}" fill="${getCoverageType(ev).color}" stroke="var(--bg-surface,#fff)" stroke-width="2"></circle>`
-          : `<circle cx="${LANE_X[presentKeys[0]]}" cy="${y}" r="${isSel ? 6.5 : 4.5}" fill="${GOSPEL_META.find((g) => g.key === presentKeys[0]).color}" stroke="var(--bg-surface,#fff)" stroke-width="1.8"></circle>`}
-        <text x="${LABEL_X}" y="${y + 4}" font-size="11.2" font-weight="${isSel ? '900' : '600'}" fill="${isSel ? 'var(--accent,#2561a0)' : 'currentColor'}">
+          ? `<circle cx="${CONVERGE_X}" cy="${y}" r="${isSel ? 7 : 5.2}" fill="${getCoverageType(ev).color}" stroke="var(--bg-surface)" stroke-width="2"></circle>`
+          : `<circle cx="${LANE_X[presentKeys[0]]}" cy="${y}" r="${isSel ? 6.5 : 4.5}" fill="${GOSPEL_META.find((g) => g.key === presentKeys[0]).color}" stroke="var(--bg-surface)" stroke-width="1.8"></circle>`}
+        <text x="${LABEL_X}" y="${y + 4}" font-size="11.2" font-weight="${isSel ? '900' : '600'}" fill="${isSel ? 'var(--accent)' : 'currentColor'}">
           ${escapeHtml(ev.title.length > 52 ? `${ev.title.slice(0, 50)}…` : ev.title)}
         </text>
       </g>
@@ -258,7 +258,7 @@ function buildParallelsFlowSvgHtml(events, selectedIdx) {
           <text x="${LANE_X[g.key]}" y="16" text-anchor="middle" font-size="11" font-weight="900" fill="${g.color}">${g.abbr}</text>
           <line x1="${LANE_X[g.key]}" y1="22" x2="${LANE_X[g.key]}" y2="${H - 10}" stroke="${g.color}" stroke-opacity="0.12" stroke-width="1"></line>
         `).join('')}
-        <text x="${LABEL_X}" y="16" font-size="11" font-weight="800" fill="var(--text-muted,#64748b)">PERÍCOPE / EVENTO (toque para abrir referências)</text>
+        <text x="${LABEL_X}" y="16" font-size="11" font-weight="800" fill="var(--text-muted)">PERÍCOPE / EVENTO (toque para abrir referências)</text>
         ${curvesHtml}
         ${nodesHtml.join('')}
       </svg>
@@ -447,7 +447,7 @@ export function renderHarmonyTab(containerEl, {
       ${docked ? '' : buildControlsHtml()}
 
       ${viewMode === 'flow' && selEv ? `
-        <section class="vs-card" style="border:1.5px solid var(--accent,#2561a0);">
+        <section class="vs-card" style="border:1.5px solid var(--accent);">
           <div class="vs-card-head">
             <div>
               <div style="font-size:15px;font-weight:900;">${escapeHtml(selEv.title)}</div>

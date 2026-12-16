@@ -2,7 +2,7 @@
 :root[data-theme="paper"] {
   --sn-chapter-fg: #1b6b46;
   --sn-chapter-bg: rgba(27, 107, 70, 0.10);
-  --sn-commentary-fg: #1d5fa7;
+  --sn-commentary-fg: var(--accent);
   --sn-commentary-bg: rgba(29, 95, 167, 0.10);
   --sn-reference-fg: #6b3fa0;
   --sn-reference-bg: rgba(107, 63, 160, 0.10);
@@ -10,7 +10,7 @@
   --sn-sermon-bg: rgba(159, 82, 12, 0.11);
   --sn-red: #b42318;
   --sn-green: #166534;
-  --sn-blue: #1d5fa7;
+  --sn-blue: var(--accent);
   --sn-amber: #9a500d;
   --sn-purple: #6b3fa0;
 }
@@ -24,7 +24,7 @@
   --sn-reference-bg: rgba(109, 40, 217, 0.10);
   --sn-sermon-fg: #b45309;
   --sn-sermon-bg: rgba(180, 83, 9, 0.11);
-  --sn-red: #b91c1c;
+  --sn-red: var(--danger);
   --sn-green: #15803d;
   --sn-blue: #1d5bb8;
   --sn-amber: #b45309;
@@ -378,7 +378,7 @@
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
+  text-transform: none;
   color: var(--text-muted);
 }
 

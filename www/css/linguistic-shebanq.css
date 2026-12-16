@@ -1,7 +1,7 @@
 :root,
 :root[data-theme="paper"] {
-  --shb-card-bg: #ffffff;
-  --shb-card-border: #dcd4c6;
+  --shb-card-bg: var(--bg-surface);
+  --shb-card-border: var(--border);
   --shb-divider: #e3dbce;
   --shb-translit-color: #5c7a29;
   --shb-lemma-color: #6b6257;
@@ -27,8 +27,8 @@
 }
 
 :root[data-theme="light"] {
-  --shb-card-bg: #ffffff;
-  --shb-card-border: #d7dee8;
+  --shb-card-bg: var(--bg-surface);
+  --shb-card-border: var(--border);
   --shb-divider: #e1e7f0;
   --shb-translit-color: #4f7322;
   --shb-lemma-color: #5a6678;
@@ -54,8 +54,8 @@
 }
 
 :root[data-theme="sepia"] {
-  --shb-card-bg: #faf4e8;
-  --shb-card-border: #d2c2a8;
+  --shb-card-bg: var(--bg-surface);
+  --shb-card-border: var(--border);
   --shb-divider: #dfd1b8;
   --shb-translit-color: #5b7223;
   --shb-lemma-color: #685844;

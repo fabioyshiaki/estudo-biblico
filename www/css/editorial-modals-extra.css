@@ -401,12 +401,10 @@ html[data-theme] body .lookup-fab-btn {
    =========================== */
 html[data-theme] body .pt-overlay {
   background: rgba(15, 18, 24, 0.44) !important;
-  backdrop-filter: blur(2px);
 }
 
 html[data-theme] body .pt-overlay.ws-docked-overlay {
   background: var(--bg-app) !important;
-  backdrop-filter: none !important;
 }
 
 html[data-theme] body .pt-modal {
@@ -684,7 +682,6 @@ html[data-theme] body .pt-back-fab.hidden {
    =========================== */
 html[data-theme] body .xr-overlay {
   background: rgba(15, 18, 24, 0.44) !important;
-  backdrop-filter: blur(2px);
 }
 
 html[data-theme] body .xr-modal {

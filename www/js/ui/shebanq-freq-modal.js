@@ -73,8 +73,8 @@ function ensureShebanqFreqModalStyles() {
       flex-wrap: wrap;
       padding: 10px 12px;
       border-radius: 10px;
-      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.1));
-      background: var(--bg-surface, #f7f6f2);
+      border: 1px solid var(--border-color);
+      background: var(--bg-surface);
     }
     .shbf-word-col {
       display: flex;
@@ -89,7 +89,7 @@ function ensureShebanqFreqModalStyles() {
     }
     .shbf-sub {
       font-size: 12.5px;
-      color: var(--text-muted, #5f6975);
+      color: var(--text-muted);
     }
     .shbf-pill {
       padding: 4px 10px;
@@ -98,19 +98,19 @@ function ensureShebanqFreqModalStyles() {
       font-weight: 700;
       border: 1px solid rgba(37, 97, 160, 0.34);
       background: rgba(37, 97, 160, 0.1);
-      color: #2561a0;
+      color: var(--accent);
       white-space: nowrap;
     }
     [data-theme="dark"] .shbf-pill {
       border-color: rgba(140, 194, 255, 0.36);
       background: rgba(140, 194, 255, 0.14);
-      color: #8cc2ff;
+      color: var(--accent);
     }
     .shbf-card {
       padding: 10px 12px;
       border-radius: 10px;
-      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.1));
-      background: var(--bg-main, #ffffff);
+      border: 1px solid var(--border-color);
+      background: var(--bg-main);
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -118,9 +118,9 @@ function ensureShebanqFreqModalStyles() {
     .shbf-card-title {
       font-size: 11px;
       font-weight: 700;
-      text-transform: uppercase;
+      text-transform: none;
       letter-spacing: 0.04em;
-      color: var(--text-muted, #66707d);
+      color: var(--text-muted);
     }
     .shbf-stat-row {
       display: flex;
@@ -138,17 +138,17 @@ function ensureShebanqFreqModalStyles() {
       border-radius: 6px;
       font-size: 12.5px;
       font-weight: 700;
-      background: var(--bg-surface, #f2f1ed);
-      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.1));
-      color: var(--text-main, #1f242b);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      color: var(--text-main);
       flex-shrink: 0;
     }
     .shbf-note {
       font-size: 12px;
       line-height: 1.45;
-      color: var(--text-muted, #606a76);
+      color: var(--text-muted);
       padding-top: 6px;
-      border-top: 1px solid var(--border-color, rgba(0, 0, 0, 0.08));
+      border-top: 1px solid var(--border-color);
     }
     .shbf-dest-list {
       display: flex;
@@ -163,9 +163,9 @@ function ensureShebanqFreqModalStyles() {
       width: 100%;
       padding: 8px 10px;
       border-radius: 8px;
-      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
-      background: var(--bg-surface, #f8f7f4);
-      color: var(--text-main, #1f242b);
+      border: 1px solid var(--border-color);
+      background: var(--bg-surface);
+      color: var(--text-main);
       text-align: left;
       cursor: pointer;
     }
@@ -181,27 +181,27 @@ function ensureShebanqFreqModalStyles() {
     .shbf-dest-title {
       font-size: 13px;
       font-weight: 600;
-      color: #2561a0;
+      color: var(--accent);
     }
     [data-theme="dark"] .shbf-dest-title {
-      color: #8cc2ff;
+      color: var(--accent);
     }
     .shbf-dest-sub {
       font-size: 11.5px;
-      color: var(--text-muted, #636d79);
+      color: var(--text-muted);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
     .shbf-dest-arrow {
       font-size: 16px;
-      color: var(--text-muted, #76808c);
+      color: var(--text-muted);
       flex-shrink: 0;
     }
     .shbf-none {
       font-size: 12.5px;
       line-height: 1.45;
-      color: var(--text-muted, #66707d);
+      color: var(--text-muted);
     }
   `;
   document.head.appendChild(style);

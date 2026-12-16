@@ -391,7 +391,7 @@ export function renderMiraclesTab(containerEl, {
             return `
               <article style="padding:12px;border-radius:10px;border:1px solid var(--border);border-left:4px solid ${dom.color};background:var(--bg-app);display:flex;flex-direction:column;gap:6px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
-                  <span style="font-size:12px;font-weight:700;text-transform:uppercase;color:${dom.color};">${escapeHtml(dom.label)}</span>
+                  <span style="font-size:12px;font-weight:700;text-transform:none;color:${dom.color};">${escapeHtml(dom.label)}</span>
                   <span style="font-size:12px;font-weight:600;color:var(--text-muted);">${escapeHtml(m.performer)}</span>
                 </div>
                 <strong>${escapeHtml(m.title)}</strong>

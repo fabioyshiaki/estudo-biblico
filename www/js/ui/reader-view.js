@@ -162,7 +162,7 @@ function ensureShebanqActionStyles() {
     .shb-freq,
     .shb-freq.is-clickable {
       cursor: pointer;
-      color: var(--accent, #2561a0);
+      color: var(--accent);
       text-decoration: underline dotted rgba(37, 97, 160, 0.55);
       text-underline-offset: 2px;
       border-radius: 4px;
@@ -180,14 +180,14 @@ function ensureShebanqActionStyles() {
     [data-theme="midnight"] .shb-freq.is-clickable,
     [data-theme="oled"] .shb-freq,
     [data-theme="oled"] .shb-freq.is-clickable {
-      color: #8cc2ff;
+      color: var(--accent);
       text-decoration-color: rgba(140, 194, 255, 0.55);
     }
     [data-theme="sepia"] .shb-freq,
     [data-theme="sepia"] .shb-freq.is-clickable,
     [data-theme="parchment"] .shb-freq,
     [data-theme="parchment"] .shb-freq.is-clickable {
-      color: #7c4a1d;
+      color: var(--accent);
       text-decoration-color: rgba(124, 74, 29, 0.52);
     }
     .shb-lemma.is-clickable {

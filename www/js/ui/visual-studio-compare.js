@@ -13,9 +13,9 @@ export function ensureVisualCompareStyles() {
     .vs-cmp-side-box {
       padding: 10px;
       border-radius: 11px;
-      border: 1px solid var(--border, rgba(0, 0, 0, 0.12));
+      border: 1px solid var(--border);
       border-top-width: 3px;
-      background: var(--bg-app, #f7f5f0);
+      background: var(--bg-app);
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -25,7 +25,7 @@ export function ensureVisualCompareStyles() {
     .vs-cmp-side-label {
       font-size: 12px;
       font-weight: 800;
-      text-transform: uppercase;
+      text-transform: none;
     }
     .vs-cmp-side-box--a .vs-cmp-side-label { color: #2563eb; }
     .vs-cmp-side-box--b .vs-cmp-side-label { color: #0d9488; }
@@ -36,8 +36,8 @@ export function ensureVisualCompareStyles() {
     }
     .vs-cmp-word-details {
       border-radius: 9px;
-      border: 1px solid var(--border, rgba(0, 0, 0, 0.09));
-      background: var(--bg-app, #f7f5f0);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
       overflow: hidden;
     }
     .vs-cmp-word-summary {
@@ -52,8 +52,8 @@ export function ensureVisualCompareStyles() {
     .vs-cmp-word-summary::-webkit-details-marker { display: none; }
     .vs-cmp-word-body {
       padding: 8px 10px 10px;
-      border-top: 1px solid var(--border, rgba(0, 0, 0, 0.08));
-      background: var(--bg-surface, #ffffff);
+      border-top: 1px solid var(--border);
+      background: var(--bg-surface);
       display: flex;
       flex-direction: column;
       gap: 6px;

@@ -52,7 +52,7 @@ html[data-theme] body .secondary-btn {
 
 html[data-theme] body .danger-btn {
   background: rgba(185, 28, 28, 0.10) !important;
-  color: #b91c1c !important;
+  color: var(--danger) !important;
   border: 1px solid rgba(185, 28, 28, 0.28) !important;
 }
 
@@ -67,7 +67,6 @@ html[data-theme="dark"] body .danger-btn {
    =========================== */
 html[data-theme] body .modal-backdrop {
   background: rgba(15, 18, 24, 0.44) !important;
-  backdrop-filter: blur(2px);
   padding: 18px !important;
 }
 

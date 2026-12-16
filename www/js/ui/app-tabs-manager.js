@@ -146,8 +146,6 @@ export function ensureAppTabsStyles() {
       inset: 0;
       z-index: 1640;
       background: rgba(12, 15, 22, 0.62);
-      backdrop-filter: blur(5px);
-      -webkit-backdrop-filter: blur(5px);
       display: flex;
       flex-direction: column;
       padding: env(safe-area-inset-top, 10px) 12px env(safe-area-inset-bottom, 14px);
@@ -162,7 +160,7 @@ export function ensureAppTabsStyles() {
       flex-direction: column;
       border-radius: 16px;
       border: 1px solid var(--border);
-      background: var(--bg-app, var(--bg-surface));
+      background: var(--bg-app);
       color: var(--text-main);
       box-shadow: 0 22px 48px rgba(0, 0, 0, 0.34);
       overflow: hidden;
@@ -243,7 +241,7 @@ export function ensureAppTabsStyles() {
       padding: 2px 6px;
       border-radius: 999px;
       background: rgba(217, 119, 6, 0.14);
-      color: #b45309;
+      color: var(--text-muted);
       font-size: 10px;
       font-weight: 700;
       letter-spacing: 0.01em;
@@ -254,7 +252,7 @@ export function ensureAppTabsStyles() {
       width: 6px;
       height: 6px;
       border-radius: 50%;
-      background: #d97706;
+      background: var(--text-muted);
       animation: appTabPinPulse 1.3s ease-in-out infinite;
     }
     .app-tab-card-head {
@@ -263,7 +261,7 @@ export function ensureAppTabsStyles() {
       gap: 6px;
       padding: 7px 8px;
       border-bottom: 1px solid var(--border);
-      background: var(--bg-elevated, var(--bg-surface));
+      background: var(--bg-elevated);
       min-height: 34px;
       box-sizing: border-box;
     }

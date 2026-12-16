@@ -55,15 +55,15 @@ export function ensureHebrewLexiconPanelStyles() {
       min-height: 36px;
       padding: 6px 11px;
       border-radius: 8px;
-      border: 1.5px solid var(--border, rgba(31, 35, 40, 0.2));
-      background: var(--bg-surface, #ffffff);
-      color: var(--text-main, #1f2328);
+      border: 1.5px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 13.4px;
     }
     .mac-bdb-input:focus {
       outline: none;
-      border-color: #7c3aed;
+      border-color: var(--accent);
     }
     .mac-bdb-chip-list {
       display: flex;
@@ -76,21 +76,21 @@ export function ensureHebrewLexiconPanelStyles() {
       align-items: center;
       padding: 6px 10px;
       border-radius: 9px;
-      border: 1.5px solid var(--border, rgba(31, 35, 40, 0.16));
-      background: var(--bg-surface, #ffffff);
-      color: var(--text-main, #1f2328);
+      border: 1.5px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
       cursor: pointer;
       gap: 2px;
       min-width: 78px;
       max-width: 170px;
     }
     .mac-bdb-word-chip.is-selected {
-      border-color: #7c3aed;
+      border-color: var(--accent);
       background: rgba(124, 58, 237, 0.11);
-      box-shadow: 0 0 0 1.5px #7c3aed;
+      box-shadow: 0 0 0 1.5px var(--accent);
     }
     .mac-bdb-word-chip.is-root {
-      border-top: 3px solid #7c3aed;
+      border-top: 3px solid var(--accent);
     }
     .mac-bdb-heb {
       direction: rtl;
@@ -100,7 +100,7 @@ export function ensureHebrewLexiconPanelStyles() {
     }
     .mac-bdb-sub {
       font-size: 10.6px;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
       max-width: 150px;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -121,25 +121,25 @@ export function ensureHebrewLexiconPanelStyles() {
     .mac-bdb-entry-text {
       padding: 10px 12px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      background: var(--bg-app, #f5f1e8);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
       font-size: 13px;
       line-height: 1.58;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       user-select: text;
       word-break: break-word;
     }
     .mac-bdb-entry-text--pt {
-      border-left: 4px solid #059669;
+      border-left: 4px solid var(--accent);
       background: rgba(5, 150, 105, 0.06);
     }
     .mac-bdb-search-item {
       width: 100%;
       padding: 8px 10px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
       font-family: inherit;
       text-align: left;
       cursor: pointer;
@@ -149,7 +149,7 @@ export function ensureHebrewLexiconPanelStyles() {
       gap: 10px;
     }
     .mac-bdb-search-item.is-active {
-      border-color: #7c3aed;
+      border-color: var(--accent);
       background: rgba(124, 58, 237, 0.1);
     }
     .mac-bdb-refs-wrap {
@@ -504,13 +504,13 @@ export function createHebrewLexiconPanelController({
       : '';
 
     return `
-      <section class="mac-card mac-card--accent" style="border-color:#7c3aed;">
+      <section class="mac-card mac-card--accent" style="border-color:var(--accent);">
         <div class="mac-card-head">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span class="mac-bdb-heb" style="font-size:24px;">${escapeHtml(lemmaTitle)}</span>
             <span class="mac-bdb-badge">${escapeHtml(langPt)}</span>
             ${b && b.isRoot ? '<span class="mac-bdb-badge" style="--bdb-col:#059669;">Raiz Principal</span>' : ''}
-            ${posPt ? `<span style="font-size:12px;font-weight:700;color:#7c3aed;">${escapeHtml(posPt)}</span>` : ''}
+            ${posPt ? `<span style="font-size:12px;font-weight:700;color:var(--accent);">${escapeHtml(posPt)}</span>` : ''}
           </div>
           <button type="button" class="mac-btn mac-btn--sm${hasPt ? '' : ' mac-btn--ok'}" id="bdb-btn-translate" ${state.trBusy ? 'disabled' : ''}>
             ${state.trBusy
@@ -519,7 +519,7 @@ export function createHebrewLexiconPanelController({
           </button>
         </div>
 
-        ${state.trError ? `<div style="font-size:12px;font-weight:700;color:#b91c1c;">${escapeHtml(state.trError)}</div>` : ''}
+        ${state.trError ? `<div style="font-size:12px;font-weight:700;color:var(--danger);">${escapeHtml(state.trError)}</div>` : ''}
 
         <div class="mac-kv-grid">
           ${kvItems.map((kv) => `
@@ -531,17 +531,17 @@ export function createHebrewLexiconPanelController({
         </div>
 
         ${showPt ? `
-          <div style="font-size:11.2px;font-weight:800;color:#047857;text-transform:uppercase;">Tradução PT-BR (Cache Off-line)</div>
+          <div style="font-size:11.2px;font-weight:800;color:var(--accent);text-transform:none;">Tradução PT-BR (Cache Off-line)</div>
           <div class="mac-bdb-entry-text mac-bdb-entry-text--pt">${formatMultilineHtml(det.translatedPt)}</div>
         ` : ''}
 
         ${showOrig && b && b.fullText ? `
-          <div style="font-size:11.2px;font-weight:800;color:#7c3aed;text-transform:uppercase;">Verbete Brown-Driver-Briggs (Original EN)</div>
+          <div style="font-size:11.2px;font-weight:800;color:var(--accent);text-transform:none;">Verbete Brown-Driver-Briggs (Original EN)</div>
           <div class="mac-bdb-entry-text">${formatMultilineHtml(b.fullText)}</div>
         ` : ''}
 
         ${showOrig && s ? `
-          <div style="font-size:11.2px;font-weight:800;color:var(--text-muted);text-transform:uppercase;">Strong ${escapeHtml(s.strongId)} (Original EN)</div>
+          <div style="font-size:11.2px;font-weight:800;color:var(--text-muted);text-transform:none;">Strong ${escapeHtml(s.strongId)} (Original EN)</div>
           <div class="mac-bdb-entry-text">
             ${s.meaning ? `<div><strong>Definição:</strong> ${escapeHtml(s.meaning)}</div>` : ''}
             ${s.usage ? `<div style="margin-top:4px;"><strong>Uso:</strong> ${escapeHtml(s.usage)}</div>` : ''}
@@ -682,14 +682,14 @@ export function createHebrewLexiconPanelController({
       return '<div class="mac-card" style="text-align:center;padding:24px;">Consultando Open Scriptures (BDB Raízes AT) off-line...</div>';
     }
     if (state.error) {
-      return `<div class="mac-card"><div class="mac-card-title" style="color:#b91c1c;">Erro ao consultar BDB Raízes</div><div style="color:var(--text-muted);">${escapeHtml(state.error)}</div></div>`;
+      return `<div class="mac-card"><div class="mac-card-title" style="color:var(--danger);">Erro ao consultar BDB Raízes</div><div style="color:var(--text-muted);">${escapeHtml(state.error)}</div></div>`;
     }
     const bnd = state.bundle;
     if (!bnd || !bnd.available) {
       return '<div class="mac-card">Base <code>hebrew_lexicon.db</code> não disponível no momento.</div>';
     }
 
-    const col = (state.dbInfo && state.dbInfo.accentColor) || '#7c3aed';
+    const col = (state.dbInfo && state.dbInfo.accentColor) || 'var(--accent)';
     const bannerHtml = `
       <div class="mac-ext-banner" style="--src-col:${escapeHtml(col)};">
         <div class="mac-ext-banner-head">

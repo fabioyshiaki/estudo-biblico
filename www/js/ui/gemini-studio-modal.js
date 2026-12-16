@@ -58,8 +58,8 @@ function ensureGeminiModalStyles() {
       z-index: 1250;
       display: flex;
       flex-direction: column;
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
+      background: var(--bg-app);
+      color: var(--text-main);
     }
     .ai-header {
       display: flex;
@@ -67,8 +67,8 @@ function ensureGeminiModalStyles() {
       justify-content: space-between;
       gap: 8px;
       padding: 8px 12px;
-      background: var(--bg-surface, #fbf9f4);
-      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.11));
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border);
       flex-shrink: 0;
     }
     .ai-header-left {
@@ -97,8 +97,8 @@ function ensureGeminiModalStyles() {
       gap: 8px;
       flex-wrap: wrap;
       padding: 7px 12px;
-      background: var(--bg-surface, #fbf9f4);
-      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.1));
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border);
       flex-shrink: 0;
     }
     .ai-pill-group {
@@ -110,9 +110,9 @@ function ensureGeminiModalStyles() {
     .ai-pill-lbl {
       font-size: 11px;
       font-weight: 700;
-      color: var(--text-muted, #5d646d);
+      color: var(--text-muted);
       margin-right: 2px;
-      text-transform: uppercase;
+      text-transform: none;
       letter-spacing: 0.03em;
     }
     .ai-main {
@@ -132,9 +132,9 @@ function ensureGeminiModalStyles() {
     .ai-shortcut-btn {
       padding: 12px 14px;
       border-radius: 10px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
       text-align: left;
       cursor: pointer;
       display: flex;
@@ -143,15 +143,15 @@ function ensureGeminiModalStyles() {
       transition: border-color 0.14s ease, background 0.14s ease;
     }
     .ai-shortcut-btn:active {
-      border-color: var(--accent, #274c77);
-      background: var(--accent-soft, rgba(39, 76, 119, 0.08));
+      border-color: var(--accent);
+      background: var(--accent-soft);
     }
-    .ai-shortcut-title { font-size: 14.5px; font-weight: 700; color: var(--text-main, #1f2328); }
-    .ai-shortcut-sub { font-size: 12.8px; color: var(--text-muted, #5d646d); line-height: 1.45; }
+    .ai-shortcut-title { font-size: 14.5px; font-weight: 700; color: var(--text-main); }
+    .ai-shortcut-sub { font-size: 12.8px; color: var(--text-muted); line-height: 1.45; }
     .ai-msg {
       padding: 12px 14px;
       border-radius: 11px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.11));
+      border: 1px solid var(--border);
       display: flex;
       flex-direction: column;
       gap: 7px;
@@ -160,11 +160,11 @@ function ensureGeminiModalStyles() {
       margin: 0 auto;
     }
     .ai-msg--user {
-      background: var(--accent-soft, rgba(39, 76, 119, 0.09));
+      background: var(--accent-soft);
       border-color: rgba(39, 76, 119, 0.22);
     }
     .ai-msg--model {
-      background: var(--bg-surface, #fbf9f4);
+      background: var(--bg-surface);
     }
     .ai-msg-head {
       display: flex;
@@ -173,16 +173,16 @@ function ensureGeminiModalStyles() {
       gap: 8px;
       flex-wrap: wrap;
       font-size: 11.5px;
-      color: var(--text-muted, #5d646d);
+      color: var(--text-muted);
     }
-    .ai-msg-role { font-weight: 700; color: var(--accent, #274c77); }
+    .ai-msg-role { font-weight: 700; color: var(--accent); }
     .ai-trace-box {
       padding: 6px 10px;
       border-radius: 8px;
-      background: var(--bg-app, #f5f1e8);
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.09));
+      background: var(--bg-app);
+      border: 1px solid var(--border);
       font-size: 11.5px;
-      color: var(--text-muted, #5d646d);
+      color: var(--text-muted);
     }
     .ai-status-card {
       max-width: 780px;
@@ -190,8 +190,8 @@ function ensureGeminiModalStyles() {
       margin: 0 auto;
       padding: 11px 13px;
       border-radius: 10px;
-      border: 1px solid var(--accent, #274c77);
-      background: var(--bg-surface, #fbf9f4);
+      border: 1px solid var(--accent);
+      background: var(--bg-surface);
       display: flex;
       flex-direction: column;
       gap: 5px;
@@ -200,8 +200,8 @@ function ensureGeminiModalStyles() {
     .ai-composer {
       flex-shrink: 0;
       padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px));
-      background: var(--bg-surface, #fbf9f4);
-      border-top: 1px solid var(--border, rgba(31, 35, 40, 0.11));
+      background: var(--bg-surface);
+      border-top: 1px solid var(--border);
       display: flex;
       flex-direction: column;
       gap: 6px;
@@ -220,9 +220,9 @@ function ensureGeminiModalStyles() {
       max-height: 125px;
       padding: 9px 11px;
       border-radius: 10px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 14px;
       line-height: 1.4;
@@ -238,7 +238,7 @@ function ensureGeminiModalStyles() {
       gap: 8px;
       padding: 5px 10px;
       border-radius: 8px;
-      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+      background: var(--accent-soft);
       border: 1px solid rgba(39, 76, 119, 0.25);
       font-size: 12px;
       font-weight: 600;
@@ -252,9 +252,9 @@ function ensureGeminiModalStyles() {
       gap: 11px;
     }
     .ai-voice-active {
-      background: #b91c1c !important;
-      color: #ffffff !important;
-      border-color: #b91c1c !important;
+      background: var(--danger) !important;
+      color: var(--accent-text) !important;
+      border-color: var(--danger) !important;
     }
     .ai-cam-backdrop {
       position: fixed;
@@ -272,7 +272,7 @@ function ensureGeminiModalStyles() {
       width: min(100%, 640px);
       max-height: 70dvh;
       border-radius: 12px;
-      background: #000;
+      background: var(--bg-app);
       object-fit: contain;
     }
     .ai-cam-bar {
@@ -1067,7 +1067,7 @@ export function openGeminiStudioModal({
 
     const errHtml = errorBanner
       ? `
-        <div class="vs-card" style="max-width:780px;width:100%;margin:0 auto;border-color:#b91c1c;color:#b91c1c;font-size:13.5px;font-weight:600;">
+        <div class="vs-card" style="max-width:780px;width:100%;margin:0 auto;border-color:var(--danger);color:var(--danger);font-size:13.5px;font-weight:600;">
           <div>${escapeHtml(errorBanner)}</div>
           ${!hasGeminiApiKey() ? '<div><button type="button" class="vs-chip-btn is-active" data-ai-open-app-settings="1">Abrir Configurações → IA</button></div>' : ''}
         </div>

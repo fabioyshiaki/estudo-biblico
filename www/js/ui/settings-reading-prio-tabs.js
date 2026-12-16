@@ -132,10 +132,9 @@ export function createReadingPrioDataTabs({
     const showVerseBadges = prefs.showVerseBadges !== false;
 
     const themes = [
-      { id: 'paper', label: 'Papel' },
       { id: 'light', label: 'Claro' },
       { id: 'sepia', label: 'Sépia' },
-      { id: 'dark', label: 'Noturno' }
+      { id: 'dark', label: 'Escuro' }
     ];
 
     const lineHeights = [
@@ -472,7 +471,7 @@ export function createReadingPrioDataTabs({
       <div class="settings-card">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
           <div class="row-title">Backup na Nuvem (Google Drive)</div>
-          <span style="font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:6px;border:1px solid var(--border);background:${connected ? 'rgba(21,128,61,0.14)' : 'var(--bg-app)'};color:${connected ? '#15803d' : 'var(--text-muted)'};">
+          <span style="font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:6px;border:1px solid var(--border);background:${connected ? 'rgba(21,128,61,0.14)' : 'var(--bg-app)'};color:${connected ? 'var(--accent)' : 'var(--text-muted)'};">
             ${connected ? 'Conectado' : 'Não conectado'}
           </span>
         </div>
@@ -495,7 +494,7 @@ export function createReadingPrioDataTabs({
         ` : ''}
 
         ${driveError ? `
-          <div class="browser-path" style="margin:0 0 9px;border-color:#b91c1c;color:#b91c1c;font-weight:600;">
+          <div class="browser-path" style="margin:0 0 9px;border-color:var(--danger);color:var(--danger);font-weight:600;">
             ${escapeHtml(driveError)}
           </div>
         ` : ''}

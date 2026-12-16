@@ -110,16 +110,16 @@ export function ensureExternalDbsPanelStyles() {
       gap: 6px;
       padding: 7px 14px;
       overflow-x: auto;
-      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      background: var(--bg-app, #f5f1e8);
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-app);
       flex-shrink: 0;
     }
     .mac-src-bar-lbl {
       font-size: 10.8px;
       font-weight: 800;
-      text-transform: uppercase;
+      text-transform: none;
       letter-spacing: 0.04em;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
       white-space: nowrap;
       flex-shrink: 0;
     }
@@ -130,9 +130,9 @@ export function ensureExternalDbsPanelStyles() {
       min-height: 29px;
       padding: 3px 10px;
       border-radius: 999px;
-      border: 1.5px solid var(--border, rgba(31, 35, 40, 0.18));
-      background: var(--bg-surface, #ffffff);
-      color: var(--text-main, #1f2328);
+      border: 1.5px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 11.8px;
       font-weight: 700;
@@ -141,8 +141,8 @@ export function ensureExternalDbsPanelStyles() {
       flex-shrink: 0;
     }
     .mac-src-pill.is-active {
-      background: var(--src-col, var(--accent, #274c77));
-      border-color: var(--src-col, var(--accent, #274c77));
+      background: var(--src-col, var(--accent));
+      border-color: var(--src-col, var(--accent));
       color: #ffffff;
     }
     .mac-src-pill-tag {
@@ -151,20 +151,20 @@ export function ensureExternalDbsPanelStyles() {
       padding: 1px 5px;
       border-radius: 999px;
       background: rgba(31, 35, 40, 0.08);
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
     }
     .mac-src-pill.is-active .mac-src-pill-tag {
       background: rgba(255, 255, 255, 0.24);
-      color: #ffffff;
+      color: var(--accent-text);
     }
 
     /* Faixa de atribuição de autoria e licença da fonte ativa */
     .mac-ext-banner {
       padding: 9px 12px;
       border-radius: 10px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      border: 1px solid var(--border);
       border-left: 4px solid var(--src-col, #0284c7);
-      background: var(--bg-app, #f5f1e8);
+      background: var(--bg-app);
       display: flex;
       flex-direction: column;
       gap: 4px;
@@ -185,16 +185,16 @@ export function ensureExternalDbsPanelStyles() {
     }
     .mac-ext-banner-meta {
       font-size: 11.2px;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
     }
     .mac-lxx-fulltext {
       padding: 10px 12px;
       border-radius: 9px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-surface, #ffffff);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
       font-size: 18px;
       line-height: 1.65;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       user-select: text;
     }
     .mac-ext-vjump-row {
@@ -227,7 +227,7 @@ export function buildSourceSwitcherBarHtml({
       <span class="mac-src-bar-lbl">Fonte:</span>
       <button type="button"
         class="mac-src-pill${activeSourceId === 'clear_bible' ? ' is-active' : ''}"
-        style="--src-col:var(--accent, #274c77);"
+        style="--src-col:var(--accent);"
         data-mac-source-id="clear_bible"
         title="Base Clear-Bible (macula_bible.db)">
         <span>${escapeHtml(clearLabel)}</span>
@@ -825,7 +825,7 @@ export function createExternalDbPanelController({
 
   function buildLxxBodyHtml() {
     const bnd = state.bundle;
-    const col = (state.dbInfo && state.dbInfo.accentColor) || '#0284c7';
+    const col = (state.dbInfo && state.dbInfo.accentColor) || 'var(--accent)';
     const isDeviatedFromOrigin =
       state.viewBook !== (Number(book) || 1) ||
       state.viewChapter !== (Number(chapter) || 1) ||
@@ -1090,7 +1090,7 @@ export function createExternalDbPanelController({
       return `<div class="mac-card" style="text-align:center;padding:24px;">Consultando ${escapeHtml((state.dbInfo && state.dbInfo.displayName) || 'base externa')} off-line...</div>`;
     }
     if (state.error) {
-      return `<div class="mac-card"><div class="mac-card-title" style="color:#b91c1c;">Erro ao consultar base externa</div><div style="color:var(--text-muted);">${escapeHtml(state.error)}</div></div>`;
+      return `<div class="mac-card"><div class="mac-card-title" style="color:var(--danger);">Erro ao consultar base externa</div><div style="color:var(--text-muted);">${escapeHtml(state.error)}</div></div>`;
     }
     if (!state.bundle) {
       return '<div class="mac-card">Selecione uma fonte acima para consultar.</div>';

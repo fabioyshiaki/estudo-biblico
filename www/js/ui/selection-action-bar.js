@@ -137,7 +137,7 @@ export function ensureSelectionActionBarStyles() {
       padding: 4px 5px;
       border-radius: 12px;
       border: 1px solid var(--border);
-      background: var(--bg-elevated, var(--bg-surface));
+      background: var(--bg-elevated);
       color: var(--text-main);
       box-shadow: 0 10px 28px rgba(15, 18, 24, 0.16), 0 2px 6px rgba(15, 18, 24, 0.08);
       font-family: var(--font-ui);
@@ -192,7 +192,7 @@ export function ensureSelectionActionBarStyles() {
       padding: 5px 0;
       border-radius: 12px;
       border: 1px solid var(--border);
-      background: var(--bg-elevated, var(--bg-surface));
+      background: var(--bg-elevated);
       color: var(--text-main);
       box-shadow: 0 12px 30px rgba(15, 18, 24, 0.18), 0 2px 6px rgba(15, 18, 24, 0.08);
       font-family: var(--font-ui);

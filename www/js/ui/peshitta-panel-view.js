@@ -42,24 +42,24 @@ export function ensurePeshittaPanelStyles() {
     .mac-pesh-fulltext {
       padding: 11px 13px;
       border-radius: 9px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-surface, #ffffff);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
       direction: rtl;
       text-align: right;
       font-size: 23px;
       line-height: 1.9;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       user-select: text;
     }
     .mac-pesh-translit-line {
       margin-top: 6px;
       padding-top: 6px;
-      border-top: 1px dashed var(--border, rgba(31, 35, 40, 0.15));
+      border-top: 1px dashed var(--border);
       direction: ltr;
       text-align: left;
       font-size: 12.6px;
       line-height: 1.5;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
     .mac-pesh-tr-box {
@@ -72,20 +72,20 @@ export function ensurePeshittaPanelStyles() {
       gap: 6px;
       font-size: 12.6px;
       line-height: 1.55;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
     }
     .mac-btn--pesh {
-      background: #9333ea;
-      border-color: #9333ea;
-      color: #ffffff;
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-text);
     }
     .mac-pesh-badge {
       display: inline-flex;
       align-items: center;
       padding: 1px 7px;
       border-radius: 999px;
-      background: #9333ea;
-      color: #ffffff;
+      background: var(--accent);
+      color: var(--accent-text);
       font-size: 10px;
       font-weight: 800;
       line-height: 1.45;
@@ -280,14 +280,14 @@ export function createPeshittaPanelController({
       return '<div class="mac-card" style="text-align:center;padding:24px;">Consultando Peshitta Siríaca (ETCBC) off-line...</div>';
     }
     if (state.error) {
-      return `<div class="mac-card"><div class="mac-card-title" style="color:#b91c1c;">Erro ao consultar Peshitta</div><div style="color:var(--text-muted);">${escapeHtml(state.error)}</div></div>`;
+      return `<div class="mac-card"><div class="mac-card-title" style="color:var(--danger);">Erro ao consultar Peshitta</div><div style="color:var(--text-muted);">${escapeHtml(state.error)}</div></div>`;
     }
     const bnd = state.bundle;
     if (!bnd || !bnd.available) {
       return '<div class="mac-card">Base <code>etcbc_peshitta.db</code> não disponível no momento.</div>';
     }
 
-    const col = (state.dbInfo && state.dbInfo.accentColor) || '#9333ea';
+    const col = (state.dbInfo && state.dbInfo.accentColor) || 'var(--accent)';
     const isDeviated =
       state.viewBook !== (Number(book) || 1) ||
       state.viewChapter !== (Number(chapter) || 1) ||
@@ -347,7 +347,7 @@ export function createPeshittaPanelController({
       <div class="mac-pesh-tr-box">
         <div class="mac-card-head">
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            <span style="font-size:11.2px;font-weight:800;text-transform:uppercase;color:#7e22ce;">
+            <span style="font-size:11.2px;font-weight:800;text-transform:none;color:var(--accent);">
               Tradução &amp; Glossário Siríaco (PT-BR)
             </span>
             ${bnd.isTranslatedPt && showTranslationBox ? '<span class="mac-pesh-badge">PT-BR</span>' : ''}
@@ -361,8 +361,8 @@ export function createPeshittaPanelController({
               : (bnd.isTranslatedPt ? 'Retraduzir' : 'Traduzir versículo (PT-BR)')}
           </button>
         </div>
-        ${state.trStatus ? `<div style="font-size:12px;font-weight:700;color:#7e22ce;">${escapeHtml(state.trStatus)}</div>` : ''}
-        ${state.trError ? `<div style="font-size:12px;font-weight:700;color:#b91c1c;">${escapeHtml(state.trError)}</div>` : ''}
+        ${state.trStatus ? `<div style="font-size:12px;font-weight:700;color:var(--accent);">${escapeHtml(state.trStatus)}</div>` : ''}
+        ${state.trError ? `<div style="font-size:12px;font-weight:700;color:var(--danger);">${escapeHtml(state.trError)}</div>` : ''}
         ${bnd.isTranslatedPt && showTranslationBox
           ? `<div>${formatMultilineHtml(bnd.translationPt)}</div>`
           : `<div style="font-size:12px;color:var(--text-muted);">

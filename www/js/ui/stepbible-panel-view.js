@@ -64,9 +64,9 @@ export function ensureStepBiblePanelStyles() {
       min-height: 30px;
       padding: 3px 10px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 12px;
       font-weight: 700;
@@ -74,18 +74,18 @@ export function ensureStepBiblePanelStyles() {
       white-space: nowrap;
     }
     .mac-step-subtab.is-active {
-      background: #059669;
-      border-color: #059669;
-      color: #ffffff;
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-text);
     }
     .mac-step-fulltext {
       padding: 10px 12px;
       border-radius: 9px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-surface, #ffffff);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
       font-size: 18px;
       line-height: 1.65;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       user-select: text;
     }
     .mac-step-fulltext.is-rtl {
@@ -113,22 +113,22 @@ export function ensureStepBiblePanelStyles() {
       font-size: 9.4px;
       font-weight: 800;
       line-height: 1.48;
-      color: #ffffff;
+      color: var(--accent-text);
       white-space: nowrap;
     }
     .mac-step-badge--hom {
-      background: #059669;
+      background: var(--accent);
     }
     .mac-step-badge--var {
       background: var(--var-col, #c2410c);
     }
     .mac-step-badge--ed {
-      background: #274c77;
+      background: var(--accent);
       font-size: 10.2px;
       padding: 1px 7px;
     }
     .mac-step-badge--lang {
-      background: #047857;
+      background: var(--accent);
       font-size: 9.5px;
       padding: 1px 6px;
     }
@@ -139,7 +139,7 @@ export function ensureStepBiblePanelStyles() {
       background: rgba(5, 150, 105, 0.06);
       font-size: 12.6px;
       line-height: 1.5;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       display: flex;
       flex-direction: column;
       gap: 6px;
@@ -147,31 +147,31 @@ export function ensureStepBiblePanelStyles() {
     .mac-step-orig-block {
       margin-top: 4px;
       padding-top: 6px;
-      border-top: 1px dashed var(--border, rgba(31, 35, 40, 0.2));
+      border-top: 1px dashed var(--border);
       font-size: 11.8px;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
       line-height: 1.45;
     }
     .mac-step-hom-item {
       padding: 9px 10px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-surface, #ffffff);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
       display: flex;
       flex-direction: column;
       gap: 4px;
     }
     .mac-step-hom-item.is-current {
-      border-color: #059669;
+      border-color: var(--accent);
       background: rgba(5, 150, 105, 0.08);
-      box-shadow: inset 3px 0 0 #059669;
+      box-shadow: inset 3px 0 0 var(--accent);
     }
     .mac-step-var-card {
       padding: 10px 11px;
       border-radius: 9px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      border: 1px solid var(--border);
       border-left: 4px solid var(--var-col, #c2410c);
-      background: var(--bg-app, #f5f1e8);
+      background: var(--bg-app);
       display: flex;
       flex-direction: column;
       gap: 5px;
@@ -179,9 +179,9 @@ export function ensureStepBiblePanelStyles() {
     .mac-step-pn-card {
       padding: 10px 11px;
       border-radius: 9px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      border: 1px solid var(--border);
       border-left: 4px solid var(--pn-col, #2563eb);
-      background: var(--bg-app, #f5f1e8);
+      background: var(--bg-app);
       display: flex;
       flex-direction: column;
       gap: 6px;
@@ -189,7 +189,7 @@ export function ensureStepBiblePanelStyles() {
     .mac-step-pn-desc {
       font-size: 12.5px;
       line-height: 1.55;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
     }
     .mac-step-inline-link {
       display: inline;
@@ -198,7 +198,7 @@ export function ensureStepBiblePanelStyles() {
       border: none;
       border-radius: 4px;
       background: rgba(39, 76, 119, 0.13);
-      color: var(--accent, #274c77);
+      color: var(--accent);
       font-family: inherit;
       font-size: inherit;
       font-weight: 700;
@@ -208,16 +208,16 @@ export function ensureStepBiblePanelStyles() {
     }
     .mac-step-inline-link--strong {
       background: rgba(5, 150, 105, 0.13);
-      color: #047857;
+      color: var(--accent);
     }
     .mac-step-legend {
       padding: 8px 10px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      background: var(--bg-app, #f5f1e8);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
       font-size: 11.6px;
       line-height: 1.45;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
     }
     .mac-step-tr-alert {
       padding: 7px 10px;
@@ -227,12 +227,12 @@ export function ensureStepBiblePanelStyles() {
     }
     .mac-step-tr-alert--info {
       background: rgba(5, 150, 105, 0.1);
-      color: #047857;
+      color: var(--accent);
       border: 1px solid rgba(5, 150, 105, 0.3);
     }
     .mac-step-tr-alert--err {
       background: rgba(185, 28, 28, 0.08);
-      color: #b91c1c;
+      color: var(--danger);
       border: 1px solid rgba(185, 28, 28, 0.28);
     }
   `;
@@ -545,7 +545,7 @@ export function createStepBiblePanelController({
     }
 
     const tok = tokens[state.selectedTokenIdx] || tokens[0];
-    const col = (state.dbInfo && state.dbInfo.accentColor) || '#059669';
+    const col = (state.dbInfo && state.dbInfo.accentColor) || 'var(--accent)';
     const lex = tok.lexiconEntry || null;
     const anyTrBusy = Boolean(state.trLexBusyCode || state.trTipnrBusy);
 
@@ -592,7 +592,7 @@ export function createStepBiblePanelController({
         <div class="mac-step-meaning-box">
           <div class="mac-card-head">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              <span style="font-size:11px;font-weight:800;text-transform:uppercase;color:#047857;">
+              <span style="font-size:11px;font-weight:800;text-transform:none;color:var(--accent);">
                 Léxico ${bnd.testament === 'OT' ? 'TBESH (Hebraico/Aramaico)' : 'TBESG (Grego)'} — ${escapeHtml(lexCode)}
               </span>
               ${lexIsShowingPt ? '<span class="mac-step-badge mac-step-badge--lang">PT-BR</span>' : ''}
@@ -836,7 +836,7 @@ export function createStepBiblePanelController({
         }).join('')
       : `
         <div class="mac-card">
-          <div class="mac-card-title" style="color:#047857;">Consenso textual neste versículo</div>
+          <div class="mac-card-title" style="color:var(--accent);">Consenso textual neste versículo</div>
           <div style="color:var(--text-muted);">
             Nenhuma divergência entre as tradições catalogadas pelo STEPBible foi sinalizada em ${escapeHtml(bnd.refPt)}.
           </div>
@@ -851,7 +851,7 @@ export function createStepBiblePanelController({
             ${tokens.map((t, idx) => `
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:7px;background:var(--bg-app);border:1px solid var(--border);font-size:12.2px;">
                 <span><strong>${idx + 1}. ${escapeHtml(t.surface)}</strong>${t.dstrong ? ` <span style="color:var(--text-muted);">(${escapeHtml(t.dstrong)})</span>` : ''}</span>
-                <span style="font-weight:700;color:${t.isRealVariant ? escapeHtml(t.variantBadgeColor || '#c2410c') : '#047857'};">${escapeHtml(t.isRealVariant ? (t.variantBadgePt || t.editionTag) : (t.editionTag || (isNT ? 'NKO' : 'L')))}</span>
+                <span style="font-weight:700;color:${t.isRealVariant ? escapeHtml(t.variantBadgeColor || '#c2410c') : 'var(--accent)'};">${escapeHtml(t.isRealVariant ? (t.variantBadgePt || t.editionTag) : (t.editionTag || (isNT ? 'NKO' : 'L')))}</span>
               </div>
             `).join('')}
           </div>
@@ -972,14 +972,14 @@ export function createStepBiblePanelController({
       return '<div class="mac-card" style="text-align:center;padding:24px;">Consultando STEPBible (Tyndale House) off-line...</div>';
     }
     if (state.error) {
-      return `<div class="mac-card"><div class="mac-card-title" style="color:#b91c1c;">Erro ao consultar STEPBible</div><div style="color:var(--text-muted);">${escapeHtml(state.error)}</div></div>`;
+      return `<div class="mac-card"><div class="mac-card-title" style="color:var(--danger);">Erro ao consultar STEPBible</div><div style="color:var(--text-muted);">${escapeHtml(state.error)}</div></div>`;
     }
     const bnd = state.bundle;
     if (!bnd || !bnd.available) {
       return '<div class="mac-card">Base <code>stepbible_data.db</code> não disponível no momento.</div>';
     }
 
-    const col = (state.dbInfo && state.dbInfo.accentColor) || '#059669';
+    const col = (state.dbInfo && state.dbInfo.accentColor) || 'var(--accent)';
     const isDeviated =
       state.viewBook !== (Number(book) || 1) ||
       state.viewChapter !== (Number(chapter) || 1) ||

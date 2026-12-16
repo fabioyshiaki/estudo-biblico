@@ -49,8 +49,8 @@ export function ensurePeopleTopbarMenuStyles() {
       overflow-y: auto;
       border-radius: var(--ds-radius-lg, 14px);
       border: 1px solid var(--ds-border, var(--border));
-      background: var(--ds-surface, var(--bg-surface, #fbf9f4));
-      color: var(--text-main, #1f2328);
+      background: var(--ds-surface, var(--bg-surface));
+      color: var(--text-main);
       box-shadow: var(--ds-shadow-popover, 0 16px 40px rgba(0, 0, 0, 0.34));
       padding: 6px 0;
       font-family: var(--font-ui, system-ui, sans-serif);
@@ -76,9 +76,9 @@ export function ensurePeopleTopbarMenuStyles() {
       padding: 8px 14px 4px;
       font-size: 11px;
       font-weight: 700;
-      text-transform: uppercase;
+      text-transform: none;
       letter-spacing: 0.05em;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
     }
     .pt-menu-item {
       width: 100%;
@@ -86,7 +86,7 @@ export function ensurePeopleTopbarMenuStyles() {
       padding: 8px 14px;
       border: 0;
       background: transparent;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 13.6px;
       font-weight: 600;
@@ -101,13 +101,13 @@ export function ensurePeopleTopbarMenuStyles() {
       background: var(--ds-surface-hover, var(--bg-app));
     }
     .pt-menu-item.is-active {
-      color: var(--accent, #274c77);
-      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+      color: var(--accent);
+      background: var(--accent-soft);
     }
     .pt-menu-badge {
       font-size: 12px;
       font-weight: 700;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
       max-width: 146px;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -116,7 +116,7 @@ export function ensurePeopleTopbarMenuStyles() {
       font-variant-numeric: tabular-nums;
     }
     .pt-menu-item.is-active .pt-menu-badge {
-      color: var(--accent, #274c77);
+      color: var(--accent);
     }
     .pt-menu-search-head {
       padding: 10px 12px;
@@ -170,7 +170,7 @@ export function ensurePeopleTopbarMenuStyles() {
       padding: 4px 9px;
       border-radius: var(--ds-radius-sm, 8px);
       border: 1px solid var(--ds-border, var(--border));
-      background: var(--ds-surface, var(--bg-main));
+      background: var(--ds-surface, var(--bg-surface));
       color: var(--text-main);
       font-family: inherit;
       font-size: 12px;
@@ -195,7 +195,7 @@ export function ensurePeopleTopbarMenuStyles() {
       overflow-y: auto;
       border: 1px solid var(--ds-border, var(--border));
       border-radius: var(--ds-radius-sm, 8px);
-      background: var(--ds-surface, var(--bg-main));
+      background: var(--ds-surface, var(--bg-surface));
       -webkit-overflow-scrolling: touch;
     }
     .pt-menu-group-row {

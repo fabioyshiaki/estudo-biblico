@@ -653,7 +653,7 @@ export function mountGeminiNotebookView({
     ` : '';
 
     const errHtml = state.errorMsg ? `
-      <div class="nb-card" style="border-color:#b91c1c;color:#b91c1c;font-size:13.2px;font-weight:600;">
+      <div class="nb-card" style="border-color:var(--danger);color:var(--danger);font-size:13.2px;font-weight:600;">
         ${escapeHtml(state.errorMsg)}
       </div>
     ` : '';

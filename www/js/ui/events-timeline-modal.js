@@ -177,8 +177,8 @@ function ensureEventsTopbarMenuStyles() {
       padding: 6px 10px;
       margin-bottom: 6px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-app, #f5f1e8);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
       font-size: 12.2px;
       line-height: 1.35;
     }
@@ -190,13 +190,13 @@ function ensureEventsTopbarMenuStyles() {
       flex-wrap: wrap;
     }
     .ev-period-banner-range {
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
       font-weight: 600;
     }
     .ev-period-banner-pos {
       font-size: 11.5px;
       font-weight: 700;
-      color: var(--accent, #274c77);
+      color: var(--accent);
       white-space: nowrap;
     }
     .ev-menu-backdrop {
@@ -213,9 +213,9 @@ function ensureEventsTopbarMenuStyles() {
       max-height: min(82vh, 580px);
       overflow-y: auto;
       border-radius: var(--v3-radius-card, 10px);
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
-      background: var(--bg-elevated, var(--bg-surface, #fbf9f4));
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-elevated, var(--bg-surface));
+      color: var(--text-main);
       box-shadow: 0 16px 40px rgba(0, 0, 0, 0.34);
       padding: 6px 0;
       font-family: var(--font-ui, system-ui, sans-serif);
@@ -224,13 +224,13 @@ function ensureEventsTopbarMenuStyles() {
       padding: 8px 14px 4px;
       font-size: 11px;
       font-weight: 700;
-      text-transform: uppercase;
+      text-transform: none;
       letter-spacing: 0.05em;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
     }
     .ev-menu-sep {
       height: 1px;
-      background: var(--border, rgba(31, 35, 40, 0.12));
+      background: var(--border);
       margin: 5px 0;
     }
     .ev-menu-search-box {
@@ -249,7 +249,7 @@ function ensureEventsTopbarMenuStyles() {
       padding: 8px 14px;
       border: 0;
       background: transparent;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 13.6px;
       font-weight: 600;
@@ -261,15 +261,15 @@ function ensureEventsTopbarMenuStyles() {
       gap: 10px;
     }
     .ev-menu-item:hover:not(:disabled) {
-      background: var(--bg-app, #f5f1e8);
+      background: var(--bg-app);
     }
     .ev-menu-item:disabled {
       opacity: 0.45;
       cursor: default;
     }
     .ev-menu-item.is-active {
-      color: var(--accent, #274c77);
-      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+      color: var(--accent);
+      background: var(--accent-soft);
     }
     .ev-menu-item-left {
       display: inline-flex;
@@ -285,7 +285,7 @@ function ensureEventsTopbarMenuStyles() {
     .ev-menu-badge {
       font-size: 11.8px;
       font-weight: 700;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
       max-width: 128px;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -293,13 +293,13 @@ function ensureEventsTopbarMenuStyles() {
       flex-shrink: 0;
     }
     .ev-menu-item.is-active .ev-menu-badge {
-      color: var(--accent, #274c77);
+      color: var(--accent);
     }
     .ev-menu-period-list {
       max-height: 210px;
       overflow-y: auto;
-      border-top: 1px solid var(--border, rgba(31, 35, 40, 0.08));
-      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.08));
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
       margin: 4px 0;
     }
   `;

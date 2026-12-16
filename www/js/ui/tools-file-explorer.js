@@ -164,8 +164,8 @@ export function ensureFileExplorerStyles() {
       flex-direction: column;
       height: 100%;
       min-height: 0;
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
+      background: var(--bg-app);
+      color: var(--text-main);
       font-family: var(--font-ui, system-ui, -apple-system, sans-serif);
     }
     .tfm-perm-banner {
@@ -177,7 +177,7 @@ export function ensureFileExplorerStyles() {
       padding: 8px 12px;
       background: rgba(217, 119, 6, 0.14);
       border-bottom: 1px solid rgba(217, 119, 6, 0.36);
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       font-size: 12.2px;
       font-weight: 600;
       flex-shrink: 0;
@@ -203,22 +203,22 @@ export function ensureFileExplorerStyles() {
       min-width: 0;
       min-height: 0;
       border-radius: 10px;
-      border: 1.5px solid var(--border, rgba(31, 35, 40, 0.16));
-      background: var(--bg-surface, #fbf9f4);
+      border: 1.5px solid var(--border);
+      background: var(--bg-surface);
       overflow: hidden;
       transition: border-color 0.14s ease, box-shadow 0.14s ease;
     }
     .tfm-pane.is-active {
-      border-color: var(--accent, #274c77);
-      box-shadow: 0 0 0 1px var(--accent-soft, rgba(39, 76, 119, 0.18));
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px var(--accent-soft);
     }
     .tfm-pane-head {
       display: flex;
       flex-direction: column;
       gap: 5px;
       padding: 7px 8px;
-      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      background: var(--bg-elevated, var(--bg-surface, #fbf9f4));
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-elevated);
       flex-shrink: 0;
     }
     .tfm-pane-top-row {
@@ -234,22 +234,22 @@ export function ensureFileExplorerStyles() {
       font-size: 10.5px;
       font-weight: 800;
       letter-spacing: 0.03em;
-      background: var(--bg-app, #ede8dc);
-      color: var(--text-muted, #5a616a);
+      background: var(--bg-app);
+      color: var(--text-muted);
       flex-shrink: 0;
     }
     .tfm-pane.is-active .tfm-pane-badge {
-      background: var(--accent, #274c77);
-      color: #ffffff;
+      background: var(--accent);
+      color: var(--accent-text);
     }
     .tfm-icon-btn {
       min-width: 28px;
       height: 28px;
       padding: 0 6px;
       border-radius: 7px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-      background: var(--bg-surface, #ffffff);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 11.5px;
       font-weight: 700;
@@ -261,9 +261,9 @@ export function ensureFileExplorerStyles() {
       flex-shrink: 0;
     }
     .tfm-icon-btn.is-on {
-      background: var(--accent-soft, rgba(39, 76, 119, 0.14));
-      border-color: var(--accent, #274c77);
-      color: var(--accent, #274c77);
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
     }
     .tfm-icon-btn:disabled {
       opacity: 0.42;
@@ -285,7 +285,7 @@ export function ensureFileExplorerStyles() {
     .tfm-crumb-btn {
       border: 0;
       background: transparent;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 11.8px;
       font-weight: 700;
@@ -295,12 +295,12 @@ export function ensureFileExplorerStyles() {
     }
     .tfm-crumb-btn:hover,
     .tfm-crumb-btn:active {
-      background: var(--accent-soft, rgba(39, 76, 119, 0.12));
-      color: var(--accent, #274c77);
+      background: var(--accent-soft);
+      color: var(--accent);
     }
     .tfm-crumb-sep {
       font-size: 11px;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
       user-select: none;
     }
     .tfm-sub-row {
@@ -316,25 +316,25 @@ export function ensureFileExplorerStyles() {
       height: 28px;
       padding: 0 8px;
       border-radius: 7px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 12px;
       outline: none;
       box-sizing: border-box;
     }
     .tfm-filter-input:focus {
-      border-color: var(--accent, #274c77);
-      background: var(--bg-surface, #ffffff);
+      border-color: var(--accent);
+      background: var(--bg-surface);
     }
     .tfm-sort-select {
       height: 28px;
       padding: 0 6px;
       border-radius: 7px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-      background-color: var(--bg-surface, #ffffff);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background-color: var(--bg-surface);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 11.5px;
       font-weight: 600;
@@ -352,9 +352,9 @@ export function ensureFileExplorerStyles() {
       display: none;
     }
     .tfm-bm-chip {
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-muted, #5a616a);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-muted);
       font-family: inherit;
       font-size: 10.8px;
       font-weight: 700;
@@ -365,9 +365,9 @@ export function ensureFileExplorerStyles() {
       flex-shrink: 0;
     }
     .tfm-bm-chip.is-current {
-      background: var(--accent-soft, rgba(39, 76, 119, 0.14));
-      border-color: var(--accent, #274c77);
-      color: var(--accent, #274c77);
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
     }
     .tfm-pane-body {
       flex: 1 1 auto;
@@ -381,7 +381,7 @@ export function ensureFileExplorerStyles() {
       padding: 18px 12px;
       text-align: center;
       font-size: 12.5px;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
       line-height: 1.48;
       display: flex;
       flex-direction: column;
@@ -394,7 +394,7 @@ export function ensureFileExplorerStyles() {
       border-radius: 8px;
       border: 1px solid rgba(217, 119, 6, 0.4);
       background: rgba(217, 119, 6, 0.1);
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       font-size: 11.5px;
       line-height: 1.4;
       display: flex;
@@ -416,21 +416,21 @@ export function ensureFileExplorerStyles() {
       padding: 6px 8px;
       border-radius: 8px;
       border: 1px solid transparent;
-      background: var(--bg-app, #f5f1e8);
+      background: var(--bg-app);
       cursor: pointer;
       user-select: none;
     }
     .tfm-row.is-selected {
-      background: var(--accent-soft, rgba(39, 76, 119, 0.15));
-      border-color: var(--accent, #274c77);
+      background: var(--accent-soft);
+      border-color: var(--accent);
     }
     .tfm-row-check {
       width: 20px;
       height: 20px;
       border-radius: 5px;
-      border: 1.5px solid var(--border, rgba(31, 35, 40, 0.28));
-      background: var(--bg-surface, #ffffff);
-      color: #ffffff;
+      border: 1.5px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--accent-text);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -442,15 +442,15 @@ export function ensureFileExplorerStyles() {
     }
     .tfm-row.is-selected .tfm-row-check,
     .tfm-card.is-selected .tfm-row-check {
-      background: var(--accent, #274c77);
-      border-color: var(--accent, #274c77);
+      background: var(--accent);
+      border-color: var(--accent);
     }
     .tfm-row-thumb {
       width: 34px;
       height: 44px;
       border-radius: 5px;
-      background: var(--bg-surface, #ffffff);
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -458,11 +458,11 @@ export function ensureFileExplorerStyles() {
       flex-shrink: 0;
       font-size: 10px;
       font-weight: 800;
-      color: var(--accent, #274c77);
+      color: var(--accent);
     }
     .tfm-row-thumb--dir {
       height: 34px;
-      color: #c27803;
+      color: var(--text-muted);
       background: rgba(217, 119, 6, 0.12);
       border-color: rgba(217, 119, 6, 0.28);
     }
@@ -482,14 +482,14 @@ export function ensureFileExplorerStyles() {
     .tfm-row-name {
       font-size: 12.8px;
       font-weight: 700;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
     .tfm-row-meta {
       font-size: 11px;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -514,16 +514,16 @@ export function ensureFileExplorerStyles() {
       flex-direction: column;
       min-width: 0;
       border-radius: 9px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-app, #f5f1e8);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
       overflow: hidden;
       cursor: pointer;
       user-select: none;
     }
     .tfm-card.is-selected {
-      border-color: var(--accent, #274c77);
-      background: var(--accent-soft, rgba(39, 76, 119, 0.14));
-      box-shadow: 0 0 0 1px var(--accent, #274c77);
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      box-shadow: 0 0 0 1px var(--accent);
     }
     .tfm-card-check-wrap {
       position: absolute;
@@ -534,8 +534,8 @@ export function ensureFileExplorerStyles() {
     .tfm-card-cover {
       width: 100%;
       aspect-ratio: 3 / 4;
-      background: var(--bg-surface, #ffffff);
-      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.1));
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -545,7 +545,7 @@ export function ensureFileExplorerStyles() {
     .tfm-card-cover--dir {
       aspect-ratio: 16 / 10;
       background: rgba(217, 119, 6, 0.1);
-      color: #b45309;
+      color: var(--text-muted);
     }
     .tfm-card-cover img {
       width: 100%;
@@ -560,7 +560,7 @@ export function ensureFileExplorerStyles() {
       padding: 1px 5px;
       border-radius: 5px;
       background: rgba(15, 23, 42, 0.78);
-      color: #ffffff;
+      color: var(--accent-text);
       font-size: 9.8px;
       font-weight: 800;
       letter-spacing: 0.04em;
@@ -576,7 +576,7 @@ export function ensureFileExplorerStyles() {
       font-size: 11.8px;
       font-weight: 700;
       line-height: 1.28;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       display: -webkit-box;
       -webkit-line-clamp: 2;
       -webkit-box-orient: vertical;
@@ -585,7 +585,7 @@ export function ensureFileExplorerStyles() {
     }
     .tfm-card-sub {
       font-size: 10.5px;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -641,8 +641,8 @@ export function ensureFileExplorerStyles() {
       aspect-ratio: 3 / 4;
       border-radius: 10px;
       overflow: hidden;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
-      background: var(--bg-app, #ede8dc);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
       box-shadow: 0 8px 22px rgba(0, 0, 0, 0.16);
       display: flex;
       align-items: center;
@@ -658,8 +658,8 @@ export function ensureFileExplorerStyles() {
       width: 100%;
       padding: 10px 11px;
       border-radius: 10px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-app, #f5f1e8);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
       display: flex;
       flex-direction: column;
       gap: 4px;
@@ -669,12 +669,12 @@ export function ensureFileExplorerStyles() {
       font-size: 14px;
       font-weight: 800;
       line-height: 1.3;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       word-break: break-word;
     }
     .tfm-doc-meta-line {
       font-size: 11.8px;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
       word-break: break-word;
     }
     .tfm-doc-actions {
@@ -692,8 +692,8 @@ export function ensureFileExplorerStyles() {
       gap: 6px;
       flex-wrap: wrap;
       padding: 7px 9px;
-      border-top: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-      background: var(--bg-surface, #fbf9f4);
+      border-top: 1px solid var(--border);
+      background: var(--bg-surface);
       flex-shrink: 0;
     }
     .tfm-action-group {
@@ -706,9 +706,9 @@ export function ensureFileExplorerStyles() {
       min-height: 31px;
       padding: 4px 9px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 11.8px;
       font-weight: 700;
@@ -723,18 +723,18 @@ export function ensureFileExplorerStyles() {
       cursor: not-allowed;
     }
     .tfm-act-btn--primary {
-      background: var(--accent, #274c77);
-      border-color: var(--accent, #274c77);
-      color: #ffffff;
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-text);
     }
     .tfm-act-btn--danger {
-      color: #c62828;
+      color: var(--danger);
       border-color: rgba(198, 40, 40, 0.42);
     }
     .tfm-act-btn--danger-armed {
-      background: #c62828;
-      border-color: #c62828;
-      color: #ffffff;
+      background: var(--danger);
+      border-color: var(--danger);
+      color: var(--accent-text);
     }
     /* DIÁLOGO INLINE */
     .tfm-dialog-backdrop {
@@ -752,9 +752,9 @@ export function ensureFileExplorerStyles() {
       max-height: 90%;
       overflow-y: auto;
       border-radius: 12px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
       padding: 14px 16px;
       box-shadow: 0 16px 40px rgba(0, 0, 0, 0.36);
       display: flex;
@@ -771,9 +771,9 @@ export function ensureFileExplorerStyles() {
       height: 38px;
       padding: 0 10px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.22));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 13.5px;
       box-sizing: border-box;
@@ -788,7 +788,7 @@ export function ensureFileExplorerStyles() {
       display: flex;
       justify-content: space-between;
       gap: 10px;
-      border-bottom: 1px dashed var(--border, rgba(31, 35, 40, 0.14));
+      border-bottom: 1px dashed var(--border);
       padding-bottom: 4px;
     }
     .tfm-props-val {
@@ -810,15 +810,15 @@ export function ensureFileExplorerStyles() {
       overflow-y: auto;
       padding: 6px;
       border-radius: 9px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-app, #f5f1e8);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
     }
     .tfm-cat-opt {
       padding: 5px 10px;
       border-radius: 999px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
-      background: var(--bg-surface, #ffffff);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 12px;
       font-weight: 600;
@@ -826,9 +826,9 @@ export function ensureFileExplorerStyles() {
       text-align: left;
     }
     .tfm-cat-opt.is-selected {
-      background: var(--accent-soft, rgba(39, 76, 119, 0.14));
-      border-color: var(--accent, #274c77);
-      color: var(--accent, #274c77);
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
       font-weight: 700;
     }
     .tfm-cat-pill {
@@ -838,9 +838,9 @@ export function ensureFileExplorerStyles() {
       border-radius: 999px;
       font-size: 10.5px;
       font-weight: 700;
-      color: var(--accent, #274c77);
-      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
-      border: 1px solid color-mix(in srgb, var(--accent, #274c77) 26%, transparent);
+      color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
       max-width: 100%;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -1189,7 +1189,7 @@ export function createToolsFileExplorer({
     }
     if (pane.error) {
       return `
-        <div class="tfm-status-msg" style="color:#c62828;">
+        <div class="tfm-status-msg" style="color:var(--danger);">
           <span>${escapeHtml(pane.error)}</span>
           ${pane.permissionMissing ? '<button type="button" class="tfm-act-btn tfm-act-btn--primary" data-tfm-req-perm="1">Conceder acesso aos arquivos</button>' : ''}
         </div>
@@ -1972,7 +1972,7 @@ export function createToolsFileExplorer({
     hostEl.innerHTML = `
       <div class="tfm-root">
         ${permBannerHtml}
-        ${busyMessage ? `<div style="padding:5px 10px;background:var(--accent);color:#fff;font-size:12px;font-weight:700;text-align:center;">${escapeHtml(busyMessage)}</div>` : ''}
+        ${busyMessage ? `<div style="padding:5px 10px;background:var(--accent);color:var(--accent-text);font-size:12px;font-weight:700;text-align:center;">${escapeHtml(busyMessage)}</div>` : ''}
         <div class="tfm-panes-grid">
           ${renderPaneHtml('left')}
           ${renderPaneHtml('right')}

@@ -106,9 +106,9 @@ function ensureInboxModalStyles() {
       flex-direction: column;
       overflow: hidden;
       border-radius: var(--v3-radius-card, 12px);
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
-      background: var(--bg-elevated, var(--bg-surface, #fbf9f4));
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-main);
       box-shadow: 0 20px 54px rgba(0, 0, 0, 0.44);
     }
     .ibox-head {
@@ -117,8 +117,8 @@ function ensureInboxModalStyles() {
       justify-content: space-between;
       gap: 10px;
       padding: 13px 16px 11px;
-      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      background: var(--bg-surface, #fbf9f4);
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-surface);
       flex-shrink: 0;
     }
     .ibox-title {
@@ -126,12 +126,12 @@ function ensureInboxModalStyles() {
       font-size: 16.5px;
       font-weight: 800;
       line-height: 1.25;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
     }
     .ibox-sub {
       margin-top: 3px;
       font-size: 12.1px;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
       word-break: break-all;
     }
     .ibox-body {
@@ -147,7 +147,7 @@ function ensureInboxModalStyles() {
     .ibox-banner {
       padding: 10px 12px;
       border-radius: 10px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      border: 1px solid var(--border);
       font-size: 12.9px;
       line-height: 1.45;
       display: flex;
@@ -163,8 +163,8 @@ function ensureInboxModalStyles() {
       border-color: rgba(217, 119, 6, 0.38);
     }
     .ibox-banner--ai {
-      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
-      border-color: var(--accent, #274c77);
+      background: var(--accent-soft);
+      border-color: var(--accent);
     }
     .ibox-ai-bar {
       display: flex;
@@ -174,8 +174,8 @@ function ensureInboxModalStyles() {
       gap: 8px;
       padding: 10px 12px;
       border-radius: 10px;
-      border: 1px solid var(--accent, #274c77);
-      background: var(--bg-surface, #fbf9f4);
+      border: 1px solid var(--accent);
+      background: var(--bg-surface);
     }
     .ibox-filter-row {
       display: flex;
@@ -194,9 +194,9 @@ function ensureInboxModalStyles() {
       min-height: 29px;
       padding: 3px 10px;
       border-radius: 999px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 11.8px;
       font-weight: 700;
@@ -204,9 +204,9 @@ function ensureInboxModalStyles() {
       white-space: nowrap;
     }
     .ibox-chip.is-active {
-      background: var(--accent, #274c77);
-      border-color: var(--accent, #274c77);
-      color: #ffffff;
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-text);
     }
     .ibox-list {
       display: flex;
@@ -216,21 +216,21 @@ function ensureInboxModalStyles() {
     .ibox-item-card {
       padding: 11px 12px;
       border-radius: 10px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      border-left: 4px solid #d97706;
-      background: var(--bg-app, #f5f1e8);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--text-muted);
+      background: var(--bg-app);
       display: flex;
       flex-direction: column;
       gap: 7px;
     }
     .ibox-item-card--move {
-      border-left-color: #059669;
+      border-left-color: var(--accent);
     }
     .ibox-item-card--delete {
-      border-left-color: #c62828;
+      border-left-color: var(--danger);
     }
     .ibox-item-card--keep {
-      border-left-color: #64748b;
+      border-left-color: var(--text-muted);
     }
     .ibox-item-head {
       display: flex;
@@ -242,23 +242,23 @@ function ensureInboxModalStyles() {
     .ibox-item-name {
       font-size: 13.8px;
       font-weight: 800;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       word-break: break-word;
     }
     .ibox-item-meta {
       font-size: 11.6px;
       font-weight: 700;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
       white-space: nowrap;
     }
     .ibox-item-samples {
       font-size: 11.6px;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
       word-break: break-word;
     }
     .ibox-item-reason {
       font-size: 12.2px;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       line-height: 1.4;
     }
     .ibox-item-controls {
@@ -273,9 +273,9 @@ function ensureInboxModalStyles() {
       min-height: 35px;
       padding: 5px 9px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
-      background: var(--bg-surface, #ffffff);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 12.6px;
       font-weight: 600;
@@ -284,9 +284,9 @@ function ensureInboxModalStyles() {
       min-height: 35px;
       padding: 5px 11px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
-      background: var(--bg-surface, #ffffff);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 12.5px;
       font-weight: 700;
@@ -302,23 +302,23 @@ function ensureInboxModalStyles() {
       cursor: not-allowed;
     }
     .ibox-btn--primary {
-      background: var(--accent, #274c77);
-      border-color: var(--accent, #274c77);
-      color: #ffffff;
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-text);
     }
     .ibox-btn--ok {
-      background: #059669;
-      border-color: #059669;
-      color: #ffffff;
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-text);
     }
     .ibox-btn--danger {
       border-color: rgba(198, 40, 40, 0.45);
-      color: #c62828;
+      color: var(--danger);
     }
     .ibox-btn--danger-armed {
-      background: #c62828;
-      border-color: #c62828;
-      color: #ffffff;
+      background: var(--danger);
+      border-color: var(--danger);
+      color: var(--accent-text);
     }
     .ibox-moved-ul {
       margin: 0;
@@ -343,8 +343,8 @@ function ensureInboxModalStyles() {
       gap: 8px;
       padding: 7px 10px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      background: var(--bg-app, #f5f1e8);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
       font-size: 12.3px;
     }
     .ibox-pill {
@@ -357,19 +357,19 @@ function ensureInboxModalStyles() {
     }
     .ibox-pill--ok {
       background: rgba(5, 150, 105, 0.16);
-      color: #059669;
+      color: var(--accent);
     }
     .ibox-pill--miss {
       background: rgba(217, 119, 6, 0.16);
-      color: #b45309;
+      color: var(--text-muted);
     }
     .ibox-pill--del {
       background: rgba(198, 40, 40, 0.15);
-      color: #c62828;
+      color: var(--danger);
     }
     .ibox-pill--keep {
       background: rgba(100, 116, 139, 0.16);
-      color: #475569;
+      color: var(--text-muted);
     }
     .ibox-foot {
       display: flex;
@@ -378,8 +378,8 @@ function ensureInboxModalStyles() {
       gap: 8px;
       flex-wrap: wrap;
       padding: 10px 16px;
-      border-top: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      background: var(--bg-surface, #fbf9f4);
+      border-top: 1px solid var(--border);
+      background: var(--bg-surface);
       flex-shrink: 0;
     }
     .ibox-foot-group {
@@ -1043,7 +1043,7 @@ export function openDownloadInboxModal({
             ${aiProgressText ? `<div class="ibox-banner ibox-banner--ai"><strong>${escapeHtml(aiProgressText)}</strong></div>` : ''}
             ${batchProgressText ? `<div class="ibox-banner ibox-banner--ai"><strong>${escapeHtml(batchProgressText)}</strong></div>` : ''}
             ${aiSummaryText ? `<div class="ibox-banner ibox-banner--ok">${escapeHtml(aiSummaryText)}</div>` : ''}
-            ${aiErrorText ? `<div class="ibox-banner ibox-banner--warn" style="color:#b91c1c;font-weight:700;">${escapeHtml(aiErrorText)}</div>` : ''}
+            ${aiErrorText ? `<div class="ibox-banner ibox-banner--warn" style="color:var(--danger);font-weight:700;">${escapeHtml(aiErrorText)}</div>` : ''}
             ${currentResult.unrecognizedTruncated ? `
               <div class="ibox-banner ibox-banner--warn">
                 Exibindo os primeiros ${currentResult.unrecognized.length} de ${totalUnrec} arquivo(s). Ao aplicar este lote, o aplicativo carregará automaticamente os restantes.

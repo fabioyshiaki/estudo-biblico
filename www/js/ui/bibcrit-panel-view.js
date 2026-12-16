@@ -41,9 +41,9 @@ export function ensureBibCritPanelStyles() {
     .mac-bc-card {
       padding: 11px 12px;
       border-radius: 9px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      border-left: 4px solid #c2410c;
-      background: var(--bg-app, #f5f1e8);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      background: var(--bg-app);
       display: flex;
       flex-direction: column;
       gap: 7px;
@@ -53,15 +53,15 @@ export function ensureBibCritPanelStyles() {
       align-items: center;
       padding: 1px 7px;
       border-radius: 999px;
-      background: #c2410c;
-      color: #ffffff;
+      background: var(--accent);
+      color: var(--accent-text);
       font-size: 10px;
       font-weight: 800;
       line-height: 1.45;
       white-space: nowrap;
     }
     .mac-bc-badge--pt {
-      background: #059669;
+      background: var(--accent);
     }
     .mac-bc-wit-grid {
       display: grid;
@@ -71,8 +71,8 @@ export function ensureBibCritPanelStyles() {
     .mac-bc-wit-box {
       padding: 7px 9px;
       border-radius: 7px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      background: var(--bg-surface, #ffffff);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
       display: flex;
       flex-direction: column;
       gap: 2px;
@@ -80,18 +80,18 @@ export function ensureBibCritPanelStyles() {
     .mac-bc-wit-code {
       font-size: 10.6px;
       font-weight: 800;
-      color: #c2410c;
+      color: var(--accent);
     }
     .mac-bc-wit-txt {
       font-size: 12.6px;
       font-weight: 600;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       word-break: break-word;
     }
     .mac-btn--bc {
-      background: #c2410c;
-      border-color: #c2410c;
-      color: #ffffff;
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-text);
     }
   `;
   document.head.appendChild(st);
@@ -251,14 +251,14 @@ export function createBibCritPanelController({
       return '<div class="mac-card" style="text-align:center;padding:24px;">Consultando BibCrit (Colação Crítica) off-line...</div>';
     }
     if (state.error) {
-      return `<div class="mac-card"><div class="mac-card-title" style="color:#b91c1c;">Erro ao consultar BibCrit</div><div style="color:var(--text-muted);">${escapeHtml(state.error)}</div></div>`;
+      return `<div class="mac-card"><div class="mac-card-title" style="color:var(--danger);">Erro ao consultar BibCrit</div><div style="color:var(--text-muted);">${escapeHtml(state.error)}</div></div>`;
     }
     const bnd = state.bundle;
     if (!bnd || !bnd.available) {
       return '<div class="mac-card">Base <code>bibcrit.db</code> não disponível no momento.</div>';
     }
 
-    const col = (state.dbInfo && state.dbInfo.accentColor) || '#c2410c';
+    const col = (state.dbInfo && state.dbInfo.accentColor) || 'var(--accent)';
     const bannerHtml = `
       <div class="mac-ext-banner" style="--src-col:${escapeHtml(col)};">
         <div class="mac-ext-banner-head">

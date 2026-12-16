@@ -563,7 +563,7 @@ export function renderFeastsTab(containerEl, {
 
       return `
         <g data-feast-month="${m.num}" style="cursor:pointer;">
-          <path d="${d}" fill="${m.color}" fill-opacity="${isSel ? '1' : '0.72'}" stroke="var(--bg-surface, #fff)" stroke-width="${isSel ? '2.5' : '1'}"></path>
+          <path d="${d}" fill="${m.color}" fill-opacity="${isSel ? '1' : '0.72'}" stroke="var(--bg-surface)" stroke-width="${isSel ? '2.5' : '1'}"></path>
           <text x="${lblPos.x.toFixed(1)}" y="${(lblPos.y - 2).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="800" fill="#ffffff">${escapeHtml(m.name.split(' ')[0])}</text>
           <text x="${lblPos.x.toFixed(1)}" y="${(lblPos.y + 10).toFixed(1)}" text-anchor="middle" font-size="8.5" fill="#ffffff" opacity="0.92">${hasFeast ? '★ Festa' : escapeHtml(m.modern)}</text>
         </g>
@@ -589,10 +589,10 @@ export function renderFeastsTab(containerEl, {
         <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:center;">
           <svg viewBox="0 0 360 360" style="width:100%;max-width:330px;height:auto;user-select:none;" role="img" aria-label="Roda do Calendário Bíblico">
             ${wedgesHtml}
-            <circle cx="${CX}" cy="${CY}" r="74" fill="var(--bg-surface, #ffffff)" stroke="var(--border, rgba(0,0,0,0.12))" stroke-width="1.5"></circle>
-            <text x="${CX}" y="${CY - 12}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text-muted, #626d7a)">MÊS ${sel.num} (CIV. ${sel.civilNum})</text>
+            <circle cx="${CX}" cy="${CY}" r="74" fill="var(--bg-surface)" stroke="var(--border)" stroke-width="1.5"></circle>
+            <text x="${CX}" y="${CY - 12}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text-muted)">MÊS ${sel.num} (CIV. ${sel.civilNum})</text>
             <text x="${CX}" y="${CY + 6}" text-anchor="middle" font-size="14" font-weight="900" fill="${sel.color}">${escapeHtml(sel.name.split(' ')[0])}</text>
-            <text x="${CX}" y="${CY + 22}" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--text-muted, #626d7a)">${escapeHtml(sel.modern)}</text>
+            <text x="${CX}" y="${CY + 22}" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--text-muted)">${escapeHtml(sel.modern)}</text>
           </svg>
 
           <div style="flex:1;min-width:250px;display:flex;flex-direction:column;gap:8px;padding:13px;border-radius:10px;border:1.5px solid ${sel.color};background:var(--bg-app);">
@@ -689,7 +689,7 @@ export function renderFeastsTab(containerEl, {
             return `
               <article style="padding:12px;border-radius:10px;border:1px solid var(--border);border-left:4px solid ${item.color};background:var(--bg-app);display:flex;flex-direction:column;gap:5px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                  <span style="font-size:12px;font-weight:700;text-transform:uppercase;color:${item.color};">${escapeHtml(item.freq)}</span>
+                  <span style="font-size:12px;font-weight:700;text-transform:none;color:${item.color};">${escapeHtml(item.freq)}</span>
                   <button
                     type="button"
                     class="app-open-ref-btn${activePreviewKey === fKey ? ' is-active' : ''}"

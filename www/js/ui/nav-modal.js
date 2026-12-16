@@ -206,7 +206,7 @@ function ensureNavModalStyles() {
       border-radius: 9px;
       border: 1px solid var(--accent);
       background: var(--accent);
-      color: var(--accent-text, #ffffff);
+      color: var(--accent-text);
       font-family: var(--font-ui);
       font-size: 13px;
       font-weight: 600;

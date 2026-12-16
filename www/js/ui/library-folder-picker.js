@@ -53,15 +53,15 @@ function ensurePickerStyles() {
     .lib-folder-picker-card {
       width: min(560px, 100%); max-height: 86vh;
       border-radius: 14px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
       display: flex; flex-direction: column; overflow: hidden;
       box-shadow: 0 18px 44px rgba(0, 0, 0, 0.38);
     }
     .lib-folder-picker-head {
       padding: 12px 14px;
-      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      border-bottom: 1px solid var(--border);
       display: flex; flex-direction: column; gap: 8px;
     }
     .lib-folder-picker-list {
@@ -71,18 +71,18 @@ function ensurePickerStyles() {
     .lib-folder-picker-item {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
       padding: 8px 10px; border-radius: 9px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
       font-family: inherit; font-size: 12.6px; font-weight: 700;
       text-align: left; cursor: pointer;
     }
     .lib-folder-picker-foot {
       padding: 10px 14px;
-      border-top: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      border-top: 1px solid var(--border);
       display: flex; flex-direction: column; gap: 8px;
     }
-    .lib-folder-picker-muted { font-size: 12px; color: var(--text-muted, #5b6470); }
+    .lib-folder-picker-muted { font-size: 12px; color: var(--text-muted); }
   `;
   document.head.appendChild(style);
 }

@@ -180,8 +180,8 @@ export function ensureMapToolsStyles() {
       padding: 9px 11px;
       border-radius: 12px;
       border: 1px solid rgba(15, 118, 110, 0.38);
-      background: var(--bg-main, rgba(255, 255, 255, 0.96));
-      color: var(--text-main, #1f242b);
+      background: var(--bg-surface);
+      color: var(--text-main);
       box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
       display: flex;
       flex-direction: column;
@@ -192,7 +192,7 @@ export function ensureMapToolsStyles() {
     [data-theme="dark"] .mto-ruler-hud {
       border-color: rgba(94, 234, 212, 0.38);
       background: rgba(24, 29, 36, 0.95);
-      color: #eef2f6;
+      color: var(--text-main);
     }
     .mto-ruler-head {
       display: flex;
@@ -204,13 +204,13 @@ export function ensureMapToolsStyles() {
     .mto-ruler-title {
       font-size: 12.5px;
       font-weight: 700;
-      color: #0f766e;
+      color: var(--accent);
       display: inline-flex;
       align-items: center;
       gap: 5px;
     }
     [data-theme="dark"] .mto-ruler-title {
-      color: #5eead4;
+      color: var(--accent);
     }
     .mto-ruler-actions {
       display: inline-flex;
@@ -221,22 +221,22 @@ export function ensureMapToolsStyles() {
     .mto-btn {
       padding: 3px 8px;
       border-radius: 7px;
-      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.16));
-      background: var(--bg-surface, #f7f6f2);
-      color: var(--text-main, #1f242b);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
       font-size: 11px;
       font-weight: 600;
       cursor: pointer;
     }
     [data-theme="dark"] .mto-btn {
       background: rgba(255, 255, 255, 0.08);
-      color: #eef2f6;
+      color: var(--text-main);
       border-color: rgba(255, 255, 255, 0.18);
     }
     .mto-btn.is-active {
-      border-color: #0f766e;
-      background: #0f766e;
-      color: #ffffff;
+      border-color: var(--accent);
+      background: var(--accent);
+      color: var(--accent-text);
     }
     .mto-ruler-metrics {
       display: flex;
@@ -249,7 +249,7 @@ export function ensureMapToolsStyles() {
     }
     .mto-ruler-sub {
       font-size: 11.2px;
-      color: var(--map-muted, #5f6a76);
+      color: var(--text-muted);
       line-height: 1.35;
     }
     [data-theme="dark"] .mto-ruler-sub {
@@ -266,8 +266,8 @@ export function ensureMapToolsStyles() {
       padding: 7px 10px;
       border-radius: 10px;
       border: 1px solid rgba(217, 119, 6, 0.42);
-      background: var(--bg-main, rgba(255, 255, 255, 0.95));
-      color: var(--text-main, #1f242b);
+      background: var(--bg-surface);
+      color: var(--text-main);
       box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
       display: flex;
       align-items: center;
@@ -277,7 +277,7 @@ export function ensureMapToolsStyles() {
     }
     [data-theme="dark"] .mto-candidates-banner {
       background: rgba(24, 29, 36, 0.95);
-      color: #eef2f6;
+      color: var(--text-main);
       border-color: rgba(251, 191, 36, 0.42);
     }
   `;

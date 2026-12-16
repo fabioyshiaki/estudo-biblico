@@ -67,8 +67,8 @@ export function ensureMySwordTesterStyles() {
     }
     .tmsbt-banner {
       border-radius: 12px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-      background: var(--bg-surface, #fbf9f4);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
       padding: 14px 16px;
       display: flex;
       flex-direction: column;
@@ -100,8 +100,8 @@ export function ensureMySwordTesterStyles() {
     }
     .tmsbt-stat {
       border-radius: 10px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      background: var(--bg-app, #f5f1e8);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
       padding: 8px 10px;
       display: flex;
       flex-direction: column;
@@ -126,16 +126,16 @@ export function ensureMySwordTesterStyles() {
     }
     .tmsbt-stage {
       border-radius: 12px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-      background: var(--bg-surface, #fbf9f4);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
       display: flex;
       flex-direction: column;
       overflow: hidden;
     }
     .tmsbt-controls {
       padding: 10px 12px;
-      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      background: var(--bg-app, #f5f1e8);
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-app);
       display: flex;
       align-items: center;
       gap: 8px;
@@ -146,9 +146,9 @@ export function ensureMySwordTesterStyles() {
       height: 35px;
       padding: 0 10px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
-      background-color: var(--bg-surface, #ffffff);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background-color: var(--bg-surface);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 12.6px;
       font-weight: 600;
@@ -160,7 +160,7 @@ export function ensureMySwordTesterStyles() {
     }
     .tmsbt-chip-strip {
       padding: 8px 12px;
-      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.1));
+      border-bottom: 1px solid var(--border);
       display: flex;
       align-items: center;
       gap: 6px;
@@ -171,8 +171,8 @@ export function ensureMySwordTesterStyles() {
       flex: 0 0 auto;
       padding: 5px 10px;
       border-radius: 999px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-      background: var(--bg-app, #f5f1e8);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
       color: var(--text-main);
       font-family: inherit;
       font-size: 11.8px;
@@ -180,9 +180,9 @@ export function ensureMySwordTesterStyles() {
       cursor: pointer;
     }
     .tmsbt-chip.is-active {
-      background: var(--accent, #274c77);
-      border-color: var(--accent, #274c77);
-      color: var(--accent-text, #ffffff);
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-text);
     }
     .tmsbt-reader {
       padding: 14px 16px;
@@ -200,14 +200,14 @@ export function ensureMySwordTesterStyles() {
     .tmsbt-vnum {
       font-weight: 800;
       font-size: 12px;
-      color: var(--accent, #274c77);
+      color: var(--accent);
       margin-right: 6px;
       font-variant-numeric: tabular-nums;
     }
     .tmsbt-intro-box {
       border-radius: 10px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-app, #f5f1e8);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
       padding: 12px 14px;
       margin-bottom: 12px;
       font-size: 13.4px;
@@ -227,22 +227,22 @@ export function ensureMySwordTesterStyles() {
       .tmsbt-dict-list {
         max-height: 220px;
         border-right: 0 !important;
-        border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+        border-bottom: 1px solid var(--border);
       }
     }
     .tmsbt-dict-list {
-      border-right: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+      border-right: 1px solid var(--border);
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
       display: flex;
       flex-direction: column;
-      background: var(--bg-app, #f5f1e8);
+      background: var(--bg-app);
     }
     .tmsbt-dict-item {
       width: 100%;
       padding: 9px 12px;
       border: 0;
-      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.08));
+      border-bottom: 1px solid var(--border);
       background: transparent;
       color: var(--text-main);
       font-family: inherit;
@@ -257,17 +257,17 @@ export function ensureMySwordTesterStyles() {
       box-sizing: border-box;
     }
     .tmsbt-dict-item.is-active {
-      background: var(--accent-soft, rgba(39, 76, 119, 0.13));
-      color: var(--accent, #274c77);
+      background: var(--accent-soft);
+      color: var(--accent);
       font-weight: 800;
-      border-left: 3px solid var(--accent, #274c77);
+      border-left: 3px solid var(--accent);
     }
     .tmsbt-dict-badge {
       font-size: 10.5px;
       font-weight: 700;
       padding: 1px 6px;
       border-radius: 999px;
-      background: var(--border, rgba(31, 35, 40, 0.1));
+      background: var(--border);
       color: var(--text-muted);
       flex-shrink: 0;
     }
@@ -285,7 +285,7 @@ export function ensureMySwordTesterStyles() {
       gap: 8px;
       padding-bottom: 10px;
       margin-bottom: 10px;
-      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+      border-bottom: 1px solid var(--border);
     }
     .tmsbt-dict-word {
       margin: 0;
@@ -294,7 +294,7 @@ export function ensureMySwordTesterStyles() {
     }
     .tmsbt-cmt-card {
       padding: 10px 0;
-      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.1));
+      border-bottom: 1px solid var(--border);
     }
     .tmsbt-cmt-card:last-child {
       border-bottom: 0;
@@ -302,15 +302,15 @@ export function ensureMySwordTesterStyles() {
     .tmsbt-cmt-ref {
       font-size: 12.2px;
       font-weight: 800;
-      color: var(--accent, #274c77);
+      color: var(--accent);
       margin-bottom: 6px;
     }
     .tmsbt-note-pop {
       margin-top: 8px;
       padding: 10px 12px;
       border-radius: 9px;
-      border: 1px solid var(--accent, #274c77);
-      background: var(--accent-soft, rgba(39, 76, 119, 0.08));
+      border: 1px solid var(--accent);
+      background: var(--accent-soft);
       font-size: 12.8px;
       line-height: 1.5;
     }
@@ -933,7 +933,7 @@ export function mountMySwordTester({
       containerEl.innerHTML = `
         <div class="tmsbt-wrap">
           ${renderHeaderBannerHtml()}
-          <div class="tmsb-card"><div class="tmsb-muted" style="color:#b71c1c;">${escapeHtml(loadError)}</div></div>
+          <div class="tmsb-card"><div class="tmsb-muted" style="color:var(--danger);">${escapeHtml(loadError)}</div></div>
         </div>
       `;
       bindBannerEvents();

@@ -227,7 +227,7 @@ function ensureExegesisNotesAppStyles() {
     .ena-tool-btn.is-primary {
       background: var(--accent);
       border-color: var(--accent);
-      color: var(--accent-text, #fff);
+      color: var(--accent-text);
     }
     .ena-tool-sep {
       width: 1px;
@@ -585,7 +585,7 @@ export function mountExegesisNotesApp({
             <button type="button" class="ena-tool-btn" id="ena-set-open" title="Definir como nota aberta para receber versículos da Bíblia">${isReaderOpen ? '✓ Nota aberta' : 'Receber vers.'}</button>
             <button type="button" class="ena-tool-btn" id="ena-copy-note" title="Copiar nota">Copiar</button>
             <button type="button" class="ena-tool-btn" id="ena-export-txt" title="Exportar TXT">TXT</button>
-            <button type="button" class="ena-tool-btn" id="ena-delete-note" title="Excluir nota" style="color:#c62828;">Excluir</button>
+            <button type="button" class="ena-tool-btn" id="ena-delete-note" title="Excluir nota" style="color:var(--danger);">Excluir</button>
           </div>
 
           <div class="ena-editor-scroll">

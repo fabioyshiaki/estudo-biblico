@@ -66,7 +66,7 @@ export function ensureFloatingPopupStyles() {
       min-height: 42px;
       padding: 6px 8px 6px 10px;
       border-bottom: 1px solid var(--border);
-      background: var(--bg-elevated, var(--bg-app));
+      background: var(--bg-elevated);
       cursor: grab;
       touch-action: none;
       user-select: none;

@@ -118,8 +118,8 @@ export function createSystemManualTabs({
     const items = appLogger.getLogs({ level: logFilter, version: logVersionFilter });
 
     const levelColor = (lvl) => {
-      if (lvl === 'error') return 'var(--text-red-letter, #c62828)';
-      if (lvl === 'warn') return '#b26a00';
+      if (lvl === 'error') return 'var(--text-red-letter)';
+      if (lvl === 'warn') return 'var(--text-muted)';
       return 'var(--accent)';
     };
 
@@ -131,7 +131,7 @@ export function createSystemManualTabs({
     const currentChangesHtml = Array.isArray(buildInfo.changes) && buildInfo.changes.length
       ? `
         <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);">
-          <div style="font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.03em;margin-bottom:5px;">
+          <div style="font-size:12px;font-weight:700;color:var(--text-muted);text-transform:none;letter-spacing:0.03em;margin-bottom:5px;">
             O que mudou nesta versão
           </div>
           <ul style="margin:0;padding-left:18px;font-family:var(--font-ui);font-size:13px;line-height:1.45;color:var(--text-main);">
@@ -240,7 +240,7 @@ export function createSystemManualTabs({
           <div style="display:flex;flex-wrap:wrap;gap:6px;">
             ${(diag.checks || []).map((chk) => `
               <span
-                style="display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:6px;font-family:var(--font-ui);font-size:12px;font-weight:600;border:1px solid ${chk.ok ? 'rgba(31,122,90,0.35)' : 'rgba(198,40,40,0.38)'};background:${chk.ok ? 'rgba(31,122,90,0.1)' : 'rgba(198,40,40,0.1)'};color:${chk.ok ? '#186349' : '#b71c1c'};"
+                style="display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:6px;font-family:var(--font-ui);font-size:12px;font-weight:600;border:1px solid ${chk.ok ? 'rgba(31,122,90,0.35)' : 'rgba(198,40,40,0.38)'};background:${chk.ok ? 'rgba(31,122,90,0.1)' : 'rgba(198,40,40,0.1)'};color:${chk.ok ? 'var(--accent)' : 'var(--danger)'};"
                 title="${escapeHtml(chk.detail || '')}"
               >
                 ${chk.ok ? '&#10003;' : '&#10005;'} ${escapeHtml(chk.label)}

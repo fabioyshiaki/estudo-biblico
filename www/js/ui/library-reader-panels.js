@@ -45,8 +45,8 @@ export function ensureReaderStudyPanelsStyles() {
       gap: 7px;
       padding: 9px 10px;
       border-radius: var(--v3-radius-ctrl, 8px);
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-app, #f5f1e8);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
       margin-bottom: 10px;
     }
     .lib-study-row-between {
@@ -63,9 +63,9 @@ export function ensureReaderStudyPanelsStyles() {
       border-radius: var(--v3-radius-tag, 6px);
       font-size: 10.8px;
       font-weight: 700;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--text-muted, #5d646d);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-muted);
       flex-shrink: 0;
     }
     .lib-study-toc-row {
@@ -93,9 +93,9 @@ export function ensureReaderStudyPanelsStyles() {
     .lib-bm-card {
       padding: 9px 10px;
       border-radius: var(--v3-radius-ctrl, 8px);
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      border-left: 4px solid var(--bm-color, #2563eb);
-      background: var(--bg-app, #f5f1e8);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--bm-color, var(--accent));
+      background: var(--bg-app);
       display: flex;
       flex-direction: column;
       gap: 5px;
@@ -112,7 +112,7 @@ export function ensureReaderStudyPanelsStyles() {
       background: transparent;
       padding: 0;
       text-align: left;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       cursor: pointer;
       flex: 1;
       min-width: 0;
@@ -127,7 +127,7 @@ export function ensureReaderStudyPanelsStyles() {
     .lib-bm-note {
       font-size: 12.4px;
       line-height: 1.42;
-      color: var(--text-muted, #5d646d);
+      color: var(--text-muted);
       white-space: pre-wrap;
       word-break: break-word;
     }
@@ -138,22 +138,22 @@ export function ensureReaderStudyPanelsStyles() {
       min-height: 28px;
       padding: 0 9px;
       border-radius: var(--v3-radius-tag, 6px);
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
     }
     .lib-bm-color-btn.is-active {
-      border-color: var(--bm-color, #2563eb);
-      box-shadow: inset 0 0 0 1px var(--bm-color, #2563eb);
+      border-color: var(--bm-color, var(--accent));
+      box-shadow: inset 0 0 0 1px var(--bm-color, var(--accent));
     }
     .lib-bm-dot {
       width: 8px;
       height: 8px;
       border-radius: 50%;
-      background: var(--bm-color, #2563eb);
+      background: var(--bm-color, var(--accent));
       flex-shrink: 0;
     }
     .lib-study-textarea {
@@ -161,9 +161,9 @@ export function ensureReaderStudyPanelsStyles() {
       min-height: 54px;
       padding: 7px 9px;
       border-radius: var(--v3-radius-ctrl, 8px);
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 13px;
       resize: vertical;

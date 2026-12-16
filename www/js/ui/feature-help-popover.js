@@ -32,7 +32,6 @@ function ensureFeatureHelpStyles() {
       justify-content: center;
       padding: 18px;
       background: rgba(15, 18, 24, 0.48);
-      backdrop-filter: blur(2px);
       font-family: var(--font-ui, system-ui, sans-serif);
     }
     .fhp-card {
@@ -41,9 +40,9 @@ function ensureFeatureHelpStyles() {
       display: flex;
       flex-direction: column;
       border-radius: var(--ui-radius-lg, 14px);
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-elevated, #fdfcf9);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-main);
       box-shadow: 0 18px 44px rgba(15, 20, 28, 0.28);
       overflow: hidden;
     }
@@ -53,8 +52,8 @@ function ensureFeatureHelpStyles() {
       justify-content: space-between;
       gap: 12px;
       padding: 14px 16px;
-      background: var(--bg-surface, #fbf9f4);
-      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border);
       flex-shrink: 0;
     }
     .fhp-head-text {
@@ -67,16 +66,16 @@ function ensureFeatureHelpStyles() {
     .fhp-cat {
       font-size: 11.5px;
       font-weight: 700;
-      text-transform: uppercase;
+      text-transform: none;
       letter-spacing: 0.04em;
-      color: var(--accent, #274c77);
+      color: var(--accent);
     }
     .fhp-title {
       margin: 0;
       font-size: 18px;
       font-weight: 700;
       line-height: 1.25;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
     }
     .fhp-close {
       display: inline-flex;
@@ -85,9 +84,9 @@ function ensureFeatureHelpStyles() {
       width: 36px;
       height: 36px;
       border-radius: var(--v3-radius-ctrl, 8px);
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
       cursor: pointer;
       flex-shrink: 0;
     }
@@ -105,14 +104,14 @@ function ensureFeatureHelpStyles() {
       margin: 0;
       font-size: 15px;
       line-height: 1.56;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
     }
     .fhp-sec-lbl {
       font-size: 12px;
       font-weight: 700;
-      text-transform: uppercase;
+      text-transform: none;
       letter-spacing: 0.04em;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
       margin-bottom: 6px;
     }
     .fhp-list {
@@ -123,37 +122,37 @@ function ensureFeatureHelpStyles() {
       gap: 7px;
       font-size: 14.5px;
       line-height: 1.5;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
     }
     .fhp-tip {
       padding: 11px 13px;
       border-radius: var(--v3-radius-card, 10px);
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      border-left: 3.5px solid var(--accent, #274c77);
-      background: var(--bg-app, #f5f1e8);
+      border: 1px solid var(--border);
+      border-left: 3.5px solid var(--accent);
+      background: var(--bg-app);
       font-size: 13.8px;
       line-height: 1.48;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
     }
     .fhp-tip strong {
-      color: var(--accent, #274c77);
+      color: var(--accent);
     }
     .fhp-foot {
       display: flex;
       align-items: center;
       justify-content: flex-end;
       padding: 10px 16px;
-      background: var(--bg-surface, #fbf9f4);
-      border-top: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+      background: var(--bg-surface);
+      border-top: 1px solid var(--border);
       flex-shrink: 0;
     }
     .fhp-ok-btn {
       min-height: 36px;
       padding: 0 16px;
       border-radius: var(--v3-radius-ctrl, 8px);
-      border: 1px solid var(--accent, #274c77);
-      background: var(--accent, #274c77);
-      color: var(--accent-text, #ffffff);
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: var(--accent-text);
       font-size: 14px;
       font-weight: 600;
       cursor: pointer;

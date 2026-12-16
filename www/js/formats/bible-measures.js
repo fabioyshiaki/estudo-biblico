@@ -1189,7 +1189,7 @@ export function ensureBibleMeasuresStyles() {
       border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
       font-size: 11px;
       font-weight: 700;
-      text-transform: uppercase;
+      text-transform: none;
       color: var(--text-muted, #5d646d);
     }
     .bm-unit-name {

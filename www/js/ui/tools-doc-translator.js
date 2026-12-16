@@ -367,8 +367,8 @@ export function ensureDocTranslatorStyles() {
       flex-direction: column;
       height: 100%;
       min-height: 0;
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
+      background: var(--bg-app);
+      color: var(--text-main);
       font-family: var(--font-ui, system-ui, -apple-system, sans-serif);
       overflow: hidden;
     }
@@ -389,8 +389,8 @@ export function ensureDocTranslatorStyles() {
     }
     .tdt-card {
       border-radius: 12px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.15));
-      background: var(--bg-surface, #fbf9f4);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
       padding: 14px 15px;
       display: flex;
       flex-direction: column;
@@ -413,7 +413,7 @@ export function ensureDocTranslatorStyles() {
     }
     .tdt-muted {
       font-size: 12px;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
       line-height: 1.45;
     }
     .tdt-grid-2 {
@@ -430,7 +430,7 @@ export function ensureDocTranslatorStyles() {
     .tdt-field label {
       font-size: 11.8px;
       font-weight: 700;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
     }
     .tdt-input,
     .tdt-select,
@@ -438,9 +438,9 @@ export function ensureDocTranslatorStyles() {
       width: 100%;
       padding: 7px 9px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
-      background-color: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background-color: var(--bg-app);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 12.8px;
       font-weight: 600;
@@ -460,9 +460,9 @@ export function ensureDocTranslatorStyles() {
       min-height: 34px;
       padding: 5px 11px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 12.2px;
       font-weight: 700;
@@ -478,18 +478,18 @@ export function ensureDocTranslatorStyles() {
       cursor: not-allowed;
     }
     .tdt-btn--primary {
-      background: var(--accent, #274c77);
-      border-color: var(--accent, #274c77);
-      color: #ffffff;
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-text);
     }
     .tdt-btn--danger {
-      color: #b71c1c;
+      color: var(--danger);
       border-color: rgba(183, 28, 28, 0.38);
     }
     .tdt-btn--danger-armed {
-      background: #c62828;
-      border-color: #c62828;
-      color: #ffffff;
+      background: var(--danger);
+      border-color: var(--danger);
+      color: var(--accent-text);
     }
     .tdt-btn--sm {
       min-height: 28px;
@@ -507,8 +507,8 @@ export function ensureDocTranslatorStyles() {
       min-width: 0;
       padding: 8px 10px;
       border-radius: 9px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-      background: var(--bg-app, #f5f1e8);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
       font-size: 12.5px;
       font-weight: 700;
       overflow: hidden;
@@ -525,20 +525,20 @@ export function ensureDocTranslatorStyles() {
       border-radius: 999px;
       font-size: 11.5px;
       font-weight: 700;
-      background: var(--accent-soft, rgba(39, 76, 119, 0.12));
-      color: var(--accent, #274c77);
+      background: var(--accent-soft);
+      color: var(--accent);
     }
     .tdt-chip--ok {
       background: rgba(46, 125, 50, 0.13);
-      color: #1b5e20;
+      color: var(--accent);
     }
     .tdt-chip--warn {
       background: rgba(217, 119, 6, 0.14);
-      color: #92400e;
+      color: var(--text-muted);
     }
     .tdt-chip--err {
       background: rgba(198, 40, 40, 0.13);
-      color: #b71c1c;
+      color: var(--danger);
     }
     .tdt-progress-track {
       width: 100%;
@@ -549,7 +549,7 @@ export function ensureDocTranslatorStyles() {
     }
     .tdt-progress-fill {
       height: 100%;
-      background: var(--accent, #274c77);
+      background: var(--accent);
       border-radius: 999px;
       transition: width 0.25s ease;
     }
@@ -565,12 +565,12 @@ export function ensureDocTranslatorStyles() {
       gap: 8px;
       padding: 8px 10px;
       border-radius: 9px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.13));
-      background: var(--bg-app, #f5f1e8);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
     }
     .tdt-row.is-active {
-      border-color: var(--accent, #274c77);
-      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+      border-color: var(--accent);
+      background: var(--accent-soft);
     }
     .tdt-row-main {
       flex: 1 1 auto;
@@ -586,7 +586,7 @@ export function ensureDocTranslatorStyles() {
     }
     .tdt-row-sub {
       font-size: 11.5px;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -594,8 +594,8 @@ export function ensureDocTranslatorStyles() {
     }
     .tdt-preview-box {
       border-radius: 10px;
-      border: 1px solid var(--accent, #274c77);
-      background: var(--bg-surface, #ffffff);
+      border: 1px solid var(--accent);
+      background: var(--bg-surface);
       padding: 11px 12px;
       display: flex;
       flex-direction: column;
@@ -613,12 +613,12 @@ export function ensureDocTranslatorStyles() {
       overflow-y: auto;
       padding: 8px 9px;
       border-radius: 8px;
-      background: var(--bg-app, #f5f1e8);
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+      background: var(--bg-app);
+      border: 1px solid var(--border);
     }
     .tdt-success-box {
       border-radius: 11px;
-      border: 1.5px solid #2e7d32;
+      border: 1.5px solid var(--accent);
       background: rgba(46, 125, 50, 0.09);
       padding: 12px 14px;
       display: flex;
@@ -629,7 +629,7 @@ export function ensureDocTranslatorStyles() {
       border-radius: 10px;
       border: 1px solid rgba(217, 119, 6, 0.45);
       background: rgba(217, 119, 6, 0.09);
-      color: #7c2d12;
+      color: var(--text-muted);
       padding: 10px 12px;
       font-size: 12.4px;
       line-height: 1.45;
@@ -648,9 +648,9 @@ export function ensureDocTranslatorStyles() {
       width: min(540px, 100%);
       max-height: 84vh;
       border-radius: 14px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -658,7 +658,7 @@ export function ensureDocTranslatorStyles() {
     }
     .tdt-picker-head {
       padding: 12px 14px;
-      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      border-bottom: 1px solid var(--border);
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -678,9 +678,9 @@ export function ensureDocTranslatorStyles() {
       gap: 8px;
       padding: 8px 10px;
       border-radius: 9px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 12.6px;
       font-weight: 700;
@@ -1733,7 +1733,7 @@ export function createToolsDocTranslator({
 
         ${lastExportResult && lastExportResult.ok ? `
           <div class="tdt-success-box">
-            <strong style="color:#1b5e20;">Livro traduzido remontado com sucesso!</strong>
+            <strong style="color:var(--accent);">Livro traduzido remontado com sucesso!</strong>
             <div class="tdt-muted" style="color:var(--text-main);">
               <strong>Arquivo principal:</strong> ${escapeHtml(lastExportResult.fileName)}<br/>
               <strong>Capítulos:</strong> ${lastExportResult.chapterCount} • <strong>Tamanho:</strong> ${formatBytes(lastExportResult.sizeBytes)} • <strong>Tempo:</strong> ${((lastExportResult.elapsedMs || 0) / 1000).toFixed(1).replace('.', ',')}s<br/>

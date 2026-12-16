@@ -60,10 +60,10 @@ export function ensureVisualNumqStyles() {
     .vs-num-card {
       padding: 10px 11px;
       border-radius: 12px;
-      border: 1px solid var(--border, rgba(0, 0, 0, 0.12));
+      border: 1px solid var(--border);
       border-left-width: 4px;
-      background: var(--bg-app, #f7f5f0);
-      color: var(--text-main, #1f242b);
+      background: var(--bg-app);
+      color: var(--text-main);
       display: flex;
       flex-direction: column;
       gap: 6px;
@@ -73,8 +73,8 @@ export function ensureVisualNumqStyles() {
     }
     .vs-num-card:active { transform: scale(0.97); }
     .vs-num-card.is-selected {
-      background: var(--bg-surface, #ffffff);
-      border-color: var(--accent, #2561a0);
+      background: var(--bg-surface);
+      border-color: var(--accent);
       box-shadow: 0 0 0 2px rgba(37, 97, 160, 0.24);
     }
     .vs-num-card-head {
@@ -84,7 +84,7 @@ export function ensureVisualNumqStyles() {
       gap: 6px;
     }
     .vs-num-val { font-size: 14.5px; font-weight: 900; line-height: 1.15; }
-    .vs-num-cnt { font-size: 12px; font-weight: 800; color: var(--accent, #2561a0); white-space: nowrap; }
+    .vs-num-cnt { font-size: 12px; font-weight: 800; color: var(--accent); white-space: nowrap; }
     .vs-num-track {
       display: block;
       width: 100%;
@@ -95,11 +95,11 @@ export function ensureVisualNumqStyles() {
     }
     .vs-num-fill { display: block; height: 100%; border-radius: 999px; min-width: 4px; }
     [data-theme="dark"] .vs-num-track { background: rgba(255, 255, 255, 0.12); }
-    .vs-num-sub { font-size: 11px; color: var(--text-muted, #626d7a); display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+    .vs-num-sub { font-size: 11px; color: var(--text-muted); display: flex; align-items: center; justify-content: space-between; gap: 4px; }
     .vs-num-detail {
       border-radius: 14px;
-      border: 1.5px solid var(--accent, #2561a0);
-      background: var(--bg-surface, #ffffff);
+      border: 1.5px solid var(--accent);
+      background: var(--bg-surface);
       padding: 12px;
       display: flex;
       flex-direction: column;
@@ -108,11 +108,11 @@ export function ensureVisualNumqStyles() {
     .vs-num-meaning {
       padding: 8px 10px;
       border-radius: 10px;
-      background: var(--bg-app, #f7f5f0);
-      border: 1px solid var(--border, rgba(0, 0, 0, 0.08));
+      background: var(--bg-app);
+      border: 1px solid var(--border);
       font-size: 12.5px;
       line-height: 1.42;
-      color: var(--text-main, #1f242b);
+      color: var(--text-main);
     }
     .vs-q-cat-list { display: flex; flex-direction: column; gap: 7px; }
     .vs-q-cat-row {
@@ -122,14 +122,14 @@ export function ensureVisualNumqStyles() {
       gap: 8px;
       padding: 7px 9px;
       border-radius: 10px;
-      border: 1px solid var(--border, rgba(0, 0, 0, 0.09));
-      background: var(--bg-app, #f7f5f0);
-      color: var(--text-main, #1f242b);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
       text-align: left;
       cursor: pointer;
     }
     .vs-q-cat-row.is-selected {
-      border-color: var(--accent, #2561a0);
+      border-color: var(--accent);
       background: rgba(37, 97, 160, 0.11);
     }
     .vs-q-cat-label {
@@ -150,23 +150,23 @@ export function ensureVisualNumqStyles() {
       gap: 4px;
       padding: 9px 10px;
       border-radius: 10px;
-      border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
+      border: 1px solid var(--border);
       border-left-width: 4px;
-      background: var(--bg-app, #f7f5f0);
-      color: var(--text-main, #1f242b);
+      background: var(--bg-app);
+      color: var(--text-main);
       text-align: left;
       cursor: pointer;
     }
     .vs-q-item-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
-    .vs-q-ref { font-size: 12px; font-weight: 800; color: var(--accent, #2561a0); }
+    .vs-q-ref { font-size: 12px; font-weight: 800; color: var(--accent); }
     .vs-q-badge {
       padding: 2px 7px;
       border-radius: 999px;
       font-size: 10.5px;
       font-weight: 700;
-      border: 1px solid var(--border, rgba(0, 0, 0, 0.12));
-      background: var(--bg-surface, #ffffff);
-      color: var(--text-muted, #626d7a);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-muted);
     }
     .vs-q-text { font-size: 13px; line-height: 1.42; }
   `;

@@ -148,6 +148,16 @@ Qualquer alteração futura deve preservar integralmente os comportamentos abaix
 ### 4.6. Barra de Marcação da Caneta (`exegesis-markup-engine.js`)
 * A barra flutuante de formatação/marcação exibe letras **"A"** estilizadas (marca-texto, sublinhado, riscado, círculo/contorno) e ícone de **borracha** para remoção de marcações.
 
+### 4.11. Design: um padrão só em todo o frontend (`docs/design.md`, `www/css/tokens.css`, `www/css/design-system.css`)
+* **Regra permanente do Fabio (16/12/2026, documento de regras do Legion Y700):** menu principal, barra superior e suas caixas, menus de três pontos, aplicações dentro de outras, configurações internas e configuração geral seguem **um padrão só**, sem aparência própria por módulo. O texto completo e adaptado está em `docs/design.md` — ler antes de qualquer mudança visual.
+* Prioridade: legibilidade > contexto de leitura > consistência > estética. Texto protagonista, interface discreta, um destaque, sem enfeite; nunca perder posição (livro/versículo/rolagem/painéis/zoom sobrevivem a rotação, tema e reabertura); uma ação principal por área; medir a janela em tempo real, nunca fixar resolução nem travar orientação.
+* **Cor só de `tokens.css`** (Claro/Sépia/Escuro nos valores do documento; escuro cinza, nunca preto puro; nomes legados `paper/oled/midnight` mapeiam nos tokens). Componente novo não declara hex/rgb de interface — usa `--bg-app/--bg-surface/--bg-elevated/--bg-subtle/--text-main/--text-muted/--accent/--accent-text/--accent-soft/--border/--border-strong/--danger/--marker-*`. Cor de dado (gráfico, mapa, marcador do usuário, caneta, capa) é a única exceção e deve ser reconhecível como dado.
+* Tipografia: leitura Literata, interface Inter, grego Literata/Gentium Plus, hebraico Ezra SIL/Noto Serif Hebrew +20% rtl (fontes OFL em `www/vendor/fonts/`, baixadas no build por `scripts/build-fonts.mjs` do Google Fonts com SHA-256 conferido — woff2 não vai versionado, está no `.gitignore`). Bíblico 19px/1,6 ajustável, interface 14–16/1,4, legenda mínima 12, coluna de leitura até 70 caracteres, nada de caixa alta.
+* Forma/espaço: grade 8dp, margens 16–32, cantos 8 controles/12 folhas-painéis/0 leitura, sombra só flutuante, animação 150–250ms transform/opacity com `prefers-reduced-motion`, alvo de toque mínimo 48×48, foco visível, contraste WCAG AA.
+* **Proibido:** gradiente, vidro/desfoque, pergaminho/couro, fonte ornamental, emoji como ícone, botão flutuante cobrindo texto, pop-up ao abrir, anúncio. Ícone é um conjunto só, contorno, SVG local.
+* A camada `www/css/design-system.css` (última no `index.html`) padroniza botão, chip/aba, cartão, painel, folha, diálogo, menu de três pontos, lista, linha de configuração, KPI, toast e barra superior/caixas. Componente novo nasce nela ou usa os papéis dela; não criar `<style>` inline com aparência própria fora do sistema.
+* Conferência visual: vertical/horizontal, três temas, fonte menor/maior, rotação mantendo passagem/painéis, tela dividida, alvos 48dp, nenhuma cor de interface fora dos tokens, offline.
+
 ---
 
 ## 5. Fluxo de Trabalho Obrigatório para o Agente (Antigravity)

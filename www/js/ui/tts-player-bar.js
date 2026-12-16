@@ -233,16 +233,14 @@ function ensureTtsPlayerStyles() {
       margin: 0 auto;
       padding: 12px 14px 13px;
       border-radius: 20px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-      background: var(--bg-elevated, var(--bg-surface, #ffffff));
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-main);
       box-shadow: 0 18px 42px rgba(0, 0, 0, 0.28), 0 2px 8px rgba(0, 0, 0, 0.12);
       font-family: var(--font-ui, system-ui, -apple-system, sans-serif);
       display: flex;
       flex-direction: column;
       gap: 9px;
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
       user-select: none;
     }
     .tts-bar > * {
@@ -273,7 +271,7 @@ function ensureTtsPlayerStyles() {
     .tts-mini-progress-fill {
       height: 100%;
       width: 0%;
-      background: var(--accent, #274c77);
+      background: var(--accent);
       transition: width 0.25s linear;
     }
     .tts-mini-row {
@@ -300,7 +298,7 @@ function ensureTtsPlayerStyles() {
     }
     .tts-mini-sub {
       font-size: 11px;
-      color: var(--text-muted, #656d76);
+      color: var(--text-muted);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -316,8 +314,8 @@ function ensureTtsPlayerStyles() {
       width: 34px;
       height: 34px;
       border-radius: 11px;
-      background: var(--accent-soft, rgba(39, 76, 119, 0.12));
-      color: var(--accent, #274c77);
+      background: var(--accent-soft);
+      color: var(--accent);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -360,7 +358,7 @@ function ensureTtsPlayerStyles() {
     .tts-bar-title {
       font-size: 13.5px;
       font-weight: 800;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -376,16 +374,16 @@ function ensureTtsPlayerStyles() {
       font-weight: 700;
       letter-spacing: 0.01em;
       flex-shrink: 0;
-      background: var(--accent-soft, rgba(39, 76, 119, 0.12));
-      color: var(--accent, #274c77);
+      background: var(--accent-soft);
+      color: var(--accent);
     }
     .tts-engine-badge.is-local {
       background: rgba(180, 83, 9, 0.13);
-      color: #b45309;
+      color: var(--text-muted);
     }
     .tts-head-sub {
       font-size: 11.5px;
-      color: var(--text-muted, #656d76);
+      color: var(--text-muted);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -406,7 +404,7 @@ function ensureTtsPlayerStyles() {
       border: 0;
       border-radius: 50%;
       background: transparent;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       cursor: pointer;
       transition: background 0.15s ease, transform 0.1s ease, color 0.15s ease;
       -webkit-tap-highlight-color: transparent;
@@ -422,18 +420,18 @@ function ensureTtsPlayerStyles() {
       cursor: default;
     }
     .tts-icon-btn.is-active {
-      background: var(--accent-soft, rgba(39, 76, 119, 0.14));
-      color: var(--accent, #274c77);
+      background: var(--accent-soft);
+      color: var(--accent);
     }
 
     /* Prévia do trecho falado */
     .tts-bar-preview {
       font-size: 12.2px;
       line-height: 1.4;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
       padding: 6px 10px;
       border-radius: 10px;
-      background: var(--bg-app, rgba(127, 127, 127, 0.08));
+      background: var(--bg-app);
       display: -webkit-box;
       -webkit-line-clamp: 2;
       -webkit-box-orient: vertical;
@@ -446,7 +444,7 @@ function ensureTtsPlayerStyles() {
       border-radius: 9px;
       border: 1px solid rgba(180, 83, 9, 0.3);
       background: rgba(245, 158, 11, 0.1);
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
     }
 
     /* Timeline / Barra de progresso */
@@ -472,8 +470,8 @@ function ensureTtsPlayerStyles() {
       width: 14px;
       height: 14px;
       border-radius: 50%;
-      background: var(--accent, #274c77);
-      border: 2px solid var(--bg-elevated, #ffffff);
+      background: var(--accent);
+      border: 2px solid var(--bg-elevated);
       box-shadow: 0 1px 4px rgba(0, 0, 0, 0.32);
       cursor: pointer;
     }
@@ -481,8 +479,8 @@ function ensureTtsPlayerStyles() {
       width: 14px;
       height: 14px;
       border-radius: 50%;
-      background: var(--accent, #274c77);
-      border: 2px solid var(--bg-elevated, #ffffff);
+      background: var(--accent);
+      border: 2px solid var(--bg-elevated);
       box-shadow: 0 1px 4px rgba(0, 0, 0, 0.32);
       cursor: pointer;
     }
@@ -492,7 +490,7 @@ function ensureTtsPlayerStyles() {
       justify-content: space-between;
       font-size: 11px;
       font-variant-numeric: tabular-nums;
-      color: var(--text-muted, #656d76);
+      color: var(--text-muted);
     }
 
     /* Controles principais estilo player de áudio */
@@ -517,8 +515,8 @@ function ensureTtsPlayerStyles() {
       height: 48px;
       border: 0;
       border-radius: 50%;
-      background: var(--accent, #274c77);
-      color: var(--accent-text, #ffffff);
+      background: var(--accent);
+      color: var(--accent-text);
       box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
       cursor: pointer;
       transition: transform 0.12s ease, opacity 0.15s ease;
@@ -538,7 +536,7 @@ function ensureTtsPlayerStyles() {
       height: 20px;
       border-radius: 50%;
       border: 2.5px solid rgba(255, 255, 255, 0.35);
-      border-top-color: #ffffff;
+      border-top-color: var(--accent-text);
       animation: ttsSpin 0.75s linear infinite;
     }
     .tts-speed-pill {
@@ -546,9 +544,9 @@ function ensureTtsPlayerStyles() {
       height: 32px;
       padding: 0 10px;
       border-radius: 999px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
-      background: var(--bg-app, rgba(127, 127, 127, 0.08));
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 12px;
       font-weight: 800;
@@ -562,8 +560,8 @@ function ensureTtsPlayerStyles() {
       margin-top: 2px;
       padding: 10px 11px;
       border-radius: 13px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-      background: var(--bg-app, rgba(127, 127, 127, 0.06));
+      border: 1px solid var(--border);
+      background: var(--bg-app);
       display: flex;
       flex-direction: column;
       gap: 9px;
@@ -571,7 +569,7 @@ function ensureTtsPlayerStyles() {
     .tts-drawer-label {
       font-size: 11.5px;
       font-weight: 700;
-      color: var(--text-muted, #656d76);
+      color: var(--text-muted);
       margin-bottom: 4px;
       display: block;
     }
@@ -580,9 +578,9 @@ function ensureTtsPlayerStyles() {
       min-height: 36px;
       padding: 0 10px;
       border-radius: 10px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
-      background: var(--bg-elevated, var(--bg-surface, #ffffff));
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 12.5px;
       font-weight: 600;
@@ -595,8 +593,8 @@ function ensureTtsPlayerStyles() {
     .tts-quota-card {
       padding: 7px 9px;
       border-radius: 10px;
-      background: var(--bg-elevated, var(--bg-surface, #ffffff));
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
       display: flex;
       flex-direction: column;
       gap: 4px;
@@ -604,12 +602,12 @@ function ensureTtsPlayerStyles() {
     .tts-quota-title {
       font-size: 10.8px;
       font-weight: 700;
-      color: var(--text-muted, #656d76);
+      color: var(--text-muted);
     }
     .tts-quota-val {
       font-size: 11.8px;
       font-weight: 800;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       font-variant-numeric: tabular-nums;
     }
     .tts-quota-meter {
@@ -622,13 +620,13 @@ function ensureTtsPlayerStyles() {
       display: block;
       height: 100%;
       border-radius: 999px;
-      background: var(--accent, #274c77);
+      background: var(--accent);
     }
     .tts-quota-meter.is-warn > i {
-      background: #d97706;
+      background: var(--text-muted);
     }
     .tts-quota-meter.is-full > i {
-      background: #dc2626;
+      background: var(--danger);
     }
     @media (max-width: 440px) {
       .tts-quota-grid {
@@ -911,7 +909,7 @@ function applyProgressVisual(st) {
   const scrub = barEl.querySelector('#tts-scrubber');
   if (scrub && !isScrubbing) {
     scrub.value = String(Math.round(pct * 10));
-    scrub.style.background = `linear-gradient(to right, var(--accent, #274c77) ${pct.toFixed(1)}%, rgba(127, 127, 127, 0.22) ${pct.toFixed(1)}%)`;
+    scrub.style.background = 'var(--bg-subtle)';
   }
 
   const curTimeEl = barEl.querySelector('#tts-time-cur');
@@ -1193,7 +1191,7 @@ function bindPlayerEvents(st) {
       isScrubbing = true;
       const ratio = Math.max(0, Math.min(1, Number(scrub.value) / 1000));
       const pct = ratio * 100;
-      scrub.style.background = `linear-gradient(to right, var(--accent, #274c77) ${pct.toFixed(1)}%, rgba(127, 127, 127, 0.22) ${pct.toFixed(1)}%)`;
+      scrub.style.background = 'var(--bg-subtle)';
       const curSt = getTtsState();
       const targetIdx = curSt.totalChunks > 1
         ? Math.min(curSt.totalChunks - 1, Math.floor(ratio * curSt.totalChunks))

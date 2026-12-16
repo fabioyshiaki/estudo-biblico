@@ -50,11 +50,11 @@ export function ensureCenterBlcN1904PanelStyles() {
     .mac-n1904-fulltext {
       padding: 10px 12px;
       border-radius: 9px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-surface, #ffffff);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
       font-size: 18px;
       line-height: 1.68;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       user-select: text;
     }
     .mac-n1904-badge {
@@ -70,15 +70,15 @@ export function ensureCenterBlcN1904PanelStyles() {
       white-space: nowrap;
     }
     .mac-n1904-tok-crit {
-      border-color: #c2410c !important;
-      box-shadow: inset 0 -2px 0 #c2410c;
+      border-color: var(--accent) !important;
+      box-shadow: inset 0 -2px 0 var(--accent);
     }
     .mac-n1904-clause {
       padding: 10px 12px;
       border-radius: 10px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      border-left: 4px solid #2563eb;
-      background: var(--bg-app, #f5f1e8);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      background: var(--bg-app);
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -94,29 +94,29 @@ export function ensureCenterBlcN1904PanelStyles() {
       gap: 2px;
       padding: 6px 9px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      border: 1px solid var(--border);
       border-top: 3px solid var(--phr-col, #2563eb);
-      background: var(--bg-surface, #ffffff);
+      background: var(--bg-surface);
       min-width: 110px;
     }
     .mac-n1904-phr-fn {
       font-size: 10.4px;
       font-weight: 800;
-      text-transform: uppercase;
+      text-transform: none;
       color: var(--phr-col, #2563eb);
     }
     .mac-n1904-phr-txt {
       font-size: 15px;
       font-weight: 700;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       user-select: text;
     }
     .mac-n1904-synop-card {
       padding: 10px 12px;
       border-radius: 10px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      border-left: 4px solid #059669;
-      background: var(--bg-surface, #ffffff);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      background: var(--bg-surface);
       display: flex;
       flex-direction: column;
       gap: 6px;
@@ -126,15 +126,15 @@ export function ensureCenterBlcN1904PanelStyles() {
       min-height: 34px;
       padding: 5px 10px;
       border-radius: 8px;
-      border: 1.5px solid var(--border, rgba(31, 35, 40, 0.2));
-      background: var(--bg-surface, #ffffff);
-      color: var(--text-main, #1f2328);
+      border: 1.5px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 13px;
     }
     .mac-n1904-input:focus {
       outline: none;
-      border-color: #2563eb;
+      border-color: var(--accent);
     }
   `;
   document.head.appendChild(st);
@@ -329,7 +329,7 @@ export function createCenterBlcN1904PanelController({
     }
 
     const tok = tokens[state.selectedTokenIdx] || tokens[0];
-    const col = (state.dbInfo && state.dbInfo.accentColor) || '#2563eb';
+    const col = (state.dbInfo && state.dbInfo.accentColor) || 'var(--accent)';
 
     let glossLbl = 'Glosa PT-BR (BOL)';
     let glossVal = tok.glossPtFull || tok.glossDisplay || '—';
@@ -568,14 +568,14 @@ export function createCenterBlcN1904PanelController({
       return '<div class="mac-card" style="text-align:center;padding:24px;">Consultando Nestle 1904 (Text-Fabric) off-line...</div>';
     }
     if (state.error) {
-      return `<div class="mac-card"><div class="mac-card-title" style="color:#b91c1c;">Erro ao consultar Nestle 1904 (TF)</div><div style="color:var(--text-muted);">${escapeHtml(state.error)}</div></div>`;
+      return `<div class="mac-card"><div class="mac-card-title" style="color:var(--danger);">Erro ao consultar Nestle 1904 (TF)</div><div style="color:var(--text-muted);">${escapeHtml(state.error)}</div></div>`;
     }
     const bnd = state.bundle;
     if (!bnd || !bnd.available) {
       return '<div class="mac-card">Base <code>centerblc_n1904.db</code> não disponível no momento.</div>';
     }
 
-    const col = (state.dbInfo && state.dbInfo.accentColor) || '#2563eb';
+    const col = (state.dbInfo && state.dbInfo.accentColor) || 'var(--accent)';
     const bannerHtml = `
       <div class="mac-ext-banner" style="--src-col:${escapeHtml(col)};">
         <div class="mac-ext-banner-head">

@@ -84,8 +84,8 @@ export function ensureSacrificesPanelStyles() {
       position: fixed;
       inset: 0;
       z-index: 1520;
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
+      background: var(--bg-app);
+      color: var(--text-main);
       display: flex;
       flex-direction: column;
       font-family: var(--font-ui, system-ui, -apple-system, sans-serif);
@@ -107,8 +107,8 @@ export function ensureSacrificesPanelStyles() {
       justify-content: space-between;
       gap: 10px;
       padding: 10px 14px;
-      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-surface, #fbf9f4);
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-surface);
       flex-shrink: 0;
     }
     .sac-header.hidden { display: none !important; }
@@ -129,8 +129,8 @@ export function ensureSacrificesPanelStyles() {
     .sac-card {
       padding: 11px 13px;
       border-radius: 10px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-surface, #ffffff);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -147,7 +147,7 @@ export function ensureSacrificesPanelStyles() {
       gap: 8px;
       flex-wrap: wrap;
     }
-    .sac-title { font-size: 14.4px; font-weight: 800; color: var(--text-main, #1f2328); }
+    .sac-title { font-size: 14.4px; font-weight: 800; color: var(--text-main); }
     .sac-heb { font-size: 18px; font-weight: 700; direction: rtl; color: #b91c1c; }
     .sac-badge {
       display: inline-flex;
@@ -162,18 +162,18 @@ export function ensureSacrificesPanelStyles() {
       white-space: nowrap;
     }
     .sac-badge--soft {
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background: var(--bg-app);
+      color: var(--text-main);
+      border: 1px solid var(--border);
     }
     .sac-btn-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
     .sac-btn {
       min-height: 31px;
       padding: 4px 10px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 12px;
       font-weight: 700;
@@ -183,19 +183,19 @@ export function ensureSacrificesPanelStyles() {
       gap: 5px;
       white-space: nowrap;
     }
-    .sac-btn--primary { background: #b91c1c; border-color: #b91c1c; color: #ffffff; }
-    .sac-btn--ai { background: var(--accent, #274c77); border-color: var(--accent, #274c77); color: #ffffff; }
+    .sac-btn--primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+    .sac-btn--ai { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
     .sac-filters-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 8px; }
     .sac-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-    .sac-field label { font-size: 10.8px; font-weight: 800; text-transform: uppercase; color: var(--text-muted, #5a616a); }
+    .sac-field label { font-size: 10.8px; font-weight: 800; text-transform: none; color: var(--text-muted); }
     .sac-select,
     .sac-input {
       min-height: 35px;
       padding: 5px 9px;
       border-radius: 8px;
-      border: 1.5px solid var(--border, rgba(31, 35, 40, 0.2));
-      background: var(--bg-surface, #ffffff);
-      color: var(--text-main, #1f2328);
+      border: 1.5px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 12.6px;
       font-weight: 600;
@@ -206,34 +206,34 @@ export function ensureSacrificesPanelStyles() {
     .sac-kv {
       padding: 6px 8px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.1));
-      background: var(--bg-app, #f5f1e8);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
       display: flex;
       flex-direction: column;
       gap: 2px;
     }
-    .sac-kv-k { font-size: 10.2px; font-weight: 800; text-transform: uppercase; color: var(--text-muted, #5a616a); }
-    .sac-kv-v { font-size: 12.4px; font-weight: 700; color: var(--text-main, #1f2328); word-break: break-word; }
+    .sac-kv-k { font-size: 10.2px; font-weight: 800; text-transform: none; color: var(--text-muted); }
+    .sac-kv-v { font-size: 12.4px; font-weight: 700; color: var(--text-main); word-break: break-word; }
     .sac-stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 7px; }
     .sac-stat-box {
       padding: 9px 10px;
       border-radius: 9px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      border: 1px solid var(--border);
       border-top: 3px solid var(--sac-col, #b91c1c);
-      background: var(--bg-app, #f5f1e8);
+      background: var(--bg-app);
       display: flex;
       flex-direction: column;
       gap: 2px;
       text-align: center;
     }
-    .sac-stat-num { font-size: 20px; font-weight: 900; color: var(--text-main, #1f2328); line-height: 1.15; }
-    .sac-stat-lbl { font-size: 11px; font-weight: 700; color: var(--text-muted, #5a616a); }
-    .sac-table-wrap { overflow-x: auto; border-radius: 8px; border: 1px solid var(--border, rgba(31, 35, 40, 0.14)); }
-    .sac-table { width: 100%; border-collapse: collapse; font-size: 12px; background: var(--bg-surface, #ffffff); }
-    .sac-table th, .sac-table td { padding: 7px 8px; border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.1)); text-align: left; }
-    .sac-table th { background: var(--bg-app, #f5f1e8); font-size: 10.8px; font-weight: 800; text-transform: uppercase; color: var(--text-muted, #5a616a); white-space: nowrap; }
+    .sac-stat-num { font-size: 20px; font-weight: 900; color: var(--text-main); line-height: 1.15; }
+    .sac-stat-lbl { font-size: 11px; font-weight: 700; color: var(--text-muted); }
+    .sac-table-wrap { overflow-x: auto; border-radius: 8px; border: 1px solid var(--border); }
+    .sac-table { width: 100%; border-collapse: collapse; font-size: 12px; background: var(--bg-surface); }
+    .sac-table th, .sac-table td { padding: 7px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+    .sac-table th { background: var(--bg-app); font-size: 10.8px; font-weight: 800; text-transform: none; color: var(--text-muted); white-space: nowrap; }
     .sac-table td.num, .sac-table th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-    .sac-mishnah-he { direction: rtl; text-align: right; font-size: 15.5px; line-height: 1.65; padding: 7px 9px; border-radius: 7px; background: var(--bg-app, #f5f1e8); user-select: text; }
+    .sac-mishnah-he { direction: rtl; text-align: right; font-size: 15.5px; line-height: 1.65; padding: 7px 9px; border-radius: 7px; background: var(--bg-app); user-select: text; }
     .sac-menu-backdrop { position: fixed; inset: 0; z-index: 1535; background: rgba(12, 16, 22, 0.34); }
     .sac-menu-panel {
       position: fixed;
@@ -242,9 +242,9 @@ export function ensureSacrificesPanelStyles() {
       max-height: min(80vh, 540px);
       overflow-y: auto;
       border-radius: var(--v3-radius-card, 10px);
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
-      background: var(--bg-elevated, var(--bg-surface, #fbf9f4));
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-elevated, var(--bg-surface));
+      color: var(--text-main);
       box-shadow: 0 16px 40px rgba(0, 0, 0, 0.34);
       padding: 6px 0;
     }
@@ -254,7 +254,7 @@ export function ensureSacrificesPanelStyles() {
       padding: 8px 14px;
       border: 0;
       background: transparent;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 13.2px;
       font-weight: 700;
@@ -265,7 +265,7 @@ export function ensureSacrificesPanelStyles() {
       justify-content: space-between;
       gap: 8px;
     }
-    .sac-menu-item.is-active { color: #b91c1c; background: rgba(185, 28, 28, 0.1); }
+    .sac-menu-item.is-active { color: var(--accent); background: rgba(185, 28, 28, 0.1); }
   `;
   document.head.appendChild(st);
 }
@@ -598,7 +598,7 @@ function renderHistoryTabHtml(atlas, state, { hideInlineControls = false } = {})
         ${atlas.periods.map((p) => {
           const isSel = periodFilter === p.code;
           return `
-            <div style="padding:9px 10px;border-radius:8px;border:1.5px solid ${isSel ? '#b91c1c' : 'var(--border)'};background:${isSel ? 'rgba(185,28,28,0.06)' : 'var(--bg-app)'};display:flex;flex-direction:column;gap:4px;">
+            <div style="padding:9px 10px;border-radius:8px;border:1.5px solid ${isSel ? 'var(--accent)' : 'var(--border)'};background:${isSel ? 'rgba(185,28,28,0.06)' : 'var(--bg-app)'};display:flex;flex-direction:column;gap:4px;">
               <div class="sac-head-row">
                 <strong>${p.order_idx}. ${escapeHtml(p.name_pt)} <span style="font-weight:600;color:var(--text-muted);">(${escapeHtml(p.approx_span)})</span></strong>
                 <button type="button" class="sac-btn${isSel ? ' sac-btn--primary' : ''}" data-sac-hist-period="${escapeHtml(isSel ? 'all' : p.code)}">
@@ -607,7 +607,7 @@ function renderHistoryTabHtml(atlas, state, { hideInlineControls = false } = {})
               </div>
               <div style="font-size:12px;"><strong>Centro cultual:</strong> ${escapeHtml(p.central_site)}</div>
               <div style="font-size:12px;color:var(--text-muted);">${escapeHtml(p.key_changes_pt)}</div>
-              <div style="font-size:11.4px;font-weight:700;color:#274c77;">Textos-chave: ${escapeHtml(p.key_refs)}</div>
+              <div style="font-size:11.4px;font-weight:700;color:var(--accent);">Textos-chave: ${escapeHtml(p.key_refs)}</div>
             </div>
           `;
         }).join('')}
@@ -761,7 +761,7 @@ function renderContextTabHtml(atlas, state, { hideInlineControls = false } = {})
           <div class="sac-title">${escapeHtml(ar.site_or_corpus)}</div>
           <div style="font-size:12.4px;"><strong>Espécies / Motivo:</strong> ${escapeHtml(ar.species_or_motif)}</div>
           <div>${escapeHtml(ar.summary_pt)}</div>
-          <div style="font-size:11.5px;color:#274c77;font-weight:700;">Passagens relacionadas: ${escapeHtml(ar.related_refs)}</div>
+          <div style="font-size:11.5px;color:var(--accent);font-weight:700;">Passagens relacionadas: ${escapeHtml(ar.related_refs)}</div>
           <div style="font-size:11px;color:var(--text-muted);">Fonte: ${escapeHtml(ar.citation_text)} • Licença: ${escapeHtml(ar.license)}</div>
         </article>
       `).join('')}
@@ -1308,7 +1308,7 @@ export async function openSacrificesWorkspaceModal({
       return;
     }
     if (errorMsg) {
-      bodyEl.innerHTML = `<div class="sac-card"><div class="sac-title" style="color:#b91c1c;">Erro ao abrir Sistema Sacrificial</div><div>${escapeHtml(errorMsg)}</div></div>`;
+      bodyEl.innerHTML = `<div class="sac-card"><div class="sac-title" style="color:var(--danger);">Erro ao abrir Sistema Sacrificial</div><div>${escapeHtml(errorMsg)}</div></div>`;
       return;
     }
     if (!atlas || !atlas.available) {
@@ -1528,7 +1528,7 @@ export function createSacrificesPanelController({
 
   function renderBodyHtml() {
     if (state.loading) return '<div class="mac-card" style="text-align:center;padding:24px;">Consultando Sistema Sacrificial Bíblico off-line...</div>';
-    if (state.error) return `<div class="mac-card"><div class="mac-card-title" style="color:#b91c1c;">Erro ao consultar Sistema Sacrificial</div><div style="color:var(--text-muted);">${escapeHtml(state.error)}</div></div>`;
+    if (state.error) return `<div class="mac-card"><div class="mac-card-title" style="color:var(--danger);">Erro ao consultar Sistema Sacrificial</div><div style="color:var(--text-muted);">${escapeHtml(state.error)}</div></div>`;
     if (!state.atlas || !state.atlas.available) return renderMissingDbHtml();
 
     const col = (state.dbInfo && state.dbInfo.accentColor) || '#b91c1c';

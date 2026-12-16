@@ -110,20 +110,20 @@ function ensureExegesisLibUnifiedStyles() {
       flex-direction: column;
       overflow: hidden;
       border-radius: var(--v3-radius-card, 12px);
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
-      background: var(--bg-elevated, var(--bg-surface, #fbf9f4));
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-main);
       box-shadow: 0 18px 44px rgba(0, 0, 0, 0.36);
       font-family: var(--font-ui, system-ui, sans-serif);
     }
     .exg-lib-uni-head {
       padding: 10px 12px 8px;
-      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      border-bottom: 1px solid var(--border);
       display: flex;
       flex-direction: column;
       gap: 8px;
       flex-shrink: 0;
-      background: var(--bg-surface, #fbf9f4);
+      background: var(--bg-surface);
     }
     .exg-lib-uni-search-row {
       display: flex;
@@ -139,18 +139,18 @@ function ensureExegesisLibUnifiedStyles() {
       min-height: 34px;
       padding: 4px 10px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 12.6px;
       font-weight: 700;
       cursor: pointer;
     }
     .exg-lib-uni-tab.is-active {
-      background: var(--accent, #274c77);
-      border-color: var(--accent, #274c77);
-      color: var(--accent-text, #ffffff);
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-text);
     }
     .exg-lib-uni-meta-row {
       display: flex;
@@ -159,7 +159,7 @@ function ensureExegesisLibUnifiedStyles() {
       gap: 8px;
       flex-wrap: wrap;
       font-size: 11.8px;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
     }
     .exg-lib-uni-nav-body {
       flex: 1 1 auto;

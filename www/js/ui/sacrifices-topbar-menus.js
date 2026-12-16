@@ -214,7 +214,7 @@ export function openSacrificesSecondaryMenu({
 
   if (state.activeTab === 'types') {
     bodyHtml = `
-      <div style="padding:8px 12px 4px;font-size:11px;font-weight:800;text-transform:uppercase;color:var(--text-muted);">
+      <div style="padding:8px 12px 4px;font-size:11px;font-weight:800;text-transform:none;color:var(--text-muted);">
         Taxonomia Sacrificial Hebraica e Grega
       </div>
       <button type="button" class="sac-menu-item${state.typeCategory === 'all' ? ' is-active' : ''}" data-sac2-type-cat="all">
@@ -231,7 +231,7 @@ export function openSacrificesSecondaryMenu({
   } else if (state.activeTab === 'consult') {
     bodyHtml = `
       <div style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;">
-        <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--text-muted);">
+        <div style="font-size:11px;font-weight:800;text-transform:none;color:var(--text-muted);">
           Consultor "Quem / Condição &rarr; Oferta"
         </div>
         <div class="sac-field">
@@ -292,7 +292,7 @@ export function openSacrificesSecondaryMenu({
 
     bodyHtml = `
       <div style="padding:10px 12px;display:flex;flex-direction:column;gap:9px;">
-        <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--text-muted);">
+        <div style="font-size:11px;font-weight:800;text-transform:none;color:var(--text-muted);">
           Parâmetros da Calculadora
         </div>
         <div class="sac-field">
@@ -327,7 +327,7 @@ export function openSacrificesSecondaryMenu({
     `;
   } else if (state.activeTab === 'history') {
     bodyHtml = `
-      <div style="padding:8px 12px 4px;font-size:11px;font-weight:800;text-transform:uppercase;color:var(--text-muted);">
+      <div style="padding:8px 12px 4px;font-size:11px;font-weight:800;text-transform:none;color:var(--text-muted);">
         Relatos Narrados, Profecia &amp; Cumprimento
       </div>
       <button type="button" class="sac-menu-item${state.histKind === 'all' ? ' is-active' : ''}" data-sac2-hkind="all">
@@ -342,7 +342,7 @@ export function openSacrificesSecondaryMenu({
       `).join('')}
 
       <div style="height:1px;background:var(--border);margin:6px 0;"></div>
-      <div style="padding:4px 12px;font-size:11px;font-weight:800;text-transform:uppercase;color:var(--text-muted);">
+      <div style="padding:4px 12px;font-size:11px;font-weight:800;text-transform:none;color:var(--text-muted);">
         Filtrar por Período (5 Períodos)
       </div>
       <button type="button" class="sac-menu-item${state.histPeriod === 'all' ? ' is-active' : ''}" data-sac2-hper="all">
@@ -359,7 +359,7 @@ export function openSacrificesSecondaryMenu({
   } else if (state.activeTab === 'context') {
     const sub = state.contextSub || 'mishnah';
     bodyHtml = `
-      <div style="padding:8px 12px 4px;font-size:11px;font-weight:800;text-transform:uppercase;color:var(--text-muted);">
+      <div style="padding:8px 12px 4px;font-size:11px;font-weight:800;text-transform:none;color:var(--text-muted);">
         Camadas Secundárias
       </div>
       <button type="button" class="sac-menu-item${sub === 'mishnah' ? ' is-active' : ''}" data-sac2-ctx="mishnah">
@@ -410,7 +410,7 @@ export function openSacrificesSecondaryMenu({
     const curKey = `${curPassage.book}:${curPassage.chapter}:${curPassage.verse}`;
     bodyHtml = `
       <div style="padding:8px 12px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:6px;">
-        <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--text-muted);">
+        <div style="font-size:11px;font-weight:800;text-transform:none;color:var(--text-muted);">
           Passagens Disponíveis (${passages.length})
         </div>
         <input type="search" id="sac2-pass-filter" class="sac-input" placeholder="Filtrar livro ou tema..." autocomplete="off" />

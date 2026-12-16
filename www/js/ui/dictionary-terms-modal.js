@@ -57,7 +57,7 @@ const TERMS_MODAL_CSS = `
 .dct-initial-chip.active {
   background: var(--accent);
   border-color: var(--accent);
-  color: #ffffff;
+  color: var(--accent-text);
 }
 
 .dct-terms-list {
@@ -134,7 +134,7 @@ const TERMS_MODAL_CSS = `
   padding: 2px 7px;
   border-radius: 999px;
   background: var(--accent);
-  color: #ffffff;
+  color: var(--accent-text);
   font-size: 10px;
   font-weight: 700;
   line-height: 1.3;

@@ -171,19 +171,19 @@ function ensureGlobalTypographyStyles() {
     }
 
     .ms-ov-select {
-      background-color: var(--bg-surface, #ffffff);
-      color: var(--text-main, #1f242b);
+      background-color: var(--bg-surface);
+      color: var(--text-main);
     }
     .ms-ov-select option {
-      background-color: var(--bg-surface, #ffffff);
-      color: var(--text-main, #1f242b);
+      background-color: var(--bg-surface);
+      color: var(--text-main);
     }
     .ms-ov-diag-box {
       padding: 8px 10px;
       border-radius: 9px;
-      border: 1px solid var(--border, rgba(0, 0, 0, 0.14));
-      background: var(--bg-app, rgba(0, 0, 0, 0.03));
-      color: var(--text-muted, #5a616a);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-muted);
       font-size: 11.8px;
       line-height: 1.45;
       display: flex;
@@ -195,9 +195,9 @@ function ensureGlobalTypographyStyles() {
       min-height: 36px;
       padding: 7px 12px;
       border-radius: 9px;
-      border: 1px solid var(--accent, #274c77);
-      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
-      color: var(--accent, #274c77);
+      border: 1px solid var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
       font-family: inherit;
       font-size: 13px;
       font-weight: 600;
@@ -258,8 +258,8 @@ function ensureActiveFolderStyles() {
   style.textContent = `
     .ms-active-folder-bar {
       padding: 9px 12px 11px;
-      background: var(--bg-subtle, rgba(0, 0, 0, 0.04));
-      border-bottom: 1px solid var(--border, rgba(0, 0, 0, 0.09));
+      background: var(--bg-subtle);
+      border-bottom: 1px solid var(--border);
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -267,13 +267,13 @@ function ensureActiveFolderStyles() {
     .ms-active-folder-path {
       font-size: 11px;
       line-height: 1.35;
-      color: var(--ms-bar-muted, #606a75);
+      color: var(--ms-bar-muted);
       word-break: break-all;
       user-select: text;
     }
     .ms-active-folder-file {
       font-weight: 600;
-      color: var(--text-main, #1f242b);
+      color: var(--text-main);
     }
     .ms-active-folder-actions {
       display: flex;
@@ -287,17 +287,17 @@ function ensureActiveFolderStyles() {
       gap: 5px;
       padding: 5px 10px;
       border-radius: 7px;
-      border: 1px solid var(--border, rgba(0, 0, 0, 0.16));
-      background: var(--bg-surface, #ffffff);
-      color: var(--text-main, #1f242b);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
     }
     .ms-active-folder-btn--primary {
-      border-color: var(--accent, #274c77);
-      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
-      color: var(--accent, #274c77);
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
     }
     .ms-active-folder-btn:active {
       transform: scale(0.97);
@@ -307,14 +307,14 @@ function ensureActiveFolderStyles() {
       flex-direction: column;
       gap: 6px;
       padding-top: 6px;
-      border-top: 1px dashed var(--border, rgba(0, 0, 0, 0.16));
+      border-top: 1px dashed var(--border);
     }
     .ms-mod-rename-title {
       font-size: 11px;
       font-weight: 700;
-      text-transform: uppercase;
+      text-transform: none;
       letter-spacing: 0.04em;
-      color: var(--ms-bar-muted, #606a75);
+      color: var(--ms-bar-muted);
     }
     .ms-mod-rename-grid {
       display: grid;
@@ -326,9 +326,9 @@ function ensureActiveFolderStyles() {
       height: 32px;
       padding: 0 8px;
       border-radius: 7px;
-      border: 1px solid var(--border, rgba(0, 0, 0, 0.18));
-      background: var(--bg-surface, #ffffff);
-      color: var(--text-main, #1f242b);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 12.5px;
       font-weight: 600;
@@ -345,9 +345,9 @@ function ensureActiveFolderStyles() {
       gap: 4px;
       padding: 1px 7px;
       border-radius: var(--v3-radius-tag, 6px);
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--accent-soft, rgba(39, 76, 119, 0.11));
-      color: var(--accent, #274c77);
+      border: 1px solid var(--border);
+      background: var(--accent-soft);
+      color: var(--accent);
       font-family: var(--font-ui, system-ui, sans-serif);
       font-size: 11.2px;
       font-weight: 600;

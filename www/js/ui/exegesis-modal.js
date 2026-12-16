@@ -198,9 +198,9 @@ function ensureExegesisV4LayoutStyles() {
       max-height: min(82vh, 580px);
       overflow-y: auto;
       border-radius: var(--v3-radius-card, 10px);
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
-      background: var(--bg-elevated, var(--bg-surface, #fbf9f4));
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-main);
       box-shadow: 0 16px 40px rgba(0, 0, 0, 0.34);
       padding: 6px 0;
       font-family: var(--font-ui, system-ui, sans-serif);
@@ -209,13 +209,13 @@ function ensureExegesisV4LayoutStyles() {
       padding: 8px 14px 4px;
       font-size: 11px;
       font-weight: 700;
-      text-transform: uppercase;
+      text-transform: none;
       letter-spacing: 0.05em;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
     }
     .exg-menu-sep {
       height: 1px;
-      background: var(--border, rgba(31, 35, 40, 0.12));
+      background: var(--border);
       margin: 5px 0;
     }
     .exg-menu-item {
@@ -224,7 +224,7 @@ function ensureExegesisV4LayoutStyles() {
       padding: 8px 14px;
       border: 0;
       background: transparent;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 13.6px;
       font-weight: 600;
@@ -236,23 +236,23 @@ function ensureExegesisV4LayoutStyles() {
       gap: 10px;
     }
     .exg-menu-item:hover {
-      background: var(--bg-app, #f5f1e8);
+      background: var(--bg-app);
     }
     .exg-menu-item.is-active {
-      color: var(--accent, #274c77);
-      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+      color: var(--accent);
+      background: var(--accent-soft);
     }
     .exg-menu-badge {
       font-size: 11.8px;
       font-weight: 700;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
       max-width: 140px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
     .exg-menu-item.is-active .exg-menu-badge {
-      color: var(--accent, #274c77);
+      color: var(--accent);
     }
     .exg-menu-nav-row {
       display: flex;
@@ -265,24 +265,24 @@ function ensureExegesisV4LayoutStyles() {
       min-height: 34px;
       padding: 0 10px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 12.6px;
       font-weight: 700;
       cursor: pointer;
     }
     .exg-menu-nav-btn.is-primary {
-      background: var(--accent, #274c77);
-      border-color: var(--accent, #274c77);
-      color: var(--accent-text, #ffffff);
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-text);
     }
     .exg-vnp-card {
       padding: 10px 12px;
       border-radius: var(--v3-radius-ctrl, 8px);
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-app, #f5f1e8);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
       display: flex;
       flex-direction: column;
       gap: 7px;

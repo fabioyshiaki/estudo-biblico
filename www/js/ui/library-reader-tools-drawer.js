@@ -126,7 +126,7 @@ export function renderPdfSearchDrawer({
                 ${cachedPages >= totalPages
                   ? 'Todas as páginas já estão prontas para pesquisa e seleção.'
                   : 'Páginas abertas são indexadas automaticamente. Para pesquisar no livro inteiro, toque abaixo.'}
-                ${failedPages > 0 ? `<br/><strong style="color:#b45309;">${failedPages} pág. sem leitura off-line</strong> (para correção local ou edição manual no Organizador).` : ''}
+                ${failedPages > 0 ? `<br/><strong style="color:var(--accent);">${failedPages} pág. sem leitura off-line</strong> (para correção local ou edição manual no Organizador).` : ''}
               </div>
             `}
             <div class="lib-toolbar-row" style="gap:6px;">

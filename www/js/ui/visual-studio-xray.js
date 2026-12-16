@@ -338,7 +338,7 @@ export function buildXrayBookDetailHtml(bookObj) {
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                     <span class="vs-q-badge" style="background:var(--bg-surface);border:1px solid var(--border);color:var(--text-main);">${escapeHtml(sec.range)}</span>
-                    <span style="font-size:12px;font-weight:700;text-transform:uppercase;color:${escapeHtml(sec.formColor)};">${escapeHtml(sec.formLabel)}</span>
+                    <span style="font-size:12px;font-weight:700;text-transform:none;color:${escapeHtml(sec.formColor)};">${escapeHtml(sec.formLabel)}</span>
                   </div>
                   <button
                     type="button"

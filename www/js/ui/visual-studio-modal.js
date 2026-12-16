@@ -592,7 +592,7 @@ export function openVisualStudioModal({
     const bibleSel = bibles.length > 1 && bible
       ? `
         <div style="display:flex;flex-direction:column;gap:4px;">
-          <span style="font-size:11.5px;font-weight:700;color:var(--text-muted);text-transform:uppercase;">Bíblia base</span>
+          <span style="font-size:11.5px;font-weight:700;color:var(--text-muted);text-transform:none;">Bíblia base</span>
           <select class="vs-select" id="vs-plg-sel-bible">
             ${bibles.map((b) => `<option value="${escapeHtml(b.path)}" ${b.path === bible.path ? 'selected' : ''}>${escapeHtml(getPreferredBibleLabel(b))}</option>`).join('')}
           </select>
@@ -1145,7 +1145,7 @@ function navigateFromPlugin(pos) {
       const pct = Math.max(2, Math.min(100, Number(progressInfo.percent) || 0));
       return `<section class="vs-progress-box"><div style="font-size:14.5px;font-weight:700;">Analisando ${escapeHtml(progressInfo.scopeLabel || 'passagem')}...</div><div style="font-size:13px;color:var(--text-muted);">${progressInfo.done} de ${progressInfo.total} capítulo(s) (${pct}%)</div><div class="vs-progress-track"><div class="vs-progress-fill" style="width:${pct}%;"></div></div><button type="button" class="vs-chip-btn" id="vs-btn-cancel-run">Cancelar</button></section>`;
     }
-    if (lastError) return `<section class="vs-card"><div style="font-size:14px;font-weight:700;color:#c62828;">${escapeHtml(lastError)}</div></section>`;
+    if (lastError) return `<section class="vs-card"><div style="font-size:14px;font-weight:700;color:var(--danger);">${escapeHtml(lastError)}</div></section>`;
     if (!currentAnalysis) return '';
 
     if (!currentAnalysis.words.length && currentAnalysis.mode === 'strong') {
@@ -1262,7 +1262,7 @@ function navigateFromPlugin(pos) {
       const pct = Math.max(2, Math.min(100, Number(cmpProgress.percent) || 0));
       return `<section class="vs-progress-box"><div style="font-size:14.5px;font-weight:700;">Comparando Lado ${escapeHtml(cmpProgress.phase || 'A')}...</div><div style="font-size:13px;color:var(--text-muted);">${pct}%</div><div class="vs-progress-track"><div class="vs-progress-fill" style="width:${pct}%;"></div></div><button type="button" class="vs-chip-btn" id="vs-cmp-btn-cancel">Cancelar</button></section>`;
     }
-    if (cmpError) return `<section class="vs-card"><div style="color:#c62828;font-weight:700;">${escapeHtml(cmpError)}</div></section>`;
+    if (cmpError) return `<section class="vs-card"><div style="color:var(--danger);font-weight:700;">${escapeHtml(cmpError)}</div></section>`;
     if (!currentCompareData) return '';
     return `
       ${buildCompareSummaryCardsHtml(currentCompareData)}
@@ -1405,7 +1405,7 @@ function navigateFromPlugin(pos) {
 
   function buildXrayResultsHtml() {
     if (xrayLoading) return '<section class="vs-progress-box"><div style="font-weight:700;">Montando estante literária...</div></section>';
-    if (xrayError) return `<section class="vs-card"><div style="color:#c62828;font-weight:700;">${escapeHtml(xrayError)}</div></section>`;
+    if (xrayError) return `<section class="vs-card"><div style="color:var(--danger);font-weight:700;">${escapeHtml(xrayError)}</div></section>`;
     if (!currentXrayData) return '';
     const selObj = xraySelectedBook ? (currentXrayData.allBooks || []).find((b) => b.book === xraySelectedBook) || null : null;
     const metricHint = xraySizeMetric === 'chars' ? 'por caracteres' : (xraySizeMetric === 'places' ? 'por locais' : 'por versículos');
@@ -1628,7 +1628,7 @@ function navigateFromPlugin(pos) {
       const pct = Math.max(2, Math.min(100, Number(coocProgress.percent) || 0));
       return `<section class="vs-progress-box"><div style="font-weight:700;">Processando...</div><div style="font-size:13px;color:var(--text-muted);">${coocProgress.done} de ${coocProgress.total} caps. (${pct}%)</div><div class="vs-progress-track"><div class="vs-progress-fill" style="width:${pct}%;"></div></div><button type="button" class="vs-chip-btn" id="vs-cooc-btn-cancel">Cancelar</button></section>`;
     }
-    if (coocError) return `<section class="vs-card"><div style="color:#c62828;font-weight:700;">${escapeHtml(coocError)}</div></section>`;
+    if (coocError) return `<section class="vs-card"><div style="color:var(--danger);font-weight:700;">${escapeHtml(coocError)}</div></section>`;
     if (coocSubMode === 'strong') {
       if (!currentStrongData) return '';
       const selTr = strongSelectedKey ? (currentStrongData.translations || []).find((t) => t.key === strongSelectedKey) || null : null;
@@ -1885,7 +1885,7 @@ function navigateFromPlugin(pos) {
       const pct = Math.max(2, Math.min(100, Number(numqProgress.percent) || 0));
       return `<section class="vs-progress-box"><div style="font-weight:700;">Processando...</div><div style="font-size:13px;color:var(--text-muted);">${numqProgress.done} de ${numqProgress.total} caps. (${pct}%)</div><div class="vs-progress-track"><div class="vs-progress-fill" style="width:${pct}%;"></div></div><button type="button" class="vs-chip-btn" id="vs-numq-btn-cancel">Cancelar</button></section>`;
     }
-    if (numqError) return `<section class="vs-card"><div style="color:#c62828;font-weight:700;">${escapeHtml(numqError)}</div></section>`;
+    if (numqError) return `<section class="vs-card"><div style="color:var(--danger);font-weight:700;">${escapeHtml(numqError)}</div></section>`;
     if (numqSubMode === 'questions') {
       if (!currentQuestionsData) return '';
       const distHtml = buildQuestionsDistributionHtml(currentQuestionsData);

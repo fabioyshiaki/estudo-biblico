@@ -484,9 +484,9 @@ export function ensureExegesisPenMarkupStyles() {
       height: 34px;
       padding: 0 5px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 11.4px;
       font-weight: 700;
@@ -506,7 +506,7 @@ export function ensureExegesisPenMarkupStyles() {
       border-radius: 7px;
       border: 1.5px solid transparent;
       background: transparent;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       font-family: var(--reader-font-family, Georgia, serif);
       font-size: 16px;
       font-weight: 800;
@@ -522,18 +522,18 @@ export function ensureExegesisPenMarkupStyles() {
       transform: scale(0.93);
     }
     .exg-pm-a-btn.is-active {
-      box-shadow: 0 0 0 2px var(--accent, #274c77);
-      border-color: var(--accent, #274c77) !important;
+      box-shadow: 0 0 0 2px var(--accent);
+      border-color: var(--accent) !important;
     }
     .exg-pm-a-btn--hl > span {
       padding: 2px 6px;
       border-radius: 4px;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       background: var(--pm-hl-bg);
     }
     .exg-pm-a-btn--und > span {
       padding: 0 3px 1px;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       border-bottom: 3px solid var(--pm-col);
     }
     .exg-pm-a-btn--txt > span {
@@ -542,7 +542,7 @@ export function ensureExegesisPenMarkupStyles() {
     .exg-pm-a-btn--box > span {
       padding: 1px 5px;
       border-radius: 4px;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       border: 2px solid var(--pm-col);
     }
     .exg-pm-ctrl-row {
@@ -552,19 +552,19 @@ export function ensureExegesisPenMarkupStyles() {
       gap: 8px;
       flex-wrap: wrap;
       padding-top: 6px;
-      border-top: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+      border-top: 1px solid var(--border);
     }
     .exg-pm-ctrl-label {
       font-size: 12.2px;
       font-weight: 700;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
     }
     .exg-pm-hint {
       font-size: 11.4px;
       line-height: 1.4;
-      color: var(--text-muted, #5a616a);
-      background: var(--bg-app, #f5f1e8);
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+      color: var(--text-muted);
+      background: var(--bg-app);
+      border: 1px solid var(--border);
       border-radius: 8px;
       padding: 7px 9px;
     }
@@ -598,9 +598,9 @@ export function ensureExegesisPenMarkupStyles() {
       gap: 5px;
       padding: 5px 8px;
       border-radius: 14px;
-      border: 1.5px solid var(--accent, #274c77);
-      background: var(--bg-surface, #ffffff);
-      color: var(--text-main, #1f2328);
+      border: 1.5px solid var(--accent);
+      background: var(--bg-surface);
+      color: var(--text-main);
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
       font-family: var(--font-ui, system-ui, sans-serif);
       font-size: 11.8px;
@@ -614,17 +614,17 @@ export function ensureExegesisPenMarkupStyles() {
       min-height: 30px;
       padding: 2px 7px 2px 6px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
       display: inline-flex;
       align-items: center;
       gap: 4px;
       cursor: pointer;
     }
     .exg-pen-a-trigger.is-open {
-      border-color: var(--accent, #274c77);
-      box-shadow: 0 0 0 1.5px var(--accent-soft, rgba(39, 76, 119, 0.2));
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1.5px var(--accent-soft);
     }
     .exg-pen-a-glyph {
       font-family: var(--reader-font-family, Georgia, serif);
@@ -647,9 +647,9 @@ export function ensureExegesisPenMarkupStyles() {
       z-index: 1495;
       padding: 8px 10px;
       border-radius: 12px;
-      border: 1.5px solid var(--accent, #274c77);
-      background: var(--bg-surface, #ffffff);
-      color: var(--text-main, #1f2328);
+      border: 1.5px solid var(--accent);
+      background: var(--bg-surface);
+      color: var(--text-main);
       box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
       display: flex;
       flex-direction: column;
@@ -667,7 +667,7 @@ export function ensureExegesisPenMarkupStyles() {
       grid-template-columns: repeat(7, minmax(0, 1fr));
       gap: 6px;
       padding-top: 6px;
-      border-top: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+      border-top: 1px solid var(--border);
     }
     .exg-pen-swatch-btn {
       width: 22px;
@@ -680,16 +680,16 @@ export function ensureExegesisPenMarkupStyles() {
       box-sizing: border-box;
     }
     .exg-pen-swatch-btn.is-active {
-      border-color: var(--text-main, #1f2328);
-      box-shadow: 0 0 0 2px var(--accent, #274c77);
+      border-color: var(--text-main);
+      box-shadow: 0 0 0 2px var(--accent);
     }
     .exg-pen-pill-select {
       min-height: 30px;
       padding: 0 6px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 11.4px;
       font-weight: 700;
@@ -698,9 +698,9 @@ export function ensureExegesisPenMarkupStyles() {
       min-height: 30px;
       padding: 0 8px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 11.4px;
       font-weight: 700;
@@ -718,9 +718,9 @@ export function ensureExegesisPenMarkupStyles() {
       cursor: default;
     }
     .exg-pen-pill-btn.is-active {
-      background: var(--accent, #274c77);
-      border-color: var(--accent, #274c77);
-      color: var(--accent-text, #ffffff);
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-text);
     }
   `;
 }

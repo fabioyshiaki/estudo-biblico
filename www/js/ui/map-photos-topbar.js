@@ -48,9 +48,9 @@ export function ensureMapPhotosMenuStyles() {
       max-height: min(82dvh, 620px);
       overflow-y: auto;
       border-radius: var(--v3-radius-card, 10px);
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
-      background: var(--bg-elevated, var(--bg-surface, #fbf9f4));
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-elevated, var(--bg-surface));
+      color: var(--text-main);
       box-shadow: 0 16px 40px rgba(0, 0, 0, 0.34);
       padding: 6px 0;
       font-family: var(--font-ui, system-ui, sans-serif);
@@ -60,13 +60,13 @@ export function ensureMapPhotosMenuStyles() {
       padding: 8px 14px 4px;
       font-size: 11px;
       font-weight: 700;
-      text-transform: uppercase;
+      text-transform: none;
       letter-spacing: 0.05em;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
     }
     .mp-menu-sep {
       height: 1px;
-      background: var(--border, rgba(31, 35, 40, 0.12));
+      background: var(--border);
       margin: 5px 0;
     }
     .mp-menu-item {
@@ -75,7 +75,7 @@ export function ensureMapPhotosMenuStyles() {
       padding: 8px 14px;
       border: 0;
       background: transparent;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 13.6px;
       font-weight: 600;
@@ -87,15 +87,15 @@ export function ensureMapPhotosMenuStyles() {
       gap: 10px;
     }
     .mp-menu-item:hover:not(:disabled) {
-      background: var(--bg-app, #f5f1e8);
+      background: var(--bg-app);
     }
     .mp-menu-item:disabled {
       opacity: 0.52;
       cursor: default;
     }
     .mp-menu-item.is-active {
-      color: var(--accent, #274c77);
-      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+      color: var(--accent);
+      background: var(--accent-soft);
     }
     .mp-menu-item.is-saved {
       color: #186349;
@@ -112,7 +112,7 @@ export function ensureMapPhotosMenuStyles() {
     .mp-menu-badge {
       font-size: 11.8px;
       font-weight: 700;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
       max-width: 132px;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -120,7 +120,7 @@ export function ensureMapPhotosMenuStyles() {
       flex-shrink: 0;
     }
     .mp-menu-item.is-active .mp-menu-badge {
-      color: var(--accent, #274c77);
+      color: var(--accent);
     }
     .mp-menu-block {
       padding: 4px 12px 8px;
@@ -144,9 +144,9 @@ export function ensureMapPhotosMenuStyles() {
       max-width: 100%;
       padding: 4px 10px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 12.4px;
       font-weight: 600;
@@ -158,25 +158,25 @@ export function ensureMapPhotosMenuStyles() {
       white-space: nowrap;
     }
     .mp-menu-chip.is-active {
-      border-color: var(--accent, #274c77);
-      background: var(--accent, #274c77);
-      color: var(--accent-text, #ffffff);
+      border-color: var(--accent);
+      background: var(--accent);
+      color: var(--accent-text);
     }
     .mp-menu-select {
       width: 100%;
       min-height: 35px;
       padding: 5px 10px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 12.8px;
       font-weight: 600;
     }
     .mp-menu-subhint {
       font-size: 11.5px;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
       padding: 0 2px;
     }
   `;
@@ -232,9 +232,9 @@ export function ensureRichMapPlaceStyles() {
       gap: 8px;
     }
     .map-float-single.is-active {
-      background: var(--accent, #274c77) !important;
-      color: var(--accent-text, #ffffff) !important;
-      border-color: var(--accent, #274c77) !important;
+      background: var(--accent) !important;
+      color: var(--accent-text) !important;
+      border-color: var(--accent) !important;
     }
     .map-drawer .map-drawer-row {
       flex-shrink: 0;
@@ -267,9 +267,9 @@ export function ensureRichMapPlaceStyles() {
       min-height: 30px;
       padding: 5px 11px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
       font-size: 12.5px;
       font-weight: 600;
       line-height: 1.2;
@@ -278,9 +278,9 @@ export function ensureRichMapPlaceStyles() {
       cursor: pointer;
     }
     .map-type-chip.is-active {
-      border-color: var(--accent, #274c77);
-      background: var(--accent, #274c77);
-      color: var(--accent-text, #ffffff);
+      border-color: var(--accent);
+      background: var(--accent);
+      color: var(--accent-text);
     }
     .map-alpha-bar {
       display: flex;
@@ -308,9 +308,9 @@ export function ensureRichMapPlaceStyles() {
       min-height: 26px;
       padding: 2px 7px;
       border-radius: 7px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
       font-size: 11.5px;
       font-weight: 700;
       line-height: 1;
@@ -318,18 +318,18 @@ export function ensureRichMapPlaceStyles() {
       cursor: pointer;
     }
     .map-alpha-chip.is-active {
-      border-color: var(--accent, #274c77);
-      background: var(--accent, #274c77);
-      color: var(--accent-text, #ffffff);
+      border-color: var(--accent);
+      background: var(--accent);
+      color: var(--accent-text);
     }
     .map-scope-select {
       height: 28px;
       max-width: 190px;
       padding: 0 8px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
       font-size: 12px;
       font-weight: 600;
       flex-shrink: 0;
@@ -344,7 +344,7 @@ export function ensureRichMapPlaceStyles() {
     .map-place-en {
       font-size: 12px;
       font-weight: 500;
-      color: var(--text-muted, #5d646d);
+      color: var(--text-muted);
     }
     .map-place-badges {
       display: flex;
@@ -362,8 +362,8 @@ export function ensureRichMapPlaceStyles() {
       font-size: 11.5px;
       font-weight: 600;
       border: 1px solid rgba(39, 76, 119, 0.25);
-      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
-      color: var(--accent, #274c77);
+      background: var(--accent-soft);
+      color: var(--accent);
     }
     .map-prec-badge {
       display: inline-flex;
@@ -372,9 +372,9 @@ export function ensureRichMapPlaceStyles() {
       border-radius: 7px;
       font-size: 11px;
       font-weight: 600;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-subtle, #ebe5d8);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-subtle);
+      color: var(--text-main);
     }
     .map-coord-row {
       display: flex;
@@ -385,16 +385,16 @@ export function ensureRichMapPlaceStyles() {
       margin-top: 6px;
       padding: 6px 8px;
       border-radius: 8px;
-      background: var(--bg-subtle, rgba(0, 0, 0, 0.04));
+      background: var(--bg-subtle);
       font-size: 12px;
-      color: var(--text-muted, #5d646d);
+      color: var(--text-muted);
     }
     .map-mini-action {
       padding: 3px 8px;
       border-radius: 6px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
       font-size: 11.5px;
       font-weight: 600;
       cursor: pointer;
@@ -405,7 +405,7 @@ export function ensureRichMapPlaceStyles() {
     .map-place-section {
       margin-top: 10px;
       padding-top: 8px;
-      border-top: 1px solid var(--border, rgba(31, 35, 40, 0.1));
+      border-top: 1px solid var(--border);
       display: flex;
       flex-direction: column;
       gap: 5px;
@@ -413,14 +413,14 @@ export function ensureRichMapPlaceStyles() {
     .map-place-sec-label {
       font-size: 10.5px;
       font-weight: 700;
-      text-transform: uppercase;
+      text-transform: none;
       letter-spacing: 0.04em;
-      color: var(--text-muted, #5d646d);
+      color: var(--text-muted);
     }
     .map-aliases-text {
       font-size: 12px;
       line-height: 1.4;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
     }
     .map-variant-chip {
       display: inline-flex;
@@ -428,14 +428,14 @@ export function ensureRichMapPlaceStyles() {
       gap: 4px;
       padding: 2px 7px;
       border-radius: 6px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      background: var(--bg-subtle, rgba(0, 0, 0, 0.03));
+      border: 1px solid var(--border);
+      background: var(--bg-subtle);
       font-size: 11.5px;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
     }
     .map-variant-meta {
       font-size: 10px;
-      color: var(--text-muted, #5d646d);
+      color: var(--text-muted);
     }
     .map-journey-chip {
       display: inline-flex;
@@ -443,9 +443,9 @@ export function ensureRichMapPlaceStyles() {
       gap: 5px;
       padding: 4px 9px;
       border-radius: 8px;
-      border: 1px solid var(--mj-color, var(--accent, #274c77));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--mj-color, var(--accent, #274c77));
+      border: 1px solid var(--mj-color, var(--accent));
+      background: var(--bg-surface);
+      color: var(--mj-color, var(--accent));
       font-size: 12px;
       font-weight: 700;
       cursor: pointer;
@@ -461,12 +461,12 @@ export function ensureRichMapPlaceStyles() {
       font-size: 12px;
     }
     .map-hier-sep {
-      color: var(--text-muted, #5d646d);
+      color: var(--text-muted);
       font-weight: 700;
     }
     .map-hier-current {
       font-weight: 700;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
     }
     .map-chips-wrap {
       display: flex;
@@ -479,9 +479,9 @@ export function ensureRichMapPlaceStyles() {
       gap: 4px;
       padding: 3px 8px;
       border-radius: 7px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--accent, #274c77);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--accent);
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
@@ -496,8 +496,8 @@ export function ensureRichMapPlaceStyles() {
       padding: 4px 9px;
       border-radius: 7px;
       border: 1px solid rgba(39, 76, 119, 0.25);
-      background: var(--accent-soft, rgba(39, 76, 119, 0.08));
-      color: var(--accent, #274c77);
+      background: var(--accent-soft);
+      color: var(--accent);
       font-size: 11.5px;
       font-weight: 600;
       text-decoration: none;
@@ -515,9 +515,9 @@ export function ensureRichMapPlaceStyles() {
       width: 100%;
       padding: 6px 8px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
       text-align: left;
       cursor: pointer;
     }
@@ -551,7 +551,7 @@ export function ensureRichMapPlaceStyles() {
     }
     .map-linked-ev-meta {
       font-size: 11px;
-      color: var(--text-muted, #5d646d);
+      color: var(--text-muted);
     }
     .map-person-chip {
       display: inline-flex;
@@ -559,9 +559,9 @@ export function ensureRichMapPlaceStyles() {
       gap: 4px;
       padding: 4px 8px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
@@ -577,11 +577,11 @@ export function ensureRichMapPlaceStyles() {
     .map-person-chip-sub {
       font-size: 10.5px;
       font-weight: 400;
-      color: var(--text-muted, #5d646d);
+      color: var(--text-muted);
     }
     .map-place-loading {
       font-size: 12px;
-      color: var(--text-muted, #5d646d);
+      color: var(--text-muted);
     }
   `;
   document.head.appendChild(style);

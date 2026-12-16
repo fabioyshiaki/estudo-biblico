@@ -49,9 +49,9 @@ export function ensureUnifiedSearchTopbarStyles() {
       flex-direction: column;
       overflow: hidden;
       border-radius: var(--v3-radius-card, 10px);
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
-      background: var(--bg-elevated, var(--bg-surface, #fbf9f4));
-      color: var(--text-main, #1f2328);
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-main);
       box-shadow: 0 16px 42px rgba(0, 0, 0, 0.36);
       font-family: var(--font-ui, system-ui, sans-serif);
     }
@@ -75,16 +75,16 @@ export function ensureUnifiedSearchTopbarStyles() {
       padding: 8px 14px 4px;
       font-size: 11px;
       font-weight: 700;
-      text-transform: uppercase;
+      text-transform: none;
       letter-spacing: 0.05em;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
     }
     .us-top-panel--filters .us-top-sec {
       padding: 6px 2px 2px;
     }
     .us-top-sep {
       height: 1px;
-      background: var(--border, rgba(31, 35, 40, 0.12));
+      background: var(--border);
       margin: 4px 0;
     }
     .us-top-item {
@@ -93,7 +93,7 @@ export function ensureUnifiedSearchTopbarStyles() {
       padding: 8px 14px;
       border: 0;
       background: transparent;
-      color: var(--text-main, #1f2328);
+      color: var(--text-main);
       font-family: inherit;
       font-size: 13.8px;
       font-weight: 600;
@@ -105,11 +105,11 @@ export function ensureUnifiedSearchTopbarStyles() {
       gap: 10px;
     }
     .us-top-item:hover {
-      background: var(--bg-app, #f5f1e8);
+      background: var(--bg-app);
     }
     .us-top-item.is-active {
-      color: var(--accent, #274c77);
-      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+      color: var(--accent);
+      background: var(--accent-soft);
     }
     .us-top-item-left {
       display: inline-flex;
@@ -120,7 +120,7 @@ export function ensureUnifiedSearchTopbarStyles() {
     .us-top-badge {
       font-size: 12px;
       font-weight: 700;
-      color: var(--text-muted, #5a616a);
+      color: var(--text-muted);
       max-width: 135px;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -128,7 +128,7 @@ export function ensureUnifiedSearchTopbarStyles() {
       flex-shrink: 0;
     }
     .us-top-item.is-active .us-top-badge {
-      color: var(--accent, #274c77);
+      color: var(--accent);
     }
     .us-top-actions-row {
       display: flex;
@@ -142,8 +142,8 @@ export function ensureUnifiedSearchTopbarStyles() {
       justify-content: space-between;
       gap: 8px;
       padding: 8px 12px;
-      border-top: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      background: var(--bg-surface, #fbf9f4);
+      border-top: 1px solid var(--border);
+      background: var(--bg-surface);
       flex-shrink: 0;
       flex-wrap: wrap;
     }

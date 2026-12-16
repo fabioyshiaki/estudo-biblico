@@ -94,9 +94,9 @@ function ensureParablesStyles() {
     .vs-par-card {
       padding: 12px;
       border-radius: 10px;
-      border: 1px solid var(--border, rgba(0, 0, 0, 0.11));
+      border: 1px solid var(--border);
       border-top-width: 3px;
-      background: var(--bg-app, #f7f5f0);
+      background: var(--bg-app);
       display: flex;
       flex-direction: column;
       gap: 6px;
@@ -287,7 +287,7 @@ export function renderParablesTab(containerEl, {
             return `
               <article class="vs-par-card" style="border-top-color:${th.color};">
                 <div class="vs-par-card-head">
-                  <span style="font-size:12px;font-weight:700;text-transform:uppercase;color:${th.color};">${escapeHtml(th.label)}</span>
+                  <span style="font-size:12px;font-weight:700;text-transform:none;color:${th.color};">${escapeHtml(th.label)}</span>
                   <button type="button" class="app-open-ref-btn${isSel ? ' is-active' : ''}" data-par-open="${idx}">Abrir</button>
                 </div>
                 <strong>${escapeHtml(p.title)}</strong>

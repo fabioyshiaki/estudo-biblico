@@ -489,7 +489,7 @@ export function renderPropheciesTab(containerEl, {
     return `
       <article style="padding:12px;border-radius:10px;border:1px solid var(--border);border-left:4px solid ${p.catColor};background:var(--bg-app);display:flex;flex-direction:column;gap:6px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
-          <span style="font-size:12px;font-weight:700;text-transform:uppercase;color:${p.catColor};">
+          <span style="font-size:12px;font-weight:700;text-transform:none;color:${p.catColor};">
             ${escapeHtml(p.testament)} • ${escapeHtml(p.catLabel)}${p.sub ? ` (${escapeHtml(p.sub)})` : ''}
           </span>
           <span class="vs-q-badge" style="color:#fff;background:${p.statusColor};border:0;">${escapeHtml(p.statusLabel)}</span>
@@ -610,7 +610,7 @@ export function renderPropheciesTab(containerEl, {
             <details style="padding:12px;border-radius:10px;border:1px solid var(--border);border-left:4px solid ${g.catColor};background:var(--bg-app);">
               <summary style="cursor:pointer;list-style:none;display:flex;flex-direction:column;gap:5px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                  <span style="font-size:12px;font-weight:700;text-transform:uppercase;color:${g.catColor};">${escapeHtml(g.catLabel)}</span>
+                  <span style="font-size:12px;font-weight:700;text-transform:none;color:${g.catColor};">${escapeHtml(g.catLabel)}</span>
                   <span class="vs-q-badge" style="background:${g.catColor};color:#fff;border:0;">${formatIntBr(g.items.length)} profecia(s) &#9662;</span>
                 </div>
                 <strong style="font-size:15px;">${escapeHtml(g.title)}</strong>

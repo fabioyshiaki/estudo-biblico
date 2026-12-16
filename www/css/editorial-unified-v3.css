@@ -904,11 +904,11 @@ html[data-theme="oled"] body #app-shell #reader-content .dict-entry-body font[co
   color: #fca5a5 !important;
 }
 
-html[data-theme="dark"] body #app-shell #reader-content .dict-entry-body font[color="#000000"],
+html[data-theme="dark"] body #app-shell #reader-content .dict-entry-body font[color="var(--text-main)"],
 html[data-theme="dark"] body #app-shell #reader-content .dict-entry-body font[color="black"],
-html[data-theme="midnight"] body #app-shell #reader-content .dict-entry-body font[color="#000000"],
+html[data-theme="midnight"] body #app-shell #reader-content .dict-entry-body font[color="var(--text-main)"],
 html[data-theme="midnight"] body #app-shell #reader-content .dict-entry-body font[color="black"],
-html[data-theme="oled"] body #app-shell #reader-content .dict-entry-body font[color="#000000"],
+html[data-theme="oled"] body #app-shell #reader-content .dict-entry-body font[color="var(--text-main)"],
 html[data-theme="oled"] body #app-shell #reader-content .dict-entry-body font[color="black"] {
   color: var(--text-main) !important;
 }
@@ -1018,8 +1018,6 @@ html.hide-lex-freq body [data-freq-query] {
   inset: 0;
   z-index: 1525;
   background: rgba(15, 18, 24, 0.08);
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
