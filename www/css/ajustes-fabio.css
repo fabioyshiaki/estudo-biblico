@@ -319,3 +319,63 @@ html[data-theme] body .modal-body .grid-chip {
   padding: 4px 10px !important;
   font-size: 13.5px !important;
 }
+
+/* Filtros da Biblioteca no Layout D escolhido por Fabio em
+   16/12/2026: filtro rápido em faixa segmentada única, formato e
+   visualização em pílulas pequenas e Ordenar por em lista tocável
+   com a opção atual destacada e marcada. */
+html[data-theme] body .ds-chips-wrap:has(> [data-flt-tab]) {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  gap: 4px !important;
+  padding: 4px !important;
+  border: 1.5px solid var(--border, rgba(31, 35, 40, 0.22)) !important;
+  border-radius: 999px !important;
+  background: var(--bg-soft, rgba(31, 35, 40, 0.04)) !important;
+}
+html[data-theme] body [data-flt-tab].lib-chip {
+  flex: 1 1 0 !important;
+  min-height: 34px !important;
+  padding: 4px 6px !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  background: transparent !important;
+  font-size: 12.5px !important;
+  white-space: nowrap;
+}
+html[data-theme] body [data-flt-tab].lib-chip.is-active {
+  background: var(--accent, #274c77) !important;
+  color: #ffffff !important;
+}
+html[data-theme] body [data-flt-fmt].lib-chip,
+html[data-theme] body [data-flt-view].lib-chip {
+  min-height: 34px !important;
+  padding: 4px 13px !important;
+  font-size: 12.5px !important;
+}
+html[data-theme] body .ds-sort-grid {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 2px !important;
+}
+html[data-theme] body .ds-sort-btn {
+  width: 100% !important;
+  min-height: 38px !important;
+  padding: 6px 14px !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+  background: transparent !important;
+  font-size: 13.5px !important;
+  text-align: left !important;
+  justify-content: flex-start !important;
+}
+html[data-theme] body .ds-sort-btn.is-active {
+  background: var(--accent-soft, rgba(39, 76, 119, 0.12)) !important;
+  color: var(--accent, #274c77) !important;
+  font-weight: 700 !important;
+}
+html[data-theme] body .ds-sort-btn.is-active::after {
+  content: "✓";
+  margin-left: auto;
+  font-weight: 700;
+}
