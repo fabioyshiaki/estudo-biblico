@@ -30,6 +30,7 @@ import {
   testGoogleCloudServiceAccount,
   updateGoogleCloudConfig
 } from '../ai/google-cloud-auth.js';
+import { fetchGoogleMapsRestJson } from '../ai/google-maps-rest.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -128,19 +129,25 @@ async function testGoogleResourceApiKey(meta) {
   const keyParam = encodeURIComponent(apiKey);
   const jsonHeaders = { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey };
   let resp;
+  let preloadedJson = null;
   let ok = false;
   let detail = '';
+  // Web services REST do Maps (Places/Directions/Elevation sem CORS para a
+  // WebView): testar pelo MESMO caminho nativo sem CORS do uso real, senão
+  // o teste condena por CORS uma chave válida ("falha de rede" com internet
+  // funcionando, como o Fabio viu). Recusa volta no JSON e nomeia o recurso.
+  const mapsRestTestUrls = {
+    places: `https://maps.googleapis.com/maps/api/place/nearbysearch/json?location=31.7683,35.2137&radius=500&key=${keyParam}`,
+    directions: `https://maps.googleapis.com/maps/api/directions/json?origin=Jerusalem&destination=Bethlehem&key=${keyParam}`,
+    geocoding: `https://maps.googleapis.com/maps/api/geocode/json?address=Jerusalem&key=${keyParam}`,
+    elevation: `https://maps.googleapis.com/maps/api/elevation/json?locations=31.7683,35.2137&key=${keyParam}`,
+    streetView: `https://maps.googleapis.com/maps/api/streetview/metadata?location=31.7767,35.2345&source=outdoor&key=${keyParam}`
+  };
   try {
-    if (meta.id === 'places') {
-      resp = await fetchKeyTest(`https://maps.googleapis.com/maps/api/place/nearbysearch/json?location=31.7683,35.2137&radius=500&key=${keyParam}`);
-    } else if (meta.id === 'directions') {
-      resp = await fetchKeyTest(`https://maps.googleapis.com/maps/api/directions/json?origin=Jerusalem&destination=Bethlehem&key=${keyParam}`);
-    } else if (meta.id === 'geocoding') {
-      resp = await fetchKeyTest(`https://maps.googleapis.com/maps/api/geocode/json?address=Jerusalem&key=${keyParam}`);
-    } else if (meta.id === 'elevation') {
-      resp = await fetchKeyTest(`https://maps.googleapis.com/maps/api/elevation/json?locations=31.7683,35.2137&key=${keyParam}`);
-    } else if (meta.id === 'streetView') {
-      resp = await fetchKeyTest(`https://maps.googleapis.com/maps/api/streetview/metadata?location=31.7767,35.2345&source=outdoor&key=${keyParam}`);
+    if (mapsRestTestUrls[meta.id]) {
+      const result = await fetchGoogleMapsRestJson(mapsRestTestUrls[meta.id], { timeoutMs: 15000 });
+      preloadedJson = result.json;
+      resp = { ok: result.httpStatus >= 200 && result.httpStatus < 300, status: result.httpStatus };
     } else if (meta.id === 'mapsStatic') {
       resp = await fetchKeyTest(`https://maps.googleapis.com/maps/api/staticmap?center=Jerusalem&zoom=10&size=16x16&maptype=roadmap&key=${keyParam}`);
       const type = resp.headers && resp.headers.get ? String(resp.headers.get('content-type') || '') : '';
@@ -192,7 +199,7 @@ async function testGoogleResourceApiKey(meta) {
     }
 
     if (meta.id !== 'mapsStatic') {
-      const json = await resp.json().catch(() => null);
+      const json = preloadedJson || await resp.json().catch(() => null);
       if (json && typeof json.status === 'string') {
         // Web services do Maps: OK/ZERO_RESULTS = chave aceita.
         ok = json.status === 'OK' || json.status === 'ZERO_RESULTS';
@@ -210,9 +217,14 @@ async function testGoogleResourceApiKey(meta) {
       }
     }
   } catch (err) {
+    // Transporte não é recusa de chave: recusa volta no JSON e cai na
+    // mensagem abaixo nomeando o recurso e a API a ativar.
+    const timedOut = err && (err.code === 'TIMEOUT' || err.name === 'AbortError');
     return {
       ok: false,
-      message: `Erro: falha de rede ao testar ${meta.label} (${sourceTxt}). Confira a internet e tente de novo.`
+      message: timedOut
+        ? `Erro: tempo esgotado ao testar ${meta.label} (${sourceTxt}). Verifique a conexão e tente de novo — isso não é recusa da chave.`
+        : `Erro: falha de rede ao testar ${meta.label} (${sourceTxt}). Verifique a conexão e tente de novo — isso não é recusa da chave.`
     };
   }
 

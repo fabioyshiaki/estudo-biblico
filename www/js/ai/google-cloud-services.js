@@ -24,6 +24,7 @@ import {
   recordGoogleCloudServiceUsage,
   resolveGoogleResourceApiKey
 } from './google-cloud-auth.js';
+import { fetchGoogleMapsRestJson } from './google-maps-rest.js';
 
 function arrayBufferToBase64(buffer) {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
@@ -540,16 +541,25 @@ export async function fetchGoogleMapsElevationProfile(points, { samples = 24, si
   const pathParam = sampledVerts.map((p) => `${Number(p[0]).toFixed(5)},${Number(p[1]).toFixed(5)}`).join('|');
   const url = `https://maps.googleapis.com/maps/api/elevation/json?path=${encodeURIComponent(pathParam)}&samples=${Math.max(8, Math.min(48, samples))}&key=${encodeURIComponent(apiKey)}`;
 
+  if (!apiKey) {
+    return {
+      ok: false,
+      code: 'NO_API_KEY',
+      reason: 'Configure a chave específica de Elevation (perfil de relevo) ou a chave geral em Configurações → Google Cloud para consultar o relevo.'
+    };
+  }
+
   try {
-    const resp = await fetch(url, { signal });
-    const json = await resp.json().catch(() => null);
-    if (!resp.ok || !json || json.status !== 'OK') {
-      const msg = (json && (json.error_message || json.status)) || `HTTP ${resp.status}`;
+    // Elevation REST não tem CORS para a WebView: caminho nativo sem CORS
+    // (MapReader/CapacitorHttp), com a chave específica do recurso.
+    const { json, httpStatus } = await fetchGoogleMapsRestJson(url, { signal });
+    if (!json || json.status !== 'OK') {
+      const msg = (json && (json.error_message || json.status)) || `HTTP ${httpStatus}`;
       return {
         ok: false,
         code: 'MAPS_ELEVATION_ERROR',
         reason: resourceErrorReason('elevation', {
-          status: resp.ok ? 0 : resp.status,
+          status: httpStatus >= 400 ? httpStatus : 0,
           apiMsg: msg,
           authMode: 'apikey',
           apiKey
@@ -589,10 +599,15 @@ export async function fetchGoogleMapsElevationProfile(points, { samples = 24, si
       descentM: Math.round(descentM)
     };
   } catch (err) {
+    // Transporte (rede/tempo esgotado) não é recusa de chave: a recusa volta
+    // no JSON acima e é nomeada por resourceErrorReason.
+    const timedOut = err && err.code === 'TIMEOUT';
     return {
       ok: false,
-      code: 'NETWORK_ERROR',
-      reason: redactApiKey((err && err.message) || 'Falha ao consultar relevo no Google Maps.', apiKey)
+      code: timedOut ? 'TIMEOUT' : 'NETWORK_ERROR',
+      reason: timedOut
+        ? 'O Google Maps demorou demais para responder o relevo. Verifique a conexão e tente de novo — isso não é recusa da chave de Elevation.'
+        : 'Falha de rede ao consultar o relevo no Google Maps. Verifique a conexão e tente de novo — isso não é recusa da chave de Elevation.'
     };
   }
 }

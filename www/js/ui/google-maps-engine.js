@@ -43,6 +43,7 @@ import {
   recordGoogleCloudServiceUsage,
   resolveGoogleResourceApiKey
 } from '../ai/google-cloud-auth.js';
+import { fetchGoogleMapsRestJson } from '../ai/google-maps-rest.js';
 
 export const GOOGLE_MAPS_MAP_TYPES = Object.freeze([
   'roadmap',
@@ -487,65 +488,23 @@ function serviceStatusReason(status, apiLabel, resourceId = '', viaRest = false)
 /**
  * GET JSON num endpoint REST oficial, com a chave só na URL do pedido —
  * nunca em log, erro ou retorno (a URL não sai daqui). Consome 1 chamada de
- * franquia ao despachar, igual ao caminho JS. No aparelho prefere o
- * CapacitorHttp nativo (sem bloqueio de CORS da WebView); simulação pode
- * injetar `deps.fetch`. Devolve `{ json, httpStatus }` ou lança
+ * franquia ao despachar, igual ao caminho JS. Places/Directions não têm
+ * CORS para a WebView: o caminho é o nativo sem CORS de
+ * `fetchGoogleMapsRestJson` (MapReader/CapacitorHttp; `deps.fetch` só em
+ * simulação). Devolve `{ json, httpStatus }` ou lança
  * `{ code: 'TIMEOUT' | 'NETWORK_ERROR' }` sem detalhe sensível.
  */
 async function restGetJson(deps, url) {
-  const win = getWindow(deps);
-  const injectedFetch = deps && typeof deps.fetch === 'function' ? deps.fetch : null;
-  const plugins = !injectedFetch && win && win.Capacitor ? win.Capacitor.Plugins : null;
-  const capHttp = plugins && (plugins.CapacitorHttp || plugins.Http);
-  const nativeGet = capHttp && typeof capHttp.get === 'function' ? capHttp : null;
-  const fetchFn = injectedFetch
-    || (win && typeof win.fetch === 'function' ? win.fetch.bind(win) : null)
-    || (typeof fetch === 'function' ? fetch : null);
-  if (!nativeGet && !fetchFn) {
-    throw { code: 'NETWORK_ERROR' };
-  }
-
   recordUsage(deps, 1); // pedido despachado consome 1, mesmo sem resposta
-
-  let timer = null;
-  const timeout = new Promise((unused, reject) => {
-    timer = setTimeout(() => reject({ code: 'TIMEOUT' }), REST_TIMEOUT_MS);
-  });
-  try {
-    if (nativeGet) {
-      const res = await Promise.race([
-        nativeGet.get({
-          url,
-          headers: { Accept: 'application/json' },
-          responseType: 'text',
-          connectTimeout: REST_TIMEOUT_MS,
-          readTimeout: REST_TIMEOUT_MS
-        }),
-        timeout
-      ]);
-      const data = res ? res.data : null;
-      let json = null;
-      if (data && typeof data === 'object') json = data;
-      else if (typeof data === 'string' && data.trim()) {
-        try { json = JSON.parse(data); } catch (err) { json = null; }
-      }
-      return { json, httpStatus: Number(res && res.status) || 0 };
+  const injectedFetch = deps && typeof deps.fetch === 'function' ? deps.fetch : null;
+  const { json, httpStatus } = await fetchGoogleMapsRestJson(url, {
+    timeoutMs: REST_TIMEOUT_MS,
+    deps: {
+      window: getWindow(deps),
+      ...(injectedFetch ? { fetch: injectedFetch } : {})
     }
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const resp = await Promise.race([
-      fetchFn(url, controller ? { signal: controller.signal } : undefined),
-      timeout.catch((err) => { if (controller) controller.abort(); throw err; })
-    ]);
-    let json = null;
-    try { json = resp && typeof resp.json === 'function' ? await resp.json() : null; } catch (err) { json = null; }
-    return { json, httpStatus: Number(resp && resp.status) || 0 };
-  } catch (err) {
-    if (err && (err.code === 'TIMEOUT' || err.code === 'NETWORK_ERROR')) throw err;
-    // Rede/CORS/recusa de transporte: sem URL nem chave na mensagem.
-    throw { code: 'NETWORK_ERROR' };
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
+  });
+  return { json, httpStatus };
 }
 
 /** Status do corpo REST (`OK`, `REQUEST_DENIED`, ...) ou erro de transporte. */

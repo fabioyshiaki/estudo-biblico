@@ -14,7 +14,12 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -264,6 +269,92 @@ public class MapReaderPlugin extends Plugin {
             JSObject ret = new JSObject();
             ret.put("results", all);
             call.resolve(ret);
+        });
+    }
+
+    /**
+     * GET JSON nos web services REST do Google Maps fora da WebView.
+     *
+     * Places (nearbysearch), Directions e Elevation não devolvem
+     * Access-Control-Allow-Origin: fetch direto da WebView é bloqueado por
+     * CORS e vira "falha de rede" mesmo com internet e chave válida.
+     * HttpURLConnection nativo não passa pela política de mesma origem.
+     *
+     * Restrito por segurança a https://maps.googleapis.com nos caminhos dos
+     * recursos de mapas do app; a URL (que carrega a chave do recurso)
+     * nunca entra em log nem em mensagem de erro. Recusa de chave/API não
+     * ativada volta no corpo JSON (status REQUEST_DENIED) para o JS nomear
+     * o recurso; só falha de transporte rejeita, com mensagem genérica.
+     */
+    @PluginMethod
+    public void googleMapsRestGet(PluginCall call) {
+        String rawUrl = call.getString("url", "");
+        Integer timeoutObj = call.getInt("timeoutMs", 20000);
+        int timeoutMs = timeoutObj != null ? timeoutObj : 20000;
+        if (timeoutMs < 1000) timeoutMs = 1000;
+        if (timeoutMs > 30000) timeoutMs = 30000;
+
+        final URL url;
+        try {
+            url = new URL(rawUrl != null ? rawUrl.trim() : "");
+        } catch (Exception e) {
+            call.reject("Pedido ao Google Maps inválido.");
+            return;
+        }
+        String path = url.getPath() != null ? url.getPath() : "";
+        boolean allowedPath =
+            path.equals("/maps/api/place/nearbysearch/json")
+                || path.equals("/maps/api/directions/json")
+                || path.equals("/maps/api/elevation/json")
+                || path.equals("/maps/api/geocode/json")
+                || path.equals("/maps/api/streetview/metadata");
+        if (!"https".equalsIgnoreCase(url.getProtocol())
+            || !"maps.googleapis.com".equalsIgnoreCase(url.getHost())
+            || !allowedPath) {
+            call.reject("Pedido ao Google Maps inválido.");
+            return;
+        }
+
+        final int connectTimeoutMs = timeoutMs;
+        executor.execute(() -> {
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(connectTimeoutMs);
+                conn.setReadTimeout(connectTimeoutMs);
+                conn.setRequestProperty("Accept", "application/json");
+                conn.setRequestProperty("User-Agent", "EstudoBiblico Android");
+                int status = conn.getResponseCode();
+                InputStream in = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+                String body = "";
+                if (in != null) {
+                    try (InputStream stream = in) {
+                        ByteArrayOutputStream out = new ByteArrayOutputStream();
+                        byte[] buffer = new byte[8192];
+                        int read;
+                        while ((read = stream.read(buffer)) != -1) {
+                            out.write(buffer, 0, read);
+                            if (out.size() > 2_000_000) {
+                                call.reject("Resposta do Google Maps grande demais.");
+                                return;
+                            }
+                        }
+                        body = new String(out.toByteArray(), StandardCharsets.UTF_8);
+                    }
+                }
+                JSObject ret = new JSObject();
+                ret.put("status", status);
+                ret.put("body", body);
+                String contentType = conn.getContentType();
+                ret.put("contentType", contentType != null ? contentType : "");
+                call.resolve(ret);
+            } catch (Exception e) {
+                // Sem URL nem detalhe: a URL carrega a chave do recurso.
+                call.reject("Falha de rede ao consultar o Google Maps.");
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
         });
     }
 
