@@ -161,3 +161,61 @@ html[data-theme] body .modal-body .grid-chip.is-deuterocanonical.active {
   border-color: var(--dc-active-bg, #8b2f4b) !important;
   color: var(--dc-active-text, #ffffff) !important;
 }
+
+/* Todas as caixinhas do aplicativo no formato da opção F (pedido de
+   Fabio em 16/12/2026, a partir da captura dos filtros da
+   Biblioteca): pílula só de contorno, sem fundo, totalmente
+   arredondada, na proporção atual dos chips — altura contida, nada
+   de caixa grande — e a opção escolhida cheia na cor de destaque.
+   Vale para chips, pílulas, abas de modal, botões de ordenação e
+   botões primário/secundário em qualquer tela. Fora da regra:
+   caixas externas da barra superior (que ele aprovou), linhas de
+   lista/menu, cartões de conteúdo, etiquetas pequenas de versículo
+   e botões de perigo, que mantêm a cor própria. */
+button[class*="chip"]:not([class*="danger"]):not([class*="tag"]):not([class*="stat"]),
+button[class*="pill"]:not([class*="danger"]):not([class*="tag"]),
+.ds-sort-btn,
+.modal-tab,
+.secondary-btn {
+  background: transparent !important;
+  border: 1.5px solid var(--border, rgba(31, 35, 40, 0.22)) !important;
+  border-radius: 999px !important;
+  box-shadow: none !important;
+  min-height: 38px;
+  padding: 6px 16px;
+}
+button[class*="chip"].is-active:not([class*="danger"]):not([class*="tag"]):not([class*="stat"]),
+button[class*="chip"].active:not([class*="danger"]):not([class*="tag"]):not([class*="stat"]),
+button[class*="pill"].is-active:not([class*="danger"]):not([class*="tag"]),
+button[class*="pill"].active:not([class*="danger"]):not([class*="tag"]),
+.ds-sort-btn.is-active,
+.modal-tab.active {
+  background: var(--accent, #274c77) !important;
+  border-color: var(--accent, #274c77) !important;
+  color: var(--accent-text, #ffffff) !important;
+}
+.primary-btn {
+  border-radius: 999px !important;
+  box-shadow: none !important;
+  min-height: 38px;
+  padding: 6px 18px;
+}
+/* Ordenação deixa de ser caixa larga de grade: pílulas de largura
+   natural, fluindo como os chips de filtro ao lado. */
+.ds-sort-grid {
+  display: flex !important;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ds-sort-btn {
+  width: auto !important;
+  flex: 0 1 auto;
+}
+/* Campo de busca e seleção acompanham o formato, sem crescer. */
+input[type="search"],
+.lib-search-input,
+.nav-loc-search-input,
+select {
+  border-radius: 999px !important;
+  box-shadow: none !important;
+}
