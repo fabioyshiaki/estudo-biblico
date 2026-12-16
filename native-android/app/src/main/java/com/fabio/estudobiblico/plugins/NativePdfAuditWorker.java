@@ -281,7 +281,7 @@ public class NativePdfAuditWorker {
                         statusMsg = okCount + " verificado(s) • " + foundLayoutFix + " com folha dupla/dúvida • " + needsLocalCount + " p/ correção local";
                         lastAuditUpdateSeq++;
                         lastAuditUpdateJson = updateObj.toString();
-                        pushLogLocked(false, item.title, Encaminhado p/ correção local (erro): " + errMsg);
+                        pushLogLocked(false, item.title, "Encaminhado p/ correção local (erro): " + errMsg);
                     }
                 }
 
