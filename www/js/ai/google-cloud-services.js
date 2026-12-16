@@ -365,21 +365,36 @@ export async function analyzeEntitiesWithCloudNl(text, {
 // 5. GOOGLE MAPS PLATFORM (10.000 CHAMADAS/MÊS GRÁTIS POR SKU)
 // ============================================================================
 
-export function buildGoogleMapsStaticSatelliteUrl(lat, lon, { zoom = 14, width = 600, height = 280, maptype = 'hybrid' } = {}) {
-  const { apiKey } = resolveGooglePublicApiKey({ allowFreeFallback: false });
-  if (!apiKey) return '';
+// Imagens da ficha do local (Static Maps / Street View) consomem a franquia
+// 'maps' como qualquer outra chamada: checa ANTES de gerar a URL (trava de
+// 95% da franquia grátis, custo zero com créditos Pro desligados; a checagem
+// também barra serviço desativado, offline e falta de chave) e registra o
+// uso ao gerar. Bloqueado/sem chave/offline retorna '' — quem chama
+// (map-place-card.js) simplesmente não mostra a imagem e mantém os links
+// externos do Google Maps, que não consomem franquia.
+function authorizeGoogleMapsImageUrl(lat, lon) {
   const la = Number(lat);
   const lo = Number(lon);
-  if (!Number.isFinite(la) || !Number.isFinite(lo)) return '';
+  if (!Number.isFinite(la) || !Number.isFinite(lo)) return null;
+  const quota = checkGoogleCloudServiceQuota('maps', 1);
+  if (!quota.allowed) return null;
+  const { apiKey } = resolveGooglePublicApiKey({ allowFreeFallback: false });
+  if (!apiKey) return null;
+  recordGoogleCloudServiceUsage('maps', 1);
+  return { la, lo, apiKey };
+}
+
+export function buildGoogleMapsStaticSatelliteUrl(lat, lon, { zoom = 14, width = 600, height = 280, maptype = 'hybrid' } = {}) {
+  const auth = authorizeGoogleMapsImageUrl(lat, lon);
+  if (!auth) return '';
+  const { la, lo, apiKey } = auth;
   return `https://maps.googleapis.com/maps/api/staticmap?center=${la},${lo}&zoom=${zoom}&size=${width}x${height}&scale=2&maptype=${maptype}&markers=color:red%7C${la},${lo}&key=${encodeURIComponent(apiKey)}`;
 }
 
 export function buildGoogleMapsStreetViewImageUrl(lat, lon, { width = 600, height = 280, fov = 90 } = {}) {
-  const { apiKey } = resolveGooglePublicApiKey({ allowFreeFallback: false });
-  if (!apiKey) return '';
-  const la = Number(lat);
-  const lo = Number(lon);
-  if (!Number.isFinite(la) || !Number.isFinite(lo)) return '';
+  const auth = authorizeGoogleMapsImageUrl(lat, lon);
+  if (!auth) return '';
+  const { la, lo, apiKey } = auth;
   return `https://maps.googleapis.com/maps/api/streetview?size=${width}x${height}&location=${la},${lo}&fov=${fov}&source=outdoor&key=${encodeURIComponent(apiKey)}`;
 }
 

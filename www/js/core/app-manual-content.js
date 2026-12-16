@@ -209,6 +209,10 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
         desc: 'Carrega mapas de coleções locais configuradas em Configurações → Fontes, com barra flutuante para ligar/desligar e ajustar a transparência da sobreposição.'
       },
       {
+        name: 'Google Maps (online, com a chave salva)',
+        desc: 'Nas Camadas, Google Satélite + Nomes, Google Mapa e Google Terreno abrem o mapa interativo do Google com os pinos bíblicos e a sobreposição do atlas, usando a chave já salva e a franquia gratuita com trava de segurança. Com o Google ativo, o menu Camadas oferece Street View no local focado, rota e distância entre pinos, lugares atuais próximos e endereço moderno do local. Sem internet, sem chave ou com a franquia esgotada, volta sozinho para OpenStreetMap; OpenStreetMap, Satélite Esri, Império Romano Antigo (DARE) e Sem mapa base continuam para uso offline/reserva. Rotas bíblicas, épocas, corpos d’água e a Régua funcionam nas camadas OpenStreetMap/Esri/DARE.'
+      },
+      {
         name: 'Integração Cruzada',
         desc: 'Ao tocar em um local no mapa é possível abrir as Fotos/Fotos Aéreas de 1925 daquela região, listar Eventos cronológicos ligados ao lugar, ver Personagens nascidos/falecidos ali ou saltar para os versículos bíblicos relacionados.'
       }

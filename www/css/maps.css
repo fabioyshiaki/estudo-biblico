@@ -489,6 +489,11 @@
   overflow: hidden;
 }
 
+.map-google-host { z-index: 1; }
+.gmaps-engine-pin-label {
+  text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 1px 2px #fff;
+}
+
 .map-leaflet-host {
   position: relative;
   flex: 1 1 auto;

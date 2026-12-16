@@ -11,7 +11,36 @@ const PREF_ACTIVE_ATLAS_KEY = 'estudo_biblico_active_map_module_v1';
 const PREF_ACTIVE_PHOTO_KEY = 'estudo_biblico_active_photo_module_v1';
 const PREF_MAP_UI_KEY = 'estudo_biblico_map_ui_prefs_v2';
 
+// Conjunto enxuto de mapas base (pedido do Fabio: tirar repetidos/sem utilidade).
+// As camadas Google NÃO têm URL de tile: tile direto do Google fora da API
+// oficial é proibido; elas são marcadas com provider/mapType para o motor
+// Google (Maps JavaScript API) desenhar. O satélite Esri fica como reserva
+// sem chave/franquia, e o DARE pelo valor histórico único (Império Romano).
 export const BASE_MAP_LAYERS = [
+  {
+    id: 'google_hybrid',
+    name: 'Google Satélite + Nomes',
+    provider: 'google',
+    mapType: 'hybrid',
+    attribution: '&copy; Google Maps',
+    maxZoom: 18
+  },
+  {
+    id: 'google_roadmap',
+    name: 'Google Mapa',
+    provider: 'google',
+    mapType: 'roadmap',
+    attribution: '&copy; Google Maps',
+    maxZoom: 18
+  },
+  {
+    id: 'google_terrain',
+    name: 'Google Terreno',
+    provider: 'google',
+    mapType: 'terrain',
+    attribution: '&copy; Google Maps',
+    maxZoom: 18
+  },
   {
     id: 'osm',
     name: 'OpenStreetMap',
@@ -21,16 +50,8 @@ export const BASE_MAP_LAYERS = [
     maxZoom: 18
   },
   {
-    id: 'satellite',
-    name: 'Satélite (Esri)',
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Mapa base &copy; Esri',
-    maxNativeZoom: 18,
-    maxZoom: 18
-  },
-  {
     id: 'satellite_hybrid',
-    name: 'Satélite + Nomes (Esri)',
+    name: 'Satélite Esri + Nomes (reserva sem chave)',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
     overlayUrl: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
     attribution: 'Mapa base &copy; Esri',
@@ -47,71 +68,6 @@ export const BASE_MAP_LAYERS = [
     maxZoom: 18
   },
   {
-    id: 'natgeo',
-    name: 'Atlas Clássico (NatGeo / Esri)',
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/NatGeo_World_Map/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Mapa base &copy; Esri — National Geographic',
-    maxNativeZoom: 12,
-    maxZoom: 18
-  },
-  {
-    id: 'hillshade',
-    name: 'Relevo 3D HD (Esri)',
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Mapa base &copy; Esri (Relevo Sombreado HD)',
-    maxNativeZoom: 16,
-    maxZoom: 18
-  },
-  {
-    id: 'shaded_relief',
-    name: 'Relevo Sombreado (Esri)',
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Shaded_Relief/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Mapa base &copy; Esri (Relevo Sombreado)',
-    maxNativeZoom: 13,
-    maxZoom: 18
-  },
-  {
-    id: 'esri_topo',
-    name: 'Topográfico (Esri)',
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Mapa base &copy; Esri (Topográfico)',
-    maxNativeZoom: 18,
-    maxZoom: 18
-  },
-  {
-    id: 'opentopo',
-    name: 'Topográfico (Curvas de Nível)',
-    url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
-    subdomains: 'abc',
-    attribution: '&copy; OpenTopoMap (CC-BY-SA)',
-    maxNativeZoom: 17,
-    maxZoom: 18
-  },
-  {
-    id: 'topo',
-    name: 'Relevo Físico (Esri)',
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Physical_Map/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Mapa base &copy; Esri (Relevo Físico)',
-    maxNativeZoom: 8,
-    maxZoom: 18
-  },
-  {
-    id: 'light_gray',
-    name: 'Claro Minimalista (Rotas)',
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Mapa base &copy; Esri (Fundo Claro)',
-    maxNativeZoom: 16,
-    maxZoom: 18
-  },
-  {
-    id: 'dark_gray',
-    name: 'Escuro (Modo Noturno)',
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Mapa base &copy; Esri (Fundo Escuro)',
-    maxNativeZoom: 16,
-    maxZoom: 18
-  },
-  {
     id: 'offline',
     name: 'Sem mapa base (Offline)',
     url: '',
@@ -119,6 +75,32 @@ export const BASE_MAP_LAYERS = [
     maxZoom: 18
   }
 ];
+
+// Migração de preferência salva: ids removidos no enxugamento caem para o
+// equivalente mais próximo, para quem já tinha escolhido não perder a escolha.
+// - satellite (Esri puro) -> satellite_hybrid: mesma imagem Esri, agora com
+//   nomes e sem depender de chave/franquia do Google.
+// - relevo/topo/atlas clássico -> google_terrain.
+// - claro/escuro minimalista -> google_roadmap.
+const LEGACY_BASE_LAYER_MIGRATION = {
+  satellite: 'satellite_hybrid',
+  natgeo: 'google_terrain',
+  hillshade: 'google_terrain',
+  shaded_relief: 'google_terrain',
+  esri_topo: 'google_terrain',
+  opentopo: 'google_terrain',
+  topo: 'google_terrain',
+  light_gray: 'google_roadmap',
+  dark_gray: 'google_roadmap'
+};
+
+function resolveBaseLayerId(savedId, fallbackId = 'osm') {
+  const id = String(savedId || '');
+  if (BASE_MAP_LAYERS.some((l) => l.id === id)) return id;
+  const migrated = LEGACY_BASE_LAYER_MIGRATION[id];
+  if (migrated && BASE_MAP_LAYERS.some((l) => l.id === migrated)) return migrated;
+  return fallbackId;
+}
 
 const PHOTO_PLACE_TERMS = {
   'jerusalem': ['Jerusalem', 'Jerusalém', 'Temple Mount', 'City of David'],
@@ -389,9 +371,7 @@ export function getSavedMapUiPrefs() {
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
     const op = Number(parsed && parsed.overlayOpacity);
-    const baseLayerId = BASE_MAP_LAYERS.some((l) => l.id === (parsed && parsed.baseLayerId))
-      ? parsed.baseLayerId
-      : defaults.baseLayerId;
+    const baseLayerId = resolveBaseLayerId(parsed && parsed.baseLayerId, defaults.baseLayerId);
     return {
       baseLayerId,
       overlayOpacity: Number.isFinite(op) ? Math.max(0, Math.min(1, op)) : defaults.overlayOpacity,
@@ -404,7 +384,10 @@ export function getSavedMapUiPrefs() {
 }
 
 export function saveMapUiPrefs(partial = {}) {
-  const next = { ...getSavedMapUiPrefs(), ...partial };
+  const current = getSavedMapUiPrefs();
+  const next = { ...current, ...partial };
+  // Nunca grava id removido/desconhecido: migra ou mantém o atual válido.
+  next.baseLayerId = resolveBaseLayerId(next.baseLayerId, current.baseLayerId);
   try {
     window.localStorage.setItem(PREF_MAP_UI_KEY, JSON.stringify(next));
   } catch (err) {

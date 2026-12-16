@@ -3,6 +3,7 @@ import { openPhotoViewerModal } from './photo-viewer-modal.js';
 import { createMapRoutesController } from './map-routes-panel.js';
 import { createMapToolsController } from './map-tools-overlay.js';
 import { renderLocationInfoCard } from './map-place-card.js';
+import { createGoogleMapsEngine, isGoogleMapsAvailable } from './google-maps-engine.js';
 import { renderUiIcon } from './ui-icons.js';
 import {
   ensureRichMapPlaceStyles,
@@ -350,6 +351,11 @@ export function openMapViewerModal({
   let allPinsLayer = null;
   let leafletUnavailable = false;
   let restoredCameraLock = hasSavedCamera;
+  // Motor Google Maps (camadas provider:'google'); Leaflet continua sendo o
+  // motor offline/rotas/ferramentas e o reserva sem chave/internet/franquia.
+  let googleEngine = null;
+  let googleActive = false;
+  let googleActivating = false;
 
   let rawZoom = 1;
   let rawPanX = 0;
@@ -372,7 +378,14 @@ export function openMapViewerModal({
     let lat = savedLat;
     let lng = savedLng;
     let zoom = savedZoom;
-    if (leafletMap) {
+    if (googleActive && googleEngine) {
+      const cam = googleEngine.getCamera();
+      if (cam && Number.isFinite(cam.lat) && Number.isFinite(cam.lng)) {
+        lat = Number(cam.lat.toFixed(5));
+        lng = Number(cam.lng.toFixed(5));
+        if (Number.isFinite(cam.zoom)) zoom = cam.zoom;
+      }
+    } else if (leafletMap) {
       try {
         const c = leafletMap.getCenter();
         if (c && Number.isFinite(c.lat) && Number.isFinite(c.lng)) {
@@ -831,6 +844,11 @@ export function openMapViewerModal({
     }
     baseTileLayer = null;
     baseOverlayTileLayer = null;
+    if (googleEngine) {
+      try { googleEngine.destroy(); } catch (err) { /* noop */ }
+      googleEngine = null;
+      googleActive = false;
+    }
     if (leafletMap) {
       try { leafletMap.remove(); } catch (err) { /* noop */ }
       leafletMap = null;
@@ -1038,14 +1056,21 @@ export function openMapViewerModal({
     if (uiPrefs.showAllPins) renderAllPlacesLayer();
     persistMapState();
 
-    if (fitBounds && leafletMap && viewMode === 'geo' && activePins.length) {
-      const latLngs = activePins
-        .filter((p) => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)))
-        .map((p) => [p.lat, p.lng]);
-      if (latLngs.length > 1) {
-        leafletMap.fitBounds(latLngs, { padding: [42, 42], maxZoom: 8 });
-      } else if (latLngs.length === 1) {
-        leafletMap.setView(latLngs[0], 6, { animate: true });
+    if (fitBounds && viewMode === 'geo' && activePins.length) {
+      const pts = activePins.filter((p) => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)));
+      if (googleActive && googleEngine && pts.length > 1) {
+        googleEngine.fitBounds({
+          south: Math.min(...pts.map((p) => Number(p.lat))),
+          north: Math.max(...pts.map((p) => Number(p.lat))),
+          west: Math.min(...pts.map((p) => Number(p.lng))),
+          east: Math.max(...pts.map((p) => Number(p.lng)))
+        }, 42);
+      } else if (googleActive && googleEngine && pts.length === 1) {
+        googleEngine.setView(pts[0].lat, pts[0].lng, 6);
+      } else if (leafletMap && pts.length > 1) {
+        leafletMap.fitBounds(pts.map((p) => [p.lat, p.lng]), { padding: [42, 42], maxZoom: 8 });
+      } else if (leafletMap && pts.length === 1) {
+        leafletMap.setView([pts[0].lat, pts[0].lng], 6, { animate: true });
       }
     }
   }
@@ -1079,11 +1104,17 @@ export function openMapViewerModal({
     refreshFocusedPinPhotoCount();
     persistMapState();
 
-    if (leafletMap && viewMode === 'geo' && Number.isFinite(Number(place.lat)) && Number.isFinite(Number(place.lng))) {
+    if (viewMode === 'geo' && Number.isFinite(Number(place.lat)) && Number.isFinite(Number(place.lng))) {
+      const curZoom = currentCamera().zoom || zoom;
       const targetZoom = place.featureType === 'region'
-        ? Math.min(Math.max(leafletMap.getZoom(), 5), 6)
-        : Math.max(leafletMap.getZoom(), zoom);
-      leafletMap.setView([place.lat, place.lng], targetZoom, { animate: true });
+        ? Math.min(Math.max(curZoom, 5), 6)
+        : Math.max(curZoom, zoom);
+      if (googleActive && googleEngine) {
+        googleEngine.setView(place.lat, place.lng, targetZoom);
+        googleEngine.setFocusedPin(place.name);
+      } else if (leafletMap) {
+        leafletMap.setView([place.lat, place.lng], targetZoom, { animate: true });
+      }
     }
 
     if (infoCardMode === 'location') {
@@ -1179,6 +1210,7 @@ function renderShell() {
 
         <main class="map-main-area" id="map-main-area">
           <div class="map-leaflet-host" id="map-leaflet-host"></div>
+          <div class="map-leaflet-host map-google-host hidden" id="map-google-host"></div>
 
           <div class="map-raw-stage hidden" id="map-raw-stage"></div>
 
@@ -1289,6 +1321,10 @@ function renderShell() {
     });
 
     document.getElementById('map-ruler-btn')?.addEventListener('click', () => {
+      if (googleActive) {
+        eventBus.emit(EVENTS.TOAST, 'A Régua Bíblica funciona nas camadas OpenStreetMap/Esri/DARE; no Google use Rota e distância entre pinos (Camadas).');
+        return;
+      }
       if (viewMode !== 'geo') {
         eventBus.emit(EVENTS.TOAST, 'Volte para o modo Mapa para usar a Régua Bíblica.');
         return;
@@ -1306,6 +1342,9 @@ function renderShell() {
     document.getElementById('map-zoom-in')?.addEventListener('click', () => {
       if (viewMode === 'image') {
         setRawZoom(rawZoom + 0.5);
+      } else if (googleActive && googleEngine) {
+        const cam = googleEngine.getCamera();
+        if (cam) googleEngine.setView(cam.lat, cam.lng, Math.min(18, (cam.zoom || 6) + 1));
       } else if (leafletMap) {
         leafletMap.zoomIn();
       }
@@ -1314,6 +1353,9 @@ function renderShell() {
     document.getElementById('map-zoom-out')?.addEventListener('click', () => {
       if (viewMode === 'image') {
         setRawZoom(rawZoom - 0.5);
+      } else if (googleActive && googleEngine) {
+        const cam = googleEngine.getCamera();
+        if (cam) googleEngine.setView(cam.lat, cam.lng, Math.max(2, (cam.zoom || 6) - 1));
       } else if (leafletMap) {
         leafletMap.zoomOut();
       }
@@ -1331,6 +1373,7 @@ function renderShell() {
     document.getElementById('map-overlay-toggle')?.addEventListener('click', () => {
       uiPrefs = saveMapUiPrefs({ overlayVisible: !uiPrefs.overlayVisible });
       applyOverlayToLeaflet();
+      syncGoogleOverlay();
       syncOpacityBar();
     });
 
@@ -1343,6 +1386,10 @@ function renderShell() {
       });
       if (imageOverlayLayer && typeof imageOverlayLayer.setOpacity === 'function') {
         imageOverlayLayer.setOpacity(uiPrefs.overlayVisible ? uiPrefs.overlayOpacity : 0);
+      }
+      if (googleEngine) {
+        googleEngine.setOverlayOpacity(uiPrefs.overlayVisible ? uiPrefs.overlayOpacity : 0);
+        googleEngine.setOverlayVisible(uiPrefs.overlayVisible);
       }
       syncOpacityBar();
     });
@@ -2034,9 +2081,18 @@ function renderShell() {
       );
     }).join('');
 
+    const googleExtrasHtml = googleActive ? `
+      <div class="map-layers-heading" style="margin-top:6px;">Google Maps</div>
+      <button type="button" class="map-layer-opt" id="map-google-streetview"><span>Street View no local focado</span></button>
+      <button type="button" class="map-layer-opt" id="map-google-route"><span>Rota e distância entre pinos</span></button>
+      <button type="button" class="map-layer-opt" id="map-google-nearby"><span>Lugares atuais próximos</span></button>
+      <button type="button" class="map-layer-opt" id="map-google-address"><span>Endereço moderno do local</span></button>
+    ` : '';
+
     pop.innerHTML = `
       <div class="map-layers-heading">Mapa Base</div>
       ${baseBtns}
+      ${googleExtrasHtml}
       <div class="map-layers-heading" style="margin-top:6px;">Marcadores e Água</div>
       <button type="button" class="map-layer-opt${uiPrefs.showAllPins ? ' is-active' : ''}" id="map-toggle-all-pins">
         <span>${uiPrefs.showAllPins ? '&#9745;' : '&#9744;'}</span>
@@ -2059,6 +2115,69 @@ function renderShell() {
         updateAttributionBar();
         renderLayersPopover();
       });
+    });
+
+    pop.querySelector('#map-google-streetview')?.addEventListener('click', () => {
+      if (!googleEngine || !focusedPin) return;
+      showLayersPopover = false;
+      renderLayersPopover();
+      const res = googleEngine.openStreetView(focusedPin.lat, focusedPin.lng);
+      if (res && res.ok === false) eventBus.emit(EVENTS.TOAST, res.reason || 'Street View indisponível aqui.');
+    });
+
+    pop.querySelector('#map-google-route')?.addEventListener('click', async () => {
+      if (!googleEngine) return;
+      const pts = activePins.filter((pl) => Number.isFinite(Number(pl.lat)) && Number.isFinite(Number(pl.lng)));
+      const dest = focusedPin && Number.isFinite(Number(focusedPin.lat)) ? focusedPin : pts[pts.length - 1];
+      const orig = pts.find((pl) => dest && normalizeAscii(pl.name) !== normalizeAscii(dest.name));
+      if (!orig || !dest) {
+        eventBus.emit(EVENTS.TOAST, 'Mostre pelo menos dois pinos (capítulo/livro) para traçar a rota.');
+        return;
+      }
+      showLayersPopover = false;
+      renderLayersPopover();
+      eventBus.emit(EVENTS.TOAST, `Traçando rota de ${orig.name} até ${dest.name}...`);
+      const res = await googleEngine.directionsBetween(
+        { lat: Number(orig.lat), lng: Number(orig.lng) },
+        { lat: Number(dest.lat), lng: Number(dest.lng) },
+        { incluirCarro: true }
+      );
+      if (isClosed) return;
+      if (!res || !res.ok) {
+        eventBus.emit(EVENTS.TOAST, (res && res.reason) || 'Rota indisponível entre estes locais.');
+        return;
+      }
+      const parts = [];
+      if (res.aPe) parts.push(`a pé ${res.aPe.distanciaTexto} (${res.aPe.duracaoTexto})`);
+      if (res.deCarro) parts.push(`de carro ${res.deCarro.distanciaTexto} (${res.deCarro.duracaoTexto})`);
+      eventBus.emit(EVENTS.TOAST, `${orig.name} → ${dest.name}: ${parts.join(' • ') || res.distanciaTexto}`);
+    });
+
+    pop.querySelector('#map-google-nearby')?.addEventListener('click', async () => {
+      if (!googleEngine || !focusedPin) return;
+      showLayersPopover = false;
+      renderLayersPopover();
+      const res = await googleEngine.searchNearbyPlaces(focusedPin.lat, focusedPin.lng, 2000);
+      if (isClosed) return;
+      if (!res || !res.ok) {
+        eventBus.emit(EVENTS.TOAST, (res && res.reason) || 'Busca de lugares indisponível.');
+        return;
+      }
+      const names = (res.lugares || []).slice(0, 5).map((l) => l.nome).filter(Boolean);
+      eventBus.emit(EVENTS.TOAST, names.length
+        ? `Perto de ${focusedPin.name}: ${names.join(', ')}`
+        : `Nenhum lugar atual encontrado perto de ${focusedPin.name}.`);
+    });
+
+    pop.querySelector('#map-google-address')?.addEventListener('click', async () => {
+      if (!googleEngine || !focusedPin) return;
+      showLayersPopover = false;
+      renderLayersPopover();
+      const res = await googleEngine.reverseGeocode(focusedPin.lat, focusedPin.lng);
+      if (isClosed) return;
+      eventBus.emit(EVENTS.TOAST, res && res.ok
+        ? `${focusedPin.name} hoje: ${res.enderecoFormatado}`
+        : ((res && res.reason) || 'Endereço moderno indisponível.'));
     });
 
     pop.querySelector('#map-toggle-all-pins')?.addEventListener('click', () => {
@@ -2258,7 +2377,150 @@ function renderShell() {
     card.classList.add('hidden');
   }
 
+
+  function isGoogleBaseLayer(cfg) {
+    return Boolean(cfg && cfg.provider === 'google');
+  }
+
+  function currentCamera() {
+    if (googleActive && googleEngine) {
+      const cam = googleEngine.getCamera();
+      if (cam) return cam;
+    }
+    if (leafletMap) {
+      try {
+        const c = leafletMap.getCenter();
+        return { lat: c.lat, lng: c.lng, zoom: leafletMap.getZoom() };
+      } catch (err) { /* noop */ }
+    }
+    return {
+      lat: focusedPin && Number.isFinite(Number(focusedPin.lat)) ? Number(focusedPin.lat) : savedLat,
+      lng: focusedPin && Number.isFinite(Number(focusedPin.lng)) ? Number(focusedPin.lng) : savedLng,
+      zoom: savedZoom || 6
+    };
+  }
+
+  function syncGooglePins() {
+    if (!googleEngine) return;
+    const pins = uiPrefs.showAllPins
+      ? activePins.concat(allPlaces.filter((pl) => !activePins.some((a) => normalizeAscii(a.name) === normalizeAscii(pl.name))))
+      : activePins;
+    googleEngine.setPins(pins, focusedPin ? focusedPin.name : '');
+  }
+
+  function syncGoogleOverlay() {
+    if (!googleEngine) return;
+    const entry = currentOverlayEntry;
+    const img = entry && Array.isArray(entry.images) ? entry.images[0] : null;
+    const b = entry && entry.resolvedBounds;
+    if (!img || !img.url || !isValidGeoBounds(b)) {
+      googleEngine.setOverlay(null);
+      return;
+    }
+    googleEngine.setOverlay({
+      url: img.url,
+      bounds: b,
+      opacity: uiPrefs.overlayVisible ? uiPrefs.overlayOpacity : 0,
+      visible: uiPrefs.overlayVisible
+    });
+  }
+
+  function showGoogleHost(show) {
+    const gHost = document.getElementById('map-google-host');
+    const lHost = document.getElementById('map-leaflet-host');
+    if (gHost) gHost.classList.toggle('hidden', !show || viewMode === 'image');
+    if (lHost) lHost.classList.toggle('hidden', show || viewMode === 'image');
+    if (!show && leafletMap && viewMode === 'geo') {
+      window.requestAnimationFrame(() => leafletMap.invalidateSize());
+    }
+    if (show && googleEngine) {
+      window.requestAnimationFrame(() => googleEngine.resize());
+    }
+  }
+
+  async function activateGoogleEngine(cfg) {
+    if (googleActivating || isClosed) return;
+    const avail = isGoogleMapsAvailable();
+    if (!avail.ok) {
+      fallbackFromGoogle(avail.reason);
+      return;
+    }
+    googleActivating = true;
+    try {
+      if (!googleEngine) {
+        googleEngine = createGoogleMapsEngine({
+          host: document.getElementById('map-google-host'),
+          onPinClick: (pin) => {
+            focusPlaceOnMap(pin, { openCard: true, resolveOverlays: false, replacePinsIfMissing: false });
+          },
+          onMapClick: () => {
+            if (activeTopMenu) { closeTopDropdowns(); return; }
+            if (showLayersPopover) { showLayersPopover = false; renderLayersPopover(); }
+            if (infoCardMode) { infoCardMode = ''; renderInfoCard(); }
+          },
+          onCameraChanged: () => { if (!isClosed && googleActive) persistMapState(); },
+          onError: (err) => {
+            if (!isClosed && googleActive) fallbackFromGoogle(err && err.reason);
+          }
+        });
+      }
+      const cam = currentCamera();
+      showGoogleHost(true);
+      const res = await googleEngine.init({ center: { lat: cam.lat, lng: cam.lng }, zoom: cam.zoom || 6, mapType: cfg.mapType || 'hybrid' });
+      if (isClosed) return;
+      if (!res || !res.ok) {
+        fallbackFromGoogle(res && res.reason);
+        return;
+      }
+      googleActive = true;
+      googleEngine.setMapType(cfg.mapType || 'hybrid');
+      googleEngine.setView(cam.lat, cam.lng, cam.zoom || 6);
+      syncGooglePins();
+      syncGoogleOverlay();
+      showGoogleHost(true);
+      updateAttributionBar();
+    } catch (err) {
+      fallbackFromGoogle('Não foi possível abrir o Google Maps; voltando ao mapa reserva.');
+    } finally {
+      googleActivating = false;
+    }
+  }
+
+  function fallbackFromGoogle(reason) {
+    googleActive = false;
+    showGoogleHost(false);
+    if (isGoogleBaseLayer(getActiveBaseLayerConfig())) {
+      uiPrefs = saveMapUiPrefs({ baseLayerId: 'osm' });
+    }
+    applyBaseLayerToLeaflet();
+    updateAttributionBar();
+    if (showLayersPopover) renderLayersPopover();
+    eventBus.emit(EVENTS.TOAST, reason || 'Google Maps indisponível; usando OpenStreetMap.');
+  }
+
+  function deactivateGoogleEngine() {
+    if (!googleActive) { showGoogleHost(false); return; }
+    const cam = currentCamera();
+    googleActive = false;
+    if (googleEngine) googleEngine.closeStreetView();
+    showGoogleHost(false);
+    if (leafletMap && cam) {
+      leafletMap.setView([cam.lat, cam.lng], cam.zoom || 6, { animate: false });
+    }
+  }
+
   function applyBaseLayerToLeaflet() {
+    const activeCfg = getActiveBaseLayerConfig();
+    if (isGoogleBaseLayer(activeCfg)) {
+      if (googleActive && googleEngine) {
+        googleEngine.setMapType(activeCfg.mapType || 'hybrid');
+        showGoogleHost(true);
+      } else {
+        activateGoogleEngine(activeCfg);
+      }
+      return;
+    }
+    deactivateGoogleEngine();
     if (!leafletMap || !window.L) return;
     if (baseTileLayer) {
       try { leafletMap.removeLayer(baseTileLayer); } catch (err) { /* noop */ }
@@ -2339,6 +2601,7 @@ function renderShell() {
       });
       marker.addTo(activePinsLayer);
     }
+    syncGooglePins();
   }
 
   function renderAllPlacesLayer() {
@@ -2376,6 +2639,7 @@ function renderShell() {
       });
       m.addTo(allPinsLayer);
     }
+    syncGooglePins();
   }
 
   function applyOverlayToLeaflet() {
@@ -2386,6 +2650,7 @@ function renderShell() {
     }
 
     if (!currentOverlayEntry || !Array.isArray(currentOverlayEntry.images) || !currentOverlayEntry.images.length) {
+      syncGoogleOverlay();
       return;
     }
 
@@ -2398,13 +2663,15 @@ function renderShell() {
       opacity: uiPrefs.overlayVisible ? uiPrefs.overlayOpacity : 0,
       interactive: false
     }).addTo(leafletMap);
+    syncGoogleOverlay();
   }
 
   function focusMapOnPinsAndOverlay({ preferPin = false } = {}) {
     if (!leafletMap || !window.L) return;
 
     if (preferPin && focusedPin && Number.isFinite(Number(focusedPin.lat))) {
-      leafletMap.setView([focusedPin.lat, focusedPin.lng], 6, { animate: true });
+      if (googleActive && googleEngine) googleEngine.setView(focusedPin.lat, focusedPin.lng, Math.max(currentCamera().zoom || 6, 6));
+      else if (leafletMap) leafletMap.setView([focusedPin.lat, focusedPin.lng], 6, { animate: true });
       return;
     }
 
@@ -2567,7 +2834,12 @@ function renderShell() {
     const rightCtrl = document.getElementById('map-float-right');
 
     const isImg = viewMode === 'image';
-    if (host) host.classList.toggle('hidden', isImg);
+    if (host) host.classList.toggle('hidden', isImg || googleActive);
+    const gHost = document.getElementById('map-google-host');
+    if (gHost) gHost.classList.toggle('hidden', isImg || !googleActive);
+    if (!isImg && googleActive && googleEngine) {
+      window.requestAnimationFrame(() => googleEngine.resize());
+    }
     if (rawStage) rawStage.classList.toggle('hidden', !isImg);
     if (rightCtrl) rightCtrl.classList.toggle('hidden', isImg);
 
