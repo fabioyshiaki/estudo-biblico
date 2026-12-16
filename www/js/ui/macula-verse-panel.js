@@ -69,9 +69,98 @@ import { clearCenterBlcN1904Cache } from '../formats/centerblc-n1904-service.js'
 import { clearSacrificesCache } from '../formats/sacrifices-service.js';
 import {
   ensureExternalDbsPanelStyles,
-  buildSourceSwitcherBarHtml,
   createExternalDbPanelController
 } from './external-dbs-panel-view.js';
+
+// Reorganização por funcionalidades (decisão do Fabio em 16/12/2026):
+// as abas são funções; as fontes aparecem como pílulas dentro de cada
+// função. Recursos de fontes/conteúdos diferentes são mantidos; só se
+// deduplica o mesmo recurso da mesma fonte. Sacrifícios foi para o
+// Estúdio Visual e a Gramática Unificada sai da navegação principal
+// (sem análise do versículo) até ter conteúdo — dados preservados.
+const MAC_FUNCTIONS = [
+  { id: 'palavra', label: 'Palavra por palavra' },
+  { id: 'significado', label: 'Significado' },
+  { id: 'frase', label: 'Frase e sintaxe' },
+  { id: 'quem', label: 'Quem faz o quê' },
+  { id: 'variantes', label: 'Variantes e versões' },
+  { id: 'ocorrencias', label: 'Ocorrências' },
+  { id: 'traduzir', label: 'Traduzir e IA' }
+];
+
+// Fontes relevantes por função, com a sub-aba que abre naquela função.
+// clear_bible usa a aba interna indicada em clearTab.
+const MAC_FUNCTION_SOURCES = {
+  palavra: [
+    { sourceId: 'clear_bible', clearTab: 'interlinear' },
+    { sourceId: 'centerblc_lxx', subTab: '' },
+    { sourceId: 'stepbible_data', subTab: 'interlinear' },
+    { sourceId: 'etcbc_peshitta', subTab: '' },
+    { sourceId: 'etcbc_bhsa', subTab: 'interlinear' },
+    { sourceId: 'opentext_nt', subTab: 'interlinear' },
+    { sourceId: 'centerblc_n1904', subTab: 'interlinear' }
+  ],
+  significado: [
+    { sourceId: 'clear_bible', clearTab: 'interlinear' },
+    { sourceId: 'stepbible_data', subTab: 'interlinear' },
+    { sourceId: 'openscriptures_hebrew_lexicon', subTab: 'verse' },
+    { sourceId: 'centerblc_n1904', subTab: 'interlinear' },
+    { sourceId: 'opentext_nt', subTab: 'interlinear' }
+  ],
+  frase: [
+    { sourceId: 'clear_bible', clearTab: 'syntax' },
+    { sourceId: 'etcbc_bhsa', subTab: 'discourse' },
+    { sourceId: 'opentext_nt', subTab: 'discourse' },
+    { sourceId: 'centerblc_n1904', subTab: 'syntax' },
+    { sourceId: 'chjensen_semantic_roles', subTab: 'participles' }
+  ],
+  quem: [
+    { sourceId: 'clear_bible', clearTab: 'participants' },
+    { sourceId: 'chjensen_semantic_roles', subTab: 'roles' },
+    { sourceId: 'stepbible_data', subTab: 'names' }
+  ],
+  variantes: [
+    { sourceId: 'clear_bible', clearTab: 'discourse' },
+    { sourceId: 'stepbible_data', subTab: 'criticism' },
+    { sourceId: 'bibcrit', subTab: '' },
+    { sourceId: 'centerblc_lxx', subTab: '' },
+    { sourceId: 'centerblc_n1904', subTab: 'synopsis' }
+  ],
+  ocorrencias: [
+    { sourceId: 'clear_bible', clearTab: 'interlinear' },
+    { sourceId: 'centerblc_lxx', subTab: '' },
+    { sourceId: 'stepbible_data', subTab: 'interlinear' },
+    { sourceId: 'etcbc_peshitta', subTab: '' },
+    { sourceId: 'etcbc_bhsa', subTab: 'interlinear' },
+    { sourceId: 'opentext_nt', subTab: 'interlinear' },
+    { sourceId: 'openscriptures_hebrew_lexicon', subTab: 'search' },
+    { sourceId: 'chjensen_semantic_roles', subTab: 'collo' },
+    { sourceId: 'centerblc_n1904', subTab: 'interlinear' }
+  ],
+  traduzir: [
+    { sourceId: 'clear_bible', clearTab: 'interlinear' },
+    { sourceId: 'centerblc_lxx', subTab: '' },
+    { sourceId: 'stepbible_data', subTab: 'interlinear' }
+  ]
+};
+
+const MAC_EXCLUDED_SOURCE_IDS = new Set(['biblical_sacrifices', 'nuberea_unified_grammar']);
+
+function macFunctionForEntry({ sourceId = '', tab = '', subTab = '', focusSection = '' } = {}) {
+  if (focusSection === 'speakers') return 'quem';
+  if (focusSection === 'conditionals') return 'frase';
+  if (focusSection === 'criticism') return 'variantes';
+  if (sourceId === 'bibcrit') return 'variantes';
+  if (sourceId === 'openscriptures_hebrew_lexicon') return subTab === 'search' ? 'ocorrencias' : 'significado';
+  if (sourceId === 'chjensen_semantic_roles') return subTab === 'collo' ? 'ocorrencias' : 'quem';
+  if (subTab === 'criticism' || subTab === 'synopsis') return 'variantes';
+  if (subTab === 'names') return 'quem';
+  if (subTab === 'discourse' || subTab === 'syntax') return 'frase';
+  if (tab === 'syntax') return 'frase';
+  if (tab === 'participants') return 'quem';
+  if (tab === 'discourse') return 'quem';
+  return 'palavra';
+}
 
 const RE_LOWFAT_NODE_ID = /^[onON]?(\d{2})(\d{3})(\d{3})(\d{3,4})$/;
 
@@ -1223,6 +1312,7 @@ export function openMaculaVersePanel({
   chapter = 1,
   verse = 1,
   initialTab = 'interlinear', // 'interlinear' | 'syntax' | 'participants' | 'discourse'
+  initialFunction = '',       // 'palavra' | 'significado' | 'frase' | 'quem' | 'variantes' | 'ocorrencias' | 'traduzir'
   initialSourceId = 'clear_bible',
   initialSubTab = '',         // ex.: 'interlinear' | 'criticism' | 'names' (STEPBible) | 'discourse' (BHSA / OpenText) | 'verse' | 'search' (BDB Raízes) | 'roles' | 'aktionsart' | 'locdir' | 'participles' | 'collo' (C. H. Jensen) | 'interlinear' | 'syntax' | 'synopsis' (Nestle 1904 TF) | 'verse' | 'types' | 'consult' | 'calculator' | 'history' | 'context' (Sistema Sacrificial)
   initialRecension = '',      // ex.: 'A' | 'B' | 'OG' | 'Th' (Septuaginta LXX)
@@ -1259,6 +1349,27 @@ export function openMaculaVersePanel({
     activeTab = 'discourse';
   }
 
+  // Sacrifícios mora no Estúdio Visual; Gramática Unificada não tem
+  // análise do versículo. Entradas antigas apontando para eles caem
+  // numa função válida (Sacrifícios mostra o atalho para o Estúdio).
+  let pendingOpenTranslation = false;
+  let pendingSacrificesRedirect = activeSourceId === 'biblical_sacrifices';
+  if (MAC_EXCLUDED_SOURCE_IDS.has(activeSourceId)) {
+    activeSourceId = 'clear_bible';
+  }
+  let activeFunction = MAC_FUNCTIONS.some((f) => f.id === initialFunction)
+    ? initialFunction
+    : macFunctionForEntry({
+        sourceId: initialSourceId,
+        tab: activeTab,
+        subTab: pendingInitialSubTab,
+        focusSection: pendingFocusSection
+      });
+  if (activeFunction === 'traduzir') {
+    // gaveta de tradução abre junto (showTrDrawer declarado abaixo)
+    pendingOpenTranslation = true;
+  }
+
   let activeEdition = isNT ? 'SBLGNT' : 'WLC';
   let bundle = null;
   let dbStatus = null;
@@ -1268,7 +1379,7 @@ export function openMaculaVersePanel({
   let highlightedParticipantRef = '';
   let syntaxVerseOnly = false;
   let synonymState = { lemma: '', loading: false, data: null };
-  let occState = { label: '', loading: false, items: null };
+  let occState = { label: '', loading: false, items: null, kind: '' };
 
   // Estado da Central de Tradução PT-BR em Lote + Modos de Exibição (Clear-Bible + LXX + STEPBible + Peshitta + BibCrit + BHSA + OpenText + BDB Raízes + C. H. Jensen + Nestle 1904 TF + Sistema Sacrificial Bíblico)
   let showTrDrawer = false;
@@ -1471,15 +1582,25 @@ export function openMaculaVersePanel({
     }
   }
 
-  async function selectSource(nextSourceId) {
-    const cleanId = String(nextSourceId || 'clear_bible').trim() || 'clear_bible';
-    if (cleanId === activeSourceId || destroyed) return;
+  function functionSourceEntry(fnId, sourceId) {
+    const list = MAC_FUNCTION_SOURCES[fnId] || [];
+    return list.find((e) => e.sourceId === sourceId) || null;
+  }
 
-    activeFocusSection = '';
-    pendingFocusSection = '';
+  function isSourceAvailable(sourceId) {
+    if (sourceId === 'clear_bible') return Boolean(bundle && bundle.available);
+    return Boolean(findExternalDbById(sourceId));
+  }
+
+  async function selectSource(nextSourceId, { subTab = null } = {}) {
+    const cleanId = String(nextSourceId || 'clear_bible').trim() || 'clear_bible';
+    if (MAC_EXCLUDED_SOURCE_IDS.has(cleanId) || destroyed) return;
+    const entry = functionSourceEntry(activeFunction, cleanId);
+    const wantedSubTab = subTab !== null ? subTab : (entry ? (entry.subTab || '') : '');
 
     if (cleanId === 'clear_bible') {
       activeSourceId = 'clear_bible';
+      if (entry && entry.clearTab) activeTab = entry.clearTab;
       render();
       if (showTrDrawer && !trBusy && computeInspectionScopeKey() !== lastInspectedScopeKey) {
         refreshTranslationInspection();
@@ -1489,21 +1610,50 @@ export function openMaculaVersePanel({
 
     const dbInfo = findExternalDbById(cleanId);
     if (!dbInfo) return;
-
     activeSourceId = dbInfo.projectId;
     await extCtrl.loadSource(dbInfo, {
       targetBook: b,
       targetChapter: c,
       targetVerse: v,
+      subTab: wantedSubTab,
       preserveSelection: false
     });
   }
 
+  async function selectFunction(nextFunction) {
+    if (!MAC_FUNCTIONS.some((f) => f.id === nextFunction) || destroyed) return;
+    activeFunction = nextFunction;
+    pendingSacrificesRedirect = false;
+    if (nextFunction === 'traduzir') {
+      showTrDrawer = true;
+      render();
+      if (!trInspectLoading && (!trInspect || computeInspectionScopeKey() !== lastInspectedScopeKey)) {
+        refreshTranslationInspection();
+      }
+      return;
+    }
+    // Mantém a fonte atual se ela serve à função; senão escolhe a
+    // primeira fonte disponível da função (conteúdos diferentes de
+    // fontes diferentes continuam todos acessíveis pelas pílulas).
+    const entry = functionSourceEntry(nextFunction, activeSourceId);
+    if (entry && isSourceAvailable(activeSourceId)) {
+      await selectSource(activeSourceId);
+      return;
+    }
+    const first = (MAC_FUNCTION_SOURCES[nextFunction] || []).find((e) => isSourceAvailable(e.sourceId));
+    if (first) {
+      await selectSource(first.sourceId);
+    } else {
+      render();
+    }
+  }
+
   async function loadBundle({ preserveSelection = false, forceRefreshExternal = false } = {}) {
+    if (pendingOpenTranslation) { showTrDrawer = true; pendingOpenTranslation = false; }
     const prevIdx = selectedTokenIdx;
     loading = true;
     synonymState = { lemma: '', loading: false, data: null };
-    occState = { label: '', loading: false, items: null };
+    occState = { label: '', loading: false, items: null, kind: '' };
     render();
 
     const [st, res, extList] = await Promise.all([
@@ -1551,13 +1701,13 @@ export function openMaculaVersePanel({
         return;
       }
       activeSourceId = 'clear_bible';
-    } else if ((!bundle || !bundle.available) && externalDbs.length > 0) {
-      activeSourceId = externalDbs[0].projectId;
+    } else if ((!bundle || !bundle.available) && externalDbs.some((d) => !MAC_EXCLUDED_SOURCE_IDS.has(d.projectId))) {
+      activeSourceId = externalDbs.find((d) => !MAC_EXCLUDED_SOURCE_IDS.has(d.projectId)).projectId;
       const initSub = pendingInitialSubTab;
       const initRec = pendingInitialRecension;
       pendingInitialSubTab = '';
       pendingInitialRecension = '';
-      await extCtrl.loadSource(externalDbs[0], {
+      await extCtrl.loadSource(findExternalDbById(activeSourceId), {
         subTab: initSub,
         recension: initRec,
         preserveSelection: false
@@ -1838,18 +1988,18 @@ export function openMaculaVersePanel({
     }
   }
 
-  async function loadOccurrencesFor(filter, label) {
+  async function loadOccurrencesFor(filter, label, kind = '') {
     if (destroyed) return;
-    occState = { label, loading: true, items: [] };
+    occState = { label, loading: true, items: [], kind };
     render();
     try {
       const items = await searchMaculaOccurrences({ ...filter, limit: 80 });
       if (destroyed) return;
-      occState = { label, loading: false, items };
+      occState = { label, loading: false, items, kind };
       render();
     } catch (err) {
       if (destroyed) return;
-      occState = { label, loading: false, items: [] };
+      occState = { label, loading: false, items: [], kind };
       render();
     }
   }
@@ -1983,7 +2133,6 @@ export function openMaculaVersePanel({
           ` : ''}
           <div class="mac-tr-subline">${escapeHtml(stepSubline)}</div>
           <div class="mac-tr-row-foot">
-            ${buildModeSegmentedHtml('gloss', modes.gloss)}
             <div class="mac-btn-row">
               <button type="button" class="mac-btn mac-btn--step mac-btn--sm" id="mac-tr-step-glosses" ${trBusy || (stepChTotal === 0 && stepVarPend === 0) || (stepChPend === 0 && stepVarPend === 0) ? 'disabled' : ''}>
                 ${stepChTotal > 0 && stepChPend === 0 && stepVarPend === 0
@@ -2019,7 +2168,6 @@ export function openMaculaVersePanel({
           ` : ''}
           <div class="mac-tr-subline">${escapeHtml(lxxSubline)}</div>
           <div class="mac-tr-row-foot">
-            ${buildModeSegmentedHtml('gloss', modes.gloss)}
             <div class="mac-btn-row">
               <button type="button" class="mac-btn mac-btn--lxx mac-btn--sm" id="mac-tr-lxx-glosses" ${trBusy || lxxChTotal === 0 || lxxChPend === 0 ? 'disabled' : ''}>
                 ${lxxChTotal > 0 && lxxChPend === 0
@@ -2239,7 +2387,7 @@ export function openMaculaVersePanel({
     `;
   }
 
-  function buildInterlinearTabHtml() {
+  function buildInterlinearTabHtml(mode = 'palavra') {
     const tokens = (bundle && bundle.tokens) || [];
     if (!tokens.length) {
       return '<div class="mac-card">Nenhum token encontrado para este versículo na edição selecionada.</div>';
@@ -2331,6 +2479,12 @@ export function openMaculaVersePanel({
       `
       : '';
 
+    const occFilterHtml = `
+      <div class="mac-btn-row" role="group" aria-label="Filtrar ocorrências">
+        ${tok.senseId ? `<button type="button" class="mac-btn mac-btn--sm${occState.kind === 'sense' ? ' mac-btn--primary' : ''}" data-mac-occ-filter="sense">Mesmo sentido</button>` : ''}
+        ${tok.lnCode ? `<button type="button" class="mac-btn mac-btn--sm${occState.kind === 'ln' ? ' mac-btn--primary' : ''}" data-mac-occ-filter="ln">Louw-Nida ${escapeHtml(firstLn)}</button>` : ''}
+        ${tok.strong ? `<button type="button" class="mac-btn mac-btn--sm${occState.kind === 'strong' ? ' mac-btn--primary' : ''}" data-mac-occ-filter="strong">Strong ${escapeHtml(tok.strong)}</button>` : ''}
+      </div>`;
     const occHtml = occState.loading || Array.isArray(occState.items)
       ? `
         <div class="mac-card">
@@ -2338,6 +2492,7 @@ export function openMaculaVersePanel({
             <span class="mac-card-title">Ocorrências: ${escapeHtml(occState.label)}</span>
             <button type="button" class="mac-btn" id="mac-close-occ">&times;</button>
           </div>
+          ${occFilterHtml}
           ${occState.loading
             ? '<div style="color:var(--text-muted);">Buscando ocorrências no Texto Original...</div>'
             : (occState.items && occState.items.length
@@ -2382,17 +2537,15 @@ export function openMaculaVersePanel({
         </div>
 
         <div class="mac-btn-row">
-          ${tok.strong && typeof onLookupDictionary === 'function' ? `<button type="button" class="mac-btn mac-btn--primary" data-mac-dict="${escapeHtml(tok.strong)}" data-mac-dict-hint="strong">Dicionário (${escapeHtml(tok.strong)})</button>` : ''}
-          ${firstLn && typeof onLookupDictionary === 'function' ? `<button type="button" class="mac-btn" data-mac-dict="${escapeHtml(firstLn)}" data-mac-dict-hint="louw">Louw-Nida (${escapeHtml(firstLn)})</button>` : ''}
-          ${tok.senseId ? `<button type="button" class="mac-btn" id="mac-btn-occ-sense">Outras passagens (mesmo sentido)</button>` : ''}
-          ${tok.lnCode ? `<button type="button" class="mac-btn" id="mac-btn-occ-ln">Ocorrências LN ${escapeHtml(firstLn)}</button>` : ''}
-          ${tok.strong ? `<button type="button" class="mac-btn" id="mac-btn-occ-strong">Ocorrências ${escapeHtml(tok.strong)}</button>` : ''}
-          ${tok.testament === 'NT' && tok.lemma ? `<button type="button" class="mac-btn" id="mac-btn-synonyms">Sinônimos Gregos</button>` : ''}
+          ${mode !== 'ocorrencias' && tok.strong && typeof onLookupDictionary === 'function' ? `<button type="button" class="mac-btn mac-btn--primary" data-mac-dict="${escapeHtml(tok.strong)}" data-mac-dict-hint="strong">Dicionário (${escapeHtml(tok.strong)})</button>` : ''}
+          ${mode !== 'ocorrencias' && firstLn && typeof onLookupDictionary === 'function' ? `<button type="button" class="mac-btn" data-mac-dict="${escapeHtml(firstLn)}" data-mac-dict-hint="louw">Louw-Nida (${escapeHtml(firstLn)})</button>` : ''}
+          ${mode === 'ocorrencias' && (tok.senseId || tok.lnCode || tok.strong) ? `<button type="button" class="mac-btn mac-btn--primary" id="mac-btn-occ">Buscar ocorrências</button>` : ''}
+          ${mode === 'significado' && tok.testament === 'NT' && tok.lemma ? `<button type="button" class="mac-btn" id="mac-btn-synonyms">Sinônimos Gregos</button>` : ''}
         </div>
       </section>
 
-      ${synHtml}
-      ${occHtml}
+      ${mode === 'significado' ? synHtml : ''}
+      ${mode === 'ocorrencias' ? occHtml : ''}
     `;
   }
 
@@ -2556,8 +2709,6 @@ export function openMaculaVersePanel({
 
     const analysis = diff.diffAnalysis || computeGreekEditionDiffSegments(diff.sblgntText, diff.n1904Text);
     const diffVars = Array.isArray(analysis.variants) ? analysis.variants : [];
-    const sblInlineHtml = buildDiffInlineTextHtml(analysis.sblgntParts, 'sbl');
-    const n1904InlineHtml = buildDiffInlineTextHtml(analysis.n1904Parts, 'n1904');
 
     const countSummary = diffVars.length
       ? `${diffVars.length} diferença${diffVars.length > 1 ? 's' : ''} destacada${diffVars.length > 1 ? 's' : ''}`
@@ -2608,25 +2759,11 @@ export function openMaculaVersePanel({
         </div>
 
         ${variantCardsHtml}
-
-        <div style="font-size:11.4px;font-weight:700;color:var(--text-muted);margin-top:2px;">
-          Comparação completa com palavras divergentes destacadas:
-        </div>
-
-        <div class="mac-diff-full-box">
-          <div style="font-size:11px;font-weight:800;color:var(--accent, #274c77);">SBLGNT</div>
-          <div class="mac-diff-full-txt">${sblInlineHtml}</div>
-        </div>
-
-        <div class="mac-diff-full-box">
-          <div style="font-size:11px;font-weight:800;color:#0d9488;">Nestle 1904</div>
-          <div class="mac-diff-full-txt">${n1904InlineHtml}</div>
-        </div>
       </section>
     `;
   }
 
-  function buildDiscourseTabHtml() {
+  function buildSpeakersSectionHtml() {
     const speakers = (bundle && bundle.speakers) || [];
     const conds = (bundle && bundle.conditionals) || [];
     const nonConds = (bundle && bundle.nonConditionals) || [];
@@ -2654,8 +2791,15 @@ export function openMaculaVersePanel({
               ? '<div style="color:#b45309;font-size:12.6px;"><strong>Tabela de falantes vazia neste arquivo <code>macula_bible.db</code>.</strong> Recompile o banco do Texto Original no GitHub Actions e substitua o arquivo em <code>EstudoBiblico/Download/</code>.</div>'
               : '<div style="color:var(--text-muted);">Trecho de narração direta (nenhuma citação direta registrada para este versículo).</div>')}
       </section>
+    `;
+  }
 
-      ${isNT ? `
+  function buildConditionalsSectionHtml() {
+    if (!isNT) return '';
+    const conds = (bundle && bundle.conditionals) || [];
+    const nonConds = (bundle && bundle.nonConditionals) || [];
+    return `
+
         <section class="mac-card${activeFocusSection === 'conditionals' ? ' is-focus-target' : ''}" data-mac-section="conditionals">
           <div class="mac-card-title">Orações Condicionais do NT Grego</div>
           ${conds.length
@@ -2697,10 +2841,80 @@ export function openMaculaVersePanel({
               }).join('')
             : ''}
         </section>
-
-        ${buildClearBibleCriticismSectionHtml(diff)}
-      ` : ''}
     `;
+  }
+
+  function buildDiscourseTabHtml() {
+    return `${buildSpeakersSectionHtml()}${buildConditionalsSectionHtml()}${isNT ? buildClearBibleCriticismSectionHtml(bundle && bundle.editionDiff) : ''}`;
+  }
+
+  function buildFunctionTabsHtml() {
+    return `
+      <div class="mac-tabs" role="tablist" aria-label="Funções do Texto Original">
+        ${MAC_FUNCTIONS.map((f) => `
+          <button type="button" class="mac-tab${activeFunction === f.id ? ' is-active' : ''}" data-mac-function="${f.id}">${escapeHtml(f.label)}</button>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  function buildFunctionSourcePillsHtml(hasClearBible) {
+    const entries = (MAC_FUNCTION_SOURCES[activeFunction] || [])
+      .filter((e) => e.sourceId === 'clear_bible' ? true : findExternalDbById(e.sourceId));
+    if (entries.length < 2) return '';
+    const pills = entries.map((e) => {
+      const isAct = activeSourceId === e.sourceId;
+      if (e.sourceId === 'clear_bible') {
+        const label = isNT ? 'Clear-Bible (NT)' : 'Clear-Bible (AT)';
+        const tag = hasClearBible ? (isNT ? 'SBL/N1904' : 'WLC') : 'Ausente';
+        return `<button type="button" class="mac-src-pill${isAct ? ' is-active' : ''}" style="--src-col:var(--accent, #274c77);" data-mac-fn-source="clear_bible" title="Clear-Bible"><span>${escapeHtml(label)}</span><span class="mac-src-pill-tag">${escapeHtml(tag)}</span></button>`;
+      }
+      const db = findExternalDbById(e.sourceId);
+      const col = (db && db.accentColor) || '#0284c7';
+      const tip = db ? `${db.displayName} — Autor: ${db.author}${db.license ? ` (${db.license})` : ''}` : e.sourceId;
+      return `<button type="button" class="mac-src-pill${isAct ? ' is-active' : ''}" style="--src-col:${escapeHtml(col)};" data-mac-fn-source="${escapeHtml(e.sourceId)}" title="${escapeHtml(tip)}"><span>${escapeHtml(db ? db.shortLabel : e.sourceId)}</span><span class="mac-src-pill-tag">${escapeHtml(db ? db.authorShort : '')}</span></button>`;
+    }).join('');
+    return `
+      <div class="mac-src-bar" role="tablist" aria-label="Fontes nesta função">
+        <span class="mac-src-bar-lbl">Fonte:</span>
+        ${pills}
+      </div>
+    `;
+  }
+
+  function buildInstalledSourcesHtml() {
+    const rows = [];
+    if (bundle && bundle.available) {
+      rows.push('<div><strong>Clear-Bible</strong> <span style="color:var(--text-muted);">— interlinear, sintaxe, participantes, falantes, condicionais e crítica SBLGNT × Nestle 1904.</span></div>');
+    }
+    for (const db of externalDbs) {
+      const note = db.projectId === 'biblical_sacrifices'
+        ? ' — recurso temático, agora no Estúdio Visual → Sacrifícios.'
+        : (db.projectId === 'nuberea_unified_grammar'
+            ? ' — registrada; fora da navegação até ter análise do versículo.'
+            : '');
+      rows.push(`<div><strong>${escapeHtml(db.displayName || db.shortLabel || db.projectId)}</strong> <span style="color:var(--text-muted);">— ${escapeHtml(db.author || '')}${db.license ? ` (${escapeHtml(db.license)})` : ''}${escapeHtml(note)}</span></div>`);
+    }
+    if (!rows.length) return '';
+    return `
+      <section class="mac-card">
+        <div class="mac-card-title">Fontes instaladas</div>
+        <div style="display:flex;flex-direction:column;gap:4px;font-size:12.4px;">${rows.join('')}</div>
+      </section>
+    `;
+  }
+
+  function buildClearFunctionHtml() {
+    if (activeFunction === 'significado') return buildInterlinearTabHtml('significado');
+    if (activeFunction === 'ocorrencias') return buildInterlinearTabHtml('ocorrencias');
+    if (activeFunction === 'frase') return `${buildSyntaxTabHtml()}${buildConditionalsSectionHtml()}`;
+    if (activeFunction === 'quem') return `${buildParticipantsTabHtml()}${buildSpeakersSectionHtml()}`;
+    if (activeFunction === 'variantes') {
+      return isNT
+        ? buildClearBibleCriticismSectionHtml(bundle && bundle.editionDiff)
+        : '<div class="mac-card"><div class="mac-card-title">Variantes e versões</div><div style="color:var(--text-muted);">No Antigo Testamento, use as fontes desta função: STEPBible (Ketiv/Qere), BibCrit (colação entre testemunhas) e Septuaginta (recensões).</div></div>';
+    }
+    return buildInterlinearTabHtml('palavra');
   }
 
   function render() {
@@ -2716,20 +2930,25 @@ export function openMaculaVersePanel({
           ? `${bundle.testament === 'OT' ? 'Antigo Testamento (Hebraico/Aramaico • WLC)' : `Novo Testamento (Grego • ${bundle.edition})`} • ${bundle.tokens.length} unidade(s)`
           : 'Análise do Texto Original (66 livros off-line)');
 
-    const sourceBarHtml = buildSourceSwitcherBarHtml({
-      activeSourceId,
-      hasClearBible,
-      isNT,
-      externalDbs
-    });
+    const sourceBarHtml = buildFunctionSourcePillsHtml(hasClearBible);
 
     const trHtml = buildTranslationDrawerHtml();
     let bodyHtml = '';
 
+    const sacrificesRedirectHtml = pendingSacrificesRedirect ? `
+      <section class="mac-card mac-card--accent">
+        <div class="mac-card-title">Sacrifícios agora fica no Estúdio Visual</div>
+        <div style="color:var(--text-muted);">O Sistema Sacrificial Bíblico é um recurso temático e foi reorganizado para o Estúdio Visual, com todas as funções (prescrições, tipos e ritos, consultor, calculadora, relatos, Mishná, mandamentos e conexões AT ↔ NT).</div>
+        <div><button type="button" class="mac-btn mac-btn--primary" id="mac-open-sacrifices-vs">Abrir Sacrifícios no Estúdio Visual</button></div>
+      </section>
+    ` : '';
+
     if (loading) {
       bodyHtml = '<div class="mac-card" style="text-align:center;padding:24px;">Consultando base do Texto Original off-line...</div>';
+    } else if (activeFunction === 'traduzir') {
+      bodyHtml = `${sacrificesRedirectHtml}${trHtml}${buildInstalledSourcesHtml()}`;
     } else if (isExternalActive) {
-      bodyHtml = `${trHtml}${extCtrl.renderBodyHtml()}`;
+      bodyHtml = `${sacrificesRedirectHtml}${trHtml}${extCtrl.renderBodyHtml()}`;
     } else if (!hasClearBible) {
       bodyHtml = `
         <div class="mac-card mac-card--accent">
@@ -2741,17 +2960,8 @@ export function openMaculaVersePanel({
         </div>
       `;
     } else {
-      let tabHtml = '';
-      if (activeTab === 'syntax') tabHtml = buildSyntaxTabHtml();
-      else if (activeTab === 'participants') tabHtml = buildParticipantsTabHtml();
-      else if (activeTab === 'discourse') tabHtml = buildDiscourseTabHtml();
-      else tabHtml = buildInterlinearTabHtml();
-      bodyHtml = `${trHtml}${tabHtml}`;
+      bodyHtml = `${sacrificesRedirectHtml}${trHtml}${buildClearFunctionHtml()}`;
     }
-
-    const discourseCount = hasClearBible
-      ? (bundle.speakers.length + bundle.conditionals.length + (bundle.editionDiff ? 1 : 0))
-      : 0;
 
     const canUseAiFoot = isExternalActive
       ? extCtrl.hasDataForAi()
@@ -2776,16 +2986,8 @@ export function openMaculaVersePanel({
           </div>
         </div>
 
+        ${hasAnyDb ? buildFunctionTabsHtml() : ''}
         ${sourceBarHtml}
-
-        ${!isExternalActive && hasClearBible ? `
-          <div class="mac-tabs" role="tablist">
-            <button type="button" class="mac-tab${activeTab === 'interlinear' ? ' is-active' : ''}" data-mac-tab="interlinear">Interlinear &amp; Sentido</button>
-            <button type="button" class="mac-tab${activeTab === 'syntax' ? ' is-active' : ''}" data-mac-tab="syntax">Árvore Sintática</button>
-            <button type="button" class="mac-tab${activeTab === 'participants' ? ' is-active' : ''}" data-mac-tab="participants">Participantes &amp; Ações</button>
-            <button type="button" class="mac-tab${activeTab === 'discourse' ? ' is-active' : ''}" data-mac-tab="discourse">Falantes, Condicionais &amp; Crítica${discourseCount ? ` (${discourseCount})` : ''}</button>
-          </div>
-        ` : ''}
 
         <div class="mac-body">${bodyHtml}</div>
 
@@ -2834,16 +3036,32 @@ export function openMaculaVersePanel({
     });
 
     backdrop.querySelector('#mac-btn-toggle-tr')?.addEventListener('click', () => {
-      showTrDrawer = !showTrDrawer;
       trErrorText = '';
-      render();
-      if (showTrDrawer && !trInspectLoading && (!trInspect || computeInspectionScopeKey() !== lastInspectedScopeKey)) {
-        refreshTranslationInspection();
-      }
+      selectFunction('traduzir');
+    });
+    backdrop.querySelectorAll('[data-mac-function]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectFunction(btn.getAttribute('data-mac-function') || 'palavra');
+      });
+    });
+    backdrop.querySelectorAll('[data-mac-fn-source]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        pendingSacrificesRedirect = false;
+        selectSource(btn.getAttribute('data-mac-fn-source') || 'clear_bible');
+      });
+    });
+    backdrop.querySelector('#mac-open-sacrifices-vs')?.addEventListener('click', () => {
+      const detail = { initialTab: 'sacrifices', initialBook: b, initialChapter: c, initialVerse: v };
+      close();
+      window.dispatchEvent(new CustomEvent('app:open-visual-studio', { detail }));
     });
     backdrop.querySelector('#mac-tr-close')?.addEventListener('click', () => {
       showTrDrawer = false;
-      render();
+      if (activeFunction === 'traduzir') {
+        selectFunction('palavra');
+      } else {
+        render();
+      }
     });
     backdrop.querySelector('#mac-tr-chapter-glosses')?.addEventListener('click', () =>
       runTranslationTask('chapter_glosses', { forceRetranslate: false })
@@ -3016,14 +3234,6 @@ export function openMaculaVersePanel({
       });
     });
 
-    backdrop.querySelectorAll('[data-mac-tab]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        activeTab = btn.getAttribute('data-mac-tab') || 'interlinear';
-        activeFocusSection = '';
-        render();
-      });
-    });
-
     backdrop.querySelectorAll('[data-mac-diff-inspect]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const idx = Number(btn.getAttribute('data-mac-diff-inspect'));
@@ -3050,6 +3260,7 @@ export function openMaculaVersePanel({
         }
 
         activeTab = 'interlinear';
+        activeFunction = 'palavra';
         activeFocusSection = '';
 
         if (targetEd !== activeEdition) {
@@ -3062,7 +3273,7 @@ export function openMaculaVersePanel({
         }
 
         selectedTokenIdx = resolveTokenIndexForDiffWord(bundle.tokens, wordIdx, sampleSurface);
-        occState = { label: '', loading: false, items: null };
+        occState = { label: '', loading: false, items: null, kind: '' };
         render();
       });
     });
@@ -3089,7 +3300,7 @@ export function openMaculaVersePanel({
           }
         }
         selectedTokenIdx = idx;
-        occState = { label: '', loading: false, items: null };
+        occState = { label: '', loading: false, items: null, kind: '' };
         render();
       });
     });
@@ -3099,6 +3310,7 @@ export function openMaculaVersePanel({
         const refKey = btn.getAttribute('data-mac-open-part') || '';
         if (!refKey) return;
         activeTab = 'participants';
+        activeFunction = 'quem';
         highlightedParticipantRef = refKey;
         render();
       });
@@ -3115,24 +3327,34 @@ export function openMaculaVersePanel({
     });
 
     const curTok = bundle && bundle.tokens ? bundle.tokens[selectedTokenIdx] : null;
-    backdrop.querySelector('#mac-btn-occ-sense')?.addEventListener('click', () => {
-      if (curTok && curTok.senseId) {
+    function runOccurrenceFilter(kind) {
+      if (!curTok) return;
+      if (kind === 'sense' && curTok.senseId) {
         loadOccurrencesFor(
           { senseId: curTok.senseId, testament: curTok.testament },
-          curTok.senseLabelPt || 'Mesmo sentido'
+          curTok.senseLabelPt || 'Mesmo sentido',
+          'sense'
+        );
+      } else if (kind === 'ln' && curTok.lnCode) {
+        loadOccurrencesFor(
+          { lnCode: curTok.lnCode, testament: 'NT' },
+          `Louw-Nida ${extractFirstLnCode(curTok.lnCode)}`,
+          'ln'
+        );
+      } else if (kind === 'strong' && curTok.strong) {
+        loadOccurrencesFor(
+          { strong: curTok.strong, testament: curTok.testament },
+          `Strong ${curTok.strong}`,
+          'strong'
         );
       }
+    }
+    backdrop.querySelector('#mac-btn-occ')?.addEventListener('click', () => {
+      const kind = curTok && curTok.senseId ? 'sense' : (curTok && curTok.lnCode ? 'ln' : 'strong');
+      runOccurrenceFilter(kind);
     });
-    backdrop.querySelector('#mac-btn-occ-ln')?.addEventListener('click', () => {
-      if (curTok && curTok.lnCode) {
-        const firstLn = extractFirstLnCode(curTok.lnCode);
-        loadOccurrencesFor({ lnCode: curTok.lnCode, testament: 'NT' }, `Louw-Nida ${firstLn}`);
-      }
-    });
-    backdrop.querySelector('#mac-btn-occ-strong')?.addEventListener('click', () => {
-      if (curTok && curTok.strong) {
-        loadOccurrencesFor({ strong: curTok.strong, testament: curTok.testament }, `Strong ${curTok.strong}`);
-      }
+    backdrop.querySelectorAll('[data-mac-occ-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => runOccurrenceFilter(btn.getAttribute('data-mac-occ-filter') || ''));
     });
     backdrop.querySelector('#mac-btn-synonyms')?.addEventListener('click', () => {
       if (curTok && curTok.lemma) loadSynonymsFor(curTok.lemma);
@@ -3144,7 +3366,7 @@ export function openMaculaVersePanel({
       });
     });
     backdrop.querySelector('#mac-close-occ')?.addEventListener('click', () => {
-      occState = { label: '', loading: false, items: null };
+      occState = { label: '', loading: false, items: null, kind: '' };
       render();
     });
     backdrop.querySelectorAll('[data-mac-jump]').forEach((btn) => {
@@ -3189,7 +3411,7 @@ export function openMaculaVersePanel({
       activeEdition = isNT ? 'SBLGNT' : 'WLC';
       selectedTokenIdx = 0;
       highlightedParticipantRef = '';
-      occState = { label: '', loading: false, items: null };
+      occState = { label: '', loading: false, items: null, kind: '' };
       synonymState = { lemma: '', loading: false, data: null };
       if (extCtrl && extCtrl.state) {
         extCtrl.state.book = nb;

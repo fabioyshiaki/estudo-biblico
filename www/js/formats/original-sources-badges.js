@@ -5,10 +5,7 @@
  * Arquitetura:
  * - Exibe NO MÁXIMO 1 etiqueta limpa por projeto/autor instalado que possua dados no versículo
  *   (ex.: `Clear-Bible`, `Septuaginta`, `STEPBible`, `Peshitta`, `BibCrit`, `BHSA`, `OpenText`, `Sacrifícios`).
- * - Padrão visual unificado e discreto (docs/design.md): etiqueta pequena
- *   (26px de altura visual), cores só dos tokens (fundo sutil, texto
- *   secundário, borda fina), sem cor forte por fonte; o alvo de toque de
- *   48px vem de uma área invisível ao redor, sem inflar o visual nem a linha.
+ * - Padrão visual unificado: fundo colorido sólido, letra branca e sem borda.
  * - Ao tocar na etiqueta de uma fonte, abre um menu listando apenas os recursos realmente
  *   disponíveis daquela fonte naquele versículo, entrando direto na aba/sub-aba/seção escolhida.
  * - Suporta registro modular de provedores de resumo por capítulo (`registerExternalSourceSummaryProvider`)
@@ -44,6 +41,48 @@ const PILL_LABELS_BY_PROJECT_ID = Object.freeze({
   biblical_sacrifices: 'Sacrifícios'
 });
 
+// Reorganização por funcionalidades (16/12/2026): o menu da etiqueta
+// lista funções e abre na aba certa do Texto Original, com a fonte
+// etiquetada. Sacrifícios abre no Estúdio Visual. A Gramática
+// Unificada sai da navegação (sem análise do versículo) e fica
+// registrada em Texto Original → Traduzir e IA → Fontes instaladas.
+const FUNCTION_LABELS = Object.freeze({
+  palavra: 'Palavra por palavra',
+  significado: 'Significado',
+  frase: 'Frase e sintaxe',
+  quem: 'Quem faz o quê',
+  variantes: 'Variantes e versões',
+  ocorrencias: 'Ocorrências',
+  traduzir: 'Traduzir e IA'
+});
+
+function functionIdForResource(res) {
+  if (!res) return 'palavra';
+  if (res.functionId) return res.functionId;
+  if (res.focusSection === 'speakers') return 'quem';
+  if (res.focusSection === 'conditionals') return 'frase';
+  if (res.focusSection === 'criticism') return 'variantes';
+  if (res.sourceId === 'bibcrit') return 'variantes';
+  if (res.sourceId === 'openscriptures_hebrew_lexicon') return res.subTab === 'search' ? 'ocorrencias' : 'significado';
+  if (res.sourceId === 'chjensen_semantic_roles') return res.subTab === 'collo' ? 'ocorrencias' : 'quem';
+  if (res.subTab === 'criticism' || res.subTab === 'synopsis') return 'variantes';
+  if (res.subTab === 'names') return 'quem';
+  if (res.subTab === 'discourse' || res.subTab === 'syntax') return 'frase';
+  if (res.tab === 'syntax') return 'frase';
+  if (res.tab === 'participants') return 'quem';
+  if (res.tab === 'discourse') return 'quem';
+  return 'palavra';
+}
+
+function annotateResources(resources) {
+  return (Array.isArray(resources) ? resources : []).map((res) => ({
+    ...res,
+    functionId: functionIdForResource(res),
+    functionLabel: FUNCTION_LABELS[functionIdForResource(res)] || '',
+    destination: res.sourceId === 'biblical_sacrifices' ? 'visual_studio_sacrifices' : 'texto_original'
+  }));
+}
+
 const customSummaryProviders = new Map();
 let activePickerClose = null;
 
@@ -71,48 +110,34 @@ export function ensureOriginalSourceBadgesStyles() {
   const st = document.createElement('style');
   st.id = 'orig-src-badges-styles';
   st.textContent = `
-    /* Etiquetas por fonte no fim do versículo: pequenas, sóbrias (só tokens),
-       fluindo inline com o texto — a barra é inline comum para as etiquetas
-       quebrarem entre si no fim da linha, sem ocupar uma linha inteira.
-       min-height/height próprios vencem o min-height:48px genérico de
-       button da camada de padronização, que inflava cada etiqueta num
-       oval de 48px; o toque de 48px fica na área invisível do ::after. */
+    /* Etiquetas unificadas por fonte no final do versículo: fundo sólido, letra branca, sem borda */
     .v-orig-bar {
-      display: inline;
-      margin-left: 2px;
-      vertical-align: baseline;
-    }
-    .v-orig-pill {
-      position: relative;
       display: inline-flex;
       align-items: center;
-      height: 26px;
-      min-height: 26px;
-      margin: 1px 0 1px 4px;
-      padding: 0 8px;
-      border-radius: var(--radius-control, 8px);
-      border: 1px solid var(--border);
-      background: var(--bg-subtle);
-      color: var(--text-muted);
-      font-family: var(--font-ui, system-ui, sans-serif);
-      font-size: 12px;
-      font-weight: 600;
-      line-height: 1;
+      gap: 4px;
+      flex-wrap: wrap;
+      margin-left: 5px;
       vertical-align: middle;
+    }
+    .v-orig-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: none;
+      background: var(--osrc-bg, #274c77);
+      color: #ffffff;
+      font-family: var(--font-ui, system-ui, sans-serif);
+      font-size: 10.6px;
+      font-weight: 700;
+      line-height: 1.35;
       cursor: pointer;
       white-space: nowrap;
       text-decoration: none;
-      box-shadow: none;
-    }
-    .v-orig-pill::after {
-      content: "";
-      position: absolute;
-      inset: -11px -2px;
     }
     .v-orig-pill:active {
-      background: var(--accent-soft);
-      border-color: var(--accent);
-      color: var(--accent);
+      opacity: 0.85;
     }
 
     /* Modal seletor de recursos disponíveis de uma fonte no versículo (acima do Leitor e da Exegese) */
@@ -133,7 +158,7 @@ export function ensureOriginalSourceBadgesStyles() {
       display: flex;
       flex-direction: column;
       overflow: hidden;
-      border-radius: var(--radius-sheet, 12px);
+      border-radius: var(--v3-radius-card, 12px);
       border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
       background: var(--bg-elevated, var(--bg-surface, #fbf9f4));
       color: var(--text-main, #1f2328);
@@ -146,6 +171,7 @@ export function ensureOriginalSourceBadgesStyles() {
       gap: 10px;
       padding: 12px 14px 10px;
       border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+      border-top: 4px solid var(--osrc-bg, #274c77);
       background: var(--bg-surface, #fbf9f4);
     }
     .osrc-title {
@@ -161,8 +187,8 @@ export function ensureOriginalSourceBadgesStyles() {
       color: var(--text-muted, #5a616a);
     }
     .osrc-close {
-      min-height: 48px;
-      min-width: 48px;
+      min-height: 30px;
+      min-width: 30px;
       padding: 2px 8px;
       border-radius: 8px;
       border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
@@ -185,7 +211,7 @@ export function ensureOriginalSourceBadgesStyles() {
       padding: 10px 12px;
       border-radius: 10px;
       border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      border-left: 3px solid var(--accent);
+      border-left: 4px solid var(--osrc-item-col, var(--osrc-bg, #274c77));
       background: var(--bg-surface, #ffffff);
       color: var(--text-main, #1f2328);
       font-family: inherit;
@@ -257,7 +283,7 @@ function buildClearBibleResourcesForVerse(maculaMarkers, verseNum) {
   if (tokenCount > 0) {
     resources.push({
       id: 'interlinear',
-      label: 'Interlinear & Sentido',
+      label: 'Palavra por palavra — Interlinear & Sentido',
       sub: `${tokenCount} unidade(s) • ${isNT ? 'Grego (SBLGNT / Nestle 1904)' : 'Hebraico/Aramaico (WLC)'}`,
       accentColor: '#274c77',
       sourceId: 'clear_bible',
@@ -270,7 +296,7 @@ function buildClearBibleResourcesForVerse(maculaMarkers, verseNum) {
   if (hasSyntaxTree) {
     resources.push({
       id: 'syntax',
-      label: 'Árvore Sintática',
+      label: 'Frase e sintaxe — Árvore Sintática',
       sub: 'Diagrama hierárquico de orações e sintagmas',
       accentColor: '#7c3aed',
       sourceId: 'clear_bible',
@@ -283,7 +309,7 @@ function buildClearBibleResourcesForVerse(maculaMarkers, verseNum) {
   if (hasParticipants) {
     resources.push({
       id: 'participants',
-      label: 'Participantes & Ações',
+      label: 'Quem faz o quê — Participantes & Ações',
       sub: 'Rastreador de referentes ("quem é ele") e papéis semânticos',
       accentColor: '#0d9488',
       sourceId: 'clear_bible',
@@ -300,7 +326,7 @@ function buildClearBibleResourcesForVerse(maculaMarkers, verseNum) {
     }
     resources.push({
       id: 'speakers',
-      label: `Falantes & Citações (${speakers.length})`,
+      label: `Quem faz o quê — Falantes & Citações (${speakers.length})`,
       sub: names.slice(0, 3).join(' → ') || 'Discurso direto identificado no versículo',
       accentColor: speakers[speakers.length - 1].speakerColor || '#2563eb',
       sourceId: 'clear_bible',
@@ -314,7 +340,7 @@ function buildClearBibleResourcesForVerse(maculaMarkers, verseNum) {
     const classes = Array.from(new Set(conditionals.map((cd) => cd.classLabelPt || cd.classShortPt).filter(Boolean)));
     resources.push({
       id: 'conditionals',
-      label: `Orações Condicionais NT (${conditionals.length})`,
+      label: `Frase e sintaxe — Orações Condicionais NT (${conditionals.length})`,
       sub: classes.slice(0, 2).join(' • ') || 'Construção condicional grega',
       accentColor: conditionals[0].classColor || '#059669',
       sourceId: 'clear_bible',
@@ -327,7 +353,7 @@ function buildClearBibleResourcesForVerse(maculaMarkers, verseNum) {
   if (diffKind) {
     resources.push({
       id: 'criticism',
-      label: 'Crítica Textual (SBLGNT × Nestle 1904)',
+      label: 'Variantes e versões — Crítica Textual (SBLGNT × Nestle 1904)',
       sub: `${diffKind} — diferenças destacadas palavra por palavra`,
       accentColor: '#c2410c',
       sourceId: 'clear_bible',
@@ -351,7 +377,7 @@ function buildStepBibleResourcesForVerse(stepSummary, verseNum) {
   if (slot.tokenCount > 0) {
     resources.push({
       id: 'step_interlinear',
-      label: 'Interlinear & Strong+',
+      label: 'Palavra por palavra — Interlinear & Strong+',
       sub: `${slot.tokenCount} unidade(s) • ${isOT ? 'TAHOT + léxico TBESH' : 'TAGNT + léxico TBESG'}`,
       accentColor: '#059669',
       sourceId: 'stepbible_data',
@@ -364,7 +390,7 @@ function buildStepBibleResourcesForVerse(stepSummary, verseNum) {
   if (slot.variantCount > 0) {
     resources.push({
       id: 'step_criticism',
-      label: `Crítica Textual (${slot.variantCount})`,
+      label: `Variantes e versões — Crítica Textual (${slot.variantCount})`,
       sub: isOT
         ? 'Variantes massoréticas (Ketiv/Qere)'
         : 'Colação multi-tradição (NA28 / TR / SBLGNT / WH / Treg)',
@@ -382,7 +408,7 @@ function buildStepBibleResourcesForVerse(stepSummary, verseNum) {
       : 'Pessoas, lugares e grupos desambiguados (TIPNR)';
     resources.push({
       id: 'step_names',
-      label: `Nomes / Homônimos (${slot.properNamesCount})`,
+      label: `Quem faz o quê — Nomes / Homônimos (${slot.properNamesCount})`,
       sub: preview,
       accentColor: '#2563eb',
       sourceId: 'stepbible_data',
@@ -404,7 +430,7 @@ function buildLxxResourcesForVerse(lxxSummary, verseNum) {
     const r = slot.recensions[0];
     return [{
       id: 'lxx_interlinear',
-      label: 'Interlinear Grego (LXX — Rahlfs 1935)',
+      label: 'Palavra por palavra — Interlinear Grego (LXX — Rahlfs 1935)',
       sub: `${r.tokenCount} palavra(s) gregas${r.label ? ` • ${r.label}` : ''}`,
       accentColor: '#0284c7',
       sourceId: 'centerblc_lxx',
@@ -417,8 +443,8 @@ function buildLxxResourcesForVerse(lxxSummary, verseNum) {
 
   return slot.recensions.map((r) => ({
     id: `lxx_rec_${r.recension || 'default'}`,
-    label: `Septuaginta — ${r.label || r.recension || 'Texto Principal'}`,
-    sub: `${r.tokenCount} palavra(s) gregas (Rahlfs 1935)`,
+    label: `Palavra por palavra — Septuaginta ${r.label || r.recension || 'Texto Principal'}`,
+    sub: `${r.tokenCount} palavra(s) gregas (Rahlfs 1935) • recensões em Variantes e versões`,
     accentColor: '#0284c7',
     sourceId: 'centerblc_lxx',
     tab: 'interlinear',
@@ -478,7 +504,7 @@ export async function loadOriginalSourcesChapterSummary(book, chapter) {
     const list = [];
 
     if (hasMacula) {
-      const clearRes = buildClearBibleResourcesForVerse(maculaMarkers, vn);
+      const clearRes = annotateResources(buildClearBibleResourcesForVerse(maculaMarkers, vn));
       if (clearRes.length) {
         list.push({
           sourceId: 'clear_bible',
@@ -492,6 +518,7 @@ export async function loadOriginalSourcesChapterSummary(book, chapter) {
     }
 
     for (const db of extList) {
+      if (db.projectId === 'nuberea_unified_grammar') continue;
       const entry = extSummaries.get(db.projectId);
       if (!entry || !entry.summary) continue;
 
@@ -515,6 +542,7 @@ export async function loadOriginalSourcesChapterSummary(book, chapter) {
         }];
       }
 
+      resources = annotateResources(resources);
       if (resources.length) {
         const pillLabel =
           PILL_LABELS_BY_PROJECT_ID[db.projectId] ||
@@ -562,6 +590,7 @@ export function buildVerseOriginalSourcePillsHtml(chapterSummary, verseNum) {
     const title = `${src.fullName}: ${resNames} (toque para escolher o recurso)`;
     return (
       `<button type="button" class="v-orig-pill" ` +
+        `style="--osrc-bg:${escapeHtml(src.badgeColor)};" ` +
         `data-orig-src-pill="1" ` +
         `data-orig-source-id="${escapeHtml(src.sourceId)}" ` +
         `data-orig-verse="${Number(verseNum)}" ` +
@@ -598,6 +627,7 @@ export function openOriginalSourceResourcePicker({
   }
 
   const refPt = formatReference(book, chapter, verse);
+  const bg = sourceEntry.badgeColor || '#274c77';
 
   const backdrop = document.createElement('div');
   backdrop.className = 'osrc-backdrop';
@@ -608,20 +638,25 @@ export function openOriginalSourceResourcePicker({
   backdrop.setAttribute('data-ai-no-translate', '1');
 
   backdrop.innerHTML = `
-    <div class="osrc-sheet">
+    <div class="osrc-sheet" style="--osrc-bg:${escapeHtml(bg)};">
       <div class="osrc-head">
         <div style="min-width:0;">
           <h3 class="osrc-title">${escapeHtml(sourceEntry.fullName)} — ${escapeHtml(refPt)}</h3>
-          <div class="osrc-sub">${sourceEntry.resources.length} recurso(s) disponível(is) neste versículo • escolha para abrir</div>
+          <div class="osrc-sub">${sourceEntry.resources.length} recurso(s) neste versículo, por função • escolha para abrir</div>
         </div>
         <button type="button" class="osrc-close" id="osrc-btn-close" aria-label="Fechar">&times;</button>
       </div>
       <div class="osrc-list">
         ${sourceEntry.resources.map((res, idx) => `
-          <button type="button" class="osrc-item" data-osrc-idx="${idx}">
+          <button type="button" class="osrc-item" data-osrc-idx="${idx}" style="--osrc-item-col:${escapeHtml(res.accentColor || bg)};">
             <span class="osrc-item-main">
               <span class="osrc-item-title">${escapeHtml(res.label)}</span>
-              ${res.sub ? `<span class="osrc-item-sub">${escapeHtml(res.sub)}</span>` : ''}
+              <span class="osrc-item-sub">${escapeHtml([
+                res.destination === 'visual_studio_sacrifices'
+                  ? 'Abre no Estúdio Visual → Sacrifícios'
+                  : (res.functionLabel ? `Texto Original → ${res.functionLabel}` : ''),
+                res.sub || ''
+              ].filter(Boolean).join(' • '))}</span>
             </span>
             <span class="osrc-item-arrow">&rsaquo;</span>
           </button>

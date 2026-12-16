@@ -110,6 +110,7 @@ import {
 } from './visual-studio-topbar.js';
 import { renderUiIcon } from './ui-icons.js';
 import { renderSemanticExplorer } from './visual-studio-semantic.js';
+import { renderSacrificesTab } from './sacrifices-panel-view.js';
 import {
   registerOverflowAreaProvider,
   unregisterOverflowAreaProvider
@@ -117,13 +118,17 @@ import {
 
 let activeModalClose = null;
 
+// 'sacrifices' entra aqui só para esconder o Atualizar do cabeçalho não
+// acoplado (remontaria a aba e perderia os filtros); acoplado, o Atualizar
+// da 2ª caixa continua aparecendo pelo onRefresh do plugin (recarrega a base).
 const STATIC_CURATED_TABS = new Set([
-  'feasts', 'converter', 'harmony', 'parables', 'miracles', 'prophecies', 'semantic'
+  'feasts', 'converter', 'harmony', 'parables', 'miracles', 'prophecies', 'semantic',
+  'sacrifices'
 ]);
 
 const PLUGIN_TABS = new Set([
   'macula', 'arcs', 'translations', 'atlas', 'feasts', 'converter', 'semantic',
-  'harmony', 'parables', 'miracles', 'prophecies'
+  'harmony', 'parables', 'miracles', 'prophecies', 'sacrifices'
 ]);
 
 function getPreferredBibleLabel(bible) {
@@ -194,11 +199,17 @@ export function openVisualStudioModal({
   initialScopeType = '',
   initialBook = 0,
   initialChapter = 0,
+  initialVerse = 0,
   initialGroupId = '',
+  // Seção inicial da aba Sacrifícios: 'types' | 'consult' | 'calculator' |
+  // 'history' | 'context' | 'verse' (vazio = última seção usada).
+  initialSacrificesSection = '',
   docked = false,
   restoreMemory = false,
   onNavigateVerse = null,
-  onLookupDictionary = null
+  onLookupDictionary = null,
+  onAskAiWithGrounding = null,
+  onOpenDownloadInbox = null
 } = {}) {
   closeVisualStudioModal();
   ensureVisualStudioStyles();
@@ -215,7 +226,8 @@ export function openVisualStudioModal({
 
   const VALID_TABS = [
     'words', 'macula', 'translations', 'atlas', 'arcs', 'compare', 'xray', 'cooc', 'numq',
-    'harmony', 'parables', 'miracles', 'prophecies', 'feasts', 'converter', 'semantic'
+    'harmony', 'parables', 'miracles', 'prophecies', 'feasts', 'converter', 'semantic',
+    'sacrifices'
   ];
 
   const savedMem = restoreMemory ? getWorkspaceState('visual_studio') : null;
@@ -238,6 +250,14 @@ export function openVisualStudioModal({
   let selectedBook = Number(initialBook) || (savedMem && Number(savedMem.book)) || Number(curState.book) || 1;
   let selectedChapter = Number(initialChapter) || (savedMem && Number(savedMem.chapter)) || Number(curState.chapter) || 1;
   let selectedGroupId = initialGroupId || (savedMem && savedMem.groupId) || 'gospels';
+  // Passagem da aba Sacrifícios (seção Versículo Atual): abertura direta pode
+  // trazer livro/capítulo/versículo; sem isso, vale a posição atual do leitor.
+  // Trocar de passagem dentro da aba atualiza aqui, sem mexer no escopo das
+  // outras ferramentas.
+  let sacrificesBook = Number(initialBook) || Number(curState.book) || selectedBook;
+  let sacrificesChapter = Number(initialChapter) || Number(curState.chapter) || selectedChapter;
+  let sacrificesVerse = Number(initialVerse) || Number(curState.verse) || 1;
+  let pendingSacrificesSection = initialSacrificesSection || '';
   let customBooks = new Set([selectedBook]);
   let pendingRestoreScroll = (savedMem && !initialTab) ? (Number(savedMem.scrollTop) || 0) : 0;
 
@@ -380,6 +400,7 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="feasts" title="${tabHint}">Festas</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="converter" title="${tabHint}">Medidas</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="semantic" title="${tabHint}">Tópicos de Nave</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="sacrifices" title="${tabHint}">Sacrifícios</button>
     </nav>
 
     <main class="vs-body" id="vs-body"></main>
@@ -993,7 +1014,8 @@ function navigateFromPlugin(pos) {
       parables: 'Mapa Completo das Parábolas de Jesus',
       miracles: 'Matriz dos Milagres (AT & NT)',
       prophecies: 'Explorador Completo de Profecias — Modos C e B',
-      semantic: 'Índice Tópico de Nave — passagens por tema'
+      semantic: 'Índice Tópico de Nave — passagens por tema',
+      sacrifices: 'Sistema Sacrificial Bíblico — tipos, ritos, calculadora e relatos'
     };
     if (staticTitles[activeHubTab]) {
       subtitleEl.textContent = staticTitles[activeHubTab];
@@ -2150,6 +2172,29 @@ function navigateFromPlugin(pos) {
       activePluginCleanup = renderMiraclesTab(bodyEl, {
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('miracles')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+    }
+    if (activeHubTab === 'sacrifices') {
+      const initialSection = pendingSacrificesSection;
+      pendingSacrificesSection = '';
+      activePluginCleanup = renderSacrificesTab(bodyEl, {
+        book: sacrificesBook,
+        chapter: sacrificesChapter,
+        verse: sacrificesVerse,
+        initialSection,
+        restoreMemory: true,
+        onNavigateVerse: navigateFromPlugin,
+        onLookupDictionary: lookupFromPlugin,
+        onAskAiWithGrounding,
+        onOpenDownloadInbox,
+        onPassageChange: ({ book, chapter, verse }) => {
+          sacrificesBook = book;
+          sacrificesChapter = chapter;
+          sacrificesVerse = verse;
+        },
+        ...createPluginTopControlsBridge('sacrifices')
       }) || null;
       applyPendingScrollIfAny();
       return;

@@ -267,6 +267,7 @@ function openMaculaForVerse(book, chapter, verse, opts = {}) {
     chapter,
     verse,
     initialTab: cfg.initialTab || 'interlinear',
+    initialFunction: cfg.initialFunction || '',
     initialSourceId: cfg.initialSourceId || 'clear_bible',
     initialSubTab: cfg.initialSubTab || '',
     initialRecension: cfg.initialRecension || '',
@@ -694,15 +695,32 @@ export function initReaderView(opts = {}) {
           sourceEntry,
           onSelectResource: (chosen) => {
             if (!chosen) return;
+            if (chosen.destination === 'visual_studio_sacrifices' || chosen.sourceId === 'biblical_sacrifices') {
+              window.dispatchEvent(new CustomEvent('app:open-visual-studio', {
+                detail: {
+                  initialTab: 'sacrifices',
+                  initialBook: curState.book,
+                  initialChapter: curState.chapter,
+                  initialVerse: vNum,
+                  initialSacrificesSection: chosen.subTab || 'verse'
+                }
+              }));
+              return;
+            }
             openMaculaForVerse(curState.book, curState.chapter, vNum, {
               initialSourceId: chosen.sourceId || sourceId || 'clear_bible',
               initialTab: chosen.tab || 'interlinear',
+              initialFunction: chosen.functionId || '',
               initialSubTab: chosen.subTab || '',
               initialRecension: chosen.recension || '',
               focusSection: chosen.focusSection || ''
             });
           }
         });
+      } else if (sourceId === 'biblical_sacrifices') {
+        window.dispatchEvent(new CustomEvent('app:open-visual-studio', {
+          detail: { initialTab: 'sacrifices', initialBook: curState.book, initialChapter: curState.chapter, initialVerse: vNum, initialSacrificesSection: 'verse' }
+        }));
       } else {
         openMaculaForVerse(curState.book, curState.chapter, vNum, { initialSourceId: sourceId });
       }

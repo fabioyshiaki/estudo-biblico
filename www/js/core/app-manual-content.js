@@ -187,6 +187,10 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       {
         name: 'Catálogo & Etiquetas v3 (Oculto por Padrão no Botão "Catálogo")',
         desc: 'Toque no botão "Catálogo" no topo da Exegese quando quiser gerenciar etiquetas de Bíblias, Comentários e Dicionários, executar varredura automática somente leitura (atualizando módulos antigos para detectar Transliteração e os novos recursos embutidos sem sobrescrever marcações manuais) ou ler 5 amostras reais antes de travar etiquetas manuais.'
+      },
+      {
+        name: 'Texto Original por funções',
+        desc: 'O Texto Original é organizado por função, não por fonte: Palavra por palavra, Significado, Frase e sintaxe, Quem faz o quê, Variantes e versões, Ocorrências e Traduzir e IA. Dentro de cada função, as fontes instaladas (Clear-Bible, Septuaginta, STEPBible, Peshitta, BHSA, OpenText, BDB Raízes, Papéis Cognitivos, Nestle 1904, BibCrit) aparecem como pílulas etiquetadas — recursos de fontes e conteúdos diferentes são mantidos todos. Tocar numa etiqueta de fonte no versículo lista as funções daquela fonte e abre na aba certa. Sacrifícios fica no Estúdio Visual; a Gramática Unificada, sem análise do versículo, fica registrada em Traduzir e IA → Fontes instaladas.'
       }
     ]
   },
@@ -339,6 +343,10 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       {
         name: '15. Tópicos de Nave',
         desc: 'Índice Tópico de Nave completo e interativo, no padrão das outras ferramentas do Estúdio Visual: cartões com os totais (tópicos, subtópicos e referências), índice alfabético A–Z com contagem por letra, busca por tópico ou subtópico, ordenação A–Z, por mais referências, pelo livro atual ou favoritos, barras dos maiores tópicos, tópicos do versículo atual, favoritos e recentes guardados no aparelho e lista com carregamento incremental ao rolar, sem corte — todos os tópicos são alcançáveis. Ao abrir um tópico: subtópicos expansíveis com todas as referências tocáveis que abrem no leitor, filtro de referências por livro, expandir/recolher tudo, tópicos relacionados que compartilham versículos e voltar preservando busca e rolagem. É pacote opcional baixado da internet só pelo seu toque, extraído e guardado no aparelho para uso offline, com licença e crédito da fonte; gerencie em Configurações, Dados & Offline, Pacotes de dados. Nomes dos tópicos em inglês, como na obra original.'
+      },
+      {
+        name: '16. Sacrifícios',
+        desc: 'Sistema Sacrificial Bíblico como aba do Estúdio Visual, no padrão interativo das outras ferramentas: Versículo Atual (prescrições e conexões AT ↔ NT), Tipos & Ritos, Consultor com filtros, Calculadora, Relatos & Períodos e Contexto (Mishná, leis e arqueologia, mandamentos da Torá). Acoplado, as seções e os filtros ficam na 2ª caixa da barra superior; a etiqueta Sacrifícios no versículo abre direto nesta aba.'
       },
       {
         name: '14. Medidas, Moedas & Horários',

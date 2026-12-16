@@ -1,7 +1,7 @@
 /**
  * Controlador de Menus Suspensos da Barra Superior Unificada (2 Caixas Exatas)
  * para o Estúdio Visual Bíblico.
- * - Caixa 1: seletor das 15 ferramentas do Estúdio Visual (incl. Texto Original AT/NT).
+ * - Caixa 1: seletor das 17 ferramentas do Estúdio Visual (incl. Texto Original AT/NT).
  * - Caixa 2: painel dinâmico com os controles específicos da ferramenta escolhida
  *   na Caixa 1 (atualizável no lugar sem fechar o menu ao trocar subopções).
  */
@@ -25,7 +25,8 @@ export const VS_TOOLS = Object.freeze([
   { id: 'prophecies', label: 'Profecias', hint: 'Catálogo e cumprimentos' },
   { id: 'feasts', label: 'Festas', hint: 'Calendário bíblico' },
   { id: 'converter', label: 'Medidas', hint: 'Pesos, moedas e horas' },
-  { id: 'semantic', label: 'Tópicos de Nave', hint: 'Índice tópico: passagens por tema' }
+  { id: 'semantic', label: 'Tópicos de Nave', hint: 'Índice tópico: passagens por tema' },
+  { id: 'sacrifices', label: 'Sacrifícios', hint: 'Tipos, ritos e calculadora' }
 ]);
 
 function escapeHtml(str) {
@@ -186,7 +187,7 @@ function getBox2PositionStyle() {
 }
 
 /**
- * Dropdown da Caixa 1: escolhe uma das 15 ferramentas do Estúdio Visual.
+ * Dropdown da Caixa 1: escolhe uma das 17 ferramentas do Estúdio Visual.
  */
 export function openVisualStudioToolsDropdown({
   hostEl,

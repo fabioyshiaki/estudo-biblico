@@ -60,8 +60,7 @@ const ORIGINAL_BADGE_OPTIONS = Object.freeze([
   { key: 'openscriptures_hebrew_lexicon', label: 'BDB Raízes (AT)' },
   { key: 'chjensen_semantic_roles', label: 'Papéis Cognitivos (AT)' },
   { key: 'centerblc_n1904', label: 'Nestle 1904 (TF)' },
-  { key: 'nuberea_unified_grammar', label: 'Gramática Unificada' },
-  { key: 'biblical_sacrifices', label: 'Sistema Sacrificial' }
+  { key: 'biblical_sacrifices', label: 'Sacrifícios (Estúdio Visual)' }
 ]);
 
 // Fornecedores dinâmicos de secções exclusivas no menu dos três pontos por área

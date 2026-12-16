@@ -1410,6 +1410,8 @@ function openVisualStudioDialog({
   initialScopeType = '',
   initialBook = 0,
   initialChapter = 0,
+  initialVerse = 0,
+  initialSacrificesSection = '',
   initialGroupId = '',
   restoreMemory = false
 } = {}) {
@@ -1420,7 +1422,7 @@ function openVisualStudioDialog({
   markActiveWorkspace('visual_studio');
   syncModeChrome();
 
-  const hasExplicit = Boolean(initialTab || initialScopeType || Number(initialBook) > 0 || Number(initialChapter) > 0);
+  const hasExplicit = Boolean(initialTab || initialScopeType || Number(initialBook) > 0 || Number(initialChapter) > 0 || Number(initialVerse) > 0);
   const shouldRestore = restoreMemory || !hasExplicit;
 
   openVisualStudioModal({
@@ -1428,6 +1430,8 @@ function openVisualStudioDialog({
     initialScopeType,
     initialBook: Number(initialBook) || 0,
     initialChapter: Number(initialChapter) || 0,
+    initialVerse: Number(initialVerse) || 0,
+    initialSacrificesSection,
     initialGroupId,
     docked: true,
     restoreMemory: shouldRestore,
@@ -1437,10 +1441,17 @@ function openVisualStudioDialog({
     },
     onLookupDictionary: (term, opts) => {
       openDictionaryPopupFromApp(term, opts || {});
-    }
+    },
+    onAskAiWithGrounding: (prompt) => {
+      openGeminiAiDialog({ initialPrompt: prompt, autoSend: true, restoreMemory: false });
+    },
+    onOpenDownloadInbox: () => openDownloadInboxDialog()
   });
 }
 
+// Sacrifícios mora no Estúdio Visual (decisão do Fabio em 16/12/2026):
+// todas as entradas antigas (menu, etiqueta, evento, restauração)
+// abrem a aba Sacrifícios de lá, com a passagem preservada.
 function openSacrificesDialog({
   book = 0,
   chapter = 0,
@@ -1448,44 +1459,14 @@ function openSacrificesDialog({
   initialTab = '',
   restoreMemory = false
 } = {}) {
-  saveCurrentReaderScroll();
-  closeTransientUi();
-  closeAllDockedWorkspaces({ keep: 'sacrifices' });
-
-  markActiveWorkspace('sacrifices');
-  syncModeChrome();
-
   const st = store.getState();
-  const targetBook = Number(book) || st.book || 1;
-  const targetChapter = Number(chapter) || st.chapter || 1;
-  const targetVerse = Number(verse) || st.verse || 1;
-  const hasExplicit = Boolean(
-    initialTab || Number(book) > 0 || Number(chapter) > 0 || Number(verse) > 0
-  );
-  const shouldRestore = restoreMemory || !hasExplicit;
-
-  openSacrificesWorkspaceModal({
-    book: targetBook,
-    chapter: targetChapter,
-    verse: targetVerse,
-    initialTab,
-    docked: true,
-    restoreMemory: shouldRestore,
-    onNavigateBible: (parsed) => {
-      if (!parsed || !parsed.book) return;
-      openBiblePopupFromApp(parsed);
-    },
-    onLookupDictionary: (term, opts) => {
-      openDictionaryPopupFromApp(term, opts || {});
-    },
-    onAskAiWithGrounding: (prompt) => {
-      openGeminiAiDialog({
-        initialPrompt: prompt,
-        autoSend: true,
-        restoreMemory: false
-      });
-    },
-    onOpenDownloadInbox: () => openDownloadInboxDialog()
+  openVisualStudioDialog({
+    initialTab: 'sacrifices',
+    initialBook: Number(book) || st.book || 0,
+    initialChapter: Number(chapter) || st.chapter || 0,
+    initialVerse: Number(verse) || st.verse || 0,
+    initialSacrificesSection: initialTab || '',
+    restoreMemory: false
   });
 }
 
@@ -2320,6 +2301,18 @@ function bindShellEvents() {
       ev.detail.handled = true;
     }
     openDownloadInboxDialog();
+  });
+
+  window.addEventListener('app:open-visual-studio', (ev) => {
+    const detail = (ev && ev.detail && typeof ev.detail === 'object') ? ev.detail : {};
+    openVisualStudioDialog({
+      initialTab: typeof detail.initialTab === 'string' ? detail.initialTab : '',
+      initialBook: Number(detail.initialBook) || 0,
+      initialChapter: Number(detail.initialChapter) || 0,
+      initialVerse: Number(detail.initialVerse) || 0,
+      initialSacrificesSection: typeof detail.initialSacrificesSection === 'string' ? detail.initialSacrificesSection : '',
+      restoreMemory: false
+    });
   });
 
   window.addEventListener('app:open-sacrifices-workspace', (ev) => {

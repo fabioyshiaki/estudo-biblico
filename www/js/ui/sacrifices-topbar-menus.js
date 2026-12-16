@@ -177,37 +177,18 @@ export function openSacrificesPrimaryMenu({
 }
 
 /**
- * 2ª Caixa da barra superior: exibe os controles específicos da seção ativa.
+ * HTML dos controles específicos da seção ativa (2ª caixa), sem painel próprio:
+ * reaproveitado pelo menu avulso do workspace de Sacrifícios
+ * (`openSacrificesSecondaryMenu`) e pela aba Sacrifícios do Estúdio Visual,
+ * que hospeda estes controles na 2ª caixa dele via ponte de plugin.
  */
-export function openSacrificesSecondaryMenu({
-  hostEl,
-  docked = true,
+export function buildSacrificesSecondaryControlsHtml({
   state,
   atlas,
-  curPassage = { book: 1, chapter: 1, verse: 1 },
-  onUpdateState = () => {},
-  onRunMishnah = () => {},
-  onRunCmds = () => {},
-  onSelectPassage = () => {},
-  onAskAiCalculator = null,
-  onClose = () => {}
+  curPassage = { book: 1, chapter: 1, verse: 1 }
 } = {}) {
-  if (!hostEl) return;
-
-  const dismiss = () => {
-    hostEl.innerHTML = '';
-    onClose();
-  };
-
   if (!atlas || !atlas.available) {
-    hostEl.innerHTML = `
-      <div class="sac-menu-backdrop" id="sac-m-bg"></div>
-      <div class="sac-menu-panel" style="${getBoxPositionStyle(docked, 'btn-ws-top-secondary', 240, 320)}padding:12px;">
-        <div style="font-size:12.6px;color:var(--text-muted);">Base <code>biblical_sacrifices.db</code> não carregada.</div>
-      </div>
-    `;
-    hostEl.querySelector('#sac-m-bg')?.addEventListener('click', dismiss);
-    return;
+    return '<div style="padding:6px 12px;font-size:12.6px;color:var(--text-muted);">Base <code>biblical_sacrifices.db</code> não carregada.</div>';
   }
 
   let bodyHtml = '';
@@ -429,14 +410,28 @@ export function openSacrificesSecondaryMenu({
     `;
   }
 
-  hostEl.innerHTML = `
-    <div class="sac-menu-backdrop" id="sac-m-bg"></div>
-    <div class="sac-menu-panel" style="${getBoxPositionStyle(docked, 'btn-ws-top-secondary', 260, 350)}">
-      ${bodyHtml}
-    </div>
-  `;
+  return bodyHtml;
+}
 
-  hostEl.querySelector('#sac-m-bg')?.addEventListener('click', dismiss);
+/**
+ * Liga os eventos dos controles de `buildSacrificesSecondaryControlsHtml`.
+ * `onDismiss` fecha o contêiner (menu avulso ou dropdown da 2ª caixa do
+ * Estúdio Visual); `onRefreshControls` reconstrói os controles no lugar
+ * (ex.: campos condicionais da Calculadora ao trocar o período).
+ */
+export function bindSacrificesSecondaryControls(hostEl, {
+  state,
+  onUpdateState = () => {},
+  onRunMishnah = () => {},
+  onRunCmds = () => {},
+  onSelectPassage = () => {},
+  onAskAiCalculator = null,
+  onDismiss = () => {},
+  onRefreshControls = null
+} = {}) {
+  if (!hostEl) return;
+  const dismiss = () => { onDismiss(); };
+
   hostEl.querySelector('#sac2-done')?.addEventListener('click', dismiss);
 
   // Eventos: Tipos & Ritos
@@ -488,9 +483,7 @@ export function openSacrificesSecondaryMenu({
   hostEl.querySelector('#sac2-calc-scope')?.addEventListener('change', (ev) => {
     state.calcScope = ev.target.value || 'lunar_year_common';
     onUpdateState({ resetScroll: true });
-    openSacrificesSecondaryMenu({
-      hostEl, docked, state, atlas, curPassage, onUpdateState, onRunMishnah, onRunCmds, onSelectPassage, onAskAiCalculator, onClose
-    });
+    if (typeof onRefreshControls === 'function') onRefreshControls();
   });
   hostEl.querySelector('#sac2-calc-pent')?.addEventListener('change', (ev) => {
     state.calcPentecostMode = ev.target.value || 'numbers28';
@@ -573,6 +566,53 @@ export function openSacrificesSecondaryMenu({
       dismiss();
       if (b > 0 && c > 0) onSelectPassage({ book: b, chapter: c, verse: v || 1 });
     });
+  });
+}
+
+/**
+ * 2ª Caixa da barra superior do workspace avulso de Sacrifícios: painel
+ * próprio com os controles da seção ativa (mesmo HTML/eventos da aba do
+ * Estúdio Visual, via `build/bindSacrificesSecondaryControls`).
+ */
+export function openSacrificesSecondaryMenu({
+  hostEl,
+  docked = true,
+  state,
+  atlas,
+  curPassage = { book: 1, chapter: 1, verse: 1 },
+  onUpdateState = () => {},
+  onRunMishnah = () => {},
+  onRunCmds = () => {},
+  onSelectPassage = () => {},
+  onAskAiCalculator = null,
+  onClose = () => {}
+} = {}) {
+  if (!hostEl) return;
+
+  const dismiss = () => {
+    hostEl.innerHTML = '';
+    onClose();
+  };
+
+  hostEl.innerHTML = `
+    <div class="sac-menu-backdrop" id="sac-m-bg"></div>
+    <div class="sac-menu-panel" style="${getBoxPositionStyle(docked, 'btn-ws-top-secondary', 260, 350)}">
+      ${buildSacrificesSecondaryControlsHtml({ state, atlas, curPassage })}
+    </div>
+  `;
+
+  hostEl.querySelector('#sac-m-bg')?.addEventListener('click', dismiss);
+  bindSacrificesSecondaryControls(hostEl, {
+    state,
+    onUpdateState,
+    onRunMishnah,
+    onRunCmds,
+    onSelectPassage,
+    onAskAiCalculator,
+    onDismiss: dismiss,
+    onRefreshControls: () => openSacrificesSecondaryMenu({
+      hostEl, docked, state, atlas, curPassage, onUpdateState, onRunMishnah, onRunCmds, onSelectPassage, onAskAiCalculator, onClose
+    })
   });
 }
 
