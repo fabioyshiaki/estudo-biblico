@@ -551,3 +551,21 @@ html[data-theme] body .ms-sheet-grip-bar {
 html[data-theme] body .ms-sheet-grip-bar:active {
   cursor: grabbing;
 }
+
+/* Etiquetas de fonte com fundo colorido visível, no mesmo padrão
+   de Referências/Personagens/Locais (fundo pastel + fonte na cor),
+   a pedido de Fabio em 16/12/2026: antes o fundo era tão claro
+   que parecia branco. Tons próprios, sem repetir os das
+   etiquetas de categoria nem entre si. */
+html[data-theme] body button.v-orig-pill[data-orig-source-id="clear_bible"] { background: #cde8d2 !important; color: #256b38 !important; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="centerblc_lxx"] { background: #ddd0f2 !important; color: #513d85 !important; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="stepbible_data"] { background: #c2e6e2 !important; color: #17665f !important; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="etcbc_peshitta"] { background: #eccfe2 !important; color: #7a3560 !important; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="bibcrit"] { background: #dde8bd !important; color: #52652a !important; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="etcbc_bhsa"] { background: #f2e3ac !important; color: #75601a !important; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="openscriptures_hebrew_lexicon"] { background: #cfe0d6 !important; color: #3d5f4f !important; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="chjensen_semantic_roles"] { background: #ccd4ec !important; color: #424f78 !important; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="opentext_nt"] { background: #eed7bd !important; color: #7a512c !important; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="centerblc_n1904"] { background: #d8c8ec !important; color: #5c3f82 !important; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="biblical_sacrifices"] { background: #f6dcbc !important; color: #855421 !important; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="nuberea_unified_grammar"] { background: #c4e4d6 !important; color: #25634d !important; }
