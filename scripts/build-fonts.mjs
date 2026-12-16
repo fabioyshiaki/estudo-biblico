@@ -3,7 +3,11 @@
 //
 // As fontes são binárias (woff2) e NÃO vão versionadas no repositório
 // (www/vendor/fonts/*.woff2 está no .gitignore); quem as gera é este script,
-// no mesmo padrão dos outros scripts/build-*.mjs que geram dados no CI.
+// chamado pelo "prepare" do package.json: o `npm install` do workflow roda
+// antes do `npx cap sync`, então as fontes entram no APK sem passo próprio
+// no workflow. No CI (variável CI presente) falha de download derruba o
+// build; local, sem internet, o prepare só avisa em pt-BR e não quebra o
+// `npm install` — rodar `npm run prepare` com internet gera as fontes.
 // As URLs são as versionadas do fonts.gstatic.com (estáveis) e cada arquivo
 // é conferido por tamanho e SHA-256: se o Google trocar o arquivo, o build
 // falha com mensagem clara em vez de embutir uma fonte diferente em silêncio.
@@ -149,6 +153,23 @@ async function main() {
 }
 
 main().catch((erro) => {
-  console.error(`ERRO ao gerar as fontes: ${erro.message}`);
+  const viaPrepare = process.argv.includes('--prepare');
+  const noCI = Boolean(process.env.CI);
+  if (viaPrepare && !noCI) {
+    // npm install local sem internet não pode quebrar por causa das fontes:
+    // avisa com clareza e segue; o app usa fontes do sistema até gerá-las.
+    console.warn(
+      'AVISO: não consegui baixar as fontes do design system ' +
+      `(Inter, Literata, Noto Serif Hebrew): ${erro.message}\n` +
+      'O npm install continua normalmente. Com internet, rode ' +
+      '"npm run prepare" para gerar as fontes em www/vendor/fonts/.'
+    );
+    return;
+  }
+  console.error(
+    `ERRO ao gerar as fontes: ${erro.message}\n` +
+    'Sem as fontes o APK sairia com tipografia do sistema; ' +
+    'corrija a conexão (ou bytes/sha256, se o Google Fonts mudou) e rode de novo.'
+  );
   process.exit(1);
 });
