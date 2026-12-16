@@ -73,6 +73,27 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
     public void onOpen(SQLiteDatabase db) {
         super.onOpen(db);
         applyPerformancePragmas(db);
+        ensureCorrectedFromSchema(db);
+    }
+
+    /**
+     * Auto-reparo do vínculo corrigido->original em bancos já migrados:
+     * se a coluna ou o índice não existirem (migração parcial, restauração
+     * de backup antigo etc.), cria agora, sem apagar nenhum dado. Sem o
+     * índice, a ocultação do original degradava para varredura quadrática
+     * e a estante ficava presa em "Carregando biblioteca...".
+     */
+    private void ensureCorrectedFromSchema(SQLiteDatabase db) {
+        if (db == null || !db.isOpen() || db.isReadOnly()) return;
+        try {
+            if (!tableExists(db, "library_books")) return;
+            addColumnIfMissing(db, "library_books", "corrected_from_lower_path", "TEXT DEFAULT ''");
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS idx_lib_corrected_from " +
+                "ON library_books(corrected_from_lower_path)"
+            );
+        } catch (Exception ignored) {
+        }
     }
 
     private static void execPragmaSafe(SQLiteDatabase db, String sql) {
@@ -551,9 +572,9 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
      * Em caso de dúvida (zero ou vários), não liga nada: ninguém é ocultado.
      */
     public int linkLegacyCorrectedBooks() {
-        SQLiteDatabase db = getWritableDatabase();
         int linked = 0;
         try {
+            SQLiteDatabase db = getWritableDatabase();
             Map<String, List<String>> byBaseName = new HashMap<>();
             List<long[]> correctedIds = new ArrayList<>();
             List<String> correctedBases = new ArrayList<>();
@@ -1469,10 +1490,15 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             " WHERE is_hidden = 0 " +
             // Original com versão corrigida registrada não aparece nas listas;
             // arquivo e registro continuam intactos e ele volta se a
-            // corrigida for apagada/resetada.
-            "AND NOT EXISTS (SELECT 1 FROM library_books corr " +
-            "WHERE corr.corrected_from_lower_path = library_books.lower_path " +
-            "AND corr.is_hidden = 0 AND corr.id != library_books.id) "
+            // corrigida for apagada/resetada. NOT IN com subconsulta
+            // materializada (só os vínculos existentes) em vez de NOT EXISTS
+            // correlacionado: sem o índice, o correlacionado vira varredura
+            // quadrática em 20 mil+ livros e a estante nunca carrega.
+            // IFNULL + <> '' garantem que nenhum NULL entre na lista do NOT IN.
+            "AND lower_path NOT IN (SELECT IFNULL(corrected_from_lower_path, '') " +
+            "FROM library_books " +
+            "WHERE IFNULL(corrected_from_lower_path, '') <> '' " +
+            "AND corrected_from_lower_path <> lower_path AND is_hidden = 0) "
         );
         List<String> args = new ArrayList<>();
 

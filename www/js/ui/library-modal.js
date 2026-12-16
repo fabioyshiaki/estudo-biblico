@@ -311,6 +311,7 @@ export async function openLibraryModal({
     totalBooksMatched: 0,
     offset: 0,
     loadingBooks: false,
+    loadError: '',
     querySeq: 0,
     activeReaderBook: null,
     activeReaderHandle: null,
@@ -2303,6 +2304,16 @@ function openBookQuickMenu(book, anchorEl) {
     if (!state.books.length) {
       if (state.loadingBooks) {
         booksHtml = '<div class="lib-empty-card"><p>Carregando livros...</p></div>';
+      } else if (state.loadError) {
+        booksHtml = `
+          <div class="lib-empty-card">
+            <h3>Não foi possível carregar a Biblioteca</h3>
+            <p>${escapeHtml(state.loadError)}</p>
+            <div class="lib-toolbar-row" style="justify-content:center;margin-top:4px;">
+              <button type="button" class="lib-btn lib-btn--primary" id="lib-load-retry">Tentar de novo</button>
+            </div>
+          </div>
+        `;
       } else if (state.tab === 'favorites') {
         booksHtml = `
           <div class="lib-empty-card">
@@ -2396,6 +2407,7 @@ function openBookQuickMenu(book, anchorEl) {
       if (destroyed || seq !== state.querySeq) return;
 
       const items = Array.isArray(res && res.items) ? res.items : [];
+      state.loadError = '';
       state.totalBooksMatched = Number(res && res.total) || (append ? prevCount + items.length : items.length);
       state.books = append ? [...state.books, ...items] : items;
       state.offset = state.books.length;
@@ -2403,7 +2415,8 @@ function openBookQuickMenu(book, anchorEl) {
     } catch (err) {
       if (destroyed || seq !== state.querySeq) return;
       appLogger.error('LIBRARY', 'Falha ao consultar livros da biblioteca', err);
-      emitToast((err && err.message) || 'Erro ao carregar livros.');
+      state.loadError = (err && err.message) || 'Erro ao carregar livros.';
+      emitToast(state.loadError);
     } finally {
       if (!destroyed && seq === state.querySeq) {
         state.loadingBooks = false;
@@ -2543,6 +2556,14 @@ function openBookQuickMenu(book, anchorEl) {
   });
 
   shelfScrollEl?.addEventListener('click', async (ev) => {
+    if (ev.target.closest('#lib-load-retry')) {
+      state.loadError = '';
+      state.loadingBooks = true;
+      renderShelfContent({ preserveScrollTop: 0 });
+      await refreshAll({ keepScroll: false, forceSummary: true });
+      return;
+    }
+
     if (ev.target.closest('#lib-sel-done')) {
       state.selectionMode = false;
       state.selectedBookIds.clear();

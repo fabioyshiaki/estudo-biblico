@@ -63,8 +63,9 @@ public class LibraryReaderPlugin extends Plugin {
         this.pdfGeoEngine = new PdfGeometryAndSpreadEngine(getContext(), this.pdfTextCacheDb);
         initExecutors();
         // Liga corrigidos legados ao original único (oculta o original nas
-        // listas sem apagar arquivo nem registro).
-        dbExecutor.execute(() -> {
+        // listas sem apagar arquivo nem registro). Fora da fila do banco
+        // para nunca atrasar a abertura da estante (getSummary/queryBooks).
+        heavyExecutor.execute(() -> {
             try { catalogDb.linkLegacyCorrectedBooks(); } catch (Exception ignored) {}
         });
     }
