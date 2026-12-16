@@ -199,14 +199,24 @@ button[class*="pill"].active:not([class*="danger"]):not([class*="tag"]),
    contorno e sombra do item ativo, e não dava para saber qual
    caixinha estava aberta no inspetor. Marcação discreta e igual em
    todas as fontes: contorno na cor de destaque, fundo suave na
-   mesma cor e anel fino, sem mudar tamanho nem proporção. */
-button.mac-tok-chip.is-selected,
-button.mac-bdb-word-chip.is-selected {
+   mesma cor e anel fino, sem mudar tamanho nem proporção.
+   ATENÇÃO à especificidade: a regra de pílula acima tem (0,4,1) —
+   button + [class*="chip"] + três :not([class*=...]) — e também é
+   !important, então um seletor simples como
+   button.mac-tok-chip.is-selected (0,2,1) PERDE para ela mesmo
+   vindo depois no arquivo (foi o defeito visto no tablet com a
+   build já instalada). Os seletores abaixo repetem o padrão da
+   regra de pílula para chegar a (0,5,1) e vencer de verdade. */
+button[class*="chip"].mac-tok-chip.is-selected:not([class*="danger"]):not([class*="tag"]),
+button[class*="chip"].mac-bdb-word-chip.is-selected:not([class*="danger"]):not([class*="tag"]) {
   border-color: var(--accent, #274c77) !important;
+  background: var(--accent-soft, rgba(39, 76, 119, 0.16)) !important;
   background: color-mix(in srgb, var(--accent, #274c77) 24%, transparent) !important;
   box-shadow: 0 0 0 2.5px var(--accent, #274c77) !important;
 }
-button.mac-tok-chip.is-part-hl {
+button[class*="chip"].mac-tok-chip.is-part-hl:not([class*="danger"]):not([class*="tag"]) {
+  border-color: var(--p-col, #d97706) !important;
+  background: var(--p-soft, rgba(217, 119, 6, 0.18)) !important;
   box-shadow: 0 0 0 2px var(--p-col, #d97706) !important;
 }
 .primary-btn {
