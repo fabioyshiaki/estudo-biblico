@@ -4848,10 +4848,6 @@ public class PdfGeometryAndSpreadEngine {
             out.put("pages", totalPages);
             out.put("totalPages", totalPages);
             out.put("pagesOcred", pagesOcred);
-        out.put("digitalKeptPages", digitalKeptPages);
-        out.put("digitalKept", digitalKeptPages);
-        out.put("dedupedTextLayerPages", dedupedPages);
-        out.put("exemptPages", ocr.optInt("exemptPages", 0));
             out.put("failedPages", failedPages);
             out.put("digitalKeptPages", digitalKept);
             out.put("blankPages", blankPages);
