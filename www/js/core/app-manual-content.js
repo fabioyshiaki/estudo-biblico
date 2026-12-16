@@ -338,7 +338,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: '15. Tópicos de Nave',
-        desc: 'Índice Tópico de Nave: busca de passagens por tema e tópicos do versículo atual, com subtópicos e referências tocáveis que abrem no leitor. É pacote opcional baixado da internet só pelo seu toque, extraído e guardado no aparelho para uso offline, com licença e crédito da fonte; gerencie em Configurações, Dados & Offline, Pacotes de dados. Nomes dos tópicos em inglês, como na obra original.'
+        desc: 'Índice Tópico de Nave completo e interativo, no padrão das outras ferramentas do Estúdio Visual: cartões com os totais (tópicos, subtópicos e referências), índice alfabético A–Z com contagem por letra, busca por tópico ou subtópico, ordenação A–Z, por mais referências, pelo livro atual ou favoritos, barras dos maiores tópicos, tópicos do versículo atual, favoritos e recentes guardados no aparelho e lista com carregamento incremental ao rolar, sem corte — todos os tópicos são alcançáveis. Ao abrir um tópico: subtópicos expansíveis com todas as referências tocáveis que abrem no leitor, filtro de referências por livro, expandir/recolher tudo, tópicos relacionados que compartilham versículos e voltar preservando busca e rolagem. É pacote opcional baixado da internet só pelo seu toque, extraído e guardado no aparelho para uso offline, com licença e crédito da fonte; gerencie em Configurações, Dados & Offline, Pacotes de dados. Nomes dos tópicos em inglês, como na obra original.'
       },
       {
         name: '14. Medidas, Moedas & Horários',

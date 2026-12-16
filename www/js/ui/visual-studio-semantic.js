@@ -1,16 +1,22 @@
 /**
  * Estúdio Visual → Tópicos de Nave.
  *
- * Índice Tópico de Nave (pacote baixável): busca por tema, subtópicos e
- * referências tocáveis; tópicos do versículo atual (índice reverso).
+ * Índice Tópico de Nave (pacote baixável, domínio público) no mesmo padrão
+ * interativo das outras ferramentas do Estúdio Visual (Parábolas, Milagres,
+ * Texto Original): cartões de resumo (KPI), controles na 2.ª caixa quando
+ * acoplado, índice alfabético A–Z, busca por tópico/subtópico, ordenações,
+ * barras dos maiores tópicos, lista tocável com rolagem incremental e
+ * detalhe do tópico com todos os subtópicos e todas as referências
+ * tocáveis (data-bible-ref), filtro por livro, relacionados por
+ * referências compartilhadas, favoritos e recentes.
  * Pacote não instalado mostra explicação e botão de baixar ali mesmo
  * (progresso/cancelar); depois o uso é offline. Crédito/licença visíveis.
- * (Domínios Louw-Nida e Virtudes & Vícios removidos a pedido do Fabio em
- * 16/12/2026; o DNA Semântico em Texto Original continua sendo o recurso
- * de domínios.)
+ * (Desacordos, Passagens em camadas, atalho Louw-Nida e Virtudes removidos
+ * a pedido do Fabio em 16/12/2026; não reintroduzir sem ele pedir.)
  */
 
 import { getBookName, getBookAbbr } from '../core/canon.js';
+import { normalizeWordKey } from '../formats/analytics-service.js';
 import {
   getDataPackageRecords,
   getDataPackageStatus,
@@ -18,134 +24,886 @@ import {
   formatBytes,
   sanitizeDownloadError
 } from '../formats/data-packages-service.js';
-import { getDataPackageById } from '../formats/data-packages-catalog.js';
+import { getDataPackageById, NAVE_BOOK_ABBR } from '../formats/data-packages-catalog.js';
+import { escapeHtml, formatIntBr, ensureVisualStudioStyles } from './visual-studio-renderers.js';
+import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
 
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+const PKG_ID = 'nave-topicos';
+const STATE_KEY = 'estudo_biblico_vs_nave_state_v1';
+const PAGE_SIZE = 60;
+const PAGE_STEP = 180;
+const SUB_REF_PAGE = 60;
+const SORTS = [
+  { id: 'alpha', label: 'A–Z' },
+  { id: 'refs', label: 'Mais referências' },
+  { id: 'book', label: 'Livro atual' },
+  { id: 'favs', label: 'Favoritos' }
+];
+
+function loadPersistedState() {
+  try {
+    const raw = localStorage.getItem(STATE_KEY);
+    const obj = raw ? JSON.parse(raw) : null;
+    return obj && typeof obj === 'object' ? obj : {};
+  } catch (err) {
+    return {};
+  }
+}
+
+const persisted = loadPersistedState();
+
+// Estado preservado entre aberturas da aba (busca, letra, ordem, rolagem).
+const naveState = {
+  query: typeof persisted.query === 'string' ? persisted.query : '',
+  letter: typeof persisted.letter === 'string' ? persisted.letter : '',
+  sort: SORTS.some((x) => x.id === persisted.sort) ? persisted.sort : 'alpha',
+  visibleCount: PAGE_SIZE,
+  view: 'home', // 'home' | 'topic'
+  topicId: '',
+  history: [],
+  detailBook: 0,
+  openSubs: new Set(),
+  subRefLimits: new Map(),
+  listScrollTop: 0
+};
+
+function persistState(favorites, recents) {
+  try {
+    localStorage.setItem(STATE_KEY, JSON.stringify({
+      favorites,
+      recents,
+      query: naveState.query,
+      letter: naveState.letter,
+      sort: naveState.sort
+    }));
+  } catch (err) { /* ignora */ }
+}
+
+function ensureNaveStyles() {
+  if (typeof document === 'undefined' || document.getElementById('vs-nave-styles')) return;
+  const style = document.createElement('style');
+  style.id = 'vs-nave-styles';
+  style.textContent = `
+    .vs-nave-muted { color: var(--text-muted, #626d7a); font-size: 12.5px; }
+    .vs-nave-letters { display: flex; gap: 5px; flex-wrap: wrap; }
+    .vs-nave-letter { min-width: 34px; justify-content: center; padding: 5px 7px; }
+    .vs-nave-letter small { opacity: .65; font-weight: 700; }
+    .vs-nave-rows { display: flex; flex-direction: column; gap: 6px; }
+    .vs-nave-letter-head {
+      font-size: 12px; font-weight: 800; letter-spacing: .06em;
+      color: var(--accent, #2561a0); margin-top: 8px;
+    }
+    .vs-nave-row {
+      display: flex; align-items: stretch; gap: 6px;
+    }
+    .vs-nave-row-main {
+      flex: 1; min-width: 0; text-align: left; cursor: pointer;
+      border: 1px solid var(--border, rgba(0,0,0,.11)); border-radius: 10px;
+      background: var(--bg-app, #f7f5f0); color: var(--text-main, #1f242b);
+      padding: 9px 11px; display: flex; flex-direction: column; gap: 4px;
+    }
+    .vs-nave-row-main:active { transform: scale(.995); }
+    .vs-nave-row-head {
+      display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+    }
+    .vs-nave-row-name { font-weight: 800; font-size: 13.5px; overflow-wrap: anywhere; }
+    .vs-nave-row-meta { font-size: 11.5px; color: var(--text-muted, #626d7a); white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .vs-nave-row-sub { font-size: 12px; color: var(--text-muted, #626d7a); overflow-wrap: anywhere; }
+    .vs-nave-track { display: block; height: 6px; border-radius: 999px; background: rgba(128,128,128,.18); overflow: hidden; }
+    .vs-nave-fill { display: block; height: 100%; border-radius: 999px; background: var(--accent, #2561a0); }
+    .vs-nave-fav {
+      width: 42px; border-radius: 10px; cursor: pointer; font-size: 17px; line-height: 1;
+      border: 1px solid var(--border, rgba(0,0,0,.11));
+      background: var(--bg-app, #f7f5f0); color: var(--text-muted, #626d7a);
+    }
+    .vs-nave-fav.is-fav { color: #d97706; border-color: #d97706; }
+    .vs-nave-ref-chip {
+      display: inline-block; margin: 2px; padding: 3px 9px; border-radius: 999px;
+      border: 1px solid var(--border, rgba(0,0,0,.18)); background: transparent;
+      color: inherit; cursor: pointer; font-size: .86em;
+    }
+    .vs-nave-topic-chip { margin: 2px; }
+    .vs-nave-sub {
+      border: 1px solid var(--border, rgba(0,0,0,.11)); border-radius: 10px;
+      background: var(--bg-app, #f7f5f0); padding: 9px 11px;
+    }
+    .vs-nave-sub-head {
+      width: 100%; display: flex; align-items: baseline; justify-content: space-between;
+      gap: 8px; background: none; border: none; padding: 0; cursor: pointer;
+      color: var(--text-main, #1f242b); text-align: left;
+    }
+    .vs-nave-sub-label { font-weight: 800; font-size: 13px; overflow-wrap: anywhere; }
+    .vs-nave-sub-desc { font-size: 12.5px; color: var(--text-muted, #626d7a); margin-top: 3px; overflow-wrap: anywhere; }
+    .vs-nave-refs { margin-top: 7px; }
+    .vs-nave-bar-btn {
+      width: 100%; text-align: left; cursor: pointer; border: none; background: none;
+      color: var(--text-main, #1f242b); padding: 4px 2px;
+      display: flex; flex-direction: column; gap: 3px;
+    }
+  `;
+  document.head.appendChild(style);
 }
 
 function refChip(ref) {
   const label = `${getBookAbbr(ref.book)} ${ref.chapter}:${ref.verse}`;
-  return `<button type="button" class="vs-sem-chip" data-bible-ref="${ref.book}.${ref.chapter}.${ref.verse}">${escapeHtml(label)}</button>`;
+  return `<button type="button" class="vs-nave-ref-chip" data-bible-ref="${ref.book}.${ref.chapter}.${ref.verse}">${escapeHtml(label)}</button>`;
 }
 
-export function renderSemanticExplorer(container, { book = 40, chapter = 1, verse = 1 } = {}) {
-  if (!container) return;
+function topicLetter(name) {
+  const m = /[A-Za-z]/.exec(String(name || ''));
+  return m ? m[0].toUpperCase() : '#';
+}
+
+/**
+ * Expande o refsText de um subtópico em todos os versículos citados
+ * ("Ex32:19,25; Jud21:19-21" -> 19, 25, 19, 20, 21). As refs guardadas
+ * são só a âncora de cada trecho; sem expandir, versículo interno de
+ * intervalo ou depois da vírgula nunca aparece em "tópicos deste
+ * versículo". Guardas contra os 3 segmentos malformados da fonte
+ * (ex.: "Job25:1-626:1-14").
+ */
+export function expandNaveRefsText(text) {
+  const out = [];
+  forEachExpandedNaveRef(text, (book, chapter, verse) => out.push({ book, chapter, verse }));
+  return out;
+}
+
+function forEachExpandedNaveRef(text, fn) {
+  String(text || '').split(';').forEach((part) => {
+    const m = /^\s*([1-3]?[A-Za-z]+)\s*(\d+):(.+)$/.exec(part);
+    if (!m) return;
+    const book = NAVE_BOOK_ABBR[m[1]];
+    const chapter = Number(m[2]);
+    if (!book || chapter < 1 || chapter > 150) return;
+    m[3].split(',').forEach((item) => {
+      const vm = /^\s*(\d+)(?:-(\d+))?\s*$/.exec(item);
+      if (!vm) return;
+      const start = Number(vm[1]);
+      const end = vm[2] ? Number(vm[2]) : start;
+      if (start < 1 || end < start || end > 176) return;
+      for (let verse = start; verse <= end; verse += 1) fn(book, chapter, verse);
+    });
+  });
+}
+
+/** Índices derivados dos registros (construídos uma vez por carregamento). */
+export function buildNaveIndex(records) {
+  const byId = new Map();
+  const letterCounts = new Map();
+  const verseTopics = new Map(); // expandido: "livro.cap.vers" -> Set<topicId>
+  const anchorTopics = new Map(); // âncoras: idem, p/ relacionados
+  let subtopicCount = 0;
+  let refCount = 0;
+  records.forEach((r) => {
+    byId.set(r.id, r);
+    const letter = topicLetter(r.name);
+    letterCounts.set(letter, (letterCounts.get(letter) || 0) + 1);
+    r._letter = letter;
+    r._nameKey = normalizeWordKey(r.name);
+    r._haystack = normalizeWordKey(
+      `${r.name} ${r.subtopics.map((s) => `${s.label} ${s.description}`).join(' ')}`
+    );
+    subtopicCount += r.subtopics.length;
+    const anchorVerses = new Set();
+    r.subtopics.forEach((s) => {
+      s.refs.forEach((ref) => {
+        refCount += 1;
+        const key = `${ref.book}.${ref.chapter}.${ref.verse}`;
+        anchorVerses.add(key);
+        let set = anchorTopics.get(key);
+        if (!set) { set = new Set(); anchorTopics.set(key, set); }
+        set.add(r.id);
+      });
+      forEachExpandedNaveRef(s.refsText, (book, chapter, verse) => {
+        const key = `${book}.${chapter}.${verse}`;
+        let set = verseTopics.get(key);
+        if (!set) { set = new Set(); verseTopics.set(key, set); }
+        set.add(r.id);
+      });
+    });
+    r._anchorCount = anchorVerses.size;
+  });
+  const byRefs = [...records].sort((a, b) => (b.refCount - a.refCount) || a.name.localeCompare(b.name));
+  return {
+    records,
+    byId,
+    letterCounts,
+    verseTopics,
+    anchorTopics,
+    subtopicCount,
+    refCount,
+    maxRefCount: byRefs.length ? byRefs[0].refCount : 1,
+    topTopics: byRefs.slice(0, 8),
+    bookCountsCache: new Map()
+  };
+}
+
+/** Referências de um tópico por livro (Map livro -> nº), com cache. */
+export function topicBookCounts(index, topic) {
+  let counts = index.bookCountsCache.get(topic.id);
+  if (counts) return counts;
+  counts = new Map();
+  topic.subtopics.forEach((s) => s.refs.forEach((ref) => {
+    counts.set(ref.book, (counts.get(ref.book) || 0) + 1);
+  }));
+  index.bookCountsCache.set(topic.id, counts);
+  return counts;
+}
+
+/** Tópicos relacionados: compartilham versículos com este (top por nº compartilhado). */
+export function relatedTopics(index, topic, limit = 12) {
+  const shared = new Map(); // topicId -> nº de versículos em comum
+  const seenVerses = new Set();
+  topic.subtopics.forEach((s) => s.refs.forEach((ref) => {
+    const key = `${ref.book}.${ref.chapter}.${ref.verse}`;
+    if (seenVerses.has(key)) return;
+    seenVerses.add(key);
+    const set = index.anchorTopics.get(key);
+    if (!set) return;
+    set.forEach((id) => {
+      if (id !== topic.id) shared.set(id, (shared.get(id) || 0) + 1);
+    });
+  }));
+  // Híbrido: contagem bruta põe GOD/JESUS no topo de tudo; cosseno sozinho
+  // promove tópico minúsculo com 1 versículo em comum. Exige >=2 em comum
+  // quando existir e ordena por cosseno (Ochiai sobre âncoras distintas).
+  let candidates = [...shared.entries()]
+    .map(([id, count]) => ({ topic: index.byId.get(id), count }))
+    .filter((x) => x.topic);
+  const strong = candidates.filter((x) => x.count >= 2);
+  if (strong.length) candidates = strong;
+  const selfAnchors = Math.max(1, topic._anchorCount || topic.refCount || 1);
+  candidates.forEach((x) => {
+    x.score = x.count / Math.sqrt(selfAnchors * Math.max(1, x.topic._anchorCount || x.topic.refCount || 1));
+  });
+  return candidates
+    .sort((a, b) => (b.score - a.score) || (b.count - a.count) || a.topic.name.localeCompare(b.topic.name))
+    .slice(0, limit);
+}
+
+let cachedIndex = null;
+let cachedIndexRecords = null;
+
+export function renderSemanticExplorer(container, {
+  book = 40,
+  chapter = 1,
+  verse = 1,
+  docked = false,
+  registerTopControls = null,
+  syncTopControls = null
+} = {}) {
+  if (!container) return () => {};
+  ensureVisualStudioStyles();
+  ensureNaveStyles();
+
+  const state = naveState;
+  let destroyed = false;
   let abortController = null;
-  const state = { query: '', selectedTopicId: '' };
+  let index = null;
+  let sentinelCleanup = null;
+  let bookTopicCountCache = null;
+  let favorites = Array.isArray(persisted.favorites) ? persisted.favorites.map(String) : [];
+  let recents = Array.isArray(persisted.recents) ? persisted.recents.map(String) : [];
 
-  container.innerHTML = `
-    <style>
-      .vs-sem-wrap{padding:12px;max-width:1100px;margin:0 auto;}
-      .vs-sem-card{border:1px solid var(--border,rgba(127,127,127,.35));border-radius:12px;padding:14px;margin-bottom:10px;}
-      .vs-sem-chip{display:inline-block;margin:2px;padding:3px 9px;border-radius:999px;border:1px solid var(--border,rgba(127,127,127,.4));background:transparent;color:inherit;cursor:pointer;font-size:.86em;}
-      .vs-sem-search{width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border,rgba(127,127,127,.4));background:transparent;color:inherit;margin-bottom:10px;box-sizing:border-box;}
-      .vs-sem-muted{opacity:.75;font-size:.92em;}
-    </style>
-    <div class="vs-sem-wrap">
-      <div data-sem-body><p class="vs-sem-muted">Carregando…</p></div>
-    </div>`;
-
-  const body = container.querySelector('[data-sem-body]');
-
-  function creditHtml(pkgId) {
-    const pkg = getDataPackageById(pkgId);
+  function creditHtml() {
+    const pkg = getDataPackageById(PKG_ID);
     if (!pkg) return '';
-    return `<p class="vs-sem-muted">Fonte: ${escapeHtml(pkg.credit || '')} • Licença: ${escapeHtml(pkg.license || '')}
+    return `<p class="vs-nave-muted">Fonte: ${escapeHtml(pkg.credit || '')} • Licença: ${escapeHtml(pkg.license || '')}
       ${pkg.sourceUrl ? `• <a href="${escapeHtml(pkg.sourceUrl)}" target="_blank" rel="noopener noreferrer">fonte oficial</a>` : ''}</p>`;
   }
 
-  async function ensurePackage(pkgId) {
-    const status = await getDataPackageStatus(pkgId);
-    if (status.installed) return getDataPackageRecords(pkgId);
-    const pkg = getDataPackageById(pkgId);
-    body.innerHTML = `
-      <div class="vs-sem-card">
-        <h3 style="margin-top:0;">${escapeHtml(pkg.title)}</h3>
-        <p>${escapeHtml(pkg.description)}</p>
-        <p class="vs-sem-muted">Download de ${formatBytes(pkg.sizeBytes || 0)} da fonte oficial, guardado no aparelho para uso offline. Sem custo e sem chave. Também dá para gerenciar em Configurações → Dados &amp; Offline.</p>
-        ${creditHtml(pkgId)}
-        <button type="button" class="vs-sem-chip" data-sem-install>Baixar e instalar agora</button>
-        <span data-sem-progress class="vs-sem-muted"></span>
-      </div>`;
-    const progressEl = body.querySelector('[data-sem-progress]');
-    body.querySelector('[data-sem-install]').addEventListener('click', async (ev) => {
-      ev.target.disabled = true;
+  function notifyTopControls(rebuildDropdown = true) {
+    persistState(favorites, recents);
+    if (docked && typeof syncTopControls === 'function') syncTopControls({ rebuildDropdown });
+  }
+
+  function hasActiveFilters() {
+    return Boolean(state.query.trim() || state.letter || state.sort !== 'alpha');
+  }
+
+  function clearFilters() {
+    state.query = '';
+    state.letter = '';
+    state.sort = 'alpha';
+    state.visibleCount = PAGE_SIZE;
+  }
+
+  function buildControlsHtml() {
+    const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+    return `
+      <section class="vs-card">
+        <div class="vs-card-head">
+          <span class="vs-card-title">Índice Tópico de Nave${index ? ` (${formatIntBr(index.records.length)} tópicos)` : ''}</span>
+          ${hasActiveFilters() ? '<button type="button" class="vs-chip-btn" data-nave-clear>Limpar</button>' : ''}
+        </div>
+        <div class="vs-controls-grid">
+          <input type="search" class="vs-select" data-nave-query value="${escapeHtml(state.query)}"
+            placeholder="Buscar tópico ou subtópico (em inglês: ex. FAITH, PRAYER, LOVE)…" autocomplete="off" />
+        </div>
+        <div class="vs-seg-row" role="group" aria-label="Ordenação">
+          ${SORTS.map((s) => `
+            <button type="button" class="vs-chip-btn${state.sort === s.id ? ' is-active' : ''}" data-nave-sort="${s.id}">${escapeHtml(s.label)}</button>
+          `).join('')}
+        </div>
+        <div class="vs-nave-letters" role="group" aria-label="Índice alfabético">
+          <button type="button" class="vs-chip-btn vs-nave-letter${!state.letter ? ' is-active' : ''}" data-nave-letter="">Todas</button>
+          ${letters.map((letter) => {
+            const count = index ? (index.letterCounts.get(letter) || 0) : 0;
+            return `<button type="button" class="vs-chip-btn vs-nave-letter${state.letter === letter ? ' is-active' : ''}"
+              data-nave-letter="${letter}" ${index && !count ? 'disabled' : ''}>${letter}${count ? ` <small>${formatIntBr(count)}</small>` : ''}</button>`;
+          }).join('')}
+        </div>
+      </section>`;
+  }
+
+  function bindControls(scopeRoot, { isDropdown = false } = {}) {
+    if (!scopeRoot) return;
+    scopeRoot.querySelector('[data-nave-query]')?.addEventListener('input', (ev) => {
+      state.query = ev.target.value || '';
+      state.visibleCount = PAGE_SIZE;
+      state.view = 'home';
+      state.topicId = '';
+      state.history = [];
+      notifyTopControls(false);
+      renderHome();
+      if (!isDropdown) {
+        const input = container.querySelector('[data-nave-query]');
+        if (input) {
+          input.focus();
+          try { input.setSelectionRange(input.value.length, input.value.length); } catch (err) { /* ignora */ }
+        }
+      }
+    });
+    scopeRoot.querySelectorAll('[data-nave-sort]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.sort = btn.getAttribute('data-nave-sort') || 'alpha';
+        state.visibleCount = PAGE_SIZE;
+        state.view = 'home';
+        state.topicId = '';
+        state.history = [];
+        notifyTopControls(true);
+        renderHome();
+      });
+    });
+    scopeRoot.querySelectorAll('[data-nave-letter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.letter = btn.getAttribute('data-nave-letter') || '';
+        state.visibleCount = PAGE_SIZE;
+        state.view = 'home';
+        state.topicId = '';
+        state.history = [];
+        notifyTopControls(true);
+        renderHome();
+      });
+    });
+    scopeRoot.querySelector('[data-nave-clear]')?.addEventListener('click', () => {
+      clearFilters();
+      state.view = 'home';
+      state.topicId = '';
+      state.history = [];
+      notifyTopControls(true);
+      renderHome();
+    });
+  }
+
+  if (docked && typeof registerTopControls === 'function') {
+    registerTopControls({
+      getLabel: () => {
+        if (state.view === 'topic' && index) {
+          const topic = index.byId.get(state.topicId);
+          if (topic) return topic.name;
+        }
+        const parts = [];
+        if (state.letter) parts.push(`Letra ${state.letter}`);
+        if (state.sort !== 'alpha') {
+          const sort = SORTS.find((s) => s.id === state.sort);
+          if (sort) parts.push(sort.label);
+        }
+        if (state.query.trim()) parts.push(`"${state.query.trim()}"`);
+        return parts.length ? parts.join(' • ') : 'Todos os tópicos (A–Z)';
+      },
+      hasDot: hasActiveFilters,
+      buildHtml: buildControlsHtml,
+      bind: (slotEl) => bindControls(slotEl, { isDropdown: true })
+    });
+  }
+
+  async function ensurePackage() {
+    const status = await getDataPackageStatus(PKG_ID);
+    if (status.installed) return getDataPackageRecords(PKG_ID);
+    const pkg = getDataPackageById(PKG_ID);
+    container.innerHTML = `
+      <section class="vs-card">
+        <div class="vs-card-head"><span class="vs-card-title">${escapeHtml(pkg.title)}</span></div>
+        <p style="margin:0;">${escapeHtml(pkg.description)}</p>
+        <p class="vs-nave-muted" style="margin:0;">Download de ${formatBytes(pkg.sizeBytes || 0)} da fonte oficial, guardado no aparelho para uso offline. Sem custo e sem chave. Também dá para gerenciar em Configurações → Dados &amp; Offline.</p>
+        ${creditHtml()}
+        <div class="vs-progress-track" data-nave-progress-track hidden>
+          <div class="vs-progress-fill" data-nave-progress-fill style="width:0%;"></div>
+        </div>
+        <div class="vs-seg-row">
+          <button type="button" class="vs-chip-btn is-active" data-nave-install>Baixar e instalar agora</button>
+          <button type="button" class="vs-chip-btn" data-nave-cancel hidden>Cancelar</button>
+          <span data-nave-progress class="vs-nave-muted"></span>
+        </div>
+      </section>`;
+    const progressEl = container.querySelector('[data-nave-progress]');
+    const progressTrack = container.querySelector('[data-nave-progress-track]');
+    const progressFill = container.querySelector('[data-nave-progress-fill]');
+    const installBtn = container.querySelector('[data-nave-install]');
+    const cancelBtn = container.querySelector('[data-nave-cancel]');
+    cancelBtn.addEventListener('click', () => {
+      if (abortController) abortController.abort();
+    });
+    installBtn.addEventListener('click', async () => {
+      installBtn.disabled = true;
+      cancelBtn.hidden = false;
+      progressTrack.hidden = false;
       abortController = typeof AbortController === 'function' ? new AbortController() : null;
       try {
-        await installDataPackage(pkgId, {
+        await installDataPackage(PKG_ID, {
           signal: abortController ? abortController.signal : undefined,
           onProgress: (p) => {
+            if (p.phase === 'download' && p.total) {
+              progressFill.style.width = `${Math.min(100, Math.round((p.received / p.total) * 100))}%`;
+            }
             progressEl.textContent = p.phase === 'download'
-              ? ` Baixando… ${p.total ? Math.min(100, Math.round((p.received / p.total) * 100)) + '%' : formatBytes(p.received)}`
-              : ' Extraindo e salvando…';
+              ? `Baixando… ${p.total ? Math.min(100, Math.round((p.received / p.total) * 100)) + '%' : formatBytes(p.received)}`
+              : 'Extraindo e salvando…';
           }
         });
-        renderNave();
+        if (!destroyed) loadAndRender();
       } catch (err) {
-        progressEl.textContent = ` ${sanitizeDownloadError(err)}`;
-        ev.target.disabled = false;
+        progressEl.textContent = sanitizeDownloadError(err);
+        installBtn.disabled = false;
+        cancelBtn.hidden = true;
+        progressTrack.hidden = true;
       }
     });
     return null;
   }
 
-  async function renderNave() {
-    const records = await ensurePackage('nave-topicos');
-    if (!records) return;
-    const query = state.query.trim().toLowerCase();
-    const filtered = query
-      ? records.filter((r) => r.name.toLowerCase().includes(query)).slice(0, 80)
-      : records.slice(0, 80);
-    const selected = records.find((r) => r.id === state.selectedTopicId) || null;
-    // Tópicos do versículo atual (índice reverso sobre as referências).
-    const verseTopics = [];
-    records.forEach((r) => {
-      const hit = r.subtopics.some((s) => s.refs.some((ref) => ref.book === book && ref.chapter === chapter && ref.verse === verse));
-      if (hit) verseTopics.push(r);
-    });
-    body.innerHTML = `
-      <input class="vs-sem-search" data-sem-query placeholder="Buscar tópico (em inglês, como na obra: ex. FAITH, PRAYER, LOVE)…" value="${escapeHtml(state.query)}">
-      <div class="vs-sem-card">
-        <strong>Tópicos de ${escapeHtml(getBookName(book))} ${chapter}:${verse}</strong>
-        <p class="vs-sem-muted">${verseTopics.length
-          ? verseTopics.map((r) => `<button type="button" class="vs-sem-chip" data-sem-topic="${escapeHtml(r.id)}">${escapeHtml(r.name)}</button>`).join(' ')
-          : 'Nenhum tópico de Nave aponta para este versículo.'}</p>
-      </div>
-      ${selected ? `
-        <div class="vs-sem-card">
-          <h3 style="margin-top:0;">${escapeHtml(selected.name)}</h3>
-          ${selected.subtopics.map((s) => `
-            <p style="margin:8px 0 2px;"><strong>${escapeHtml(s.label)}</strong>
-            ${s.description && s.description !== s.label ? `<span class="vs-sem-muted">— ${escapeHtml(s.description)}</span>` : ''}</p>
-            <p style="margin:0 0 6px;">${s.refs.map(refChip).join(' ') || escapeHtml(s.refsText)}</p>`).join('')}
-          ${creditHtml('nave-topicos')}
-        </div>` : ''}
-      <div class="vs-sem-card">
-        <strong>${query ? `${filtered.length} tópico(s) encontrados` : 'Tópicos (A–Z)'}</strong>
-        <p>${filtered.map((r) => `<button type="button" class="vs-sem-chip" data-sem-topic="${escapeHtml(r.id)}">${escapeHtml(r.name)} (${r.refCount})</button>`).join(' ')}</p>
-        ${creditHtml('nave-topicos')}
-      </div>`;
-    const input = body.querySelector('[data-sem-query]');
-    input.addEventListener('input', () => { state.query = input.value; renderNave(); restoreFocus(input); });
-    body.querySelectorAll('[data-sem-topic]').forEach((btn) => {
-      btn.addEventListener('click', () => { state.selectedTopicId = btn.dataset.semTopic; renderNave(); });
-    });
+  function isFavorite(id) {
+    return favorites.includes(id);
   }
 
-  function restoreFocus(oldInput) {
-    const input = body.querySelector('[data-sem-query]');
-    if (input) {
-      input.focus();
-      const end = input.value.length;
-      try { input.setSelectionRange(end, end); } catch (err) { /* ignora */ }
+  function toggleFavorite(id) {
+    favorites = isFavorite(id) ? favorites.filter((x) => x !== id) : [...favorites, id];
+    persistState(favorites, recents);
+  }
+
+  function pushRecent(id) {
+    recents = [id, ...recents.filter((x) => x !== id)].slice(0, 12);
+    persistState(favorites, recents);
+  }
+
+  function filteredTopics() {
+    const queryKey = normalizeWordKey(state.query);
+    let list = index.records;
+    if (state.sort === 'favs') list = list.filter((r) => isFavorite(r.id));
+    if (state.letter) list = list.filter((r) => r._letter === state.letter);
+    if (queryKey) {
+      const scored = [];
+      list.forEach((r) => {
+        let rank = -1;
+        if (r._nameKey.startsWith(queryKey)) rank = 0;
+        else if (r._nameKey.includes(queryKey)) rank = 1;
+        else if (r._haystack.includes(queryKey)) rank = 2;
+        if (rank >= 0) scored.push({ r, rank });
+      });
+      scored.sort((a, b) => (a.rank - b.rank) || a.r.name.localeCompare(b.r.name));
+      return scored.map((x) => x.r);
     }
-    void oldInput;
+    if (state.sort === 'refs') {
+      return [...list].sort((a, b) => (b.refCount - a.refCount) || a.name.localeCompare(b.name));
+    }
+    if (state.sort === 'book') {
+      return list
+        .map((r) => ({ r, inBook: topicBookCounts(index, r).get(book) || 0 }))
+        .filter((x) => x.inBook > 0)
+        .sort((a, b) => (b.inBook - a.inBook) || a.r.name.localeCompare(b.r.name))
+        .map((x) => x.r);
+    }
+    return list; // já vem A–Z da normalização
   }
 
-  renderNave();
+  function matchedSubtopic(topic) {
+    const queryKey = normalizeWordKey(state.query);
+    if (!queryKey || topic._nameKey.includes(queryKey)) return null;
+    return topic.subtopics.find((s) =>
+      normalizeWordKey(`${s.label} ${s.description}`).includes(queryKey)) || null;
+  }
+
+  function topicRowHtml(topic) {
+    const pct = Math.max(2, Math.round((topic.refCount / index.maxRefCount) * 100));
+    const inBook = state.sort === 'book' ? (topicBookCounts(index, topic).get(book) || 0) : 0;
+    const matched = matchedSubtopic(topic);
+    const fav = isFavorite(topic.id);
+    return `
+      <div class="vs-nave-row">
+        <button type="button" class="vs-nave-row-main" data-nave-topic="${escapeHtml(topic.id)}">
+          <span class="vs-nave-row-head">
+            <span class="vs-nave-row-name">${escapeHtml(topic.name)}</span>
+            <span class="vs-nave-row-meta">${formatIntBr(topic.subtopics.length)} subtópico(s) • ${formatIntBr(topic.refCount)} ref.${inBook ? ` • ${formatIntBr(inBook)} em ${escapeHtml(getBookAbbr(book))}` : ''} ›</span>
+          </span>
+          ${matched ? `<span class="vs-nave-row-sub">↳ ${escapeHtml(matched.label)}${matched.description && matched.description !== matched.label ? ` — ${escapeHtml(matched.description)}` : ''}</span>` : ''}
+          <span class="vs-nave-track"><span class="vs-nave-fill" style="width:${pct}%;"></span></span>
+        </button>
+        <button type="button" class="vs-nave-fav${fav ? ' is-fav' : ''}" data-nave-fav="${escapeHtml(topic.id)}"
+          title="${fav ? 'Remover dos favoritos' : 'Favoritar'}" aria-label="${fav ? 'Remover dos favoritos' : 'Favoritar'}">${fav ? '★' : '☆'}</button>
+      </div>`;
+  }
+
+  function topicChipsHtml(ids) {
+    return ids
+      .map((id) => index.byId.get(id))
+      .filter(Boolean)
+      .map((t) => `<button type="button" class="vs-chip-btn vs-nave-topic-chip" data-nave-topic="${escapeHtml(t.id)}">${escapeHtml(t.name)} (${formatIntBr(t.refCount)})</button>`)
+      .join(' ');
+  }
+
+  function renderHome() {
+    if (destroyed || !index) return;
+    state.view = 'home';
+    const list = filteredTopics();
+    const visible = list.slice(0, state.visibleCount);
+    const verseTopicIds = [...(index.verseTopics.get(`${book}.${chapter}.${verse}`) || [])]
+      .sort((a, b) => index.byId.get(a).name.localeCompare(index.byId.get(b).name));
+    if (bookTopicCountCache === null) {
+      bookTopicCountCache = index.records
+        .filter((r) => (topicBookCounts(index, r).get(book) || 0) > 0).length;
+    }
+    const bookTopicCount = bookTopicCountCache;
+    const showExplore = !state.query.trim() && !state.letter && state.sort === 'alpha';
+    const favIds = favorites.filter((id) => index.byId.has(id));
+    const recentIds = recents.filter((id) => index.byId.has(id));
+
+    let lastLetter = '';
+    const rowsHtml = visible.map((topic) => {
+      let head = '';
+      if (state.sort === 'alpha' && !state.query.trim() && topic._letter !== lastLetter) {
+        lastLetter = topic._letter;
+        head = `<div class="vs-nave-letter-head">${escapeHtml(lastLetter)} — ${formatIntBr(index.letterCounts.get(lastLetter) || 0)} tópico(s)</div>`;
+      }
+      return head + topicRowHtml(topic);
+    }).join('');
+
+    container.innerHTML = `
+      <div class="vs-kpi-grid">
+        <div class="vs-kpi-card"><span class="vs-kpi-label">Tópicos</span><span class="vs-kpi-value">${formatIntBr(index.records.length)}</span></div>
+        <div class="vs-kpi-card"><span class="vs-kpi-label">Subtópicos</span><span class="vs-kpi-value">${formatIntBr(index.subtopicCount)}</span></div>
+        <div class="vs-kpi-card"><span class="vs-kpi-label">Referências</span><span class="vs-kpi-value">${formatIntBr(index.refCount)}</span></div>
+        <div class="vs-kpi-card"><span class="vs-kpi-label">Em ${escapeHtml(getBookName(book))}</span><span class="vs-kpi-value">${formatIntBr(bookTopicCount)}</span><span class="vs-kpi-sub">tópicos citam o livro</span></div>
+      </div>
+      ${docked ? '' : buildControlsHtml()}
+      <section class="vs-card">
+        <div class="vs-card-head">
+          <span class="vs-card-title">Tópicos de ${escapeHtml(getBookName(book))} ${chapter}:${verse}</span>
+          <span class="vs-nave-muted">toque para abrir</span>
+        </div>
+        <div>${verseTopicIds.length
+          ? topicChipsHtml(verseTopicIds)
+          : '<span class="vs-nave-muted">Nenhum tópico de Nave aponta para este versículo.</span>'}</div>
+      </section>
+      ${favIds.length || recentIds.length ? `
+        <section class="vs-card">
+          ${favIds.length ? `
+            <div class="vs-card-head"><span class="vs-card-title">Favoritos (${formatIntBr(favIds.length)})</span></div>
+            <div>${topicChipsHtml(favIds)}</div>` : ''}
+          ${recentIds.length ? `
+            <div class="vs-card-head"><span class="vs-card-title">Recentes</span></div>
+            <div>${topicChipsHtml(recentIds)}</div>` : ''}
+        </section>` : ''}
+      ${showExplore ? `
+        <section class="vs-card">
+          <div class="vs-card-head">
+            <span class="vs-card-title">Maiores tópicos — por referências</span>
+            <span class="vs-nave-muted">toque em um tópico</span>
+          </div>
+          <div>
+            ${index.topTopics.map((t) => `
+              <button type="button" class="vs-nave-bar-btn" data-nave-topic="${escapeHtml(t.id)}">
+                <span class="vs-nave-row-head">
+                  <span class="vs-nave-row-name">${escapeHtml(t.name)}</span>
+                  <span class="vs-nave-row-meta">${formatIntBr(t.refCount)} ref. ›</span>
+                </span>
+                <span class="vs-nave-track"><span class="vs-nave-fill" style="width:${Math.max(3, Math.round((t.refCount / index.maxRefCount) * 100))}%;"></span></span>
+              </button>`).join('')}
+          </div>
+        </section>` : ''}
+      <section class="vs-card">
+        <div class="vs-card-head">
+          <span class="vs-card-title">${state.query.trim()
+            ? `${formatIntBr(list.length)} tópico(s) encontrados`
+            : state.sort === 'favs'
+              ? `Favoritos (${formatIntBr(list.length)})`
+              : state.sort === 'book'
+                ? `Tópicos em ${escapeHtml(getBookName(book))} (${formatIntBr(list.length)})`
+                : `Todos os tópicos (${formatIntBr(list.length)})`}</span>
+          <span class="vs-nave-muted">mostrando ${formatIntBr(visible.length)} de ${formatIntBr(list.length)}</span>
+        </div>
+        <div class="vs-nave-rows">
+          ${rowsHtml || `<p class="vs-nave-muted">${state.sort === 'favs'
+            ? 'Nenhum favorito ainda. Toque na estrela de um tópico para favoritar.'
+            : 'Nenhum tópico encontrado para este filtro.'}</p>`}
+        </div>
+        ${visible.length < list.length ? `
+          ${buildAutoLoadSentinelHtml({ id: 'vs-nave-more-sentinel', text: `Carregando mais tópicos (${formatIntBr(list.length - visible.length)} restantes)…` })}
+          <div class="vs-seg-row">
+            <button type="button" class="vs-chip-btn" data-nave-more>Mostrar mais (${formatIntBr(Math.min(PAGE_STEP, list.length - visible.length))} de ${formatIntBr(list.length - visible.length)} restantes)</button>
+          </div>` : ''}
+        ${creditHtml()}
+      </section>`;
+
+    if (!docked) bindControls(container);
+    bindTopicButtons(container);
+    const loadMore = () => {
+      if (destroyed || state.view !== 'home') return;
+      state.visibleCount += PAGE_STEP;
+      const scrollTop = container.scrollTop;
+      renderHome();
+      container.scrollTop = scrollTop;
+    };
+    container.querySelector('[data-nave-more]')?.addEventListener('click', loadMore);
+    if (sentinelCleanup) sentinelCleanup();
+    sentinelCleanup = bindAutoLoadSentinel(container, '#vs-nave-more-sentinel', loadMore);
+    notifyTopControls(false);
+  }
+
+  function openTopic(id, { fromHistory = false } = {}) {
+    const topic = index && index.byId.get(id);
+    if (!topic) return;
+    if (state.view === 'home') state.listScrollTop = container.scrollTop;
+    if (!fromHistory && state.view === 'topic' && state.topicId && state.topicId !== id) {
+      state.history.push(state.topicId);
+    }
+    state.view = 'topic';
+    state.topicId = id;
+    state.detailBook = 0;
+    state.openSubs = new Set(topic.subtopics.length ? [0] : []);
+    state.subRefLimits = new Map();
+    pushRecent(id);
+    renderTopic();
+    container.scrollTop = 0;
+    notifyTopControls(true);
+  }
+
+  function goBack() {
+    const prev = state.history.pop();
+    if (prev && index.byId.has(prev)) {
+      openTopic(prev, { fromHistory: true });
+      return;
+    }
+    state.topicId = '';
+    renderHome();
+    container.scrollTop = state.listScrollTop || 0;
+    notifyTopControls(true);
+  }
+
+  function bindTopicButtons(scopeRoot) {
+    scopeRoot.querySelectorAll('[data-nave-topic]').forEach((btn) => {
+      btn.addEventListener('click', () => openTopic(btn.getAttribute('data-nave-topic')));
+    });
+    scopeRoot.querySelectorAll('[data-nave-fav]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        toggleFavorite(btn.getAttribute('data-nave-fav'));
+        const scrollTop = container.scrollTop;
+        if (state.view === 'topic') renderTopic(); else renderHome();
+        container.scrollTop = scrollTop;
+      });
+    });
+  }
+
+  function renderTopic() {
+    if (destroyed || !index) return;
+    const topic = index.byId.get(state.topicId);
+    if (!topic) { renderHome(); return; }
+    const bookCounts = topicBookCounts(index, topic);
+    const booksPresent = [...bookCounts.entries()].sort((a, b) => a[0] - b[0]);
+    const fav = isFavorite(topic.id);
+    const related = relatedTopics(index, topic);
+
+    // Subtópicos agrupados pela categoria (label): na fonte são 13.187
+    // categorias para 22.560 linhas, e o label se repete em cada linha.
+    // A descrição genérica da fonte (53% das linhas) não é exibida.
+    const groups = [];
+    const groupByLabel = new Map();
+    topic.subtopics.forEach((sub, subIdx) => {
+      let group = groupByLabel.get(sub.label);
+      if (!group) {
+        group = { label: sub.label, items: [] };
+        groupByLabel.set(sub.label, group);
+        groups.push(group);
+      }
+      group.items.push({ sub, subIdx });
+    });
+    const visibleGroups = groups
+      .map((group) => ({
+        label: group.label,
+        items: group.items
+          .map(({ sub, subIdx }) => ({
+            sub,
+            subIdx,
+            refs: state.detailBook
+              ? sub.refs.filter((ref) => ref.book === state.detailBook)
+              : sub.refs
+          }))
+          .filter((item) => !state.detailBook || item.refs.length)
+      }))
+      .filter((group) => group.items.length);
+
+    const subHtml = visibleGroups.map((group, groupIdx) => {
+      const groupRefCount = group.items.reduce((acc, item) => acc + item.refs.length, 0);
+      const isOpen = state.openSubs.has(groupIdx);
+      return `
+        <div class="vs-nave-sub">
+          <button type="button" class="vs-nave-sub-head" data-nave-sub="${groupIdx}" aria-expanded="${isOpen}">
+            <span class="vs-nave-sub-label">${isOpen ? '▾' : '▸'} ${escapeHtml(group.label)}</span>
+            <span class="vs-nave-row-meta">${group.items.length > 1 ? `${formatIntBr(group.items.length)} itens • ` : ''}${formatIntBr(groupRefCount)} ref.</span>
+          </button>
+          ${isOpen ? group.items.map(({ sub, subIdx, refs }) => {
+            const limit = state.subRefLimits.get(subIdx) || SUB_REF_PAGE;
+            const visibleRefs = refs.slice(0, limit);
+            const showDesc = sub.description
+              && sub.description !== sub.label
+              && !/^General reference\(s\) to this category$/i.test(sub.description);
+            return `
+              ${showDesc ? `<div class="vs-nave-sub-desc">${escapeHtml(sub.description)}</div>` : ''}
+              <div class="vs-nave-refs">
+                ${visibleRefs.map(refChip).join(' ') || escapeHtml(sub.refsText)}
+                ${refs.length > limit ? `
+                  <div class="vs-seg-row" style="margin-top:6px;">
+                    <button type="button" class="vs-chip-btn" data-nave-sub-more="${subIdx}">Mostrar mais referências (${formatIntBr(limit)} de ${formatIntBr(refs.length)})</button>
+                  </div>` : ''}
+              </div>`;
+          }).join('') : ''}
+        </div>`;
+    }).join('');
+
+    container.innerHTML = `
+      <div class="vs-seg-row">
+        <button type="button" class="vs-chip-btn" data-nave-back>← Voltar${state.history.length ? ' ao tópico anterior' : ' aos tópicos'}</button>
+        <button type="button" class="vs-chip-btn${fav ? ' is-active' : ''}" data-nave-fav="${escapeHtml(topic.id)}">${fav ? '★ Favorito' : '☆ Favoritar'}</button>
+      </div>
+      <section class="vs-card">
+        <div class="vs-card-head">
+          <span class="vs-card-title" style="font-size:17px;">${escapeHtml(topic.name)}</span>
+          <span class="vs-nave-muted">nomes em inglês, como na obra</span>
+        </div>
+        <div class="vs-kpi-grid">
+          <div class="vs-kpi-card"><span class="vs-kpi-label">Subtópicos</span><span class="vs-kpi-value">${formatIntBr(topic.subtopics.length)}</span></div>
+          <div class="vs-kpi-card"><span class="vs-kpi-label">Referências</span><span class="vs-kpi-value">${formatIntBr(topic.refCount)}</span></div>
+          <div class="vs-kpi-card"><span class="vs-kpi-label">Livros citados</span><span class="vs-kpi-value">${formatIntBr(booksPresent.length)}</span></div>
+          <div class="vs-kpi-card"><span class="vs-kpi-label">Categorias</span><span class="vs-kpi-value">${formatIntBr(groups.length)}</span></div>
+        </div>
+        <div class="vs-card-head">
+          <span class="vs-card-title">Referências por livro</span>
+          <span class="vs-nave-muted">toque para filtrar</span>
+        </div>
+        <div class="vs-seg-row">
+          <button type="button" class="vs-chip-btn${!state.detailBook ? ' is-active' : ''}" data-nave-book="0">Todos (${formatIntBr(topic.refCount)})</button>
+          ${booksPresent.map(([bookId, count]) => `
+            <button type="button" class="vs-chip-btn${state.detailBook === bookId ? ' is-active' : ''}" data-nave-book="${bookId}">${escapeHtml(getBookAbbr(bookId))} (${formatIntBr(count)})</button>
+          `).join('')}
+        </div>
+        <div class="vs-seg-row">
+          <button type="button" class="vs-chip-btn" data-nave-expand>Expandir categorias</button>
+          <button type="button" class="vs-chip-btn" data-nave-collapse>Recolher categorias</button>
+        </div>
+        <div class="vs-nave-rows">
+          ${subHtml || '<p class="vs-nave-muted">Nenhuma categoria com referências neste livro.</p>'}
+        </div>
+        ${creditHtml()}
+      </section>
+      ${related.length ? `
+        <section class="vs-card">
+          <div class="vs-card-head">
+            <span class="vs-card-title">Tópicos relacionados</span>
+            <span class="vs-nave-muted">compartilham versículos com este</span>
+          </div>
+          <div>${related.map(({ topic: rel, count }) => `
+            <button type="button" class="vs-chip-btn vs-nave-topic-chip" data-nave-topic="${escapeHtml(rel.id)}">${escapeHtml(rel.name)} (${formatIntBr(count)} em comum)</button>
+          `).join(' ')}</div>
+        </section>` : ''}`;
+
+    container.querySelector('[data-nave-back]')?.addEventListener('click', goBack);
+    container.querySelector('[data-nave-expand]')?.addEventListener('click', () => {
+      state.openSubs = new Set(visibleGroups.map((g, i) => i));
+      const scrollTop = container.scrollTop;
+      renderTopic();
+      container.scrollTop = scrollTop;
+    });
+    container.querySelector('[data-nave-collapse]')?.addEventListener('click', () => {
+      state.openSubs = new Set();
+      const scrollTop = container.scrollTop;
+      renderTopic();
+      container.scrollTop = scrollTop;
+    });
+    container.querySelectorAll('[data-nave-book]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.detailBook = Number(btn.getAttribute('data-nave-book')) || 0;
+        state.subRefLimits = new Map();
+        const scrollTop = container.scrollTop;
+        renderTopic();
+        container.scrollTop = scrollTop;
+      });
+    });
+    container.querySelectorAll('[data-nave-sub]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const subIdx = Number(btn.getAttribute('data-nave-sub'));
+        if (state.openSubs.has(subIdx)) state.openSubs.delete(subIdx);
+        else state.openSubs.add(subIdx);
+        const scrollTop = container.scrollTop;
+        renderTopic();
+        container.scrollTop = scrollTop;
+      });
+    });
+    container.querySelectorAll('[data-nave-sub-more]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const subIdx = Number(btn.getAttribute('data-nave-sub-more'));
+        state.subRefLimits.set(subIdx, (state.subRefLimits.get(subIdx) || SUB_REF_PAGE) + SUB_REF_PAGE * 2);
+        const scrollTop = container.scrollTop;
+        renderTopic();
+        container.scrollTop = scrollTop;
+      });
+    });
+    bindTopicButtons(container);
+  }
+
+  async function loadAndRender() {
+    container.innerHTML = '<section class="vs-card"><p class="vs-nave-muted" style="margin:0;">Carregando tópicos de Nave…</p></section>';
+    try {
+      const records = await ensurePackage();
+      if (!records || destroyed) return;
+      if (cachedIndex && cachedIndexRecords === records) {
+        index = cachedIndex;
+      } else {
+        index = buildNaveIndex(records);
+        cachedIndex = index;
+        cachedIndexRecords = records;
+      }
+      if (state.view === 'topic' && index.byId.has(state.topicId)) renderTopic();
+      else renderHome();
+    } catch (err) {
+      if (destroyed) return;
+      container.innerHTML = `
+        <section class="vs-card">
+          <div class="vs-card-head"><span class="vs-card-title">Tópicos de Nave</span></div>
+          <p style="margin:0;">Não foi possível carregar os tópicos guardados no aparelho.</p>
+          <p class="vs-nave-muted" style="margin:0;">${escapeHtml(sanitizeDownloadError(err))}</p>
+          <div class="vs-seg-row">
+            <button type="button" class="vs-chip-btn is-active" data-nave-retry>Tentar de novo</button>
+          </div>
+          ${creditHtml()}
+        </section>`;
+      container.querySelector('[data-nave-retry]')?.addEventListener('click', loadAndRender);
+    }
+  }
+
+  loadAndRender();
+  return () => {
+    destroyed = true;
+    if (sentinelCleanup) sentinelCleanup();
+    if (abortController) abortController.abort();
+  };
 }

@@ -10,7 +10,7 @@
  */
 
 // Abreviações inglesas usadas pelo índice de Nave -> número do livro (1-66).
-const NAVE_BOOK_ABBR = {
+export const NAVE_BOOK_ABBR = {
   Ge: 1, Ex: 2, Le: 3, Nu: 4, De: 5, Jos: 6, Jud: 7, Ru: 8, '1Sa': 9, '2Sa': 10,
   '1Ki': 11, '2Ki': 12, '1Ch': 13, '2Ch': 14, Ezr: 15, Ne: 16, Es: 17, Job: 18,
   Ps: 19, Pr: 20, Ec: 21, So: 22, Isa: 23, Jer: 24, La: 25, Eze: 26, Da: 27,

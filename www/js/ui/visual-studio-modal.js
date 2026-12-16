@@ -992,7 +992,8 @@ function navigateFromPlugin(pos) {
       harmony: 'Harmonia Sinótica & Fluxo Paralelo dos Evangelhos',
       parables: 'Mapa Completo das Parábolas de Jesus',
       miracles: 'Matriz dos Milagres (AT & NT)',
-      prophecies: 'Explorador Completo de Profecias — Modos C e B'
+      prophecies: 'Explorador Completo de Profecias — Modos C e B',
+      semantic: 'Índice Tópico de Nave — passagens por tema'
     };
     if (staticTitles[activeHubTab]) {
       subtitleEl.textContent = staticTitles[activeHubTab];
@@ -2054,11 +2055,12 @@ function navigateFromPlugin(pos) {
     syncHeaderSubtitle();
 
     if (activeHubTab === 'semantic') {
-      renderSemanticExplorer(bodyEl, {
+      activePluginCleanup = renderSemanticExplorer(bodyEl, {
         book: selectedBook,
         chapter: selectedChapter,
-        verse: Number(curState.verse) || 1
-      });
+        verse: Number(curState.verse) || 1,
+        ...createPluginTopControlsBridge('semantic')
+      }) || null;
       applyPendingScrollIfAny();
       return;
     }
