@@ -133,3 +133,31 @@
   opacity: 0.45;
   cursor: default;
 }
+
+/* "Ir para passagem" no formato da opção F escolhida por Fabio em
+   16/12/2026: layout atual mantido (abas, busca, grades), mas as
+   caixinhas de livro, capítulo e versículo viram pílulas só de
+   contorno — sem fundo, contorno fino, totalmente arredondadas — e
+   a escolhida fica cheia na cor de destaque. Deuterocanônicos
+   mantêm a cor própria, também só no contorno. */
+html[data-theme] body .modal-body .grid-chip {
+  background: transparent !important;
+  border: 1.5px solid var(--border, rgba(31, 35, 40, 0.22)) !important;
+  border-radius: 999px !important;
+  box-shadow: none !important;
+}
+html[data-theme] body .modal-body .grid-chip.active {
+  background: var(--accent, #274c77) !important;
+  border-color: var(--accent, #274c77) !important;
+  color: var(--accent-text, #ffffff) !important;
+}
+html[data-theme] body .modal-body .grid-chip.is-deuterocanonical {
+  background: transparent !important;
+  border-color: var(--dc-border, rgba(139, 47, 75, 0.36)) !important;
+  color: var(--dc-color, #8b2f4b) !important;
+}
+html[data-theme] body .modal-body .grid-chip.is-deuterocanonical.active {
+  background: var(--dc-active-bg, #8b2f4b) !important;
+  border-color: var(--dc-active-bg, #8b2f4b) !important;
+  color: var(--dc-active-text, #ffffff) !important;
+}
