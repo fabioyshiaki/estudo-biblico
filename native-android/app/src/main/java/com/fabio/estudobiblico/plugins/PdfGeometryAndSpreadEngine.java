@@ -2400,7 +2400,13 @@ public class PdfGeometryAndSpreadEngine {
 
     /** Conta páginas com texto extraível (≥4 caracteres não-espaço). */
     private static void countTextLayerPages(PDDocument doc, GeneratedPdfStats stats) {
-        PDFTextStripper stripper = new PDFTextStripper();
+        PDFTextStripper stripper;
+        try {
+            stripper = new PDFTextStripper();
+        } catch (Exception e) {
+            stats.pagesWithoutText += doc.getNumberOfPages();
+            return;
+        }
         stripper.setSortByPosition(true);
         int total = doc.getNumberOfPages();
         for (int i = 1; i <= total; i++) {
