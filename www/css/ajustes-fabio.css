@@ -229,11 +229,11 @@ select {
    Personagens nem o bege de Eventos. */
 button.v-orig-pill {
   min-height: 0 !important;
-  padding: 3px 10px !important;
-  border: 0 !important;
+  padding: 0.09em 0.64em !important;
+  border: 1px solid color-mix(in srgb, currentColor 28%, transparent) !important;
   border-radius: 999px !important;
   box-shadow: none !important;
-  font-size: 11px !important;
+  font-size: var(--etiqueta-fonte, 11px) !important;
   font-weight: 700;
   line-height: 1.35;
   background: #e6ebe8 !important;
@@ -265,9 +265,15 @@ html[data-theme] body .v-map-pin-btn,
 html[data-theme] body .verse-note-btn,
 html[data-theme] body .verse-measure-btn,
 html[data-theme] body .v-companion-btn {
+  min-height: 0 !important;
+  height: auto !important;
+  padding: 0.09em 0.64em !important;
   border-radius: 999px !important;
   border: 1px solid currentColor !important;
   box-shadow: none !important;
+  font-size: var(--etiqueta-fonte, 11px) !important;
+  font-weight: 700 !important;
+  line-height: 1.35 !important;
 }
 html[data-theme] body .verse-xref-btn { background: #eef6fb !important; color: #2f6f9f !important; border-color: #b9d6e8 !important; }
 html[data-theme] body .verse-people-btn { background: #fbeeef !important; color: #a63d50 !important; border-color: #efc3cb !important; }
@@ -501,4 +507,28 @@ html[data-theme] body .lib-ai-tabs-row > button {
 }
 html[data-theme] body .lib-ai-filter-row {
   margin-bottom: 14px !important;
+}
+
+
+/* Todas as etiquetas da Bíblia no mesmo perfil da etiqueta
+   "Deus (YHWH)" (.verse-speaker-tag: fonte 11px, peso 700,
+   entrelinha 1.35, respiro 1px 7px, contorno fino de 1px bem
+   próximo do nome), a pedido de Fabio em 16/12/2026. O tamanho
+   é ajustável na folha Texto ("Tamanho da etiqueta", 8-16px,
+   padrão 11px) pela variável --etiqueta-fonte; o respiro em em
+   faz texto e caixa escalarem juntos. Cores pastel de cada
+   etiqueta continuam as definidas acima. */
+html[data-theme] body .verse-speaker-tag {
+  font-size: var(--etiqueta-fonte, 11px) !important;
+  padding: 0.09em 0.64em !important;
+}
+html[data-theme] body .verse-xref-btn svg,
+html[data-theme] body .verse-people-btn svg,
+html[data-theme] body .verse-event-btn svg,
+html[data-theme] body .v-map-pin-btn svg,
+html[data-theme] body .verse-note-btn svg,
+html[data-theme] body .verse-measure-btn svg,
+html[data-theme] body .v-companion-btn svg {
+  width: 1.05em !important;
+  height: 1.05em !important;
 }

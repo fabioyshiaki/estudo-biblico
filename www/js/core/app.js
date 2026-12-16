@@ -461,6 +461,8 @@ function applyVisualPrefs(prefs) {
   root.style.setProperty('--reader-font-size', `${Number(prefs.fontSize) || 19}px`);
   root.style.setProperty('--reader-title-size', `${titleFontSize}px`);
   root.style.setProperty('--reader-epigraph-size', `${epigraphFontSize}px`);
+  const tagFontSize = Number.isFinite(Number(prefs.tagFontSize)) ? Math.max(8, Math.min(16, Number(prefs.tagFontSize))) : 11;
+  root.style.setProperty('--etiqueta-fonte', `${tagFontSize}px`);
   root.style.setProperty('--reader-line-height', String(lineHeightVal));
   root.style.setProperty('--reader-font-family', fontEntry.css);
   root.style.setProperty('--reader-align', prefs.justifyText ? 'justify' : 'left');

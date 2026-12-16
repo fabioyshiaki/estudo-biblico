@@ -224,6 +224,8 @@ export function applyGlobalTypographyPrefs(prefsInput = null) {
   const epigraphSize = Number(p && p.epigraphFontSize) || 18;
   document.documentElement.style.setProperty('--reader-title-size', `${titleSize}px`);
   document.documentElement.style.setProperty('--reader-epigraph-size', `${epigraphSize}px`);
+  const tagSize = Math.max(8, Math.min(16, Number(p && p.tagFontSize) || 11));
+  document.documentElement.style.setProperty('--etiqueta-fonte', `${tagSize}px`);
 }
 
 if (typeof document !== 'undefined') {
@@ -1387,6 +1389,7 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     const curGap = Number.isFinite(Number(prefs.verseGap)) ? Number(prefs.verseGap) : 6;
     const curTitleSize = Number.isFinite(Number(prefs.titleFontSize)) ? Number(prefs.titleFontSize) : 26;
     const curEpigraphSize = Number.isFinite(Number(prefs.epigraphFontSize)) ? Number(prefs.epigraphFontSize) : 18;
+    const curTagSize = Number.isFinite(Number(prefs.tagFontSize)) ? Number(prefs.tagFontSize) : 11;
     const isDictContext = currentWs === 'dictionary' || (currentWs === 'exegesis' && currentSubArea === 'dictionary');
     const titleLabel = isDictContext ? 'Tamanho do título (verbete)' : 'Tamanho do título';
     const epigraphLabel = isDictContext ? 'Tamanho da epígrafe (dicionário/subtítulo)' : 'Tamanho da epígrafe / subtítulo';
@@ -1421,6 +1424,14 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
               <div class="ms-ov-seg">
                 <button type="button" class="ms-ov-pill" id="ov-epigraph-font-dec">A-</button>
                 <button type="button" class="ms-ov-pill" id="ov-epigraph-font-inc">A+</button>
+              </div>
+            </div>
+
+            <div class="ms-ov-row">
+              <span class="ms-ov-label">Tamanho da etiqueta<span class="ms-ov-label-muted">${curTagSize} px</span></span>
+              <div class="ms-ov-seg">
+                <button type="button" class="ms-ov-pill" id="ov-tag-font-dec">A-</button>
+                <button type="button" class="ms-ov-pill" id="ov-tag-font-inc">A+</button>
               </div>
             </div>
 
@@ -1776,6 +1787,19 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     bodyEl.querySelector('#ov-epigraph-font-inc')?.addEventListener('click', () => {
       const cur = Number(store.getPrefs().epigraphFontSize) || 18;
       store.updatePrefs({ epigraphFontSize: Math.min(34, cur + 1) });
+      applyGlobalTypographyPrefs();
+      render({ preserveScroll: true });
+    });
+
+    bodyEl.querySelector('#ov-tag-font-dec')?.addEventListener('click', () => {
+      const cur = Number(store.getPrefs().tagFontSize) || 11;
+      store.updatePrefs({ tagFontSize: Math.max(8, cur - 1) });
+      applyGlobalTypographyPrefs();
+      render({ preserveScroll: true });
+    });
+    bodyEl.querySelector('#ov-tag-font-inc')?.addEventListener('click', () => {
+      const cur = Number(store.getPrefs().tagFontSize) || 11;
+      store.updatePrefs({ tagFontSize: Math.min(16, cur + 1) });
       applyGlobalTypographyPrefs();
       render({ preserveScroll: true });
     });
