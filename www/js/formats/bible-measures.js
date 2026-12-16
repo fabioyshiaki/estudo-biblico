@@ -1117,10 +1117,10 @@ export function ensureBibleMeasuresStyles() {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 3px;
-      height: 24px;
-      min-width: 24px;
-      padding: 0 5px;
+      gap: 4px;
+      height: 26px;
+      min-width: 26px;
+      padding: 0 8px;
       margin-left: 4px;
       vertical-align: middle;
       border-radius: 6px;
@@ -1260,7 +1260,7 @@ export function buildVerseMeasureBtnHtml(verseNum, hits) {
     .map((h) => `${h.hasQty ? `${formatQuantityLabel(h.qty, h.qtyMax)} ` : ''}${h.unitName} (≈ ${h.modernValue})`)
     .join(' • ');
   const safeTitle = escapeHtml(`Medidas bíblicas: ${preview}`);
-  const countBadge = hits.length > 1 ? `<span>${hits.length}</span>` : '';
+  const labelHtml = `<span>Medidas</span><span>${hits.length}</span>`;
 
   return (
     `<button type="button" class="verse-measure-btn" data-measure-verse="${Number(verseNum)}" title="${safeTitle}" aria-label="${safeTitle}">` +
@@ -1270,7 +1270,7 @@ export function buildVerseMeasureBtnHtml(verseNum, hits) {
         '<line x1="9" y1="9" x2="11" y2="11"></line>' +
         '<line x1="6" y1="12" x2="8" y2="14"></line>' +
       '</svg>' +
-      countBadge +
+      labelHtml +
     '</button>'
   );
 }

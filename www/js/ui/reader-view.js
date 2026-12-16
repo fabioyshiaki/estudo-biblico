@@ -467,20 +467,18 @@ function buildVersePeopleBtnHtml(verseNum, peopleList) {
   const previewNames = peopleList.slice(0, 4).map((p) => p.name).filter(Boolean);
   const extraCount = Math.max(0, peopleList.length - previewNames.length);
   const tooltip = previewNames.length
-    ? `Pessoas no versículo: ${previewNames.join(', ')}${extraCount > 0 ? ` (+${extraCount})` : ''}`
-    : `Pessoas no versículo (${peopleList.length})`;
+    ? `Personagens no versículo: ${previewNames.join(', ')}${extraCount > 0 ? ` (+${extraCount})` : ''}`
+    : `Personagens no versículo (${peopleList.length})`;
 
   const safeTitle = escapeHtml(tooltip);
-  const countBadge = peopleList.length > 1
-    ? `<span>${peopleList.length}</span>`
-    : '';
+  const labelHtml = `<span>Personagens</span><span>${peopleList.length}</span>`;
 
   return (
     `<button type="button" class="verse-people-btn" data-people-verse="${Number(verseNum)}" title="${safeTitle}" aria-label="${safeTitle}">` +
       '<svg viewBox="0 0 24 24" aria-hidden="true">' +
         '<path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>' +
       '</svg>' +
-      countBadge +
+      labelHtml +
     '</button>'
   );
 }
@@ -498,16 +496,14 @@ function buildVerseEventsBtnHtml(verseNum, eventsList) {
     : `Eventos no versículo (${eventsList.length})`;
 
   const safeTitle = escapeHtml(tooltip);
-  const countBadge = eventsList.length > 1
-    ? `<span>${eventsList.length}</span>`
-    : '';
+  const labelHtml = `<span>Eventos</span><span>${eventsList.length}</span>`;
 
   return (
     `<button type="button" class="verse-event-btn" data-event-verse="${Number(verseNum)}" title="${safeTitle}" aria-label="${safeTitle}">` +
       '<svg viewBox="0 0 24 24" aria-hidden="true">' +
         '<path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67V7z"/>' +
       '</svg>' +
-      countBadge +
+      labelHtml +
     '</button>'
   );
 }
@@ -518,14 +514,14 @@ function buildVerseUserNoteBtnHtml(verseNum, notesList) {
   const preview = notesList.slice(0, 3).map((n) => n.title).filter(Boolean).join(' • ');
   const tooltip = preview ? `Notas: ${preview}` : `Notas (${notesList.length})`;
   const safeTitle = escapeHtml(tooltip);
-  const countBadge = notesList.length > 1 ? `<span>${notesList.length}</span>` : '';
+  const labelHtml = `<span>Notas</span><span>${notesList.length}</span>`;
 
   return (
     `<button type="button" class="verse-note-btn" data-user-note-verse="${Number(verseNum)}" title="${safeTitle}" aria-label="${safeTitle}">` +
       '<svg viewBox="0 0 24 24" aria-hidden="true">' +
         '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm1 7V3.5L19.5 9H15zM8 13h8v2H8v-2zm0 4h5v2H8v-2z"/>' +
       '</svg>' +
-      countBadge +
+      labelHtml +
     '</button>'
   );
 }

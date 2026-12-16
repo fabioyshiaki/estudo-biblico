@@ -63,7 +63,12 @@ vivo; nada de caixa alta.
 
 Grade de 8dp (4 no ajuste fino), margens 16–32, cantos 8 em controles,
 12 em folhas/painéis, 0 na leitura. Espaço e linhas finas antes de caixa;
-sombra só em elemento flutuante. Animações de 150–250ms em
+sombra só em elemento flutuante. Na barra superior, as caixas externas ficam,
+mas dentro delas não há círculo ao redor do menu, quadrado ao redor do ícone
+do recurso nem caixinha ao redor da referência da passagem. Toda etiqueta no
+fim do versículo traz palavra escrita e contagem quando houver
+(Referências, Locais, Personagens, Eventos, Notas, Medidas, Animais, Plantas,
+Objetos e as fontes), no mesmo padrão visual — nunca só ícone e número. Animações de 150–250ms em
 transform/opacity, respeitando `prefers-reduced-motion`. Ícones: um
 conjunto só, contorno, SVG local; emoji nunca é ícone.
 

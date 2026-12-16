@@ -242,7 +242,7 @@ export function createReadingPrioDataTabs({
           <input type="checkbox" class="cfg-switch" id="chk-book-intro" ${showBookIntro ? 'checked' : ''} />
         </div>
         <div class="setting-row">
-          <label for="chk-verse-badges" style="cursor:pointer;">Selos no final do versículo (Ref., Mapa, Pessoas, Eventos)</label>
+          <label for="chk-verse-badges" style="cursor:pointer;">Etiquetas no final do versículo (Referências, Locais, Personagens, Eventos)</label>
           <input type="checkbox" class="cfg-switch" id="chk-verse-badges" ${showVerseBadges ? 'checked' : ''} />
         </div>
       </div>

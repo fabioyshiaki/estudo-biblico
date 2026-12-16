@@ -353,7 +353,10 @@ html[data-theme] body .photo-viewer-backdrop .map-drawer .secondary-btn {
    5. SELOS NO FINAL DO VERSÍCULO + TRÊS PONTOS ⋮ SOLTOS E DISCRETOS
    Selos pequenos e sóbrios (docs/design.md): 26px de altura visual, cores
    só dos tokens (fundo sutil, texto secundário, borda fina), sem cor forte
-   por categoria — o ícone e a contagem identificam; o destaque (accent)
+   por categoria — toda etiqueta traz palavra escrita e contagem
+   (Referências, Locais, Personagens, Eventos, Notas, Medidas, Animais,
+   Plantas, Objetos), no mesmo padrão das etiquetas de fonte (Clear-Bible,
+   STEPBible etc.); o destaque (accent)
    aparece só no versículo selecionado/ao tocar. Alvo de toque de 48px na
    área invisível do ::after, sem inflar o visual nem a linha do texto.
    ============================================================================ */
@@ -368,11 +371,11 @@ html[data-theme] body .verse-note-btn {
   align-items: center !important;
   justify-content: center !important;
   position: relative !important;
-  gap: 3px !important;
+  gap: 4px !important;
   height: 26px !important;
   min-height: 26px !important;
   min-width: 26px !important;
-  padding: 0 7px !important;
+  padding: 0 8px !important;
   margin-left: 4px !important;
   border: 1px solid var(--border) !important;
   border-radius: var(--radius-control, 8px) !important;
@@ -511,12 +514,16 @@ html[data-theme] body .verse-item.is-selected .v-map-pin-btn,
 html[data-theme] body .verse-item.is-selected .verse-people-btn,
 html[data-theme] body .verse-item.is-selected .verse-event-btn,
 html[data-theme] body .verse-item.is-selected .verse-note-btn,
+html[data-theme] body .verse-item.is-selected .verse-measure-btn,
+html[data-theme] body .verse-item.is-selected .v-orig-pill,
 html[data-theme] body .verse-item.is-jump-target .v-companion-btn,
 html[data-theme] body .verse-item.is-jump-target .verse-xref-btn,
 html[data-theme] body .verse-item.is-jump-target .v-map-pin-btn,
 html[data-theme] body .verse-item.is-jump-target .verse-people-btn,
 html[data-theme] body .verse-item.is-jump-target .verse-event-btn,
-html[data-theme] body .verse-item.is-jump-target .verse-note-btn {
+html[data-theme] body .verse-item.is-jump-target .verse-note-btn,
+html[data-theme] body .verse-item.is-jump-target .verse-measure-btn,
+html[data-theme] body .verse-item.is-jump-target .v-orig-pill {
   opacity: 1 !important;
   background: var(--accent-soft) !important;
   border-color: var(--accent) !important;

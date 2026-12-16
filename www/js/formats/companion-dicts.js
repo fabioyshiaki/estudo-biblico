@@ -69,10 +69,10 @@ const COMPANION_CSS = `
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  height: 23px;
-  min-width: 24px;
-  padding: 0 7px;
+  gap: 4px;
+  height: 26px;
+  min-width: 26px;
+  padding: 0 8px;
   border: 1px solid transparent;
   border-radius: 6px;
   font-family: var(--font-ui);
@@ -459,13 +459,13 @@ export function buildCompanionBarHtml(verseNum, groups) {
   if (!Array.isArray(groups) || !groups.length) return '';
 
   const buttons = groups.map((g) => {
-    const countHtml = g.entries.length > 1 ? `<span>${g.entries.length}</span>` : '';
+    const labelHtml = `<span>${escapeHtml(g.shortLabel || g.label)}</span><span>${g.entries.length}</span>`;
     const title = `${g.label}: ${g.entries.join(', ')}`;
     return (
       `<button type="button" class="v-companion-btn v-companion-btn--${g.category}" ` +
         `data-cmp-verse="${verseNum}" data-cmp-cat="${g.category}" ` +
         `title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">` +
-        `${g.iconSvg}${countHtml}` +
+        `${g.iconSvg}${labelHtml}` +
       '</button>'
     );
   }).join('');

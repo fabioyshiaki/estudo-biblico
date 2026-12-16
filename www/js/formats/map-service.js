@@ -845,7 +845,7 @@ export function buildVerseMapPinHtml(verseNum, markerInfo) {
 
   const nativeTitles = (markerInfo.nativeMaps || []).map((m) => stripHtmlToPlainText(m.title)).filter(Boolean);
 
-  const labelParts = [`Localizações: ${locNames.join(', ')}`];
+  const labelParts = [`Locais: ${locNames.join(', ')}`];
   if (nativeTitles.length) labelParts.push(`Mapas: ${nativeTitles.slice(0, 2).join(', ')}`);
   const titleAttr = labelParts.join(' • ');
 
@@ -861,7 +861,8 @@ export function buildVerseMapPinHtml(verseNum, markerInfo) {
       '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">' +
         '<path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/>' +
       '</svg>' +
-      (count > 1 ? `<span class="v-map-pin-count">${count}</span>` : '') +
+      '<span>Locais</span>' +
+      `<span>${count}</span>` +
     '</button>'
   );
 }
