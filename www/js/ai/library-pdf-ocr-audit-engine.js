@@ -849,17 +849,19 @@ function recordSeparatorResult(book, res) {
   if (res && res.created) {
     jobState.catalogMutatedSeq += 1;
   }
+  const created = Boolean(res && res.created);
   recordLiveAuditUpdate(book.path, {
     ocrStatus: book.ocrStatus || 'digital',
-    hasSpreadPages: false,
-    spreadPagesCount: 0,
-    needsRotation: false,
-    rotatedPagesCount: 0,
+    // Sem geração, não zera as contagens: o livro continua na fila.
+    hasSpreadPages: created ? false : Boolean(book.hasSpreadPages),
+    spreadPagesCount: created ? 0 : (Number(book.spreadPagesCount) || 0),
+    needsRotation: created ? false : Boolean(book.needsRotation),
+    rotatedPagesCount: created ? 0 : (Number(book.rotatedPagesCount) || 0),
     rotationChecked: true,
     layoutAuditVersion: CURRENT_LAYOUT_AUDIT_VERSION,
     layoutChecked: true,
-    normalSpreadPagesCount: 0,
-    rotatedSpreadPagesCount: 0,
+    normalSpreadPagesCount: created ? 0 : (Number(book.normalSpreadPagesCount) || 0),
+    rotatedSpreadPagesCount: created ? 0 : (Number(book.rotatedSpreadPagesCount) || 0),
     singleVerticalPagesCount: singleVertical,
     uncertainSpreadPagesCount: uncertain,
     failedPages: Number(book.failedPages) || 0,
@@ -1105,7 +1107,7 @@ function recordLocalCorrectionResult(book, res) {
     singleVerticalPagesCount: Number(book.singleVerticalPagesCount) || 0,
     uncertainSpreadPagesCount: uncertain,
     failedPages: Number(res && res.failedPages) || 0,
-    pageCount: Number(res && res.outputPages) || Number(book.auditPageCount) || 0,
+    pageCount: Number(book.auditPageCount) || Number(res && res.originalPages) || 0,
     localAttempts: (Number(book.localAttempts) || 0) + 1,
     localLastResult: String((res && res.result) || ''),
     localLastAt: Date.now(),

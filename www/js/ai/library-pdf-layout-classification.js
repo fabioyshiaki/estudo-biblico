@@ -16,7 +16,7 @@
  * pelas etapas não é reauditorado do zero, só muda o destino da correção.
  */
 
-export const CURRENT_LAYOUT_AUDIT_VERSION = 2;
+export const CURRENT_LAYOUT_AUDIT_VERSION = 3;
 
 function count(value) {
   return Math.max(0, Math.trunc(Number(value) || 0));
@@ -60,7 +60,10 @@ export function classifyPdfAudit(book = {}, audit = null) {
   const stage1RotatedSpread = rotatedSpreadPagesCount > 0;
   const stage2DoublePages = hasSpreadPages;
   const stage3NativeOcr = needsLocalText;
-  const separatorQueue = layoutChecked && hasSpreadPages;
+  // Dúvida também entra no separador: a revalidação folha a folha com
+  // contexto do livro confirma metade em branco/esparsa que a auditoria
+  // amostral não confirmou. Dúvida de verdade continua sem cortar.
+  const separatorQueue = layoutChecked && (hasSpreadPages || uncertainSpread);
   // Dúvida e falta de OCR/texto vão para a correção LOCAL avançada (OCR
   // off-line com camada invisível). Folha dupla confirmada vai primeiro ao
   // separador conservador. Nada sai do aparelho neste fluxo.
