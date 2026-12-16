@@ -18,7 +18,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
   targetDeviceProfile: 'Tablet Android 8,8" (também responsivo para smartphone), 4 temas (paper, light, sepia, dark)',
 
   invariants: [
-    'NUNCA alterar, sobrescrever ou gravar nos arquivos originais do usuário (.bbl.mybible, .cmt.mybible, .dct.mybible, .bok.mybible, peopledata.mybible, .pdf, .epub). Toda leitura de módulos SQLite e livros da Biblioteca é estritamente somente leitura; partes temporárias de PDF ficam exclusivamente em context.getCacheDir()/pdf_chunks/ e são apagadas após o uso; PDF segue três tarefas preliminares nesta ordem: 1) folha dupla girada na vertical (girar primeiro; página simples vertical nunca é virada/cortada), 2) separar somente folha dupla confirmada pelo conteúdo/calha com validação, 3) verificar OCR nativo e corrigir falta de OCR/texto e dúvidas localmente, sem IA, preservando a formatação (camada invisível sobre a imagem original); salva um NOVO PDF na pasta de destino escolhida (padrão: Documents/EstudoBiblico/PDFs_Separados/) sem tocar no original, que fica oculto nas listas enquanto a corrigida existir.',
+    'NUNCA alterar, sobrescrever ou gravar nos arquivos originais do usuário (.bbl.mybible, .cmt.mybible, .dct.mybible, .bok.mybible, peopledata.mybible, .pdf, .epub). Toda leitura de módulos SQLite e livros da Biblioteca é estritamente somente leitura; partes temporárias de PDF ficam exclusivamente em context.getCacheDir()/pdf_chunks/ e são apagadas após o uso; PDF segue três tarefas preliminares nesta ordem: 1) folha dupla girada na vertical (girar primeiro; página simples vertical nunca é virada/cortada), 2) separar somente folha dupla confirmada pelo conteúdo/calha com validação, 3) verificar OCR nativo e corrigir falta de OCR/texto e dúvidas localmente, sem IA, preservando a formatação (camada invisível sobre a imagem original); salva um NOVO PDF na pasta de destino escolhida (padrão: Documents/EstudoBiblico/PDFs_Separados/) sem tocar no original. Validação de saída obrigatória no JS (summarizePdfCorrectionResult/mergeOutputAuditIntoSummary em library-pdf-layout-classification.js): etapa 3 é obrigatória quando falta texto nativo, separador sozinho em livro escaneado é parcial sem OCR, saída sem camada de texto esperada (textLayerPages=0) ou com folha dupla restante/em dúvida (remainingSpreadSheets/uncertainSpreadPages/sheetReport) é correção PARCIAL relatada em pt-BR com contagens — nunca pronta, nunca apresentada como completa e o original só fica oculto com corrigida completa validada.',
     'Na área Exegese v3 (`exegesis-modal.js`), as réplicas de Bíblia, Comentário, Dicionário e Biblioteca são 100% ISOLADAS das telas padrão (`store` global e progresso padrão da Biblioteca nunca são alterados pelo que se faz dentro da Exegese). Todas as opções antigas de Catálogo & Etiquetas ficam ocultas por padrão atrás do botão "Catálogo".',
     'Na Biblioteca (SQLite privado v6), a classificação Pessoal (`category_path` / `all_categories` / `library_groups`) é EXCLUSIVA do usuário e possui blindagem nativa em `LibraryCatalogDb.updateBookMeta`: escritas com `metaSource = "ai"` NUNCA podem alterá-la.',
     'Etiquetas de origem da catalogação (`IA`, `Humano`, `Pendente`) devem aparecer SOMENTE dentro da janela do Organizador (`library-ai-organizer.js`), nunca na estante principal (`library-modal.js`).',
@@ -119,7 +119,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'gemini-screen-guide.js (guia contextual de todas as telas e abas de Configurações, com fallback offline)',
       'gemini-maintenance-agent.js (motor de manutenção somente leitura — diagnóstico de problemas e executor de comandos de IA)',
       'library-ai-engine.js (motor de catalogação progressiva da Biblioteca com Dual-Instance, ritmo anti-429 e segundo plano com pausa real)',
-      'library-pdf-ocr-audit-engine.js + library-pdf-layout-classification.js (suporta até 200.000 PDFs; etapas 1 folha dupla girada, 2 páginas duplas confirmadas/separador conservador, 3 OCR nativo/local sem IA; pronto só após as três; auditoria antiga volta para A Verificar)'
+      'library-pdf-ocr-audit-engine.js + library-pdf-layout-classification.js (suporta até 200.000 PDFs; etapas 1 folha dupla girada, 2 páginas duplas confirmadas/separador conservador, 3 OCR nativo/local sem IA; pronto só após as três e validação da saída completo×parcial com remainingSpreadSheets/textLayerPages/sheetReport; layoutAuditVersion atual=5 no JS, contagens detalhadas da v4 ainda alimentam filas e auditoria antiga volta para A Verificar sem ficar presa como pronta; PDF gerado é reauditorado e pendência rebaixa a parcial)'
     ],
     'www/js/formats/': [
       'aerial-photos-service.js', 'analytics-service.js', 'bible-search.js',
@@ -131,7 +131,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'format-registry.js', 'fs-internal-lookup.js', 'geo-layers-service.js',
       'google-drive-backup-service.js (Fase 5 + Exegese v3: ponte JS OAuth 2.0 + backup incremental SHA-256 de Biblioteca, Cadernos, Traduções, Preferências, Etiquetas v2 e Anotações/Notas/Edições da Exegese sem chaves de API)',
       'interlinear-sup.js', 'interlinear.js',
-      'library-pdf-ocr-service.js (ponte JS para etapas 1-3, separador conservador de folha dupla confirmada, layout em 2 colunas, busca interna PDF, `markPdfAuditStatus`, `createAiCorrectedPdf`, `planResetCorrectedPdfs`/`resetCorrectedPdfs`)',
+      'library-pdf-ocr-service.js (ponte JS para etapas 1-3, separador conservador de folha dupla confirmada, layout em 2 colunas, busca interna PDF, `markPdfAuditStatus`, `createAiCorrectedPdf`, `planResetCorrectedPdfs`/`resetCorrectedPdfs`; splitDoublePagesToNewPdf/correctPdfLocally/manual recebem needsOcr/ocrStatus/expectedSpreadSheets, repassam ao nativo e devolvem complete/partial/remainingSpreadSheets/textLayerPages/sheetReportSummary + relato pt-BR validado)',
       'library-study-service.js (Fase 2: ponte JS v6 para library_book_toc, library_book_bookmarks, library_book_enrichment e searchEnrichedBooks)',
       'library-service.js (v6.1: catálogo, backup local, caches ampliados e preferências do leitor incl. pdfScrollMode, epubScrollMode, pdfTextLayerEnabled e pdfZoom até 2.5)',
       'linguistic-bh.js', 'linguistic-opentext.js',
@@ -161,7 +161,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'gemini-notebook-view.js (Notebook v2.1: orquestrador enxuto com card ao vivo de leitura integral, banner de retomada/descarte de checkpoints na aba Fontes, atualização via eb-notebook-source-added e Chat ancorado)',
       'gemini-studio-modal.js (tela principal da área IA com abas Chat, Notebook, Salvos e Configurações)',
       'library-ai-dialogs.js (subdiálogo de edição manual Humano/Pessoal do Organizador IA)',
-      'library-ocr-audit-view.js (aba "OCR & PDFs Off-line" com paginação visual 60/pág. e abas em ordem 1 Folha dupla girada, 2 Páginas duplas, 3 OCR nativo/local, Já Prontos e A Verificar; separador individual/lote, opção hebraico, correção local e edição manual pós-algoritmo)',
+      'library-ocr-audit-view.js (aba "OCR & PDFs Off-line" com paginação visual 60/pág. e abas em ordem 1 Folha dupla girada, 2 Páginas duplas, 3 OCR nativo/local, Já Prontos e A Verificar; livro com dupla+sem OCR tem Corrigir localmente (1-3) como ação principal e Só separar (parcial) secundário, lote Separar duplas só para texto já bom, selos Correção parcial/Restam duplas/Sem camada de texto, relato por folha visível, opção hebraico e edição manual pós-algoritmo)',
       'library-ai-organizer.js (v6.1: interface unificada do Organizador com seletor entre "Metadados IA" e "OCR & PDFs Off-line", sincronizada em 2º plano)',
       'library-modal.js (estante da Biblioteca, menu em 2 colunas e Backup no Celular)',
       'library-reader-gestures.js (v6.1: arrasto horizontal 1 dedo paginado + pinça 2 dedos para zoom no PDF e tamanho de fonte no EPUB)',
@@ -239,7 +239,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
   },
 
   libraryReaderAndPdfOcrV62: {
-    dedicatedCacheDb: 'estudo_biblico_pdf_text_cache.db v4 (PdfTextCacheDb.java — isolado de estudo_biblico_library.db; layout_audit_version atual=4 e contagens das etapas 1-3; registro antigo volta para A Verificar).',
+    dedicatedCacheDb: 'estudo_biblico_pdf_text_cache.db (PdfTextCacheDb.java — isolado de estudo_biblico_library.db; JS exige layoutAuditVersion atual=5 para o selo pronto e a frente nativa deve gravar 5 ao reverificar, com complete/remainingSpreadSheets/textLayerPages quando houver; contagens detalhadas da v4 ainda alimentam as filas 1-3 e registro antigo volta para A Verificar).',
     selectableSearchablePdf: {
       nativeEngine: 'PdfGeometryAndSpreadEngine.java + PdfOrientationAndLayoutHelper.java (PdfBox TextPosition + ML Kit OCR v2 boundingBox em coordenadas 0..1 com ordenação automática de 2 colunas Col. 1 -> Col. 2).',
       jsOverlay: 'library-reader-pdf-layer.js (camada transparente .lib-pdf-text-layer com medição real Range.getBoundingClientRect(), ResizeObserver, deshifenização automática no copy e destaques .lib-pdf-hl-mark preservados no modo noturno).',
@@ -251,12 +251,12 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     },
     orientationAndDoublePageFix: {
       detection: 'Detecta orientação incorreta (90°/180°/270°) via vetor de tela digital ou ML Kit v2 getAngle() em escaneados e avalia páginas duplas (largura/altura >= 1,18) já com a orientação corrigida.',
-      outputRule: 'Correção 100% LOCAL, sem IA: folha dupla virada gira primeiro e separa depois; duplas confirmadas separam vetorialmente; OCR local adiciona camada de texto invisível sobre a imagem original, preservando a formatação. Salva NOVO PDF na pasta escolhida, registrando na Biblioteca herdando Pessoal, com etiqueta Corrigido, opção de reverter/excluir e edição manual interativa só após a tentativa do algoritmo.'
+      outputRule: 'Correção 100% LOCAL, sem IA: folha dupla virada gira primeiro e separa depois; duplas confirmadas separam vetorialmente; OCR local adiciona camada de texto invisível sobre a imagem original, preservando a formatação. Salva NOVO PDF na pasta escolhida, registrando na Biblioteca herdando Pessoal, com etiqueta Corrigido, opção de reverter/excluir e edição manual interativa só após a tentativa do algoritmo. Saída é validada: completo só sem folha restante/dúvida e com camada de texto esperada; parcial é relatado com contagens, mantém original visível e não entra em Já Prontos.'
     },
     offlineOcrAuditAndAiQueue: {
       location: 'Organizador da Biblioteca (library-ai-organizer.js -> seletor "OCR & PDFs Off-line" -> library-ocr-audit-view.js + library-pdf-ocr-audit-engine.js, suportando até 200.000 PDFs com paginação visual 60/pág.).',
-      statuses: ['digital (pronto)', 'ocr_cached (OCR local pronto)', 'needs_ocr (escaneado pendente)', 'needs_local (>=1 página falha ou erro -> correção local; needs_ai legado lido como needs_local)', 'unchecked / pendingRotationCheck'],
-      batches: 'Varrer Pendentes/Reverificar Todos (só detecção, 0 tokens), Corrigir por IA gratuito em lote (fila única vertical/duplas/sem OCR/falhas) e Resetar correções (apaga só gerados nas pastas de destino, preserva dúvida, limpa auditoria).'
+      statuses: ['digital (texto bom; pronto só com layout v5 e sem pendência)', 'ocr_cached (OCR local; pronto só validado completo)', 'needs_ocr (escaneado pendente, etapa 3 obrigatória)', 'needs_local (>=1 página falha, sem camada de texto ou parcial -> correção local; needs_ai legado lido como needs_local)', 'partialCorrection (restam duplas/dúvida/sem texto: não pronto, original visível, manual pós-algoritmo)', 'unchecked / pendingLayoutCheck (auditoria antiga reclassificada)'],
+      batches: 'Verificar/Reverificar etapas 1-3 (só detecção local), Separar duplas em lote somente para texto já bom, Correção local 1-3 em lote para sem OCR/dúvida/parcial (contagens completo×parcial no relato) e Resetar correções (apaga só gerados nas pastas de destino, preserva dúvida, limpa auditoria).'
     }
   },
 
@@ -539,6 +539,11 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       version: 'Exegese v3 — Mesa de Estudo Isolada (4 Réplicas Editáveis, 4 Camadas Simultâneas, Notas Multi-Âncora, 8º Selo Magenta e Catálogo v3)',
       date: '2026-12-05',
       summary: 'Adição de Transliteração + 11 novos recursos embutidos e perfilador de Comentários em module-capabilities.js (v3), module-profiler.js (v3) e exegesis-catalog-view.js (oculto por padrão atrás do botão Catálogo); criação do banco isolado estudo_biblico_exegesis_annotations_v1 (exegesis-annotations-store.js), motor de 4 camadas simultâneas em HTML e PDF com mix-blend-mode (exegesis-markup-engine.js), sistema de Notas Multi-Âncora + 8º selo Magenta Editorial .verse-note-btn (exegesis-notes-panel.js + editorial-unified-v3.css v3.5), 4 réplicas independentes e editáveis sem alterar telas padrão (exegesis-replica-filter.js, exegesis-replica-readers.js, exegesis-replica-library.js, exegesis-modal.js, exegesis.css) e integração automática no Backup Incremental do Google Drive (google-drive-backup-service.js).'
+    },
+    {
+      version: 'PDF local — validação de saída completo × parcial (frente JS)',
+      date: '2026-12-16',
+      summary: 'Após saídas reais entregues como corrigidas sem camada de texto e com folhas duplas restantes, o JS passa a validar o retorno do separador/correção local/manual (complete/partial, remainingSpreadSheets, textLayerPages, sheetReport resumido em pt-BR), exige etapa 3 quando falta texto nativo, reaudita o PDF gerado rebaixando pendência a parcial, não zera pendências nem marca pronto em parcial, sobe a lógica de classificação para layoutAuditVersion 5 (filas ainda leem contagens detalhadas da v4) e apresenta parcial com selos/contagens no Organizador e na gaveta do leitor, com edição manual pós-algoritmo nas pendências.'
     }
   ],
 

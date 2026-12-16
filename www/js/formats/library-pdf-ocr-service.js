@@ -11,6 +11,11 @@
  *   vão para a correção 100% LOCAL (OCR off-line com camada de texto
  *   invisível sobre a imagem original). Nada deste fluxo é enviado para IA.
  *   Página simples vertical nunca é virada/cortada.
+ * - Validação de saída: gerar PDF não basta. Separador/correção local/
+ *   manual devolvem veredito completo × parcial (complete/partial,
+ *   remainingSpreadSheets, textLayerPages, sheetReport resumido) e
+ *   relato pt-BR com contagens; etapa 3 é obrigatória quando falta texto
+ *   nativo e saída sem camada de texto esperada é parcial, nunca pronta.
  * - Contrato das ferramentas manuais: applyManualSpreadFix e
  *   applyManualOcrRegions (ver documentação de cada função).
  * - Leitura de sumário nativo (Outline) e divisão temporária em cache privada
@@ -19,6 +24,9 @@
 import { startBackgroundTask } from '../ai/ai-background-controller.js';
 import { invalidateLibraryCache } from './library-service.js';
 import { sanitizeUserMessage } from '../core/user-facing-error.js';
+import {
+  summarizePdfCorrectionResult
+} from '../ai/library-pdf-layout-classification.js';
 
 // Mensagem/nota vinda do nativo só sai deste serviço saneada: pt-BR passa
 // intacta; exceção crua vira explicação em pt-BR (detalhe só no console).
@@ -30,6 +38,102 @@ function cleanNativeNote(note, fallback) {
 function cleanNativeMessage(res, fallback) {
   if (!res || typeof res !== 'object' || !('message' in res)) return res;
   return { ...res, message: cleanNativeNote(res.message, fallback) };
+}
+
+// Relato folha a folha do nativo só sai daqui saneado: motivo em pt-BR
+// passa intacto, exceção crua vira explicação em pt-BR com a folha.
+function cleanSheetReport(raw) {
+  if (!Array.isArray(raw)) return raw;
+  return raw.map((item) => {
+    if (!item || typeof item !== 'object') {
+      return typeof item === 'string'
+        ? cleanNativeNote(item,
+          'folha mantida inteira por dúvida; use a correção local ou a edição manual')
+        : item;
+    }
+    const clean = { ...item };
+    for (const key of ['reason', 'message', 'note', 'detail']) {
+      if (key in clean) {
+        clean[key] = cleanNativeNote(clean[key],
+          'folha mantida inteira por dúvida; use a correção local ou a edição manual');
+      }
+    }
+    return clean;
+  });
+}
+
+/**
+ * Anexa ao retorno nativo o veredito completo × parcial e o relato pt-BR
+ * com contagens (folhas separadas/restantes com motivo, páginas com
+ * texto). A mensagem exibida é sempre o relato validado — mensagem do
+ * nativo dizendo "sucesso" não apresenta parcial como completo; ela fica
+ * em `nativeMessage` só para log. `ok` só é verdadeiro se completo
+ * (manual preserva o `ok` nativo para o editor não descartar o PDF
+ * parcial já salvo, mas a mensagem diz parcial com todas as letras).
+ */
+function withCorrectionVerdict(res, context, { keepNativeOk = false } = {}) {
+  if (!res || typeof res !== 'object') return res;
+  const cleanRes = {
+    ...res,
+    sheetReport: cleanSheetReport(res.sheetReport),
+    ocrFailureReport: cleanSheetReport(res.ocrFailureReport),
+    incompleteReasons: Array.isArray(res.incompleteReasons)
+      ? res.incompleteReasons.map((r) => cleanNativeNote(r,
+        'correção parcial: confira as folhas pendentes'))
+      : res.incompleteReasons
+  };
+  const summary = summarizePdfCorrectionResult(cleanRes, context);
+  const nativeMessage = cleanNativeNote(res.message, '');
+  return {
+    ...cleanRes,
+    ok: keepNativeOk ? Boolean(res.ok) : summary.complete,
+    complete: summary.complete,
+    partial: summary.partial,
+    remainingSpreadSheets: summary.remainingSpreadSheets,
+    remainingRotatedSheets: summary.remainingRotatedSheets,
+    remainingLandscapePages: summary.remainingLandscapePages,
+    pagesWithoutText: summary.pagesWithoutText,
+    incompleteReasons: summary.incompleteReasons,
+    uncertainSpreadPages: summary.uncertainSpreadPages,
+    separatedSheets: summary.separatedSheets,
+    textLayerPages: summary.textLayerPages,
+    pagesOcred: summary.pagesOcred,
+    failedPages: summary.failedPages,
+    needsStage3: summary.needsStage3,
+    missingTextLayer: summary.missingTextLayer,
+    manualEligible: summary.manualEligible,
+    sheetReport: summary.sheetReport,
+    sheetReportSummary: summary.sheetReportSummary,
+    correctionSummary: summary,
+    nativeMessage,
+    message: summary.report
+  };
+}
+
+// Contexto do que era esperado (etapas 1-3) a partir do livro/opções:
+// é o que permite barrar saída sem OCR ou com folha dupla restante.
+function correctionContext(bookOrOptions, options, operation) {
+  const book = bookOrOptions && typeof bookOrOptions === 'object'
+    ? bookOrOptions : {};
+  const opts = options && typeof options === 'object' ? options : {};
+  const ocrStatus = String(opts.ocrStatus || book.ocrStatus || '');
+  const needsOcr = opts.needsOcr !== undefined
+    ? Boolean(opts.needsOcr)
+    : Boolean(book.needsLocalText || book.stage3NativeOcr ||
+      ocrStatus === 'needs_ocr' || ocrStatus === 'needs_local' ||
+      ocrStatus === 'needs_ai' || Number(book.failedPages) > 0 ||
+      book.missingTextLayer);
+  return {
+    operation,
+    needsOcr,
+    ocrStatus,
+    expectedSpreadSheets: Math.max(0, Math.trunc(Number(
+      opts.expectedSpreadSheets ?? book.spreadPagesCount ??
+      book.remainingSpreadSheets) || 0)),
+    expectedRotatedSheets: Math.max(0, Math.trunc(Number(
+      opts.expectedRotatedSheets ?? book.rotatedSpreadPagesCount ??
+      book.remainingRotatedSheets) || 0))
+  };
 }
 
 function getPlugin() {
@@ -499,28 +603,39 @@ export const SINGLE_VERTICAL_NOT_ROTATED_MSG =
  * fica inteira e é reportada. Página simples vertical nunca é cortada.
  * Salva na pasta de destino escolhida, registra na Biblioteca herdando a
  * classificação Pessoal e oculta o original somente sem folhas duvidosas.
+ * options aceita needsOcr/ocrStatus/expectedSpreadSheets/
+ * expectedRotatedSheets (auditoria do livro): sem texto nativo, o
+ * resultado é parcial até a etapa 3, relatado com contagens.
  */
-export async function splitDoublePagesToNewPdf(path, {
-  rightToLeft = false,
-  outputDir = '',
-  categoryPath = ''
-} = {}) {
+export async function splitDoublePagesToNewPdf(path, options = {}) {
+  const {
+    rightToLeft = false,
+    outputDir = '',
+    categoryPath = ''
+  } = options || {};
   const plugin = requirePlugin();
   if (typeof plugin.splitDoublePagesToNewPdf !== 'function') {
     throw new Error('Separador de páginas duplas disponível apenas no APK Android atualizado.');
   }
+  // Etapa 3 obrigatória quando falta texto: as flags vão ao nativo (para
+  // ele não ocultar o original nem marcar pronto sem OCR) e o retorno é
+  // validado aqui — separador sozinho em livro escaneado é parcial.
+  const context = correctionContext(options, options, 'separator');
   const res = await plugin.splitDoublePagesToNewPdf({
     path: String(path || ''),
     rightToLeft: Boolean(rightToLeft),
     outputDir: normalizePdfOutputDir(outputDir) || getEffectivePdfOutputDir(),
-    categoryPath: String(categoryPath || '')
+    categoryPath: String(categoryPath || ''),
+    needsOcr: context.needsOcr,
+    needsStage3: context.needsOcr,
+    ocrStatus: context.ocrStatus,
+    expectedSpreadSheets: context.expectedSpreadSheets,
+    expectedRotatedSheets: context.expectedRotatedSheets
   });
   if (res && res.created) {
     invalidateLibraryCache({ keepCovers: true });
   }
-  return cleanNativeMessage(res, res && res.created
-    ? 'Páginas duplas separadas localmente. O original foi preservado.'
-    : 'O separador não criou um novo PDF neste livro. Tente de novo; se repetir, use Editar manualmente.');
+  return withCorrectionVerdict(res, context);
 }
 
 export async function fixPdfOrientationAndSpreads(path, options = {}) {
@@ -858,8 +973,11 @@ export async function recordLocalCorrectionAttempt(path, {
  * a auditoria já feita. Salva na pasta de destino, registra herdando a
  * classificação Pessoal e oculta o original só sem dúvida/falha pendente.
  * options: { rightToLeft, outputDir, categoryPath, onProgress({page,totalPages,stage}) }
- * Retorna { ok, created, outputPath, message, pagesOcred, failedPages,
- *           uncertainSpreadPages, manualEligible, result }.
+ * Retorna { ok, created, complete, partial, outputPath, message (relato
+ *           pt-BR completo × parcial com contagens), pagesOcred,
+ *           textLayerPages, remainingSpreadSheets, sheetReport,
+ *           sheetReportSummary, failedPages, uncertainSpreadPages,
+ *           manualEligible, result }.
  */
 export async function correctPdfLocally(book, options = {}) {
   const plugin = requirePlugin();
@@ -868,20 +986,30 @@ export async function correctPdfLocally(book, options = {}) {
   }
   const unsubscribe = subscribeLocalProgress(plugin, options.onProgress);
   try {
+    const context = correctionContext(book, options, 'local');
     const res = await plugin.correctPdfLocally({
       path: bookPathOf(book),
       rightToLeft: Boolean(options.rightToLeft),
       outputDir: normalizePdfOutputDir(options.outputDir) || getEffectivePdfOutputDir(),
-      categoryPath: bookCategoryOf(book, options)
+      categoryPath: bookCategoryOf(book, options),
+      needsOcr: context.needsOcr,
+      needsStage3: context.needsOcr,
+      ocrStatus: context.ocrStatus,
+      expectedSpreadSheets: context.expectedSpreadSheets,
+      expectedRotatedSheets: context.expectedRotatedSheets,
+      uncertainSpreadPages: Math.max(0, Math.trunc(Number(
+        options.uncertainSpreadPages ??
+        (book && book.uncertainSpreadPagesCount)) || 0)),
+      failedPages: Math.max(0, Math.trunc(Number(
+        options.failedPages ?? (book && book.failedPages)) || 0))
     });
     if (res && res.created) {
       invalidateLibraryCache({ keepCovers: true });
     }
-    return cleanNativeMessage(res, res && res.manualEligible
-      ? 'A correção local não resolveu tudo neste livro. Tente de novo; se repetir, use Editar manualmente.'
-      : (res && res.created
-        ? 'Correção local concluída. O original foi preservado.'
-        : 'A correção local falhou numa folha deste livro. Tente de novo; se repetir, use Editar manualmente.'));
+    // Sem camada de texto confirmada em livro que precisava de OCR, ou
+    // com folha dupla restante/dúvida, o veredito é parcial — o livro
+    // não vira pronto nem o original some como completo.
+    return withCorrectionVerdict(res, context);
   } finally {
     unsubscribe();
   }
@@ -943,12 +1071,26 @@ export async function applyManualSpreadFix(book, specs, options = {}) {
     if (res && res.created) {
       invalidateLibraryCache({ keepCovers: true });
     }
+    // Manual de duplas também é validado: folha restante/dúvida ou falta
+    // da etapa 3 (livro sem texto) é parcial relatado, nunca completo.
+    const verdict = withCorrectionVerdict(
+      { ...res, created: Boolean(res && (res.created || res.ok)) },
+      correctionContext(book, options, 'manual'),
+      { keepNativeOk: true });
     return {
       ok: Boolean(res && res.ok),
       outputPath: String((res && res.outputPath) || ''),
-      message: cleanNativeNote(res && res.message,
-        'A correção manual não pôde ser concluída. Suas marcações foram preservadas para tentar de novo.'),
+      message: (res && (res.created || res.ok))
+        ? verdict.message
+        : cleanNativeNote(res && res.message,
+          'A correção manual não pôde ser concluída. Suas marcações foram preservadas para tentar de novo.'),
       created: Boolean(res && res.created),
+      complete: verdict.complete,
+      partial: verdict.partial,
+      remainingSpreadSheets: verdict.remainingSpreadSheets,
+      textLayerPages: verdict.textLayerPages,
+      sheetReportSummary: verdict.sheetReportSummary,
+      manualEligible: verdict.manualEligible,
       outputPages: Number(res && res.outputPages) || 0,
       fileName: String((res && res.fileName) || '')
     };
@@ -1002,13 +1144,25 @@ export async function applyManualOcrRegions(book, regionsByPage, options = {}) {
     if (res && res.created) {
       invalidateLibraryCache({ keepCovers: true });
     }
+    const verdict = withCorrectionVerdict(
+      { ...res, created: Boolean(res && (res.created || res.ok)) },
+      correctionContext(book, { ...options, needsOcr: true }, 'manual-ocr'),
+      { keepNativeOk: true });
     return {
       ok: Boolean(res && res.ok),
       outputPath: String((res && res.outputPath) || ''),
-      message: cleanNativeNote(res && res.message,
-        'O OCR manual por regiões não pôde ser concluído. Suas marcações foram preservadas para tentar de novo.'),
+      message: (res && (res.created || res.ok))
+        ? verdict.message
+        : cleanNativeNote(res && res.message,
+          'O OCR manual por regiões não pôde ser concluído. Suas marcações foram preservadas para tentar de novo.'),
       pagesOcred: Number(res && res.pagesOcred) || 0,
       created: Boolean(res && res.created),
+      complete: verdict.complete,
+      partial: verdict.partial,
+      remainingSpreadSheets: verdict.remainingSpreadSheets,
+      textLayerPages: verdict.textLayerPages,
+      sheetReportSummary: verdict.sheetReportSummary,
+      manualEligible: verdict.manualEligible,
       fileName: String((res && res.fileName) || '')
     };
   } finally {
