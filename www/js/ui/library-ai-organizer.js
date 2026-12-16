@@ -232,7 +232,7 @@ export async function openLibraryAiOrganizerModal({
     tab: 'pending',
     batchScope: initialBatch.scope || 'pending',
     overwriteAiSplitParts: true,
-    step1Open: true,
+    step1Open: false,
     step2Open: true,
     personalFilter: String(initialPersonal || ''),
     searchQuery: '',
