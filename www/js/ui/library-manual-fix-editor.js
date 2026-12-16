@@ -49,6 +49,27 @@
 import * as pdfOcrService from '../formats/library-pdf-ocr-service.js';
 import { getEffectivePdfOutputDir } from '../formats/library-pdf-ocr-service.js';
 import { openPdfBook, renderPdfBookPage } from '../formats/library-service.js';
+import { sanitizeUserMessage } from '../core/user-facing-error.js';
+
+// Ordenação de páginas à prova de NaN: índice inválido nunca vira chave
+// de marcação nem quebra a ordem (comparador com NaN é indefinido).
+function safePageIndex(value) {
+  const n = Math.trunc(Number(value));
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+function comparePageIndexes(a, b) {
+  const na = safePageIndex(a);
+  const nb = safePageIndex(b);
+  if (na === null && nb === null) return 0;
+  if (na === null) return 1;
+  if (nb === null) return -1;
+  return na - nb;
+}
+function sortedPageEntries(map) {
+  return [...map.entries()]
+    .filter(([pageIndex]) => safePageIndex(pageIndex) !== null)
+    .sort((a, b) => comparePageIndexes(a[0], b[0]));
+}
 
 const MODES = [
   { id: 'rotated', label: 'Folha virada' },
@@ -304,7 +325,7 @@ export function openLibraryManualFixEditor({
     // ------------------------------------------------------------------
     async function loadPage(pageIndex) {
       const seq = ++loadSeq;
-      state.pageIndex = Math.max(0, pageIndex);
+      state.pageIndex = safePageIndex(pageIndex) ?? state.pageIndex;
       state.loadError = '';
       if (imageCache.has(state.pageIndex)) {
         state.imageUrl = imageCache.get(state.pageIndex);
@@ -333,15 +354,17 @@ export function openLibraryManualFixEditor({
         if (closed || seq !== loadSeq) return;
         const url = (res && (res.imageUrl || res.dataUrl)) || '';
         if (!res || res.ok === false || !url) {
-          throw new Error((res && res.message) ||
-            'Não foi possível renderizar esta página. Verifique se o PDF abre no leitor e tente de novo.');
+          throw new Error(sanitizeUserMessage(res && res.message, {
+            fallback: 'Não foi possível renderizar esta página. Verifique se o PDF abre no leitor e tente de novo.'
+          }));
         }
         imageCache.set(state.pageIndex, url);
         state.imageUrl = url;
       } catch (err) {
         if (closed || seq !== loadSeq) return;
-        state.loadError = (err && err.message) ||
-          'Não foi possível renderizar esta página neste aparelho.';
+        state.loadError = sanitizeUserMessage(err, {
+          fallback: 'Não foi possível renderizar esta página neste aparelho. Toque em Tentar de novo; se repetir, verifique se o PDF abre no leitor.'
+        });
         state.imageUrl = '';
       } finally {
         if (!closed && seq === loadSeq) {
@@ -359,9 +382,11 @@ export function openLibraryManualFixEditor({
     function currentRegions() { return state.ocr.get(state.pageIndex) || []; }
 
     function markedPagesForMode() {
-      if (state.mode === 'spread') return [...state.spread.keys()];
-      if (state.mode === 'rotated') return [...state.rotated.keys()];
-      return [...state.ocr.entries()].filter(([, r]) => r.length).map(([p]) => p);
+      if (state.mode === 'spread') return [...state.spread.keys()].filter((p) => safePageIndex(p) !== null);
+      if (state.mode === 'rotated') return [...state.rotated.keys()].filter((p) => safePageIndex(p) !== null);
+      return [...state.ocr.entries()]
+        .filter(([p, r]) => safePageIndex(p) !== null && r.length)
+        .map(([p]) => p);
     }
 
     function setWholeSheet() {
@@ -441,7 +466,7 @@ export function openLibraryManualFixEditor({
     }
 
     function panelHtml() {
-      const marked = markedPagesForMode().sort((a, b) => a - b);
+      const marked = markedPagesForMode().sort(comparePageIndexes);
       const markedHtml = marked.length
         ? `<div class="lmfe-row"><span><strong>Páginas marcadas nesta ferramenta:</strong></span>
             ${marked.map((p) => `<button type="button" class="lib-chip${p === state.pageIndex ? ' is-active' : ''}" data-lmfe-goto="${p}">${p + 1}</button>`).join('')}
@@ -997,8 +1022,7 @@ export function openLibraryManualFixEditor({
     // ------------------------------------------------------------------
     function buildSpreadSpecs() {
       if (state.mode === 'spread') {
-        return [...state.spread.entries()]
-          .sort((a, b) => a[0] - b[0])
+        return sortedPageEntries(state.spread)
           .map(([pageIndex, spec]) => ({
             pageIndex,
             mode: 'spread',
@@ -1008,8 +1032,7 @@ export function openLibraryManualFixEditor({
             topHalf: null
           }));
       }
-      return [...state.rotated.entries()]
-        .sort((a, b) => a[0] - b[0])
+      return sortedPageEntries(state.rotated)
         .map(([pageIndex, spec]) => ({
           pageIndex,
           mode: 'rotated',
@@ -1030,7 +1053,7 @@ export function openLibraryManualFixEditor({
         (state.mode === 'ocr'
           ? [...state.ocr.values()].reduce((n, r) => n + r.length, 0)
           : markedPagesForMode().length);
-      const pages = markedPagesForMode().sort((a, b) => a - b);
+      const pages = markedPagesForMode().sort(comparePageIndexes);
       if (!pages.length) {
         onToast('Marque pelo menos uma página antes de aplicar.');
         return;
@@ -1062,9 +1085,8 @@ export function openLibraryManualFixEditor({
           if (typeof fn !== 'function') {
             throw new Error('O OCR manual por regiões ainda não está disponível nesta versão do aplicativo. Suas marcações foram preservadas; nada foi enviado para IA.');
           }
-          const regionsByPage = [...state.ocr.entries()]
+          const regionsByPage = sortedPageEntries(state.ocr)
             .filter(([, regions]) => regions.length)
-            .sort((a, b) => a[0] - b[0])
             .map(([pageIndex, regions]) => ({
               pageIndex,
               regions: regions.map((r) => normalizeBox(r))
@@ -1079,27 +1101,32 @@ export function openLibraryManualFixEditor({
         }
 
         if (!res || res.ok === false) {
-          throw new Error((res && res.message) ||
-            'A correção manual não pôde ser concluída. Suas marcações foram preservadas para tentar de novo.');
+          throw new Error(sanitizeUserMessage(res && res.message, {
+            fallback: 'A correção manual não pôde ser concluída. Suas marcações foram preservadas para tentar de novo.'
+          }));
         }
 
         const dest = res.outputPath ? ` Salvo em: ${res.outputPath}` : '';
         const ocrInfo = state.mode === 'ocr' && Number(res.pagesOcred) > 0
           ? ` ${res.pagesOcred} página(s) com OCR local.`
           : '';
-        onToast(`${res.message || 'Correção manual concluída localmente.'}${ocrInfo}${dest}`);
+        const doneMsg = sanitizeUserMessage(res.message, {
+          fallback: 'Correção manual concluída localmente. O original foi preservado.'
+        });
+        onToast(`${doneMsg}${ocrInfo}${dest}`);
         close({
           applied: true,
           outputPath: res.outputPath || '',
-          message: res.message || '',
+          message: doneMsg,
           pagesOcred: Number(res.pagesOcred) || 0
         });
       } catch (err) {
         // Erro visível, marcações preservadas para tentar de novo.
         state.applying = false;
         state.statusMsg = '';
-        state.applyError = (err && err.message) ||
-          'Falha ao aplicar a correção manual. Suas marcações foram preservadas para tentar de novo.';
+        state.applyError = sanitizeUserMessage(err, {
+          fallback: 'Falha ao aplicar a correção manual. Suas marcações foram preservadas para tentar de novo.'
+        });
         render();
       }
     }

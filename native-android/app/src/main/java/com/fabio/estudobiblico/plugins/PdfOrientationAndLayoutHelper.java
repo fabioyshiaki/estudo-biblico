@@ -541,6 +541,25 @@ public final class PdfOrientationAndLayoutHelper {
         while (trimR < maxTrimX && columnInkDensity(ink, bw, bh, bw - 1 - trimR) >= 0.55f) trimR++;
         while (trimT < maxTrimY && rowInkDensity(ink, bw, trimT) >= 0.55f) trimT++;
         while (trimB < maxTrimY && rowInkDensity(ink, bw, bh - 1 - trimB) >= 0.55f) trimB++;
+
+        // Faixa CINZA MÉDIA/gradiente de scanner (caso real: faixa cinza na
+        // borda direita que continuava nas páginas geradas): luminância
+        // acima do teto de tinta (155), então não é "tinta", não dispara o
+        // aparo sólido acima e sobrava no recorte. Aqui a faixa é detectada
+        // pela luminância: colunas/linhas contíguas a partir da borda com
+        // média uniformemente abaixo do papel, pouca variação e quase
+        // nenhum pixel de texto. Margem de papel tem média = papel (para);
+        // coluna com texto tem pixel escuro/variação (para antes dela) —
+        // o aparo não come margem nem texto.
+        int paperLum = paperLuminance(lumHist, pixels.length);
+        if (paperLum >= 150) {
+            float[][] colStats = axisLuminanceStats(lums, bw, bh, true);
+            float[][] rowStats = axisLuminanceStats(lums, bw, bh, false);
+            trimL = extendGrayBandTrim(colStats, trimL, 1, maxTrimX, paperLum);
+            trimR = extendGrayBandTrim(colStats, trimR, -1, maxTrimX, paperLum);
+            trimT = extendGrayBandTrim(rowStats, trimT, 1, maxTrimY, paperLum);
+            trimB = extendGrayBandTrim(rowStats, trimB, -1, maxTrimY, paperLum);
+        }
         if (bw - trimL - trimR < bw * 0.55f) { trimL = 0; trimR = 0; }
         if (bh - trimT - trimB < bh * 0.70f) { trimT = 0; trimB = 0; }
         float trimLeftFrac = (float) (x0 + trimL) / (float) w;
@@ -763,6 +782,81 @@ public final class PdfOrientationAndLayoutHelper {
         return (float) n / (float) bw;
     }
 
+    /** Luminância do papel: percentil 85 (o fundo domina a folha). */
+    private static int paperLuminance(int[] hist, int total) {
+        if (total <= 0) return 255;
+        long target = Math.round(total * 0.85d);
+        long acc = 0;
+        for (int i = 0; i < 256; i++) {
+            acc += hist[i];
+            if (acc >= target) return i;
+        }
+        return 255;
+    }
+
+    /**
+     * Estatísticas por coluna (columns=true) ou por linha: [0]=média de
+     * luminância, [1]=desvio-padrão, [2]=fração de pixels escuros de texto
+     * (luminância < 140). Uma passada sobre os pixels já lidos.
+     */
+    private static float[][] axisLuminanceStats(int[] lums, int bw, int bh, boolean columns) {
+        int n = columns ? bw : bh;
+        int per = Math.max(1, columns ? bh : bw);
+        double[] sum = new double[n];
+        double[] sumSq = new double[n];
+        int[] dark = new int[n];
+        for (int y = 0; y < bh; y++) {
+            int base = y * bw;
+            for (int x = 0; x < bw; x++) {
+                int lum = lums[base + x];
+                int idx = columns ? x : y;
+                sum[idx] += lum;
+                sumSq[idx] += (double) lum * (double) lum;
+                if (lum < 140) dark[idx]++;
+            }
+        }
+        float[][] stats = new float[3][n];
+        for (int i = 0; i < n; i++) {
+            double mean = sum[i] / per;
+            double var = Math.max(0d, (sumSq[i] / per) - (mean * mean));
+            stats[0][i] = (float) mean;
+            stats[1][i] = (float) Math.sqrt(var);
+            stats[2][i] = (float) dark[i] / (float) per;
+        }
+        return stats;
+    }
+
+    /**
+     * Estende o aparo de uma borda sobre a faixa cinza média/gradiente.
+     * Só anda enquanto a coluna/linha for faixa: média bem abaixo do
+     * papel, uniforme e sem texto. Depois de uma faixa já estabelecida,
+     * aceita a cauda do gradiente (média ainda abaixo do papel, uniforme
+     * e sem texto) até encostar na margem de papel. Sem faixa no início,
+     * não apara nada além do que o aparo sólido já fez.
+     */
+    private static int extendGrayBandTrim(
+        float[][] stats, int currentTrim, int dir, int maxTrim, int paperLum
+    ) {
+        int len = stats[0].length;
+        int trim = currentTrim;
+        int bandStart = trim;
+        while (trim < maxTrim) {
+            int idx = dir > 0 ? trim : (len - 1 - trim);
+            if (idx < 0 || idx >= len) break;
+            float mean = stats[0][idx];
+            float std = stats[1][idx];
+            float darkFrac = stats[2][idx];
+            boolean strongBand = mean <= paperLum - 22f && std <= 38f && darkFrac <= 0.04f;
+            boolean gradientTail = trim - bandStart >= Math.max(3, len / 250)
+                && mean <= paperLum - 10f && std <= 30f && darkFrac <= 0.02f;
+            if (!strongBand && !gradientTail) break;
+            trim++;
+        }
+        // Faixa fina demais (ruído de borda) não justifica aparo novo.
+        if (trim - bandStart < Math.max(2, len / 400)) return currentTrim;
+        return trim;
+    }
+
     private static int otsuThreshold(int[] hist, int total) {
         if (total <= 0) return 185;
         long sumAll = 0;
@@ -846,10 +940,19 @@ public final class PdfOrientationAndLayoutHelper {
             int w = workBmp.getWidth();
             int h = workBmp.getHeight();
             int gutterX = Math.round(w * ink.gutterFraction);
+            // OCR das metades já fora da faixa de scanner aparada: faixa
+            // cinza dentro da região degradava a leitura da metade da borda.
+            int regionX0 = Math.min(gutterX - 40, Math.round(w * ink.trimLeftFraction));
+            int regionX1 = Math.max(gutterX + 40, Math.round(w * (1f - ink.trimRightFraction)));
+            int regionY0 = Math.round(h * ink.trimTopFraction);
+            int regionH = Math.max(40, Math.round(h * (1f - ink.trimBottomFraction)) - regionY0);
+            regionX0 = Math.max(0, regionX0);
+            regionX1 = Math.min(w, regionX1);
             int leftLetters = countOcrLettersInRegion(recognizer, ocrLock, workBmp,
-                0, 0, Math.max(40, gutterX), h);
+                regionX0, regionY0, Math.max(40, gutterX - regionX0), regionH);
             int rightLetters = countOcrLettersInRegion(recognizer, ocrLock, workBmp,
-                Math.min(w - 40, gutterX), 0, w - Math.min(w - 40, gutterX), h);
+                Math.min(w - 40, gutterX), regionY0,
+                Math.max(40, regionX1 - Math.min(w - 40, gutterX)), regionH);
 
             boolean bothText = leftLetters >= 24 && rightLetters >= 24
                 && Math.min(leftLetters, rightLetters)
@@ -1075,6 +1178,29 @@ public final class PdfOrientationAndLayoutHelper {
         Object ocrLock,
         int preferredAddCW
     ) {
+        return detectScannedPageOrientation(renderer, pageIdx0Based,
+            recognizer, ocrLock, preferredAddCW, false);
+    }
+
+    /**
+     * @param sparseSidewaysOk true só para folha candidata a dupla girada
+     *        (primeiras folhas / proporção de dupla girada): folha de rosto
+     *        esparsa tem poucas letras e nunca alcançava os limiares normais
+     *        (14-34 letras), então a orientação lateral não era confirmada e
+     *        a folha sumia da etapa 1 sem virar nem dúvida. Com poucos
+     *        letras mas vantagem clara do giro lateral sobre a leitura em
+     *        pé, confirma a ORIENTAÇÃO — quem decide o corte continua sendo
+     *        a confirmação das duas metades + calha; sem ela, é dúvida
+     *        para o manual, nunca corte.
+     */
+    public static OrientationResult detectScannedPageOrientation(
+        PdfRenderer renderer,
+        int pageIdx0Based,
+        TextRecognizer recognizer,
+        Object ocrLock,
+        int preferredAddCW,
+        boolean sparseSidewaysOk
+    ) {
         if (renderer == null || pageIdx0Based < 0 || pageIdx0Based >= renderer.getPageCount()) {
             return new OrientationResult(0, 0, false);
         }
@@ -1118,8 +1244,15 @@ public final class PdfOrientationAndLayoutHelper {
                 int hint = first.hintAddCW;
                 EvalScore hintEval = evaluateRotatedBitmap(baseBmp, recognizer, ocrLock, hint);
                 tested[hint / 90] = hintEval;
+                boolean hintSideways = hint == 90 || hint == 270;
                 if (hintEval.uprightLetters >= 18 &&
                     hintEval.uprightScore >= Math.max(first.uprightScore * 1.25f, 14f)) {
+                    return new OrientationResult(hint, hintEval.uprightLetters, true);
+                }
+                if (sparseSidewaysOk && hintSideways
+                    && hintEval.uprightLetters >= 8
+                    && hintEval.uprightScore >= Math.max(first.uprightScore * 1.6f, 9f)
+                    && first.uprightLetters <= hintEval.uprightLetters) {
                     return new OrientationResult(hint, hintEval.uprightLetters, true);
                 }
             }
@@ -1148,6 +1281,18 @@ public final class PdfOrientationAndLayoutHelper {
             }
 
             if (best == null || best.uprightLetters < 14) {
+                // Folha de rosto girada esparsa: poucas letras no total,
+                // mas o giro lateral lê e a leitura em pé não.
+                if (sparseSidewaysOk && best != null
+                    && (best.cwRot == 90 || best.cwRot == 270)
+                    && best.uprightLetters >= 8) {
+                    float base0 = zeroScore != null ? zeroScore.uprightScore : 0f;
+                    int zeroLetters = zeroScore != null ? zeroScore.uprightLetters : 0;
+                    if (best.uprightScore >= Math.max(base0 * 1.6f, 9f)
+                        && zeroLetters <= best.uprightLetters) {
+                        return new OrientationResult(best.cwRot, best.uprightLetters, true);
+                    }
+                }
                 return new OrientationResult(0, best != null ? best.uprightLetters : 0, false);
             }
 
@@ -1446,15 +1591,60 @@ public final class PdfOrientationAndLayoutHelper {
         return bestX;
     }
 
+    /**
+     * Coordenada segura para ordenação: NaN/Infinity (caixa vinda de OCR ou
+     * de texto digital degenerado) nunca pode entrar no comparador — NaN
+     * quebra qualquer ordem e o TimSort responde com
+     * IllegalArgumentException ("Comparison method violates its general
+     * contract!"), que já subiu crua para a tela na correção local.
+     */
+    private static float safeCoord(float v, float fallback) {
+        if (Float.isNaN(v)) return fallback;
+        if (v == Float.POSITIVE_INFINITY) return 2f;
+        if (v == Float.NEGATIVE_INFINITY) return -1f;
+        return v;
+    }
+
+    /**
+     * Ordem de leitura com ORDEM TOTAL consistente.
+     *
+     * O comparador antigo era por tolerância de linha
+     * (|a.y-b.y| <= tol ? comparar x : comparar y). Tolerância não é
+     * transitiva: com a≈b e b≈c na mesma "linha", mas a bem acima de c,
+     * o x invertido cria ciclo a<b<c<a e, com muitas caixas, o TimSort
+     * lança IllegalArgumentException. Aqui cada caixa recebe uma chave
+     * própria (função só dela): linha quantizada a partir do centro
+     * vertical, depois x, y, w, h e texto como desempates. Chave por
+     * caixa = ordem total, sem ciclo possível, qualquer que seja o
+     * conjunto de caixas. A quantização (~1,2% da altura da página,
+     * menor que uma linha de corpo de livro) mantém caixas da mesma
+     * linha juntas ordenadas por x; caixa exatamente na fronteira pode
+     * cair na linha vizinha, o que só troca a ordem de leitura de uma
+     * linha — nunca quebra a ordenação.
+     */
     private static void sortSimpleReadingOrder(List<TextBox> list) {
         Collections.sort(list, new Comparator<TextBox>() {
             @Override
             public int compare(TextBox a, TextBox b) {
-                float tol = Math.max(0.006f, Math.min(a.h, b.h) * 0.55f);
-                if (Math.abs(a.y - b.y) <= tol) {
-                    return Float.compare(a.x, b.x);
-                }
-                return Float.compare(a.y, b.y);
+                int c = Long.compare(lineKey(a), lineKey(b));
+                if (c != 0) return c;
+                c = Float.compare(safeCoord(a.x, 0f), safeCoord(b.x, 0f));
+                if (c != 0) return c;
+                c = Float.compare(safeCoord(a.y, 1f), safeCoord(b.y, 1f));
+                if (c != 0) return c;
+                c = Float.compare(safeCoord(a.w, 0f), safeCoord(b.w, 0f));
+                if (c != 0) return c;
+                c = Float.compare(safeCoord(a.h, 0f), safeCoord(b.h, 0f));
+                if (c != 0) return c;
+                String ta = a.text == null ? "" : a.text;
+                String tb = b.text == null ? "" : b.text;
+                return ta.compareTo(tb);
+            }
+
+            private long lineKey(TextBox box) {
+                float centerY = safeCoord(box.y, 1f)
+                    + (safeCoord(box.h, 0f) * 0.5f);
+                return Math.round(centerY / 0.012f);
             }
         });
     }
@@ -1468,8 +1658,10 @@ public final class PdfOrientationAndLayoutHelper {
             String t = b.text.trim();
             if (t.isEmpty()) continue;
             if (prev != null) {
-                float tol = Math.max(0.006f, Math.min(prev.h, b.h) * 0.55f);
-                boolean sameLine = Math.abs(b.y - prev.y) <= tol && b.x >= prev.x;
+                float tol = Math.max(0.006f,
+                    Math.min(safeCoord(prev.h, 0f), safeCoord(b.h, 0f)) * 0.55f);
+                boolean sameLine = Math.abs(safeCoord(b.y, 1f) - safeCoord(prev.y, 1f)) <= tol
+                    && safeCoord(b.x, 0f) >= safeCoord(prev.x, 0f);
                 if (sameLine) {
                     sb.append(' ');
                 } else {

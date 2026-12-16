@@ -18,6 +18,19 @@
 
 import { startBackgroundTask } from '../ai/ai-background-controller.js';
 import { invalidateLibraryCache } from './library-service.js';
+import { sanitizeUserMessage } from '../core/user-facing-error.js';
+
+// Mensagem/nota vinda do nativo só sai deste serviço saneada: pt-BR passa
+// intacta; exceção crua vira explicação em pt-BR (detalhe só no console).
+// Nota/mensagem vazia continua vazia — quem chama tem o texto padrão.
+function cleanNativeNote(note, fallback) {
+  return sanitizeUserMessage(note, { fallback, emptyFallback: '' });
+}
+
+function cleanNativeMessage(res, fallback) {
+  if (!res || typeof res !== 'object' || !('message' in res)) return res;
+  return { ...res, message: cleanNativeNote(res.message, fallback) };
+}
 
 function getPlugin() {
   if (typeof window === 'undefined') return null;
@@ -308,7 +321,9 @@ export async function extractPdfRangeWithControls(path, {
     return result;
   } catch (err) {
     if (ownsBgTask && (!err || err.code !== 'ABORTED')) {
-      bgTask.fail((err && err.message) || 'Falha na extração/OCR off-line do PDF.');
+      bgTask.fail(sanitizeUserMessage(err, {
+        fallback: 'Falha na extração/OCR off-line do PDF. Tente de novo; se repetir, verifique se o PDF abre no leitor.'
+      }));
     }
     throw err;
   }
@@ -382,10 +397,18 @@ export async function clearPdfTextCache(path = '') {
 
 export async function auditPdfOffline(path, { forceRefresh = false } = {}) {
   const plugin = requirePlugin();
-  return plugin.auditPdfOffline({
+  const res = await plugin.auditPdfOffline({
     path: String(path || ''),
     forceRefresh: Boolean(forceRefresh)
   });
+  if (res && typeof res === 'object' && 'note' in res) {
+    return {
+      ...res,
+      note: cleanNativeNote(res.note,
+        'A verificação off-line falhou neste livro. Ele foi encaminhado para a correção local; se repetir, use Editar manualmente.')
+    };
+  }
+  return res;
 }
 
 export async function markPdfAuditStatus(path, {
@@ -395,16 +418,22 @@ export async function markPdfAuditStatus(path, {
   clearRotation = false
 } = {}) {
   const plugin = getPlugin();
+  const cleanNote = cleanNativeNote(note,
+    'A verificação off-line falhou neste livro. Ele foi encaminhado para a correção local; se repetir, use Editar manualmente.');
   if (!plugin || typeof plugin.markPdfAuditStatus !== 'function') {
-    return { ok: false, path: String(path || ''), ocrStatus: String(ocrStatus || 'needs_local'), note: String(note || '') };
+    return { ok: false, path: String(path || ''), ocrStatus: String(ocrStatus || 'needs_local'), note: cleanNote };
   }
-  return plugin.markPdfAuditStatus({
+  const res = await plugin.markPdfAuditStatus({
     path: String(path || ''),
     ocrStatus: String(ocrStatus || ''),
-    note: String(note || ''),
+    note: cleanNote,
     clearSpread: Boolean(clearSpread),
     clearRotation: Boolean(clearRotation)
   });
+  if (res && typeof res === 'object' && 'note' in res) {
+    return { ...res, note: cleanNativeNote(res.note, cleanNote) };
+  }
+  return res;
 }
 
 export async function listPdfAuditStatuses(status = 'all') {
@@ -427,7 +456,20 @@ export async function listPdfAuditStatuses(status = 'all') {
       items: []
     };
   }
-  return plugin.listPdfAuditStatuses({ status: String(status || 'all') });
+  const res = await plugin.listPdfAuditStatuses({ status: String(status || 'all') });
+  if (res && Array.isArray(res.items)) {
+    return {
+      ...res,
+      items: res.items.map((item) => (item && 'note' in item)
+        ? {
+            ...item,
+            note: cleanNativeNote(item.note,
+              'A última tentativa neste livro falhou. Tente de novo; se repetir, use Editar manualmente.')
+          }
+        : item)
+    };
+  }
+  return res;
 }
 
 export async function getPdfFailedPages(path) {
@@ -476,7 +518,9 @@ export async function splitDoublePagesToNewPdf(path, {
   if (res && res.created) {
     invalidateLibraryCache({ keepCovers: true });
   }
-  return res;
+  return cleanNativeMessage(res, res && res.created
+    ? 'Páginas duplas separadas localmente. O original foi preservado.'
+    : 'O separador não criou um novo PDF neste livro. Tente de novo; se repetir, use Editar manualmente.');
 }
 
 export async function fixPdfOrientationAndSpreads(path, options = {}) {
@@ -520,7 +564,9 @@ export async function createAiCorrectedPdf(sourcePath, {
   if (res && res.created) {
     invalidateLibraryCache({ keepCovers: true });
   }
-  return res;
+  return cleanNativeMessage(res, res && res.created
+    ? 'PDF corrigido gerado localmente. O original foi preservado.'
+    : 'Não foi possível gerar o PDF corrigido. Tente de novo.');
 }
 
 /**
@@ -533,9 +579,24 @@ export async function planResetCorrectedPdfs() {
   if (typeof plugin.planResetCorrectedPdfs !== 'function') {
     throw new Error('Reset das correções disponível apenas no APK Android atualizado.');
   }
-  return plugin.planResetCorrectedPdfs({
+  const res = await plugin.planResetCorrectedPdfs({
     outputDirs: [getEffectivePdfOutputDir(), DEFAULT_PDF_OUTPUT_DIR]
   });
+  return cleanResetErrors(res);
+}
+
+function cleanResetErrors(res) {
+  if (!res || !Array.isArray(res.errors)) return res;
+  return {
+    ...res,
+    errors: res.errors.map((e) => (e && typeof e === 'object')
+      ? {
+          ...e,
+          message: cleanNativeNote(e.message,
+            'Não foi possível apagar este arquivo gerado. Ele foi preservado; tente de novo.')
+        }
+      : e)
+  };
 }
 
 /**
@@ -553,7 +614,7 @@ export async function resetCorrectedPdfs() {
     outputDirs: [getEffectivePdfOutputDir(), DEFAULT_PDF_OUTPUT_DIR]
   });
   invalidateLibraryCache({ keepCovers: true });
-  return res;
+  return cleanResetErrors(res);
 }
 
 /**
@@ -644,7 +705,10 @@ export async function indexPdfBookForSearchWithControls(path, {
       emptyPages += Number(res && res.emptyPages) || 0;
       skippedCached += Number(res && res.skippedCached) || 0;
       if (res && res.ocrStatus) lastStatus = String(res.ocrStatus);
-      if (res && res.note) lastNote = String(res.note);
+      if (res && res.note) {
+        lastNote = cleanNativeNote(res.note,
+          'A indexação off-line encontrou páginas sem leitura. Elas ficam para a correção local no Organizador.');
+      }
 
       if (ownsBgTask) {
         bgTask.update({
@@ -697,7 +761,9 @@ export async function indexPdfBookForSearchWithControls(path, {
     };
   } catch (err) {
     if (ownsBgTask && (!err || err.code !== 'ABORTED')) {
-      bgTask.fail((err && err.message) || 'Falha na indexação off-line do PDF.');
+      bgTask.fail(sanitizeUserMessage(err, {
+        fallback: 'Falha na indexação off-line do PDF. Tente de novo; se repetir, verifique se o PDF abre no leitor.'
+      }));
     }
     throw err;
   }
@@ -732,7 +798,13 @@ function subscribeLocalProgress(plugin, onProgress) {
   let handle = null;
   try {
     handle = plugin.addListener('pdfLocalCorrectionProgress', (data) => {
-      try { onProgress(data || {}); } catch (err) { /* ignora */ }
+      try {
+        const safe = data && typeof data === 'object' ? { ...data } : {};
+        if ('stage' in safe) {
+          safe.stage = cleanNativeNote(safe.stage, 'processando uma folha deste livro');
+        }
+        onProgress(safe);
+      } catch (err) { /* ignora */ }
     });
   } catch (err) {
     return () => {};
@@ -774,7 +846,8 @@ export async function recordLocalCorrectionAttempt(path, {
     path: String(path || ''),
     result: String(result || ''),
     manualEligible: Boolean(manualEligible),
-    note: String(note || '')
+    note: cleanNativeNote(note,
+      'A correção local falhou numa folha deste livro. Tente de novo; se repetir, use Editar manualmente.')
   });
 }
 
@@ -804,7 +877,11 @@ export async function correctPdfLocally(book, options = {}) {
     if (res && res.created) {
       invalidateLibraryCache({ keepCovers: true });
     }
-    return res;
+    return cleanNativeMessage(res, res && res.manualEligible
+      ? 'A correção local não resolveu tudo neste livro. Tente de novo; se repetir, use Editar manualmente.'
+      : (res && res.created
+        ? 'Correção local concluída. O original foi preservado.'
+        : 'A correção local falhou numa folha deste livro. Tente de novo; se repetir, use Editar manualmente.'));
   } finally {
     unsubscribe();
   }
@@ -869,7 +946,8 @@ export async function applyManualSpreadFix(book, specs, options = {}) {
     return {
       ok: Boolean(res && res.ok),
       outputPath: String((res && res.outputPath) || ''),
-      message: String((res && res.message) || ''),
+      message: cleanNativeNote(res && res.message,
+        'A correção manual não pôde ser concluída. Suas marcações foram preservadas para tentar de novo.'),
       created: Boolean(res && res.created),
       outputPages: Number(res && res.outputPages) || 0,
       fileName: String((res && res.fileName) || '')
@@ -927,7 +1005,8 @@ export async function applyManualOcrRegions(book, regionsByPage, options = {}) {
     return {
       ok: Boolean(res && res.ok),
       outputPath: String((res && res.outputPath) || ''),
-      message: String((res && res.message) || ''),
+      message: cleanNativeNote(res && res.message,
+        'O OCR manual por regiões não pôde ser concluído. Suas marcações foram preservadas para tentar de novo.'),
       pagesOcred: Number(res && res.pagesOcred) || 0,
       created: Boolean(res && res.created),
       fileName: String((res && res.fileName) || '')

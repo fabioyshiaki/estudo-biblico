@@ -17,6 +17,37 @@
  */
 
 import { appLogger } from '../core/logger.js';
+import { sanitizeUserMessage } from '../core/user-facing-error.js';
+
+// Toda mensagem vinda do nativo/ponte passa pelo saneador antes de virar
+// status, log, nota do cartão ou toast: pt-BR intacta, exceção crua vira
+// explicação em pt-BR (detalhe técnico só no console).
+const LOCAL_CORRECTION_FAILED_MSG =
+  'A correção local falhou numa folha deste livro. Tente de novo; se repetir, use Editar manualmente.';
+const SEPARATOR_FAILED_MSG =
+  'Falha ao separar páginas duplas com segurança. Nenhuma folha foi cortada; tente de novo ou use Editar manualmente.';
+const AUDIT_FAILED_MSG =
+  'A verificação off-line falhou neste livro. Ele foi encaminhado para a correção local; se repetir, use Editar manualmente.';
+
+function cleanStatusMsg(raw, fallback) {
+  return sanitizeUserMessage(raw, { fallback, emptyFallback: '' });
+}
+
+function cleanLogEntry(lg) {
+  if (!lg || typeof lg !== 'object') return lg;
+  const detail = cleanStatusMsg(lg.detail,
+    'A operação falhou neste livro. Tente de novo; se repetir, use Editar manualmente.');
+  const title = String(lg.title || '');
+  const prefix = lg.ok ? '✓' : '✗';
+  return {
+    ...lg,
+    detail,
+    text: title
+      ? `${prefix} ${title}${detail ? `: ${detail}` : ''}`
+      : cleanStatusMsg(lg.text,
+        'A operação falhou neste livro. Tente de novo; se repetir, use Editar manualmente.')
+  };
+}
 import { eventBus, EVENTS } from '../core/events.js';
 import {
   startBackgroundTask,
@@ -118,9 +149,11 @@ export function normalizePdfPathKey(rawPath) {
 export function getPdfOcrAuditJobState() {
   return {
     ...jobState,
+    statusMsg: cleanStatusMsg(jobState.statusMsg,
+      'A operação falhou. Tente de novo; se repetir, use Editar manualmente no livro.'),
     // Compatibilidade com a UI atual: mesmo contador, agora da fila local.
     needsAiCount: jobState.needsLocalCount,
-    recentLogs: jobState.recentLogs.slice(),
+    recentLogs: jobState.recentLogs.map(cleanLogEntry),
     lastAuditUpdate: jobState.lastAuditUpdate ? { ...jobState.lastAuditUpdate } : null
   };
 }
@@ -171,18 +204,21 @@ function recordLiveAuditUpdate(path, patch = {}) {
     localLastAt: Number(patch.localLastAt) || 0,
     manualEligible: Boolean(patch.manualEligible),
     algorithmAttempted: Boolean(patch.algorithmAttempted) || Number(patch.localAttempts) > 0,
-    note: String(patch.note || '')
+    note: cleanStatusMsg(patch.note,
+      'A última tentativa neste livro falhou. Tente de novo; se repetir, use Editar manualmente.')
   };
 }
 
 function pushJobLog({ ok = true, title = '', detail = '' } = {}) {
   const prefix = ok ? '✓' : '✗';
-  const text = `${prefix} ${title}${detail ? `: ${detail}` : ''}`;
+  const cleanDetail = cleanStatusMsg(detail,
+    'A operação falhou neste livro. Tente de novo; se repetir, use Editar manualmente.');
+  const text = `${prefix} ${title}${cleanDetail ? `: ${cleanDetail}` : ''}`;
   jobState.recentLogs.unshift({
     ok: Boolean(ok),
     err: !ok,
     title: String(title || ''),
-    detail: String(detail || ''),
+    detail: cleanDetail,
     text
   });
   if (jobState.recentLogs.length > 30) {
@@ -259,9 +295,10 @@ function applyNativeAuditSnapshot(snap, { fromManualSync = false } = {}) {
     jobState.ok = Math.max(0, Number(snap.ok) || 0);
     jobState.needsLocalCount = Math.max(0, Number((snap.needsLocalCount ?? snap.needsAiCount)) || 0);
     jobState.errors = Math.max(0, Number(snap.errors) || 0);
-    jobState.statusMsg = String(snap.statusMsg || '');
+    jobState.statusMsg = cleanStatusMsg(snap.statusMsg,
+      'A auditoria off-line falhou. Tente de novo; os livros pendentes continuam na fila.');
     if (Array.isArray(snap.recentLogs)) {
-      jobState.recentLogs = snap.recentLogs.slice(0, 30);
+      jobState.recentLogs = snap.recentLogs.slice(0, 30).map(cleanLogEntry);
     }
     notifyJobListeners();
     return;
@@ -278,11 +315,12 @@ function applyNativeAuditSnapshot(snap, { fromManualSync = false } = {}) {
   jobState.needsLocalCount = Math.max(0, Number((snap.needsLocalCount ?? snap.needsAiCount)) || 0);
   jobState.errors = Math.max(0, Number(snap.errors) || 0);
   jobState.currentTitle = isRunning ? String(snap.currentTitle || '') : '';
-  jobState.statusMsg = String(snap.statusMsg || '');
+  jobState.statusMsg = cleanStatusMsg(snap.statusMsg,
+    'A auditoria off-line falhou. Tente de novo; os livros pendentes continuam na fila.');
   jobState.activeInstance = 'free';
 
   if (Array.isArray(snap.recentLogs)) {
-    jobState.recentLogs = snap.recentLogs.slice(0, 30);
+    jobState.recentLogs = snap.recentLogs.slice(0, 30).map(cleanLogEntry);
   }
 
   const nativeUpdSeq = Number(snap.lastAuditUpdateSeq) || 0;
@@ -315,7 +353,11 @@ function applyNativeAuditSnapshot(snap, { fromManualSync = false } = {}) {
 
   const bgToClose = activeBgTask;
   const finishReason = String(snap.finishReason || 'completed');
-  const finalMsg = String(snap.statusMsg || `Auditoria off-line concluída (${done}/${total}).`);
+  const finalMsg = sanitizeUserMessage(snap.statusMsg, {
+    fallback: finishReason === 'error'
+      ? 'A auditoria off-line falhou. Tente de novo; os livros pendentes continuam na fila.'
+      : `Auditoria off-line concluída (${done}/${total}).`
+  });
   if (finishedAt > 0) {
     lastNativeFinishedAtHandled = finishedAt;
   }
@@ -524,9 +566,10 @@ export async function loadPdfBooksWithAudit({
       ...book,
       audit,
       ...cls,
-      failedPages: Number(audit && audit.failedPages) || 0,
+      failedPages: cls.failedPages,
       auditPageCount: Number(audit && audit.pageCount) || Number(book.totalPages) || 0,
-      auditNote: String((audit && audit.note) || '')
+      auditNote: cleanStatusMsg(audit && audit.note,
+        'A última tentativa neste livro falhou. Tente de novo; se repetir, use Editar manualmente.')
     };
   });
 
@@ -723,7 +766,7 @@ export async function startOfflinePdfAuditScan({
             uncertainSpreadPagesCount: cls.uncertainSpreadPagesCount,
             failedPages: Number(res && res.failedPages) || 0,
             pageCount: Number(res && res.pageCount) || book.auditPageCount || 0,
-            note: String((res && res.note) || '')
+            note: cleanStatusMsg(res && res.note, AUDIT_FAILED_MSG)
           });
 
           const labelMap = {
@@ -745,8 +788,8 @@ export async function startOfflinePdfAuditScan({
         } catch (err) {
           jobState.errors++;
           jobState.needsLocalCount++;
-          const errMsg = (err && err.message) || 'Falha na verificação off-line';
-          const errNote = `Erro na verificação off-line: ${errMsg}`;
+          const errMsg = sanitizeUserMessage(err, { fallback: AUDIT_FAILED_MSG });
+          const errNote = errMsg;
           await markPdfAuditStatus(book.path, {
             ocrStatus: 'needs_local',
             note: errNote,
@@ -772,7 +815,7 @@ export async function startOfflinePdfAuditScan({
           pushJobLog({
             ok: false,
             title,
-            detail: `Encaminhado p/ correção local (erro): ${errMsg}`
+            detail: errMsg
           });
         }
 
@@ -806,7 +849,9 @@ export async function startOfflinePdfAuditScan({
         notifyJobListeners();
         return;
       }
-      const msg = (err && err.message) || 'Erro na auditoria off-line de PDFs.';
+      const msg = sanitizeUserMessage(err, {
+        fallback: 'Erro na auditoria off-line de PDFs. Tente de novo; os livros pendentes continuam na fila.'
+      });
       jobState.running = false;
       jobState.paused = false;
       jobState.currentTitle = '';
@@ -866,7 +911,9 @@ function recordSeparatorResult(book, res) {
     uncertainSpreadPagesCount: uncertain,
     failedPages: Number(book.failedPages) || 0,
     pageCount: Number(book.auditPageCount) || Number(res && res.originalPages) || 0,
-    note: String((res && res.message) || '')
+    note: cleanStatusMsg(res && res.message, created
+      ? 'Páginas duplas separadas localmente. O original foi preservado.'
+      : SEPARATOR_FAILED_MSG)
   });
 }
 
@@ -902,13 +949,17 @@ export async function startSpreadSeparatorForBook(book, { rightToLeft = false } 
     const res = await runSeparatorForBook(book, { rightToLeft });
     jobState.done = 1;
     jobState.ok = res && res.created ? 1 : 0;
-    jobState.statusMsg = String((res && res.message) || 'Separador concluído.');
+    jobState.statusMsg = sanitizeUserMessage(res && res.message, {
+      fallback: res && res.created
+        ? 'Páginas duplas separadas localmente. O original foi preservado.'
+        : SEPARATOR_FAILED_MSG
+    });
     eventBus.emit(EVENTS.TOAST, jobState.statusMsg);
     return true;
   } catch (err) {
     jobState.errors = 1;
     jobState.done = 1;
-    jobState.statusMsg = (err && err.message) || 'Falha ao separar páginas duplas com segurança.';
+    jobState.statusMsg = sanitizeUserMessage(err, { fallback: SEPARATOR_FAILED_MSG });
     eventBus.emit(EVENTS.TOAST, jobState.statusMsg);
     return false;
   } finally {
@@ -1014,7 +1065,11 @@ export async function startSpreadSeparatorBatch({
           pushJobLog({
             ok: Boolean(res && res.created),
             title,
-            detail: String((res && res.message) || 'Separador concluído.')
+            detail: sanitizeUserMessage(res && res.message, {
+              fallback: res && res.created
+                ? 'Páginas duplas separadas localmente. O original foi preservado.'
+                : SEPARATOR_FAILED_MSG
+            })
           });
         } catch (err) {
           if (err && err.code === 'ABORTED') throw err;
@@ -1022,7 +1077,7 @@ export async function startSpreadSeparatorBatch({
           pushJobLog({
             ok: false,
             title,
-            detail: (err && err.message) || 'Falha ao separar com segurança.'
+            detail: sanitizeUserMessage(err, { fallback: SEPARATOR_FAILED_MSG })
           });
         }
         jobState.done = i + 1;
@@ -1055,7 +1110,9 @@ export async function startSpreadSeparatorBatch({
         notifyJobListeners();
         return;
       }
-      const msg = (err && err.message) || 'Erro no separador de páginas duplas.';
+      const msg = sanitizeUserMessage(err, {
+        fallback: 'Erro no separador de páginas duplas. Nenhuma folha foi cortada; tente de novo ou use Editar manualmente.'
+      });
       jobState.running = false;
       jobState.paused = false;
       jobState.currentTitle = '';
@@ -1113,7 +1170,11 @@ function recordLocalCorrectionResult(book, res) {
     localLastAt: Date.now(),
     manualEligible,
     algorithmAttempted: true,
-    note: String((res && res.message) || '')
+    note: cleanStatusMsg(res && res.message, manualEligible
+      ? 'A correção local não resolveu tudo neste livro. Tente de novo; se repetir, use Editar manualmente.'
+      : (done
+        ? 'Correção local concluída. O original foi preservado.'
+        : LOCAL_CORRECTION_FAILED_MSG))
   });
 }
 
@@ -1126,7 +1187,7 @@ async function runLocalCorrectionForBook(book, bgTask, { bookLabel = '', rightTo
     onProgress: (data) => {
       const page = Number(data && data.page) || 0;
       const totalPages = Number(data && data.totalPages) || 0;
-      const stage = String((data && data.stage) || '');
+      const stage = cleanStatusMsg(data && data.stage, 'processando uma folha deste livro');
       jobState.currentPage = page;
       jobState.currentBookPages = totalPages;
       jobState.statusMsg = `Correção local${bookLabel ? ` • ${bookLabel}` : ''}: ${stage || title}`;
@@ -1141,7 +1202,13 @@ async function runLocalCorrectionForBook(book, bgTask, { bookLabel = '', rightTo
   pushJobLog({
     ok: Boolean(res && res.created),
     title,
-    detail: String((res && res.message) || 'Correção local concluída.')
+    detail: sanitizeUserMessage(res && res.message, {
+      fallback: res && res.manualEligible
+        ? 'A correção local não resolveu tudo neste livro. Tente de novo; se repetir, use Editar manualmente.'
+        : (res && res.created
+          ? 'Correção local concluída. O original foi preservado.'
+          : LOCAL_CORRECTION_FAILED_MSG)
+    })
   });
   return res;
 }
@@ -1198,7 +1265,10 @@ function beginLocalCorrectionJob({ title, total, detail }) {
   return bgTask;
 }
 
-function finishLocalCorrectionJob(bgTask, msg, { failed = false } = {}) {
+function finishLocalCorrectionJob(bgTask, rawMsg, { failed = false } = {}) {
+  const msg = sanitizeUserMessage(rawMsg, {
+    fallback: failed ? LOCAL_CORRECTION_FAILED_MSG : 'Correção local concluída.'
+  });
   jobState.running = false;
   jobState.paused = false;
   jobState.currentTitle = '';
@@ -1236,7 +1306,13 @@ export async function startLocalCorrectionForBook(book, { rightToLeft = false } 
       if (res && res.manualEligible) jobState.needsLocalCount = 1;
       bgTask.update({ done: 1, total: 1 });
       if (bgTask.isStopped()) return;
-      finishLocalCorrectionJob(bgTask, String((res && res.message) || 'Correção local concluída.'));
+      finishLocalCorrectionJob(bgTask, sanitizeUserMessage(res && res.message, {
+        fallback: res && res.manualEligible
+          ? 'A correção local não resolveu tudo neste livro. Tente de novo; se repetir, use Editar manualmente.'
+          : (res && res.created
+            ? 'Correção local concluída. O original foi preservado.'
+            : LOCAL_CORRECTION_FAILED_MSG)
+      }));
     } catch (err) {
       if (isLocalStoppedError(err) || (err && err.code === 'ABORTED')) {
         jobState.running = false;
@@ -1250,7 +1326,7 @@ export async function startLocalCorrectionForBook(book, { rightToLeft = false } 
       jobState.errors = 1;
       jobState.done = 1;
       finishLocalCorrectionJob(bgTask,
-        (err && err.message) || 'Erro na correção local. O livro fica elegível à ferramenta manual.',
+        sanitizeUserMessage(err, { fallback: LOCAL_CORRECTION_FAILED_MSG }),
         { failed: true });
     }
   })();
@@ -1337,7 +1413,7 @@ export async function startLocalCorrectionBatch({
           pushJobLog({
             ok: false,
             title,
-            detail: (bookErr && bookErr.message) || 'Falha na correção local; elegível à ferramenta manual.'
+            detail: sanitizeUserMessage(bookErr, { fallback: LOCAL_CORRECTION_FAILED_MSG })
           });
         }
 
@@ -1366,7 +1442,9 @@ export async function startLocalCorrectionBatch({
         return;
       }
       finishLocalCorrectionJob(bgTask,
-        (err && err.message) || 'Erro no lote de correção local.', { failed: true });
+        sanitizeUserMessage(err, {
+          fallback: 'Erro no lote de correção local. Os livros pendentes continuam na fila; tente de novo.'
+        }), { failed: true });
     }
   })();
 

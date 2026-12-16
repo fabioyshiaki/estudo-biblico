@@ -10,6 +10,7 @@
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
+import { sanitizeUserMessage } from '../core/user-facing-error.js';
 
 const INTERNAL_ROOT = '/storage/emulated/0';
 
@@ -197,7 +198,9 @@ export function pickLibraryFolder({
           const createdPath = normalizeFolderPath((res && (res.path || res.currentPath)) || `${currentPath}/${name}`);
           await loadFolder(createdPath);
         } catch (err) {
-          warning = (err && err.message) || 'Não foi possível criar a pasta aqui.';
+          warning = sanitizeUserMessage(err, {
+            fallback: 'Não foi possível criar a pasta aqui. Escolha outra pasta ou verifique a permissão e tente de novo.'
+          });
           render();
         }
       });
@@ -221,7 +224,10 @@ export function pickLibraryFolder({
         currentPath = normalizeFolderPath((res && res.currentPath) || reqPath);
         parentPath = (res && res.parentPath) || '';
         canWrite = !res || res.canWrite !== false;
-        warning = (res && res.warning) || '';
+        warning = sanitizeUserMessage(res && res.warning, {
+          fallback: 'Não foi possível abrir esta pasta por completo. Escolha outra pasta e tente de novo.',
+          emptyFallback: ''
+        });
         const raw = Array.isArray(res && res.entries) ? res.entries : [];
         entries = raw.filter((e) => e && e.isDirectory);
       } catch (err) {
@@ -232,7 +238,9 @@ export function pickLibraryFolder({
         }
         entries = [];
         canWrite = false;
-        warning = (err && err.message) || 'Não foi possível abrir esta pasta.';
+        warning = sanitizeUserMessage(err, {
+          fallback: 'Não foi possível abrir esta pasta. Escolha outra pasta e tente de novo.'
+        });
       } finally {
         if (!closed && seq === loadSeq) {
           loading = false;

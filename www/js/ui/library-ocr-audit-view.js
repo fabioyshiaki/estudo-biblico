@@ -35,6 +35,8 @@ import {
 // ela ainda não existir nesta versão (erro visível em pt-BR, nunca IA).
 import * as pdfAuditEngine from '../ai/library-pdf-ocr-audit-engine.js';
 import { classifyPdfAudit } from '../ai/library-pdf-layout-classification.js';
+import { sanitizeUserMessage } from '../core/user-facing-error.js';
+
 import {
   isPdfGeometryAvailable,
   auditPdfOffline,
@@ -51,6 +53,27 @@ import {
 } from '../formats/library-pdf-ocr-service.js';
 import { pickLibraryFolder } from './library-folder-picker.js';
 import { openLibraryManualFixEditor } from './library-manual-fix-editor.js';
+
+// Mensagem do nativo/ponte só vai para a tela saneada (pt-BR intacta,
+// exceção crua vira explicação em pt-BR; detalhe só no console).
+function cleanMsg(raw, fallback) {
+  return sanitizeUserMessage(raw, { fallback, emptyFallback: '' });
+}
+function toastError(onToast, err, fallback) {
+  onToast(sanitizeUserMessage(err, { fallback }));
+}
+// Linha de log reconstruída de título + detalhe saneado: título de livro
+// em outro idioma não é mensagem de erro e não passa pelo saneador.
+function logLineText(lg) {
+  const detail = cleanMsg(lg && lg.detail,
+    'A operação falhou neste livro. Tente de novo; se repetir, use Editar manualmente.');
+  const title = String((lg && lg.title) || '');
+  if (!title) {
+    return cleanMsg(lg && lg.text,
+      'A operação falhou neste livro. Tente de novo; se repetir, use Editar manualmente.');
+  }
+  return `${lg.ok ? '✓' : '✗'} ${title}${detail ? `: ${detail}` : ''}`;
+}
 
 const RENDER_PAGE_SIZE = 60;
 
@@ -91,6 +114,9 @@ function canEditManually(item) {
 
 function manualInitialMode(item) {
   if (item.stage1RotatedSpread) return 'rotated';
+  // Dúvida de folha dupla se marca na ferramenta de duplas, mesmo se o
+  // livro também estiver sem OCR (etapa 3 vem depois das etapas 1-2).
+  if (Number(item.uncertainSpreadPagesCount) > 0 || item.stage2DoublePages) return 'spread';
   if (item.ocrStatus === 'needs_local' || item.ocrStatus === 'needs_ai' ||
       Number(item.failedPages) > 0) return 'ocr';
   return 'spread';
@@ -150,6 +176,9 @@ function renderOcrStatusBadge(item) {
   if (item.pendingLayoutCheck) {
     badges.push('<span class="lib-src-badge lib-src-badge--pending" title="Analisado com a lógica antiga — aguardando reverificação das etapas 1 a 3">Rever etapas 1-3</span>');
   }
+  if (item.manualEligible) {
+    badges.push('<span class="lib-ocr-badge lib-ocr-badge--needs-ai" title="A correção automática já tentou e a dúvida/falha persistiu: use Editar manualmente neste livro">Elegível ao manual</span>');
+  }
 
   return badges.join(' ');
 }
@@ -196,7 +225,11 @@ export function mountLibraryOcrAuditView({
       separatorQueue: 0,
       uncertainSpread: 0,
       singleVertical: 0,
-      pendingLayoutCheck: 0
+      pendingLayoutCheck: 0,
+      localQueue: 0,
+      needsLocal: 0,
+      manualEligible: 0,
+      algorithmAttempted: 0
     },
     globalCache: { cachedPages: 0, cachedBooks: 0, sizeBytes: 0 },
     loading: true,
@@ -276,7 +309,11 @@ export function mountLibraryOcrAuditView({
       separatorQueue: 0,
       uncertainSpread: 0,
       singleVertical: 0,
-      pendingLayoutCheck: 0
+      pendingLayoutCheck: 0,
+      localQueue: 0,
+      needsLocal: 0,
+      manualEligible: 0,
+      algorithmAttempted: 0
     };
     for (const it of state.items) {
       Object.assign(it, classifyPdfAudit(it, it.audit));
@@ -299,6 +336,11 @@ export function mountLibraryOcrAuditView({
       if (it.separatorQueue) c.separatorQueue++;
       if (it.uncertainSpreadPagesCount > 0) c.uncertainSpread++;
       if (it.singleVerticalPagesCount > 0) c.singleVertical++;
+      if (it.separatorQueue) c.separatorQueue++;
+      if (it.localQueue) c.localQueue++;
+      if (it.localQueue && !it.separatorQueue) c.needsLocal++;
+      if (it.manualEligible) c.manualEligible++;
+      if (it.algorithmAttempted) c.algorithmAttempted++;
     }
     c.pendingAuditTotal = c.unchecked + c.pendingLayoutCheck;
     state.counts = c;
@@ -351,7 +393,7 @@ export function mountLibraryOcrAuditView({
         <span class="lib-ai-stat-label">Etapas 1 / 2 / 3</span>
         <strong class="lib-ai-stat-val">${formatNumber(c.stage1RotatedSpread)} / ${formatNumber(c.stage2DoublePages)} / ${formatNumber(c.stage3NativeOcr)}</strong>
         <span class="lib-ai-stat-sub">
-          Separar: ${formatNumber(c.separatorQueue)} • Dúvida sem cortar: ${formatNumber(c.uncertainSpread)} • Correção local: ${formatNumber(c.needsAi)} • A verificar: ${formatNumber(c.pendingAuditTotal)}
+          Separar: ${formatNumber(c.separatorQueue)} • Dúvida sem cortar: ${formatNumber(c.uncertainSpread)} • Correção local: ${formatNumber(c.needsAi)}${c.manualEligible ? ` • Elegível ao manual: ${formatNumber(c.manualEligible)}` : ''} • A verificar: ${formatNumber(c.pendingAuditTotal)}
         </span>
       </div>
       <div class="lib-ai-stat-card">
@@ -457,7 +499,7 @@ export function mountLibraryOcrAuditView({
       ${(isRunning || j.statusMsg) ? `
         <div class="lib-ai-progress-box">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.4px;">
-            <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(j.statusMsg || '')}</strong>
+            <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(cleanMsg(j.statusMsg, 'A operação falhou. Tente de novo; se repetir, use Editar manualmente no livro.'))}</strong>
             ${j.target > 0 ? `<span style="flex-shrink:0;">${formatNumber(j.done)}/${formatNumber(j.target)} (${pct}%)</span>` : ''}
           </div>
           ${j.target > 0 ? `
@@ -468,7 +510,7 @@ export function mountLibraryOcrAuditView({
           ${j.currentTitle ? `<div style="font-size:12px;color:var(--text-muted);margin-top:5px;">Atual: ${escapeHtml(j.currentTitle)}</div>` : ''}
           ${j.recentLogs && j.recentLogs.length ? `
             <div class="lib-ai-log-strip">
-              ${j.recentLogs.slice(0, 4).map((lg) => `<div class="lib-ai-log-line${lg.err ? ' is-err' : ''}">${escapeHtml(lg.text)}</div>`).join('')}
+              ${j.recentLogs.slice(0, 4).map((lg) => `<div class="lib-ai-log-line${lg.err ? ' is-err' : ''}">${escapeHtml(logLineText(lg))}</div>`).join('')}
             </div>
           ` : ''}
         </div>
@@ -481,7 +523,7 @@ export function mountLibraryOcrAuditView({
           Erros: ${formatNumber(state.resetReport.errorsCount)}<br/>
           <span style="color:var(--text-muted);">Originais intactos no tablet. Estado de auditoria limpo: use "Verificar etapas 1-3" para avaliar do zero.</span>
           ${state.resetReport.preserved.slice(0, 10).map((f) => `<div style="word-break:break-all;">Preservado: ${escapeHtml(f.path || f.fileName || '')}</div>`).join('')}
-          ${state.resetReport.errors.slice(0, 10).map((e) => `<div style="word-break:break-all;">Erro: ${escapeHtml(e.path || '')} — ${escapeHtml(e.message || '')}</div>`).join('')}
+          ${state.resetReport.errors.slice(0, 10).map((e) => `<div style="word-break:break-all;">Erro: ${escapeHtml(e.path || '')} — ${escapeHtml(cleanMsg(e.message, 'Não foi possível apagar este arquivo gerado. Ele foi preservado; tente de novo.'))}</div>`).join('')}
         </div>
       ` : ''}
     `;
@@ -497,7 +539,8 @@ export function mountLibraryOcrAuditView({
         personalFilter: state.personalFilter,
         searchQuery: state.searchQuery,
         forceRefresh: state.counts.pendingAuditTotal === 0
-      });
+      }).catch((err) => toastError(onToast, err,
+        'Não foi possível iniciar a verificação das etapas 1-3. Tente de novo.'));
     });
 
     controlsEl.querySelector('#lib-ocr-recheck-all')?.addEventListener('click', () => {
@@ -505,7 +548,8 @@ export function mountLibraryOcrAuditView({
         personalFilter: state.personalFilter,
         searchQuery: state.searchQuery,
         forceRefresh: true
-      });
+      }).catch((err) => toastError(onToast, err,
+        'Não foi possível iniciar a reverificação das etapas 1-3. Tente de novo.'));
     });
 
     controlsEl.querySelector('#lib-ocr-choose-output-dir')?.addEventListener('click', async () => {
@@ -522,7 +566,8 @@ export function mountLibraryOcrAuditView({
           : `Pasta de destino: ${DEFAULT_PDF_OUTPUT_DIR_LABEL}.`);
         renderControls();
       } catch (err) {
-        onToast(`Não foi possível abrir o seletor de pasta: ${(err && err.message) || 'erro inesperado.'}`);
+        toastError(onToast, err,
+          'Não foi possível abrir o seletor de pasta. Tente de novo; a pasta de destino atual foi mantida.');
       }
     });
 
@@ -542,7 +587,8 @@ export function mountLibraryOcrAuditView({
         searchQuery: state.searchQuery,
         limit: state.ocrBatchLimit,
         rightToLeft: state.rightToLeft
-      });
+      }).catch((err) => toastError(onToast, err,
+        'Não foi possível iniciar o separador de páginas duplas. Nenhuma folha foi cortada; tente de novo.'));
     });
 
     controlsEl.querySelector('#lib-ocr-local-batch')?.addEventListener('click', () => {
@@ -552,11 +598,12 @@ export function mountLibraryOcrAuditView({
         return;
       }
       // Mesmo mecanismo de lote existente: progresso, Pausar/Retomar/Parar.
-      startLocalBatch({
+      Promise.resolve(startLocalBatch({
         personalFilter: state.personalFilter,
         searchQuery: state.searchQuery,
         limit: state.ocrBatchLimit
-      });
+      })).catch((err) => toastError(onToast, err,
+        'Não foi possível iniciar a correção local. Tente de novo; se repetir, use Editar manualmente no livro.'));
     });
 
     controlsEl.querySelector('#lib-ocr-reset-corrections')?.addEventListener('click', async () => {
@@ -588,7 +635,8 @@ export function mountLibraryOcrAuditView({
         onCatalogMutated();
         await refreshData();
       } catch (err) {
-        onToast((err && err.message) || 'Falha ao resetar as correções.');
+        toastError(onToast, err,
+          'Falha ao resetar as correções. Os originais não foram alterados; tente de novo.');
       }
     });
 
@@ -610,8 +658,13 @@ export function mountLibraryOcrAuditView({
 
     controlsEl.querySelector('#lib-ocr-clear-cache')?.addEventListener('click', async () => {
       if (!window.confirm('Limpar o cache local de texto/OCR e auditoria? Seus arquivos PDF e a Biblioteca não serão alterados.')) return;
-      await clearPdfTextCache('');
-      onToast('Cache local de OCR limpo.');
+      try {
+        await clearPdfTextCache('');
+        onToast('Cache local de OCR limpo.');
+      } catch (err) {
+        toastError(onToast, err,
+          'Não foi possível limpar o cache local de OCR. Seus PDFs não foram alterados; tente de novo.');
+      }
       await refreshData();
     });
   }
@@ -735,7 +788,7 @@ export function mountLibraryOcrAuditView({
               <span class="lib-ai-row-title">${escapeHtml(item.title || item.fileName)}</span>
             </div>
             ${metaBits.length ? `<div class="lib-ai-row-meta">${escapeHtml(metaBits.join(' • '))}</div>` : ''}
-            ${item.auditNote ? `<div class="lib-ai-row-note">${escapeHtml(item.auditNote)}</div>` : ''}
+            ${item.auditNote ? `<div class="lib-ai-row-note">${escapeHtml(cleanMsg(item.auditNote, 'A última tentativa neste livro falhou. Tente de novo; se repetir, use Editar manualmente.'))}</div>` : ''}
           </div>
 
           <div class="lib-ai-row-actions">
@@ -823,7 +876,8 @@ export function mountLibraryOcrAuditView({
         else if (state.counts.ready > 0) state.subTab = 'ready';
       }
     } catch (err) {
-      if (!destroyed) onToast((err && err.message) || 'Erro ao carregar auditoria de PDFs.');
+      if (!destroyed) toastError(onToast, err,
+        'Erro ao carregar a auditoria de PDFs. Toque em verificar de novo; seus PDFs não foram alterados.');
     } finally {
       if (!destroyed) {
         state.loading = false;
@@ -876,7 +930,9 @@ export function mountLibraryOcrAuditView({
     if (separateBtn) {
       const item = filtered[Number(separateBtn.getAttribute('data-ocr-separate'))];
       if (item) {
-        startSpreadSeparatorForBook(item, { rightToLeft: state.rightToLeft });
+        startSpreadSeparatorForBook(item, { rightToLeft: state.rightToLeft })
+          .catch((err) => toastError(onToast, err,
+            'Não foi possível separar as páginas duplas deste livro. Nenhuma folha foi cortada; tente de novo ou use Editar manualmente.'));
       }
       return;
     }
@@ -890,7 +946,8 @@ export function mountLibraryOcrAuditView({
           onToast(LOCAL_OCR_UNAVAILABLE_MSG);
         } else {
           // Mesmo mecanismo de lote existente: progresso, Pausar/Retomar/Parar.
-          startLocalBook(item, {});
+          Promise.resolve(startLocalBook(item, {})).catch((err) => toastError(onToast, err,
+            'Não foi possível iniciar a correção local deste livro. Tente de novo; se repetir, use Editar manualmente.'));
         }
       }
       return;
@@ -915,7 +972,8 @@ export function mountLibraryOcrAuditView({
           await refreshData({ preservePlace: true, scrollTop: keptScrollTop });
         }
       } catch (err) {
-        onToast((err && err.message) || 'Não foi possível abrir o editor manual.');
+        toastError(onToast, err,
+          'Não foi possível abrir o editor manual. Tente de novo; o livro não foi alterado.');
       }
       return;
     }
@@ -929,9 +987,12 @@ export function mountLibraryOcrAuditView({
       renderList({ preserveScrollTop: listEl.scrollTop });
       try {
         const res = await auditPdfOffline(item.path, { forceRefresh: true });
-        onToast((res && res.note) || 'PDF verificado off-line.');
+        onToast(sanitizeUserMessage(res && res.note, {
+          fallback: 'PDF verificado off-line (etapas 1-3).'
+        }));
       } catch (err) {
-        onToast((err && err.message) || 'Falha ao verificar PDF.');
+        toastError(onToast, err,
+          'Falha ao verificar este PDF nas etapas 1-3. Tente de novo; o livro não foi alterado.');
       } finally {
         state.singleBusyPath = '';
         state.singleBusyKind = '';
@@ -972,7 +1033,10 @@ export function mountLibraryOcrAuditView({
           Object.assign(existing, classifyPdfAudit(existing, existing.audit));
           existing.failedPages = Number(upd.failedPages) || 0;
           if (upd.pageCount > 0) existing.auditPageCount = upd.pageCount;
-          if (upd.note) existing.auditNote = upd.note;
+          if (upd.note) {
+            existing.auditNote = cleanMsg(upd.note,
+              'A última tentativa neste livro falhou. Tente de novo; se repetir, use Editar manualmente.');
+          }
           recomputeCountsFromItems();
           renderStats();
           renderTabs();

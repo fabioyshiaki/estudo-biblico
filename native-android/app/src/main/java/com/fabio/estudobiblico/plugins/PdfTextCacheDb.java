@@ -34,7 +34,10 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
 
     public static final String DB_NAME = "estudo_biblico_pdf_text_cache.db";
     public static final int DB_VERSION = 5;
-    public static final int CURRENT_LAYOUT_AUDIT_VERSION = 3;
+    // v4: sondagem visual esparsa das primeiras folhas (folha de rosto
+    // girada escaneada) + dúvida explícita; auditorias v3 voltam para
+    // reclassificação em vez de ficarem presas no resultado antigo.
+    public static final int CURRENT_LAYOUT_AUDIT_VERSION = 4;
 
     private final Context appContext;
 
