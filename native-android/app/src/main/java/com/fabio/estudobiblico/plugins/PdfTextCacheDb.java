@@ -34,7 +34,7 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
 
     public static final String DB_NAME = "estudo_biblico_pdf_text_cache.db";
     public static final int DB_VERSION = 5;
-    public static final int CURRENT_LAYOUT_AUDIT_VERSION = 2;
+    public static final int CURRENT_LAYOUT_AUDIT_VERSION = 3;
 
     private final Context appContext;
 
