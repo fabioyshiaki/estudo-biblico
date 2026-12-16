@@ -518,7 +518,8 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         " (corrigido e separado)",
         " (corrigido por ia)",
         " (corrigido)",
-        " (ocr local)"
+        " (ocr local)",
+        " (ocr ia)"
     };
 
     /** true somente para nome de PDF com sufixo gerado pelo app (repetido ou não). */

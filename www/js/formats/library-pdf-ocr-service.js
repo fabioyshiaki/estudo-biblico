@@ -9,7 +9,12 @@
  *   vertical (girar primeiro), (2) separar páginas duplas confirmadas com o
  *   separador conservador, (3) verificar OCR nativo; sem OCR/texto e dúvidas
  *   vão para a correção 100% LOCAL (OCR off-line com camada de texto
- *   invisível sobre a imagem original). Nada deste fluxo é enviado para IA.
+ *   invisível sobre a imagem original). Esse é o padrão e nada dele é
+ *   enviado para IA. Exceção opcional (AGENTS.md §4.7): o botão
+ *   "OCR por IA (gratuito, opcional)", só com consentimento explícito e
+ *   créditos gratuitos, manda a imagem de páginas candidatas ao Gemini
+ *   Free para análise; quem aplica é este serviço/nativo, localmente,
+ *   como camada invisível (applyAiOcrTextLayer), sem mudar o layout.
  *   Página simples vertical nunca é virada/cortada.
  * - Validação de saída: gerar PDF não basta. Separador/correção local/
  *   manual devolvem veredito completo × parcial (complete/partial,
@@ -500,6 +505,30 @@ export async function getPdfPageTextLayout(path, pageNumber, {
     ocrMaxWidth: Math.max(900, Math.min(1800, Math.trunc(Number(ocrMaxWidth) || 1360))),
     forceRefresh: Boolean(forceRefresh)
   });
+}
+
+/**
+ * Renderiza uma página como imagem (dataUrl) para análise visual.
+ * Usado pelo OCR por IA opcional: a imagem só sai do aparelho depois do
+ * consentimento explícito na tela e somente para a instância gratuita
+ * (trava em library-pdf-ai-ocr.js); aqui é só o render local.
+ */
+export async function renderPdfPageForAiOcr(path, pageIndex, {
+  maxWidth = 1450,
+  quality = 86
+} = {}) {
+  const plugin = requirePlugin();
+  if (typeof plugin.renderPdfPage !== 'function') {
+    throw new Error('Renderização de página disponível apenas no APK Android atualizado.');
+  }
+  const res = await plugin.renderPdfPage({
+    path: String(path || ''),
+    pageIndex: Math.max(0, Math.trunc(Number(pageIndex) || 0)),
+    maxWidth: Math.max(800, Math.min(1800, Math.trunc(Number(maxWidth) || 1450))),
+    quality: Math.max(50, Math.min(95, Math.trunc(Number(quality) || 86))),
+    preferFile: false
+  });
+  return String((res && res.dataUrl) || '');
 }
 
 export async function indexPdfPagesRange(path, {
@@ -1254,6 +1283,161 @@ export async function applyManualOcrRegions(book, regionsByPage, options = {}) {
       noteMessage: verdict.noteMessage,
       logHeadline: verdict.logHeadline,
       fileName: String((res && res.fileName) || '')
+    };
+  } finally {
+    unsubscribe();
+  }
+}
+
+// ============================================================================
+// OCR POR IA OPCIONAL — APLICAÇÃO LOCAL DA CAMADA INVISÍVEL
+// A IA (Gemini Free, só com consentimento) apenas analisou a imagem e
+// devolveu texto+caixas; a aplicação é local, sobre a imagem original,
+// sem refluir nem mudar o layout. Um único corrigido, nunca pior:
+// garantias do nativo, com veredito completo × parcial conferido aqui
+// (defeito restante relatado pelo nativo nunca vira aprovação).
+// ============================================================================
+
+/**
+ * Aplica localmente as caixas de texto vindas do OCR por IA opcional.
+ * book: objeto do livro (path, categoryPath, correctedFromPath) ou caminho.
+ * pages: [{ pageIndex (0-based), boxes: [{ t, x, y, w, h }] }] em 0-1.
+ * options: { outputDir, categoryPath, originalPath, onProgress }
+ * Retorna veredito com ok/created/keptPreviousBetter/complete/partial/
+ * outputPath/pages/textLayerPages/pagesWithoutText/
+ * remainingLandscapePages/defects/score/replacedPreviousCount/
+ * previousDeletionFailures e mensagens curtas em pt-BR.
+ */
+export async function applyAiOcrTextLayer(book, pages, options = {}) {
+  const plugin = requirePlugin();
+  if (typeof plugin.applyAiOcrTextLayer !== 'function') {
+    throw new Error('OCR por IA disponível apenas no APK Android atualizado. Nada foi aplicado; a correção local continua disponível.');
+  }
+  const byPage = new Map();
+  for (const page of (Array.isArray(pages) ? pages : [])) {
+    const pageIndex = Math.trunc(Number(page && page.pageIndex));
+    if (!Number.isFinite(pageIndex) || pageIndex < 0) continue;
+    const boxes = (Array.isArray(page && page.boxes) ? page.boxes : [])
+      .map((box) => ({
+        t: String((box && box.t) || '').replace(/\s+/g, ' ').trim().slice(0, 800),
+        x: clamp01Number(box && box.x, 0),
+        y: clamp01Number(box && box.y, 0),
+        w: clamp01Number(box && box.w, 0),
+        h: clamp01Number(box && box.h, 0)
+      }))
+      .filter((box) => box.t && box.w > 0.003 && box.h > 0.003 &&
+        box.x < 0.999 && box.y < 0.999)
+      .map((box) => ({
+        ...box,
+        w: Math.min(box.w, 1 - box.x),
+        h: Math.min(box.h, 1 - box.y)
+      }));
+    if (boxes.length) byPage.set(pageIndex, boxes);
+  }
+  const cleanPages = [...byPage.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([pageIndex, boxes]) => ({ pageIndex, boxes }));
+  if (!cleanPages.length) {
+    return {
+      ok: false, created: false, keptPreviousBetter: false,
+      complete: false, partial: false, outputPath: '', pages: 0,
+      textLayerPages: null, pagesWithoutText: null,
+      remainingLandscapePages: null, defects: 0, score: null,
+      replacedPreviousCount: 0, previousDeletionFailures: [],
+      message: 'OCR por IA: nenhuma página com texto válido para aplicar; o livro foi mantido como estava.',
+      shortMessage: 'OCR por IA: nada para aplicar; livro mantido.',
+      noteMessage: 'OCR por IA não aplicou texto novo; o livro foi mantido como estava.'
+    };
+  }
+  const unsubscribe = subscribeLocalProgress(plugin, options.onProgress);
+  try {
+    const res = await plugin.applyAiOcrTextLayer({
+      path: bookPathOf(book),
+      outputDir: normalizePdfOutputDir(options.outputDir) || getEffectivePdfOutputDir(),
+      categoryPath: bookCategoryOf(book, options),
+      originalPath: String(options.originalPath ||
+        (book && (book.correctedFromPath || book.corrected_from_path)) || ''),
+      pagesJson: JSON.stringify(cleanPages)
+    });
+    if (res && (res.created || res.outputPath)) {
+      invalidateLibraryCache({ keepCovers: true });
+    }
+    const verdict = withCorrectionVerdict(res, {
+      operation: 'ai-ocr',
+      needsOcr: true,
+      ocrStatus: String((book && book.ocrStatus) || ''),
+      expectedSpreadSheets: 0,
+      expectedRotatedSheets: 0
+    }, { keepNativeOk: true });
+    // Contagens do PDF gerado real, uma fonte só, com teto nas páginas.
+    const totalPages = Math.max(0, Math.trunc(Number(
+      (res && (res.pages ?? res.outputPages ?? res.pageCount)) ||
+      verdict.pages || 0)) || 0);
+    const capPages = (value) => {
+      if (value === null || value === undefined || value === '') return null;
+      const n = Math.max(0, Math.trunc(Number(value) || 0));
+      return totalPages > 0 ? Math.min(n, totalPages) : n;
+    };
+    const defects = capPages(res && res.defects) || 0;
+    const keptPreviousBetter = Boolean(verdict.keptPreviousBetter);
+    // Defeito real relatado pelo nativo vence qualquer "completo":
+    // capa/branco sem texto não é defeito (o nativo não conta), mas o
+    // que ele contar como defeito mantém o livro parcial.
+    const complete = Boolean(verdict.complete && defects === 0 &&
+      !(res && res.complete === false));
+    const partial = Boolean(!complete &&
+      (verdict.created || verdict.partial || defects > 0));
+    const appliedPages = cleanPages.length;
+    const head = keptPreviousBetter
+      ? 'OCR por IA: a versão anterior, melhor, foi mantida e a nova foi descartada (nunca pior).'
+      : (verdict.created
+        ? `OCR por IA: camada de texto invisível aplicada localmente em ${appliedPages} página(s), sem mudar o layout.`
+        : 'OCR por IA: nenhum PDF novo foi entregue; o livro foi mantido como estava.');
+    const pendency = complete
+      ? ' Sem pendência nas contagens do PDF gerado.'
+      : (partial
+        ? ` Ainda parcial: ${defects > 0 ? `${defects} defeito(s) restante(s)` : 'há pendência restante'}; o original continua visível e a correção local/manual segue disponível.`
+        : '');
+    return {
+      ...verdict,
+      ok: Boolean(complete || keptPreviousBetter ||
+        (verdict.created && res && res.ok)),
+      created: Boolean(verdict.created && !keptPreviousBetter),
+      keptPreviousBetter,
+      complete,
+      partial,
+      outputPath: verdict.outputPath || String((res && res.outputPath) || ''),
+      pages: totalPages,
+      // Veredito primeiro: ele já desconta página em branco legítima
+      // de pagesWithoutText (capa/branco sem texto não é pendência) e
+      // limita cada contagem às páginas geradas, sem duplicar fontes.
+      textLayerPages: verdict.textLayerPages ??
+        capPages(res && res.textLayerPages),
+      pagesWithoutText: verdict.pagesWithoutText ??
+        capPages(res && res.pagesWithoutText),
+      remainingLandscapePages: verdict.remainingLandscapePages ??
+        capPages(res && res.remainingLandscapePages),
+      remainingSpreadSheets: verdict.remainingSpreadSheets ??
+        capPages(res && res.remainingLandscapePages),
+      defects,
+      score: res && Number.isFinite(Number(res.score)) ? Number(res.score) : null,
+      appliedPages,
+      replacedPreviousCount: keptPreviousBetter
+        ? 0 : verdict.replacedPreviousCount,
+      previousDeletionFailures: keptPreviousBetter
+        ? [] : verdict.previousDeletionFailures,
+      message: `${head}${pendency}`,
+      shortMessage: complete
+        ? 'OCR por IA: camada invisível aplicada e livro completo nas contagens geradas.'
+        : (keptPreviousBetter
+          ? 'OCR por IA: anterior melhor mantida; nova descartada.'
+          : `OCR por IA: ${appliedPages} página(s) aplicada(s); ainda parcial.`),
+      noteMessage: `${head}${pendency}`,
+      logHeadline: complete
+        ? 'OCR por IA: aplicado e completo'
+        : (keptPreviousBetter
+          ? 'OCR por IA: anterior melhor mantida'
+          : 'OCR por IA: aplicado, ainda parcial')
     };
   } finally {
     unsubscribe();
