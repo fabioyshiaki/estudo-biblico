@@ -219,38 +219,3 @@ select {
   border-radius: 999px !important;
   box-shadow: none !important;
 }
-
-/* Segunda varredura das caixinhas quadradas (captura do Texto
-   Original de Fabio em 16/12/2026): botões e abas de qualquer
-   módulo — mac-btn, mac-tab, lib-btn, cfg-seg-btn, ev-mode-btn e
-   afins — no mesmo padrão F: pílula só de contorno, altura contida;
-   primário e escolhido cheios na cor de destaque. Fora: botões de
-   ícone/seta, capas de livro, dock e controles flutuantes de mapa,
-   que não são caixinhas de opção. As caixas de informação do token
-   (lema, transliteração, Strong, morfologia...) deixam de ser
-   caixas: rótulo e valor em texto solto, sem fundo nem borda. */
-button[class*="-btn"]:not([class*="--icon"]):not([class*="-icon"]):not([class*="cover"]):not([class*="tile"]):not([class*="shelf"]):not([class*="dock"]):not([class*="ctrl"]):not([class*="float"]):not([class*="fab"]):not([class*="step"]):not([class*="nav-btn"]):not([class*="star"]):not([class*="pin"]):not([class*="close"]),
-button[class*="-tab"]:not([class*="-tabs"]) {
-  background: transparent !important;
-  border: 1.5px solid var(--border, rgba(31, 35, 40, 0.22)) !important;
-  border-radius: 999px !important;
-  box-shadow: none !important;
-  min-height: 38px;
-  padding: 6px 16px;
-}
-button[class*="-btn"][class*="primary"]:not([class*="danger"]),
-button[class*="-btn"].is-active:not([class*="danger"]),
-button[class*="-btn"].active:not([class*="danger"]),
-button[class*="-tab"].is-active,
-button[class*="-tab"].active {
-  background: var(--accent, #274c77) !important;
-  border-color: var(--accent, #274c77) !important;
-  color: var(--accent-text, #ffffff) !important;
-}
-.mac-kv {
-  background: transparent !important;
-  border: 0 !important;
-  box-shadow: none !important;
-  border-radius: 0 !important;
-  padding: 4px 2px !important;
-}
