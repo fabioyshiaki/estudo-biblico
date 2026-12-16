@@ -589,38 +589,6 @@
   height: 92px;
 }
 
-/* CONTINUAR LEITURA: ação na barra superior, nunca flutuante sobre capas */
-.lib-resume-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 48px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--radius-control, 8px);
-  background: transparent;
-  color: var(--accent);
-  font-family: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.lib-resume-btn:hover {
-  background: var(--accent-soft);
-}
-
-.lib-resume-btn.hidden {
-  display: none;
-}
-
-@media (max-width: 599px) {
-  .lib-resume-label {
-    display: none;
-  }
-}
-
 .lib-load-more-wrap {
   display: flex;
   justify-content: center;

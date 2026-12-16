@@ -59,12 +59,6 @@ const ICON_FILTER_SVG =
   'stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
   '<polygon points="3 5 21 5 14 13 14 19 10 21 10 13 3 5"></polygon></svg>';
 
-const ICON_OPEN_BOOK_SVG =
-  '<svg class="ui-ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
-  'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-  '<path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H11v17H4.5A2.5 2.5 0 0 0 2 22z"></path>' +
-  '<path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H13v17h6.5A2.5 2.5 0 0 1 22 22z"></path></svg>';
-
 const ICON_TAG_SVG =
   '<svg class="ui-ic" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
   'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -392,10 +386,6 @@ export async function openLibraryModal({
           </button>
 
           <div class="lib-topbar-actions">
-            <button type="button" class="lib-resume-btn hidden" id="lib-resume-btn" title="Continuar leitura" aria-label="Continuar leitura">
-              ${ICON_OPEN_BOOK_SVG}
-              <span class="lib-resume-label">Continuar leitura</span>
-            </button>
             <button type="button" class="lib-icon-btn" id="lib-btn-search-toggle" title="Buscar livros" aria-label="Buscar livros">
               ${renderUiIcon('search', { size: 18 })}
             </button>
@@ -449,7 +439,6 @@ export async function openLibraryModal({
   const searchInpEl = overlay.querySelector('#lib-search-input');
   const activeFilterBarEl = overlay.querySelector('#lib-active-filter-bar');
   const shelfScrollEl = overlay.querySelector('#lib-shelf-scroll');
-  const resumeBtnEl = overlay.querySelector('#lib-resume-btn');
   const menuHostEl = overlay.querySelector('#lib-menu-host');
   const dialogHostEl = overlay.querySelector('#lib-dialog-host');
 
@@ -979,17 +968,7 @@ export async function openLibraryModal({
       secondaryActive: state.activeMenu === 'filter',
       secondaryHasDot: hasActiveSecondaryFilter(),
       onSecondaryClick: toggleFilterPopover,
-      extraButtons: (() => {
-        const lastBook = (state.summary && state.summary.lastBook) || null;
-        if (!lastBook) return [];
-        const resumeTitle = `Continuar leitura: ${lastBook.title || lastBook.fileName || ''}`;
-        return [{
-          id: 'lib-top-resume',
-          title: resumeTitle,
-          iconHtml: ICON_OPEN_BOOK_SVG,
-          onClick: () => openBookInReader(lastBook)
-        }];
-      })()
+      extraButtons: []
     });
   }
 
@@ -1042,15 +1021,6 @@ export async function openLibraryModal({
       }
     }
 
-    const lastBook = (state.summary && state.summary.lastBook) || null;
-    if (resumeBtnEl) {
-      resumeBtnEl.classList.toggle('hidden', !lastBook);
-      if (lastBook) {
-        const resumeTitle = `Continuar leitura: ${lastBook.title || lastBook.fileName || ''}`;
-        resumeBtnEl.title = resumeTitle;
-        resumeBtnEl.setAttribute('aria-label', resumeTitle);
-      }
-    }
   }
 
   function openLocalBackupModal() {
@@ -2951,11 +2921,6 @@ function openBookQuickMenu(book, anchorEl) {
     searchDebounce = window.setTimeout(() => {
       loadBooks({ append: false, resetScroll: true });
     }, 180);
-  });
-
-  resumeBtnEl?.addEventListener('click', () => {
-    const lastBook = state.summary && state.summary.lastBook;
-    if (lastBook) openBookInReader(lastBook);
   });
 
   shelfScrollEl?.addEventListener('click', async (ev) => {
