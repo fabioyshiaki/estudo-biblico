@@ -1252,6 +1252,34 @@
   color: #fca5a5;
 }
 
+/* Correção parcial é aviso, não erro: sem parede vermelha no log. */
+.lib-ai-log-line.is-warn {
+  color: #92400e;
+}
+
+[data-theme="dark"] .lib-ai-log-line.is-warn {
+  color: #fcd34d;
+}
+
+/* Detalhe agrupado completo só sob demanda, fora do fluxo do cartão. */
+.lib-ai-log-details {
+  margin-top: 2px;
+  color: var(--text-muted, #5a616a);
+}
+
+.lib-ai-log-details > summary {
+  cursor: pointer;
+  font-size: 11.4px;
+  font-weight: 600;
+}
+
+.lib-ai-log-details > div {
+  margin-top: 3px;
+  max-height: 180px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
 .lib-ai-tabs-row {
   display: flex;
   align-items: center;

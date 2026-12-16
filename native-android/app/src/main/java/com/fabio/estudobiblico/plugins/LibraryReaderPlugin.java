@@ -50,6 +50,11 @@ public class LibraryReaderPlugin extends Plugin {
     private ThreadPoolExecutor pdfRenderExecutor;
     private ExecutorService coverExecutor;
     private ExecutorService heavyExecutor;
+    /** Fila ÚNICA do trabalho pesado de PDF (auditoria/separador/
+     * correção/revisor/manuais): serializar evita dois picos de
+     * PdfRenderer+PDFBox+ML Kit ao mesmo tempo matando o processo
+     * por memória e fechando o app sem exceção para capturar. */
+    private ExecutorService pdfHeavyExecutor;
 
     private final AtomicLong renderTaskSeq = new AtomicLong(0L);
     private final AtomicLong latestPdfGeneration = new AtomicLong(0L);
@@ -100,6 +105,11 @@ public class LibraryReaderPlugin extends Plugin {
                 createThreadFactory("lib-heavy", Process.THREAD_PRIORITY_LOWEST)
             );
         }
+        if (pdfHeavyExecutor == null || pdfHeavyExecutor.isShutdown()) {
+            pdfHeavyExecutor = Executors.newSingleThreadExecutor(
+                createThreadFactory("lib-pdf-heavy", Process.THREAD_PRIORITY_LOWEST)
+            );
+        }
     }
 
     private static ThreadFactory createThreadFactory(final String prefix, final int androidPriority) {
@@ -142,6 +152,8 @@ public class LibraryReaderPlugin extends Plugin {
         dbExecutor = null;
         shutdownExecutor(heavyExecutor);
         heavyExecutor = null;
+        shutdownExecutor(pdfHeavyExecutor);
+        pdfHeavyExecutor = null;
         if (pdfTextCacheDb != null) {
             try { pdfTextCacheDb.close(); } catch (Exception ignored) {}
         }
@@ -165,10 +177,11 @@ public class LibraryReaderPlugin extends Plugin {
                 task.run();
             } catch (OutOfMemoryError oom) {
                 System.gc();
-                call.reject("Memória insuficiente para processar este arquivo (pulado com segurança).");
+                Log.e("LibraryReader", "Memória insuficiente [detalhe técnico: " + oom + "]", oom);
+                call.reject("Memória insuficiente para processar este arquivo; a operação foi interrompida com segurança, nenhum arquivo anterior foi apagado por esta falha e o aplicativo continua aberto. Tente de novo com menos aplicativos abertos.");
             } catch (Throwable t) {
-                String msg = t.getMessage();
-                call.reject(msg != null && !msg.trim().isEmpty() ? msg : "Erro interno na biblioteca.");
+                call.reject(userFacingReject(t,
+                    "Não foi possível concluir esta operação na Biblioteca. Nenhum arquivo anterior foi apagado por esta falha."));
             }
         });
     }
@@ -186,6 +199,12 @@ public class LibraryReaderPlugin extends Plugin {
     private void runHeavy(PluginCall call, Runnable task) {
         initExecutors();
         runOnPool(heavyExecutor, call, task);
+    }
+
+    /** Trabalho pesado de PDF: um de cada vez, sempre. */
+    private void runPdfHeavy(PluginCall call, Runnable task) {
+        initExecutors();
+        runOnPool(pdfHeavyExecutor, call, task);
     }
 
     private void runPdfPriority(int priority, long generation, PluginCall call, Runnable task) {
@@ -440,21 +459,245 @@ public class LibraryReaderPlugin extends Plugin {
         if (!res.has("previousDeletionFailures")) {
             res.put("previousDeletionFailures", new JSONArray());
         }
+        if (!res.has("keptPreviousBetter")) res.put("keptPreviousBetter", false);
+    }
+
+    /**
+     * Versões corrigidas anteriores do mesmo original (vinculadas no
+     * catálogo ou arquivo gerado de mesmo nome-base nas pastas de
+     * destino), excluindo a recém-gerada e o próprio original. É a
+     * lista da trava "nunca substituir melhor por pior": sem ela, o
+     * separador direto apagou a Resenha boa com texto ("OCR Local") e
+     * deixou a versão sem texto ("Corrigido e Separado", 0 caracteres).
+     */
+    private List<File> findPreviousCorrectedFiles(
+        String originalPath, File generated, String outputDir
+    ) {
+        java.util.Map<String, File> found = new LinkedHashMap<>();
+        String generatedKey = generated == null ? ""
+            : LibraryCatalogDb.canonicalPathKey(generated.getAbsolutePath());
+        String originalKey = (originalPath == null || originalPath.trim().isEmpty())
+            ? "" : LibraryCatalogDb.canonicalPathKey(originalPath.trim());
+        String baseSource = !originalKey.isEmpty()
+            ? new File(originalPath.trim()).getName()
+            : (generated != null ? generated.getName() : "");
+        String baseKey = LibraryCatalogDb.stripGeneratedSuffixes(baseSource)
+            .toLowerCase(Locale.ROOT);
+        if (baseKey.isEmpty()) return new ArrayList<>(found.values());
+        try {
+            SQLiteDatabase db = catalogDb.getReadableDatabase();
+            if (!originalKey.isEmpty()) {
+                try (Cursor c = db.rawQuery(
+                    "SELECT path, file_name FROM library_books "
+                        + "WHERE corrected_from_lower_path=?",
+                    new String[] { originalKey })) {
+                    while (c.moveToNext()) {
+                        String path = c.getString(0);
+                        String fileName = c.getString(1);
+                        if (path == null || fileName == null) continue;
+                        if (!LibraryCatalogDb.isGeneratedCorrectedFileName(fileName)) continue;
+                        String key = LibraryCatalogDb.canonicalPathKey(path);
+                        if (key.equals(generatedKey) || key.equals(originalKey)) continue;
+                        File f = new File(path);
+                        if (f.exists() && f.isFile()) found.put(key, f);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        // Homônimo: outro original de mesmo nome-base torna a varredura
+        // de pasta ambígua (pode ser corrigida de outro livro); nesse
+        // caso só as vinculadas acima contam para a comparação.
+        boolean ambiguousBase = false;
+        try {
+            SQLiteDatabase db = catalogDb.getReadableDatabase();
+            String likeBase = LibraryCatalogDb.stripGeneratedSuffixes(baseSource)
+                .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+            int otherOriginals = 0;
+            try (Cursor c = db.rawQuery(
+                "SELECT file_name, lower_path FROM library_books "
+                    + "WHERE format='pdf' AND file_name LIKE ? ESCAPE '\\'",
+                new String[] { likeBase + "%" })) {
+                while (c.moveToNext()) {
+                    String fileName = c.getString(0);
+                    String lowerPath = c.getString(1);
+                    if (fileName == null) continue;
+                    if (LibraryCatalogDb.isGeneratedCorrectedFileName(fileName)) continue;
+                    String refBase = LibraryCatalogDb.stripGeneratedSuffixes(fileName)
+                        .toLowerCase(Locale.ROOT);
+                    if (!refBase.equals(baseKey)) continue;
+                    if (lowerPath != null
+                        && LibraryCatalogDb.canonicalPathKey(lowerPath).equals(originalKey)) {
+                        continue;
+                    }
+                    otherOriginals++;
+                }
+            }
+            ambiguousBase = otherOriginals > 0;
+        } catch (Throwable ignored) {
+        }
+        for (String dirPath : ambiguousBase
+                ? new ArrayList<String>() : replacementOutputDirs(outputDir)) {
+            File dir = new File(dirPath);
+            File[] files = dir.isDirectory() ? dir.listFiles() : null;
+            if (files == null) continue;
+            for (File f : files) {
+                if (f == null || !f.isFile()) continue;
+                if (!LibraryCatalogDb.isGeneratedCorrectedFileName(f.getName())) continue;
+                String fBase = LibraryCatalogDb.stripGeneratedSuffixes(f.getName())
+                    .toLowerCase(Locale.ROOT);
+                if (!fBase.equals(baseKey)) continue;
+                String key = LibraryCatalogDb.canonicalPathKey(f.getAbsolutePath());
+                if (key.equals(generatedKey) || key.equals(originalKey)) continue;
+                found.put(key, f);
+            }
+        }
+        // A fonte pode já ser uma corrigida (manual/refazer sobre ela):
+        // ela mesma é anterior candidata à comparação.
+        if (!originalKey.isEmpty()) {
+            File src = new File(originalPath.trim());
+            if (src.exists() && src.isFile()
+                && LibraryCatalogDb.isGeneratedCorrectedFileName(src.getName())
+                && !originalKey.equals(generatedKey)) {
+                found.put(originalKey, src);
+            }
+        }
+        return new ArrayList<>(found.values());
+    }
+
+    /**
+     * Trava nunca-pior: avalia (leve, sem render) a nova versão e a
+     * melhor anterior; se a nova estiver pior, descarta a nova,
+     * mantém a anterior e relata em pt-BR em {@code res}
+     * (keptPreviousBetter=true, created=false, outputPath=anterior).
+     * Manual exatamente como marcado só é bloqueado por perda
+     * catastrófica de texto (decisão documentada em AGENTS.md §4.7).
+     * Devolve true se a nova pode seguir (registrar/substituir).
+     */
+    private boolean guardNeverWorse(
+        JSObject res, File generated, String originalPath,
+        String outputDir, boolean manualIntentional
+    ) {
+        res.put("keptPreviousBetter", false);
+        if (generated == null || !generated.exists()) return true;
+        List<File> previous = findPreviousCorrectedFiles(originalPath, generated, outputDir);
+        if (previous.isEmpty()) return true;
+        JSObject newStats;
+        try {
+            newStats = pdfGeoEngine.assessGeneratedPdfLight(generated.getAbsolutePath());
+        } catch (Throwable assessErr) {
+            if (assessErr instanceof OutOfMemoryError) System.gc();
+            // Sem conseguir avaliar a nova com anterior existente, o
+            // seguro é manter a anterior conhecida.
+            return discardWorseGenerated(res, generated, previous.get(0), null, null,
+                "não foi possível avaliar a versão nova com segurança");
+        }
+        File bestPrev = null;
+        JSObject bestPrevStats = null;
+        for (File prev : previous) {
+            try {
+                JSObject st = pdfGeoEngine.assessGeneratedPdfLight(prev.getAbsolutePath());
+                if (bestPrevStats == null
+                    || st.optInt("score", 0) > bestPrevStats.optInt("score", 0)
+                    || (st.optInt("score", 0) == bestPrevStats.optInt("score", 0)
+                        && st.optInt("textLayerPages", 0)
+                            > bestPrevStats.optInt("textLayerPages", 0))) {
+                    bestPrev = prev;
+                    bestPrevStats = st;
+                }
+            } catch (Throwable ignored) {
+                if (ignored instanceof OutOfMemoryError) System.gc();
+            }
+        }
+        if (bestPrev == null || bestPrevStats == null) return true;
+        boolean worse = PdfGeometryAndSpreadEngine.isWorseThanPrevious(
+            newStats.optInt("score", 0),
+            newStats.optInt("remainingLandscapePages", 0),
+            newStats.optInt("pagesWithoutText", 0),
+            newStats.optInt("slicePages", 0),
+            newStats.optInt("textLayerPages", 0),
+            bestPrevStats.optInt("score", 0),
+            bestPrevStats.optInt("remainingLandscapePages", 0),
+            bestPrevStats.optInt("pagesWithoutText", 0),
+            bestPrevStats.optInt("slicePages", 0),
+            bestPrevStats.optInt("textLayerPages", 0),
+            manualIntentional);
+        if (!worse) {
+            if (!res.has("score")) res.put("score", newStats.optInt("score", 0));
+            if (!res.has("defects")) res.put("defects", newStats.optInt("defects", 0));
+            return true;
+        }
+        String reason = bestPrevStats.optInt("textLayerPages", 0) >= 4
+                && newStats.optInt("textLayerPages", 0) * 2
+                    < bestPrevStats.optInt("textLayerPages", 0)
+            ? "a nova perdeu a camada de texto ("
+                + newStats.optInt("textLayerPages", 0) + " pág. com texto contra "
+                + bestPrevStats.optInt("textLayerPages", 0) + " da anterior)"
+            : "pontuação " + newStats.optInt("score", 0)
+                + " contra " + bestPrevStats.optInt("score", 0) + " da anterior";
+        return discardWorseGenerated(res, generated, bestPrev, newStats, bestPrevStats, reason);
+    }
+
+    private boolean discardWorseGenerated(
+        JSObject res, File generated, File keptPrevious,
+        JSObject newStats, JSObject prevStats, String reason
+    ) {
+        String discardedPath = generated.getAbsolutePath();
+        boolean deleted = false;
+        try {
+            deleted = !generated.exists() || generated.delete();
+        } catch (Throwable ignored) {
+            deleted = false;
+        }
+        res.put("keptPreviousBetter", true);
+        res.put("created", false);
+        res.put("discardedWorseOutputPath", discardedPath);
+        res.put("keptPreviousPath", keptPrevious.getAbsolutePath());
+        res.put("outputPath", keptPrevious.getAbsolutePath());
+        res.put("fileName", keptPrevious.getName());
+        res.put("replacedPreviousCount", 0);
+        if (prevStats != null) {
+            res.put("pages", prevStats.optInt("pages", 0));
+            res.put("outputPages", prevStats.optInt("pages", 0));
+            res.put("score", prevStats.optInt("score", 0));
+            res.put("defects", prevStats.optInt("defects", 0));
+            res.put("remainingLandscapePages",
+                prevStats.optInt("remainingLandscapePages", 0));
+            res.put("remainingSpreadSheets",
+                prevStats.optInt("remainingLandscapePages", 0));
+            res.put("textLayerPages", prevStats.optInt("textLayerPages", 0));
+            res.put("pagesWithoutText", prevStats.optInt("pagesWithoutText", 0));
+            res.put("complete", prevStats.optInt("defects", 1) == 0);
+            res.put("manualEligible", prevStats.optInt("defects", 1) != 0);
+        }
+        res.put("message",
+            "Versão nova descartada por estar pior que a anterior ("
+            + reason + "); a versão anterior foi mantida: "
+            + keptPrevious.getName() + ". Original intacto no tablet."
+            + (deleted ? "" : " Atenção: o arquivo da versão descartada não pôde ser excluído da pasta de destino."));
+        return false;
     }
 
     /**
      * Registra a nova versão e substitui as anteriores do mesmo livro.
      * {@code correctedFromPath} pode vir vazio (parcial: original segue
      * visível), mas a substituição usa {@code originalPath} mesmo assim.
+     * Antes de excluir qualquer anterior, a trava nunca-pior compara
+     * a nova com a melhor anterior: pior é descartada e a anterior
+     * fica (devolve false; {@code res} já relata em pt-BR).
      */
-    private JSObject registerGeneratedAndReplacePrevious(
+    private boolean registerGeneratedAndReplacePrevious(
         JSObject res,
         File generated,
         String categoryPath,
         String correctedFromPath,
         String originalPath,
-        String outputDir
+        String outputDir,
+        boolean manualIntentional
     ) {
+        if (!guardNeverWorse(res, generated, originalPath, outputDir, manualIntentional)) {
+            return false;
+        }
         JSObject reg = registerBookFileInCatalog(generated, categoryPath, correctedFromPath);
         res.put("registeredBook", reg);
         try {
@@ -463,7 +706,8 @@ public class LibraryReaderPlugin extends Plugin {
                 originalPath, generated.getAbsolutePath(),
                 replacementOutputDirs(outputDir));
             mergeReplacementInto(res, replacement);
-        } catch (Exception replacementErr) {
+        } catch (Throwable replacementErr) {
+            if (replacementErr instanceof OutOfMemoryError) System.gc();
             JSONArray failures = res.optJSONArray("previousDeletionFailures");
             if (failures == null) failures = new JSONArray();
             failures.put("Não foi possível verificar/excluir versões anteriores deste livro; a nova versão foi registrada e mantida.");
@@ -471,7 +715,7 @@ public class LibraryReaderPlugin extends Plugin {
             res.put("message", res.optString("message", "")
                 + " Atenção: versões anteriores não puderam ser verificadas/excluídas (ver relatório).");
         }
-        return reg;
+        return true;
     }
 
     // =========================================================================
@@ -1440,10 +1684,11 @@ public class LibraryReaderPlugin extends Plugin {
             call.reject("Informe o caminho do PDF para auditoria off-line.");
             return;
         }
-        runHeavy(call, () -> {
+        runPdfHeavy(call, () -> {
             try {
                 call.resolve(pdfGeoEngine.auditPdfOffline(path, forceRefresh));
-            } catch (Exception e) {
+            } catch (Throwable e) {
+                if (e instanceof OutOfMemoryError) System.gc();
                 call.reject(userFacingReject(e, "Não foi possível auditar o layout deste PDF; ele volta para A Verificar."));
             }
         });
@@ -1577,31 +1822,37 @@ public class LibraryReaderPlugin extends Plugin {
             call.reject("Informe o caminho do PDF com páginas duplas.");
             return;
         }
-        runHeavy(call, () -> {
+        runPdfHeavy(call, () -> {
             File generated = null;
+            boolean registered = false;
             try {
-                JSObject res = pdfGeoEngine.splitConfirmedSpreadPages(
-                    path, 0, rightToLeft, 0.01, outputDir);
+                // "Separar duplas" NÃO é mais separador direto: entra no
+                // mesmo ciclo analisa→refaz da correção local (até 3
+                // tentativas, separação forçada) e completa a etapa 3
+                // (OCR local) quando falta texto. O caminho direto gerou
+                // a Resenha sem camada de texto e apagou a versão boa.
+                JSObject res = pdfGeoEngine.correctPdfLocally(
+                    path, rightToLeft, outputDir, localProgressListener(), true);
                 if (res != null && res.optBoolean("created", false)) {
                     generated = new File(res.optString("outputPath", ""));
-                    int uncertain = res.optInt("uncertainSpreadPages", 0);
-                    // Com folha duvidosa mantida inteira, o original continua
-                    // visível para revisão/IA; sem dúvida, fica oculto.
-                    // Nova versão substitui as anteriores do mesmo livro.
-                    registerGeneratedAndReplacePrevious(
+                    boolean manualEligible = res.optBoolean("manualEligible", false);
+                    registered = registerGeneratedAndReplacePrevious(
                         res, generated, categoryPath,
-                        uncertain > 0 ? "" : path, path, outputDir);
-                    res.put("originalHidden", uncertain == 0);
+                        manualEligible ? "" : path, path, outputDir, false);
+                    res.put("originalHidden",
+                        registered && !manualEligible);
                 }
                 ensureAttemptContract(res,
-                    "Tentativa 1: separação direta das folhas duplas confirmadas (sem ciclo de refaz neste caminho).");
+                    "Tentativa 1: separação no ciclo analisa→refaz da correção local.");
                 call.resolve(res);
-            } catch (Exception e) {
-                if (generated != null && generated.exists()) {
-                    try { generated.delete(); } catch (Exception ignored) {}
+            } catch (Throwable e) {
+                if (e instanceof OutOfMemoryError) System.gc();
+                if (generated != null && !registered && generated.exists()
+                    && LibraryCatalogDb.isGeneratedCorrectedFileName(generated.getName())) {
+                    try { generated.delete(); } catch (Throwable ignored) {}
                 }
                 call.reject(userFacingReject(e,
-                    "Não foi possível separar as páginas duplas com segurança. Nenhum arquivo quebrado foi entregue e o original não foi alterado."));
+                    "Não foi possível separar as páginas duplas com segurança. Nenhum arquivo quebrado foi entregue, a versão anterior foi mantida e o original não foi alterado."));
             }
         });
     }
@@ -1628,7 +1879,7 @@ public class LibraryReaderPlugin extends Plugin {
      * IllegalArgumentException de ordenação) vai só para o log. Mensagens
      * nossas em pt-BR e o marcador LOCAL_STOPPED passam intactos.
      */
-    private static String userFacingReject(Exception e, String fallbackPtBr) {
+    private static String userFacingReject(Throwable e, String fallbackPtBr) {
         String m = e == null ? null : e.getMessage();
         if (m != null) {
             String t = m.trim();
@@ -1639,7 +1890,8 @@ public class LibraryReaderPlugin extends Plugin {
                 "Correção ", "OCR local", "O OCR", "O PDF", "Página ",
                 "Informe ", "Marcação manual", "Erro de leitura",
                 "Erro no OCR", "Falha na", "Falha ao", "PDF muito grande",
-                "PDF protegido", "PDF sem páginas"
+                "PDF protegido", "PDF sem páginas", "Memória insuficiente",
+                "Versão nova descartada"
             };
             for (String prefix : prefixes) {
                 if (t.startsWith(prefix)) return t;
@@ -1681,7 +1933,7 @@ public class LibraryReaderPlugin extends Plugin {
             call.reject("Informe o caminho do PDF para correção local.");
             return;
         }
-        runHeavy(call, () -> {
+        runPdfHeavy(call, () -> {
             File generated = null;
             boolean registered = false;
             try {
@@ -1692,18 +1944,18 @@ public class LibraryReaderPlugin extends Plugin {
                     boolean manualEligible = res.optBoolean("manualEligible", false);
                     // Registra só a melhor versão do ciclo e exclui as
                     // anteriores do mesmo livro (arquivo + registro).
-                    registerGeneratedAndReplacePrevious(
+                    registered = registerGeneratedAndReplacePrevious(
                         res, generated, categoryPath,
-                        manualEligible ? "" : path, path, outputDir);
-                    registered = true;
-                    res.put("originalHidden", !manualEligible);
+                        manualEligible ? "" : path, path, outputDir, false);
+                    res.put("originalHidden", registered && !manualEligible);
                 }
                 call.resolve(res);
-            } catch (Exception e) {
+            } catch (Throwable e) {
+                if (e instanceof OutOfMemoryError) System.gc();
                 // Arquivo gerado sem registro viraria duplicado órfão.
                 if (generated != null && !registered && generated.exists()
                     && LibraryCatalogDb.isGeneratedCorrectedFileName(generated.getName())) {
-                    try { generated.delete(); } catch (Exception ignored) {}
+                    try { generated.delete(); } catch (Throwable ignored) {}
                 }
                 String msg = userFacingReject(e,
                     "Não foi possível concluir a correção local deste PDF. Nenhum arquivo quebrado foi entregue e o original não foi alterado.");
@@ -1712,7 +1964,7 @@ public class LibraryReaderPlugin extends Plugin {
                         pdfTextCacheDb.recordLocalCorrectionAttempt(
                             path, "error", true,
                             "Correção local falhou: " + msg + " Elegível à ferramenta manual.");
-                    } catch (Exception ignored) {}
+                    } catch (Throwable ignored) {}
                 }
                 call.reject(msg);
             }
@@ -1735,7 +1987,7 @@ public class LibraryReaderPlugin extends Plugin {
             call.reject("Informe o caminho do PDF corrigido para revisar.");
             return;
         }
-        runHeavy(call, () -> {
+        runPdfHeavy(call, () -> {
             try {
                 JSObject res = pdfGeoEngine.reviewCorrectedPdf(
                     path, originalPath, rightToLeft, outputDir,
@@ -1765,13 +2017,51 @@ public class LibraryReaderPlugin extends Plugin {
                         }
                     }
                     try {
-                        JSObject replacement = LibraryBookActions
-                            .replacePreviousCorrectedVersions(
-                                getContext(), catalogDb, pdfTextCacheDb,
-                                replaceOriginal, keepPath,
-                                replacementOutputDirs(outputDir));
-                        mergeReplacementInto(res, replacement);
-                    } catch (Exception replacementErr) {
+                        // Nunca apagar anterior melhor que a revisada:
+                        // se outra versão pontua mais (ou tem texto que
+                        // a revisada perdeu), ela fica e o relato diz.
+                        boolean keepIsWorse = false;
+                        File keepFile = new File(keepPath);
+                        List<File> others = findPreviousCorrectedFiles(
+                            replaceOriginal, keepFile, outputDir);
+                        if (!others.isEmpty() && keepFile.exists()) {
+                            JSObject keepStats = pdfGeoEngine
+                                .assessGeneratedPdfLight(keepFile.getAbsolutePath());
+                            for (File other : others) {
+                                JSObject otherStats = pdfGeoEngine
+                                    .assessGeneratedPdfLight(other.getAbsolutePath());
+                                if (PdfGeometryAndSpreadEngine.isWorseThanPrevious(
+                                        keepStats.optInt("score", 0),
+                                        keepStats.optInt("remainingLandscapePages", 0),
+                                        keepStats.optInt("pagesWithoutText", 0),
+                                        keepStats.optInt("slicePages", 0),
+                                        keepStats.optInt("textLayerPages", 0),
+                                        otherStats.optInt("score", 0),
+                                        otherStats.optInt("remainingLandscapePages", 0),
+                                        otherStats.optInt("pagesWithoutText", 0),
+                                        otherStats.optInt("slicePages", 0),
+                                        otherStats.optInt("textLayerPages", 0),
+                                        false)) {
+                                    keepIsWorse = true;
+                                    res.put("keptPreviousBetter", true);
+                                    res.put("keptPreviousPath", other.getAbsolutePath());
+                                    res.put("message", res.optString("message", "")
+                                        + " Outra versão anterior melhor foi mantida e não excluída: "
+                                        + other.getName() + ".");
+                                    break;
+                                }
+                            }
+                        }
+                        if (!keepIsWorse) {
+                            JSObject replacement = LibraryBookActions
+                                .replacePreviousCorrectedVersions(
+                                    getContext(), catalogDb, pdfTextCacheDb,
+                                    replaceOriginal, keepPath,
+                                    replacementOutputDirs(outputDir));
+                            mergeReplacementInto(res, replacement);
+                        }
+                    } catch (Throwable replacementErr) {
+                        if (replacementErr instanceof OutOfMemoryError) System.gc();
                         JSONArray failures = res.optJSONArray("previousDeletionFailures");
                         if (failures == null) failures = new JSONArray();
                         failures.put("Não foi possível verificar/excluir outras versões anteriores deste livro; a versão revisada foi mantida.");
@@ -1781,7 +2071,8 @@ public class LibraryReaderPlugin extends Plugin {
                 ensureAttemptContract(res,
                     "Tentativa 1: revisão sem reparo necessário ou sem reparo aplicado.");
                 call.resolve(res);
-            } catch (Exception e) {
+            } catch (Throwable e) {
+                if (e instanceof OutOfMemoryError) System.gc();
                 call.reject(userFacingReject(e,
                     "Não foi possível revisar este livro corrigido. O arquivo anterior foi mantido e o original não foi alterado."));
             }
@@ -1800,22 +2091,23 @@ public class LibraryReaderPlugin extends Plugin {
             call.reject("Informe o caminho do PDF para a correção manual.");
             return;
         }
-        runHeavy(call, () -> {
+        runPdfHeavy(call, () -> {
             try {
                 JSObject res = pdfGeoEngine.applyManualSpreadFix(
                     path, specsJson, rightToLeft, outputDir, localProgressListener());
                 if (res != null && res.optBoolean("created", false)) {
                     File generated = new File(res.optString("outputPath", ""));
-                    registerGeneratedAndReplacePrevious(
-                        res, generated, categoryPath, path, path, outputDir);
-                    res.put("originalHidden", true);
+                    boolean keptNew = registerGeneratedAndReplacePrevious(
+                        res, generated, categoryPath, path, path, outputDir, true);
+                    res.put("originalHidden", keptNew);
                 }
                 ensureAttemptContract(res,
                     "Tentativa 1: correção manual exatamente como marcada (sem ciclo de refaz).");
                 call.resolve(res);
-            } catch (Exception e) {
+            } catch (Throwable e) {
+                if (e instanceof OutOfMemoryError) System.gc();
                 call.reject(userFacingReject(e,
-                    "Não foi possível aplicar a correção manual. Nenhum arquivo quebrado foi entregue e o original não foi alterado."));
+                    "Não foi possível aplicar a correção manual. Nenhum arquivo quebrado foi entregue, a versão anterior foi mantida e o original não foi alterado."));
             }
         });
     }
@@ -1831,22 +2123,23 @@ public class LibraryReaderPlugin extends Plugin {
             call.reject("Informe o caminho do PDF para o OCR manual.");
             return;
         }
-        runHeavy(call, () -> {
+        runPdfHeavy(call, () -> {
             try {
                 JSObject res = pdfGeoEngine.applyManualOcrRegions(
                     path, regionsJson, outputDir, localProgressListener());
                 if (res != null && res.optBoolean("created", false)) {
                     File generated = new File(res.optString("outputPath", ""));
-                    registerGeneratedAndReplacePrevious(
-                        res, generated, categoryPath, path, path, outputDir);
-                    res.put("originalHidden", true);
+                    boolean keptNew = registerGeneratedAndReplacePrevious(
+                        res, generated, categoryPath, path, path, outputDir, true);
+                    res.put("originalHidden", keptNew);
                 }
                 ensureAttemptContract(res,
                     "Tentativa 1: OCR manual só nas regiões marcadas (sem ciclo de refaz).");
                 call.resolve(res);
-            } catch (Exception e) {
+            } catch (Throwable e) {
+                if (e instanceof OutOfMemoryError) System.gc();
                 call.reject(userFacingReject(e,
-                    "Não foi possível concluir o OCR manual por regiões. Nenhum arquivo quebrado foi entregue e o original não foi alterado."));
+                    "Não foi possível concluir o OCR manual por regiões. Nenhum arquivo quebrado foi entregue, a versão anterior foi mantida e o original não foi alterado."));
             }
         });
     }
@@ -2011,12 +2304,14 @@ public class LibraryReaderPlugin extends Plugin {
                 out.put("totalPages", totalPages);
                 out.put("message", "PDF corrigido pela IA gratuita salvo em " + dir.getAbsolutePath() + ". Original preservado no tablet e oculto nas listas da Biblioteca.");
                 registerGeneratedAndReplacePrevious(
-                    out, outFile, categoryPath, abs, abs, outputDir);
+                    out, outFile, categoryPath, abs, abs, outputDir, false);
                 ensureAttemptContract(out,
                     "Tentativa 1: geração direta a partir do texto já salvo (sem ciclo de refaz neste caminho legado).");
                 call.resolve(out);
-            } catch (Exception e) {
-                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao gerar o PDF corrigido por IA.");
+            } catch (Throwable e) {
+                if (e instanceof OutOfMemoryError) System.gc();
+                call.reject(userFacingReject(e,
+                    "Não foi possível gerar o PDF corrigido por IA. A versão anterior foi mantida e o original não foi alterado."));
             }
         });
     }

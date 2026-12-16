@@ -78,7 +78,8 @@ function logLineText(lg) {
     return cleanMsg(lg && lg.text,
       'A operação falhou neste livro. Tente de novo; se repetir, use Editar manualmente.');
   }
-  return `${lg.ok ? '✓' : '✗'} ${title}${detail ? `: ${detail}` : ''}`;
+  const prefix = lg.level === 'warn' ? '•' : (lg.ok ? '✓' : '✗');
+  return `${prefix} ${title}${detail ? `: ${detail}` : ''}`;
 }
 
 const RENDER_PAGE_SIZE = 60;
@@ -183,7 +184,11 @@ function renderOcrStatusBadge(item) {
   if (item.partialCorrection) {
     badges.push('<span class="lib-ocr-badge lib-ocr-badge--needs-ai" title="Correção parcial: o PDF gerado ainda tem pendência das etapas 1 a 3, o livro não está pronto e o original continua visível">Correção parcial</span>');
   }
-  if (Number(item.remainingSpreadSheets) > 0) {
+  if (Number(item.remainingSpreadSheets) > 0 &&
+      !(item.normalSpreadPagesCount > 0) &&
+      !(item.rotatedSpreadPagesCount > 0)) {
+    // Com selos das etapas 1/2 o mesmo número já está no cartão
+    // (deitadas + giradas = restantes); não repetir como outro selo.
     badges.push(`<span class="lib-ocr-badge lib-ocr-badge--spread" title="Folhas duplas que restaram sem separar na última correção">Restam duplas (${item.remainingSpreadSheets})</span>`);
   }
   if (item.missingTextLayer) {
@@ -276,6 +281,7 @@ export function mountLibraryOcrAuditView({
   // recarga da lista (original oculto não leva o aviso junto) e mostra
   // no cartão certo se a versão anterior não pôde ser excluída.
   const correctionNotesByPath = new Map();
+  const openLogDetails = new Set();
   let itemsByKey = new Map();
 
   containerEl.innerHTML = `
@@ -564,7 +570,12 @@ export function mountLibraryOcrAuditView({
           ${j.currentTitle ? `<div style="font-size:12px;color:var(--text-muted);margin-top:5px;overflow-wrap:anywhere;">Atual: ${escapeHtml(j.currentTitle)}${j.currentBookPages > 0 ? ` • pág. ${formatNumber(j.currentPage)}/${formatNumber(j.currentBookPages)}` : ''}</div>` : ''}
           ${j.recentLogs && j.recentLogs.length ? `
             <div class="lib-ai-log-strip">
-              ${j.recentLogs.slice(0, 4).map((lg) => `<div class="lib-ai-log-line${lg.err ? ' is-err' : ''}">${escapeHtml(logLineText(lg))}</div>`).join('')}
+              ${j.recentLogs.slice(0, 4).map((lg) => {
+                const logKey = `${lg.title || ''}|${lg.detail || ''}`;
+                const full = lg.fullDetail && lg.fullDetail !== lg.detail
+                  ? cleanMsg(lg.fullDetail, '') : '';
+                return `<div class="lib-ai-log-line${lg.level === 'err' || lg.err ? ' is-err' : (lg.level === 'warn' ? ' is-warn' : '')}">${escapeHtml(logLineText(lg))}${full ? `<details class="lib-ai-log-details" data-log-key="${escapeHtml(logKey)}"${openLogDetails.has(logKey) ? ' open' : ''}><summary>Detalhes agrupados</summary><div>${escapeHtml(full)}</div></details>` : ''}</div>`;
+              }).join('')}
             </div>
           ` : ''}
         </div>
@@ -581,6 +592,14 @@ export function mountLibraryOcrAuditView({
         </div>
       ` : ''}
     `;
+
+    controlsEl.querySelectorAll('.lib-ai-log-details').forEach((det) => {
+      det.addEventListener('toggle', () => {
+        const key = det.getAttribute('data-log-key') || '';
+        if (det.open) openLogDetails.add(key);
+        else openLogDetails.delete(key);
+      });
+    });
 
     controlsEl.querySelector('#lib-ocr-limit-sel')?.addEventListener('change', (ev) => {
       const raw = Number(ev.target.value);
@@ -864,17 +883,21 @@ export function mountLibraryOcrAuditView({
       const rawNote = correctionNote || item.auditNote || '';
       const noteText = rawNote && statusText &&
           rawNote.trim() === statusText.trim() ? '' : rawNote;
-      const sheetNote = item.sheetReportSummary &&
-          !noteText.includes(item.sheetReportSummary) &&
+      // A nota já traz os motivos agrupados curtos; o resumo por folha
+      // só aparece se não houver nota (nunca os dois no cartão).
+      const sheetNote = !noteText && item.sheetReportSummary &&
           !statusText.includes(item.sheetReportSummary)
         ? item.sheetReportSummary : '';
+      const shownNote = noteText.length > 520
+        ? `${noteText.slice(0, 517).trimEnd()}… (detalhes agrupados no log acima)`
+        : noteText;
       return `
         <div class="lib-ai-row lib-ocr-row">
           <div class="lib-ai-row-main">
             <div class="lib-ai-row-title">${escapeHtml(item.title || item.fileName)}</div>
             <div class="lib-ai-row-badges">${renderOcrStatusBadge(item)}</div>
             ${metaBits.length ? `<div class="lib-ai-row-meta">${escapeHtml(metaBits.join(' • '))}</div>` : ''}
-            ${noteText ? `<div class="lib-ai-row-note">${escapeHtml(cleanMsg(noteText, 'A última tentativa neste livro falhou. Tente de novo; se repetir, use Editar manualmente.'))}</div>` : ''}
+            ${shownNote ? `<div class="lib-ai-row-note">${escapeHtml(cleanMsg(shownNote, 'A última tentativa neste livro falhou. Tente de novo; se repetir, use Editar manualmente.'))}</div>` : ''}
             ${sheetNote ? `<div class="lib-ai-row-note">${escapeHtml(cleanMsg(sheetNote, ''))}</div>` : ''}
           </div>
 
@@ -884,11 +907,9 @@ export function mountLibraryOcrAuditView({
                 <span>Corrigir localmente (1-3)</span>
               </button>
             ` : ''}
-            ${item.separatorQueue ? `
-              <button type="button" class="lib-btn lib-btn--sm${item.needsLocalText ? '' : ' lib-btn--primary'}" data-ocr-separate="${idx}" ${(jobBusy || isRowBusy) ? 'disabled' : ''} title="${item.needsLocalText
-                ? 'Só etapas 1 e 2, sem OCR: gera correção parcial sem camada de texto e o original continua visível até a etapa 3'
-                : 'Etapas 1 e 2: girar folha dupla girada primeiro e separar somente folhas confirmadas; dúvida fica inteira'}">
-                <span>${item.needsLocalText ? 'Só separar (parcial)' : 'Separar duplas'}</span>
+            ${(item.separatorQueue && !item.needsLocalText) ? `
+              <button type="button" class="lib-btn lib-btn--sm lib-btn--primary" data-ocr-separate="${idx}" ${(jobBusy || isRowBusy) ? 'disabled' : ''} title="Etapas 1 e 2: girar folha dupla girada primeiro e separar somente folhas confirmadas; dúvida fica inteira">
+                <span>Separar duplas</span>
               </button>
             ` : ''}
             ${(item.localQueue && !item.needsLocalText && !item.separatorQueue) ? `
@@ -897,7 +918,7 @@ export function mountLibraryOcrAuditView({
               </button>
             ` : ''}
             ${(item.needsLocalText && item.separatorQueue) ? `
-              <span style="font-size:11.5px;color:var(--text-muted);">Sem texto: só separar é parcial sem OCR</span>
+              <span style="font-size:11.5px;color:var(--text-muted);">Sem texto: a correção inclui o OCR da etapa 3</span>
             ` : ''}
             ${item.isCorrectedBook ? `
               <button type="button" class="lib-btn lib-btn--sm" data-ocr-review="${idx}" ${(jobBusy || isRowBusy) ? 'disabled' : ''} title="Revisor: conferir este livro corrigido página por página (dupla restante, texto cortado, faixa de scanner, página-fatia, geometria e camada de texto), reparar automaticamente o que der e mandar só o não resolvido para a edição manual">
@@ -1116,11 +1137,13 @@ export function mountLibraryOcrAuditView({
         const res = await auditPdfOffline(item.path, { forceRefresh: true });
         const cls = classifyPdfAudit(item, res || null);
         const pendencies = [];
-        if (cls.remainingSpreadSheets > 0 || cls.spreadPagesCount > 0) {
-          pendencies.push(`${Math.max(cls.remainingSpreadSheets, cls.spreadPagesCount)} folha(s) dupla(s) sem separar`);
-        }
-        if (cls.uncertainSpreadPagesCount > 0) {
-          pendencies.push(`${cls.uncertainSpreadPagesCount} folha(s) em dúvida`);
+        if (cls.remainingSpreadSheets > 0) {
+          pendencies.push(`${cls.remainingSpreadSheets} folha(s) dupla(s) sem separar` +
+            (cls.uncertainSpreadPagesCount > 0
+              ? ` (${cls.uncertainSpreadPagesCount} em dúvida, mantida(s) inteira(s))`
+              : ''));
+        } else if (cls.uncertainSpreadPagesCount > 0) {
+          pendencies.push(`${cls.uncertainSpreadPagesCount} folha(s) em dúvida mantida(s) inteira(s)`);
         }
         if (cls.missingTextLayer) pendencies.push('sem camada de texto (etapa 3 pendente)');
         else if (cls.needsLocalText) pendencies.push('falta OCR/texto (etapa 3 pendente)');
@@ -1178,7 +1201,8 @@ export function mountLibraryOcrAuditView({
             normalizePdfPathKey(corr.outputPath), corr.note);
         }
         if (corr.sourcePath && corr.sourcePath !== corr.outputPath &&
-            (corr.partial || (corr.previousDeletionFailures || []).length)) {
+            (corr.partial || corr.keptPreviousBetter ||
+              (corr.previousDeletionFailures || []).length)) {
           correctionNotesByPath.set(
             normalizePdfPathKey(corr.sourcePath), corr.note);
         }
@@ -1191,11 +1215,31 @@ export function mountLibraryOcrAuditView({
       if (upd && upd.path) {
         const existing = itemsByKey.get(normalizePdfPathKey(upd.path));
         if (existing) {
+          // Campo de contagem desconhecido (null) não apaga medição
+          // anterior do cartão.
+          const auditPatch = { ...upd };
+          for (const key of ['remainingSpreadSheets',
+            'remainingRotatedSheets', 'remainingLandscapePages',
+            'pagesWithoutText', 'textLayerPages', 'pagesOcred']) {
+            if (auditPatch[key] === null ||
+                auditPatch[key] === undefined) {
+              delete auditPatch[key];
+            }
+          }
           existing.audit = existing.audit
-            ? { ...existing.audit, ...upd }
-            : { ...upd };
+            ? { ...existing.audit, ...auditPatch }
+            : { ...auditPatch };
           Object.assign(existing, classifyPdfAudit(existing, existing.audit));
           existing.failedPages = Number(upd.failedPages) || 0;
+          if (upd.remainingLandscapePages !== null &&
+              upd.remainingLandscapePages !== undefined) {
+            existing.remainingLandscapePages = upd.remainingLandscapePages;
+          }
+          if (upd.pagesWithoutText !== null &&
+              upd.pagesWithoutText !== undefined) {
+            existing.pagesWithoutText = upd.pagesWithoutText;
+          }
+          existing.keptPreviousBetter = Boolean(upd.keptPreviousBetter);
           existing.sheetReportSummary = upd.sheetReportSummary || '';
           if (upd.pageCount > 0) existing.auditPageCount = upd.pageCount;
           if (typeof upd.reviewedApproved === 'boolean') {

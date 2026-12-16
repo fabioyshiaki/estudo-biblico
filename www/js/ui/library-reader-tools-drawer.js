@@ -520,16 +520,18 @@ export function renderReaderDisplayDrawer({
                 </button>
               </div>
               ${spreadState.splitting && spreadState.splitProgress ? `
-                <div style="font-size:12px;color:var(--text-muted);line-height:1.4;overflow-wrap:anywhere;">${escapeHtml(spreadState.splitProgress)}</div>
+                <div id="lib-pdf-split-progress" style="font-size:12px;color:var(--text-muted);line-height:1.4;overflow-wrap:anywhere;">${escapeHtml(spreadState.splitProgress)}</div>
               ` : ''}
 
-              ${splitRes && splitRes.created ? `
+              ${splitRes && (splitRes.created || splitRes.keptPreviousBetter) ? `
                 <div style="padding:8px;border-radius:7px;border:1px solid var(--accent);background:var(--accent-soft);font-size:12px;line-height:1.4;display:flex;flex-direction:column;gap:6px;">
                   <div style="overflow-wrap:anywhere;">
-                    <strong>${splitRes.partial ? 'Novo PDF salvo — correção parcial, ainda não está pronto:' : 'Novo PDF salvo (correção completa):'}</strong> ${escapeHtml(splitRes.fileName || '')}<br/>
-                    ${escapeHtml(sanitizeUserMessage(splitRes.message, { fallback: splitRes.partial ? 'Correção parcial — ainda não está pronto. O original continua visível.' : 'Correção completa: o livro passou nas etapas 1 a 3.', emptyFallback: '' }))}
+                    <strong>${splitRes.keptPreviousBetter
+                      ? 'Versão anterior melhor mantida (a nova, pior, foi descartada):'
+                      : (splitRes.partial ? 'Novo PDF salvo — correção parcial, ainda não está pronto:' : 'Novo PDF salvo (correção completa):')}</strong> ${escapeHtml(splitRes.fileName || '')}<br/>
+                    ${escapeHtml(sanitizeUserMessage(splitRes.noteMessage || splitRes.message, { fallback: splitRes.partial ? 'Correção parcial — ainda não está pronto. O original continua visível.' : 'Correção completa: o livro passou nas etapas 1 a 3.', emptyFallback: '' }))}
                   </div>
-                  ${splitRes.registeredBook && typeof onOpenNewSplitBook === 'function' ? `
+                  ${!splitRes.keptPreviousBetter && splitRes.registeredBook && typeof onOpenNewSplitBook === 'function' ? `
                     <div>
                       <button type="button" class="lib-btn lib-btn--primary lib-btn--sm" id="lib-pdf-open-split">
                         Abrir novo PDF agora
@@ -650,9 +652,19 @@ export function renderReaderDisplayDrawer({
         const text = /tentativa\s+\d+/i.test(stage) || attempt <= 0
           ? stage
           : `Tentativa ${attempt}${maxAttempts > 0 ? ` de ${maxAttempts}` : ''}: ${stage}`;
-        if (text && text !== spreadState.splitProgress) {
-          spreadState.splitProgress = text;
-          onRerenderDrawer();
+        const shortText = text.length > 220
+          ? `${text.slice(0, 217).trimEnd()}…` : text;
+        if (shortText && shortText !== spreadState.splitProgress) {
+          const firstProgress = !spreadState.splitProgress;
+          spreadState.splitProgress = shortText;
+          // Atualiza só o texto: redesenhar a gaveta a cada página
+          // perde rolagem/foco e pode travar com relato longo.
+          const progressEl = hostEl.querySelector('#lib-pdf-split-progress');
+          if (progressEl && !firstProgress) {
+            progressEl.textContent = shortText;
+          } else {
+            onRerenderDrawer();
+          }
         }
       };
       try {
@@ -682,8 +694,19 @@ export function renderReaderDisplayDrawer({
           expectedRotatedSheets: clsBefore.rotatedSpreadPagesCount,
           onProgress
         });
-        // Reauditoria do PDF gerado: pendência na saída rebaixa a parcial.
-        if (res && res.created && res.correctionSummary) {
+        // Reauditoria do PDF gerado: pendência na saída rebaixa a
+        // parcial. Se o nativo já mediu a saída real (paisagem/texto/
+        // sem texto) ou manteve a anterior melhor, reverificar seria
+        // outra medição da mesma saída, sem somar contagem.
+        const alreadyMeasured = res && res.correctionSummary &&
+          res.correctionSummary.remainingLandscapePages !== null &&
+          res.correctionSummary.remainingLandscapePages !== undefined &&
+          res.correctionSummary.textLayerPages !== null &&
+          res.correctionSummary.textLayerPages !== undefined &&
+          res.correctionSummary.pagesWithoutText !== null &&
+          res.correctionSummary.pagesWithoutText !== undefined;
+        if (res && res.created && !res.keptPreviousBetter &&
+            !alreadyMeasured && res.correctionSummary) {
           const outputPath = String(res.outputPath ||
             (res.registeredBook && res.registeredBook.path) || '');
           if (outputPath) {
@@ -708,6 +731,10 @@ export function renderReaderDisplayDrawer({
                 res.message = merged.report;
                 res.shortMessage = merged.shortReport;
                 res.noteMessage = merged.noteReport;
+                res.logHeadline = merged.logHeadline;
+                res.remainingLandscapePages =
+                  merged.remainingLandscapePages;
+                res.pagesWithoutText = merged.pagesWithoutText;
               }
             } catch (auditErr) {
               // Reverificação sem resposta não inventa sucesso: vale o
@@ -716,10 +743,20 @@ export function renderReaderDisplayDrawer({
           }
         }
         spreadState.lastSplitResult = res || null;
-        if (res && (res.created || res.outputPath)) {
+        if (res && res.created && !res.keptPreviousBetter) {
           invalidateCorrectedBooksCountCache();
         }
-        if (res && res.created) {
+        if (res && res.keptPreviousBetter) {
+          // Nada foi substituído: auditoria/filas ficam como estavam,
+          // só a nota registra a anterior melhor mantida.
+          spreadState.audit = {
+            ...(spreadState.audit || {}),
+            note: sanitizeUserMessage(res.noteMessage || res.shortMessage, {
+              fallback: 'Versão anterior melhor mantida; a nova, pior, foi descartada.',
+              emptyFallback: ''
+            })
+          };
+        } else if (res && res.created) {
           const remaining = Number(res.remainingSpreadSheets) || 0;
           const remainingRotated = Math.min(
             remaining, Number(res.remainingRotatedSheets) || 0);
@@ -737,6 +774,8 @@ export function renderReaderDisplayDrawer({
             partial: Boolean(res.partial),
             remainingSpreadSheets: remaining,
             remainingRotatedSheets: remainingRotated,
+            remainingLandscapePages: res.remainingLandscapePages ?? null,
+            pagesWithoutText: res.pagesWithoutText ?? null,
             textLayerPages: res.textLayerPages ?? null,
             manualEligible: Boolean(res.manualEligible),
             algorithmAttempted: true,
@@ -760,8 +799,10 @@ export function renderReaderDisplayDrawer({
             : 'O separador não criou um novo PDF neste livro. Tente de novo; se repetir, use Editar manualmente.'
         }));
       } catch (err) {
+        // Estado preservado: auditoria, resultado anterior e livro
+        // ficam como estavam; só o aviso em pt-BR com próximo passo.
         toastError(onToast, err,
-          'Falha ao separar páginas duplas com segurança. Nenhuma folha foi cortada; tente de novo ou use Editar manualmente.');
+          'Falha ao separar páginas duplas com segurança. Nenhuma folha foi cortada e o arquivo anterior foi mantido; tente de novo ou use Editar manualmente.');
       } finally {
         spreadState.splitting = false;
         spreadState.splitProgress = '';

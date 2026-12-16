@@ -1091,9 +1091,10 @@ export function openLibraryManualFixEditor({
             ? stage
             : `Tentativa ${attempt}${maxAttempts > 0 ? ` de ${maxAttempts}` : ''}: ${stage}`;
           if (!text) return;
-          state.statusMsg = text;
+          state.statusMsg = text.length > 220
+            ? `${text.slice(0, 217).trimEnd()}…` : text;
           const statusEl = backdrop.querySelector('.lmfe-status');
-          if (statusEl) statusEl.textContent = text;
+          if (statusEl) statusEl.textContent = state.statusMsg;
         }
       };
 
@@ -1125,10 +1126,16 @@ export function openLibraryManualFixEditor({
           }));
         }
 
-        const dest = res.outputPath ? ` Salvo em: ${res.outputPath}` : '';
-        const doneMsg = sanitizeUserMessage(res.message, {
-          fallback: 'Correção manual concluída localmente. O original foi preservado.'
-        });
+        const dest = res.keptPreviousBetter
+          ? ''
+          : (res.outputPath ? ` Salvo em: ${res.outputPath}` : '');
+        // Toast curto; relato agrupado fica na nota do cartão/log.
+        const doneMsg = sanitizeUserMessage(
+          res.shortMessage || res.message, {
+            fallback: res.keptPreviousBetter
+              ? 'Versão anterior melhor mantida; a nova, pior, foi descartada. Nada foi substituído.'
+              : 'Correção manual concluída localmente. O original foi preservado.'
+          });
         // Contagem de OCR já vai no relato; não repetir no toast.
         const ocrInfo = state.mode === 'ocr' && Number(res.pagesOcred) > 0 &&
             !doneMsg.includes(String(res.pagesOcred))
@@ -1147,6 +1154,7 @@ export function openLibraryManualFixEditor({
           }),
           complete: Boolean(res.complete),
           partial: Boolean(res.partial),
+          keptPreviousBetter: Boolean(res.keptPreviousBetter),
           attemptsUsed: Number(res.attemptsUsed) || 0,
           attemptsReport: Array.isArray(res.attemptsReport)
             ? res.attemptsReport : [],
