@@ -1520,6 +1520,17 @@ public final class PdfOrientationAndLayoutHelper {
                 if (best.uprightScore >= Math.max(base0 * 1.25f, 12f)) {
                     return new OrientationResult(best.cwRot, best.uprightLetters, true);
                 }
+                // Giro lateral/invertido leu MELHOR que em pé, mas sem
+                // vantagem suficiente para confirmar: orientação
+                // DESCONHECIDA, nunca "em pé confiante". Era este
+                // fallback que marcava folha dupla girada escaneada
+                // (Resenha) como página simples em pé: o separador a
+                // tratava como candidata fraca descartável, a dúvida
+                // sumia (uncertain=0) e o OCR rodava sobre a folha
+                // dupla inteira, gerando versão só-OCR sem separar.
+                // Desconhecida entra na hipótese girada/dúvida com
+                // folha e motivo, e nunca autoriza corte sozinha.
+                return new OrientationResult(0, best.uprightLetters, false);
             }
             return new OrientationResult(0, zeroScore != null ? zeroScore.uprightLetters : best.uprightLetters, true);
         } catch (Exception ignored) {

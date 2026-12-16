@@ -697,8 +697,7 @@ function resolveTabIdForBackgroundTask(task) {
     k === 'library_split_pdf_offline' ||
     k.startsWith('pdf_ocr') ||
     k.startsWith('pdf_fix') ||
-    k.startsWith('pdf_split') ||
-    k === 'pdf_ai_ocr_recovery'
+    k.startsWith('pdf_split')
   ) {
     return 'panel:lib-ai-organizer';
   }

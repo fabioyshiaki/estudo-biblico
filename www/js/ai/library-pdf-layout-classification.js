@@ -61,16 +61,17 @@
  * `singleVerticalPages`); esses apelidos também são aceitos aqui.
  */
 
-// Versão 5 da lógica de classificação: auditoria gravada em versão
+// Versão 6 da lógica de classificação (pipeline local em estágios,
+// sem IA; orientação desconhecida nunca vira simples em pé): auditoria gravada em versão
 // anterior volta para "A Verificar" (pendingLayoutCheck) e é
 // reclassificada na nova varredura, em vez de ficar presa como pronta
 // pelo cache antigo (casos reais: livro entregue "corrigido" sem camada
 // de texto e livro "separado" com folhas duplas restantes). A frente
-// nativa deve gravar layoutAuditVersion 5 ao reverificar; enquanto isso,
+// nativa grava layoutAuditVersion 6 ao reverificar; enquanto isso,
 // as contagens detalhadas da versão 4 continuam alimentando as filas das
 // etapas 1-3 (só o selo "pronto" espera a reverificação), para nenhum
 // livro ficar sem caminho de correção.
-export const CURRENT_LAYOUT_AUDIT_VERSION = 5;
+export const CURRENT_LAYOUT_AUDIT_VERSION = 6;
 // Primeira versão cujas contagens distinguem folha dupla girada, folha
 // dupla deitada, página simples vertical e folha duvidosa.
 export const MIN_DETAILED_LAYOUT_AUDIT_VERSION = 4;

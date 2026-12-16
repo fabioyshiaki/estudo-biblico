@@ -118,7 +118,7 @@ function ensureOrganizerLayoutStyles() {
       flex: 0 0 auto !important;
       min-height: 160px;
     }
-    #lib-ai-ocr-pane {
+    #lib-ocr-pane {
       flex: 1 1 auto;
       min-height: 0;
       overflow-y: auto;
@@ -129,7 +129,7 @@ function ensureOrganizerLayoutStyles() {
       padding-bottom: 20px;
       box-sizing: border-box;
     }
-    #lib-ai-ocr-pane #lib-ocr-list {
+    #lib-ocr-pane #lib-ocr-list {
       overflow: visible !important;
       max-height: none !important;
       flex: 0 0 auto !important;
@@ -318,7 +318,7 @@ export async function openLibraryAiOrganizerModal({
           </div>
         </div>
 
-        <div id="lib-ai-ocr-pane" style="display:none;flex-direction:column;gap:10px;"></div>
+        <div id="lib-ocr-pane" style="display:none;flex-direction:column;gap:10px;"></div>
       </div>
     </div>
     <div id="lib-ai-subdialog-host"></div>
@@ -328,7 +328,7 @@ export async function openLibraryAiOrganizerModal({
 
   const modeBarEl = backdrop.querySelector('#lib-ai-mode-bar');
   const metaPaneEl = backdrop.querySelector('#lib-ai-meta-pane');
-  const ocrPaneEl = backdrop.querySelector('#lib-ai-ocr-pane');
+  const ocrPaneEl = backdrop.querySelector('#lib-ocr-pane');
   const statsEl = backdrop.querySelector('#lib-ai-stats');
   const controlsEl = backdrop.querySelector('#lib-ai-controls');
   const tabsEl = backdrop.querySelector('#lib-ai-tabs');
