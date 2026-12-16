@@ -85,36 +85,6 @@ function normalizeNave(rows) {
   return records.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-function normalizeHekhal(rows) {
-  // O endpoint devolve um objeto único; extractPackageRecords o entrega como
-  // registros {_key, value} ou objeto — aqui remontamos as listas úteis.
-  const root = {};
-  rows.forEach((row) => {
-    if (row && row._key) root[row._key] = row.value !== undefined ? row.value : row;
-  });
-  const chakirot = Array.isArray(root.chakirot) ? root.chakirot : [];
-  const holders = Array.isArray(root.holders) ? root.holders : [];
-  const passages = Array.isArray(root.passages) ? root.passages : [];
-  const records = chakirot.map((c) => ({ kind: 'chakirah', ...c }));
-  holders.forEach((h) => records.push({ kind: 'holder', ...h }));
-  passages.forEach((p) => records.push({ kind: 'passage', ...p }));
-  return records;
-}
-
-function normalizeStructuredScripture(rows) {
-  return rows
-    .filter((row) => row && (row.passage || row.id))
-    .map((row) => ({
-      id: String(row.id || row.passage || ''),
-      passage: String(row.passage || ''),
-      temporal: String(row.temporal || ''),
-      text: String(row.text || ''),
-      theology: String(row.theology || ''),
-      humanMeaning: String(row.human_meaning || row.humanMeaning || ''),
-      questions: String(row.questions || '')
-    }));
-}
-
 function normalizeTinyVirtues(rows) {
   return rows.map((row) => {
     if (row && row.virtue && row.tradition && row.definition) {
@@ -175,31 +145,6 @@ export const DATA_PACKAGES_CATALOG = Object.freeze([
     downloadUrl: 'http://www.justverses.com/downloads/zips/nave.zip',
     sha256: '4e41e97b2f035c723b98bbac88a5ef39e306bece6c1cf8d10edb97d31bc3cc8a',
     normalize: normalizeNave
-  },
-  {
-    id: 'hekhal-desacordos',
-    title: 'Hekhal Chakirot (desacordos teológicos entre tradições)',
-    description: 'Mapa das grandes linhas de desacordo teológico nas tradições abraâmicas (judaísmo, cristianismo e islamismo): cada questão, quem sustenta cada posição e as passagens citadas. Material provisório assistido por IA, sem adjudicar nenhuma posição.',
-    sourceUrl: 'https://hekhal.org/topology',
-    downloadUrl: 'https://hekhal.org/data/topology.json',
-    license: 'CC BY-SA 4.0',
-    credit: 'Hekhal Chakirot (hekhal.org)',
-    sizeBytes: 200000,
-    format: 'json',
-    normalize: normalizeHekhal
-  },
-  {
-    id: 'structured-scripture',
-    title: 'Passagens em camadas (Structured Scripture for AI)',
-    description: 'Oito passagens-chave anotadas em camadas — o que aconteceu, o que significa teologicamente, o que significa para a vida e perguntas para refletir. Conteúdo em inglês, em notação simbólica e sem fontes citadas por anotação: use como molde de estudo, não como autoridade.',
-    sourceUrl: 'https://huggingface.co/datasets/monetise/Structured-Scripture-for-AI',
-    downloadUrl: 'https://huggingface.co/datasets/monetise/Structured-Scripture-for-AI/resolve/main/dataset.jsonl',
-    license: 'MIT (estrutura de anotação); texto bíblico em domínio público',
-    credit: 'Structured Scripture for AI (DOI 10.5281/zenodo.19630962)',
-    sizeBytes: 60500,
-    recordCount: 8,
-    format: 'jsonl',
-    normalize: normalizeStructuredScripture
   },
   {
     id: 'tiny-virtues-virtudes',

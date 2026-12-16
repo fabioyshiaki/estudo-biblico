@@ -386,7 +386,7 @@ public class MapReaderPlugin extends Plugin {
      *   SHA-256 confere com o catálogo). A exceção de texto claro fica só
      *   neste host (res/xml/network_security_config.xml) e a integridade é
      *   garantida pelo SHA-256 verificado no JS antes de instalar.
-     * - hekhal.org, huggingface.co e datasets-server.huggingface.co: só https.
+     * - huggingface.co e datasets-server.huggingface.co: só https.
      * - *.huggingface.co e *.hf.co (só https): CDN do Hugging Face para onde
      *   o /resolve/ redireciona (ex.: cdn-lfs.huggingface.co,
      *   cas-bridge.xethub.hf.co), conforme a época/infra do HF.
@@ -402,8 +402,7 @@ public class MapReaderPlugin extends Plugin {
             return "http".equals(protocol) || "https".equals(protocol);
         }
         if (!"https".equals(protocol)) return false;
-        return "hekhal.org".equals(host)
-            || "huggingface.co".equals(host)
+        return "huggingface.co".equals(host)
             || "datasets-server.huggingface.co".equals(host)
             || host.endsWith(".huggingface.co")
             || host.endsWith(".hf.co");

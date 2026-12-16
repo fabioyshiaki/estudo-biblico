@@ -8,9 +8,6 @@
  * - Domínios Louw-Nida: perfil semântico do livro atual a partir do Texto
  *   Original já embutido (93 domínios), sem download novo.
  * - Virtudes & Vícios: tiny-virtues (virtudes/vícios de nove tradições; histórias fora por licença das citações).
- * - Desacordos teológicos: Hekhal Chakirot entre tradições abraâmicas.
- * - Passagens em camadas: Structured Scripture (8 passagens, 4 camadas),
- *   notação simbólica humanizada para pt-BR (original recolhível).
  * - Domínios Louw-Nida: só resumo — a lista completa é o DNA Semântico de
  *   Texto Original (sem duplicar aqui).
  *
@@ -23,15 +20,11 @@ import {
   getDataPackageRecords,
   getDataPackageStatus,
   installDataPackage,
-  formatBytes
+  formatBytes,
+  sanitizeDownloadError
 } from '../formats/data-packages-service.js';
 import { getDataPackageById } from '../formats/data-packages-catalog.js';
 import { getSemanticDomainProfile } from '../formats/macula-service.js';
-import {
-  humanizeStructuredScripture,
-  parseScriptureRef,
-  sanitizeDownloadError
-} from '../formats/structured-scripture-humanizer.js';
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -49,9 +42,7 @@ function refChip(ref) {
 const SUB_TABS = [
   { id: 'nave', label: 'Tópicos de Nave', pkg: 'nave-topicos' },
   { id: 'dominios', label: 'Domínios Louw-Nida', pkg: null },
-  { id: 'virtudes', label: 'Virtudes & Vícios', pkg: 'tiny-virtues-virtudes' },
-  { id: 'desacordos', label: 'Desacordos teológicos', pkg: 'hekhal-desacordos' },
-  { id: 'camadas', label: 'Passagens em camadas', pkg: 'structured-scripture' }
+  { id: 'virtudes', label: 'Virtudes & Vícios', pkg: 'tiny-virtues-virtudes' }
 ];
 
 // Rótulos pt-BR das tradições e das virtudes/vícios mais comuns do
@@ -147,7 +138,7 @@ export function renderSemanticExplorer(container, { book = 40, chapter = 1, vers
   if (!container) return;
   let activeSub = 'nave';
   let abortController = null;
-  const state = { query: '', selectedTopicId: '', tradition: 'christian', virtueQuery: '', selectedChakirah: '', selectedPassage: '' };
+  const state = { query: '', selectedTopicId: '', tradition: 'christian', virtueQuery: '' };
 
   container.innerHTML = `
     <style>
@@ -161,19 +152,9 @@ export function renderSemanticExplorer(container, { book = 40, chapter = 1, vers
       .vs-sem-muted{opacity:.75;font-size:.92em;}
       .vs-sem-bar{height:10px;border-radius:999px;background:rgba(127,127,127,.25);overflow:hidden;}
       .vs-sem-bar>div{height:100%;background:var(--accent,#2563eb);}
-      .vs-sem-pre{white-space:pre-wrap;word-break:break-word;font-family:inherit;}
-      .vs-sem-layer{margin-top:16px;}
-      .vs-sem-layer>h4{margin:0 0 6px;}
       .vs-sem-block-h{margin:14px 0 4px;font-size:1em;}
-      .vs-sem-block-sub{margin:12px 0 2px;font-weight:600;}
-      .vs-sem-block-p{margin:4px 0;}
-      .vs-sem-note{margin:6px 0;opacity:.85;font-size:.94em;}
       .vs-sem-list{margin:4px 0 8px;padding-left:20px;}
       .vs-sem-list li{margin:3px 0;}
-      .vs-sem-refs{margin:6px 0;}
-      .vs-sem-original{margin-top:8px;}
-      .vs-sem-original summary{cursor:pointer;opacity:.8;font-size:.92em;}
-      .vs-sem-original pre{white-space:pre-wrap;word-break:break-word;font-size:.85em;opacity:.85;}
       .vs-sem-virtue{border:1px solid var(--border,rgba(127,127,127,.3));border-radius:10px;padding:8px 12px;margin:8px 0;}
       .vs-sem-virtue summary{cursor:pointer;}
       .vs-sem-open-btn{padding:9px 16px;border-radius:999px;border:1px solid transparent;background:var(--accent,#2563eb);color:#fff;cursor:pointer;font-size:1em;}
@@ -466,114 +447,10 @@ export function renderSemanticExplorer(container, { book = 40, chapter = 1, vers
     });
   }
 
-  async function renderDesacordos() {
-    const records = await ensurePackage('hekhal-desacordos');
-    if (!records) return;
-    const chakirot = records.filter((r) => r.kind === 'chakirah');
-    const holders = records.filter((r) => r.kind === 'holder');
-    const selected = chakirot.find((c) => c.id === state.selectedChakirah) || chakirot[0] || null;
-    body.innerHTML = `
-      <div class="vs-sem-card">
-        <h3 style="margin-top:0;">Linhas de desacordo teológico</h3>
-        <p class="vs-sem-muted">Questões profundas que recorrem nas tradições abraâmicas, apresentadas como cada tradição as formula, sem adjudicar nenhuma. Material provisório assistido por IA, em inglês.</p>
-        <p>${chakirot.map((c) => `<button type="button" class="vs-sem-chip" data-sem-chakirah="${escapeHtml(c.id)}">${escapeHtml(c.name || c.id)}</button>`).join(' ')}</p>
-        ${selected ? `
-          <h4>${escapeHtml(selected.name || '')}</h4>
-          <p><em>${escapeHtml(selected.subtitle || '')}</em></p>
-          <p>${escapeHtml(selected.definition || '')}</p>
-          ${Array.isArray(selected.poles) && selected.poles.length
-            ? `<p><strong>Polos:</strong> ${selected.poles.map((p) => escapeHtml(typeof p === 'string' ? p : (p.name || p.label || JSON.stringify(p)))).join(' × ')}</p>` : ''}
-        ` : ''}
-        <p class="vs-sem-muted">${holders.length} vozes/fontes mapeadas no grafo.</p>
-        ${creditHtml('hekhal-desacordos')}
-      </div>`;
-    body.querySelectorAll('[data-sem-chakirah]').forEach((btn) => {
-      btn.addEventListener('click', () => { state.selectedChakirah = btn.dataset.semChakirah; renderDesacordos(); });
-    });
-  }
-
-  function segmentsHtml(segments) {
-    return (segments || []).map((seg) => (seg.ref
-      ? `<button type="button" class="vs-sem-chip" data-bible-ref="${escapeHtml(seg.ref.dataRef)}">${escapeHtml(seg.ref.label)}</button>`
-      : escapeHtml(seg.text))).join('');
-  }
-
-  function blockHtml(block) {
-    if (block.type === 'heading') {
-      return `<h5 class="vs-sem-block-h">${segmentsHtml(block.segments)}</h5>`;
-    }
-    if (block.type === 'subheading') {
-      return `<p class="vs-sem-block-sub">${segmentsHtml(block.segments)}</p>`;
-    }
-    if (block.type === 'list') {
-      return `<p class="vs-sem-block-p"><strong>${escapeHtml(block.label || 'Exemplos')}:</strong></p>
-        <ul class="vs-sem-list">${block.items.map((item) => `<li>${segmentsHtml(item)}</li>`).join('')}</ul>`;
-    }
-    if (block.type === 'refs') {
-      const chips = block.refs.map((ref) =>
-        `<button type="button" class="vs-sem-chip" data-bible-ref="${escapeHtml(ref.dataRef)}">${escapeHtml(ref.label)}</button>`).join(' ');
-      const rest = block.segments && block.segments.length
-        ? ` <span class="vs-sem-muted">${segmentsHtml(block.segments)}</span>` : '';
-      return `<p class="vs-sem-refs"><strong>${escapeHtml(block.label)}:</strong> ${chips}${rest}</p>`;
-    }
-    if (block.type === 'note') {
-      return `<p class="vs-sem-note"><strong>${escapeHtml(block.label)}:</strong> ${segmentsHtml(block.segments)}</p>`;
-    }
-    return `<p class="vs-sem-block-p">${segmentsHtml(block.segments)}</p>`;
-  }
-
-  async function renderCamadas() {
-    const records = await ensurePackage('structured-scripture');
-    if (!records) return;
-    const selected = records.find((r) => r.id === state.selectedPassage) || records[0] || null;
-    const humanized = selected ? humanizeStructuredScripture(selected) : null;
-    const rawByLayer = selected ? {
-      text: selected.text, theology: selected.theology,
-      humanMeaning: selected.humanMeaning, questions: selected.questions
-    } : {};
-    body.innerHTML = `
-      <div class="vs-sem-card">
-        <h3 style="margin-top:0;">Passagens em camadas</h3>
-        <p class="vs-sem-muted">Oito passagens-chave anotadas em camadas: o que aconteceu, o significado
-        teológico, o significado para a vida e perguntas para refletir. A fonte usa notação simbólica
-        em inglês; aqui ela aparece traduzida para português claro, com a notação original recolhida
-        no fim de cada camada. Use como molde de estudo, não como autoridade: as anotações não citam fontes.</p>
-        <p>${records.map((r) => {
-          const ref = parseScriptureRef(r.passage);
-          const label = ref ? ref.label : r.passage;
-          return `<button type="button" class="vs-sem-chip" data-sem-passage="${escapeHtml(r.id)}"
-            ${selected && r.id === selected.id ? 'style="border-color:var(--accent,#2563eb);font-weight:600;"' : ''}>${escapeHtml(label)}</button>`;
-        }).join(' ')}</p>
-        ${humanized ? `
-          <h4 style="margin-bottom:2px;">${escapeHtml(humanized.passageLabel)}
-            ${humanized.passageRef
-              ? `<button type="button" class="vs-sem-chip" data-bible-ref="${escapeHtml(humanized.passageRef.dataRef)}">Abrir na Bíblia</button>`
-              : ''}</h4>
-          ${humanized.temporalSegments.length
-            ? `<p class="vs-sem-muted" style="margin-top:0;">${segmentsHtml(humanized.temporalSegments)}</p>` : ''}
-          ${humanized.layers.map((layer) => `
-            <div class="vs-sem-layer">
-              <h4>${escapeHtml(layer.label)}</h4>
-              ${layer.blocks.map(blockHtml).join('')}
-              <details class="vs-sem-original">
-                <summary>Ver notação original</summary>
-                <pre>${escapeHtml(rawByLayer[layer.key] || '')}</pre>
-              </details>
-            </div>`).join('')}
-        ` : ''}
-        ${creditHtml('structured-scripture')}
-      </div>`;
-    body.querySelectorAll('[data-sem-passage]').forEach((btn) => {
-      btn.addEventListener('click', () => { state.selectedPassage = btn.dataset.semPassage; renderCamadas(); });
-    });
-  }
-
   function renderSub() {
     if (activeSub === 'nave') renderNave();
     else if (activeSub === 'dominios') renderDominios();
-    else if (activeSub === 'virtudes') renderVirtudes();
-    else if (activeSub === 'desacordos') renderDesacordos();
-    else renderCamadas();
+    else renderVirtudes();
   }
 
   renderSub();

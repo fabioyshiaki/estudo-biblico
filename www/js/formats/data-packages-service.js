@@ -66,8 +66,16 @@ export async function getDataPackageStatus(id) {
 export async function listInstalledDataPackages() {
   const records = await listCacheRecords(CACHE_CATEGORY);
   const installed = new Map();
-  records.forEach((rec) => {
+  for (const rec of records) {
     const id = String(rec.key || '').replace(CACHE_KEY_PREFIX, '');
+    // Pacote que saiu do catálogo (ex.: removido a pedido do Fabio em
+    // 16/12/2026): limpa o registro antigo do aparelho, sem quebrar nada —
+    // ele já não tinha tela nem uso.
+    if (!getDataPackageById(id)) {
+      memoryCache.delete(id);
+      try { await deleteCacheRecord(cacheKey(id)); } catch (err) { /* inerte se falhar */ }
+      continue;
+    }
     installed.set(id, {
       id,
       installed: true,
@@ -76,7 +84,7 @@ export async function listInstalledDataPackages() {
       recordCount: Number(rec.meta && rec.meta.recordCount) || 0,
       version: (rec.meta && rec.meta.version) || ''
     });
-  });
+  }
   DATA_PACKAGES_CATALOG.forEach((pkg) => {
     if (pkg.embeddedUrl && !installed.has(pkg.id)) {
       installed.set(pkg.id, {
