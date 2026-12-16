@@ -276,8 +276,10 @@ public class LibraryReaderPlugin extends Plugin {
 
         String normCat = LibraryCatalogDb.normalizeCategoryPath(categoryPath);
         SQLiteDatabase db = catalogDb.getWritableDatabase();
-        if (correctedFromPath != null && !correctedFromPath.trim().isEmpty()) {
-            // Regenerar após reset: desfaz exclusão antiga deste caminho.
+        if ((correctedFromPath != null && !correctedFromPath.trim().isEmpty())
+            || LibraryCatalogDb.isGeneratedCorrectedFileName(f.getName())) {
+            // Regenerar após reset/substituição: desfaz exclusão antiga
+            // deste caminho (inclusive corrigida parcial sem vínculo).
             try {
                 db.delete("library_excluded_paths", "lower_path=?", new String[] { lowerKey });
             } catch (Exception ignored) {
@@ -370,6 +372,106 @@ public class LibraryReaderPlugin extends Plugin {
         out.put("fileSize", f.length());
         out.put("categoryPath", normCat);
         return out;
+    }
+
+    // =========================================================================
+    // UM ÚNICO CORRIGIDO POR LIVRO (substituição automática)
+    // Todo caminho que gera e registra uma nova versão corrigida passa
+    // por aqui: registra a nova primeiro e depois exclui arquivo +
+    // registro das anteriores do mesmo original (LibraryBookActions,
+    // sem confirmação: pedido do Fabio "se criar mais de um, exclua o
+    // anterior"). Falha de exclusão é relatada em pt-BR no retorno
+    // (previousDeletionFailures) e na mensagem, sem fingir sucesso e
+    // sem derrubar a nova versão já registrada.
+    // =========================================================================
+
+    private List<String> replacementOutputDirs(String outputDir) {
+        List<String> dirs = new ArrayList<>();
+        if (outputDir != null && !outputDir.trim().isEmpty()) {
+            dirs.add(outputDir.trim());
+        }
+        File docs = Environment.getExternalStoragePublicDirectory(
+            Environment.DIRECTORY_DOCUMENTS);
+        if (docs != null) {
+            dirs.add(new File(docs, "EstudoBiblico/PDFs_Separados").getAbsolutePath());
+        }
+        return dirs;
+    }
+
+    /** Mescla o resultado da substituição no retorno e na mensagem. */
+    private void mergeReplacementInto(JSObject res, JSObject replacement) {
+        if (res == null || replacement == null) return;
+        int replaced = replacement.optInt("replacedPreviousCount", 0);
+        res.put("replacedPreviousCount",
+            res.optInt("replacedPreviousCount", 0) + replaced);
+        JSONArray mergedFailures = res.optJSONArray("previousDeletionFailures");
+        if (mergedFailures == null) mergedFailures = new JSONArray();
+        JSONArray newFailures = replacement.optJSONArray("previousDeletionFailures");
+        if (newFailures != null) {
+            for (int i = 0; i < newFailures.length(); i++) {
+                mergedFailures.put(newFailures.optString(i, ""));
+            }
+        }
+        res.put("previousDeletionFailures", mergedFailures);
+        StringBuilder msg = new StringBuilder(res.optString("message", ""));
+        if (replaced > 0) {
+            msg.append(" Versão(ões) anterior(es) do mesmo livro excluída(s): ")
+                .append(replaced)
+                .append(" (arquivo e registro), restando só esta corrigida.");
+        }
+        if (newFailures != null && newFailures.length() > 0) {
+            msg.append(" Atenção: não foi possível excluir ")
+                .append(newFailures.length())
+                .append(" versão(ões) anterior(es); ela(s) continua(m) na Biblioteca/pasta (ver relatório).");
+        }
+        res.put("message", msg.toString());
+    }
+
+    /** Garante os campos do contrato em caminhos sem ciclo de refaz. */
+    private void ensureAttemptContract(JSObject res, String singleAttemptNote) {
+        if (res == null) return;
+        if (!res.has("attemptsUsed")) res.put("attemptsUsed", 1);
+        if (!res.has("attemptsReport")) {
+            JSONArray report = new JSONArray();
+            report.put(singleAttemptNote);
+            res.put("attemptsReport", report);
+        }
+        if (!res.has("replacedPreviousCount")) res.put("replacedPreviousCount", 0);
+        if (!res.has("previousDeletionFailures")) {
+            res.put("previousDeletionFailures", new JSONArray());
+        }
+    }
+
+    /**
+     * Registra a nova versão e substitui as anteriores do mesmo livro.
+     * {@code correctedFromPath} pode vir vazio (parcial: original segue
+     * visível), mas a substituição usa {@code originalPath} mesmo assim.
+     */
+    private JSObject registerGeneratedAndReplacePrevious(
+        JSObject res,
+        File generated,
+        String categoryPath,
+        String correctedFromPath,
+        String originalPath,
+        String outputDir
+    ) {
+        JSObject reg = registerBookFileInCatalog(generated, categoryPath, correctedFromPath);
+        res.put("registeredBook", reg);
+        try {
+            JSObject replacement = LibraryBookActions.replacePreviousCorrectedVersions(
+                getContext(), catalogDb, pdfTextCacheDb,
+                originalPath, generated.getAbsolutePath(),
+                replacementOutputDirs(outputDir));
+            mergeReplacementInto(res, replacement);
+        } catch (Exception replacementErr) {
+            JSONArray failures = res.optJSONArray("previousDeletionFailures");
+            if (failures == null) failures = new JSONArray();
+            failures.put("Não foi possível verificar/excluir versões anteriores deste livro; a nova versão foi registrada e mantida.");
+            res.put("previousDeletionFailures", failures);
+            res.put("message", res.optString("message", "")
+                + " Atenção: versões anteriores não puderam ser verificadas/excluídas (ver relatório).");
+        }
+        return reg;
     }
 
     // =========================================================================
@@ -1485,11 +1587,14 @@ public class LibraryReaderPlugin extends Plugin {
                     int uncertain = res.optInt("uncertainSpreadPages", 0);
                     // Com folha duvidosa mantida inteira, o original continua
                     // visível para revisão/IA; sem dúvida, fica oculto.
-                    JSObject reg = registerBookFileInCatalog(
-                        generated, categoryPath, uncertain > 0 ? "" : path);
-                    res.put("registeredBook", reg);
+                    // Nova versão substitui as anteriores do mesmo livro.
+                    registerGeneratedAndReplacePrevious(
+                        res, generated, categoryPath,
+                        uncertain > 0 ? "" : path, path, outputDir);
                     res.put("originalHidden", uncertain == 0);
                 }
+                ensureAttemptContract(res,
+                    "Tentativa 1: separação direta das folhas duplas confirmadas (sem ciclo de refaz neste caminho).");
                 call.resolve(res);
             } catch (Exception e) {
                 if (generated != null && generated.exists()) {
@@ -1578,19 +1683,28 @@ public class LibraryReaderPlugin extends Plugin {
         }
         runHeavy(call, () -> {
             File generated = null;
+            boolean registered = false;
             try {
                 JSObject res = pdfGeoEngine.correctPdfLocally(
                     path, rightToLeft, outputDir, localProgressListener());
                 if (res != null && res.optBoolean("created", false)) {
                     generated = new File(res.optString("outputPath", ""));
                     boolean manualEligible = res.optBoolean("manualEligible", false);
-                    JSObject reg = registerBookFileInCatalog(
-                        generated, categoryPath, manualEligible ? "" : path);
-                    res.put("registeredBook", reg);
+                    // Registra só a melhor versão do ciclo e exclui as
+                    // anteriores do mesmo livro (arquivo + registro).
+                    registerGeneratedAndReplacePrevious(
+                        res, generated, categoryPath,
+                        manualEligible ? "" : path, path, outputDir);
+                    registered = true;
                     res.put("originalHidden", !manualEligible);
                 }
                 call.resolve(res);
             } catch (Exception e) {
+                // Arquivo gerado sem registro viraria duplicado órfão.
+                if (generated != null && !registered && generated.exists()
+                    && LibraryCatalogDb.isGeneratedCorrectedFileName(generated.getName())) {
+                    try { generated.delete(); } catch (Exception ignored) {}
+                }
                 String msg = userFacingReject(e,
                     "Não foi possível concluir a correção local deste PDF. Nenhum arquivo quebrado foi entregue e o original não foi alterado.");
                 if (!msg.startsWith("LOCAL_STOPPED")) {
@@ -1626,6 +1740,46 @@ public class LibraryReaderPlugin extends Plugin {
                 JSObject res = pdfGeoEngine.reviewCorrectedPdf(
                     path, originalPath, rightToLeft, outputDir,
                     localProgressListener());
+                // Um único corrigido por livro também no revisor: se a
+                // versão revisada foi aprovada ou reparada (melhorou),
+                // ela é a que fica e as outras anteriores do mesmo
+                // original são excluídas. Sem aprovação/reparo, as
+                // outras são preservadas (podem estar melhores).
+                if (res != null && (res.optBoolean("approved", false)
+                        || res.optBoolean("repaired", false))) {
+                    String keepPath = res.optString("outputPath", path);
+                    String replaceOriginal = originalPath;
+                    if (replaceOriginal == null || replaceOriginal.trim().isEmpty()) {
+                        replaceOriginal = res.optString("originalPath", "");
+                    }
+                    if (replaceOriginal == null || replaceOriginal.trim().isEmpty()) {
+                        try {
+                            SQLiteDatabase db = catalogDb.getReadableDatabase();
+                            String keepKey = LibraryCatalogDb.canonicalPathKey(keepPath);
+                            try (Cursor c = db.rawQuery(
+                                "SELECT IFNULL(corrected_from_lower_path, '') FROM library_books WHERE lower_path=? LIMIT 1",
+                                new String[] { keepKey })) {
+                                if (c.moveToFirst()) replaceOriginal = c.getString(0);
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    try {
+                        JSObject replacement = LibraryBookActions
+                            .replacePreviousCorrectedVersions(
+                                getContext(), catalogDb, pdfTextCacheDb,
+                                replaceOriginal, keepPath,
+                                replacementOutputDirs(outputDir));
+                        mergeReplacementInto(res, replacement);
+                    } catch (Exception replacementErr) {
+                        JSONArray failures = res.optJSONArray("previousDeletionFailures");
+                        if (failures == null) failures = new JSONArray();
+                        failures.put("Não foi possível verificar/excluir outras versões anteriores deste livro; a versão revisada foi mantida.");
+                        res.put("previousDeletionFailures", failures);
+                    }
+                }
+                ensureAttemptContract(res,
+                    "Tentativa 1: revisão sem reparo necessário ou sem reparo aplicado.");
                 call.resolve(res);
             } catch (Exception e) {
                 call.reject(userFacingReject(e,
@@ -1652,10 +1806,12 @@ public class LibraryReaderPlugin extends Plugin {
                     path, specsJson, rightToLeft, outputDir, localProgressListener());
                 if (res != null && res.optBoolean("created", false)) {
                     File generated = new File(res.optString("outputPath", ""));
-                    JSObject reg = registerBookFileInCatalog(generated, categoryPath, path);
-                    res.put("registeredBook", reg);
+                    registerGeneratedAndReplacePrevious(
+                        res, generated, categoryPath, path, path, outputDir);
                     res.put("originalHidden", true);
                 }
+                ensureAttemptContract(res,
+                    "Tentativa 1: correção manual exatamente como marcada (sem ciclo de refaz).");
                 call.resolve(res);
             } catch (Exception e) {
                 call.reject(userFacingReject(e,
@@ -1681,10 +1837,12 @@ public class LibraryReaderPlugin extends Plugin {
                     path, regionsJson, outputDir, localProgressListener());
                 if (res != null && res.optBoolean("created", false)) {
                     File generated = new File(res.optString("outputPath", ""));
-                    JSObject reg = registerBookFileInCatalog(generated, categoryPath, path);
-                    res.put("registeredBook", reg);
+                    registerGeneratedAndReplacePrevious(
+                        res, generated, categoryPath, path, path, outputDir);
                     res.put("originalHidden", true);
                 }
+                ensureAttemptContract(res,
+                    "Tentativa 1: OCR manual só nas regiões marcadas (sem ciclo de refaz).");
                 call.resolve(res);
             } catch (Exception e) {
                 call.reject(userFacingReject(e,
@@ -1842,7 +2000,6 @@ public class LibraryReaderPlugin extends Plugin {
                 File outFile = ensureUniqueOutputFile(dir, baseName + " (Corrigido por IA).pdf");
                 int outputPages = writeReflowedTextPdf(outFile, title, blocks);
 
-                JSObject reg = registerBookFileInCatalog(outFile, categoryPath, abs);
                 JSObject out = new JSObject();
                 out.put("ok", true);
                 out.put("created", true);
@@ -1852,8 +2009,11 @@ public class LibraryReaderPlugin extends Plugin {
                 out.put("outputPages", outputPages);
                 out.put("transcribedPages", transcribed);
                 out.put("totalPages", totalPages);
-                out.put("registeredBook", reg);
                 out.put("message", "PDF corrigido pela IA gratuita salvo em " + dir.getAbsolutePath() + ". Original preservado no tablet e oculto nas listas da Biblioteca.");
+                registerGeneratedAndReplacePrevious(
+                    out, outFile, categoryPath, abs, abs, outputDir);
+                ensureAttemptContract(out,
+                    "Tentativa 1: geração direta a partir do texto já salvo (sem ciclo de refaz neste caminho legado).");
                 call.resolve(out);
             } catch (Exception e) {
                 call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao gerar o PDF corrigido por IA.");

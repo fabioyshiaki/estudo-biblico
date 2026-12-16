@@ -90,6 +90,7 @@ import {
   reviewCorrectedPdf,
   isCorrectedPdfBook,
   getPdfReviewedBadge,
+  getPdfReviewedBadgeMap,
   controlLocalPdfCorrection,
   getEffectivePdfOutputDir
 } from '../formats/library-pdf-ocr-service.js';
@@ -137,7 +138,12 @@ const jobState = {
   recentLogs: [],
   lastAuditUpdateSeq: 0,
   lastAuditUpdate: null,
-  catalogMutatedSeq: 0
+  catalogMutatedSeq: 0,
+  // Última correção/revisão concluída (origem, saída, tentativas e
+  // exclusão do anterior): a tela usa para recarregar sem perder o lugar
+  // e para avisar no cartão certo se o anterior não pôde ser excluído.
+  lastCorrectionSeq: 0,
+  lastCorrectionUpdate: null
 };
 
 let activeBgTask = null;
@@ -164,7 +170,9 @@ export function getPdfOcrAuditJobState() {
     // Compatibilidade com a UI atual: mesmo contador, agora da fila local.
     needsAiCount: jobState.needsLocalCount,
     recentLogs: jobState.recentLogs.map(cleanLogEntry),
-    lastAuditUpdate: jobState.lastAuditUpdate ? { ...jobState.lastAuditUpdate } : null
+    lastAuditUpdate: jobState.lastAuditUpdate ? { ...jobState.lastAuditUpdate } : null,
+    lastCorrectionUpdate: jobState.lastCorrectionUpdate
+      ? { ...jobState.lastCorrectionUpdate } : null
   };
 }
 
@@ -230,12 +238,31 @@ function recordLiveAuditUpdate(path, patch = {}) {
     pagesOcred: patch.pagesOcred === null || patch.pagesOcred === undefined
       ? null : Number(patch.pagesOcred) || 0,
     sheetReportSummary: cleanStatusMsg(patch.sheetReportSummary, ''),
+    attemptsUsed: Number(patch.attemptsUsed) || 0,
+    attemptsReport: Array.isArray(patch.attemptsReport)
+      ? patch.attemptsReport.map((t) => cleanStatusMsg(t, '')).filter(Boolean)
+      : [],
+    replacedPreviousCount: Number(patch.replacedPreviousCount) || 0,
+    previousDeletionFailures: Array.isArray(patch.previousDeletionFailures)
+      ? patch.previousDeletionFailures
+        .map((t) => cleanStatusMsg(t, '')).filter(Boolean)
+      : [],
+    reviewedApproved: typeof patch.reviewedApproved === 'boolean'
+      ? patch.reviewedApproved : null,
+    isCorrectedBook: typeof patch.isCorrectedBook === 'boolean'
+      ? patch.isCorrectedBook : null,
+    outputPath: String(patch.outputPath || ''),
     note: cleanStatusMsg(patch.note,
       'A última tentativa neste livro falhou. Tente de novo; se repetir, use Editar manualmente.')
   };
 }
 
 function pushJobLog({ ok = true, title = '', detail = '' } = {}) {
+  const top = jobState.recentLogs[0];
+  if (top && top.title === String(title || '') &&
+      top.detail === cleanStatusMsg(detail, '')) {
+    return; // mesma frase não entra duas vezes seguidas no log
+  }
   const prefix = ok ? '✓' : '✗';
   const cleanDetail = cleanStatusMsg(detail,
     'A operação falhou neste livro. Tente de novo; se repetir, use Editar manualmente.');
@@ -249,6 +276,99 @@ function pushJobLog({ ok = true, title = '', detail = '' } = {}) {
   });
   if (jobState.recentLogs.length > 30) {
     jobState.recentLogs.length = 30;
+  }
+}
+
+function recordCorrectionUpdate(book, res, summary, { operation = '' } = {}) {
+  const sourcePath = String((book && book.path) || '');
+  const outputPath = String((summary && summary.outputPath) ||
+    (res && (res.outputPath || res.newPath ||
+      (res.registeredBook && res.registeredBook.path))) || '');
+  const replacedPreviousCount = Number(
+    (summary && summary.replacedPreviousCount) ??
+    (res && res.replacedPreviousCount)) || 0;
+  const previousDeletionFailures = Array.isArray(
+    (summary && summary.previousDeletionFailures) ||
+    (res && res.previousDeletionFailures))
+    ? ((summary && summary.previousDeletionFailures) ||
+      res.previousDeletionFailures)
+      .map((t) => cleanStatusMsg(t, '')).filter(Boolean)
+    : [];
+  const catalogChanged = operation === 'review'
+    ? Boolean(res && res.repaired)
+    : Boolean(res && (res.created || outputPath));
+  if (catalogChanged || replacedPreviousCount > 0 ||
+      previousDeletionFailures.length) {
+    jobState.catalogMutatedSeq += 1;
+  }
+  jobState.lastCorrectionSeq += 1;
+  jobState.lastCorrectionUpdate = {
+    seq: jobState.lastCorrectionSeq,
+    operation,
+    title: String((book && (book.title || book.fileName)) || ''),
+    sourcePath,
+    outputPath,
+    created: Boolean((summary && summary.created) || (res && res.created) ||
+      (operation !== 'review' && outputPath) || (res && res.repaired)),
+    complete: Boolean((summary && summary.complete) ||
+      (res && (res.complete || res.approved))),
+    partial: Boolean((summary && summary.partial) || (res && res.partial)),
+    attemptsUsed: Number((summary && summary.attemptsUsed) ??
+      (res && res.attemptsUsed)) || 0,
+    attemptsReport: Array.isArray(
+      (summary && summary.attemptsReport) || (res && res.attemptsReport))
+      ? ((summary && summary.attemptsReport) || res.attemptsReport)
+        .map((t) => cleanStatusMsg(t, '')).filter(Boolean)
+      : [],
+    replacedPreviousCount,
+    previousDeletionFailures,
+    note: cleanStatusMsg((summary && summary.noteReport) ||
+      (res && (res.noteMessage || res.shortMessage)), ''),
+    shortReport: cleanStatusMsg((summary && summary.shortReport) ||
+      (res && res.shortMessage), '')
+  };
+}
+
+// Progresso do ciclo refazer-analisar-refazer: a etapa do nativo já pode
+// vir como "Tentativa 2 de 3: análise achou X, refazendo com Y"; se vier
+// só o número da tentativa, o prefixo é montado aqui. Nunca duplicar.
+function formatAttemptProgress(data, fallbackStage) {
+  const stage = cleanStatusMsg(
+    (data && (data.stage || data.message || data.detail)) || '',
+    fallbackStage);
+  if (/tentativa\s+\d+/i.test(stage)) return stage;
+  const attempt = Math.trunc(Number(data && (data.attempt ??
+    data.attemptNumber ?? data.currentAttempt ?? data.attemptsUsed)) || 0);
+  if (attempt <= 0) return stage;
+  const maxAttempts = Math.trunc(Number(data && (data.maxAttempts ??
+    data.attemptsTotal ?? data.totalAttempts)) || 0);
+  const finding = cleanStatusMsg(
+    (data && (data.finding || data.analysis)) || '', '');
+  const strategy = cleanStatusMsg(
+    (data && (data.strategy || data.nextStrategy)) || '', '');
+  const bits = [stage];
+  if (finding && !stage.toLowerCase().includes(finding.toLowerCase())) {
+    bits.push(`análise achou ${finding}`);
+  }
+  if (strategy && !stage.toLowerCase().includes(strategy.toLowerCase())) {
+    bits.push(`refazendo com ${strategy}`);
+  }
+  const head = maxAttempts > 0
+    ? `Tentativa ${attempt} de ${maxAttempts}`
+    : `Tentativa ${attempt}`;
+  return `${head}: ${bits.filter(Boolean).join('; ')}`;
+}
+
+let lastProgressNotifyAt = 0;
+let lastProgressStage = '';
+function notifyProgressThrottled(stage) {
+  const now = Date.now();
+  // Mudança de etapa/tentativa aparece na hora; página a página é
+  // agrupada para não reconstruir os controles (Pausar/Parar) sem parar.
+  if (stage !== lastProgressStage || now - lastProgressNotifyAt >= 300) {
+    lastProgressStage = stage;
+    lastProgressNotifyAt = now;
+    notifyJobListeners();
   }
 }
 
@@ -282,7 +402,16 @@ function applySummaryToResult(res, summary) {
   res.missingTextLayer = summary.missingTextLayer;
   res.manualEligible = summary.manualEligible;
   res.sheetReportSummary = summary.sheetReportSummary;
+  res.attemptsUsed = summary.attemptsUsed;
+  res.attemptsReport = summary.attemptsReport;
+  res.attemptsSummary = summary.attemptsSummary;
+  res.replacedPreviousCount = summary.replacedPreviousCount;
+  res.previousDeletionFailures = summary.previousDeletionFailures;
+  res.previousDeletionSummary = summary.previousDeletionSummary;
+  if (summary.outputPath) res.outputPath = summary.outputPath;
   res.message = summary.report;
+  res.shortMessage = summary.shortReport;
+  res.noteMessage = summary.noteReport;
   return res;
 }
 
@@ -545,7 +674,9 @@ export function stopPdfOcrAuditJob() {
   return stopBackgroundTask();
 }
 
-async function fetchAllLibraryPdfs({ personalFilter = '', searchQuery = '' } = {}) {
+async function fetchAllLibraryPdfs({
+  personalFilter = '', searchQuery = '', pageSize = FETCH_PAGE_SIZE
+} = {}) {
   const all = [];
   let offset = 0;
   let guard = 0;
@@ -559,7 +690,7 @@ async function fetchAllLibraryPdfs({ personalFilter = '', searchQuery = '' } = {
       query: String(searchQuery || '').trim(),
       sortBy: 'title',
       metaStatus: 'all',
-      limit: FETCH_PAGE_SIZE,
+      limit: Math.max(FETCH_PAGE_SIZE, Number(pageSize) || FETCH_PAGE_SIZE),
       offset
     });
     const items = Array.isArray(res && res.items) ? res.items : [];
@@ -570,6 +701,34 @@ async function fetchAllLibraryPdfs({ personalFilter = '', searchQuery = '' } = {
     if (total > 0 && all.length >= total) break;
   }
   return all;
+}
+
+// Total de corrigidos da classificação Pessoal atual, SEM a busca de
+// texto: a aba "Corrigidos p/ revisar" e o botão do revisor contam os
+// corrigidos existentes, não os que combinam com o texto digitado.
+// Varredura linear paginada, cacheada por filtro + versão do catálogo
+// (correção/revisão que mexe no catálogo invalida pelo catalogMutatedSeq;
+// manual/reset chamam invalidateCorrectedBooksCountCache).
+let correctedCountCache = null;
+export function invalidateCorrectedBooksCountCache() {
+  correctedCountCache = null;
+}
+async function countCorrectedBooksTotal(personalFilter) {
+  const key = `${String(personalFilter || '').trim().toLowerCase()}|` +
+    `${jobState.catalogMutatedSeq}`;
+  if (correctedCountCache && correctedCountCache.key === key &&
+      Date.now() - correctedCountCache.at < 30000) {
+    return correctedCountCache.count;
+  }
+  const books = await fetchAllLibraryPdfs({
+    personalFilter, searchQuery: '', pageSize: 1000
+  });
+  let count = 0;
+  for (const book of books) {
+    if (isCorrectedPdfBook(book)) count++;
+  }
+  correctedCountCache = { key, count, at: Date.now() };
+  return count;
 }
 
 /**
@@ -620,8 +779,10 @@ export async function loadPdfBooksWithAudit({
     uncertainSpread: 0,
     singleVertical: 0,
     correctedBooks: 0,
+    correctedBooksInFilter: 0,
     reviewedApproved: 0
   };
+  const reviewedMap = getPdfReviewedBadgeMap();
 
   const merged = books.map((book) => {
     const audit = auditMap.get(normalizePdfPathKey(book.path)) || null;
@@ -658,22 +819,28 @@ export async function loadPdfBooksWithAudit({
       counts.needsAi++; // compatibilidade com a UI atual (fila local)
     }
     // Revisor: somente livros já corrigidos pelo app, nunca o acervo todo.
-    if (isCorrectedPdfBook(book)) counts.correctedBooks++;
-    if (getPdfReviewedBadge(book.path)) counts.reviewedApproved++;
+    if (isCorrectedPdfBook(book)) counts.correctedBooksInFilter++;
+    if (getPdfReviewedBadge(book.path, reviewedMap)) counts.reviewedApproved++;
 
     return {
       ...book,
       audit,
       ...cls,
       isCorrectedBook: isCorrectedPdfBook(book),
-      reviewedApproved: Boolean(getPdfReviewedBadge(book.path)),
+      reviewedApproved: Boolean(getPdfReviewedBadge(book.path, reviewedMap)),
       failedPages: cls.failedPages,
       auditPageCount: Number(audit && audit.pageCount) || Number(book.totalPages) || 0,
       sheetReportSummary: cleanStatusMsg(audit && audit.sheetReportSummary, ''),
       auditNote: (() => {
         const note = cleanStatusMsg(audit && audit.note,
           'A última tentativa neste livro falhou. Tente de novo; se repetir, use Editar manualmente.');
-        // Nota antiga de "sucesso" não apresenta parcial como completo.
+        // Nota antiga de "sucesso" não apresenta parcial como completo;
+        // nota antiga de "não concluída/parcial" também não contradiz
+        // livro já pronto nas três etapas.
+        if (cls.ready && !cls.partialCorrection &&
+            /(não conclu|nao conclu|correção parcial|correcao parcial)/i.test(note)) {
+          return 'Última correção completa: o livro passou nas etapas 1 a 3.';
+        }
         return cls.partialCorrection && !/parcial/i.test(note)
           ? `Correção parcial — ainda não está pronto. ${note}`.trim()
           : note;
@@ -682,6 +849,20 @@ export async function loadPdfBooksWithAudit({
   });
 
   counts.pendingAuditTotal = counts.unchecked + counts.pendingLayoutCheck;
+  // Sem busca de texto, a própria lista já é o total; com busca, o total
+  // vem da contagem cacheada sem texto (aba e botão não oscilam ao digitar).
+  if (String(searchQuery || '').trim()) {
+    counts.correctedBooks = await countCorrectedBooksTotal(personalFilter)
+      .catch(() => counts.correctedBooksInFilter);
+  } else {
+    counts.correctedBooks = counts.correctedBooksInFilter;
+    correctedCountCache = {
+      key: `${String(personalFilter || '').trim().toLowerCase()}|` +
+        `${jobState.catalogMutatedSeq}`,
+      count: counts.correctedBooks,
+      at: Date.now()
+    };
+  }
   return { items: merged, counts };
 }
 
@@ -1010,9 +1191,7 @@ export async function startFixVerticalTextBatch() {
 
 function recordSeparatorResult(book, res, summary) {
   const singleVertical = Number(res && res.singleVerticalPages) || 0;
-  if (res && res.created) {
-    jobState.catalogMutatedSeq += 1;
-  }
+  recordCorrectionUpdate(book, res, summary, { operation: 'separator' });
   const created = Boolean(res && res.created);
   const complete = Boolean(summary && summary.complete);
   const remaining = created ? (summary.remainingSpreadSheets || 0)
@@ -1063,7 +1242,15 @@ function recordSeparatorResult(book, res, summary) {
     textLayerPages: summary ? summary.textLayerPages : null,
     pagesOcred: summary ? summary.pagesOcred : null,
     sheetReportSummary: summary ? summary.sheetReportSummary : '',
-    note: cleanStatusMsg(summary && summary.report, created
+    attemptsUsed: summary ? summary.attemptsUsed : 0,
+    attemptsReport: summary ? summary.attemptsReport : [],
+    replacedPreviousCount: summary ? summary.replacedPreviousCount : 0,
+    previousDeletionFailures: summary
+      ? summary.previousDeletionFailures : [],
+    outputPath: summary ? summary.outputPath : '',
+    // Nota do cartão é a versão própria dele; log leva o relato inteiro
+    // e a barra o veredito curto — a mesma frase não aparece três vezes.
+    note: cleanStatusMsg(summary && summary.noteReport, created
       ? 'Correção parcial — ainda não está pronto. O original continua visível.'
       : SEPARATOR_FAILED_MSG)
   });
@@ -1080,11 +1267,28 @@ async function runSeparatorForBook(book, { rightToLeft = false } = {}) {
       book.missingTextLayer),
     ocrStatus: book.ocrStatus || '',
     expectedSpreadSheets: Number(book.spreadPagesCount) || 0,
-    expectedRotatedSheets: Number(book.rotatedSpreadPagesCount) || 0
+    expectedRotatedSheets: Number(book.rotatedSpreadPagesCount) || 0,
+    onProgress: (data) => {
+      const stage = formatAttemptProgress(data,
+        'confirmando e separando páginas duplas');
+      jobState.currentPage = Number(data && data.page) || 0;
+      jobState.currentBookPages = Number(data && data.totalPages) || 0;
+      jobState.statusMsg = `Etapas 1-2: ${stage}`;
+      notifyProgressThrottled(jobState.statusMsg);
+    }
   });
   let summary = correctionSummaryOf(book, res, 'separator');
   summary = await validateGeneratedPdf(book, res, summary);
   recordSeparatorResult(book, res, summary);
+  pushJobLog({
+    ok: Boolean(summary && summary.complete),
+    title: book.title || book.fileName || 'PDF',
+    detail: sanitizeUserMessage(summary && summary.report, {
+      fallback: summary && summary.partial
+        ? 'Correção parcial — ainda não está pronto. O original continua visível.'
+        : SEPARATOR_FAILED_MSG
+    })
+  });
   return res;
 }
 
@@ -1117,11 +1321,12 @@ export async function startSpreadSeparatorForBook(book, { rightToLeft = false } 
     jobState.done = 1;
     jobState.ok = res && res.complete ? 1 : 0;
     if (res && res.partial) jobState.needsLocalCount = 1;
-    jobState.statusMsg = sanitizeUserMessage(res && res.message, {
-      fallback: res && res.partial
-        ? 'Correção parcial — ainda não está pronto. O original continua visível.'
-        : SEPARATOR_FAILED_MSG
-    });
+    jobState.statusMsg = sanitizeUserMessage(
+      res && (res.shortMessage || res.message), {
+        fallback: res && res.partial
+          ? 'Correção parcial — ainda não está pronto. O original continua visível.'
+          : SEPARATOR_FAILED_MSG
+      });
     eventBus.emit(EVENTS.TOAST, jobState.statusMsg);
     return true;
   } catch (err) {
@@ -1206,6 +1411,8 @@ export async function startSpreadSeparatorBatch({
     let created = 0;
     let partialBooks = 0;
     let uncertainBooks = 0;
+    let replacedPrevious = 0;
+    let deletionFailures = 0;
     try {
       for (let i = 0; i < queue.length; i++) {
         await bgTask.waitIfPaused();
@@ -1234,6 +1441,9 @@ export async function startSpreadSeparatorBatch({
           if (Number(res && res.uncertainSpreadPages) > 0) {
             uncertainBooks++;
           }
+          replacedPrevious += Number(res && res.replacedPreviousCount) || 0;
+          deletionFailures += Array.isArray(res && res.previousDeletionFailures)
+            ? res.previousDeletionFailures.length : 0;
           pushJobLog({
             ok: Boolean(res && res.complete),
             title,
@@ -1264,6 +1474,8 @@ export async function startSpreadSeparatorBatch({
       const msg = `Etapas 1-2 concluídas: ${created}/${queue.length} livro(s) completo(s)` +
         (partialBooks ? `, ${partialBooks} parcial(is) — ainda não pronto(s), original visível, para correção local/manual` : '') +
         (uncertainBooks ? `, ${uncertainBooks} com folha duvidosa mantida inteira` : '') +
+        (replacedPrevious ? `, ${replacedPrevious} versão(ões) anterior(es) excluída(s)` : '') +
+        (deletionFailures ? `, ${deletionFailures} versão(ões) anterior(es) NÃO excluída(s) — continuam no aparelho e podem aparecer duplicadas` : '') +
         (jobState.errors ? `, ${jobState.errors} erro(s)` : '') + '.';
       jobState.running = false;
       jobState.paused = false;
@@ -1317,9 +1529,7 @@ export async function startSplitDoublePagesBatch(options = {}) {
 // ============================================================================
 
 function recordLocalCorrectionResult(book, res, summary) {
-  if (res && res.created) {
-    jobState.catalogMutatedSeq += 1;
-  }
+  recordCorrectionUpdate(book, res, summary, { operation: 'local' });
   const created = Boolean(res && res.created);
   const complete = Boolean(summary && summary.complete);
   const manualEligible = Boolean(summary && summary.manualEligible);
@@ -1369,7 +1579,13 @@ function recordLocalCorrectionResult(book, res, summary) {
     textLayerPages: summary ? summary.textLayerPages : null,
     pagesOcred: summary ? summary.pagesOcred : null,
     sheetReportSummary: summary ? summary.sheetReportSummary : '',
-    note: cleanStatusMsg(summary && summary.report, complete
+    attemptsUsed: summary ? summary.attemptsUsed : 0,
+    attemptsReport: summary ? summary.attemptsReport : [],
+    replacedPreviousCount: summary ? summary.replacedPreviousCount : 0,
+    previousDeletionFailures: summary
+      ? summary.previousDeletionFailures : [],
+    outputPath: summary ? summary.outputPath : '',
+    note: cleanStatusMsg(summary && summary.noteReport, complete
       ? 'Correção completa. O original foi preservado.'
       : (created
         ? 'Correção parcial — ainda não está pronto. O original continua visível.'
@@ -1393,7 +1609,8 @@ async function runLocalCorrectionForBook(book, bgTask, { bookLabel = '', rightTo
     onProgress: (data) => {
       const page = Number(data && data.page) || 0;
       const totalPages = Number(data && data.totalPages) || 0;
-      const stage = cleanStatusMsg(data && data.stage, 'processando uma folha deste livro');
+      const stage = formatAttemptProgress(data,
+        'processando uma folha deste livro');
       jobState.currentPage = page;
       jobState.currentBookPages = totalPages;
       jobState.statusMsg = `Correção local${bookLabel ? ` • ${bookLabel}` : ''}: ${stage || title}`;
@@ -1401,7 +1618,7 @@ async function runLocalCorrectionForBook(book, bgTask, { bookLabel = '', rightTo
         currentItem: totalPages > 0 ? `${title} • Pág. ${page}/${totalPages}` : title,
         detail: jobState.statusMsg
       });
-      notifyJobListeners();
+      notifyProgressThrottled(jobState.statusMsg);
     }
   });
   let summary = correctionSummaryOf(book, res, 'local');
@@ -1512,11 +1729,12 @@ export async function startLocalCorrectionForBook(book, { rightToLeft = false } 
       if (res && (res.partial || res.manualEligible)) jobState.needsLocalCount = 1;
       bgTask.update({ done: 1, total: 1 });
       if (bgTask.isStopped()) return;
-      finishLocalCorrectionJob(bgTask, sanitizeUserMessage(res && res.message, {
-        fallback: res && res.partial
-          ? 'Correção parcial — ainda não está pronto. O original continua visível.'
-          : LOCAL_CORRECTION_FAILED_MSG
-      }));
+      finishLocalCorrectionJob(bgTask, sanitizeUserMessage(
+        res && (res.shortMessage || res.message), {
+          fallback: res && res.partial
+            ? 'Correção parcial — ainda não está pronto. O original continua visível.'
+            : LOCAL_CORRECTION_FAILED_MSG
+        }));
     } catch (err) {
       if (isLocalStoppedError(err) || (err && err.code === 'ABORTED')) {
         jobState.running = false;
@@ -1579,6 +1797,8 @@ export async function startLocalCorrectionBatch({
     let created = 0;
     let partialBooks = 0;
     let manualEligible = 0;
+    let replacedPrevious = 0;
+    let deletionFailures = 0;
     try {
       for (let i = 0; i < queue.length; i++) {
         await bgTask.waitIfPaused();
@@ -1614,6 +1834,9 @@ export async function startLocalCorrectionBatch({
           if (res && res.manualEligible) {
             manualEligible++;
           }
+          replacedPrevious += Number(res && res.replacedPreviousCount) || 0;
+          deletionFailures += Array.isArray(res && res.previousDeletionFailures)
+            ? res.previousDeletionFailures.length : 0;
         } catch (bookErr) {
           if (isLocalStoppedError(bookErr) || (bookErr && bookErr.code === 'ABORTED')) throw bookErr;
           jobState.errors++;
@@ -1639,6 +1862,8 @@ export async function startLocalCorrectionBatch({
         `Correção local em lote concluída: ${created}/${queue.length} livro(s) completo(s) no aparelho` +
         (partialBooks ? `, ${partialBooks} parcial(is) — ainda não pronto(s), original visível` : '') +
         (manualEligible ? `, ${manualEligible} elegível(is) à ferramenta manual` : '') +
+        (replacedPrevious ? `, ${replacedPrevious} versão(ões) anterior(es) excluída(s)` : '') +
+        (deletionFailures ? `, ${deletionFailures} versão(ões) anterior(es) NÃO excluída(s) — continuam no aparelho e podem aparecer duplicadas` : '') +
         (jobState.errors ? `, ${jobState.errors} erro(s)` : '') + '.');
     } catch (err) {
       if (isLocalStoppedError(err) || (err && err.code === 'ABORTED')) {
@@ -1688,7 +1913,8 @@ async function runReviewForBook(book, bgTask, { rightToLeft = false } = {}) {
     onProgress: (data) => {
       const page = Number(data && data.page) || 0;
       const totalPages = Number(data && data.totalPages) || 0;
-      const stage = cleanStatusMsg(data && data.stage, 'conferindo o livro corrigido');
+      const stage = formatAttemptProgress(data,
+        'conferindo o livro corrigido');
       jobState.currentPage = page;
       jobState.currentBookPages = totalPages;
       jobState.statusMsg = `Revisor: ${stage || title}`;
@@ -1696,18 +1922,68 @@ async function runReviewForBook(book, bgTask, { rightToLeft = false } = {}) {
         currentItem: totalPages > 0 ? `${title} • Pág. ${page}/${totalPages}` : title,
         detail: jobState.statusMsg
       });
-      notifyJobListeners();
+      notifyProgressThrottled(jobState.statusMsg);
     }
   });
-  if (res && res.repaired) jobState.catalogMutatedSeq += 1;
-  const reportLines = Array.isArray(res && res.reviewReport)
-    ? res.reviewReport.slice(0, 6) : [];
+  recordCorrectionUpdate(book, res, null, { operation: 'review' });
+  const approved = Boolean(res && res.approved);
+  // Cartão da saída (ou do próprio corrigido) recebe a nota do revisor;
+  // aprovado ganha selo, pendência fica elegível ao manual pós-tentativas.
+  recordLiveAuditUpdate(
+    String((res && res.outputPath) || book.path || ''), {
+      ocrStatus: book.ocrStatus || 'ocr_cached',
+      hasSpreadPages: Number(book.spreadPagesCount) > 0,
+      spreadPagesCount: Number(book.spreadPagesCount) || 0,
+      needsRotation: Boolean(book.needsRotation),
+      rotatedPagesCount: Number(book.rotatedSpreadPagesCount) || 0,
+      rotationChecked: true,
+      layoutAuditVersion: approved
+        ? CURRENT_LAYOUT_AUDIT_VERSION
+        : (Number(book.layoutAuditVersion) || 0),
+      layoutChecked: approved,
+      normalSpreadPagesCount: Number(book.normalSpreadPagesCount) || 0,
+      rotatedSpreadPagesCount: Number(book.rotatedSpreadPagesCount) || 0,
+      singleVerticalPagesCount: Number(book.singleVerticalPagesCount) || 0,
+      uncertainSpreadPagesCount: Number(book.uncertainSpreadPagesCount) || 0,
+      failedPages: Number(book.failedPages) || 0,
+      pageCount: Number(book.auditPageCount) || 0,
+      localAttempts: Number(book.localAttempts) || 0,
+      localLastResult: approved ? 'completed' : 'partial',
+      localLastAt: Date.now(),
+      manualEligible: Boolean(res && res.manualEligible),
+      algorithmAttempted: true,
+      complete: approved,
+      partial: !approved,
+      remainingSpreadSheets: Number(book.remainingSpreadSheets) || 0,
+      remainingRotatedSheets: Number(book.remainingRotatedSheets) || 0,
+      textLayerPages: book.textLayerPages ?? null,
+      pagesOcred: book.pagesOcred ?? null,
+      attemptsUsed: Number(res && res.attemptsUsed) || 0,
+      attemptsReport: Array.isArray(res && res.attemptsReport)
+        ? res.attemptsReport : [],
+      replacedPreviousCount: Number(res && res.replacedPreviousCount) || 0,
+      previousDeletionFailures: Array.isArray(
+        res && res.previousDeletionFailures)
+        ? res.previousDeletionFailures : [],
+      reviewedApproved: approved,
+      isCorrectedBook: true,
+      outputPath: String((res && res.outputPath) || ''),
+      note: cleanStatusMsg(res && res.noteMessage,
+        approved
+          ? 'Revisado e aprovado página por página.'
+          : 'Revisor encontrou pendência para edição manual.')
+    });
+  const message = cleanStatusMsg(res && res.message,
+    'Revisor: o corrigido ainda tem pendência para edição manual. Não é livro pronto.');
+  const reportLines = (Array.isArray(res && res.reviewReport)
+    ? res.reviewReport.slice(0, 6) : [])
+    .map((line) => cleanStatusMsg(line, ''))
+    .filter((line) => line &&
+      !message.toLowerCase().includes(line.toLowerCase().slice(0, 32)));
   pushJobLog({
-    ok: Boolean(res && res.approved),
+    ok: approved,
     title,
-    detail: [cleanStatusMsg(res && res.message,
-      'Revisor: o corrigido ainda tem pendência para edição manual. Não é livro pronto.'),
-      ...reportLines].join(' • ')
+    detail: [message, ...reportLines].join(' • ')
   });
   return res;
 }
@@ -1737,7 +2013,8 @@ export async function startReviewCorrectedForBook(book, { rightToLeft = false } 
       if (res && !res.approved) jobState.needsLocalCount = 1;
       bgTask.update({ done: 1, total: 1 });
       if (bgTask.isStopped()) return;
-      finishLocalCorrectionJob(bgTask, cleanStatusMsg(res && res.message,
+      finishLocalCorrectionJob(bgTask, cleanStatusMsg(
+        res && (res.shortMessage || res.message),
         'Revisor: o corrigido ainda tem pendência para edição manual. Não é livro pronto.'));
     } catch (err) {
       if (isLocalStoppedError(err) || (err && err.code === 'ABORTED')) {
@@ -1772,7 +2049,11 @@ export async function startReviewCorrectedBatch({
   let queue = Array.isArray(books) && books.length
     ? books.filter((b) => isCorrectedPdfBook(b)) : [];
   if (!queue.length) {
-    const loaded = await loadPdfBooksWithAudit({ personalFilter, searchQuery });
+    // Escopo do revisor = classificação Pessoal atual, sem a busca de
+    // texto: é a mesma contagem da aba e do botão "Revisar corrigidos".
+    const loaded = await loadPdfBooksWithAudit({
+      personalFilter, searchQuery: ''
+    });
     queue = loaded.items.filter((b) => b.isCorrectedBook);
     const numericLimit = Number(limit);
     const isContinuous = numericLimit === 0 || limit === 'continuous' || limit === 'all';
@@ -1782,7 +2063,7 @@ export async function startReviewCorrectedBatch({
   }
   if (!queue.length) {
     eventBus.emit(EVENTS.TOAST,
-      'Nenhum livro corrigido neste filtro para o revisor conferir.');
+      'Nenhum livro corrigido nesta classificação Pessoal para o revisor conferir.');
     return false;
   }
   const bgTask = beginLocalCorrectionJob({
@@ -1796,6 +2077,8 @@ export async function startReviewCorrectedBatch({
     let approved = 0;
     let repaired = 0;
     let manual = 0;
+    let replacedPrevious = 0;
+    let deletionFailures = 0;
     try {
       for (let i = 0; i < queue.length; i++) {
         await bgTask.waitIfPaused();
@@ -1811,6 +2094,9 @@ export async function startReviewCorrectedBatch({
           if (res && res.approved) { approved++; jobState.ok++; }
           if (res && res.repaired) repaired++;
           if (res && !res.approved) { manual++; jobState.needsLocalCount++; }
+          replacedPrevious += Number(res && res.replacedPreviousCount) || 0;
+          deletionFailures += Array.isArray(res && res.previousDeletionFailures)
+            ? res.previousDeletionFailures.length : 0;
         } catch (bookErr) {
           if (isLocalStoppedError(bookErr) || (bookErr && bookErr.code === 'ABORTED')) throw bookErr;
           jobState.errors++;
@@ -1836,6 +2122,8 @@ export async function startReviewCorrectedBatch({
         `Revisor concluído: ${approved}/${queue.length} corrigido(s) aprovado(s)` +
         (repaired ? `, ${repaired} reparado(s) automaticamente` : '') +
         (manual ? `, ${manual} com pendência para edição manual (parcial, não é livro pronto)` : '') +
+        (replacedPrevious ? `, ${replacedPrevious} versão(ões) anterior(es) excluída(s)` : '') +
+        (deletionFailures ? `, ${deletionFailures} versão(ões) anterior(es) NÃO excluída(s) — continuam no aparelho e podem aparecer duplicadas` : '') +
         (jobState.errors ? `, ${jobState.errors} erro(s)` : '') + '.');
     } catch (err) {
       if (isLocalStoppedError(err) || (err && err.code === 'ABORTED')) {

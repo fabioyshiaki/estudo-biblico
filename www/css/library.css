@@ -1234,9 +1234,14 @@
   font-size: 11.6px;
   line-height: 1.35;
   color: var(--text-muted, #5a616a);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* Relato de tentativas/exclusão é longo: quebra em vez de cortar. */
+  overflow-wrap: anywhere;
+}
+
+.lib-ocr-status-msg {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .lib-ai-log-line.is-err {
@@ -1282,6 +1287,9 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+  flex-wrap: wrap;
+  box-sizing: border-box;
+  min-width: 0;
   gap: 10px;
   padding: 9px 11px;
   border-radius: var(--v3-radius-card, 10px);
@@ -1290,8 +1298,10 @@
 }
 
 .lib-ai-row-main {
-  flex: 1 1 auto;
-  min-width: 0;
+  /* Base mínima legível: sem espaço para título+botões lado a lado,
+     os botões descem para a linha de baixo em vez de espremer o título. */
+  flex: 1 1 300px;
+  min-width: min(300px, 100%);
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1302,6 +1312,15 @@
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+  min-width: 0;
+}
+
+.lib-ai-row-badges {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .lib-ai-row-title {
@@ -1309,7 +1328,8 @@
   font-weight: 700;
   line-height: 1.3;
   color: var(--text-main, #1f2328);
-  word-break: break-word;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .lib-ai-fmt-tag {
@@ -1334,15 +1354,24 @@
   line-height: 1.35;
   color: var(--accent, #274c77);
   opacity: 0.9;
+  overflow-wrap: anywhere;
 }
 
 .lib-ai-row-actions {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 5px;
   flex-wrap: wrap;
   justify-content: flex-end;
-  flex-shrink: 0;
+  flex: 1 1 240px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.lib-ai-row-actions .lib-btn {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
 }
 
 /* ETIQUETAS DISCRETAS EXCLUSIVAS DO ORGANIZADOR: IA / HUMANO / PENDENTE */
@@ -1355,7 +1384,8 @@
   font-weight: 700;
   letter-spacing: 0.02em;
   line-height: 1.35;
-  white-space: nowrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .lib-src-badge--ai {
@@ -1398,7 +1428,8 @@
   font-weight: 700;
   letter-spacing: 0.02em;
   line-height: 1.38;
-  white-space: nowrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .lib-ocr-badge--digital {

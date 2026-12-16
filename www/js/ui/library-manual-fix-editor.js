@@ -1075,7 +1075,26 @@ export function openLibraryManualFixEditor({
       const options = {
         outputDir: getEffectivePdfOutputDir(),
         rightToLeft: Boolean(rightToLeft),
-        categoryPath: (book && book.categoryPath) || ''
+        categoryPath: (book && book.categoryPath) || '',
+        // Progresso do ciclo sem redesenhar o editor (marcações e
+        // página ficam como estão; só o texto de status muda).
+        onProgress: (data) => {
+          const stage = sanitizeUserMessage(
+            data && (data.stage || data.message || data.detail),
+            { fallback: 'processando uma folha deste livro', emptyFallback: '' });
+          const attempt = Math.trunc(Number(data && (data.attempt ??
+            data.attemptNumber ?? data.currentAttempt ??
+            data.attemptsUsed)) || 0);
+          const maxAttempts = Math.trunc(Number(data && (data.maxAttempts ??
+            data.attemptsTotal ?? data.totalAttempts)) || 0);
+          const text = /tentativa\s+\d+/i.test(stage) || attempt <= 0
+            ? stage
+            : `Tentativa ${attempt}${maxAttempts > 0 ? ` de ${maxAttempts}` : ''}: ${stage}`;
+          if (!text) return;
+          state.statusMsg = text;
+          const statusEl = backdrop.querySelector('.lmfe-status');
+          if (statusEl) statusEl.textContent = text;
+        }
       };
 
       try {
@@ -1107,17 +1126,34 @@ export function openLibraryManualFixEditor({
         }
 
         const dest = res.outputPath ? ` Salvo em: ${res.outputPath}` : '';
-        const ocrInfo = state.mode === 'ocr' && Number(res.pagesOcred) > 0
-          ? ` ${res.pagesOcred} página(s) com OCR local.`
-          : '';
         const doneMsg = sanitizeUserMessage(res.message, {
           fallback: 'Correção manual concluída localmente. O original foi preservado.'
         });
+        // Contagem de OCR já vai no relato; não repetir no toast.
+        const ocrInfo = state.mode === 'ocr' && Number(res.pagesOcred) > 0 &&
+            !doneMsg.includes(String(res.pagesOcred))
+          ? ` ${res.pagesOcred} página(s) com OCR local.`
+          : '';
         onToast(`${doneMsg}${ocrInfo}${dest}`);
         close({
           applied: true,
           outputPath: res.outputPath || '',
           message: doneMsg,
+          shortMessage: sanitizeUserMessage(res.shortMessage, {
+            fallback: doneMsg, emptyFallback: ''
+          }),
+          noteMessage: sanitizeUserMessage(res.noteMessage, {
+            fallback: doneMsg, emptyFallback: ''
+          }),
+          complete: Boolean(res.complete),
+          partial: Boolean(res.partial),
+          attemptsUsed: Number(res.attemptsUsed) || 0,
+          attemptsReport: Array.isArray(res.attemptsReport)
+            ? res.attemptsReport : [],
+          replacedPreviousCount: Number(res.replacedPreviousCount) || 0,
+          previousDeletionFailures: Array.isArray(
+            res.previousDeletionFailures)
+            ? res.previousDeletionFailures : [],
           pagesOcred: Number(res.pagesOcred) || 0
         });
       } catch (err) {

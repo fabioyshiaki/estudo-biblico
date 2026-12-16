@@ -31,12 +31,16 @@ import {
   loadPdfBooksWithAudit,
   startOfflinePdfAuditScan,
   startSpreadSeparatorForBook,
-  startSpreadSeparatorBatch
+  startSpreadSeparatorBatch,
+  invalidateCorrectedBooksCountCache
 } from '../ai/library-pdf-ocr-audit-engine.js';
 // Namespace para detectar a correção local da etapa 3 sem quebrar a tela se
 // ela ainda não existir nesta versão (erro visível em pt-BR, nunca IA).
 import * as pdfAuditEngine from '../ai/library-pdf-ocr-audit-engine.js';
-import { classifyPdfAudit } from '../ai/library-pdf-layout-classification.js';
+import {
+  classifyPdfAudit,
+  isCorrectedPdfBook
+} from '../ai/library-pdf-layout-classification.js';
 import { sanitizeUserMessage } from '../core/user-facing-error.js';
 
 import {
@@ -93,18 +97,15 @@ function resolveLocalOcrBookFn() {
 const LOCAL_OCR_UNAVAILABLE_MSG =
   'A correção local da etapa 3 (OCR no aparelho) ainda não está disponível nesta versão do aplicativo. Nada foi enviado para IA.';
 
-// Livro que já gerou versão corrigida pelo app (para refazer manualmente).
-const CORRECTED_SUFFIX_RE =
-  /\((Páginas Separadas|Corrigido e Separado|Texto Vertical Corrigido|Corrigido por IA|Corrigido localmente|Corrigido manualmente)\)/i;
-
 // Edição manual SOMENTE pós-algoritmo: a tentativa automática já aconteceu e
 // ficou com erro/dúvida (folha duvidosa sem cortar, páginas que falharam,
 // OCR que não resolveu), ou o livro já é uma versão corrigida (refazer).
 // Nunca aparece como caminho principal antes da tentativa automática.
 function canEditManually(item) {
   if (!item) return false;
-  const name = `${item.fileName || ''} ${item.title || ''}`;
-  if (CORRECTED_SUFFIX_RE.test(name)) return true; // já gerou corrigido: refazer
+  // Definição única (vínculo ou sufixo gerado, inclusive "(OCR Local)"):
+  // já gerou corrigido pode refazer manualmente.
+  if (isCorrectedPdfBook(item)) return true;
   // Classificação atual: elegível somente após o algoritmo local tentar e a
   // dúvida/falha persistir (manualEligible).
   if (typeof item.manualEligible === 'boolean') return item.manualEligible;
@@ -192,7 +193,9 @@ function renderOcrStatusBadge(item) {
     badges.push('<span class="lib-ocr-badge lib-ocr-badge--needs-ai" title="A correção automática já tentou e a dúvida/falha persistiu: use Editar manualmente neste livro">Elegível ao manual</span>');
   }
   if (item.isCorrectedBook) {
-    badges.push('<span class="lib-corrected-badge" title="Versão corrigida localmente pelo aplicativo">Corrigido</span>');
+    // Selo estático do cartão: o .lib-corrected-badge da Biblioteca é
+    // absoluto sobre a capa e aqui sobrepunha botões/selos.
+    badges.push('<span class="lib-ocr-badge lib-ocr-badge--cached" title="Versão corrigida localmente pelo aplicativo">Corrigido</span>');
   }
   if (item.reviewedApproved) {
     badges.push('<span class="lib-ocr-badge lib-ocr-badge--cached" title="Revisor dos corrigidos: aprovado página por página, sem defeitos">Revisado</span>');
@@ -251,6 +254,7 @@ export function mountLibraryOcrAuditView({
       manualEligible: 0,
       algorithmAttempted: 0,
       correctedBooks: 0,
+      correctedBooksInFilter: 0,
       reviewedApproved: 0
     },
     globalCache: { cachedPages: 0, cachedBooks: 0, sizeBytes: 0 },
@@ -267,6 +271,11 @@ export function mountLibraryOcrAuditView({
   let wasRunning = Boolean(initJob.running);
   let lastAuditUpdateSeq = Number(initJob.lastAuditUpdateSeq) || 0;
   let lastCatalogMutatedSeq = Number(initJob.catalogMutatedSeq) || 0;
+  let lastCorrectionSeq = Number(initJob.lastCorrectionSeq) || 0;
+  // Nota da última correção por caminho de saída/origem: sobrevive à
+  // recarga da lista (original oculto não leva o aviso junto) e mostra
+  // no cartão certo se a versão anterior não pôde ser excluída.
+  const correctionNotesByPath = new Map();
   let itemsByKey = new Map();
 
   containerEl.innerHTML = `
@@ -338,7 +347,11 @@ export function mountLibraryOcrAuditView({
       needsLocal: 0,
       manualEligible: 0,
       algorithmAttempted: 0,
-      correctedBooks: 0,
+      // Total de corrigidos é sem busca de texto (aba/botão); a lista
+      // filtrada só alimenta correctedBooksInFilter. Recalcular o total
+      // a partir dos itens da busca fazia a aba oscilar 0/1/2 ao digitar.
+      correctedBooks: state.counts.correctedBooks || 0,
+      correctedBooksInFilter: 0,
       reviewedApproved: 0
     };
     for (const it of state.items) {
@@ -370,7 +383,7 @@ export function mountLibraryOcrAuditView({
       if (it.localQueue) c.needsLocal++;
       if (it.manualEligible) c.manualEligible++;
       if (it.algorithmAttempted) c.algorithmAttempted++;
-      if (it.isCorrectedBook) c.correctedBooks++;
+      if (it.isCorrectedBook) c.correctedBooksInFilter++;
       if (it.reviewedApproved) c.reviewedApproved++;
     }
     c.pendingAuditTotal = c.unchecked + c.pendingLayoutCheck;
@@ -517,7 +530,7 @@ export function mountLibraryOcrAuditView({
             <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-local-batch" ${c.needsAi <= 0 ? 'disabled' : ''} title="Correção local completa 1→2→3: gira/separa folhas duplas confirmadas e faz OCR local da etapa 3 no próprio aparelho, preservando a imagem original. Resultado com folha restante ou sem camada de texto é relatado como parcial, nunca pronto. Pode demorar em livros grandes.">
               Correção local 1-3 (${c.needsAi > 0 ? (state.ocrBatchLimit === 0 ? `todos • ${formatNumber(c.needsAi)}` : `até ${Math.min(state.ocrBatchLimit, c.needsAi)}`) : '0'})
             </button>
-            <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-review-batch" ${(!geomOk || c.correctedBooks <= 0) ? 'disabled' : ''} title="Revisor dos corrigidos: confere página por página somente os livros que já passaram pela correção (virar duplas, duplas e OCR), repara automaticamente o que der a partir do original e manda só o não resolvido para a edição manual. Nunca roda na biblioteca inteira nem altera o original.">
+            <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-review-batch" ${(!geomOk || c.correctedBooks <= 0) ? 'disabled' : ''} title="Revisor dos corrigidos: confere página por página somente os livros que já passaram pela correção (virar duplas, duplas e OCR) nesta classificação Pessoal, sem a busca de texto — mesma contagem da aba Corrigidos p/ revisar. Repara automaticamente o que der a partir do original e manda só o não resolvido para a edição manual. Nunca roda na biblioteca inteira nem altera o original.">
               Revisar corrigidos (${c.correctedBooks > 0 ? (state.ocrBatchLimit === 0 ? `todos • ${formatNumber(c.correctedBooks)}` : `até ${Math.min(state.ocrBatchLimit, c.correctedBooks)}`) : '0'})
             </button>
             <button type="button" class="lib-btn lib-btn--danger lib-btn--sm" id="lib-ocr-reset-corrections" ${!geomOk ? 'disabled' : ''} title="Apaga somente os PDFs gerados pelo app nas pastas de destino e limpa o estado de auditoria. Os originais nunca são apagados.">
@@ -539,8 +552,8 @@ export function mountLibraryOcrAuditView({
 
       ${(isRunning || j.statusMsg) ? `
         <div class="lib-ai-progress-box">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.4px;">
-            <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(cleanMsg(j.statusMsg, 'A operação falhou. Tente de novo; se repetir, use Editar manualmente no livro.'))}</strong>
+          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;font-size:12.4px;">
+            <strong class="lib-ocr-status-msg">${escapeHtml(cleanMsg(j.statusMsg, 'A operação falhou. Tente de novo; se repetir, use Editar manualmente no livro.'))}</strong>
             ${j.target > 0 ? `<span style="flex-shrink:0;">${formatNumber(j.done)}/${formatNumber(j.target)} (${pct}%)</span>` : ''}
           </div>
           ${j.target > 0 ? `
@@ -548,7 +561,7 @@ export function mountLibraryOcrAuditView({
               <div class="lib-shelf-progress-fill" style="width:${pct}%;"></div>
             </div>
           ` : ''}
-          ${j.currentTitle ? `<div style="font-size:12px;color:var(--text-muted);margin-top:5px;">Atual: ${escapeHtml(j.currentTitle)}</div>` : ''}
+          ${j.currentTitle ? `<div style="font-size:12px;color:var(--text-muted);margin-top:5px;overflow-wrap:anywhere;">Atual: ${escapeHtml(j.currentTitle)}${j.currentBookPages > 0 ? ` • pág. ${formatNumber(j.currentPage)}/${formatNumber(j.currentBookPages)}` : ''}</div>` : ''}
           ${j.recentLogs && j.recentLogs.length ? `
             <div class="lib-ai-log-strip">
               ${j.recentLogs.slice(0, 4).map((lg) => `<div class="lib-ai-log-line${lg.err ? ' is-err' : ''}">${escapeHtml(logLineText(lg))}</div>`).join('')}
@@ -655,7 +668,8 @@ export function mountLibraryOcrAuditView({
       }
       Promise.resolve(startReviewBatch({
         personalFilter: state.personalFilter,
-        searchQuery: state.searchQuery,
+        // Mesma contagem da aba/botão: sem a busca de texto.
+        searchQuery: '',
         limit: state.ocrBatchLimit,
         rightToLeft: state.rightToLeft
       })).catch((err) => toastError(onToast, err,
@@ -687,9 +701,10 @@ export function mountLibraryOcrAuditView({
           errorsCount: Number(res && res.errorsCount) || errors.length,
           removedRecords: Number(res && res.removedRecords) || 0
         };
+        invalidateCorrectedBooksCountCache();
         onToast(`Reset concluído: ${formatNumber(state.resetReport.deletedCount)} PDF(s) gerado(s) apagado(s), ${formatNumber(state.resetReport.preservedCount)} preservado(s), ${formatNumber(state.resetReport.errorsCount)} erro(s). Originais intactos.`);
         onCatalogMutated();
-        await refreshData();
+        await refreshData({ preservePlace: true });
       } catch (err) {
         toastError(onToast, err,
           'Falha ao resetar as correções. Os originais não foram alterados; tente de novo.');
@@ -709,7 +724,7 @@ export function mountLibraryOcrAuditView({
     });
     controlsEl.querySelector('#lib-ocr-stop')?.addEventListener('click', () => {
       stopPdfOcrAuditJob();
-      refreshData();
+      refreshData({ preservePlace: true });
     });
 
     controlsEl.querySelector('#lib-ocr-clear-cache')?.addEventListener('click', async () => {
@@ -721,7 +736,7 @@ export function mountLibraryOcrAuditView({
         toastError(onToast, err,
           'Não foi possível limpar o cache local de OCR. Seus PDFs não foram alterados; tente de novo.');
       }
-      await refreshData();
+      await refreshData({ preservePlace: true });
     });
   }
 
@@ -818,7 +833,9 @@ export function mountLibraryOcrAuditView({
           ? 'Toque em "Verificar etapas 1-3" acima. A verificação do OCR nativo é a última etapa.'
           : 'Nenhum PDF aguardando OCR local ou revisão manual de folha duvidosa.';
       } else if (state.subTab === 'corrected') {
-        hint = 'Nenhum livro corrigido neste filtro. O revisor só confere livros que já passaram pela correção (virar duplas, duplas e OCR).';
+        hint = state.searchQuery
+          ? `Nenhum corrigido combina com a busca "${state.searchQuery}". A aba conta ${formatNumber(state.counts.correctedBooks || 0)} corrigido(s) nesta classificação Pessoal, sem a busca de texto; limpe a busca para vê-los.`
+          : 'Nenhum livro corrigido nesta classificação Pessoal. O revisor só confere livros que já passaram pela correção (virar duplas, duplas e OCR).';
       } else if (state.subTab === 'ready' && state.readyFilters.size) {
         hint = 'Nenhum livro já pronto combina com todos os subfiltros marcados. Desmarque algum filtro acima para ampliar.';
       }
@@ -839,16 +856,26 @@ export function mountLibraryOcrAuditView({
         item.categoryPath ? `Pessoal: ${item.categoryPath}` : ''
       ].filter(Boolean);
 
+      // Nota do cartão sem repetir barra/log: se a nota guardada é a
+      // mesma frase do status atual, ela não aparece de novo aqui.
+      const statusText = String((state.job && state.job.statusMsg) || '');
+      const correctionNote = correctionNotesByPath.get(
+        normalizePdfPathKey(item.path)) || '';
+      const rawNote = correctionNote || item.auditNote || '';
+      const noteText = rawNote && statusText &&
+          rawNote.trim() === statusText.trim() ? '' : rawNote;
+      const sheetNote = item.sheetReportSummary &&
+          !noteText.includes(item.sheetReportSummary) &&
+          !statusText.includes(item.sheetReportSummary)
+        ? item.sheetReportSummary : '';
       return `
-        <div class="lib-ai-row">
+        <div class="lib-ai-row lib-ocr-row">
           <div class="lib-ai-row-main">
-            <div class="lib-ai-row-head">
-              ${renderOcrStatusBadge(item)}
-              <span class="lib-ai-row-title">${escapeHtml(item.title || item.fileName)}</span>
-            </div>
+            <div class="lib-ai-row-title">${escapeHtml(item.title || item.fileName)}</div>
+            <div class="lib-ai-row-badges">${renderOcrStatusBadge(item)}</div>
             ${metaBits.length ? `<div class="lib-ai-row-meta">${escapeHtml(metaBits.join(' • '))}</div>` : ''}
-            ${item.auditNote ? `<div class="lib-ai-row-note">${escapeHtml(cleanMsg(item.auditNote, 'A última tentativa neste livro falhou. Tente de novo; se repetir, use Editar manualmente.'))}</div>` : ''}
-            ${(item.sheetReportSummary && !(item.auditNote || '').includes(item.sheetReportSummary)) ? `<div class="lib-ai-row-note">${escapeHtml(cleanMsg(item.sheetReportSummary, ''))}</div>` : ''}
+            ${noteText ? `<div class="lib-ai-row-note">${escapeHtml(cleanMsg(noteText, 'A última tentativa neste livro falhou. Tente de novo; se repetir, use Editar manualmente.'))}</div>` : ''}
+            ${sheetNote ? `<div class="lib-ai-row-note">${escapeHtml(cleanMsg(sheetNote, ''))}</div>` : ''}
           </div>
 
           <div class="lib-ai-row-actions">
@@ -902,7 +929,10 @@ export function mountLibraryOcrAuditView({
         })
       : '';
 
-    listEl.innerHTML = `${rowsHtml}${loadMoreHtml}`;
+    const correctedScopeHtml = state.subTab === 'corrected' && state.searchQuery
+      ? `<div class="lib-empty-card" style="padding:8px 11px;"><p>A aba conta ${formatNumber(state.counts.correctedBooks || 0)} corrigido(s) nesta classificação Pessoal, sem a busca de texto; abaixo, só os que combinam com "${escapeHtml(state.searchQuery)}" (${formatNumber(filtered.length)}). O botão Revisar corrigidos usa a mesma contagem da aba.</p></div>`
+      : '';
+    listEl.innerHTML = `${correctedScopeHtml}${rowsHtml}${loadMoreHtml}`;
     if (typeof preserveScrollTop === 'number') {
       listEl.scrollTop = preserveScrollTop;
     }
@@ -923,7 +953,10 @@ export function mountLibraryOcrAuditView({
       : 0;
     state.loading = true;
     if (!preservePlace) state.visibleLimit = RENDER_PAGE_SIZE;
-    renderList();
+    // Recarga preservando o lugar não apaga a lista: aba, busca, filtros
+    // e rolagem ficam como estão até os dados novos chegarem (o anterior
+    // excluído some porque a lista nova não o traz, não por esconder).
+    if (!preservePlace || !state.items.length) renderList();
 
     try {
       const [loaded, gc] = await Promise.all([
@@ -1056,6 +1089,12 @@ export function mountLibraryOcrAuditView({
           onToast
         });
         if (result && result.applied && !destroyed) {
+          invalidateCorrectedBooksCountCache();
+          const notePath = result.outputPath || item.path;
+          const note = result.noteMessage || result.shortMessage || '';
+          if (notePath && note) {
+            correctionNotesByPath.set(normalizePdfPathKey(notePath), note);
+          }
           onCatalogMutated();
           await refreshData({ preservePlace: true, scrollTop: keptScrollTop });
         }
@@ -1097,7 +1136,12 @@ export function mountLibraryOcrAuditView({
       } finally {
         state.singleBusyPath = '';
         state.singleBusyKind = '';
-        if (!destroyed) await refreshData();
+        if (!destroyed) {
+          await refreshData({
+            preservePlace: true,
+            scrollTop: listEl ? listEl.scrollTop : 0
+          });
+        }
       }
       return;
     }
@@ -1122,6 +1166,25 @@ export function mountLibraryOcrAuditView({
       onCatalogMutated();
     }
 
+    if (nextJob.lastCorrectionSeq &&
+        nextJob.lastCorrectionSeq !== lastCorrectionSeq) {
+      lastCorrectionSeq = nextJob.lastCorrectionSeq;
+      const corr = nextJob.lastCorrectionUpdate;
+      if (corr && corr.note) {
+        // Aviso no cartão da saída (e da origem, se ela continuar
+        // visível por ser parcial ou por falha de exclusão).
+        if (corr.outputPath) {
+          correctionNotesByPath.set(
+            normalizePdfPathKey(corr.outputPath), corr.note);
+        }
+        if (corr.sourcePath && corr.sourcePath !== corr.outputPath &&
+            (corr.partial || (corr.previousDeletionFailures || []).length)) {
+          correctionNotesByPath.set(
+            normalizePdfPathKey(corr.sourcePath), corr.note);
+        }
+      }
+    }
+
     if (nextJob.lastAuditUpdateSeq && nextJob.lastAuditUpdateSeq !== lastAuditUpdateSeq) {
       lastAuditUpdateSeq = nextJob.lastAuditUpdateSeq;
       const upd = nextJob.lastAuditUpdate;
@@ -1135,6 +1198,18 @@ export function mountLibraryOcrAuditView({
           existing.failedPages = Number(upd.failedPages) || 0;
           existing.sheetReportSummary = upd.sheetReportSummary || '';
           if (upd.pageCount > 0) existing.auditPageCount = upd.pageCount;
+          if (typeof upd.reviewedApproved === 'boolean') {
+            existing.reviewedApproved = upd.reviewedApproved;
+          }
+          if (typeof upd.isCorrectedBook === 'boolean') {
+            existing.isCorrectedBook = upd.isCorrectedBook;
+          }
+          existing.attemptsUsed = Number(upd.attemptsUsed) || 0;
+          existing.replacedPreviousCount =
+            Number(upd.replacedPreviousCount) || 0;
+          existing.previousDeletionFailures =
+            Array.isArray(upd.previousDeletionFailures)
+              ? upd.previousDeletionFailures : [];
           if (upd.note) {
             existing.auditNote = cleanMsg(upd.note,
               'A última tentativa neste livro falhou. Tente de novo; se repetir, use Editar manualmente.');
@@ -1142,6 +1217,12 @@ export function mountLibraryOcrAuditView({
           recomputeCountsFromItems();
           renderStats();
           renderTabs();
+          // Correção/revisão atualiza o cartão na hora; varredura de
+          // auditoria de milhares de livros não redesenha a lista a
+          // cada livro (contagens/abas já refletem, lista recarrega no fim).
+          if (!nextJob.running || nextJob.mode !== 'audit') {
+            renderList({ preserveScrollTop: listEl ? listEl.scrollTop : 0 });
+          }
         }
       }
     }
@@ -1149,7 +1230,14 @@ export function mountLibraryOcrAuditView({
     renderControls();
 
     if (prevRun && !nextJob.running) {
-      refreshData();
+      // Fim de correção/revisão/lote: recarrega lista e auditoria sem
+      // fechar o Organizador e sem perder aba, busca, filtros ou
+      // rolagem. O anterior excluído some porque não volta do catálogo;
+      // se a exclusão falhou, ele continua visível com o aviso.
+      refreshData({
+        preservePlace: true,
+        scrollTop: listEl ? listEl.scrollTop : 0
+      });
     } else if (prevRun !== Boolean(nextJob.running)) {
       renderList({ preserveScrollTop: listEl ? listEl.scrollTop : 0 });
     }
