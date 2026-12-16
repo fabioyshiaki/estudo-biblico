@@ -2280,7 +2280,7 @@ public class PdfGeometryAndSpreadEngine {
         page.setCropBox(clean);
         PdfOrientationAndLayoutHelper.clearAuxiliaryPageBoxes(page);
         if (page.getCOSObject() != null) {
-            page.getCOSObject().removeItem(COSName.ANNOTATIONS);
+            page.getCOSObject().removeItem(COSName.ANNOTS);
         }
         return page;
     }
