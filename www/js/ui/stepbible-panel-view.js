@@ -988,28 +988,20 @@ export function createStepBiblePanelController({
     const varCount = Array.isArray(bnd.variants) ? bnd.variants.length : 0;
     const pnCount = Array.isArray(bnd.properNames) ? bnd.properNames.length : 0;
 
+    // Sem caixa de cabeçalho (nome já está na pílula; autoria/licença em
+    // Fontes instaladas). Ficam o botão de voltar e as sub-abas da fonte.
     const bannerHtml = `
-      <div class="mac-ext-banner" style="--src-col:${escapeHtml(col)};">
-        <div class="mac-ext-banner-head">
-          <span class="mac-ext-banner-title">
-            ${escapeHtml(bnd.displayName)} • ${escapeHtml(bnd.refPt)}
-          </span>
-          ${isDeviated ? `<button type="button" class="mac-btn mac-btn--sm" id="step-back-origin">Voltar para ${escapeHtml(formatReference(book, chapter, verse))}</button>` : ''}
-        </div>
-        <div class="mac-ext-banner-meta">
-          <strong>Autoria isolada:</strong> ${escapeHtml(bnd.author)} • <strong>Licença:</strong> ${escapeHtml(bnd.license)} • <strong>Camadas:</strong> ${escapeHtml(bnd.edition)}
-        </div>
-        <div class="mac-step-subtabs" role="tablist" style="margin-top:4px;">
-          <button type="button" class="mac-step-subtab${state.activeSubTab === 'interlinear' ? ' is-active' : ''}" data-step-subtab="interlinear">
-            Interlinear &amp; Strong+
-          </button>
-          <button type="button" class="mac-step-subtab${state.activeSubTab === 'criticism' ? ' is-active' : ''}" data-step-subtab="criticism">
-            Crítica Textual${varCount ? ` (${varCount})` : ''}
-          </button>
-          <button type="button" class="mac-step-subtab${state.activeSubTab === 'names' ? ' is-active' : ''}" data-step-subtab="names">
-            Nomes / Homônimos${pnCount ? ` (${pnCount})` : ''}
-          </button>
-        </div>
+      ${isDeviated ? `<div class="mac-btn-row"><button type="button" class="mac-btn mac-btn--sm" id="step-back-origin">Voltar para ${escapeHtml(formatReference(book, chapter, verse))}</button></div>` : ''}
+      <div class="mac-step-subtabs" role="tablist" style="margin-top:4px;">
+        <button type="button" class="mac-step-subtab${state.activeSubTab === 'interlinear' ? ' is-active' : ''}" data-step-subtab="interlinear">
+          Interlinear &amp; Strong+
+        </button>
+        <button type="button" class="mac-step-subtab${state.activeSubTab === 'criticism' ? ' is-active' : ''}" data-step-subtab="criticism">
+          Crítica Textual${varCount ? ` (${varCount})` : ''}
+        </button>
+        <button type="button" class="mac-step-subtab${state.activeSubTab === 'names' ? ' is-active' : ''}" data-step-subtab="names">
+          Nomes / Homônimos${pnCount ? ` (${pnCount})` : ''}
+        </button>
       </div>
     `;
 

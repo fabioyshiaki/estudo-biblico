@@ -293,19 +293,9 @@ export function createPeshittaPanelController({
       state.viewChapter !== (Number(chapter) || 1) ||
       state.viewVerse !== (Number(verse) || 1);
 
-    const bannerHtml = `
-      <div class="mac-ext-banner" style="--src-col:${escapeHtml(col)};">
-        <div class="mac-ext-banner-head">
-          <span class="mac-ext-banner-title">
-            ${escapeHtml(bnd.displayName)} • ${escapeHtml(bnd.refPt)}
-          </span>
-          ${isDeviated ? `<button type="button" class="mac-btn mac-btn--sm" id="pesh-back-origin">Voltar para ${escapeHtml(formatReference(book, chapter, verse))}</button>` : ''}
-        </div>
-        <div class="mac-ext-banner-meta">
-          <strong>Autoria isolada:</strong> ${escapeHtml(bnd.author)} • <strong>Licença:</strong> ${escapeHtml(bnd.license)}${bnd.witness ? ` • <strong>Testemunha:</strong> ${escapeHtml(bnd.witness)}` : ''}
-        </div>
-      </div>
-    `;
+    // Sem caixa de cabeçalho (nome já está na pílula; autoria/licença em
+    // Fontes instaladas). Ficam só o botão de voltar e a testemunha.
+    const bannerHtml = `${isDeviated ? `<div class="mac-btn-row"><button type="button" class="mac-btn mac-btn--sm" id="pesh-back-origin">Voltar para ${escapeHtml(formatReference(book, chapter, verse))}</button></div>` : ''}${bnd.witness ? `<div style="color:var(--text-muted);font-size:12.4px;"><strong>Testemunha:</strong> ${escapeHtml(bnd.witness)}</div>` : ''}`;
 
     if (!bnd.bookCovered) {
       return `

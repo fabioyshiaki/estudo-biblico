@@ -259,16 +259,9 @@ export function createBibCritPanelController({
     }
 
     const col = (state.dbInfo && state.dbInfo.accentColor) || '#c2410c';
-    const bannerHtml = `
-      <div class="mac-ext-banner" style="--src-col:${escapeHtml(col)};">
-        <div class="mac-ext-banner-head">
-          <span class="mac-ext-banner-title">${escapeHtml(bnd.displayName)} • ${escapeHtml(bnd.refPt)}</span>
-        </div>
-        <div class="mac-ext-banner-meta">
-          <strong>Autoria isolada:</strong> ${escapeHtml(bnd.author)} • <strong>Licença:</strong> ${escapeHtml(bnd.license)}
-        </div>
-      </div>
-    `;
+    // Sem caixa de cabeçalho: nome da fonte já está na pílula escolhida;
+    // autoria/licença ficam em Fontes instaladas (menu de três pontos).
+    const bannerHtml = '';
 
     if (bnd.matchScope === 'none' || !Array.isArray(bnd.collations) || !bnd.collations.length) {
       return `

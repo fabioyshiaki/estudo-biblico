@@ -3053,7 +3053,7 @@ export function openMaculaVersePanel({
         : (db.projectId === 'nuberea_unified_grammar'
             ? ' — registrada; fora da navegação até ter análise do versículo.'
             : '');
-      rows.push(`<div><strong>${escapeHtml(db.displayName || db.shortLabel || db.projectId)}</strong> <span style="color:var(--text-muted);">— ${escapeHtml(db.author || '')}${db.license ? ` (${escapeHtml(db.license)})` : ''}${escapeHtml(note)}</span></div>`);
+      rows.push(`<div><strong>${escapeHtml(db.displayName || db.shortLabel || db.projectId)}</strong> <span style="color:var(--text-muted);">— Autoria: ${escapeHtml(db.author || db.authorFull || db.authorShort || '')}${db.license ? ` • Licença: ${escapeHtml(db.license)}` : ''}${escapeHtml(note)}</span></div>`);
     }
     return `
       <section class="mac-card">

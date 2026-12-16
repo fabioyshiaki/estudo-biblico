@@ -854,22 +854,9 @@ export function createExternalDbPanelController({
       `
       : '';
 
-    const bannerHtml = `
-      <div class="mac-ext-banner" style="--src-col:${escapeHtml(col)};">
-        <div class="mac-ext-banner-head">
-          <span class="mac-ext-banner-title">
-            ${escapeHtml(bnd.displayName || 'Septuaginta (LXX — Rahlfs 1935)')}
-            ${bnd.bookNamePt ? ` • ${escapeHtml(bnd.bookNamePt)} ${state.viewChapter}:${state.viewVerse}` : ''}
-          </span>
-          ${originReturnHtml}
-        </div>
-        <div class="mac-ext-banner-meta">
-          <strong>Autoria isolada:</strong> ${escapeHtml(bnd.author || 'CenterBLC')}
-          ${bnd.license ? ` • <strong>Licença:</strong> ${escapeHtml(bnd.license)}` : ''}
-        </div>
-        ${recBtnsHtml}
-      </div>
-    `;
+    // Sem caixa de cabeçalho (nome já está na pílula; autoria/licença em
+    // Fontes instaladas). Ficam voltar à origem e o seletor de recensão.
+    const bannerHtml = `${originReturnHtml ? `<div class="mac-btn-row">${originReturnHtml}</div>` : ''}${recBtnsHtml}`;
 
     if (!bnd.bookCovered) {
       return `
@@ -1030,15 +1017,6 @@ export function createExternalDbPanelController({
     const db = state.dbInfo || {};
     const col = db.accentColor || '#274c77';
     return `
-      <div class="mac-ext-banner" style="--src-col:${escapeHtml(col)};">
-        <div class="mac-ext-banner-head">
-          <span class="mac-ext-banner-title">${escapeHtml(db.displayName || db.projectId || 'Banco Externo')}</span>
-        </div>
-        <div class="mac-ext-banner-meta">
-          <strong>Autoria isolada:</strong> ${escapeHtml(db.author || 'Projeto externo')}
-          ${db.license ? ` • <strong>Licença:</strong> ${escapeHtml(db.license)}` : ''}
-        </div>
-      </div>
       <div class="mac-card">
         <div class="mac-card-title">Banco detectado e validado em <code>EstudoBiblico/Bancos/${escapeHtml(db.folderName || '')}/</code></div>
         <div style="color:var(--text-muted);">
