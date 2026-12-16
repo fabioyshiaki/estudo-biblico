@@ -126,7 +126,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     id: 'library',
     title: '5. Biblioteca (Estante, Leitor v6.2, Orientação, OCR Off-line e Organizador)',
     category: 'Leitura',
-    summary: 'Gerenciador e leitor nativo em modo somente leitura para grandes acervos de livros (suporta dezenas de milhares de PDFs e EPUBs), com gestos táteis, modo Contínuo ou Paginado, texto selecionável em 2 colunas, três tarefas preliminares em ordem (folha dupla girada, páginas duplas e OCR nativo), separador conservador e fila Enviar p/ IA gratuita e backup local/nuvem.',
+    summary: 'Gerenciador e leitor nativo em modo somente leitura para grandes acervos de livros (suporta dezenas de milhares de PDFs e EPUBs), com gestos táteis, modo Contínuo ou Paginado, texto selecionável em 2 colunas, três tarefas preliminares em ordem (folha dupla girada, páginas duplas e OCR nativo), separador conservador, correção 100% local preservando a formatação, etiqueta Corrigido, reverter/excluir e edição manual pós-algoritmo e backup local/nuvem.',
     items: [
       {
         name: 'Estante Limpa, Ações Rápidas e Leitor Integrado com Gestos e Modo Contínuo',
@@ -134,11 +134,11 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'PDF Selecionável em 2 Colunas, Deshifenização ao Copiar e Busca Off-line (0 Tokens IA)',
-        desc: 'Cada página de PDF recebe uma camada transparente de texto alinhada de ponta a ponta da linha com ordenação automática de páginas em 2 colunas (Coluna 1 inteira seguida da Coluna 2) e deshifenização limpa ao copiar palavras quebradas no fim da linha. O botão de Lupa pesquisa termos em todas as páginas indexadas, lista trechos de contexto e pinta destaques amarelos exatamente sobre a palavra encontrada (inclusive nos filtros Sépia e Noturno). Em livros escaneados, a etapa 3 encaminha a falta de OCR/texto para a IA gratuita na fila do Organizador.'
+        desc: 'Cada página de PDF recebe uma camada transparente de texto alinhada de ponta a ponta da linha com ordenação automática de páginas em 2 colunas (Coluna 1 inteira seguida da Coluna 2) e deshifenização limpa ao copiar palavras quebradas no fim da linha. O botão de Lupa pesquisa termos em todas as páginas indexadas, lista trechos de contexto e pinta destaques amarelos exatamente sobre a palavra encontrada (inclusive nos filtros Sépia e Noturno). Em livros escaneados, a etapa 3 faz OCR local com camada de texto invisível sobre a imagem original, sem alterar a formatação.'
       },
       {
         name: 'Três Tarefas Preliminares: Folha Girada, Páginas Duplas e OCR Nativo',
-        desc: 'O tratamento segue três etapas, nesta ordem: 1) texto na vertical somente para folha dupla girada (duas páginas numa folha só; primeiro girar para a orientação de leitura); 2) separar as páginas duplas confirmadas; 3) verificar o OCR/texto nativo por último. Página simples com texto vertical não entra na etapa 1 e nunca é virada ou cortada automaticamente. O separador só corta folha dupla confirmada pelo conteúdo e pela calha central; na dúvida, mantém a folha inteira para revisão ou IA gratuita. Falta de OCR/texto usa somente créditos gratuitos. Um livro só é pronto depois das três verificações. Os novos PDFs vão para a pasta de destino escolhida, são cadastrados herdando a classificação Pessoal e o original fica intacto, oculto enquanto a versão corrigida completa existir.'
+        desc: 'O tratamento segue três etapas, nesta ordem: 1) texto na vertical somente para folha dupla girada (duas páginas numa folha só; primeiro girar para a orientação de leitura); 2) separar as páginas duplas confirmadas; 3) verificar o OCR/texto nativo por último. Página simples com texto vertical não entra na etapa 1 e nunca é virada ou cortada automaticamente. O separador só corta folha dupla confirmada pelo conteúdo e pela calha central; na dúvida, mantém a folha inteira para correção local avançada e, persistindo, edição manual interativa. Tudo é feito no aparelho, sem IA, preservando a formatação original; pode demorar. Um livro só é pronto depois das três verificações. Os novos PDFs vão para a pasta de destino escolhida, são cadastrados herdando a classificação Pessoal e o original fica intacto, oculto enquanto a versão corrigida completa existir.'
       },
       {
         name: 'Dois Painéis Separados no Leitor: Capítulos / Sumário e Marcações (v6)',
@@ -154,7 +154,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Organizador da Biblioteca — Modo 2: Etapas 1-3 + IA Gratuita + Reset',
-        desc: 'Na janela do Organizador, alterne no topo para "OCR & PDFs Off-line". As abas seguem a ordem 1) Folha dupla girada, 2) Páginas duplas e 3) OCR nativo/IA; um livro pode aparecer em mais de uma etapa, mas é tratado nessa ordem e só fica pronto depois das três. Use "Separar duplas" para folhas confirmadas (com opção hebraico direita para esquerda) e "Etapa 3: IA gratuita" para falta de OCR/texto e folhas duvidosas. O botão "Resetar correções" apaga somente os PDFs gerados pelo app nas pastas de destino, com confirmação e contagem, preserva qualquer arquivo em caso de dúvida e nunca apaga nem altera os originais.'
+        desc: 'Na janela do Organizador, alterne no topo para "OCR & PDFs Off-line". As abas seguem a ordem 1) Folha dupla girada, 2) Páginas duplas e 3) OCR nativo/local; um livro pode aparecer em mais de uma etapa, mas é tratado nessa ordem e só fica pronto depois das três. Use "Separar duplas" para folhas confirmadas (com opção hebraico direita para esquerda) e "Etapa 3: OCR local" para falta de OCR/texto e folhas duvidosas; depois da tentativa do algoritmo, "Editar manualmente" permite marcar caixa/calha/regiões de texto. O botão "Resetar correções" apaga somente os PDFs gerados pelo app nas pastas de destino, com confirmação e contagem, preserva qualquer arquivo em caso de dúvida e nunca apaga nem altera os originais.'
       },
       {
         name: 'Backup no Celular (.eblib) e no Google Drive',

@@ -1,6 +1,6 @@
 /**
  * Painéis auxiliares do leitor da Biblioteca (v6.1):
- * - Busca interna em PDF (cache SQLite off-line + indexação em 2º plano com 0 tokens IA)
+ * - Busca interna em PDF (cache SQLite off-line + indexação local em 2º plano, sem IA)
  * - Busca interna em EPUB
  * - Ajustes de leitura de PDF (Paginado/Contínuo, Zoom, Filtro de cor, Camada selecionável,
  *   Ir para página e etapas 1-3: folha dupla girada, páginas duplas e OCR nativo)
@@ -18,10 +18,10 @@ import {
   auditPdfOffline,
   splitDoublePagesToNewPdf,
   getEffectivePdfOutputDir,
-  markPdfAuditStatus,
   indexPdfBookForSearchWithControls
 } from '../formats/library-pdf-ocr-service.js';
 import { renderUiIcon } from './ui-icons.js';
+import { openLibraryManualFixEditor } from './library-manual-fix-editor.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -95,7 +95,7 @@ export function renderPdfSearchDrawer({
 
           <div class="lib-backup-card" style="padding:9px 10px;gap:6px;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12.2px;">
-              <strong>Índice local off-line (0 tokens IA)</strong>
+              <strong>Índice local off-line (sem IA)</strong>
               <span>${formatNumberPt(cachedPages)} / ${formatNumberPt(totalPages)} págs. (${pctIdx}%)</span>
             </div>
             <div class="lib-shelf-progress-bar" style="height:5px;">
@@ -110,7 +110,7 @@ export function renderPdfSearchDrawer({
                 ${cachedPages >= totalPages
                   ? 'Todas as páginas já estão prontas para pesquisa e seleção.'
                   : 'Páginas abertas são indexadas automaticamente. Para pesquisar no livro inteiro, toque abaixo.'}
-                ${failedPages > 0 ? `<br/><strong style="color:#b45309;">${failedPages} pág. sem leitura off-line</strong> (marcadas para a área de IA no Organizador).` : ''}
+                ${failedPages > 0 ? `<br/><strong style="color:#b45309;">${failedPages} pág. sem leitura off-line</strong> (para correção local ou edição manual no Organizador).` : ''}
               </div>
             `}
             <div class="lib-toolbar-row" style="gap:6px;">
@@ -142,7 +142,7 @@ export function renderPdfSearchDrawer({
                     <button type="button" class="lib-search-hit${searchState.activeHitIdx === idx ? ' is-active' : ''}" data-pdf-hit-idx="${idx}">
                       <span class="lib-search-hit-ch">
                         Página ${h.pageNumber} • ${h.matchCount || 1} ocorrência(s)
-                        ${h.method === 'ocr' ? ' (OCR local)' : (h.method === 'ai' ? ' (OCR IA)' : '')}
+                        ${h.method === 'ocr' || h.method === 'ai' ? ' (OCR local)' : ''}
                       </span>
                       <span class="lib-search-hit-snip">${escapeHtml(h.snippet || '')}</span>
                     </button>
@@ -213,7 +213,7 @@ export function renderPdfSearchDrawer({
     searchState.indexing = true;
     searchState.indexStatus = 'Preparando leitura do texto digital (sem OCR pelo tablet)...';
     onRerenderDrawer();
-    onToast('Indexação do texto digital iniciada (0 tokens IA). Sem OCR pelo tablet: páginas escaneadas vão para a fila da IA no Organizador.');
+    onToast('Indexação do texto digital iniciada (tudo local, sem IA). Páginas escaneadas sem texto ficam para a correção local no Organizador.');
 
     try {
       const res = await indexPdfBookForSearchWithControls(book.path, {
@@ -464,11 +464,11 @@ export function renderReaderDisplayDrawer({
                       : audit.normalSpreadPagesCount > 0
                         ? `<strong>Etapa 2:</strong> ${audit.normalSpreadPagesCount} folha(s) dupla(s) deitada(s) confirmada(s) em ${audit.pageCount} folhas.`
                         : audit.uncertainSpreadPagesCount > 0
-                          ? `${audit.uncertainSpreadPagesCount} folha(s) possivelmente dupla(s) sem confirmação segura. Não será cortada; fica para revisão ou IA gratuita.`
+                          ? `${audit.uncertainSpreadPagesCount} folha(s) possivelmente dupla(s) sem confirmação segura. Não será cortada automaticamente; use a edição manual abaixo para marcar a folha e a calha você mesmo.`
                           : audit.singleVerticalPagesCount > 0
                             ? `${audit.singleVerticalPagesCount} página(s) simples com texto na vertical. Não entra na etapa 1 e não é virada/cortada automaticamente.`
                             : 'Nenhuma folha dupla detectada. A etapa 3 confere o OCR/texto nativo por último.')
-                    : 'A verificação das etapas 1 a 3 é automática (0 tokens IA).')}
+                    : 'A verificação das etapas 1 a 3 é automática e local, sem IA. A formatação original é preservada.')}
               </div>
               ${audit && audit.hasSpreadPages ? `
                 <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text-muted);">
@@ -482,9 +482,12 @@ export function renderReaderDisplayDrawer({
                     ${spreadState.splitting ? 'Separando com segurança...' : 'Separar duplas confirmadas'}
                   </button>
                 ` : ''}
-                ${audit && audit.uncertainSpreadPagesCount > 0 ? `
-                  <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-pdf-ai-queue-btn" ${spreadState.splitting ? 'disabled' : ''}>
-                    Enviar dúvida p/ IA (gratuito)
+                ${audit && (typeof audit.manualEligible === 'boolean'
+                    ? audit.manualEligible
+                    : (audit.uncertainSpreadPagesCount > 0 || (audit.ocrStatus === 'needs_local' || audit.ocrStatus === 'needs_ai') || Number(audit.failedPages) > 0)) ? `
+                  <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-pdf-manual-btn" ${spreadState.splitting ? 'disabled' : ''}
+                    title="Recurso manual, para depois da tentativa automática: marcar folha, calha ou regiões de texto com o dedo/caneta e corrigir localmente, sem IA">
+                    Editar manualmente
                   </button>
                 ` : ''}
                 <button type="button" class="lib-btn lib-btn--sm" id="lib-pdf-recheck-btn" ${spreadState.checking ? 'disabled' : ''}>
@@ -634,23 +637,31 @@ export function renderReaderDisplayDrawer({
       }
     });
 
-    hostEl.querySelector('#lib-pdf-ai-queue-btn')?.addEventListener('click', async () => {
+    hostEl.querySelector('#lib-pdf-manual-btn')?.addEventListener('click', async () => {
       if (spreadState.splitting) return;
-      spreadState.splitting = true;
-      onRerenderDrawer();
+      // Editor manual abre ACIMA do leitor/gaveta; ao fechar, a gaveta
+      // continua como estava (mesma tela, sem perder o lugar).
+      const auditNow = spreadState.audit || {};
+      const initialMode = Number(auditNow.rotatedSpreadPagesCount) > 0
+        ? 'rotated'
+        : ((auditNow.ocrStatus === 'needs_local' || auditNow.ocrStatus === 'needs_ai') || Number(auditNow.failedPages) > 0)
+          ? 'ocr'
+          : 'spread';
       try {
-        await markPdfAuditStatus(book.path, {
-          ocrStatus: 'needs_ai',
-          clearSpread: false,
-          clearRotation: false,
-          note: 'Folha possivelmente dupla sem confirmação segura: não cortar; encaminhada para revisão/IA gratuita.'
+        const result = await openLibraryManualFixEditor({
+          book,
+          initialMode,
+          initialPageIndex: pdfPageIndex,
+          pageCount: pdfPageCount,
+          rightToLeft: Boolean(spreadState.rightToLeft),
+          onToast
         });
-        onToast('Folha duvidosa encaminhada para revisão/IA gratuita, sem corte local.');
+        if (result && result.applied) {
+          spreadState.audit = null; // reverifica ao reabrir os Ajustes
+          onRerenderDrawer();
+        }
       } catch (err) {
-        onToast((err && err.message) || 'Falha ao encaminhar para a IA gratuita.');
-      } finally {
-        spreadState.splitting = false;
-        onRerenderDrawer();
+        onToast((err && err.message) || 'Não foi possível abrir o editor manual.');
       }
     });
 

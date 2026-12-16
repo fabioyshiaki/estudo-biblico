@@ -1433,10 +1433,10 @@ public class LibraryReaderPlugin extends Plugin {
                 boolean needsRot = prevAudit.optBoolean("needsRotation", false);
                 int rotCnt = prevAudit.optInt("rotatedPagesCount", 0);
                 boolean rotChecked = prevAudit.optBoolean("rotationChecked", false);
-                String nextStatus = totFail > 0 ? "needs_ai" : "ocr_cached";
+                String nextStatus = totFail > 0 ? "needs_local" : "ocr_cached";
                 String note = totFail > 0
-                    ? ("OCR via IA salvo; ainda restam " + totFail + " página(s) com falha.")
-                    : ("Texto/OCR pronto (" + (totDig + totOcr) + "/" + totPages + " págs., incl. recuperação IA).");
+                    ? ("Texto salvo; ainda restam " + totFail + " página(s) com falha para a correção local.")
+                    : ("Texto/OCR pronto (" + (totDig + totOcr) + "/" + totPages + " págs.).");
                 pdfTextCacheDb.saveAuditStatus(
                     abs, f.length(), mtime, totPages,
                     nextStatus, totDig, totOcr, totFail, stats.optInt("totalCachedPages", 0),
@@ -1501,10 +1501,160 @@ public class LibraryReaderPlugin extends Plugin {
     }
 
     // =========================================================================
-    // CORREÇÃO POR IA GRATUITA (OCR/TEXTO E DÚVIDAS) + RESET DAS CORREÇÕES
-    // O separador local só atua em folha dupla confirmada; sem OCR, texto e
-    // casos duvidosos continuam na IA gratuita.
+    // CORREÇÃO 100% LOCAL (SEM IA) + RESET DAS CORREÇÕES
+    // Etapas 1-3 no aparelho: separar duplas confirmadas e OCR local com
+    // camada invisível. Dúvida persistente fica elegível à ferramenta
+    // manual. Nada deste fluxo é enviado para IA.
     // =========================================================================
+
+    private PdfGeometryAndSpreadEngine.LocalProgressListener localProgressListener() {
+        return (page, totalPages, stage) -> {
+            JSObject data = new JSObject();
+            data.put("page", page);
+            data.put("totalPages", totalPages);
+            data.put("stage", stage == null ? "" : stage);
+            notifyListeners("pdfLocalCorrectionProgress", data);
+        };
+    }
+
+    /** Pausar/retomar/parar a correção local (vale entre páginas). */
+    @PluginMethod
+    public void controlLocalPdfCorrection(PluginCall call) {
+        String action = call.getString("action", "");
+        if ("pause".equals(action)) {
+            pdfGeoEngine.setLocalCorrectionPaused(true);
+        } else if ("resume".equals(action)) {
+            pdfGeoEngine.setLocalCorrectionPaused(false);
+        } else if ("stop".equals(action)) {
+            pdfGeoEngine.requestLocalCorrectionStop();
+        }
+        JSObject out = new JSObject();
+        out.put("ok", true);
+        out.put("action", action == null ? "" : action);
+        call.resolve(out);
+    }
+
+    /**
+     * Correção local completa (duplas confirmadas + OCR com camada
+     * invisível), registrando na Biblioteca herdando a classificação
+     * Pessoal. O original só fica oculto sem dúvida/falha pendente.
+     */
+    @PluginMethod
+    public void correctPdfLocally(PluginCall call) {
+        final String path = call.getString("path", "");
+        final boolean rightToLeft = Boolean.TRUE.equals(call.getBoolean("rightToLeft", false));
+        final String outputDir = call.getString("outputDir", "");
+        final String categoryPath = call.getString("categoryPath", "");
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF para correção local.");
+            return;
+        }
+        runHeavy(call, () -> {
+            File generated = null;
+            try {
+                JSObject res = pdfGeoEngine.correctPdfLocally(
+                    path, rightToLeft, outputDir, localProgressListener());
+                if (res != null && res.optBoolean("created", false)) {
+                    generated = new File(res.optString("outputPath", ""));
+                    boolean manualEligible = res.optBoolean("manualEligible", false);
+                    JSObject reg = registerBookFileInCatalog(
+                        generated, categoryPath, manualEligible ? "" : path);
+                    res.put("registeredBook", reg);
+                    res.put("originalHidden", !manualEligible);
+                }
+                call.resolve(res);
+            } catch (Exception e) {
+                String msg = e.getMessage() != null ? e.getMessage()
+                    : "Falha na correção local. Nenhum arquivo quebrado foi entregue.";
+                if (!msg.startsWith("LOCAL_STOPPED")) {
+                    try {
+                        pdfTextCacheDb.recordLocalCorrectionAttempt(
+                            path, "error", true,
+                            "Correção local falhou: " + msg + " Elegível à ferramenta manual.");
+                    } catch (Exception ignored) {}
+                }
+                call.reject(msg);
+            }
+        });
+    }
+
+    /** Contrato manual: recorte/giro/separação exatamente como marcados. */
+    @PluginMethod
+    public void applyManualSpreadFix(PluginCall call) {
+        final String path = call.getString("path", "");
+        final String specsJson = call.getString("specsJson", "[]");
+        final boolean rightToLeft = Boolean.TRUE.equals(call.getBoolean("rightToLeft", false));
+        final String outputDir = call.getString("outputDir", "");
+        final String categoryPath = call.getString("categoryPath", "");
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF para a correção manual.");
+            return;
+        }
+        runHeavy(call, () -> {
+            try {
+                JSObject res = pdfGeoEngine.applyManualSpreadFix(
+                    path, specsJson, rightToLeft, outputDir, localProgressListener());
+                if (res != null && res.optBoolean("created", false)) {
+                    File generated = new File(res.optString("outputPath", ""));
+                    JSObject reg = registerBookFileInCatalog(generated, categoryPath, path);
+                    res.put("registeredBook", reg);
+                    res.put("originalHidden", true);
+                }
+                call.resolve(res);
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage()
+                    : "Falha na correção manual. Nenhum arquivo quebrado foi entregue.");
+            }
+        });
+    }
+
+    /** Contrato manual: OCR local só nas regiões marcadas. */
+    @PluginMethod
+    public void applyManualOcrRegions(PluginCall call) {
+        final String path = call.getString("path", "");
+        final String regionsJson = call.getString("regionsJson", "[]");
+        final String outputDir = call.getString("outputDir", "");
+        final String categoryPath = call.getString("categoryPath", "");
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF para o OCR manual.");
+            return;
+        }
+        runHeavy(call, () -> {
+            try {
+                JSObject res = pdfGeoEngine.applyManualOcrRegions(
+                    path, regionsJson, outputDir, localProgressListener());
+                if (res != null && res.optBoolean("created", false)) {
+                    File generated = new File(res.optString("outputPath", ""));
+                    JSObject reg = registerBookFileInCatalog(generated, categoryPath, path);
+                    res.put("registeredBook", reg);
+                    res.put("originalHidden", true);
+                }
+                call.resolve(res);
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage()
+                    : "Falha no OCR manual por regiões. Nenhum arquivo quebrado foi entregue.");
+            }
+        });
+    }
+
+    /** Registra tentativa/resultado da correção local (para a UI). */
+    @PluginMethod
+    public void recordLocalCorrectionAttempt(PluginCall call) {
+        final String path = call.getString("path", "");
+        final String result = call.getString("result", "");
+        final boolean manualEligible = Boolean.TRUE.equals(call.getBoolean("manualEligible", false));
+        final String note = call.getString("note", "");
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF.");
+            return;
+        }
+        runDb(call, () -> {
+            File f = LibraryCatalogDb.resolveReadableFile(path);
+            String abs = (f != null && f.exists()) ? f.getAbsolutePath() : path.trim();
+            call.resolve(pdfTextCacheDb.recordLocalCorrectionAttempt(abs, result, manualEligible, note));
+        });
+    }
+
 
     @PluginMethod
     public void getAiTranscribedPages(PluginCall call) {
@@ -1576,9 +1726,9 @@ public class LibraryReaderPlugin extends Plugin {
     }
 
     /**
-     * Monta o PDF corrigido (refluído) só com o texto transcrito pela IA
-     * gratuita, quando todas as páginas já foram transcritas. Não gira nem
-     * separa páginas pelo tablet e nunca altera o original.
+     * Legado (fora do Organizador): monta PDF refluído só com texto já salvo
+     * no cache local. O fluxo do Organizador não usa mais este caminho nem
+     * envia nada para IA; a correção é local com camada invisível.
      */
     @PluginMethod
     public void createAiCorrectedPdf(PluginCall call) {
@@ -2101,6 +2251,53 @@ public class LibraryReaderPlugin extends Plugin {
             LibraryStudyStore.searchEnrichedBooks(
                 catalogDb.getReadableDatabase(),
                 query, bibleScope, language, depthLevel, perspective, tag, onlyEnriched, limit
+            )
+        ));
+    }
+
+    // =========================================================================
+    // REVERTER CORRIGIDO / EXCLUIR PERMANENTEMENTE (LibraryBookActions)
+    // Métodos novos e isolados: a lógica vive na classe própria para não
+    // tocar nos métodos de OCR/duplas deste arquivo.
+    // =========================================================================
+
+    @PluginMethod
+    public void getBookActionInfo(PluginCall call) {
+        final long bookId = call.getData().optLong("id", 0L);
+        if (bookId <= 0) {
+            call.reject("ID de livro inválido.");
+            return;
+        }
+        runDb(call, () -> call.resolve(
+            LibraryBookActions.getBookActionInfo(catalogDb, bookId)
+        ));
+    }
+
+    @PluginMethod
+    public void revertCorrectedBook(PluginCall call) {
+        final long bookId = call.getData().optLong("id", 0L);
+        if (bookId <= 0) {
+            call.reject("ID de livro inválido.");
+            return;
+        }
+        runDb(call, () -> call.resolve(
+            LibraryBookActions.revertCorrectedBook(
+                getContext(), catalogDb, pdfTextCacheDb, bookId
+            )
+        ));
+    }
+
+    @PluginMethod
+    public void deleteBookPermanently(PluginCall call) {
+        final long bookId = call.getData().optLong("id", 0L);
+        final String mode = call.getString("mode", "");
+        if (bookId <= 0) {
+            call.reject("ID de livro inválido.");
+            return;
+        }
+        runDb(call, () -> call.resolve(
+            LibraryBookActions.deleteBookPermanently(
+                getContext(), catalogDb, pdfTextCacheDb, bookId, mode
             )
         ));
     }

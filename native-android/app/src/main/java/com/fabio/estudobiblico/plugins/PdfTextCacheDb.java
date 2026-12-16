@@ -22,6 +22,9 @@ import java.util.Locale;
  *   nem o backup incremental do Google Drive.
  * - Valida automaticamente o `file_mtime` do PDF para invalidar entradas se o arquivo mudar.
  * - Na migração para v3, adicionou orientação preservando o progresso existente.
+ * - Na v5, registra as tentativas da correção 100% local (sem IA): quantas
+ *   vezes o algoritmo tentou, o último resultado e se o livro ficou elegível
+ *   à ferramenta manual (só depois de o algoritmo tentar e a dúvida persistir).
  * - Na v4, separa folha dupla deitada, folha dupla girada, página simples com
  *   texto vertical e folha duvidosa. Registros antigos ficam com
  *   `layout_audit_version = 0` para serem reclassificados na nova varredura,
@@ -30,7 +33,7 @@ import java.util.Locale;
 public class PdfTextCacheDb extends SQLiteOpenHelper {
 
     public static final String DB_NAME = "estudo_biblico_pdf_text_cache.db";
-    public static final int DB_VERSION = 4;
+    public static final int DB_VERSION = 5;
     public static final int CURRENT_LAYOUT_AUDIT_VERSION = 2;
 
     private final Context appContext;
@@ -63,6 +66,12 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
             addColumnIfMissing(db, "pdf_audit_status", "rotated_spread_pages_count", "INTEGER NOT NULL DEFAULT 0");
             addColumnIfMissing(db, "pdf_audit_status", "single_vertical_pages_count", "INTEGER NOT NULL DEFAULT 0");
             addColumnIfMissing(db, "pdf_audit_status", "uncertain_spread_pages_count", "INTEGER NOT NULL DEFAULT 0");
+        }
+        if (oldVersion < 5) {
+            addColumnIfMissing(db, "pdf_audit_status", "local_attempts", "INTEGER NOT NULL DEFAULT 0");
+            addColumnIfMissing(db, "pdf_audit_status", "local_last_result", "TEXT NOT NULL DEFAULT ''");
+            addColumnIfMissing(db, "pdf_audit_status", "local_last_at", "INTEGER NOT NULL DEFAULT 0");
+            addColumnIfMissing(db, "pdf_audit_status", "manual_eligible", "INTEGER NOT NULL DEFAULT 0");
         }
         createIndexes(db);
     }
@@ -120,6 +129,10 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
             "  rotated_spread_pages_count INTEGER NOT NULL DEFAULT 0," +
             "  single_vertical_pages_count INTEGER NOT NULL DEFAULT 0," +
             "  uncertain_spread_pages_count INTEGER NOT NULL DEFAULT 0," +
+            "  local_attempts INTEGER NOT NULL DEFAULT 0," +
+            "  local_last_result TEXT NOT NULL DEFAULT ''," +
+            "  local_last_at INTEGER NOT NULL DEFAULT 0," +
+            "  manual_eligible INTEGER NOT NULL DEFAULT 0," +
             "  note TEXT NOT NULL DEFAULT ''," +
             "  updated_at INTEGER NOT NULL DEFAULT 0" +
             ")"
@@ -427,6 +440,8 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
         int uncertainSpreadPagesCount
     ) {
         String key = normalizePathKey(absPath);
+        // O REPLACE não pode apagar o histórico de tentativas locais.
+        JSObject prevLocal = getAuditStatus(absPath, 0);
         ContentValues cv = new ContentValues();
         cv.put("lower_path", key);
         cv.put("path", absPath == null ? "" : absPath);
@@ -448,6 +463,10 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
         cv.put("rotated_spread_pages_count", Math.max(0, rotatedSpreadPagesCount));
         cv.put("single_vertical_pages_count", Math.max(0, singleVerticalPagesCount));
         cv.put("uncertain_spread_pages_count", Math.max(0, uncertainSpreadPagesCount));
+        cv.put("local_attempts", prevLocal != null ? prevLocal.optInt("localAttempts", 0) : 0);
+        cv.put("local_last_result", prevLocal != null ? prevLocal.optString("localLastResult", "") : "");
+        cv.put("local_last_at", prevLocal != null ? prevLocal.optLong("localLastAt", 0L) : 0L);
+        cv.put("manual_eligible", prevLocal != null && prevLocal.optBoolean("manualEligible", false) ? 1 : 0);
         cv.put("note", note == null ? "" : note);
         cv.put("updated_at", System.currentTimeMillis());
 
@@ -463,7 +482,8 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
             "ocr_pages, failed_pages, sample_checked, has_spread_pages, spread_pages_count, " +
             "needs_rotation, rotated_pages_count, rotation_checked, note, updated_at, " +
             "layout_audit_version, normal_spread_pages_count, rotated_spread_pages_count, " +
-            "single_vertical_pages_count, uncertain_spread_pages_count " +
+            "single_vertical_pages_count, uncertain_spread_pages_count, " +
+            "local_attempts, local_last_result, local_last_at, manual_eligible " +
             "FROM pdf_audit_status WHERE lower_path=? LIMIT 1",
             new String[] { key }
         )) {
@@ -503,7 +523,8 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
             "ocr_pages, failed_pages, sample_checked, has_spread_pages, spread_pages_count, " +
             "needs_rotation, rotated_pages_count, rotation_checked, note, updated_at, " +
             "layout_audit_version, normal_spread_pages_count, rotated_spread_pages_count, " +
-            "single_vertical_pages_count, uncertain_spread_pages_count " +
+            "single_vertical_pages_count, uncertain_spread_pages_count, " +
+            "local_attempts, local_last_result, local_last_at, manual_eligible " +
             "FROM pdf_audit_status" + where + " ORDER BY updated_at DESC",
             args
         )) {
@@ -518,6 +539,8 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
         int ocrCached = 0;
         int needsOcr = 0;
         int needsAi = 0;
+        int needsLocal = 0;
+        int manualEligibleCount = 0;
         int spreads = 0;
         int rotated = 0;
         int pendingRotationCheck = 0;
@@ -530,10 +553,10 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
         try (Cursor c = db.rawQuery(
             "SELECT ocr_status, has_spread_pages, needs_rotation, rotation_checked, COUNT(*), " +
             "normal_spread_pages_count, rotated_spread_pages_count, single_vertical_pages_count, " +
-            "uncertain_spread_pages_count, layout_audit_version " +
+            "uncertain_spread_pages_count, layout_audit_version, manual_eligible " +
             "FROM pdf_audit_status GROUP BY ocr_status, has_spread_pages, needs_rotation, rotation_checked, " +
             "normal_spread_pages_count, rotated_spread_pages_count, single_vertical_pages_count, " +
-            "uncertain_spread_pages_count, layout_audit_version",
+            "uncertain_spread_pages_count, layout_audit_version, manual_eligible",
             null
         )) {
             while (c.moveToNext()) {
@@ -551,10 +574,11 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
                 if (c.getInt(7) > 0) singleVertical += cnt;
                 if (c.getInt(8) > 0) uncertainSpreads += cnt;
                 if (c.getInt(9) < CURRENT_LAYOUT_AUDIT_VERSION) pendingLayout += cnt;
+                if (c.getInt(10) == 1) manualEligibleCount += cnt;
                 if ("digital".equals(st)) digital += cnt;
                 else if ("ocr_cached".equals(st)) ocrCached += cnt;
                 else if ("needs_ocr".equals(st)) needsOcr += cnt;
-                else if ("needs_ai".equals(st)) needsAi += cnt;
+                else if ("needs_ai".equals(st) || "needs_local".equals(st)) { needsAi += cnt; needsLocal += cnt; }
             }
         }
 
@@ -563,6 +587,8 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
         counts.put("ocr_cached", ocrCached);
         counts.put("needs_ocr", needsOcr);
         counts.put("needs_ai", needsAi);
+        counts.put("needs_local", needsLocal);
+        counts.put("manual_eligible", manualEligibleCount);
         counts.put("has_spread", spreads);
         counts.put("needs_rotation", rotated);
         counts.put("pending_rotation_check", pendingRotationCheck);
@@ -603,7 +629,55 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
         obj.put("singleVerticalPagesCount", c.getInt(19));
         obj.put("uncertainSpreadPagesCount", c.getInt(20));
         obj.put("layoutChecked", c.getInt(16) >= CURRENT_LAYOUT_AUDIT_VERSION);
+        obj.put("localAttempts", c.getInt(21));
+        obj.put("localLastResult", c.getString(22) == null ? "" : c.getString(22));
+        obj.put("localLastAt", c.getLong(23));
+        obj.put("manualEligible", c.getInt(24) == 1);
+        obj.put("algorithmAttempted", c.getInt(21) > 0);
         return obj;
+    }
+
+    /**
+     * Registra uma tentativa da correção 100% local (algoritmo ou manual).
+     * `result`: "ok" | "partial" | "uncertain" | "failed" | "error" | "manual_ok".
+     * A UI só oferece a ferramenta manual quando `manualEligible` é true, ou
+     * seja, depois de o algoritmo tentar e a dúvida/falha persistir.
+     * Cria o registro de auditoria se ainda não existir, sem apagar o resto.
+     */
+    public JSObject recordLocalCorrectionAttempt(
+        String absPath,
+        String result,
+        boolean manualEligible,
+        String note
+    ) {
+        String key = normalizePathKey(absPath);
+        JSObject prev = getAuditStatus(absPath, 0);
+        if (prev == null) {
+            saveAuditStatus(
+                absPath, 0, 0, 0, "needs_local", 0, 0, 0, 0,
+                false, 0, false, 0, false, note == null ? "" : note,
+                0, 0, 0, 0, 0
+            );
+            prev = getAuditStatus(absPath, 0);
+        }
+        int attempts = (prev != null ? prev.optInt("localAttempts", 0) : 0) + 1;
+        ContentValues cv = new ContentValues();
+        cv.put("local_attempts", attempts);
+        cv.put("local_last_result", result == null ? "" : result.trim());
+        cv.put("local_last_at", System.currentTimeMillis());
+        cv.put("manual_eligible", manualEligible ? 1 : 0);
+        if (note != null && !note.trim().isEmpty()) {
+            cv.put("note", note.trim());
+        }
+        cv.put("updated_at", System.currentTimeMillis());
+        SQLiteDatabase db = getWritableDatabase();
+        db.update("pdf_audit_status", cv, "lower_path=?", new String[] { key });
+        JSObject out = getAuditStatus(absPath, 0);
+        if (out == null) out = new JSObject();
+        out.put("ok", true);
+        out.put("localAttempts", attempts);
+        out.put("manualEligible", manualEligible);
+        return out;
     }
 
     // =========================================================================

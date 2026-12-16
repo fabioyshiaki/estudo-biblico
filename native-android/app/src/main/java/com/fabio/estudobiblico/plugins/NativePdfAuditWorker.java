@@ -57,7 +57,7 @@ public class NativePdfAuditWorker {
     private int total = 0;
     private int okCount = 0;
     private int foundLayoutFix = 0;
-    private int needsAiCount = 0;
+    private int needsLocalCount = 0;
     private int errorsCount = 0;
     private String currentTitle = "";
     private String statusMsg = "";
@@ -115,7 +115,7 @@ public class NativePdfAuditWorker {
             total = queue.size();
             okCount = 0;
             foundLayoutFix = 0;
-            needsAiCount = 0;
+            needsLocalCount = 0;
             errorsCount = 0;
             currentTitle = "";
             statusMsg = "Iniciando auditoria off-line nativa (0 tokens IA)...";
@@ -244,13 +244,13 @@ public class NativePdfAuditWorker {
 
                     synchronized (stateLock) {
                         okCount++;
-                        if ("needs_ai".equals(st)) needsAiCount++;
+                        if ("needs_local".equals(st)) needsLocalCount++;
                         if (hasSpread || uncertainSpreadCnt > 0) foundLayoutFix++;
                         done = i + 1;
-                        statusMsg = okCount + " verificado(s) • " + foundLayoutFix + " com folha dupla/dúvida • " + needsAiCount + " p/ IA";
+                        statusMsg = okCount + " verificado(s) • " + foundLayoutFix + " com folha dupla/dúvida • " + needsLocalCount + " p/ correção local";
                         lastAuditUpdateSeq++;
                         lastAuditUpdateJson = updateObj.toString();
-                        pushLogLocked(!"needs_ai".equals(st), item.title, detail);
+                        pushLogLocked(!"needs_local".equals(st), item.title, detail);
                     }
                 } catch (Throwable itemErr) {
                     boolean isOom = itemErr instanceof OutOfMemoryError;
@@ -265,23 +265,23 @@ public class NativePdfAuditWorker {
                     String errNote = "Erro na verificação off-line: " + errMsg;
 
                     try {
-                        geoEngine.markPdfAuditStatus(item.path, "needs_ai", errNote, false, true);
+                        geoEngine.markPdfAuditStatus(item.path, "needs_local", errNote, false, true);
                     } catch (Exception ignored) {
                     }
 
                     JSObject updateObj = buildAuditUpdateObj(
-                        item.path, "needs_ai", false, 0, false, 0, true, 0, item.pageCountHint, errNote,
+                        item.path, "needs_local", false, 0, false, 0, true, 0, item.pageCountHint, errNote,
                         0, 0, 0, 0
                     );
 
                     synchronized (stateLock) {
                         errorsCount++;
-                        needsAiCount++;
+                        needsLocalCount++;
                         done = i + 1;
-                        statusMsg = okCount + " verificado(s) • " + foundLayoutFix + " com folha dupla/dúvida • " + needsAiCount + " p/ IA";
+                        statusMsg = okCount + " verificado(s) • " + foundLayoutFix + " com folha dupla/dúvida • " + needsLocalCount + " p/ correção local";
                         lastAuditUpdateSeq++;
                         lastAuditUpdateJson = updateObj.toString();
-                        pushLogLocked(false, item.title, "Encaminhado p/ IA (erro): " + errMsg);
+                        pushLogLocked(false, item.title, Encaminhado p/ correção local (erro): " + errMsg);
                     }
                 }
 
@@ -322,7 +322,7 @@ public class NativePdfAuditWorker {
                     finishReason = "stopped";
                 } else {
                     finalMsg = "Auditoria off-line concluída: " + okCount + " PDF(s) analisados, " +
-                        foundLayoutFix + " com folha dupla/dúvida, " + needsAiCount + " p/ IA (0 tokens).";
+                        foundLayoutFix + " com folha dupla/dúvida, " + needsLocalCount + " p/ correção local (0 tokens, sem IA).";
                     finishReason = "completed";
                 }
                 running = false;
@@ -399,7 +399,7 @@ public class NativePdfAuditWorker {
         if ("digital".equals(st)) base = "Digital OK";
         else if ("ocr_cached".equals(st)) base = "OCR Local OK";
         else if ("needs_ocr".equals(st)) base = "Precisa OCR";
-        else if ("needs_ai".equals(st)) base = "Enviar p/ IA";
+        else if ("needs_local".equals(st)) base = "Correção local";
         else base = st;
 
         StringBuilder sb = new StringBuilder(base);
@@ -465,7 +465,8 @@ public class NativePdfAuditWorker {
         snap.put("total", total);
         snap.put("ok", okCount);
         snap.put("foundLayoutFix", foundLayoutFix);
-        snap.put("needsAiCount", needsAiCount);
+        snap.put("needsLocalCount", needsLocalCount);
+        snap.put("needsAiCount", needsLocalCount); // compatibilidade com a UI atual
         snap.put("errors", errorsCount);
         snap.put("currentTitle", currentTitle);
         snap.put("statusMsg", statusMsg);
