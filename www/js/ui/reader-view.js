@@ -268,6 +268,7 @@ function openMaculaForVerse(book, chapter, verse, opts = {}) {
     verse,
     initialTab: cfg.initialTab || 'interlinear',
     initialFunction: cfg.initialFunction || '',
+    initialSubFunction: cfg.initialSubFunction || '',
     initialSourceId: cfg.initialSourceId || 'clear_bible',
     initialSubTab: cfg.initialSubTab || '',
     initialRecension: cfg.initialRecension || '',
@@ -711,6 +712,7 @@ export function initReaderView(opts = {}) {
               initialSourceId: chosen.sourceId || sourceId || 'clear_bible',
               initialTab: chosen.tab || 'interlinear',
               initialFunction: chosen.functionId || '',
+              initialSubFunction: chosen.subFunctionId || '',
               initialSubTab: chosen.subTab || '',
               initialRecension: chosen.recension || '',
               focusSection: chosen.focusSection || ''

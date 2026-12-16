@@ -375,6 +375,7 @@ export function mountExegesisBibleReplica({
       verse: Number(vNum) || 1,
       initialTab: cfg.initialTab || 'interlinear',
       initialFunction: cfg.initialFunction || '',
+    initialSubFunction: cfg.initialSubFunction || '',
       initialSourceId: cfg.initialSourceId || 'clear_bible',
       initialSubTab: cfg.initialSubTab || '',
       initialRecension: cfg.initialRecension || '',
@@ -859,6 +860,7 @@ export function mountExegesisBibleReplica({
                 initialSourceId: chosen.sourceId || sourceId || 'clear_bible',
                 initialTab: chosen.tab || 'interlinear',
                 initialFunction: chosen.functionId || '',
+              initialSubFunction: chosen.subFunctionId || '',
                 initialSubTab: chosen.subTab || '',
                 initialRecension: chosen.recension || '',
                 focusSection: chosen.focusSection || ''

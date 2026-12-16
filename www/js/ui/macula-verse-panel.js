@@ -88,79 +88,148 @@ const MAC_FUNCTIONS = [
   { id: 'traduzir', label: 'Traduzir e IA' }
 ];
 
-// Fontes relevantes por função, com a sub-aba que abre naquela função.
-// clear_bible usa a aba interna indicada em clearTab.
-const MAC_FUNCTION_SOURCES = {
+// Hierarquia estrita de três níveis (correção de Fabio em
+// 16/12/2026): função → subfunção → fontes. Cada subfunção existe
+// em UMA função só (Interlinear só em Palavra por palavra, Crítica
+// Textual só em Variantes e versões, Nomes/Homônimos só em Quem
+// faz o quê...). Abaixo da subfunção aparecem só as fontes que a
+// têm, e o painel da fonte abre já nela, sem as outras sub-abas da
+// fonte (escondidas por CSS em ensureMaculaPanelStyles).
+// Painéis inseparáveis (interlinear + inspetor + ocorrências no
+// mesmo painel: STEPBible, Septuaginta, Peshitta, BHSA, OpenText,
+// Nestle 1904) ficam na função principal deles, Palavra por
+// palavra; verbete/ocorrências dessas fontes continuam acessíveis
+// dentro do próprio interlinear, sem repetir o painel em outra
+// função. A Septuaginta (recensões dentro do interlinear) idem.
+const MAC_HIERARCHY = {
   palavra: [
-    { sourceId: 'clear_bible', clearTab: 'interlinear' },
-    { sourceId: 'centerblc_lxx', subTab: '' },
-    { sourceId: 'stepbible_data', subTab: 'interlinear' },
-    { sourceId: 'etcbc_peshitta', subTab: '' },
-    { sourceId: 'etcbc_bhsa', subTab: 'interlinear' },
-    { sourceId: 'opentext_nt', subTab: 'interlinear' },
-    { sourceId: 'centerblc_n1904', subTab: 'interlinear' }
+    { id: 'interlinear', label: 'Interlinear', sources: [
+      { sourceId: 'clear_bible', clearMode: 'palavra' },
+      { sourceId: 'centerblc_lxx', subTab: '' },
+      { sourceId: 'stepbible_data', subTab: 'interlinear' },
+      { sourceId: 'etcbc_peshitta', subTab: '' },
+      { sourceId: 'etcbc_bhsa', subTab: 'interlinear' },
+      { sourceId: 'opentext_nt', subTab: 'interlinear' },
+      { sourceId: 'centerblc_n1904', subTab: 'interlinear' }
+    ] }
   ],
   significado: [
-    { sourceId: 'clear_bible', clearTab: 'interlinear' },
-    { sourceId: 'stepbible_data', subTab: 'interlinear' },
-    { sourceId: 'openscriptures_hebrew_lexicon', subTab: 'verse' },
-    { sourceId: 'centerblc_n1904', subTab: 'interlinear' },
-    { sourceId: 'opentext_nt', subTab: 'interlinear' }
+    { id: 'dicionario', label: 'Dicionário e glosa', sources: [
+      { sourceId: 'clear_bible', clearMode: 'significado' }
+    ] },
+    { id: 'raizes', label: 'Raízes e derivados', sources: [
+      { sourceId: 'openscriptures_hebrew_lexicon', subTab: 'verse' }
+    ] }
   ],
   frase: [
-    { sourceId: 'clear_bible', clearTab: 'syntax' },
-    { sourceId: 'etcbc_bhsa', subTab: 'discourse' },
-    { sourceId: 'opentext_nt', subTab: 'discourse' },
-    { sourceId: 'centerblc_n1904', subTab: 'syntax' },
-    { sourceId: 'chjensen_semantic_roles', subTab: 'participles' }
+    { id: 'arvore', label: 'Árvore sintática', sources: [
+      { sourceId: 'clear_bible', clearMode: 'arvore' }
+    ] },
+    { id: 'oracoes', label: 'Orações e discurso', sources: [
+      { sourceId: 'etcbc_bhsa', subTab: 'discourse' },
+      { sourceId: 'opentext_nt', subTab: 'discourse' },
+      { sourceId: 'centerblc_n1904', subTab: 'syntax' }
+    ] },
+    { id: 'condicionais', label: 'Orações condicionais', ntOnly: true, sources: [
+      { sourceId: 'clear_bible', clearMode: 'condicionais' }
+    ] },
+    { id: 'participles', label: 'Particípios', sources: [
+      { sourceId: 'chjensen_semantic_roles', subTab: 'participles' }
+    ] }
   ],
   quem: [
-    { sourceId: 'clear_bible', clearTab: 'participants' },
-    { sourceId: 'chjensen_semantic_roles', subTab: 'roles' },
-    { sourceId: 'stepbible_data', subTab: 'names' }
+    { id: 'participantes', label: 'Participantes e ações', sources: [
+      { sourceId: 'clear_bible', clearMode: 'participantes' }
+    ] },
+    { id: 'falantes', label: 'Falantes e citações', sources: [
+      { sourceId: 'clear_bible', clearMode: 'falantes' }
+    ] },
+    { id: 'papeis', label: 'Papéis semânticos', sources: [
+      { sourceId: 'chjensen_semantic_roles', subTab: 'roles' }
+    ] },
+    { id: 'aktionsart', label: 'Aktionsart', sources: [
+      { sourceId: 'chjensen_semantic_roles', subTab: 'aktionsart' }
+    ] },
+    { id: 'locdir', label: 'Locativo e direcional', sources: [
+      { sourceId: 'chjensen_semantic_roles', subTab: 'locdir' }
+    ] },
+    { id: 'nomes', label: 'Nomes / Homônimos', sources: [
+      { sourceId: 'stepbible_data', subTab: 'names' }
+    ] }
   ],
   variantes: [
-    { sourceId: 'clear_bible', clearTab: 'discourse' },
-    { sourceId: 'stepbible_data', subTab: 'criticism' },
-    { sourceId: 'bibcrit', subTab: '' },
-    { sourceId: 'centerblc_lxx', subTab: '' },
-    { sourceId: 'centerblc_n1904', subTab: 'synopsis' }
+    { id: 'critica', label: 'Crítica Textual', sources: [
+      { sourceId: 'clear_bible', clearMode: 'critica' },
+      { sourceId: 'stepbible_data', subTab: 'criticism' },
+      { sourceId: 'bibcrit', subTab: '' }
+    ] },
+    { id: 'sinopse', label: 'Sinopse Aland', sources: [
+      { sourceId: 'centerblc_n1904', subTab: 'synopsis' }
+    ] }
   ],
   ocorrencias: [
-    { sourceId: 'clear_bible', clearTab: 'interlinear' },
-    { sourceId: 'centerblc_lxx', subTab: '' },
-    { sourceId: 'stepbible_data', subTab: 'interlinear' },
-    { sourceId: 'etcbc_peshitta', subTab: '' },
-    { sourceId: 'etcbc_bhsa', subTab: 'interlinear' },
-    { sourceId: 'opentext_nt', subTab: 'interlinear' },
-    { sourceId: 'openscriptures_hebrew_lexicon', subTab: 'search' },
-    { sourceId: 'chjensen_semantic_roles', subTab: 'collo' },
-    { sourceId: 'centerblc_n1904', subTab: 'interlinear' }
+    { id: 'buscar', label: 'Buscar ocorrências', sources: [
+      { sourceId: 'clear_bible', clearMode: 'ocorrencias' }
+    ] },
+    { id: 'pesquisa-bdb', label: 'Pesquisa BDB e Strong', sources: [
+      { sourceId: 'openscriptures_hebrew_lexicon', subTab: 'search' }
+    ] },
+    { id: 'colostrucoes', label: 'Colostruções', sources: [
+      { sourceId: 'chjensen_semantic_roles', subTab: 'collo' }
+    ] }
   ],
   traduzir: [
-    { sourceId: 'clear_bible', clearTab: 'interlinear' },
-    { sourceId: 'centerblc_lxx', subTab: '' },
-    { sourceId: 'stepbible_data', subTab: 'interlinear' }
+    { id: 'traduzir-pt', label: 'Traduzir PT-BR', sources: [] },
+    { id: 'fontes', label: 'Fontes instaladas', sources: [] }
   ]
 };
 
+function macSubFunctionsFor(fnId, isNT) {
+  return (MAC_HIERARCHY[fnId] || []).filter((sf) => !sf.ntOnly || isNT);
+}
+
+function macFindSubFunction(fnId, subId, isNT) {
+  return macSubFunctionsFor(fnId, isNT).find((sf) => sf.id === subId) || null;
+}
+
+// Caminho função → subfunção para uma entrada (etiqueta, menu ou
+// abertura direta), a partir da fonte/sub-aba/seção pedidas.
+function macEntryFor({ sourceId = '', tab = '', subTab = '', focusSection = '', functionId = '', subFunctionId = '' } = {}, isNT = true) {
+  if (functionId && MAC_HIERARCHY[functionId]) {
+    const subs = macSubFunctionsFor(functionId, isNT);
+    const sub = subs.find((sf) => sf.id === subFunctionId)
+      || subs.find((sf) => sf.sources.some((e) => e.sourceId === sourceId))
+      || subs[0];
+    return { functionId, subFunctionId: sub ? sub.id : '' };
+  }
+  if (focusSection === 'speakers') return { functionId: 'quem', subFunctionId: 'falantes' };
+  if (focusSection === 'conditionals') return { functionId: 'frase', subFunctionId: 'condicionais' };
+  if (focusSection === 'criticism') return { functionId: 'variantes', subFunctionId: 'critica' };
+  if (sourceId === 'bibcrit') return { functionId: 'variantes', subFunctionId: 'critica' };
+  if (sourceId === 'openscriptures_hebrew_lexicon') {
+    return subTab === 'search'
+      ? { functionId: 'ocorrencias', subFunctionId: 'pesquisa-bdb' }
+      : { functionId: 'significado', subFunctionId: 'raizes' };
+  }
+  if (sourceId === 'chjensen_semantic_roles') {
+    if (subTab === 'collo') return { functionId: 'ocorrencias', subFunctionId: 'colostrucoes' };
+    if (subTab === 'participles') return { functionId: 'frase', subFunctionId: 'participles' };
+    if (subTab === 'aktionsart') return { functionId: 'quem', subFunctionId: 'aktionsart' };
+    if (subTab === 'locdir') return { functionId: 'quem', subFunctionId: 'locdir' };
+    return { functionId: 'quem', subFunctionId: 'papeis' };
+  }
+  if (subTab === 'criticism') return { functionId: 'variantes', subFunctionId: 'critica' };
+  if (subTab === 'synopsis') return { functionId: 'variantes', subFunctionId: 'sinopse' };
+  if (subTab === 'names') return { functionId: 'quem', subFunctionId: 'nomes' };
+  if (subTab === 'discourse' || subTab === 'syntax') return { functionId: 'frase', subFunctionId: 'oracoes' };
+  if (tab === 'syntax') return { functionId: 'frase', subFunctionId: 'arvore' };
+  if (tab === 'participants') return { functionId: 'quem', subFunctionId: 'participantes' };
+  if (tab === 'discourse') return { functionId: 'quem', subFunctionId: 'falantes' };
+  return { functionId: 'palavra', subFunctionId: 'interlinear' };
+}
+
 const MAC_EXCLUDED_SOURCE_IDS = new Set(['biblical_sacrifices', 'nuberea_unified_grammar']);
 
-function macFunctionForEntry({ sourceId = '', tab = '', subTab = '', focusSection = '' } = {}) {
-  if (focusSection === 'speakers') return 'quem';
-  if (focusSection === 'conditionals') return 'frase';
-  if (focusSection === 'criticism') return 'variantes';
-  if (sourceId === 'bibcrit') return 'variantes';
-  if (sourceId === 'openscriptures_hebrew_lexicon') return subTab === 'search' ? 'ocorrencias' : 'significado';
-  if (sourceId === 'chjensen_semantic_roles') return subTab === 'collo' ? 'ocorrencias' : 'quem';
-  if (subTab === 'criticism' || subTab === 'synopsis') return 'variantes';
-  if (subTab === 'names') return 'quem';
-  if (subTab === 'discourse' || subTab === 'syntax') return 'frase';
-  if (tab === 'syntax') return 'frase';
-  if (tab === 'participants') return 'quem';
-  if (tab === 'discourse') return 'quem';
-  return 'palavra';
-}
 
 const RE_LOWFAT_NODE_ID = /^[onON]?(\d{2})(\d{3})(\d{3})(\d{3,4})$/;
 
@@ -502,6 +571,19 @@ export function ensureMaculaPanelStyles() {
       background: var(--accent, #274c77);
       border-color: var(--accent, #274c77);
       color: var(--accent-text, #ffffff);
+    }
+    /* Hierarquia função → subfunção → fonte: as sub-abas próprias
+       de cada fonte não aparecem mais dentro do painel (cada uma
+       vive na sua função/subfunção); a navegação é pelos três
+       níveis do topo. */
+    .mac-step-subtabs, .mac-bhsa-subtabs, .mac-ot-subtabs,
+    .mac-n1904-subtabs, .mac-bdb-subtabs, .mac-chj-subtabs,
+    [data-bdb-subtab] {
+      display: none !important;
+    }
+    .mac-subfn-bar {
+      border-bottom: 0;
+      padding-bottom: 2px;
     }
     .mac-body {
       flex: 1 1 auto;
@@ -1313,6 +1395,7 @@ export function openMaculaVersePanel({
   verse = 1,
   initialTab = 'interlinear', // 'interlinear' | 'syntax' | 'participants' | 'discourse'
   initialFunction = '',       // 'palavra' | 'significado' | 'frase' | 'quem' | 'variantes' | 'ocorrencias' | 'traduzir'
+  initialSubFunction = '',    // subfunção dentro da função (ex.: 'interlinear' | 'critica' | 'nomes')
   initialSourceId = 'clear_bible',
   initialSubTab = '',         // ex.: 'interlinear' | 'criticism' | 'names' (STEPBible) | 'discourse' (BHSA / OpenText) | 'verse' | 'search' (BDB Raízes) | 'roles' | 'aktionsart' | 'locdir' | 'participles' | 'collo' (C. H. Jensen) | 'interlinear' | 'syntax' | 'synopsis' (Nestle 1904 TF) | 'verse' | 'types' | 'consult' | 'calculator' | 'history' | 'context' (Sistema Sacrificial)
   initialRecension = '',      // ex.: 'A' | 'B' | 'OG' | 'Th' (Septuaginta LXX)
@@ -1357,14 +1440,16 @@ export function openMaculaVersePanel({
   if (MAC_EXCLUDED_SOURCE_IDS.has(activeSourceId)) {
     activeSourceId = 'clear_bible';
   }
-  let activeFunction = MAC_FUNCTIONS.some((f) => f.id === initialFunction)
-    ? initialFunction
-    : macFunctionForEntry({
-        sourceId: initialSourceId,
-        tab: activeTab,
-        subTab: pendingInitialSubTab,
-        focusSection: pendingFocusSection
-      });
+  const initialEntry = macEntryFor({
+    sourceId: initialSourceId,
+    tab: activeTab,
+    subTab: pendingInitialSubTab,
+    focusSection: pendingFocusSection,
+    functionId: MAC_FUNCTIONS.some((f) => f.id === initialFunction) ? initialFunction : '',
+    subFunctionId: initialSubFunction
+  }, isNT);
+  let activeFunction = initialEntry.functionId;
+  let activeSubFunction = initialEntry.subFunctionId;
   if (activeFunction === 'traduzir') {
     // gaveta de tradução abre junto (showTrDrawer declarado abaixo)
     pendingOpenTranslation = true;
@@ -1582,9 +1667,16 @@ export function openMaculaVersePanel({
     }
   }
 
-  function functionSourceEntry(fnId, sourceId) {
-    const list = MAC_FUNCTION_SOURCES[fnId] || [];
-    return list.find((e) => e.sourceId === sourceId) || null;
+  function currentSubFunction() {
+    return macFindSubFunction(activeFunction, activeSubFunction, isNT)
+      || macSubFunctionsFor(activeFunction, isNT)[0]
+      || null;
+  }
+
+  function subFunctionSourceEntry(sourceId) {
+    const sf = currentSubFunction();
+    if (!sf) return null;
+    return sf.sources.find((e) => e.sourceId === sourceId) || null;
   }
 
   function isSourceAvailable(sourceId) {
@@ -1592,15 +1684,16 @@ export function openMaculaVersePanel({
     return Boolean(findExternalDbById(sourceId));
   }
 
-  async function selectSource(nextSourceId, { subTab = null } = {}) {
+  // Abre a fonte escolhida já na subfunção atual, sem as outras
+  // sub-abas dela (escondidas por CSS).
+  async function selectSource(nextSourceId) {
     const cleanId = String(nextSourceId || 'clear_bible').trim() || 'clear_bible';
     if (MAC_EXCLUDED_SOURCE_IDS.has(cleanId) || destroyed) return;
-    const entry = functionSourceEntry(activeFunction, cleanId);
-    const wantedSubTab = subTab !== null ? subTab : (entry ? (entry.subTab || '') : '');
+    const entry = subFunctionSourceEntry(cleanId);
+    if (!entry) return;
 
     if (cleanId === 'clear_bible') {
       activeSourceId = 'clear_bible';
-      if (entry && entry.clearTab) activeTab = entry.clearTab;
       render();
       if (showTrDrawer && !trBusy && computeInspectionScopeKey() !== lastInspectedScopeKey) {
         refreshTranslationInspection();
@@ -1615,37 +1708,59 @@ export function openMaculaVersePanel({
       targetBook: b,
       targetChapter: c,
       targetVerse: v,
-      subTab: wantedSubTab,
-      preserveSelection: false
+      subTab: entry.subTab || '',
+      preserveSelection: true
     });
+  }
+
+  // Mantém a fonte atual se ela tem a subfunção; senão escolhe a
+  // primeira fonte disponível da subfunção.
+  async function openCurrentSubFunction() {
+    const sf = currentSubFunction();
+    if (!sf) { render(); return; }
+    activeSubFunction = sf.id;
+    if (activeFunction === 'traduzir') {
+      showTrDrawer = activeSubFunction === 'traduzir-pt';
+      render();
+      if (showTrDrawer && !trInspectLoading && (!trInspect || computeInspectionScopeKey() !== lastInspectedScopeKey)) {
+        refreshTranslationInspection();
+      }
+      return;
+    }
+    if (subFunctionSourceEntry(activeSourceId) && isSourceAvailable(activeSourceId)) {
+      await selectSource(activeSourceId);
+      return;
+    }
+    const first = sf.sources.find((e) => isSourceAvailable(e.sourceId));
+    if (first) {
+      await selectSource(first.sourceId);
+    } else if (sf.sources.length) {
+      // Nenhuma fonte da subfunção instalada: mostra a primeira
+      // para o painel explicar a ausência, sem tela morta.
+      activeSourceId = sf.sources[0].sourceId;
+      render();
+    } else {
+      render();
+    }
+  }
+
+  async function selectSubFunction(nextSubFunction) {
+    if (destroyed || !macFindSubFunction(activeFunction, nextSubFunction, isNT)) return;
+    activeSubFunction = nextSubFunction;
+    pendingSacrificesRedirect = false;
+    await openCurrentSubFunction();
   }
 
   async function selectFunction(nextFunction) {
     if (!MAC_FUNCTIONS.some((f) => f.id === nextFunction) || destroyed) return;
     activeFunction = nextFunction;
     pendingSacrificesRedirect = false;
-    if (nextFunction === 'traduzir') {
-      showTrDrawer = true;
-      render();
-      if (!trInspectLoading && (!trInspect || computeInspectionScopeKey() !== lastInspectedScopeKey)) {
-        refreshTranslationInspection();
-      }
-      return;
-    }
-    // Mantém a fonte atual se ela serve à função; senão escolhe a
-    // primeira fonte disponível da função (conteúdos diferentes de
-    // fontes diferentes continuam todos acessíveis pelas pílulas).
-    const entry = functionSourceEntry(nextFunction, activeSourceId);
-    if (entry && isSourceAvailable(activeSourceId)) {
-      await selectSource(activeSourceId);
-      return;
-    }
-    const first = (MAC_FUNCTION_SOURCES[nextFunction] || []).find((e) => isSourceAvailable(e.sourceId));
-    if (first) {
-      await selectSource(first.sourceId);
-    } else {
-      render();
-    }
+    // Primeira subfunção da função; a fonte atual é mantida se ela
+    // tiver essa subfunção (openCurrentSubFunction decide).
+    const subs = macSubFunctionsFor(nextFunction, isNT);
+    const keep = subs.find((sf) => sf.sources.some((e) => e.sourceId === activeSourceId));
+    activeSubFunction = (keep || subs[0] || {}).id || '';
+    await openCurrentSubFunction();
   }
 
   async function loadBundle({ preserveSelection = false, forceRefreshExternal = false } = {}) {
@@ -1686,10 +1801,17 @@ export function openMaculaVersePanel({
     if (!preserveSelection) syntaxVerseOnly = false;
     loading = false;
 
+    if (activeFunction !== 'traduzir' && !subFunctionSourceEntry(activeSourceId)) {
+      const sf0 = currentSubFunction();
+      const first0 = sf0 && sf0.sources.find((e) => isSourceAvailable(e.sourceId));
+      if (first0) activeSourceId = first0.sourceId;
+    }
+
     if (activeSourceId !== 'clear_bible') {
       const targetExt = findExternalDbById(activeSourceId);
       if (targetExt) {
-        const initSub = pendingInitialSubTab;
+        const entry0 = subFunctionSourceEntry(activeSourceId);
+        const initSub = pendingInitialSubTab || (entry0 ? (entry0.subTab || '') : '');
         const initRec = pendingInitialRecension;
         pendingInitialSubTab = '';
         pendingInitialRecension = '';
@@ -1703,7 +1825,8 @@ export function openMaculaVersePanel({
       activeSourceId = 'clear_bible';
     } else if ((!bundle || !bundle.available) && externalDbs.some((d) => !MAC_EXCLUDED_SOURCE_IDS.has(d.projectId))) {
       activeSourceId = externalDbs.find((d) => !MAC_EXCLUDED_SOURCE_IDS.has(d.projectId)).projectId;
-      const initSub = pendingInitialSubTab;
+      const entry1 = subFunctionSourceEntry(activeSourceId);
+      const initSub = pendingInitialSubTab || (entry1 ? (entry1.subTab || '') : '');
       const initRec = pendingInitialRecension;
       pendingInitialSubTab = '';
       pendingInitialRecension = '';
@@ -2858,10 +2981,23 @@ export function openMaculaVersePanel({
     `;
   }
 
-  function buildFunctionSourcePillsHtml(hasClearBible) {
-    const entries = (MAC_FUNCTION_SOURCES[activeFunction] || [])
+  function buildSubFunctionPillsHtml() {
+    const subs = macSubFunctionsFor(activeFunction, isNT);
+    if (subs.length < 2) return '';
+    const sf = currentSubFunction();
+    return `
+      <div class="mac-src-bar mac-subfn-bar" role="tablist" aria-label="Subfunções nesta função">
+        ${subs.map((x) => `<button type="button" class="mac-src-pill${sf && sf.id === x.id ? ' is-active' : ''}" data-mac-subfunction="${escapeHtml(x.id)}"><span>${escapeHtml(x.label)}</span></button>`).join('')}
+      </div>
+    `;
+  }
+
+  function buildSourcePillsHtml(hasClearBible) {
+    const sf = currentSubFunction();
+    if (!sf || !sf.sources.length) return '';
+    const entries = sf.sources
       .filter((e) => e.sourceId === 'clear_bible' ? true : findExternalDbById(e.sourceId));
-    if (entries.length < 2) return '';
+    if (!entries.length) return '';
     const pills = entries.map((e) => {
       const isAct = activeSourceId === e.sourceId;
       if (e.sourceId === 'clear_bible') {
@@ -2875,8 +3011,7 @@ export function openMaculaVersePanel({
       return `<button type="button" class="mac-src-pill${isAct ? ' is-active' : ''}" style="--src-col:${escapeHtml(col)};" data-mac-fn-source="${escapeHtml(e.sourceId)}" title="${escapeHtml(tip)}"><span>${escapeHtml(db ? db.shortLabel : e.sourceId)}</span><span class="mac-src-pill-tag">${escapeHtml(db ? db.authorShort : '')}</span></button>`;
     }).join('');
     return `
-      <div class="mac-src-bar" role="tablist" aria-label="Fontes nesta função">
-        <span class="mac-src-bar-lbl">Fonte:</span>
+      <div class="mac-src-bar" role="tablist" aria-label="Fontes com esta subfunção">
         ${pills}
       </div>
     `;
@@ -2905,14 +3040,18 @@ export function openMaculaVersePanel({
   }
 
   function buildClearFunctionHtml() {
-    if (activeFunction === 'significado') return buildInterlinearTabHtml('significado');
-    if (activeFunction === 'ocorrencias') return buildInterlinearTabHtml('ocorrencias');
-    if (activeFunction === 'frase') return `${buildSyntaxTabHtml()}${buildConditionalsSectionHtml()}`;
-    if (activeFunction === 'quem') return `${buildParticipantsTabHtml()}${buildSpeakersSectionHtml()}`;
-    if (activeFunction === 'variantes') {
+    const sf = currentSubFunction();
+    const mode = sf && sf.sources[0] ? (sf.sources[0].clearMode || '') : '';
+    if (mode === 'significado') return buildInterlinearTabHtml('significado');
+    if (mode === 'ocorrencias') return buildInterlinearTabHtml('ocorrencias');
+    if (mode === 'arvore') return buildSyntaxTabHtml();
+    if (mode === 'condicionais') return buildConditionalsSectionHtml();
+    if (mode === 'participantes') return buildParticipantsTabHtml();
+    if (mode === 'falantes') return buildSpeakersSectionHtml();
+    if (mode === 'critica') {
       return isNT
         ? buildClearBibleCriticismSectionHtml(bundle && bundle.editionDiff)
-        : '<div class="mac-card"><div class="mac-card-title">Variantes e versões</div><div style="color:var(--text-muted);">No Antigo Testamento, use as fontes desta função: STEPBible (Ketiv/Qere), BibCrit (colação entre testemunhas) e Septuaginta (recensões).</div></div>';
+        : '<div class="mac-card"><div class="mac-card-title">Crítica Textual</div><div style="color:var(--text-muted);">No Antigo Testamento, a crítica textual fica nas outras fontes desta subfunção: STEPBible (Ketiv/Qere e tradições) e BibCrit (colação entre testemunhas). As recensões da Septuaginta ficam no interlinear dela, em Palavra por palavra.</div></div>';
     }
     return buildInterlinearTabHtml('palavra');
   }
@@ -2930,7 +3069,8 @@ export function openMaculaVersePanel({
           ? `${bundle.testament === 'OT' ? 'Antigo Testamento (Hebraico/Aramaico • WLC)' : `Novo Testamento (Grego • ${bundle.edition})`} • ${bundle.tokens.length} unidade(s)`
           : 'Análise do Texto Original (66 livros off-line)');
 
-    const sourceBarHtml = buildFunctionSourcePillsHtml(hasClearBible);
+    const subFunctionBarHtml = buildSubFunctionPillsHtml();
+    const sourceBarHtml = buildSourcePillsHtml(hasClearBible);
 
     const trHtml = buildTranslationDrawerHtml();
     let bodyHtml = '';
@@ -2946,7 +3086,9 @@ export function openMaculaVersePanel({
     if (loading) {
       bodyHtml = '<div class="mac-card" style="text-align:center;padding:24px;">Consultando base do Texto Original off-line...</div>';
     } else if (activeFunction === 'traduzir') {
-      bodyHtml = `${sacrificesRedirectHtml}${trHtml}${buildInstalledSourcesHtml()}`;
+      bodyHtml = activeSubFunction === 'fontes'
+        ? `${sacrificesRedirectHtml}${buildInstalledSourcesHtml()}`
+        : `${sacrificesRedirectHtml}${trHtml}`;
     } else if (isExternalActive) {
       bodyHtml = `${sacrificesRedirectHtml}${trHtml}${extCtrl.renderBodyHtml()}`;
     } else if (!hasClearBible) {
@@ -2987,6 +3129,7 @@ export function openMaculaVersePanel({
         </div>
 
         ${hasAnyDb ? buildFunctionTabsHtml() : ''}
+        ${subFunctionBarHtml}
         ${sourceBarHtml}
 
         <div class="mac-body">${bodyHtml}</div>
@@ -3042,6 +3185,11 @@ export function openMaculaVersePanel({
     backdrop.querySelectorAll('[data-mac-function]').forEach((btn) => {
       btn.addEventListener('click', () => {
         selectFunction(btn.getAttribute('data-mac-function') || 'palavra');
+      });
+    });
+    backdrop.querySelectorAll('[data-mac-subfunction]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectSubFunction(btn.getAttribute('data-mac-subfunction') || '');
       });
     });
     backdrop.querySelectorAll('[data-mac-fn-source]').forEach((btn) => {
@@ -3261,6 +3409,7 @@ export function openMaculaVersePanel({
 
         activeTab = 'interlinear';
         activeFunction = 'palavra';
+        activeSubFunction = 'interlinear';
         activeFocusSection = '';
 
         if (targetEd !== activeEdition) {
@@ -3311,6 +3460,7 @@ export function openMaculaVersePanel({
         if (!refKey) return;
         activeTab = 'participants';
         activeFunction = 'quem';
+        activeSubFunction = 'participantes';
         highlightedParticipantRef = refKey;
         render();
       });

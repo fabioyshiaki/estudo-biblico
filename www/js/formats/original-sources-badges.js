@@ -41,9 +41,9 @@ const PILL_LABELS_BY_PROJECT_ID = Object.freeze({
   biblical_sacrifices: 'Sacrifícios'
 });
 
-// Reorganização por funcionalidades (16/12/2026): o menu da etiqueta
-// lista funções e abre na aba certa do Texto Original, com a fonte
-// etiquetada. Sacrifícios abre no Estúdio Visual. A Gramática
+// Hierarquia função → subfunção → fonte (16/12/2026): o menu da
+// etiqueta lista função e subfunção e abre no caminho certo do
+// Texto Original. Sacrifícios abre no Estúdio Visual. A Gramática
 // Unificada sai da navegação (sem análise do versículo) e fica
 // registrada em Texto Original → Traduzir e IA → Fontes instaladas.
 const FUNCTION_LABELS = Object.freeze({
@@ -64,7 +64,11 @@ function functionIdForResource(res) {
   if (res.focusSection === 'criticism') return 'variantes';
   if (res.sourceId === 'bibcrit') return 'variantes';
   if (res.sourceId === 'openscriptures_hebrew_lexicon') return res.subTab === 'search' ? 'ocorrencias' : 'significado';
-  if (res.sourceId === 'chjensen_semantic_roles') return res.subTab === 'collo' ? 'ocorrencias' : 'quem';
+  if (res.sourceId === 'chjensen_semantic_roles') {
+    if (res.subTab === 'collo') return 'ocorrencias';
+    if (res.subTab === 'participles') return 'frase';
+    return 'quem';
+  }
   if (res.subTab === 'criticism' || res.subTab === 'synopsis') return 'variantes';
   if (res.subTab === 'names') return 'quem';
   if (res.subTab === 'discourse' || res.subTab === 'syntax') return 'frase';
@@ -74,13 +78,67 @@ function functionIdForResource(res) {
   return 'palavra';
 }
 
+const SUBFUNCTION_LABELS = Object.freeze({
+  interlinear: 'Interlinear',
+  dicionario: 'Dicionário e glosa',
+  raizes: 'Raízes e derivados',
+  arvore: 'Árvore sintática',
+  oracoes: 'Orações e discurso',
+  condicionais: 'Orações condicionais',
+  participles: 'Particípios',
+  participantes: 'Participantes e ações',
+  falantes: 'Falantes e citações',
+  papeis: 'Papéis semânticos',
+  aktionsart: 'Aktionsart',
+  locdir: 'Locativo e direcional',
+  nomes: 'Nomes / Homônimos',
+  critica: 'Crítica Textual',
+  sinopse: 'Sinopse Aland',
+  buscar: 'Buscar ocorrências',
+  'pesquisa-bdb': 'Pesquisa BDB e Strong',
+  colostrucoes: 'Colostruções',
+  'traduzir-pt': 'Traduzir PT-BR',
+  fontes: 'Fontes instaladas'
+});
+
+function subFunctionIdForResource(res) {
+  if (!res) return 'interlinear';
+  if (res.subFunctionId) return res.subFunctionId;
+  if (res.focusSection === 'speakers') return 'falantes';
+  if (res.focusSection === 'conditionals') return 'condicionais';
+  if (res.focusSection === 'criticism') return 'critica';
+  if (res.sourceId === 'bibcrit') return 'critica';
+  if (res.sourceId === 'openscriptures_hebrew_lexicon') return res.subTab === 'search' ? 'pesquisa-bdb' : 'raizes';
+  if (res.sourceId === 'chjensen_semantic_roles') {
+    if (res.subTab === 'collo') return 'colostrucoes';
+    if (res.subTab === 'participles') return 'participles';
+    if (res.subTab === 'aktionsart') return 'aktionsart';
+    if (res.subTab === 'locdir') return 'locdir';
+    return 'papeis';
+  }
+  if (res.subTab === 'criticism') return 'critica';
+  if (res.subTab === 'synopsis') return 'sinopse';
+  if (res.subTab === 'names') return 'nomes';
+  if (res.subTab === 'discourse' || res.subTab === 'syntax') return 'oracoes';
+  if (res.tab === 'syntax') return 'arvore';
+  if (res.tab === 'participants') return 'participantes';
+  if (res.tab === 'discourse') return 'falantes';
+  return 'interlinear';
+}
+
 function annotateResources(resources) {
-  return (Array.isArray(resources) ? resources : []).map((res) => ({
-    ...res,
-    functionId: functionIdForResource(res),
-    functionLabel: FUNCTION_LABELS[functionIdForResource(res)] || '',
-    destination: res.sourceId === 'biblical_sacrifices' ? 'visual_studio_sacrifices' : 'texto_original'
-  }));
+  return (Array.isArray(resources) ? resources : []).map((res) => {
+    const functionId = functionIdForResource(res);
+    const subFunctionId = subFunctionIdForResource(res);
+    return {
+      ...res,
+      functionId,
+      functionLabel: FUNCTION_LABELS[functionId] || '',
+      subFunctionId,
+      subFunctionLabel: SUBFUNCTION_LABELS[subFunctionId] || '',
+      destination: res.sourceId === 'biblical_sacrifices' ? 'visual_studio_sacrifices' : 'texto_original'
+    };
+  });
 }
 
 const customSummaryProviders = new Map();
@@ -444,7 +502,7 @@ function buildLxxResourcesForVerse(lxxSummary, verseNum) {
   return slot.recensions.map((r) => ({
     id: `lxx_rec_${r.recension || 'default'}`,
     label: `Palavra por palavra — Septuaginta ${r.label || r.recension || 'Texto Principal'}`,
-    sub: `${r.tokenCount} palavra(s) gregas (Rahlfs 1935) • recensões em Variantes e versões`,
+    sub: `${r.tokenCount} palavra(s) gregas (Rahlfs 1935) • recensão escolhida no interlinear`,
     accentColor: '#0284c7',
     sourceId: 'centerblc_lxx',
     tab: 'interlinear',
@@ -530,9 +588,19 @@ export async function loadOriginalSourcesChapterSummary(book, chapter) {
       } else if (typeof entry.summary.getResourcesForVerse === 'function') {
         resources = entry.summary.getResourcesForVerse(vn) || [];
       } else if (entry.summary.generic) {
+        const genericPath = {
+          etcbc_peshitta: 'Palavra por palavra — Interlinear',
+          bibcrit: 'Variantes e versões — Crítica Textual',
+          etcbc_bhsa: 'Palavra por palavra — Interlinear',
+          opentext_nt: 'Palavra por palavra — Interlinear',
+          openscriptures_hebrew_lexicon: 'Significado — Raízes e derivados',
+          chjensen_semantic_roles: 'Quem faz o quê — Papéis semânticos',
+          centerblc_n1904: 'Palavra por palavra — Interlinear',
+          biblical_sacrifices: 'Sacrifícios'
+        }[db.projectId];
         resources = [{
           id: `${db.projectId}_open`,
-          label: db.displayName || db.shortLabel,
+          label: genericPath || db.displayName || db.shortLabel,
           sub: db.descriptionPt || `Abrir dados de ${db.authorShort}`,
           accentColor: db.accentColor || '#274c77',
           sourceId: db.projectId,
@@ -654,7 +722,7 @@ export function openOriginalSourceResourcePicker({
               <span class="osrc-item-sub">${escapeHtml([
                 res.destination === 'visual_studio_sacrifices'
                   ? 'Abre no Estúdio Visual → Sacrifícios'
-                  : (res.functionLabel ? `Texto Original → ${res.functionLabel}` : ''),
+                  : (res.functionLabel ? `Texto Original → ${res.functionLabel}${res.subFunctionLabel ? ` → ${res.subFunctionLabel}` : ''}` : ''),
                 res.sub || ''
               ].filter(Boolean).join(' • '))}</span>
             </span>
