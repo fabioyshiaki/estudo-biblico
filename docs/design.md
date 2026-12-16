@@ -69,7 +69,9 @@ do recurso nem caixinha ao redor da referência da passagem. Toda etiqueta no
 fim do versículo traz palavra escrita e contagem quando houver
 (Referências, Locais, Personagens, Eventos, Notas, Medidas, Animais, Plantas,
 Objetos e as fontes), no mesmo padrão visual — nunca só ícone e número.
-Opção marcada em menu sempre tem cor visível (destaque cheio ou suave),
+Opção marcada em menu sempre tem cor visível (destaque cheio ou suave);
+interruptor ativado tem o trilho na cor de destaque e o botão claro,
+desativado fica neutro,
 nunca igual às não marcadas. Controles do mesmo menu são proporcionais
 entre si: pílula de opção, botão A-/A+ e caixa de seleção com a mesma
 altura e fonte. Linha de contagem/informação é texto solto, sem caixinha

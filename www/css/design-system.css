@@ -114,8 +114,17 @@ input[type="checkbox"]:not(.cfg-switch), input[type="radio"] {
   background: var(--bg-surface); border: 1px solid var(--border-strong);
   box-shadow: none; transition: transform var(--motion);
 }
-.cfg-switch:checked { background: var(--accent); border-color: var(--accent); }
-.cfg-switch:checked::after { transform: translateX(20px); background: var(--accent-text); border-color: transparent; }
+/* Ativado sempre com cor (Fabio, 16/12/2026): trilho na cor de destaque
+   e botão claro; desativado fica neutro. Sem !important o trilho ligado
+   aparecia cinza-claro nas Configurações, igual ao desligado. */
+.cfg-switch:checked {
+  background: var(--accent) !important; border-color: var(--accent) !important;
+}
+.cfg-switch:checked::after {
+  transform: translateX(20px); background: var(--accent-text) !important;
+  border-color: transparent !important;
+}
+.cfg-switch:disabled { opacity: 0.45; cursor: default; }
 .cfg-switch-row {
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
   min-height: 48px; padding: 8px 0; border: 0 !important; border-radius: 0;
