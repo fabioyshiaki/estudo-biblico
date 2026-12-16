@@ -617,8 +617,111 @@
 .map-main-area.is-streetview .map-float-right,
 .map-main-area.is-streetview .map-opacity-bar,
 .map-main-area.is-streetview .map-layers-popover,
+.map-main-area.is-streetview .map-route-card,
 .map-main-area.is-streetview .map-info-card {
   display: none !important;
+}
+
+/* Cartão persistente da rota atual do Google: topo central, entre os
+   controles da esquerda (+/-/pino) e da direita (camadas/régua), sem cobrir
+   a barra de opacidade do atlas nem o cartão de informações (embaixo). */
+.map-route-card {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 425;
+  width: min(520px, calc(100% - 132px));
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--map-float-border);
+  background: var(--map-float-bg);
+  color: var(--map-float-fg);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  font-family: var(--font-ui);
+}
+
+.map-route-card.hidden {
+  display: none;
+}
+
+.map-route-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.map-route-card-head strong {
+  font-size: 14.5px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.map-route-card-swatch {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 5px;
+  border-radius: 999px;
+  background: #b91c1c;
+}
+
+.map-route-card-btn {
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--map-float-border);
+  background: transparent;
+  color: var(--map-float-fg);
+  font-family: var(--font-ui);
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.map-route-card-btn.is-clear {
+  border-color: #b91c1c;
+  color: #b91c1c;
+}
+
+.map-route-card-path {
+  margin-top: 4px;
+  font-size: 15.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.map-route-card-summary {
+  font-weight: 600;
+  color: var(--map-muted);
+}
+
+.map-route-card-modes {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+
+.map-route-card-mode {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  font-size: 14.5px;
+}
+
+.map-route-card-mode strong {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.map-route-card-mode.is-error {
+  color: var(--map-muted);
+  font-size: 13.5px;
 }
 
 /* Barra flutuante de controle de transparência da sobreposição histórica */

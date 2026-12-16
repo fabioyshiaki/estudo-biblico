@@ -361,6 +361,9 @@ export function openMapViewerModal({
   // "Voltar ao mapa" (a seta nativa do Google ficava atrás dos +/-).
   let streetViewActive = false;
   let streetViewReturnState = null; // { camera, pinName, baseLayerId }
+  // Rota atual do Google desenhada no mapa: distância/duração ficam num
+  // cartão persistente enquanto a linha existir (toast some rápido demais).
+  let googleRouteCard = null; // { origem, destino, aPe, deCarro, erroAPe, erroDeCarro, recolhido }
   let unregisterBackInterceptor = null;
 
   let rawZoom = 1;
@@ -854,6 +857,7 @@ export function openMapViewerModal({
     }
     streetViewActive = false;
     streetViewReturnState = null;
+    googleRouteCard = null;
     baseTileLayer = null;
     baseOverlayTileLayer = null;
     if (googleEngine) {
@@ -1151,6 +1155,71 @@ export function openMapViewerModal({
     }
   }
 
+  // -- Rota atual do Google: cartão persistente ------------------------------
+  // A linha vermelha é a rota atual (Google Maps); rotas bíblicas históricas
+  // são camadas Leaflet (OSM/Esri/DARE) e não coexistem neste motor — o
+  // cartão nomeia a origem para não confundir as duas.
+
+  function renderGoogleRouteCard() {
+    const card = document.getElementById('map-google-route-card');
+    if (!card) return;
+    if (!googleRouteCard || !googleActive || viewMode !== 'geo') {
+      card.classList.add('hidden');
+      card.innerHTML = '';
+      return;
+    }
+    const r = googleRouteCard;
+    const linhaModo = (rotulo, dados, erro) => {
+      if (dados) {
+        return `<div class="map-route-card-mode"><span>${rotulo}</span>`
+          + `<strong>${escapeHtml(dados.distanciaTexto || '')}</strong>`
+          + `<span>${escapeHtml(dados.duracaoTexto || '')}</span></div>`;
+      }
+      return erro
+        ? `<div class="map-route-card-mode is-error"><span>${rotulo}</span><span>${escapeHtml(erro)}</span></div>`
+        : '';
+    };
+    const resumoRecolhido = r.aPe
+      ? `a pé ${r.aPe.distanciaTexto}`
+      : (r.deCarro ? `de carro ${r.deCarro.distanciaTexto}` : '');
+    card.classList.remove('hidden');
+    card.classList.toggle('is-collapsed', Boolean(r.recolhido));
+    card.innerHTML = `
+      <div class="map-route-card-head">
+        <span class="map-route-card-swatch" aria-hidden="true"></span>
+        <strong>Rota atual (Google Maps)</strong>
+        <button type="button" class="map-route-card-btn" id="map-route-card-toggle"
+          aria-expanded="${r.recolhido ? 'false' : 'true'}"
+          aria-label="${r.recolhido ? 'Expandir detalhes da rota' : 'Recolher detalhes da rota'}"
+          title="${r.recolhido ? 'Expandir' : 'Recolher'}">${r.recolhido ? 'Expandir' : 'Recolher'}</button>
+        <button type="button" class="map-route-card-btn is-clear" id="map-route-card-clear"
+          aria-label="Limpar rota atual do mapa" title="Remover a linha e este cartão">Limpar rota</button>
+      </div>
+      <div class="map-route-card-path">${escapeHtml(r.origem)} &rarr; ${escapeHtml(r.destino)}${r.recolhido && resumoRecolhido ? ` <span class="map-route-card-summary">(${escapeHtml(resumoRecolhido)})</span>` : ''}</div>
+      ${r.recolhido ? '' : `<div class="map-route-card-modes">${linhaModo('A pé', r.aPe, r.erroAPe)}${linhaModo('De carro', r.deCarro, r.erroDeCarro)}</div>`}
+    `;
+    card.querySelector('#map-route-card-toggle')?.addEventListener('click', () => {
+      if (!googleRouteCard) return;
+      googleRouteCard.recolhido = !googleRouteCard.recolhido;
+      renderGoogleRouteCard();
+    });
+    card.querySelector('#map-route-card-clear')?.addEventListener('click', () => {
+      clearGoogleRoute();
+    });
+  }
+
+  // Remove linha + cartão juntos; idempotente. Usado pelo botão Limpar rota,
+  // pela troca para motor Leaflet, pelo fallback e pelo fechamento.
+  function clearGoogleRoute() {
+    const had = Boolean(googleRouteCard);
+    googleRouteCard = null;
+    if (googleEngine) {
+      try { googleEngine.clearDirections(); } catch (err) { /* noop */ }
+    }
+    renderGoogleRouteCard();
+    return had;
+  }
+
   // -- Street View: entrar/sair sem perder o mapa ---------------------------
 
   function captureStreetViewReturnState() {
@@ -1361,6 +1430,8 @@ function renderShell() {
           </div>
 
           <div class="map-layers-popover hidden" id="map-layers-popover"></div>
+
+          <div class="map-route-card hidden" id="map-google-route-card" role="status" aria-label="Detalhes da rota atual"></div>
 
           <div class="map-opacity-bar hidden" id="map-opacity-bar">
             <button type="button" class="map-opacity-toggle" id="map-overlay-toggle" title="Mostrar ou ocultar sobreposição do mapa">Mapa ON</button>
@@ -2263,10 +2334,16 @@ function renderShell() {
         eventBus.emit(EVENTS.TOAST, (res && res.reason) || 'Rota indisponível entre estes locais.');
         return;
       }
-      const parts = [];
-      if (res.aPe) parts.push(`a pé ${res.aPe.distanciaTexto} (${res.aPe.duracaoTexto})`);
-      if (res.deCarro) parts.push(`de carro ${res.deCarro.distanciaTexto} (${res.deCarro.duracaoTexto})`);
-      eventBus.emit(EVENTS.TOAST, `${orig.name} → ${dest.name}: ${parts.join(' • ') || res.distanciaTexto}`);
+      googleRouteCard = {
+        origem: orig.name,
+        destino: dest.name,
+        aPe: res.aPe || null,
+        deCarro: res.deCarro || null,
+        erroAPe: res.erroAPe || '',
+        erroDeCarro: res.erroDeCarro || '',
+        recolhido: false
+      };
+      renderGoogleRouteCard();
     });
 
     pop.querySelector('#map-google-nearby')?.addEventListener('click', async () => {
@@ -2604,6 +2681,7 @@ function renderShell() {
   }
 
   function fallbackFromGoogle(reason) {
+    clearGoogleRoute();
     googleActive = false;
     streetViewActive = false;
     streetViewReturnState = null;
@@ -2621,6 +2699,7 @@ function renderShell() {
   function deactivateGoogleEngine() {
     if (!googleActive) { showGoogleHost(false); return; }
     const cam = currentCamera();
+    clearGoogleRoute();
     googleActive = false;
     streetViewActive = false;
     streetViewReturnState = null;
@@ -2976,6 +3055,7 @@ function renderShell() {
     }
 
     syncOpacityBar();
+    renderGoogleRouteCard();
     updateAttributionBar();
   }
 
