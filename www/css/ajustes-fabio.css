@@ -569,3 +569,18 @@ html[data-theme] body button.v-orig-pill[data-orig-source-id="opentext_nt"] { ba
 html[data-theme] body button.v-orig-pill[data-orig-source-id="centerblc_n1904"] { background: #d8c8ec !important; color: #5c3f82 !important; }
 html[data-theme] body button.v-orig-pill[data-orig-source-id="biblical_sacrifices"] { background: #f6dcbc !important; color: #855421 !important; }
 html[data-theme] body button.v-orig-pill[data-orig-source-id="nuberea_unified_grammar"] { background: #c4e4d6 !important; color: #25634d !important; }
+
+/* Etiquetas de categoria com fundo colorido na mesma intensidade
+   das de fonte, a pedido de Fabio em 16/12/2026 ("observe com
+   atenção que não ficou igual"): Referências/Personagens/Eventos
+   e as demais estavam com fundo quase branco. Agora fundo pastel
+   visível + fonte na cor, igual às de fonte, tons próprios. */
+html[data-theme] body .verse-xref-btn { background: #c9e2f2 !important; color: #25648f !important; border-color: #9fc6e0 !important; }
+html[data-theme] body .verse-people-btn { background: #f6ccd4 !important; color: #9c3247 !important; border-color: #e5a3b1 !important; }
+html[data-theme] body .verse-event-btn { background: #f4e0b4 !important; color: #8f5f16 !important; border-color: #e2c584 !important; }
+html[data-theme] body .v-map-pin-btn { background: #ccd4f2 !important; color: #3a4c99 !important; border-color: #a3b0e0 !important; }
+html[data-theme] body .verse-note-btn { background: #d3dde6 !important; color: #475e70 !important; border-color: #aebfce !important; }
+html[data-theme] body .verse-measure-btn { background: #e2d2f2 !important; color: #6f3f94 !important; border-color: #c4a6de !important; }
+html[data-theme] body .v-companion-btn--animals { background: #eed9bc !important; color: #7f5525 !important; border-color: #dbbd90 !important; }
+html[data-theme] body .v-companion-btn--plants { background: #cde6c2 !important; color: #3f702c !important; border-color: #a6cf97 !important; }
+html[data-theme] body .v-companion-btn--objects { background: #ecccc9 !important; color: #844040 !important; border-color: #d6a8a3 !important; }
