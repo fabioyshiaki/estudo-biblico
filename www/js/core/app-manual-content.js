@@ -280,7 +280,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
   },
   {
     id: 'visual_studio',
-    title: '11. Estúdio Visual (14 Ferramentas Analíticas)',
+    title: '11. Estúdio Visual (15 Ferramentas Analíticas)',
     category: 'Ferramentas',
     summary: 'Laboratório estatístico, comparativo e temático que opera sobre a sua Bíblia instalada e catálogos estruturados. Toque duas vezes em qualquer aba ativa para abrir a explicação rápida.',
     items: [
@@ -335,6 +335,10 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       {
         name: '13. Calendário & Festas Bíblicas',
         desc: 'Roda interativa dos 12 meses judaicos (estação, clima, colheita, festas, história e eco no NT), buscador de meses na Bíblia e ciclos sagrados (semanal, mensal, anuais, Sabático e Jubileu).'
+      },
+      {
+        name: '15. Semântica & Tópicos',
+        desc: 'Tópicos de Nave (busca por tema e tópicos do versículo atual, com referências tocáveis), perfil dos 93 domínios semânticos de Louw-Nida do livro no Texto Original, virtudes e vícios de nove tradições (tiny-virtues; as histórias citadas ficam fora, pois não são cobertas pela licença), desacordos teológicos entre tradições abraâmicas (Hekhal Chakirot) e oito passagens anotadas em camadas (Structured Scripture). Os bancos são pacotes opcionais baixados da internet só pelo seu toque, extraídos e guardados no aparelho para uso offline, com licença e crédito de cada fonte; gerencie em Configurações, Dados & Offline, Pacotes de dados. Conteúdos em inglês, como nas fontes; o Hekhal é material provisório assistido por IA, sem adjudicar posições.'
       },
       {
         name: '14. Medidas, Moedas & Horários',

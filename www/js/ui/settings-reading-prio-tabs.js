@@ -32,6 +32,7 @@ import {
   runGoogleDriveBackup,
   runGoogleDriveRestore
 } from '../formats/google-drive-backup-service.js';
+import { createDataPackagesSection } from './settings-data-packages-section.js';
 import {
   loadUnifiedHistory,
   clearUnifiedHistory
@@ -600,6 +601,8 @@ export function createReadingPrioDataTabs({
         ${offlineCardHtml}
       </div>
 
+      <div data-data-packages-section></div>
+
       <div class="cfg-grid-2">
         <div class="settings-card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;">
           <div>
@@ -628,6 +631,13 @@ export function createReadingPrioDataTabs({
         </div>
       </div>
     `;
+
+    const dataPackagesHost = modal.body.querySelector('[data-data-packages-section]');
+    if (dataPackagesHost) {
+      createDataPackagesSection({
+        onToast: (msg) => eventBus.emit(EVENTS.TOAST, msg)
+      }).mount(dataPackagesHost);
+    }
 
     // --- Eventos Google Drive ---
     modal.body.querySelector('#cfg-gd-toggle-creds')?.addEventListener('click', () => {

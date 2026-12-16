@@ -109,6 +109,7 @@ import {
   updateVisualStudioControlsSlot
 } from './visual-studio-topbar.js';
 import { renderUiIcon } from './ui-icons.js';
+import { renderSemanticExplorer } from './visual-studio-semantic.js';
 import {
   registerOverflowAreaProvider,
   unregisterOverflowAreaProvider
@@ -117,11 +118,11 @@ import {
 let activeModalClose = null;
 
 const STATIC_CURATED_TABS = new Set([
-  'feasts', 'converter', 'harmony', 'parables', 'miracles', 'prophecies'
+  'feasts', 'converter', 'harmony', 'parables', 'miracles', 'prophecies', 'semantic'
 ]);
 
 const PLUGIN_TABS = new Set([
-  'macula', 'arcs', 'translations', 'atlas', 'feasts', 'converter',
+  'macula', 'arcs', 'translations', 'atlas', 'feasts', 'converter', 'semantic',
   'harmony', 'parables', 'miracles', 'prophecies'
 ]);
 
@@ -214,7 +215,7 @@ export function openVisualStudioModal({
 
   const VALID_TABS = [
     'words', 'macula', 'translations', 'atlas', 'arcs', 'compare', 'xray', 'cooc', 'numq',
-    'harmony', 'parables', 'miracles', 'prophecies', 'feasts', 'converter'
+    'harmony', 'parables', 'miracles', 'prophecies', 'feasts', 'converter', 'semantic'
   ];
 
   const savedMem = restoreMemory ? getWorkspaceState('visual_studio') : null;
@@ -378,6 +379,7 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="prophecies" title="${tabHint}">Profecias</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="feasts" title="${tabHint}">Festas</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="converter" title="${tabHint}">Medidas</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="semantic" title="${tabHint}">Semântica &amp; Tópicos</button>
     </nav>
 
     <main class="vs-body" id="vs-body"></main>
@@ -2051,6 +2053,15 @@ function navigateFromPlugin(pos) {
     runPluginCleanup();
     syncHeaderSubtitle();
 
+    if (activeHubTab === 'semantic') {
+      renderSemanticExplorer(bodyEl, {
+        book: selectedBook,
+        chapter: selectedChapter,
+        verse: Number(curState.verse) || 1
+      });
+      applyPendingScrollIfAny();
+      return;
+    }
     if (activeHubTab === 'macula') {
       activePluginCleanup = renderMaculaTab(bodyEl, {
         initialBook: selectedBook,
