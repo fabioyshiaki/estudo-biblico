@@ -1454,20 +1454,56 @@ public class LibraryReaderPlugin extends Plugin {
 
     @PluginMethod
     public void fixPdfOrientationAndSpreads(PluginCall call) {
-        // DESLIGADO: correção geométrica pelo tablet cortava páginas simples
-        // ao meio. Correção somente pela IA gratuita (fila "Enviar p/ IA").
-        call.reject("Correção geométrica pelo tablet desligada. Texto vertical, páginas duplas e sem OCR são corrigidos somente pela IA gratuita, na fila \"Enviar p/ IA\" do Organizador.");
+        // Nova diretriz estreita: somente folha dupla confirmada. Página
+        // simples com texto vertical nunca é virada/cortada por este caminho.
+        boolean splitDoublePages = Boolean.TRUE.equals(call.getBoolean("splitDoublePages", true));
+        if (!splitDoublePages) {
+            call.reject("Página simples com texto na vertical não é virada automaticamente. A etapa de texto na vertical trata somente folha dupla girada: girar primeiro e separar depois.");
+            return;
+        }
+        splitDoublePagesToNewPdf(call);
     }
 
     @PluginMethod
     public void splitDoublePagesToNewPdf(PluginCall call) {
-        call.reject("Correção geométrica pelo tablet desligada. Texto vertical, páginas duplas e sem OCR são corrigidos somente pela IA gratuita, na fila \"Enviar p/ IA\" do Organizador.");
+        final String path = call.getString("path", "");
+        final boolean rightToLeft = Boolean.TRUE.equals(call.getBoolean("rightToLeft", false));
+        final String outputDir = call.getString("outputDir", "");
+        final String categoryPath = call.getString("categoryPath", "");
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF com páginas duplas.");
+            return;
+        }
+        runHeavy(call, () -> {
+            File generated = null;
+            try {
+                JSObject res = pdfGeoEngine.splitConfirmedSpreadPages(
+                    path, 0, rightToLeft, 0.01, outputDir);
+                if (res != null && res.optBoolean("created", false)) {
+                    generated = new File(res.optString("outputPath", ""));
+                    int uncertain = res.optInt("uncertainSpreadPages", 0);
+                    // Com folha duvidosa mantida inteira, o original continua
+                    // visível para revisão/IA; sem dúvida, fica oculto.
+                    JSObject reg = registerBookFileInCatalog(
+                        generated, categoryPath, uncertain > 0 ? "" : path);
+                    res.put("registeredBook", reg);
+                    res.put("originalHidden", uncertain == 0);
+                }
+                call.resolve(res);
+            } catch (Exception e) {
+                if (generated != null && generated.exists()) {
+                    try { generated.delete(); } catch (Exception ignored) {}
+                }
+                call.reject(e.getMessage() != null ? e.getMessage()
+                    : "Falha ao separar páginas duplas com segurança. Nenhum arquivo quebrado foi entregue.");
+            }
+        });
     }
 
     // =========================================================================
-    // CORREÇÃO SOMENTE POR IA GRATUITA + RESET DAS CORREÇÕES
-    // O tablet só detecta; girar/separar páginas localmente foi desligado
-    // porque cortava páginas simples verticais ao meio.
+    // CORREÇÃO POR IA GRATUITA (OCR/TEXTO E DÚVIDAS) + RESET DAS CORREÇÕES
+    // O separador local só atua em folha dupla confirmada; sem OCR, texto e
+    // casos duvidosos continuam na IA gratuita.
     // =========================================================================
 
     @PluginMethod

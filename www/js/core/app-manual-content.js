@@ -126,7 +126,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     id: 'library',
     title: '5. Biblioteca (Estante, Leitor v6.2, Orientação, OCR Off-line e Organizador)',
     category: 'Leitura',
-    summary: 'Gerenciador e leitor nativo em modo somente leitura para grandes acervos de livros (suporta dezenas de milhares de PDFs e EPUBs), com gestos táteis, modo Contínuo ou Paginado, texto selecionável em 2 colunas, correção automática de orientação + separação de páginas duplas em lote, auditoria off-line de OCR com fila Enviar p/ IA e backup local/nuvem.',
+    summary: 'Gerenciador e leitor nativo em modo somente leitura para grandes acervos de livros (suporta dezenas de milhares de PDFs e EPUBs), com gestos táteis, modo Contínuo ou Paginado, texto selecionável em 2 colunas, três tarefas preliminares em ordem (folha dupla girada, páginas duplas e OCR nativo), separador conservador e fila Enviar p/ IA gratuita e backup local/nuvem.',
     items: [
       {
         name: 'Estante Limpa, Ações Rápidas e Leitor Integrado com Gestos e Modo Contínuo',
@@ -134,11 +134,11 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'PDF Selecionável em 2 Colunas, Deshifenização ao Copiar e Busca Off-line (0 Tokens IA)',
-        desc: 'Cada página de PDF recebe uma camada transparente de texto alinhada de ponta a ponta da linha com ordenação automática de páginas em 2 colunas (Coluna 1 inteira seguida da Coluna 2) e deshifenização limpa ao copiar palavras quebradas no fim da linha. O botão de Lupa pesquisa termos em todas as páginas indexadas, lista trechos de contexto e pinta destaques amarelos exatamente sobre a palavra encontrada (inclusive nos filtros Sépia e Noturno). Em livros escaneados, a correção/OCR é feita somente pela IA gratuita na fila do Organizador; o tablet não faz OCR de correção.'
+        desc: 'Cada página de PDF recebe uma camada transparente de texto alinhada de ponta a ponta da linha com ordenação automática de páginas em 2 colunas (Coluna 1 inteira seguida da Coluna 2) e deshifenização limpa ao copiar palavras quebradas no fim da linha. O botão de Lupa pesquisa termos em todas as páginas indexadas, lista trechos de contexto e pinta destaques amarelos exatamente sobre a palavra encontrada (inclusive nos filtros Sépia e Noturno). Em livros escaneados, a etapa 3 encaminha a falta de OCR/texto para a IA gratuita na fila do Organizador.'
       },
       {
-        name: 'Correção de Texto Vertical, Páginas Duplas e Sem OCR Somente por IA Gratuita',
-        desc: 'O tablet só detecta (auditoria off-line, 0 tokens) texto na vertical, páginas duplas e PDFs sem OCR; a correção geométrica pelo tablet foi desligada porque cortava páginas simples ao meio. A correção é feita somente pela IA gratuita, na fila única "Enviar p/ IA" do Organizador, respeitando os limites e a cota gratuita já configurados. Ao completar a transcrição do livro, um novo PDF corrigido é salvo na pasta de destino que você escolher (botão "Escolher pasta"; padrão Documents/EstudoBiblico/PDFs_Separados/), cadastrado na Biblioteca herdando sua classificação Pessoal. O original continua 100% intacto no tablet, apenas oculto nas listas enquanto a versão corrigida existir.'
+        name: 'Três Tarefas Preliminares: Folha Girada, Páginas Duplas e OCR Nativo',
+        desc: 'O tratamento segue três etapas, nesta ordem: 1) texto na vertical somente para folha dupla girada (duas páginas numa folha só; primeiro girar para a orientação de leitura); 2) separar as páginas duplas confirmadas; 3) verificar o OCR/texto nativo por último. Página simples com texto vertical não entra na etapa 1 e nunca é virada ou cortada automaticamente. O separador só corta folha dupla confirmada pelo conteúdo e pela calha central; na dúvida, mantém a folha inteira para revisão ou IA gratuita. Falta de OCR/texto usa somente créditos gratuitos. Um livro só é pronto depois das três verificações. Os novos PDFs vão para a pasta de destino escolhida, são cadastrados herdando a classificação Pessoal e o original fica intacto, oculto enquanto a versão corrigida completa existir.'
       },
       {
         name: 'Dois Painéis Separados no Leitor: Capítulos / Sumário e Marcações (v6)',
@@ -153,8 +153,8 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
         desc: 'Acessível pelos três pontinhos (⋮) da Biblioteca. Organiza Título, Autor, Gênero, Assunto, Editora e Ano em ondas progressivas (págs. 1–2 → 3–4 → 5–7) com ritmo anti-429 e execução em segundo plano (inclusive com tela desligada), mantendo as etiquetas "IA", "Humano" e "Pendente" exclusivamente dentro dessa janela.'
       },
       {
-        name: 'Organizador da Biblioteca — Modo 2: Detecção Off-line + Correção por IA Gratuita + Reset',
-        desc: 'Na janela do Organizador, alterne no topo para "OCR & PDFs Off-line". A varredura off-line (0 tokens) só detecta texto vertical, páginas duplas e sem OCR; nada é corrigido pelo tablet. Todos esses livros entram na fila única "Enviar p/ IA" e são corrigidos somente com créditos gratuitos, em rodadas que respeitam o limite por livro e a cota do dia. O botão "Resetar correções" apaga somente os PDFs gerados pelo app nas pastas de destino (com confirmação mostrando a contagem), preserva qualquer arquivo em caso de dúvida, limpa o estado de auditoria e nunca apaga nem altera os originais, que voltam a aparecer nas listas.'
+        name: 'Organizador da Biblioteca — Modo 2: Etapas 1-3 + IA Gratuita + Reset',
+        desc: 'Na janela do Organizador, alterne no topo para "OCR & PDFs Off-line". As abas seguem a ordem 1) Folha dupla girada, 2) Páginas duplas e 3) OCR nativo/IA; um livro pode aparecer em mais de uma etapa, mas é tratado nessa ordem e só fica pronto depois das três. Use "Separar duplas" para folhas confirmadas (com opção hebraico direita para esquerda) e "Etapa 3: IA gratuita" para falta de OCR/texto e folhas duvidosas. O botão "Resetar correções" apaga somente os PDFs gerados pelo app nas pastas de destino, com confirmação e contagem, preserva qualquer arquivo em caso de dúvida e nunca apaga nem altera os originais.'
       },
       {
         name: 'Backup no Celular (.eblib) e no Google Drive',

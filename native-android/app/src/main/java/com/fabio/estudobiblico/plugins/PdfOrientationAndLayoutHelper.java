@@ -31,8 +31,9 @@ import java.util.concurrent.TimeUnit;
  * 1. Detecta texto na vertical / invertido (90°, 180°, 270°) tanto em PDFs digitais
  *    (processTextPosition em coordenadas de tela) quanto em PDFs escaneados
  *    (rotação física real do Bitmap via Matrix + vetor real de cornerPoints do ML Kit).
- * 2. Detecta a calha central real (gutter) em páginas duplas ("livro aberto") para dividir
- *    sem cortar palavras mesmo quando o escaneamento está deslocado, respeitando 0°/90°/180°/270°.
+ * 2. Confirma folha dupla pelo conteúdo das duas metades e pela calha central,
+ *    depois de girar a folha para a orientação de leitura. Proporção sozinha
+ *    nunca confirma: página simples vertical/deitada não pode ser cortada.
  * 3. Reordena caixas de texto em páginas de 2 colunas para leitura limpa (Coluna 1 -> Coluna 2).
  */
 public final class PdfOrientationAndLayoutHelper {
@@ -60,6 +61,35 @@ public final class PdfOrientationAndLayoutHelper {
             this.addClockwiseDeg = normalizeRotation(addClockwiseDeg);
             this.lettersDetected = lettersDetected;
             this.confident = confident;
+        }
+    }
+
+    /** Resultado conservador da confirmação visual de uma folha dupla. */
+    public static class SpreadContentResult {
+        public final boolean confirmed;
+        public final boolean uncertain;
+        public final float gutterFraction;
+        public final float centerInkDensity;
+        public final float leftInkShare;
+        public final float rightInkShare;
+        public final String reason;
+
+        public SpreadContentResult(
+            boolean confirmed,
+            boolean uncertain,
+            float gutterFraction,
+            float centerInkDensity,
+            float leftInkShare,
+            float rightInkShare,
+            String reason
+        ) {
+            this.confirmed = confirmed;
+            this.uncertain = uncertain;
+            this.gutterFraction = Math.max(0.42f, Math.min(0.58f, gutterFraction));
+            this.centerInkDensity = centerInkDensity;
+            this.leftInkShare = leftInkShare;
+            this.rightInkShare = rightInkShare;
+            this.reason = reason == null ? "" : reason;
         }
     }
 
@@ -261,6 +291,219 @@ public final class PdfOrientationAndLayoutHelper {
             if (bmp != null) bmp.recycle();
             if (page != null) try { page.close(); } catch (Exception ignored) {}
         }
+    }
+
+    /**
+     * Confirma, pelo conteúdo, se a folha é mesmo duas páginas lado a lado.
+     *
+     * Ordem obrigatória: primeiro gira o bitmap por {@code addClockwiseDeg}
+     * (folha dupla girada fica deitada, em orientação de leitura) e só então
+     * procura a calha vertical entre as metades. A proporção da folha é só
+     * pré-requisito de quem chama; aqui exigimos, ao mesmo tempo:
+     * tinta substancial nas duas metades, calha central quase vazia, poucas
+     * linhas atravessando o centro e blocos de conteúdo coerentes dos dois
+     * lados. Qualquer dúvida retorna {@code confirmed=false}: quem chama não
+     * separa a página e a encaminha para revisão/IA.
+     */
+    public static SpreadContentResult analyzeSpreadContent(
+        PdfRenderer renderer,
+        int pageIdx0Based,
+        int addClockwiseDeg
+    ) {
+        if (renderer == null || pageIdx0Based < 0 || pageIdx0Based >= renderer.getPageCount()) {
+            return new SpreadContentResult(false, true, 0.50f, 1f, 0f, 0f,
+                "não foi possível renderizar a folha para confirmar a página dupla");
+        }
+        PdfRenderer.Page page = null;
+        Bitmap baseBmp = null;
+        Bitmap workBmp = null;
+        try {
+            page = renderer.openPage(pageIdx0Based);
+            int ptW = Math.max(1, page.getWidth());
+            int ptH = Math.max(1, page.getHeight());
+            float scale = Math.min(1.6f, 920f / (float) Math.max(ptW, ptH));
+            int bmpW = Math.max(220, Math.round(ptW * scale));
+            int bmpH = Math.max(220, Math.round(ptH * scale));
+            baseBmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(baseBmp);
+            canvas.drawColor(Color.WHITE);
+            page.render(baseBmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+
+            // 1) Girar primeiro. 2) Separar/confirmar depois.
+            workBmp = createRotatedBitmapCopy(baseBmp, addClockwiseDeg);
+            return evaluateSpreadInk(workBmp);
+        } catch (Throwable ignored) {
+            return new SpreadContentResult(false, true, 0.50f, 1f, 0f, 0f,
+                "falha ao analisar o conteúdo das duas metades");
+        } finally {
+            if (workBmp != null && workBmp != baseBmp) workBmp.recycle();
+            if (baseBmp != null) baseBmp.recycle();
+            if (page != null) try { page.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    private static SpreadContentResult evaluateSpreadInk(Bitmap bmp) {
+        int w = bmp.getWidth();
+        int h = bmp.getHeight();
+        if (w < 220 || h < 180) {
+            return new SpreadContentResult(false, true, 0.50f, 1f, 0f, 0f,
+                "folha pequena demais para confirmação segura");
+        }
+        float ratio = (float) w / (float) h;
+        if (ratio < 1.16f || ratio > 1.90f) {
+            return new SpreadContentResult(false, false, 0.50f, 1f, 0f, 0f,
+                "proporção incompatível com folha dupla");
+        }
+
+        int x0 = Math.round(w * 0.025f);
+        int x1 = Math.round(w * 0.975f);
+        int y0 = Math.round(h * 0.025f);
+        int y1 = Math.round(h * 0.975f);
+        int bw = Math.max(1, x1 - x0);
+        int bh = Math.max(1, y1 - y0);
+        int[] pixels = new int[bw * bh];
+        bmp.getPixels(pixels, 0, bw, x0, y0, bw, bh);
+
+        // Limiar adaptativo simples: fundo claro típico de escaneamento/livro
+        // digital. Se a página for foto escura de página inteira, a densidade
+        // explode e a confirmação falha (dúvida), em vez de cortar.
+        boolean[] ink = new boolean[bw * bh];
+        int totalInk = 0;
+        for (int i = 0; i < pixels.length; i++) {
+            int px = pixels[i];
+            int lum = ((Color.red(px) * 299) + (Color.green(px) * 587) + (Color.blue(px) * 114)) / 1000;
+            boolean isInk = lum < 185;
+            ink[i] = isInk;
+            if (isInk) totalInk++;
+        }
+        float inkDensity = (float) totalInk / (float) Math.max(1, bw * bh);
+        if (totalInk < 350 || inkDensity < 0.0012f) {
+            return new SpreadContentResult(false, true, 0.50f, 0f, 0f, 0f,
+                "conteúdo insuficiente nas duas metades para confirmar");
+        }
+        if (inkDensity > 0.34f) {
+            return new SpreadContentResult(false, true, 0.50f, inkDensity, 0f, 0f,
+                "folha escura/fotográfica demais para confirmar a calha com segurança");
+        }
+
+        int[] colInk = new int[bw];
+        int[] rowInk = new int[bh];
+        for (int y = 0; y < bh; y++) {
+            int base = y * bw;
+            for (int x = 0; x < bw; x++) {
+                if (ink[base + x]) {
+                    colInk[x]++;
+                    rowInk[y]++;
+                }
+            }
+        }
+
+        // Procura a calha mais vazia entre 42% e 58%, com preferência pelo centro.
+        int bandHalf = Math.max(3, Math.round(bw * 0.0125f));
+        int search0 = Math.round(bw * 0.42f);
+        int search1 = Math.round(bw * 0.58f);
+        int bestX = bw / 2;
+        float bestScore = Float.MAX_VALUE;
+        for (int cx = search0; cx <= search1; cx++) {
+            int sum = 0;
+            int n = 0;
+            for (int x = Math.max(0, cx - bandHalf); x <= Math.min(bw - 1, cx + bandHalf); x++) {
+                sum += colInk[x];
+                n++;
+            }
+            float density = (float) sum / (float) Math.max(1, n * bh);
+            float centerPenalty = Math.abs((float) cx / (float) bw - 0.50f) * 0.035f;
+            float score = density + centerPenalty;
+            if (score < bestScore) {
+                bestScore = score;
+                bestX = cx;
+            }
+        }
+
+        int center0 = Math.max(0, bestX - bandHalf);
+        int center1 = Math.min(bw - 1, bestX + bandHalf);
+        int leftEnd = Math.max(0, center0 - Math.round(bw * 0.008f));
+        int rightStart = Math.min(bw - 1, center1 + Math.round(bw * 0.008f));
+        int leftInk = 0;
+        int rightInk = 0;
+        int centerInk = 0;
+        int leftMinX = bw, leftMaxX = -1, leftMinY = bh, leftMaxY = -1;
+        int rightMinX = bw, rightMaxX = -1, rightMinY = bh, rightMaxY = -1;
+        int crossingRows = 0;
+        int bodyRows = 0;
+
+        for (int y = 0; y < bh; y++) {
+            int base = y * bw;
+            int rowCenter = 0;
+            for (int x = 0; x < bw; x++) {
+                if (!ink[base + x]) continue;
+                if (x < leftEnd) {
+                    leftInk++;
+                    if (x < leftMinX) leftMinX = x;
+                    if (x > leftMaxX) leftMaxX = x;
+                    if (y < leftMinY) leftMinY = y;
+                    if (y > leftMaxY) leftMaxY = y;
+                } else if (x > rightStart) {
+                    rightInk++;
+                    if (x < rightMinX) rightMinX = x;
+                    if (x > rightMaxX) rightMaxX = x;
+                    if (y < rightMinY) rightMinY = y;
+                    if (y > rightMaxY) rightMaxY = y;
+                } else if (x >= center0 && x <= center1) {
+                    centerInk++;
+                    rowCenter++;
+                }
+            }
+            if (rowInk[y] > Math.max(4, bw * 0.012f)) {
+                bodyRows++;
+                if (rowCenter > Math.max(2, (center1 - center0 + 1) * 0.10f)) crossingRows++;
+            }
+        }
+
+        float leftShare = (float) leftInk / (float) totalInk;
+        float rightShare = (float) rightInk / (float) totalInk;
+        float centerDensity = (float) centerInk /
+            (float) Math.max(1, (center1 - center0 + 1) * bh);
+        float sideDensity = (float) (leftInk + rightInk) /
+            (float) Math.max(1, (leftEnd + (bw - rightStart)) * bh);
+        float crossingRatio = bodyRows > 0 ? (float) crossingRows / (float) bodyRows : 1f;
+        float gutter = (float) (x0 + bestX) / (float) w;
+
+        boolean bothHalvesHaveContent = leftShare >= 0.20f && rightShare >= 0.20f &&
+            Math.min(leftShare, rightShare) >= Math.max(leftShare, rightShare) * 0.34f;
+        boolean gutterIsClear = centerDensity <= Math.max(0.007f, sideDensity * 0.24f) &&
+            crossingRatio <= 0.20f;
+
+        float leftWidthFrac = leftMaxX >= leftMinX ? (float) (leftMaxX - leftMinX + 1) / (float) bw : 0f;
+        float rightWidthFrac = rightMaxX >= rightMinX ? (float) (rightMaxX - rightMinX + 1) / (float) bw : 0f;
+        float leftHeightFrac = leftMaxY >= leftMinY ? (float) (leftMaxY - leftMinY + 1) / (float) bh : 0f;
+        float rightHeightFrac = rightMaxY >= rightMinY ? (float) (rightMaxY - rightMinY + 1) / (float) bh : 0f;
+        int overlapTop = Math.max(leftMinY, rightMinY);
+        int overlapBottom = Math.min(leftMaxY, rightMaxY);
+        float overlapFrac = overlapBottom >= overlapTop
+            ? (float) (overlapBottom - overlapTop + 1) / (float) bh : 0f;
+        boolean blocksAreCoherent =
+            leftWidthFrac >= 0.20f && leftWidthFrac <= 0.50f &&
+            rightWidthFrac >= 0.20f && rightWidthFrac <= 0.50f &&
+            leftHeightFrac >= 0.30f && rightHeightFrac >= 0.30f &&
+            overlapFrac >= 0.24f;
+
+        if (bothHalvesHaveContent && gutterIsClear && blocksAreCoherent) {
+            return new SpreadContentResult(true, false, gutter, centerDensity,
+                leftShare, rightShare, "duas metades com conteúdo e calha central confirmadas");
+        }
+
+        String reason;
+        if (!bothHalvesHaveContent) {
+            reason = "uma das metades não tem conteúdo suficiente de página";
+        } else if (!gutterIsClear) {
+            reason = "o conteúdo atravessa o centro; pode ser página simples";
+        } else {
+            reason = "os blocos das duas metades não são coerentes com duas páginas";
+        }
+        // Candidata pela proporção, mas sem confirmação: dúvida explícita.
+        return new SpreadContentResult(false, true, gutter, centerDensity,
+            leftShare, rightShare, reason);
     }
 
     // =========================================================================

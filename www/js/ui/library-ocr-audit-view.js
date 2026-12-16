@@ -1,8 +1,11 @@
 /**
- * Interface da ferramenta "OCR & PDFs Off-line" dentro do Organizador da Biblioteca (v6.5).
- * - O tablet só DETECTA (auditoria off-line, 0 tokens): texto vertical,
- *   páginas duplas e sem OCR. A correção é somente pela IA gratuita, na fila
- *   única "Enviar p/ IA"; a correção geométrica local foi desligada.
+ * Interface da ferramenta "OCR & PDFs Off-line" dentro do Organizador.
+ * Três tarefas preliminares, nesta ordem:
+ * 1) folha dupla girada na vertical (girar primeiro);
+ * 2) páginas duplas confirmadas (separar depois, com salvaguardas);
+ * 3) verificar OCR/texto nativo (o que faltar vai para a IA gratuita).
+ * Página simples com texto vertical não entra na etapa 1 nem é cortada.
+ * "Pronto" só depois das três verificações.
  * - Nunca altera os arquivos .pdf originais do usuário.
  * - Mantém botão dedicado para reverificar todos os PDFs já analisados com o motor v6.4.
  * - Suporta acervos grandes (8.000+ PDFs) com carregamento progressivo automático na rolagem.
@@ -22,9 +25,12 @@ import {
   stopPdfOcrAuditJob,
   loadPdfBooksWithAudit,
   startOfflinePdfAuditScan,
+  startSpreadSeparatorForBook,
+  startSpreadSeparatorBatch,
   startAiOcrRecoveryForBook,
   startAiOcrRecoveryBatch
 } from '../ai/library-pdf-ocr-audit-engine.js';
+import { classifyPdfAudit } from '../ai/library-pdf-layout-classification.js';
 import {
   isPdfGeometryAvailable,
   auditPdfOffline,
@@ -82,17 +88,20 @@ function renderOcrStatusBadge(item) {
     badges.push('<span class="lib-src-badge lib-src-badge--pending">Não verificado</span>');
   }
 
-  if (item.needsRotation) {
-    const rotSuffix = Number(item.rotatedPagesCount) > 0 ? ` (~${item.rotatedPagesCount} pág.)` : '';
-    badges.push(`<span class="lib-ocr-badge lib-ocr-badge--needs-ocr" title="Detectado texto na vertical ou invertido — correção somente pela IA gratuita">Texto Vertical${rotSuffix}</span>`);
+  if (item.rotatedSpreadPagesCount > 0) {
+    badges.push(`<span class="lib-ocr-badge lib-ocr-badge--needs-ocr" title="Etapa 1: folha dupla girada na vertical. Primeiro girar para a orientação de leitura; depois separar.">1. Folha dupla girada (${item.rotatedSpreadPagesCount})</span>`);
   }
-
-  if (item.hasSpreadPages) {
-    badges.push(`<span class="lib-ocr-badge lib-ocr-badge--spread" title="Detectadas folhas escaneadas em página dupla (livro aberto)">Págs. Duplas (${item.spreadPagesCount})</span>`);
+  if (item.normalSpreadPagesCount > 0) {
+    badges.push(`<span class="lib-ocr-badge lib-ocr-badge--spread" title="Etapa 2: folha dupla deitada confirmada pelo conteúdo e pela calha central">2. Págs. duplas (${item.normalSpreadPagesCount})</span>`);
   }
-
-  if (item.audit && item.ocrStatus !== 'unchecked' && !item.rotationChecked) {
-    badges.push('<span class="lib-src-badge lib-src-badge--pending" title="Analisado em versão anterior — aguardando checagem de texto vertical">Rever vertical</span>');
+  if (item.uncertainSpreadPagesCount > 0) {
+    badges.push(`<span class="lib-ocr-badge lib-ocr-badge--needs-ai" title="Folha possivelmente dupla sem confirmação segura: não será cortada; revisão ou IA gratuita">Dúvida sem cortar (${item.uncertainSpreadPagesCount})</span>`);
+  }
+  if (item.singleVerticalPagesCount > 0) {
+    badges.push(`<span class="lib-src-badge lib-src-badge--pending" title="Página simples com texto na vertical: não entra na etapa 1 e não é virada/cortada automaticamente">Simples vertical (${item.singleVerticalPagesCount})</span>`);
+  }
+  if (item.pendingLayoutCheck) {
+    badges.push('<span class="lib-src-badge lib-src-badge--pending" title="Analisado com a lógica antiga — aguardando reverificação das etapas 1 a 3">Rever etapas 1-3</span>');
   }
 
   return badges.join(' ');
@@ -112,12 +121,13 @@ export function mountLibraryOcrAuditView({
 
   const initJob = getPdfOcrAuditJobState();
   const state = {
-    subTab: 'vertical_text', // 'vertical_text' | 'double_pages' | 'needs_ocr' | 'needs_ai' | 'ready' | 'unchecked' | 'all'
+    subTab: 'stage1_rotated_spread', // etapas 1, 2 e 3, depois prontos/a verificar/todos
     personalFilter: String(initialPersonal || ''),
     searchQuery: '',
     ocrBatchLimit: 10,
     outputDir: getPdfOutputDirPreference(), // '' = pasta padrão
-    readyFilters: new Set(), // subfiltros combináveis da aba Já Prontos: 'digital'|'ocr_cached'|'vertical'|'spread'
+    readyFilters: new Set(), // subfiltros da aba Já Prontos: 'digital'|'ocr_cached'|'single_vertical'
+    rightToLeft: false, // livro hebraico: separar direita -> esquerda
     visibleLimit: RENDER_PAGE_SIZE,
     items: [],
     counts: {
@@ -132,7 +142,14 @@ export function mountLibraryOcrAuditView({
       pendingAuditTotal: 0,
       hasSpread: 0,
       needsRotation: 0,
-      needsLayoutFix: 0
+      needsLayoutFix: 0,
+      stage1RotatedSpread: 0,
+      stage2DoublePages: 0,
+      stage3NativeOcr: 0,
+      separatorQueue: 0,
+      uncertainSpread: 0,
+      singleVertical: 0,
+      pendingLayoutCheck: 0
     },
     globalCache: { cachedPages: 0, cachedBooks: 0, sizeBytes: 0 },
     loading: true,
@@ -205,32 +222,38 @@ export function mountLibraryOcrAuditView({
       pendingAuditTotal: 0,
       hasSpread: 0,
       needsRotation: 0,
-      needsLayoutFix: 0
+      needsLayoutFix: 0,
+      stage1RotatedSpread: 0,
+      stage2DoublePages: 0,
+      stage3NativeOcr: 0,
+      separatorQueue: 0,
+      uncertainSpread: 0,
+      singleVertical: 0,
+      pendingLayoutCheck: 0
     };
     for (const it of state.items) {
-      if (it.ocrStatus === 'digital') {
-        c.digital++;
-        c.ready++;
-      } else if (it.ocrStatus === 'ocr_cached') {
-        c.ocrCached++;
-        c.ready++;
-      } else if (it.ocrStatus === 'needs_ocr') {
-        c.needsOcr++;
-      } else if (it.ocrStatus === 'unchecked') {
-        c.unchecked++;
-      }
-      if (it.aiQueue || it.ocrStatus === 'needs_ai' || it.ocrStatus === 'needs_ocr' || it.needsRotation || it.hasSpreadPages) {
-        c.needsAi++;
-      }
-
-      if (it.audit && it.ocrStatus !== 'unchecked' && !it.rotationChecked) {
+      Object.assign(it, classifyPdfAudit(it, it.audit));
+      if (it.ocrStatus === 'digital') c.digital++;
+      else if (it.ocrStatus === 'ocr_cached') c.ocrCached++;
+      else if (it.ocrStatus === 'needs_ocr') c.needsOcr++;
+      else if (it.ocrStatus === 'unchecked') c.unchecked++;
+      if (it.ready) c.ready++;
+      if (it.aiQueue && !it.separatorQueue) c.needsAi++;
+      if (it.pendingLayoutCheck) {
+        c.pendingLayoutCheck++;
         c.pendingRotationCheck++;
       }
       if (it.hasSpreadPages) c.hasSpread++;
       if (it.needsRotation) c.needsRotation++;
-      if (it.needsRotation || it.hasSpreadPages) c.needsLayoutFix++;
+      if (it.needsLayoutFix) c.needsLayoutFix++;
+      if (it.stage1RotatedSpread) c.stage1RotatedSpread++;
+      if (it.stage2DoublePages) c.stage2DoublePages++;
+      if (it.stage3NativeOcr) c.stage3NativeOcr++;
+      if (it.separatorQueue) c.separatorQueue++;
+      if (it.uncertainSpreadPagesCount > 0) c.uncertainSpread++;
+      if (it.singleVerticalPagesCount > 0) c.singleVertical++;
     }
-    c.pendingAuditTotal = c.unchecked + c.pendingRotationCheck;
+    c.pendingAuditTotal = c.unchecked + c.pendingLayoutCheck;
     state.counts = c;
   }
 
@@ -245,20 +268,20 @@ export function mountLibraryOcrAuditView({
 
   function getFilteredItems() {
     return state.items.filter((it) => {
-      if (state.subTab === 'vertical_text') return Boolean(it.needsRotation);
-      if (state.subTab === 'double_pages') return Boolean(it.hasSpreadPages);
+      if (state.subTab === 'stage1_rotated_spread') return Boolean(it.stage1RotatedSpread);
+      if (state.subTab === 'stage2_double_pages') return Boolean(it.stage2DoublePages || it.uncertainSpreadPagesCount > 0);
+      if (state.subTab === 'stage3_native_ocr') {
+        return Boolean(it.stage3NativeOcr || it.uncertainSpreadPagesCount > 0 || it.ocrStatus === 'needs_ai');
+      }
       if (state.subTab === 'ready') {
-        if (it.ocrStatus !== 'digital' && it.ocrStatus !== 'ocr_cached') return false;
+        if (!it.ready) return false;
         const f = state.readyFilters;
         if (f.has('digital') && it.ocrStatus !== 'digital') return false;
         if (f.has('ocr_cached') && it.ocrStatus !== 'ocr_cached') return false;
-        if (f.has('vertical') && !it.needsRotation) return false;
-        if (f.has('spread') && !it.hasSpreadPages) return false;
+        if (f.has('single_vertical') && !(it.singleVerticalPagesCount > 0)) return false;
         return true;
       }
-      if (state.subTab === 'needs_ocr') return it.ocrStatus === 'needs_ocr';
-      if (state.subTab === 'needs_ai') return Boolean(it.aiQueue || it.ocrStatus === 'needs_ai' || it.ocrStatus === 'needs_ocr' || it.needsRotation || it.hasSpreadPages);
-      if (state.subTab === 'unchecked') return it.ocrStatus === 'unchecked' || !it.rotationChecked;
+      if (state.subTab === 'unchecked') return it.ocrStatus === 'unchecked' || it.pendingLayoutCheck;
       return true;
     });
   }
@@ -270,17 +293,17 @@ export function mountLibraryOcrAuditView({
 
     statsEl.innerHTML = `
       <div class="lib-ai-stat-card">
-        <span class="lib-ai-stat-label">Prontos (Texto/OCR)</span>
+        <span class="lib-ai-stat-label">Prontos (após etapas 1-3)</span>
         <strong class="lib-ai-stat-val">${formatNumber(c.ready)}</strong>
         <span class="lib-ai-stat-sub">
           Digital ${formatNumber(c.digital)} • OCR Local ${formatNumber(c.ocrCached)}
         </span>
       </div>
       <div class="lib-ai-stat-card">
-        <span class="lib-ai-stat-label">Vertical / Duplas / OCR</span>
-        <strong class="lib-ai-stat-val">${formatNumber(c.needsRotation)} / ${formatNumber(c.hasSpread)} / ${formatNumber(c.needsOcr)}</strong>
+        <span class="lib-ai-stat-label">Etapas 1 / 2 / 3</span>
+        <strong class="lib-ai-stat-val">${formatNumber(c.stage1RotatedSpread)} / ${formatNumber(c.stage2DoublePages)} / ${formatNumber(c.stage3NativeOcr)}</strong>
         <span class="lib-ai-stat-sub">
-          Enviar p/ IA: ${formatNumber(c.needsAi)} • A verificar: ${formatNumber(c.pendingAuditTotal)}
+          Separar: ${formatNumber(c.separatorQueue)} • Dúvida sem cortar: ${formatNumber(c.uncertainSpread)} • IA: ${formatNumber(c.needsAi)} • A verificar: ${formatNumber(c.pendingAuditTotal)}
         </span>
       </div>
       <div class="lib-ai-stat-card">
@@ -306,22 +329,24 @@ export function mountLibraryOcrAuditView({
     controlsEl.innerHTML = `
       ${!geomOk ? `
         <div class="lib-ai-alert">
-          A auditoria off-line de detecção (texto vertical, páginas duplas e sem OCR) exige o APK Android instalado.
+          As etapas 1 a 3 de detecção e separação exigem o APK Android instalado.
         </div>
       ` : ''}
 
       <div style="font-size:12.3px;color:var(--text-muted);line-height:1.45;">
-        <strong>1. Varredura Off-line (0 tokens, só detecção):</strong> identifica PDFs com <strong>Texto na Vertical</strong>, <strong>Páginas Duplas</strong> e sem OCR. O tablet não corrige nada.<br/>
-        <strong>2. Correção somente por IA gratuita:</strong> texto vertical, páginas duplas e sem OCR entram na fila única <strong>Enviar p/ IA</strong>, usando apenas créditos gratuitos (Free Tier) com os limites já configurados — nunca a instância paga. Sem chave gratuita ou com a cota do dia esgotada, o lote para sem gastar. Ao completar a transcrição do livro, o PDF corrigido é salvo na pasta de destino e o original fica preservado no tablet, oculto nas listas da Biblioteca.<br/>
-        <strong>3. Resetar correções:</strong> apaga somente os PDFs gerados pelo app nas pastas de destino e limpa o estado de auditoria; os originais nunca são apagados nem alterados.
+        <strong>Três tarefas preliminares, nesta ordem:</strong><br/>
+        <strong>1. Texto na vertical:</strong> somente folha dupla girada na vertical (duas páginas numa folha só). Primeiro girar para a orientação de leitura. Página simples com texto vertical não entra aqui e nunca é cortada.<br/>
+        <strong>2. Páginas duplas:</strong> separar esquerda/direita somente folha confirmada pelo conteúdo e pela calha central. Na dúvida, a folha fica inteira.<br/>
+        <strong>3. Verificar OCR nativo:</strong> por último, conferir o texto/OCR já presente; o que faltar, e as folhas duvidosas, vão para a IA gratuita.<br/>
+        Um livro só é <strong>pronto</strong> depois das três verificações. Ele pode aparecer em mais de uma etapa, mas o tratamento segue 1 → 2 → 3.
       </div>
 
       <div class="lib-toolbar-row" style="gap:8px;margin-top:4px;align-items:center;">
         <span style="font-size:12.3px;color:var(--text-muted);">
-          <strong>Pasta de destino dos PDFs corrigidos pela IA</strong>:<br/>
+          <strong>Pasta de destino dos PDFs separados/corrigidos</strong>:<br/>
           <span style="word-break:break-all;">${escapeHtml(state.outputDir || DEFAULT_PDF_OUTPUT_DIR_LABEL)}</span>
         </span>
-        <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-choose-output-dir" ${(!geomOk || isRunning) ? 'disabled' : ''} title="Escolher em qual pasta do tablet os novos PDFs corrigidos serão salvos">
+        <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-choose-output-dir" ${(!geomOk || isRunning) ? 'disabled' : ''} title="Escolher em qual pasta do tablet os novos PDFs separados/corrigidos serão salvos">
           Escolher pasta
         </button>
         ${state.outputDir ? `
@@ -345,15 +370,22 @@ export function mountLibraryOcrAuditView({
             <button type="button" class="lib-btn lib-btn--danger lib-btn--sm" id="lib-ocr-stop">Parar</button>
           ` : `
             <button type="button" class="lib-btn lib-btn--primary lib-btn--sm" id="lib-ocr-scan-new" ${(!geomOk || c.totalPdfs <= 0) ? 'disabled' : ''}>
-              ${c.pendingAuditTotal > 0 ? `Varrer Pendentes (${formatNumber(c.pendingAuditTotal)})` : `Reverificar Todos (${formatNumber(c.totalPdfs)})`}
+              ${c.pendingAuditTotal > 0 ? `Verificar etapas 1-3 (${formatNumber(c.pendingAuditTotal)})` : `Reverificar Todos (${formatNumber(c.totalPdfs)})`}
             </button>
             ${c.pendingAuditTotal > 0 && alreadyCheckedCount > 0 ? `
-              <button type="button" class="lib-btn lib-btn--sm" id="lib-ocr-recheck-all" ${!geomOk ? 'disabled' : ''} title="Reanalisa todos os PDFs deste filtro com o motor corrigido de texto vertical e páginas duplas">
+              <button type="button" class="lib-btn lib-btn--sm" id="lib-ocr-recheck-all" ${!geomOk ? 'disabled' : ''} title="Reanalisa todos os PDFs deste filtro nas etapas 1, 2 e 3, nesta ordem">
                 Reverificar Todos (${formatNumber(c.totalPdfs)})
               </button>
             ` : ''}
-            <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-ai-batch" ${c.needsAi <= 0 ? 'disabled' : ''} title="Corrige texto vertical, páginas duplas e sem OCR usando somente créditos gratuitos (Free Tier), respeitando o limite do lote e a cota diária já configurada. Nunca usa a instância paga e nada é corrigido pelo tablet.">
-              Corrigir por IA gratuito (${c.needsAi > 0 ? (state.ocrBatchLimit === 0 ? `todos • ${formatNumber(c.needsAi)}` : `até ${Math.min(state.ocrBatchLimit, c.needsAi)}`) : '0'})
+            <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-separator-batch" ${(!geomOk || c.separatorQueue <= 0) ? 'disabled' : ''} title="Etapas 1 e 2: girar folha dupla girada primeiro e separar somente folhas duplas confirmadas. Folha duvidosa fica inteira.">
+              Separar duplas (${c.separatorQueue > 0 ? (state.ocrBatchLimit === 0 ? `todos • ${formatNumber(c.separatorQueue)}` : `até ${Math.min(state.ocrBatchLimit, c.separatorQueue)}`) : '0'})
+            </button>
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text-muted);" title="Para livro hebraico, a primeira página da folha é a da direita">
+              <input type="checkbox" id="lib-ocr-rtl" ${state.rightToLeft ? 'checked' : ''} />
+              Hebraico (direita → esquerda)
+            </label>
+            <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-ai-batch" ${c.needsAi <= 0 ? 'disabled' : ''} title="Etapa 3: corrige falta de OCR/texto e folha duvidosa usando somente créditos gratuitos. Folha dupla confirmada é tratada antes pelo separador.">
+              Etapa 3: IA gratuita (${c.needsAi > 0 ? (state.ocrBatchLimit === 0 ? `todos • ${formatNumber(c.needsAi)}` : `até ${Math.min(state.ocrBatchLimit, c.needsAi)}`) : '0'})
             </button>
             <button type="button" class="lib-btn lib-btn--danger lib-btn--sm" id="lib-ocr-reset-corrections" ${!geomOk ? 'disabled' : ''} title="Apaga somente os PDFs gerados pelo app nas pastas de destino e limpa o estado de auditoria. Os originais nunca são apagados.">
               Resetar correções
@@ -397,7 +429,7 @@ export function mountLibraryOcrAuditView({
           Apagados (gerados pelo app): ${formatNumber(state.resetReport.deletedCount)} • Registros removidos da Biblioteca: ${formatNumber(state.resetReport.removedRecords)}<br/>
           Preservados por dúvida (não apagados): ${formatNumber(state.resetReport.preservedCount)}<br/>
           Erros: ${formatNumber(state.resetReport.errorsCount)}<br/>
-          <span style="color:var(--text-muted);">Originais intactos no tablet. Estado de auditoria limpo: use "Varrer Pendentes" para avaliar do zero.</span>
+          <span style="color:var(--text-muted);">Originais intactos no tablet. Estado de auditoria limpo: use "Verificar etapas 1-3" para avaliar do zero.</span>
           ${state.resetReport.preserved.slice(0, 10).map((f) => `<div style="word-break:break-all;">Preservado: ${escapeHtml(f.path || f.fileName || '')}</div>`).join('')}
           ${state.resetReport.errors.slice(0, 10).map((e) => `<div style="word-break:break-all;">Erro: ${escapeHtml(e.path || '')} — ${escapeHtml(e.message || '')}</div>`).join('')}
         </div>
@@ -448,6 +480,19 @@ export function mountLibraryOcrAuditView({
       state.outputDir = resetPdfOutputDirPreference();
       onToast(`Pasta de destino restaurada para o padrão: ${DEFAULT_PDF_OUTPUT_DIR}.`);
       renderControls();
+    });
+
+    controlsEl.querySelector('#lib-ocr-rtl')?.addEventListener('change', (ev) => {
+      state.rightToLeft = Boolean(ev.target.checked);
+    });
+
+    controlsEl.querySelector('#lib-ocr-separator-batch')?.addEventListener('click', () => {
+      startSpreadSeparatorBatch({
+        personalFilter: state.personalFilter,
+        searchQuery: state.searchQuery,
+        limit: state.ocrBatchLimit,
+        rightToLeft: state.rightToLeft
+      });
     });
 
     controlsEl.querySelector('#lib-ocr-ai-batch')?.addEventListener('click', () => {
@@ -521,10 +566,9 @@ export function mountLibraryOcrAuditView({
     if (!tabsEl) return;
     const c = state.counts;
     const tabs = [
-      { id: 'vertical_text', label: `Texto Vertical (${formatNumber(c.needsRotation)})` },
-      { id: 'double_pages', label: `Páginas Duplas (${formatNumber(c.hasSpread)})` },
-      { id: 'needs_ocr', label: `Precisam OCR (${formatNumber(c.needsOcr)})` },
-      { id: 'needs_ai', label: `Enviar p/ IA (${formatNumber(c.needsAi)})` },
+      { id: 'stage1_rotated_spread', label: `1. Folha dupla girada (${formatNumber(c.stage1RotatedSpread)})` },
+      { id: 'stage2_double_pages', label: `2. Páginas duplas (${formatNumber(c.stage2DoublePages)}${c.uncertainSpread ? ` + ${formatNumber(c.uncertainSpread)} dúvida` : ''})` },
+      { id: 'stage3_native_ocr', label: `3. OCR nativo / IA (${formatNumber(c.stage3NativeOcr)}${c.uncertainSpread ? ` + ${formatNumber(c.uncertainSpread)} dúvida` : ''})` },
       { id: 'ready', label: `Já Prontos (${formatNumber(c.ready)})` },
       { id: 'unchecked', label: `A Verificar (${formatNumber(c.pendingAuditTotal)})` },
       { id: 'all', label: `Todos PDFs (${formatNumber(c.totalPdfs)})` }
@@ -539,7 +583,7 @@ export function mountLibraryOcrAuditView({
     renderReadyFilters();
     tabsEl.querySelectorAll('[data-ocr-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const next = btn.getAttribute('data-ocr-tab') || 'vertical_text';
+        const next = btn.getAttribute('data-ocr-tab') || 'stage1_rotated_spread';
         if (next === state.subTab) return;
         state.subTab = next;
         state.visibleLimit = RENDER_PAGE_SIZE;
@@ -557,12 +601,11 @@ export function mountLibraryOcrAuditView({
       readyFiltersEl.innerHTML = '';
       return;
     }
-    const readyItems = state.items.filter((it) => it.ocrStatus === 'digital' || it.ocrStatus === 'ocr_cached');
+    const readyItems = state.items.filter((it) => it.ready);
     const chips = [
       { id: 'digital', label: 'Digital', count: readyItems.filter((it) => it.ocrStatus === 'digital').length },
       { id: 'ocr_cached', label: 'OCR off-line concluído', count: readyItems.filter((it) => it.ocrStatus === 'ocr_cached').length },
-      { id: 'vertical', label: 'Com texto vertical', count: readyItems.filter((it) => it.needsRotation).length },
-      { id: 'spread', label: 'Com páginas duplas', count: readyItems.filter((it) => it.hasSpreadPages).length }
+      { id: 'single_vertical', label: 'Página simples vertical (sem virar)', count: readyItems.filter((it) => it.singleVerticalPagesCount > 0).length }
     ];
     readyFiltersEl.innerHTML = [
       `<span style="font-size:12px;color:var(--text-muted);align-self:center;">Filtrar prontos:</span>`,
@@ -602,16 +645,16 @@ export function mountLibraryOcrAuditView({
     const filtered = getFilteredItems();
     if (!filtered.length) {
       let hint = 'Nenhum PDF encontrado nesta aba com os filtros atuais.';
-      if (state.subTab === 'vertical_text') {
-        hint = 'Nenhum PDF com texto na vertical detectado neste filtro. Se os PDFs foram analisados antes da correção, toque em "Reverificar Todos" acima.';
-      } else if (state.subTab === 'double_pages') {
-        hint = 'Nenhum PDF com páginas duplas pendente neste filtro.';
-      } else if (state.subTab === 'needs_ocr' && state.counts.pendingAuditTotal > 0) {
-        hint = 'Toque em "Varrer Pendentes" acima para identificar automaticamente quais arquivos precisam de OCR.';
+      if (state.subTab === 'stage1_rotated_spread') {
+        hint = 'Nenhuma folha dupla girada na vertical neste filtro. Página simples com texto vertical não entra nesta etapa.';
+      } else if (state.subTab === 'stage2_double_pages') {
+        hint = 'Nenhuma folha dupla confirmada ou duvidosa pendente neste filtro.';
+      } else if (state.subTab === 'stage3_native_ocr') {
+        hint = state.counts.pendingAuditTotal > 0
+          ? 'Toque em "Verificar etapas 1-3" acima. A verificação do OCR nativo é a última etapa.'
+          : 'Nenhum PDF aguardando OCR/texto ou revisão de folha duvidosa pela IA gratuita.';
       } else if (state.subTab === 'ready' && state.readyFilters.size) {
         hint = 'Nenhum livro já pronto combina com todos os subfiltros marcados. Desmarque algum filtro acima para ampliar.';
-      } else if (state.subTab === 'needs_ai') {
-        hint = 'Nenhum PDF na fila de correção por IA. Texto vertical, páginas duplas, sem OCR e falhas aparecem aqui após a varredura.';
       }
       listEl.innerHTML = `<div class="lib-empty-card"><p>${escapeHtml(hint)}</p></div>`;
       return;
@@ -643,13 +686,21 @@ export function mountLibraryOcrAuditView({
           </div>
 
           <div class="lib-ai-row-actions">
-            ${(item.aiQueue || item.ocrStatus === 'needs_ai' || item.ocrStatus === 'needs_ocr' || item.needsRotation || item.hasSpreadPages) ? `
-              <button type="button" class="lib-btn lib-btn--sm lib-btn--primary" data-ocr-ai="${idx}" ${(!hasFreeKey || jobBusy || isRowBusy) ? 'disabled' : ''} title="${hasFreeKey ? 'Corrigir texto vertical, páginas duplas ou sem OCR usando somente créditos gratuitos; nada é corrigido pelo tablet' : 'Configure a chave gratuita (Free Tier) em Configurações → IA — este fluxo nunca usa a instância paga'}">
+            ${item.separatorQueue ? `
+              <button type="button" class="lib-btn lib-btn--sm lib-btn--primary" data-ocr-separate="${idx}" ${(jobBusy || isRowBusy) ? 'disabled' : ''} title="Etapas 1 e 2: girar folha dupla girada primeiro e separar somente folhas confirmadas; dúvida fica inteira">
+                <span>Separar duplas</span>
+              </button>
+            ` : ''}
+            ${(item.aiQueue && !item.separatorQueue) ? `
+              <button type="button" class="lib-btn lib-btn--sm lib-btn--primary" data-ocr-ai="${idx}" ${(!hasFreeKey || jobBusy || isRowBusy) ? 'disabled' : ''} title="${hasFreeKey ? 'Etapa 3: corrigir falta de OCR/texto ou folha duvidosa usando somente créditos gratuitos' : 'Configure a chave gratuita (Free Tier) em Configurações → IA — este fluxo nunca usa a instância paga'}">
                 <span>Enviar p/ IA (gratuito)</span>
               </button>
             ` : ''}
+            ${(item.aiQueue && item.separatorQueue) ? `
+              <span style="font-size:11.5px;color:var(--text-muted);">Etapa 3 depois de separar</span>
+            ` : ''}
 
-            <button type="button" class="lib-btn lib-btn--sm" data-ocr-recheck="${idx}" ${jobBusy || isRowBusy ? 'disabled' : ''} title="Reverificar texto vertical, páginas duplas e OCR off-line">
+            <button type="button" class="lib-btn lib-btn--sm" data-ocr-recheck="${idx}" ${jobBusy || isRowBusy ? 'disabled' : ''} title="Reverificar as etapas 1, 2 e 3, nesta ordem">
               ${busyKind === 'recheck' ? 'Checando...' : 'Checar'}
             </button>
 
@@ -703,10 +754,11 @@ export function mountLibraryOcrAuditView({
       rebuildItemsIndex();
 
       // Seleciona automaticamente uma aba com itens se a aba inicial estiver vazia
-      if (state.subTab === 'vertical_text' && state.counts.needsRotation === 0) {
-        if (state.counts.hasSpread > 0) state.subTab = 'double_pages';
-        else if (state.counts.needsOcr > 0) state.subTab = 'needs_ocr';
+      if (state.subTab === 'stage1_rotated_spread' && state.counts.stage1RotatedSpread === 0) {
+        if (state.counts.stage2DoublePages > 0 || state.counts.uncertainSpread > 0) state.subTab = 'stage2_double_pages';
+        else if (state.counts.stage3NativeOcr > 0) state.subTab = 'stage3_native_ocr';
         else if (state.counts.pendingAuditTotal > 0) state.subTab = 'unchecked';
+        else if (state.counts.ready > 0) state.subTab = 'ready';
       }
     } catch (err) {
       if (!destroyed) onToast((err && err.message) || 'Erro ao carregar auditoria de PDFs.');
@@ -757,6 +809,15 @@ export function mountLibraryOcrAuditView({
     }
 
     const filtered = getFilteredItems();
+
+    const separateBtn = ev.target.closest('[data-ocr-separate]');
+    if (separateBtn) {
+      const item = filtered[Number(separateBtn.getAttribute('data-ocr-separate'))];
+      if (item) {
+        startSpreadSeparatorForBook(item, { rightToLeft: state.rightToLeft });
+      }
+      return;
+    }
 
     const aiBtn = ev.target.closest('[data-ocr-ai]');
     if (aiBtn) {
@@ -813,19 +874,13 @@ export function mountLibraryOcrAuditView({
       if (upd && upd.path) {
         const existing = itemsByKey.get(normalizePdfPathKey(upd.path));
         if (existing) {
-          existing.ocrStatus = upd.ocrStatus || existing.ocrStatus;
-          existing.hasSpreadPages = Boolean(upd.hasSpreadPages);
-          existing.spreadPagesCount = Number(upd.spreadPagesCount) || 0;
-          existing.needsRotation = Boolean(upd.needsRotation);
-          existing.rotatedPagesCount = Number(upd.rotatedPagesCount) || 0;
-          existing.rotationChecked = upd.rotationChecked !== undefined ? Boolean(upd.rotationChecked) : true;
-          existing.needsLayoutFix = Boolean(existing.needsRotation || existing.hasSpreadPages);
-          existing.failedPages = Number(upd.failedPages) || 0;
-          if (upd.pageCount > 0) existing.auditPageCount = upd.pageCount;
-          if (upd.note) existing.auditNote = upd.note;
           existing.audit = existing.audit
             ? { ...existing.audit, ...upd }
             : { ...upd };
+          Object.assign(existing, classifyPdfAudit(existing, existing.audit));
+          existing.failedPages = Number(upd.failedPages) || 0;
+          if (upd.pageCount > 0) existing.auditPageCount = upd.pageCount;
+          if (upd.note) existing.auditNote = upd.note;
           recomputeCountsFromItems();
           renderStats();
           renderTabs();

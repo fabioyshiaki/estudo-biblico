@@ -5,9 +5,10 @@
  * - Indexação off-line em segundo plano (0 tokens, Pausar / Retomar / Parar) no cache SQLite dedicado
  * - Auditoria off-line de OCR, orientação incorreta e páginas duplas (inclusive releitura dos já feitos)
  * - Marcação persistente de status (`markPdfAuditStatus`) para falhas de leitura e originais corrigidos
- * - Correção de texto vertical, páginas duplas e sem OCR SOMENTE por IA gratuita:
- *   o tablet apenas detecta (auditoria) e monta o PDF refluído com o texto da IA;
- *   a correção geométrica local foi desligada (cortava páginas simples ao meio)
+ * - Três tarefas preliminares, nesta ordem: (1) folha dupla girada na
+ *   vertical (girar primeiro), (2) separar páginas duplas confirmadas com o
+ *   separador conservador, (3) verificar OCR nativo; sem OCR/texto e dúvidas
+ *   vão para a IA gratuita. Página simples vertical nunca é virada/cortada.
  * - Leitura de sumário nativo (Outline) e divisão temporária em cache privada
  */
 
@@ -440,21 +441,43 @@ export async function saveAiOcrPageText(path, pageNumber, text, { boxesJson = '[
   });
 }
 
-export const LOCAL_GEOMETRIC_FIX_DISABLED_MSG =
-  'A correção geométrica pelo tablet foi desligada porque cortava páginas simples ao meio. ' +
-  'Texto vertical, páginas duplas e sem OCR agora são corrigidos somente pela IA gratuita, na fila "Enviar p/ IA".';
+export const SINGLE_VERTICAL_NOT_ROTATED_MSG =
+  'Página simples com texto na vertical não é virada automaticamente. ' +
+  'A etapa de texto na vertical trata somente folha dupla girada: girar primeiro e separar depois.';
 
 /**
- * DESLIGADO: girar/separar páginas pelo motor nativo cortou páginas simples
- * verticais ao meio (caso "Entendendo as Religiões Seculares"). Nenhum fluxo
- * pode chamar a correção geométrica local; a correção é só por IA gratuita.
+ * Separador conservador de páginas duplas confirmadas (etapas 1 e 2).
+ * Folha dupla girada é girada primeiro e separada depois; folha duvidosa
+ * fica inteira e é reportada. Página simples vertical nunca é cortada.
+ * Salva na pasta de destino escolhida, registra na Biblioteca herdando a
+ * classificação Pessoal e oculta o original somente sem folhas duvidosas.
  */
-export async function fixPdfOrientationAndSpreads() {
-  throw new Error(LOCAL_GEOMETRIC_FIX_DISABLED_MSG);
+export async function splitDoublePagesToNewPdf(path, {
+  rightToLeft = false,
+  outputDir = '',
+  categoryPath = ''
+} = {}) {
+  const plugin = requirePlugin();
+  if (typeof plugin.splitDoublePagesToNewPdf !== 'function') {
+    throw new Error('Separador de páginas duplas disponível apenas no APK Android atualizado.');
+  }
+  const res = await plugin.splitDoublePagesToNewPdf({
+    path: String(path || ''),
+    rightToLeft: Boolean(rightToLeft),
+    outputDir: normalizePdfOutputDir(outputDir) || getEffectivePdfOutputDir(),
+    categoryPath: String(categoryPath || '')
+  });
+  if (res && res.created) {
+    invalidateLibraryCache({ keepCovers: true });
+  }
+  return res;
 }
 
-export async function splitDoublePagesToNewPdf() {
-  throw new Error(LOCAL_GEOMETRIC_FIX_DISABLED_MSG);
+export async function fixPdfOrientationAndSpreads(path, options = {}) {
+  if (options && options.splitDoublePages === false) {
+    throw new Error(SINGLE_VERTICAL_NOT_ROTATED_MSG);
+  }
+  return splitDoublePagesToNewPdf(path, options);
 }
 
 /** Páginas já transcritas pela IA (cache local), para retomar livros longos. */
