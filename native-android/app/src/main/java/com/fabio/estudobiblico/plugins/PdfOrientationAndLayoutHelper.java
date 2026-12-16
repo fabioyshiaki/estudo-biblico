@@ -95,6 +95,14 @@ public final class PdfOrientationAndLayoutHelper {
         public final float crossingRatio;
         /** Densidade de tinta das metades (referência p/ a calha). */
         public final float sideInkDensity;
+        /**
+         * Bordas internas do conteúdo (frações da folha girada): fim da
+         * tinta da metade esquerda e início da tinta da direita. O corte
+         * usa essas bordas com margem de segurança e nunca invade texto;
+         * -1 quando não medido.
+         */
+        public final float leftContentRightFraction;
+        public final float rightContentLeftFraction;
 
         public SpreadContentResult(
             boolean confirmed,
@@ -169,6 +177,34 @@ public final class PdfOrientationAndLayoutHelper {
             float crossingRatio,
             float sideInkDensity
         ) {
+            this(confirmed, uncertain, gutterFraction, centerInkDensity,
+                leftInkShare, rightInkShare, reason, confidenceScore,
+                leftOcrLetters, rightOcrLetters, blankHalfSide,
+                trimLeftFraction, trimRightFraction, trimTopFraction,
+                trimBottomFraction, crossingRatio, sideInkDensity, -1f, -1f);
+        }
+
+        public SpreadContentResult(
+            boolean confirmed,
+            boolean uncertain,
+            float gutterFraction,
+            float centerInkDensity,
+            float leftInkShare,
+            float rightInkShare,
+            String reason,
+            float confidenceScore,
+            int leftOcrLetters,
+            int rightOcrLetters,
+            int blankHalfSide,
+            float trimLeftFraction,
+            float trimRightFraction,
+            float trimTopFraction,
+            float trimBottomFraction,
+            float crossingRatio,
+            float sideInkDensity,
+            float leftContentRightFraction,
+            float rightContentLeftFraction
+        ) {
             this.confirmed = confirmed;
             this.uncertain = uncertain;
             this.gutterFraction = Math.max(0.42f, Math.min(0.58f, gutterFraction));
@@ -186,6 +222,10 @@ public final class PdfOrientationAndLayoutHelper {
             this.trimBottomFraction = Math.max(0f, Math.min(0.20f, trimBottomFraction));
             this.crossingRatio = Math.max(0f, Math.min(1f, crossingRatio));
             this.sideInkDensity = Math.max(0f, sideInkDensity);
+            this.leftContentRightFraction = leftContentRightFraction < 0f
+                ? -1f : Math.max(0f, Math.min(1f, leftContentRightFraction));
+            this.rightContentLeftFraction = rightContentLeftFraction < 0f
+                ? -1f : Math.max(0f, Math.min(1f, rightContentLeftFraction));
         }
     }
 
@@ -345,6 +385,49 @@ public final class PdfOrientationAndLayoutHelper {
             left0, top0, Math.min(right1, frac + ov), bottom1);
         PDRectangle right = computeVisualRect(box, rotDeg,
             Math.max(left0, frac - ov), top0, right1, bottom1);
+        return new PDRectangle[] { left, right };
+    }
+
+    /**
+     * Metades com margem de segurança ao redor do conteúdo: a folga do
+     * corte (overlap) só anda dentro do vão branco entre as bordas de
+     * tinta das duas metades, sem invadir o texto do outro lado nem
+     * deixar fatia da página vizinha. Sem bordas medidas, cai no corte
+     * pela calha com overlap reduzido.
+     */
+    public static PDRectangle[] computeVisualLeftRightRectsSafe(
+        PDRectangle box, int rotDeg, float splitFraction, float overlap,
+        float trimLeft, float trimRight, float trimTop, float trimBottom,
+        float leftContentRight, float rightContentLeft
+    ) {
+        float frac = Math.max(0.40f, Math.min(0.60f, splitFraction));
+        float ov = Math.max(0f, Math.min(0.03f, overlap));
+        float left0 = Math.max(0f, Math.min(0.25f, trimLeft));
+        float right1 = 1f - Math.max(0f, Math.min(0.25f, trimRight));
+        float top0 = Math.max(0f, Math.min(0.20f, trimTop));
+        float bottom1 = 1f - Math.max(0f, Math.min(0.20f, trimBottom));
+        if (right1 - left0 < 0.50f) { left0 = 0f; right1 = 1f; }
+        if (bottom1 - top0 < 0.60f) { top0 = 0f; bottom1 = 1f; }
+        float margin = 0.006f; // folga mínima ao redor da caixa de texto
+        float leftEnd = frac + ov;
+        float rightStart = frac - ov;
+        if (leftContentRight >= 0f && rightContentLeft >= 0f
+            && rightContentLeft > leftContentRight) {
+            // Garante o texto inteiro de cada lado + margem, mas o corte
+            // nunca passa da borda de tinta da página vizinha.
+            leftEnd = Math.max(frac, Math.min(rightContentLeft - margin * 0.5f,
+                Math.max(leftEnd, leftContentRight + margin)));
+            rightStart = Math.min(frac, Math.max(leftContentRight + margin * 0.5f,
+                Math.min(rightStart, rightContentLeft - margin)));
+            if (leftEnd <= left0 + 0.20f || rightStart >= right1 - 0.20f) {
+                leftEnd = frac + ov;
+                rightStart = frac - ov;
+            }
+        }
+        PDRectangle left = computeVisualRect(box, rotDeg,
+            left0, top0, Math.min(right1, leftEnd), bottom1);
+        PDRectangle right = computeVisualRect(box, rotDeg,
+            Math.max(left0, rightStart), top0, right1, bottom1);
         return new PDRectangle[] { left, right };
     }
 
@@ -569,10 +652,19 @@ public final class PdfOrientationAndLayoutHelper {
         int trimB = 0;
         int maxTrimX = Math.round(bw * 0.20f);
         int maxTrimY = Math.round(bh * 0.12f);
-        while (trimL < maxTrimX && columnInkDensity(ink, bw, bh, trimL) >= 0.55f) trimL++;
-        while (trimR < maxTrimX && columnInkDensity(ink, bw, bh, bw - 1 - trimR) >= 0.55f) trimR++;
-        while (trimT < maxTrimY && rowInkDensity(ink, bw, trimT) >= 0.55f) trimT++;
-        while (trimB < maxTrimY && rowInkDensity(ink, bw, bh - 1 - trimB) >= 0.55f) trimB++;
+        // Aparo sólido só em faixa UNIFORME: foto/capa escura tem coluna
+        // densa mas variada (desvio alto) e não pode ser comida como se
+        // fosse faixa de scanner (caso real: capa cortada dos dois lados).
+        float[][] solidColStats = axisLuminanceStats(lums, bw, bh, true);
+        float[][] solidRowStats = axisLuminanceStats(lums, bw, bh, false);
+        while (trimL < maxTrimX && columnInkDensity(ink, bw, bh, trimL) >= 0.55f
+            && solidColStats[1][trimL] <= 40f) trimL++;
+        while (trimR < maxTrimX && columnInkDensity(ink, bw, bh, bw - 1 - trimR) >= 0.55f
+            && solidColStats[1][bw - 1 - trimR] <= 40f) trimR++;
+        while (trimT < maxTrimY && rowInkDensity(ink, bw, trimT) >= 0.55f
+            && solidRowStats[1][trimT] <= 40f) trimT++;
+        while (trimB < maxTrimY && rowInkDensity(ink, bw, bh - 1 - trimB) >= 0.55f
+            && solidRowStats[1][bh - 1 - trimB] <= 40f) trimB++;
 
         // Faixa CINZA MÉDIA/gradiente de scanner (caso real: faixa cinza na
         // borda direita que continuava nas páginas geradas): luminância
@@ -585,8 +677,8 @@ public final class PdfOrientationAndLayoutHelper {
         // o aparo não come margem nem texto.
         int paperLum = paperLuminance(lumHist, pixels.length);
         if (paperLum >= 150) {
-            float[][] colStats = axisLuminanceStats(lums, bw, bh, true);
-            float[][] rowStats = axisLuminanceStats(lums, bw, bh, false);
+            float[][] colStats = solidColStats;
+            float[][] rowStats = solidRowStats;
             trimL = extendGrayBandTrim(colStats, trimL, 1, maxTrimX, paperLum);
             trimR = extendGrayBandTrim(colStats, trimR, -1, maxTrimX, paperLum);
             trimT = extendGrayBandTrim(rowStats, trimT, 1, maxTrimY, paperLum);
@@ -594,10 +686,14 @@ public final class PdfOrientationAndLayoutHelper {
         }
         if (bw - trimL - trimR < bw * 0.55f) { trimL = 0; trimR = 0; }
         if (bh - trimT - trimB < bh * 0.70f) { trimT = 0; trimB = 0; }
-        float trimLeftFrac = (float) (x0 + trimL) / (float) w;
-        float trimRightFrac = (float) (w - (x0 + bw - trimR)) / (float) w;
-        float trimTopFrac = (float) (y0 + trimT) / (float) h;
-        float trimBottomFrac = (float) (h - (y0 + bh - trimB)) / (float) h;
+        // Margem de segurança do aparo: recua um pouco para fora do
+        // conteúdo detectado. Preferimos uma franja fina da faixa a
+        // comer margem/texto; o revisor aponta faixa restante e o
+        // reparo reapara, mas texto cortado não volta.
+        float trimLeftFrac = Math.max(0f, (float) (x0 + trimL) / (float) w - 0.004f);
+        float trimRightFrac = Math.max(0f, (float) (w - (x0 + bw - trimR)) / (float) w - 0.004f);
+        float trimTopFrac = Math.max(0f, (float) (y0 + trimT) / (float) h - 0.005f);
+        float trimBottomFrac = Math.max(0f, (float) (h - (y0 + bh - trimB)) / (float) h - 0.005f);
         if (trimL + trimR + trimT + trimB > 0) {
             int nbw = bw - trimL - trimR;
             int nbh = bh - trimT - trimB;
@@ -636,6 +732,23 @@ public final class PdfOrientationAndLayoutHelper {
             }
         }
 
+        // Sombra/linha da lombada e faixa residual de topo/base não são
+        // texto atravessando o centro: coluna/linha quase toda escura é
+        // artefato físico da digitalização. Sem excluir, a sombra
+        // deslocava a calha para a borda dela e inflava a densidade
+        // central, fazendo o miolo resistir mesmo com padrão forte
+        // (caso real: 31 folhas paisagem restantes).
+        boolean[] shadowCol = new boolean[bw];
+        for (int x = 0; x < bw; x++) {
+            shadowCol[x] = (float) colInk[x] / (float) Math.max(1, bh) >= 0.45f;
+        }
+        boolean[] shadowRow = new boolean[bh];
+        for (int y = 0; y < bh; y++) {
+            shadowRow[y] = (float) rowInk[y] / (float) Math.max(1, bw) >= 0.45f;
+        }
+        int[] colInkAdj = new int[bw];
+        for (int x = 0; x < bw; x++) colInkAdj[x] = shadowCol[x] ? 0 : colInk[x];
+
         // Procura a calha mais vazia entre 38% e 62% da região útil (após
         // aparar faixa de scanner, a calha real pode sair do centro exato),
         // com preferência suave pelo centro.
@@ -648,7 +761,7 @@ public final class PdfOrientationAndLayoutHelper {
             int sum = 0;
             int n = 0;
             for (int x = Math.max(0, cx - bandHalf); x <= Math.min(bw - 1, cx + bandHalf); x++) {
-                sum += colInk[x];
+                sum += colInkAdj[x];
                 n++;
             }
             float density = (float) sum / (float) Math.max(1, n * bh);
@@ -672,7 +785,7 @@ public final class PdfOrientationAndLayoutHelper {
                 int sum = 0;
                 int n = 0;
                 for (int x = Math.max(0, cx - bandHalf); x <= Math.min(bw - 1, cx + bandHalf); x++) {
-                    sum += colInk[x];
+                    sum += colInkAdj[x];
                     n++;
                 }
                 colDensity[cx] = (float) sum / (float) Math.max(1, n * bh);
@@ -721,12 +834,13 @@ public final class PdfOrientationAndLayoutHelper {
                     if (x > rightMaxX) rightMaxX = x;
                     if (y < rightMinY) rightMinY = y;
                     if (y > rightMaxY) rightMaxY = y;
-                } else if (x >= center0 && x <= center1) {
+                } else if (x >= center0 && x <= center1
+                    && !shadowCol[x] && !shadowRow[y]) {
                     centerInk++;
                     rowCenter++;
                 }
             }
-            if (rowInk[y] > Math.max(4, bw * 0.012f)) {
+            if (!shadowRow[y] && rowInk[y] > Math.max(4, bw * 0.012f)) {
                 bodyRows++;
                 if (rowCenter > Math.max(2, (center1 - center0 + 1) * 0.10f)) crossingRows++;
             }
@@ -740,6 +854,10 @@ public final class PdfOrientationAndLayoutHelper {
             (float) Math.max(1, (leftEnd + (bw - rightStart)) * bh);
         float crossingRatio = bodyRows > 0 ? (float) crossingRows / (float) bodyRows : 1f;
         float gutter = (float) (x0 + trimL + bestX) / (float) w;
+        float leftContentRightFrac = leftMaxX >= 0
+            ? (float) (x0 + trimL + leftMaxX + 1) / (float) w : -1f;
+        float rightContentLeftFrac = rightMinX < bw
+            ? (float) (x0 + trimL + rightMinX) / (float) w : -1f;
 
         boolean bothHalvesHaveContent = leftShare >= 0.20f && rightShare >= 0.20f &&
             Math.min(leftShare, rightShare) >= Math.max(leftShare, rightShare) * 0.34f;
@@ -795,7 +913,8 @@ public final class PdfOrientationAndLayoutHelper {
                 leftShare, rightShare, "duas metades com conteúdo e calha central confirmadas",
                 Math.max(score, 0.72f), 0, 0, -1,
                 trimLeftFrac, trimRightFrac, trimTopFrac, trimBottomFrac,
-                crossingRatio, sideDensity);
+                crossingRatio, sideDensity,
+                leftContentRightFrac, rightContentLeftFrac);
         }
         if (sparseBothHalves && gutterIsPristine && blocksAreCoherent) {
             return new SpreadContentResult(true, false, gutter, centerDensity,
@@ -803,7 +922,8 @@ public final class PdfOrientationAndLayoutHelper {
                 "folha esparsa com conteúdo nas duas metades e calha central limpa",
                 Math.max(score, 0.68f), 0, 0, -1,
                 trimLeftFrac, trimRightFrac, trimTopFrac, trimBottomFrac,
-                crossingRatio, sideDensity);
+                crossingRatio, sideDensity,
+                leftContentRightFrac, rightContentLeftFrac);
         }
         if (blankHalfCoherent && gutterIsClear && crossingRatio <= 0.12f
             && (bookContext || spineEvidence)) {
@@ -814,7 +934,8 @@ public final class PdfOrientationAndLayoutHelper {
                     : "página dupla com a metade direita em branco e calha central confirmada",
                 Math.max(score, 0.70f), 0, 0, blankHalfSide,
                 trimLeftFrac, trimRightFrac, trimTopFrac, trimBottomFrac,
-                crossingRatio, sideDensity);
+                crossingRatio, sideDensity,
+                leftContentRightFrac, rightContentLeftFrac);
         }
 
         String reason;
@@ -831,7 +952,8 @@ public final class PdfOrientationAndLayoutHelper {
         return new SpreadContentResult(false, true, gutter, centerDensity,
             leftShare, rightShare, reason, score, 0, 0, blankHalfSide,
             trimLeftFrac, trimRightFrac, trimTopFrac, trimBottomFrac,
-            crossingRatio, sideDensity);
+            crossingRatio, sideDensity,
+            leftContentRightFrac, rightContentLeftFrac);
     }
 
     private static float columnInkDensity(boolean[] ink, int bw, int bh, int x) {
@@ -922,9 +1044,12 @@ public final class PdfOrientationAndLayoutHelper {
             float mean = stats[0][idx];
             float std = stats[1][idx];
             float darkFrac = stats[2][idx];
-            boolean strongBand = mean <= paperLum - 14f && std <= 42f && darkFrac <= 0.04f;
+            // darkFrac apertado: coluna com início de texto (sumário
+            // encostado na borda) tem pixel escuro e para o aparo antes
+            // de comer a primeira letra ("resentação" no caso real).
+            boolean strongBand = mean <= paperLum - 14f && std <= 42f && darkFrac <= 0.015f;
             boolean gradientTail = trim - bandStart >= Math.max(3, len / 250)
-                && mean <= paperLum - 7f && std <= 32f && darkFrac <= 0.025f;
+                && mean <= paperLum - 7f && std <= 32f && darkFrac <= 0.010f;
             if (!strongBand && !gradientTail) break;
             trim++;
         }
@@ -1067,7 +1192,8 @@ public final class PdfOrientationAndLayoutHelper {
                     Math.max(score, 0.80f), leftLetters, rightLetters,
                     ink.blankHalfSide, ink.trimLeftFraction, ink.trimRightFraction,
                     ink.trimTopFraction, ink.trimBottomFraction,
-                    ink.crossingRatio, ink.sideInkDensity);
+                    ink.crossingRatio, ink.sideInkDensity,
+                    ink.leftContentRightFraction, ink.rightContentLeftFraction);
             }
             // Tinta duvidosa, mas OCR prova duas páginas e a calha não está
             // atravessada: confirma. Esparsa/branco sem tinta confirmada só
@@ -1084,7 +1210,8 @@ public final class PdfOrientationAndLayoutHelper {
                     score, leftLetters, rightLetters, blankSide,
                     ink.trimLeftFraction, ink.trimRightFraction,
                     ink.trimTopFraction, ink.trimBottomFraction,
-                    ink.crossingRatio, ink.sideInkDensity);
+                    ink.crossingRatio, ink.sideInkDensity,
+                    ink.leftContentRightFraction, ink.rightContentLeftFraction);
             }
             String reason = ink.confirmed
                 ? "uma das metades não tem texto de página confirmado por OCR local ("
@@ -1095,7 +1222,8 @@ public final class PdfOrientationAndLayoutHelper {
                 reason, score, leftLetters, rightLetters, ink.blankHalfSide,
                 ink.trimLeftFraction, ink.trimRightFraction,
                 ink.trimTopFraction, ink.trimBottomFraction,
-                ink.crossingRatio, ink.sideInkDensity);
+                ink.crossingRatio, ink.sideInkDensity,
+                ink.leftContentRightFraction, ink.rightContentLeftFraction);
         } catch (Throwable ignored) {
             return ink;
         } finally {

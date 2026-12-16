@@ -87,6 +87,9 @@ import {
   markPdfAuditStatus,
   listPdfAuditStatuses,
   correctPdfLocally,
+  reviewCorrectedPdf,
+  isCorrectedPdfBook,
+  getPdfReviewedBadge,
   controlLocalPdfCorrection,
   getEffectivePdfOutputDir
 } from '../formats/library-pdf-ocr-service.js';
@@ -615,7 +618,9 @@ export async function loadPdfBooksWithAudit({
     separatorOnlyQueue: 0,
     partialCorrection: 0,
     uncertainSpread: 0,
-    singleVertical: 0
+    singleVertical: 0,
+    correctedBooks: 0,
+    reviewedApproved: 0
   };
 
   const merged = books.map((book) => {
@@ -652,11 +657,16 @@ export async function loadPdfBooksWithAudit({
       counts.needsLocal++;
       counts.needsAi++; // compatibilidade com a UI atual (fila local)
     }
+    // Revisor: somente livros já corrigidos pelo app, nunca o acervo todo.
+    if (isCorrectedPdfBook(book)) counts.correctedBooks++;
+    if (getPdfReviewedBadge(book.path)) counts.reviewedApproved++;
 
     return {
       ...book,
       audit,
       ...cls,
+      isCorrectedBook: isCorrectedPdfBook(book),
+      reviewedApproved: Boolean(getPdfReviewedBadge(book.path)),
       failedPages: cls.failedPages,
       auditPageCount: Number(audit && audit.pageCount) || Number(book.totalPages) || 0,
       sheetReportSummary: cleanStatusMsg(audit && audit.sheetReportSummary, ''),
@@ -1080,6 +1090,11 @@ async function runSeparatorForBook(book, { rightToLeft = false } = {}) {
 
 export async function startSpreadSeparatorForBook(book, { rightToLeft = false } = {}) {
   if (!book || !book.path || jobState.running) return false;
+  // Livro sem texto: separar sozinho gerava PDF sem camada de texto
+  // (caso real Resenha). A ação individual agora faz 1→2→3 completa.
+  if (book.needsLocalText || book.stage3NativeOcr || book.missingTextLayer) {
+    return startLocalCorrectionForBook(book, { rightToLeft });
+  }
   if (!book.separatorQueue) {
     eventBus.emit(EVENTS.TOAST,
       'Este livro não tem folha dupla confirmada para separar. Folha duvidosa não é cortada; use a correção local/manual.');
@@ -1653,6 +1668,192 @@ export async function startAiOcrRecoveryForBook(book, options = {}) {
 
 export async function startAiOcrRecoveryBatch(options = {}) {
   return startLocalCorrectionBatch(options);
+}
+
+// ============================================================================
+// 5. REVISOR DOS CORRIGIDOS
+// Somente livros que já passaram pela correção (virar duplas, duplas,
+// OCR) — nunca a biblioteca inteira. Confere o PDF gerado página por
+// página, tenta reparar a partir do original vinculado em ciclo
+// limitado e só o não resolvido vai para a edição manual com
+// folha/motivo. Reparo que não melhora é descartado pelo nativo.
+// ============================================================================
+
+async function runReviewForBook(book, bgTask, { rightToLeft = false } = {}) {
+  const title = book.title || book.fileName || 'PDF';
+  const res = await reviewCorrectedPdf(book, {
+    rightToLeft,
+    outputDir: getEffectivePdfOutputDir(),
+    categoryPath: book.categoryPath || '',
+    onProgress: (data) => {
+      const page = Number(data && data.page) || 0;
+      const totalPages = Number(data && data.totalPages) || 0;
+      const stage = cleanStatusMsg(data && data.stage, 'conferindo o livro corrigido');
+      jobState.currentPage = page;
+      jobState.currentBookPages = totalPages;
+      jobState.statusMsg = `Revisor: ${stage || title}`;
+      bgTask.update({
+        currentItem: totalPages > 0 ? `${title} • Pág. ${page}/${totalPages}` : title,
+        detail: jobState.statusMsg
+      });
+      notifyJobListeners();
+    }
+  });
+  if (res && res.repaired) jobState.catalogMutatedSeq += 1;
+  const reportLines = Array.isArray(res && res.reviewReport)
+    ? res.reviewReport.slice(0, 6) : [];
+  pushJobLog({
+    ok: Boolean(res && res.approved),
+    title,
+    detail: [cleanStatusMsg(res && res.message,
+      'Revisor: o corrigido ainda tem pendência para edição manual. Não é livro pronto.'),
+      ...reportLines].join(' • ')
+  });
+  return res;
+}
+
+/** Revisa um livro já corrigido (individual). */
+export async function startReviewCorrectedForBook(book, { rightToLeft = false } = {}) {
+  if (!book || !book.path || jobState.running) return false;
+  if (!isCorrectedPdfBook(book)) {
+    eventBus.emit(EVENTS.TOAST,
+      'O revisor só roda em livro que já passou pela correção (virar duplas, duplas e OCR).');
+    return false;
+  }
+  const title = book.title || book.fileName || 'PDF';
+  const bgTask = beginLocalCorrectionJob({
+    title: `Revisor dos corrigidos: ${title}`,
+    total: 1,
+    detail: 'Conferindo o PDF corrigido página por página e reparando o que der, sem tocar no original...'
+  });
+  jobState.mode = 'review_corrected';
+  jobState.currentTitle = title;
+  notifyJobListeners();
+  (async () => {
+    try {
+      const res = await runReviewForBook(book, bgTask, { rightToLeft });
+      jobState.done = 1;
+      jobState.ok = res && res.approved ? 1 : 0;
+      if (res && !res.approved) jobState.needsLocalCount = 1;
+      bgTask.update({ done: 1, total: 1 });
+      if (bgTask.isStopped()) return;
+      finishLocalCorrectionJob(bgTask, cleanStatusMsg(res && res.message,
+        'Revisor: o corrigido ainda tem pendência para edição manual. Não é livro pronto.'));
+    } catch (err) {
+      if (isLocalStoppedError(err) || (err && err.code === 'ABORTED')) {
+        jobState.running = false;
+        jobState.paused = false;
+        jobState.currentTitle = '';
+        jobState.statusMsg = 'Revisor interrompido. O corrigido anterior foi mantido.';
+        activeBgTask = null;
+        notifyJobListeners();
+        return;
+      }
+      jobState.errors = 1;
+      jobState.done = 1;
+      finishLocalCorrectionJob(bgTask,
+        sanitizeUserMessage(err, {
+          fallback: 'Não foi possível revisar este livro corrigido. O arquivo anterior foi mantido; tente de novo.'
+        }), { failed: true });
+    }
+  })();
+  return true;
+}
+
+/** Revisa em lote somente os corrigidos do filtro (nunca o acervo todo). */
+export async function startReviewCorrectedBatch({
+  books = [],
+  personalFilter = '',
+  searchQuery = '',
+  limit = 10,
+  rightToLeft = false
+} = {}) {
+  if (jobState.running) return false;
+  let queue = Array.isArray(books) && books.length
+    ? books.filter((b) => isCorrectedPdfBook(b)) : [];
+  if (!queue.length) {
+    const loaded = await loadPdfBooksWithAudit({ personalFilter, searchQuery });
+    queue = loaded.items.filter((b) => b.isCorrectedBook);
+    const numericLimit = Number(limit);
+    const isContinuous = numericLimit === 0 || limit === 'continuous' || limit === 'all';
+    if (!isContinuous) {
+      queue = queue.slice(0, Math.max(1, Math.min(200, numericLimit || 10)));
+    }
+  }
+  if (!queue.length) {
+    eventBus.emit(EVENTS.TOAST,
+      'Nenhum livro corrigido neste filtro para o revisor conferir.');
+    return false;
+  }
+  const bgTask = beginLocalCorrectionJob({
+    title: 'Revisor dos corrigidos (lote)',
+    total: queue.length,
+    detail: `Revisando ${queue.length} livro(s) já corrigido(s), página por página, com reparo automático do que der...`
+  });
+  jobState.mode = 'review_corrected';
+  notifyJobListeners();
+  (async () => {
+    let approved = 0;
+    let repaired = 0;
+    let manual = 0;
+    try {
+      for (let i = 0; i < queue.length; i++) {
+        await bgTask.waitIfPaused();
+        if (bgTask.isStopped()) break;
+        const book = queue[i];
+        const title = book.title || book.fileName || `PDF ${i + 1}`;
+        jobState.currentTitle = title;
+        jobState.statusMsg = `Revisor: livro ${i + 1}/${queue.length} — ${title}`;
+        bgTask.update({ done: i, total: queue.length, currentItem: title, detail: jobState.statusMsg });
+        notifyJobListeners();
+        try {
+          const res = await runReviewForBook(book, bgTask, { rightToLeft });
+          if (res && res.approved) { approved++; jobState.ok++; }
+          if (res && res.repaired) repaired++;
+          if (res && !res.approved) { manual++; jobState.needsLocalCount++; }
+        } catch (bookErr) {
+          if (isLocalStoppedError(bookErr) || (bookErr && bookErr.code === 'ABORTED')) throw bookErr;
+          jobState.errors++;
+          manual++;
+          pushJobLog({
+            ok: false,
+            title,
+            detail: sanitizeUserMessage(bookErr, {
+              fallback: 'Não foi possível revisar este livro corrigido. O arquivo anterior foi mantido; tente de novo.'
+            })
+          });
+        }
+        jobState.done = i + 1;
+        bgTask.update({
+          done: jobState.done,
+          total: queue.length,
+          detail: `${approved} aprovado(s) • ${repaired} reparado(s) • ${manual} p/ manual • ${jobState.errors} erro(s)`
+        });
+        notifyJobListeners();
+      }
+      if (bgTask.isStopped()) return;
+      finishLocalCorrectionJob(bgTask,
+        `Revisor concluído: ${approved}/${queue.length} corrigido(s) aprovado(s)` +
+        (repaired ? `, ${repaired} reparado(s) automaticamente` : '') +
+        (manual ? `, ${manual} com pendência para edição manual (parcial, não é livro pronto)` : '') +
+        (jobState.errors ? `, ${jobState.errors} erro(s)` : '') + '.');
+    } catch (err) {
+      if (isLocalStoppedError(err) || (err && err.code === 'ABORTED')) {
+        jobState.running = false;
+        jobState.paused = false;
+        jobState.currentTitle = '';
+        jobState.statusMsg = `Revisor parado em ${jobState.done}/${jobState.target}.`;
+        activeBgTask = null;
+        notifyJobListeners();
+        return;
+      }
+      finishLocalCorrectionJob(bgTask,
+        sanitizeUserMessage(err, {
+          fallback: 'Erro no lote do revisor. Os corrigidos anteriores foram mantidos; tente de novo.'
+        }), { failed: true });
+    }
+  })();
+  return true;
 }
 
 // FIM library-pdf-ocr-audit-engine.js

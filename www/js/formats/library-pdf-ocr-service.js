@@ -1170,4 +1170,106 @@ export async function applyManualOcrRegions(book, regionsByPage, options = {}) {
   }
 }
 
+// ============================================================================
+// REVISOR DOS CORRIGIDOS
+// Só roda em livro que já passou pela correção (virar duplas, duplas,
+// OCR): confere o PDF gerado página por página e tenta reparar a partir
+// do original vinculado, em ciclo limitado. Reparo que não melhora é
+// descartado pelo nativo; o que não resolver vai para o manual com
+// folha/motivo. Nunca toca no original nem na biblioteca inteira.
+// ============================================================================
+
+const REVIEWED_KEY = 'estudo_biblico_pdf_reviewed_v1';
+const CORRECTED_SUFFIX_RE =
+  /\((Páginas Separadas|Corrigido e Separado|Texto Vertical Corrigido|Corrigido por IA|OCR Local)\)/i;
+
+/** Livro já corrigido pelo app (vínculo do catálogo ou sufixo gerado). */
+export function isCorrectedPdfBook(book) {
+  if (!book) return false;
+  if (book.isCorrectedVersion) return true;
+  if (String(book.correctedFromPath || '').trim()) return true;
+  return CORRECTED_SUFFIX_RE.test(
+    `${book.fileName || ''} ${book.title || ''} ${book.path || ''}`);
+}
+
+function readReviewedMap() {
+  try {
+    if (typeof localStorage === 'undefined') return {};
+    const raw = localStorage.getItem(REVIEWED_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (err) {
+    return {};
+  }
+}
+
+/** Selo "Revisado" aprovado deste caminho, ou null. Leitura O(1). */
+export function getPdfReviewedBadge(path) {
+  const map = readReviewedMap();
+  const entry = map[String(path || '').toLowerCase()];
+  return entry && entry.approved ? entry : null;
+}
+
+export function recordPdfReviewedBadge(path, approved) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const map = readReviewedMap();
+    const key = String(path || '').toLowerCase();
+    if (!key) return;
+    if (approved) map[key] = { approved: true, at: Date.now() };
+    else delete map[key];
+    localStorage.setItem(REVIEWED_KEY, JSON.stringify(map));
+  } catch (err) {
+    // Selo é só apresentação; sem persistência, a revisão vale na sessão.
+  }
+}
+
+/**
+ * Revisa um livro corrigido. book: objeto do catálogo (path +
+ * correctedFromPath quando vinculado). Retorna veredito do revisor:
+ * { ok, approved, repaired, manualEligible, complete, partial,
+ *   scoreBefore, scoreAfter, defectsBefore, defectsAfter,
+ *   remainingLandscapePages, pagesWithoutText, reviewReport, message }.
+ * Parcial nunca é completo: aprovado só sem defeito.
+ */
+export async function reviewCorrectedPdf(book, options = {}) {
+  const plugin = requirePlugin();
+  if (typeof plugin.reviewCorrectedPdf !== 'function') {
+    throw new Error('Revisor dos corrigidos disponível apenas no APK Android atualizado.');
+  }
+  if (!isCorrectedPdfBook(book)) {
+    throw new Error('O revisor só roda em livro que já passou pela correção (virar duplas, duplas e OCR).');
+  }
+  const unsubscribe = subscribeLocalProgress(plugin, options.onProgress);
+  try {
+    const res = await plugin.reviewCorrectedPdf({
+      path: bookPathOf(book),
+      originalPath: String(
+        options.originalPath || (book && book.correctedFromPath) || ''),
+      rightToLeft: Boolean(options.rightToLeft),
+      outputDir: normalizePdfOutputDir(options.outputDir) ||
+        getEffectivePdfOutputDir(),
+      categoryPath: bookCategoryOf(book, options)
+    });
+    const approved = Boolean(res && res.approved);
+    recordPdfReviewedBadge(bookPathOf(book), approved);
+    if (res && res.repaired) invalidateLibraryCache({ keepCovers: true });
+    return {
+      ...res,
+      ok: true,
+      approved,
+      repaired: Boolean(res && res.repaired),
+      manualEligible: !approved,
+      complete: approved,
+      partial: !approved,
+      reviewReport: cleanSheetReport(res && res.reviewReport) || [],
+      message: cleanNativeNote(res && res.message, approved
+        ? 'Revisor: livro corrigido aprovado, sem defeitos nas páginas conferidas.'
+        : 'Revisor: o corrigido ainda tem pendência para edição manual. Não é livro pronto.')
+    };
+  } finally {
+    unsubscribe();
+  }
+}
+
 // FIM library-pdf-ocr-service.js

@@ -1605,6 +1605,35 @@ public class LibraryReaderPlugin extends Plugin {
         });
     }
 
+    /**
+     * Revisor dos corrigidos: confere página por página um PDF já
+     * corrigido pelo app e tenta reparar a partir do original vinculado.
+     * Não registra arquivo novo (o corrigido mantém nome/registro) e
+     * nunca altera o original.
+     */
+    @PluginMethod
+    public void reviewCorrectedPdf(PluginCall call) {
+        final String path = call.getString("path", "");
+        final String originalPath = call.getString("originalPath", "");
+        final boolean rightToLeft = Boolean.TRUE.equals(call.getBoolean("rightToLeft", false));
+        final String outputDir = call.getString("outputDir", "");
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF corrigido para revisar.");
+            return;
+        }
+        runHeavy(call, () -> {
+            try {
+                JSObject res = pdfGeoEngine.reviewCorrectedPdf(
+                    path, originalPath, rightToLeft, outputDir,
+                    localProgressListener());
+                call.resolve(res);
+            } catch (Exception e) {
+                call.reject(userFacingReject(e,
+                    "Não foi possível revisar este livro corrigido. O arquivo anterior foi mantido e o original não foi alterado."));
+            }
+        });
+    }
+
     /** Contrato manual: recorte/giro/separação exatamente como marcados. */
     @PluginMethod
     public void applyManualSpreadFix(PluginCall call) {

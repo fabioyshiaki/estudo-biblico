@@ -17,6 +17,7 @@ import {
   getPdfTextCacheStats,
   auditPdfOffline,
   splitDoublePagesToNewPdf,
+  correctPdfLocally,
   getEffectivePdfOutputDir,
   indexPdfBookForSearchWithControls
 } from '../formats/library-pdf-ocr-service.js';
@@ -633,7 +634,20 @@ export function renderReaderDisplayDrawer({
       onRerenderDrawer();
       try {
         const clsBefore = classifyPdfAudit(book, spreadState.audit || null);
-        const res = await splitDoublePagesToNewPdf(book.path, {
+        // Sem texto, separar sozinho gerava PDF sem camada de texto:
+        // aqui também faz 1→2→3 completa (OCR local incluído).
+        const needsText = Boolean(clsBefore.needsLocalText || clsBefore.missingTextLayer);
+        const res = needsText
+          ? await correctPdfLocally(book, {
+            rightToLeft: Boolean(spreadState.rightToLeft),
+            outputDir: getEffectivePdfOutputDir(),
+            categoryPath: book.categoryPath || '',
+            needsOcr: true,
+            ocrStatus: clsBefore.ocrStatus,
+            expectedSpreadSheets: clsBefore.spreadPagesCount,
+            expectedRotatedSheets: clsBefore.rotatedSpreadPagesCount
+          })
+          : await splitDoublePagesToNewPdf(book.path, {
           rightToLeft: Boolean(spreadState.rightToLeft),
           outputDir: getEffectivePdfOutputDir(),
           categoryPath: book.categoryPath || '',
