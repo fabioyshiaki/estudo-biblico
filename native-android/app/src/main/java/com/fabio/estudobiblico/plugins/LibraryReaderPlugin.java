@@ -62,6 +62,11 @@ public class LibraryReaderPlugin extends Plugin {
         this.pdfTextCacheDb = new PdfTextCacheDb(getContext());
         this.pdfGeoEngine = new PdfGeometryAndSpreadEngine(getContext(), this.pdfTextCacheDb);
         initExecutors();
+        // Liga corrigidos legados ao original único (oculta o original nas
+        // listas sem apagar arquivo nem registro).
+        dbExecutor.execute(() -> {
+            try { catalogDb.linkLegacyCorrectedBooks(); } catch (Exception ignored) {}
+        });
     }
 
     private void initExecutors() {
@@ -252,6 +257,10 @@ public class LibraryReaderPlugin extends Plugin {
     }
 
     private JSObject registerBookFileInCatalog(File f, String categoryPath) {
+        return registerBookFileInCatalog(f, categoryPath, "");
+    }
+
+    private JSObject registerBookFileInCatalog(File f, String categoryPath, String correctedFromPath) {
         String low = f.getName().toLowerCase(Locale.ROOT);
         String fmt = low.endsWith(".pdf") ? "pdf" : (low.endsWith(".epub") ? "epub" : "");
         if (fmt.isEmpty()) {
@@ -265,6 +274,13 @@ public class LibraryReaderPlugin extends Plugin {
 
         String normCat = LibraryCatalogDb.normalizeCategoryPath(categoryPath);
         SQLiteDatabase db = catalogDb.getWritableDatabase();
+        if (correctedFromPath != null && !correctedFromPath.trim().isEmpty()) {
+            // Regenerar após reset: desfaz exclusão antiga deste caminho.
+            try {
+                db.delete("library_excluded_paths", "lower_path=?", new String[] { lowerKey });
+            } catch (Exception ignored) {
+            }
+        }
         if (normCat.isEmpty()) {
             normCat = catalogDb.lookupPendingCategoryForFile(db, f, lowerKey);
         }
@@ -287,6 +303,9 @@ public class LibraryReaderPlugin extends Plugin {
             ContentValues upd = new ContentValues();
             upd.put("file_size", f.length());
             upd.put("is_hidden", 0);
+            if (correctedFromPath != null && !correctedFromPath.trim().isEmpty()) {
+                upd.put("corrected_from_lower_path", LibraryCatalogDb.canonicalPathKey(correctedFromPath));
+            }
             db.update("library_books", upd, "id=?", new String[] { String.valueOf(bookId) });
             if (!normCat.isEmpty()) {
                 catalogDb.updateBookMeta(bookId, null, null, null, null, null, null, normCat, null, null, null, null);
@@ -330,6 +349,9 @@ public class LibraryReaderPlugin extends Plugin {
             cv.put("meta_ai_note", "");
             cv.put("file_size", f.length());
             cv.put("is_hidden", 0);
+            cv.put("corrected_from_lower_path",
+                (correctedFromPath == null || correctedFromPath.trim().isEmpty())
+                    ? "" : LibraryCatalogDb.canonicalPathKey(correctedFromPath));
             bookId = db.insertWithOnConflict("library_books", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
             if (!normCat.isEmpty()) {
                 catalogDb.createGroup(normCat);
@@ -1431,80 +1453,456 @@ public class LibraryReaderPlugin extends Plugin {
 
     @PluginMethod
     public void fixPdfOrientationAndSpreads(PluginCall call) {
-        final String path = call.getString("path", "");
-        final boolean fixOrientation = Boolean.TRUE.equals(call.getBoolean("fixOrientation", true));
-        final boolean splitDoublePages = Boolean.TRUE.equals(call.getBoolean("splitDoublePages", true));
-        final double minAspectRatio = call.getDouble("minAspectRatio", 1.18d);
-        final boolean rightToLeft = Boolean.TRUE.equals(call.getBoolean("rightToLeft", false));
-        final double overlapPct = call.getDouble("overlapPct", 0.01d);
-        final String customOutputDir = call.getString("outputDir", "");
-        final boolean registerInCatalog = Boolean.TRUE.equals(call.getBoolean("registerInCatalog", true));
-        final String categoryPath = call.getString("categoryPath", "");
-
-        if (path == null || path.trim().isEmpty()) {
-            call.reject("Informe o caminho do PDF para corrigir orientação/páginas duplas.");
-            return;
-        }
-
-        runHeavy(call, () -> {
-            try {
-                JSObject res = pdfGeoEngine.fixOrientationAndSplitPdf(
-                    path, fixOrientation, splitDoublePages, minAspectRatio, rightToLeft, overlapPct, customOutputDir
-                );
-                if (registerInCatalog && res.optBoolean("created", false)) {
-                    String outPath = res.optString("outputPath", "");
-                    if (!outPath.isEmpty()) {
-                        File outFile = new File(outPath);
-                        if (outFile.exists() && outFile.isFile()) {
-                            JSObject reg = registerBookFileInCatalog(outFile, categoryPath);
-                            res.put("registeredBook", reg);
-                        }
-                    }
-                }
-                call.resolve(res);
-            } catch (Exception e) {
-                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao corrigir orientação/páginas duplas do PDF.");
-            }
-        });
+        // DESLIGADO: correção geométrica pelo tablet cortava páginas simples
+        // ao meio. Correção somente pela IA gratuita (fila "Enviar p/ IA").
+        call.reject("Correção geométrica pelo tablet desligada. Texto vertical, páginas duplas e sem OCR são corrigidos somente pela IA gratuita, na fila \"Enviar p/ IA\" do Organizador.");
     }
 
     @PluginMethod
     public void splitDoublePagesToNewPdf(PluginCall call) {
-        final String path = call.getString("path", "");
-        final boolean fixOrientation = Boolean.TRUE.equals(call.getBoolean("fixOrientation", false));
-        final double minAspectRatio = call.getDouble("minAspectRatio", 1.18d);
-        final boolean rightToLeft = Boolean.TRUE.equals(call.getBoolean("rightToLeft", false));
-        final double overlapPct = call.getDouble("overlapPct", 0.01d);
-        final String customOutputDir = call.getString("outputDir", "");
-        final boolean registerInCatalog = Boolean.TRUE.equals(call.getBoolean("registerInCatalog", true));
-        final String categoryPath = call.getString("categoryPath", "");
+        call.reject("Correção geométrica pelo tablet desligada. Texto vertical, páginas duplas e sem OCR são corrigidos somente pela IA gratuita, na fila \"Enviar p/ IA\" do Organizador.");
+    }
 
+    // =========================================================================
+    // CORREÇÃO SOMENTE POR IA GRATUITA + RESET DAS CORREÇÕES
+    // O tablet só detecta; girar/separar páginas localmente foi desligado
+    // porque cortava páginas simples verticais ao meio.
+    // =========================================================================
+
+    @PluginMethod
+    public void getAiTranscribedPages(PluginCall call) {
+        final String path = call.getString("path", "");
         if (path == null || path.trim().isEmpty()) {
-            call.reject("Informe o caminho do PDF para separar páginas duplas.");
+            call.reject("Informe o caminho do PDF.");
             return;
         }
+        runDb(call, () -> {
+            File f = LibraryCatalogDb.resolveReadableFile(path);
+            String abs = (f != null && f.exists()) ? f.getAbsolutePath() : path.trim();
+            JSArray arr = new JSArray();
+            for (Integer pg : pdfTextCacheDb.getAiTranscribedPageNumbers(abs)) {
+                arr.put(pg);
+            }
+            JSObject out = new JSObject();
+            out.put("ok", true);
+            out.put("path", abs);
+            out.put("pageNumbers", arr);
+            call.resolve(out);
+        });
+    }
 
+    private File resolveAiOutputDir(String customOutputDir) throws Exception {
+        String raw = customOutputDir == null ? "" : customOutputDir.trim();
+        File dir;
+        if (!raw.isEmpty()) {
+            dir = new File(raw);
+        } else {
+            File docs = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS);
+            dir = new File(docs, "EstudoBiblico/PDFs_Separados");
+        }
+        if (dir.exists() && !dir.isDirectory()) {
+            throw new IllegalStateException(
+                "Pasta de destino inválida (não é uma pasta): " + dir.getAbsolutePath() +
+                ". Escolha outra pasta no Organizador, em OCR & PDFs Off-line."
+            );
+        }
+        if (!dir.exists() && !dir.mkdirs() && !dir.exists()) {
+            throw new IllegalStateException(
+                "Não foi possível criar a pasta de destino: " + dir.getAbsolutePath() +
+                ". Escolha outra pasta no Organizador, em OCR & PDFs Off-line."
+            );
+        }
+        if (!dir.canWrite()) {
+            throw new IllegalStateException(
+                "Pasta de destino sem permissão de gravação: " + dir.getAbsolutePath() +
+                ". Escolha outra pasta no Organizador, em OCR & PDFs Off-line."
+            );
+        }
+        return dir;
+    }
+
+    private static File ensureUniqueOutputFile(File dir, String fileName) {
+        File out = new File(dir, fileName);
+        if (!out.exists()) return out;
+        String base = fileName;
+        String ext = "";
+        int dot = fileName.lastIndexOf('.');
+        if (dot > 0) {
+            base = fileName.substring(0, dot);
+            ext = fileName.substring(dot);
+        }
+        for (int i = 2; i < 1000; i++) {
+            File cand = new File(dir, base + " (" + i + ")" + ext);
+            if (!cand.exists()) return cand;
+        }
+        return new File(dir, base + " (" + System.currentTimeMillis() + ")" + ext);
+    }
+
+    /**
+     * Monta o PDF corrigido (refluído) só com o texto transcrito pela IA
+     * gratuita, quando todas as páginas já foram transcritas. Não gira nem
+     * separa páginas pelo tablet e nunca altera o original.
+     */
+    @PluginMethod
+    public void createAiCorrectedPdf(PluginCall call) {
+        final String sourcePath = call.getString("sourcePath", "");
+        final String title = call.getString("title", "");
+        final int totalPages = call.getInt("totalPages", 0);
+        final String outputDir = call.getString("outputDir", "");
+        final String categoryPath = call.getString("categoryPath", "");
+        if (sourcePath == null || sourcePath.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF original.");
+            return;
+        }
         runHeavy(call, () -> {
             try {
-                JSObject res = pdfGeoEngine.fixOrientationAndSplitPdf(
-                    path, fixOrientation, true, minAspectRatio, rightToLeft, overlapPct, customOutputDir
-                );
-                if (registerInCatalog && res.optBoolean("created", false)) {
-                    String outPath = res.optString("outputPath", "");
-                    if (!outPath.isEmpty()) {
-                        File outFile = new File(outPath);
-                        if (outFile.exists() && outFile.isFile()) {
-                            JSObject reg = registerBookFileInCatalog(outFile, categoryPath);
-                            res.put("registeredBook", reg);
-                        }
+                File src = LibraryCatalogDb.resolveReadableFile(sourcePath);
+                if (src == null || !src.exists() || !src.isFile()) {
+                    call.reject("Arquivo PDF original não encontrado: " + sourcePath);
+                    return;
+                }
+                String abs = src.getAbsolutePath();
+                List<String[]> pageTexts = pdfTextCacheDb.getAiTranscribedPageTexts(abs);
+                int transcribed = pageTexts.size();
+                if (totalPages <= 0 || transcribed < totalPages) {
+                    JSObject out = new JSObject();
+                    out.put("ok", true);
+                    out.put("created", false);
+                    out.put("transcribedPages", transcribed);
+                    out.put("totalPages", totalPages);
+                    out.put("message", "Transcrição por IA ainda incompleta (" + transcribed + "/" + totalPages + " pág.). Nenhum PDF parcial foi gerado e o original continua visível.");
+                    call.resolve(out);
+                    return;
+                }
+
+                // Expande páginas duplas transcritas com [[NOVA_PAGINA]].
+                List<String> blocks = new ArrayList<>();
+                for (String[] pt : pageTexts) {
+                    String text = pt[1] == null ? "" : pt[1];
+                    String[] parts = text.split("\\[\\[NOVA_PAGINA\\]\\]", -1);
+                    for (String part : parts) {
+                        blocks.add(part.trim());
                     }
                 }
-                call.resolve(res);
+                boolean anyText = false;
+                for (String b : blocks) {
+                    if (!b.isEmpty()) { anyText = true; break; }
+                }
+                if (!anyText) {
+                    call.reject("A IA não retornou texto suficiente para gerar o PDF corrigido.");
+                    return;
+                }
+
+                File dir = resolveAiOutputDir(outputDir);
+                String baseName = LibraryCatalogDb.stripGeneratedSuffixes(src.getName());
+                if (baseName.isEmpty()) baseName = "Livro";
+                File outFile = ensureUniqueOutputFile(dir, baseName + " (Corrigido por IA).pdf");
+                int outputPages = writeReflowedTextPdf(outFile, title, blocks);
+
+                JSObject reg = registerBookFileInCatalog(outFile, categoryPath, abs);
+                JSObject out = new JSObject();
+                out.put("ok", true);
+                out.put("created", true);
+                out.put("outputPath", outFile.getAbsolutePath());
+                out.put("fileName", outFile.getName());
+                out.put("outputDir", dir.getAbsolutePath());
+                out.put("outputPages", outputPages);
+                out.put("transcribedPages", transcribed);
+                out.put("totalPages", totalPages);
+                out.put("registeredBook", reg);
+                out.put("message", "PDF corrigido pela IA gratuita salvo em " + dir.getAbsolutePath() + ". Original preservado no tablet e oculto nas listas da Biblioteca.");
+                call.resolve(out);
             } catch (Exception e) {
-                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao separar páginas duplas do PDF.");
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao gerar o PDF corrigido por IA.");
             }
         });
     }
+
+    /** PDF A4 refluído com o texto da IA (fonte do sistema, paginação simples). */
+    private int writeReflowedTextPdf(File outFile, String title, List<String> blocks) throws Exception {
+        final int pageW = 595;
+        final int pageH = 842;
+        final int margin = 48;
+        final float textSize = 11f;
+        final float lineH = 15f;
+        android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(android.graphics.Color.BLACK);
+        paint.setTextSize(textSize);
+        android.graphics.Paint titlePaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        titlePaint.setColor(android.graphics.Color.BLACK);
+        titlePaint.setTextSize(16f);
+        titlePaint.setFakeBoldText(true);
+        android.graphics.Paint footerPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        footerPaint.setColor(android.graphics.Color.GRAY);
+        footerPaint.setTextSize(9f);
+
+        android.graphics.pdf.PdfDocument doc = new android.graphics.pdf.PdfDocument();
+        int pageNum = 0;
+        try {
+            for (String block : blocks) {
+                pageNum++;
+                android.graphics.pdf.PdfDocument.PageInfo info =
+                    new android.graphics.pdf.PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create();
+                android.graphics.pdf.PdfDocument.Page page = doc.startPage(info);
+                android.graphics.Canvas canvas = page.getCanvas();
+                float y = margin + textSize;
+                if (pageNum == 1 && title != null && !title.trim().isEmpty()) {
+                    for (String line : wrapTextLines(title.trim(), titlePaint, pageW - margin * 2)) {
+                        canvas.drawText(line, margin, y + 5f, titlePaint);
+                        y += 22f;
+                    }
+                    y += 10f;
+                }
+                String[] paragraphs = block.split("\\n\\s*\\n", -1);
+                for (String para : paragraphs) {
+                    String clean = para.replaceAll("[ \\t]+", " ").trim();
+                    if (clean.isEmpty()) continue;
+                    for (String rawLine : clean.split("\\n", -1)) {
+                        for (String line : wrapTextLines(rawLine.trim(), paint, pageW - margin * 2)) {
+                            if (y > pageH - margin - lineH) {
+                                canvas.drawText(String.valueOf(pageNum), pageW / 2f, pageH - 28f, footerPaint);
+                                doc.finishPage(page);
+                                pageNum++;
+                                info = new android.graphics.pdf.PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create();
+                                page = doc.startPage(info);
+                                canvas = page.getCanvas();
+                                y = margin + textSize;
+                            }
+                            canvas.drawText(line, margin, y, paint);
+                            y += lineH;
+                        }
+                    }
+                    y += lineH * 0.6f;
+                }
+                canvas.drawText(String.valueOf(pageNum), pageW / 2f, pageH - 28f, footerPaint);
+                doc.finishPage(page);
+            }
+            java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile);
+            try {
+                doc.writeTo(fos);
+                fos.flush();
+            } finally {
+                fos.close();
+            }
+        } finally {
+            doc.close();
+        }
+        return pageNum;
+    }
+
+    private static List<String> wrapTextLines(String text, android.graphics.Paint paint, float maxWidth) {
+        List<String> lines = new ArrayList<>();
+        if (text == null || text.trim().isEmpty()) {
+            lines.add("");
+            return lines;
+        }
+        String remaining = text.trim();
+        while (!remaining.isEmpty()) {
+            int count = paint.breakText(remaining, true, maxWidth, null);
+            if (count <= 0) count = 1;
+            if (count >= remaining.length()) {
+                lines.add(remaining);
+                break;
+            }
+            int cut = remaining.lastIndexOf(' ', count);
+            if (cut <= 0) cut = count;
+            lines.add(remaining.substring(0, cut).trim());
+            remaining = remaining.substring(cut).trim();
+        }
+        return lines;
+    }
+
+    private static class ResetPlan {
+        final List<File> toDeleteFiles = new ArrayList<>();
+        final List<Long> catalogIdsToRemove = new ArrayList<>();
+        final JSArray toDelete = new JSArray();
+        final JSArray preserved = new JSArray();
+        int preservedCount = 0;
+    }
+
+    private ResetPlan buildResetPlan(List<String> outputDirs) {
+        ResetPlan plan = new ResetPlan();
+        java.util.LinkedHashSet<String> dirKeys = new java.util.LinkedHashSet<>();
+        List<File> dirs = new ArrayList<>();
+        if (outputDirs != null) {
+            for (String raw : outputDirs) {
+                if (raw == null || raw.trim().isEmpty()) continue;
+                File d = new File(raw.trim());
+                String key = LibraryCatalogDb.canonicalPathKey(d.getAbsolutePath());
+                if (dirKeys.add(key)) dirs.add(d);
+            }
+        }
+        java.util.HashSet<String> deleteKeys = new java.util.HashSet<>();
+        for (File dir : dirs) {
+            File[] files = dir.isDirectory() ? dir.listFiles() : null;
+            if (files == null) continue;
+            for (File f : files) {
+                if (f == null || !f.isFile()) continue;
+                String name = f.getName();
+                if (!name.toLowerCase(Locale.ROOT).endsWith(".pdf")) continue;
+                if (LibraryCatalogDb.isGeneratedCorrectedFileName(name)) {
+                    String key = LibraryCatalogDb.canonicalPathKey(f.getAbsolutePath());
+                    if (deleteKeys.add(key)) {
+                        plan.toDeleteFiles.add(f);
+                        JSObject item = new JSObject();
+                        item.put("path", f.getAbsolutePath());
+                        item.put("fileName", name);
+                        plan.toDelete.put(item);
+                    }
+                } else {
+                    // Sem sufixo gerado: pode ser original. Nunca apagar.
+                    plan.preservedCount++;
+                    if (plan.preserved.length() < 200) {
+                        JSObject item = new JSObject();
+                        item.put("path", f.getAbsolutePath());
+                        item.put("fileName", name);
+                        item.put("reason", "Sem sufixo de arquivo gerado pelo app; preservado por dúvida.");
+                        plan.preserved.put(item);
+                    }
+                }
+            }
+        }
+        // Registros do catálogo: só remove os de arquivos gerados nas pastas
+        // de destino. Gerado fora delas é preservado e listado.
+        try {
+            SQLiteDatabase db = catalogDb.getReadableDatabase();
+            try (Cursor c = db.rawQuery(
+                "SELECT id, path, file_name FROM library_books WHERE format='pdf'",
+                null
+            )) {
+                while (c.moveToNext()) {
+                    long id = c.getLong(0);
+                    String path = c.isNull(1) ? "" : c.getString(1);
+                    String fileName = c.isNull(2) ? "" : c.getString(2);
+                    if (!LibraryCatalogDb.isGeneratedCorrectedFileName(fileName)) continue;
+                    File parent = new File(path).getParentFile();
+                    String parentKey = parent == null ? "" : LibraryCatalogDb.canonicalPathKey(parent.getAbsolutePath());
+                    if (dirKeys.contains(parentKey)) {
+                        plan.catalogIdsToRemove.add(id);
+                        String key = LibraryCatalogDb.canonicalPathKey(path);
+                        File f = LibraryCatalogDb.resolveReadableFile(path);
+                        if ((f == null || !f.exists()) && deleteKeys.add(key)) {
+                            JSObject item = new JSObject();
+                            item.put("path", path);
+                            item.put("fileName", fileName);
+                            item.put("catalogOnly", true);
+                            plan.toDelete.put(item);
+                        }
+                    } else {
+                        plan.preservedCount++;
+                        if (plan.preserved.length() < 200) {
+                            JSObject item = new JSObject();
+                            item.put("path", path);
+                            item.put("fileName", fileName);
+                            item.put("reason", "Arquivo gerado fora das pastas de destino atuais; preservado por dúvida.");
+                            plan.preserved.put(item);
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return plan;
+    }
+
+    private List<String> readOutputDirsArg(PluginCall call) {
+        List<String> dirs = new ArrayList<>();
+        JSArray arr = call.getArray("outputDirs");
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                String v = arr.optString(i, "");
+                if (v != null && !v.trim().isEmpty()) dirs.add(v.trim());
+            }
+        }
+        return dirs;
+    }
+
+    @PluginMethod
+    public void planResetCorrectedPdfs(PluginCall call) {
+        final List<String> dirs = readOutputDirsArg(call);
+        runHeavy(call, () -> {
+            catalogDb.linkLegacyCorrectedBooks();
+            ResetPlan plan = buildResetPlan(dirs);
+            JSObject out = new JSObject();
+            out.put("ok", true);
+            out.put("toDelete", plan.toDelete);
+            out.put("toDeleteCount", plan.toDeleteFiles.size());
+            out.put("preserved", plan.preserved);
+            out.put("preservedCount", plan.preservedCount);
+            call.resolve(out);
+        });
+    }
+
+    @PluginMethod
+    public void resetCorrectedPdfs(PluginCall call) {
+        final List<String> dirs = readOutputDirsArg(call);
+        runHeavy(call, () -> {
+            ResetPlan plan = buildResetPlan(dirs);
+            JSArray deleted = new JSArray();
+            JSArray errors = new JSArray();
+            java.util.HashSet<String> failedKeys = new java.util.HashSet<>();
+            for (File f : plan.toDeleteFiles) {
+                String path = f.getAbsolutePath();
+                // Revalida na hora de apagar: só sufixo gerado, só nas pastas.
+                if (!LibraryCatalogDb.isGeneratedCorrectedFileName(f.getName())) {
+                    continue;
+                }
+                boolean ok = !f.exists() || f.delete();
+                if (ok) {
+                    JSObject item = new JSObject();
+                    item.put("path", path);
+                    item.put("fileName", f.getName());
+                    deleted.put(item);
+                } else {
+                    failedKeys.add(LibraryCatalogDb.canonicalPathKey(path));
+                    JSObject err = new JSObject();
+                    err.put("path", path);
+                    err.put("message", "Não foi possível apagar o arquivo gerado.");
+                    errors.put(err);
+                }
+            }
+            // Remove registros somente dos gerados apagados (ou já ausentes).
+            List<Long> idsToRemove = new ArrayList<>();
+            try {
+                SQLiteDatabase db = catalogDb.getReadableDatabase();
+                for (Long id : plan.catalogIdsToRemove) {
+                    String path = "";
+                    try (Cursor c = db.rawQuery(
+                        "SELECT path FROM library_books WHERE id=? LIMIT 1",
+                        new String[] { String.valueOf(id) }
+                    )) {
+                        if (c.moveToFirst()) path = c.isNull(0) ? "" : c.getString(0);
+                    }
+                    if (!failedKeys.contains(LibraryCatalogDb.canonicalPathKey(path))) {
+                        idsToRemove.add(id);
+                    }
+                }
+            } catch (Exception ignored) {
+                idsToRemove.addAll(plan.catalogIdsToRemove);
+            }
+            int removedRecords = 0;
+            if (!idsToRemove.isEmpty()) {
+                JSObject rem = catalogDb.removeBooksFromCatalog(idsToRemove);
+                removedRecords = rem.optInt("removedCount", 0);
+            }
+            // Limpa auditoria/cache de correção: livros voltam a ser avaliados
+            // do zero e originais ocultos reaparecem (corrigidas apagadas).
+            pdfTextCacheDb.clearCache("");
+            JSObject out = new JSObject();
+            out.put("ok", errors.length() == 0);
+            out.put("deleted", deleted);
+            out.put("deletedCount", deleted.length());
+            out.put("removedRecords", removedRecords);
+            out.put("preserved", plan.preserved);
+            out.put("preservedCount", plan.preservedCount);
+            out.put("errors", errors);
+            out.put("errorsCount", errors.length());
+            out.put("message", "Reset concluído: " + deleted.length() + " PDF(s) gerado(s) apagado(s), " +
+                plan.preservedCount + " preservado(s) por dúvida, " + errors.length() + " erro(s). Originais intactos.");
+            call.resolve(out);
+        });
+    }
+
 
     // =========================================================================
     // FASE 2: SUMÁRIO COMPLETO, MARCAÇÕES SEPARADAS E ENRIQUECIMENTO FTS

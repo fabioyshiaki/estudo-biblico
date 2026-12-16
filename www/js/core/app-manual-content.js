@@ -134,11 +134,11 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'PDF Selecionável em 2 Colunas, Deshifenização ao Copiar e Busca Off-line (0 Tokens IA)',
-        desc: 'Cada página de PDF recebe uma camada transparente de texto alinhada de ponta a ponta da linha com ordenação automática de páginas em 2 colunas (Coluna 1 inteira seguida da Coluna 2) e deshifenização limpa ao copiar palavras quebradas no fim da linha. O botão de Lupa pesquisa termos em todas as páginas indexadas, lista trechos de contexto e pinta destaques amarelos exatamente sobre a palavra encontrada (inclusive nos filtros Sépia e Noturno). Em livros escaneados, toque em "Indexar PDF inteiro (OCR off-line)" dentro da busca para processar em 2º plano sem alterar o PDF original.'
+        desc: 'Cada página de PDF recebe uma camada transparente de texto alinhada de ponta a ponta da linha com ordenação automática de páginas em 2 colunas (Coluna 1 inteira seguida da Coluna 2) e deshifenização limpa ao copiar palavras quebradas no fim da linha. O botão de Lupa pesquisa termos em todas as páginas indexadas, lista trechos de contexto e pinta destaques amarelos exatamente sobre a palavra encontrada (inclusive nos filtros Sépia e Noturno). Em livros escaneados, a correção/OCR é feita somente pela IA gratuita na fila do Organizador; o tablet não faz OCR de correção.'
       },
       {
-        name: 'Corretor de Orientação (Páginas Deitadas) + Separador de Páginas Duplas sem Alterar o Original',
-        desc: 'Detecta automaticamente páginas na orientação incorreta (90°/180°/270°), tanto em páginas simples quanto em folhas duplas escaneadas deitadas ("livro aberto"). Primeiro gira cada página para ficar em pé, depois separa folhas duplas em duas páginas verticais na ordem correta (esquerda → direita ou direita → esquerda para hebraico) e salva um NOVO arquivo definitivo na pasta de destino que você escolher no Organizador (botão "Escolher pasta"; o padrão é Documents/EstudoBiblico/PDFs_Separados/) já cadastrado na Biblioteca herdando sua classificação Pessoal, preservando o PDF original 100% intacto.'
+        name: 'Correção de Texto Vertical, Páginas Duplas e Sem OCR Somente por IA Gratuita',
+        desc: 'O tablet só detecta (auditoria off-line, 0 tokens) texto na vertical, páginas duplas e PDFs sem OCR; a correção geométrica pelo tablet foi desligada porque cortava páginas simples ao meio. A correção é feita somente pela IA gratuita, na fila única "Enviar p/ IA" do Organizador, respeitando os limites e a cota gratuita já configurados. Ao completar a transcrição do livro, um novo PDF corrigido é salvo na pasta de destino que você escolher (botão "Escolher pasta"; padrão Documents/EstudoBiblico/PDFs_Separados/), cadastrado na Biblioteca herdando sua classificação Pessoal. O original continua 100% intacto no tablet, apenas oculto nas listas enquanto a versão corrigida existir.'
       },
       {
         name: 'Dois Painéis Separados no Leitor: Capítulos / Sumário e Marcações (v6)',
@@ -153,8 +153,8 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
         desc: 'Acessível pelos três pontinhos (⋮) da Biblioteca. Organiza Título, Autor, Gênero, Assunto, Editora e Ano em ondas progressivas (págs. 1–2 → 3–4 → 5–7) com ritmo anti-429 e execução em segundo plano (inclusive com tela desligada), mantendo as etiquetas "IA", "Humano" e "Pendente" exclusivamente dentro dessa janela.'
       },
       {
-        name: 'Organizador da Biblioteca — Modo 2: Auditoria OCR, Orientação & Páginas Duplas + Fila "Enviar p/ IA"',
-        desc: 'Na janela do Organizador, alterne no topo para "OCR & PDFs Off-line". Suporta acervos acima de 8.000 PDFs (paginação visual de 60 por vez). Execute "Varrer PDFs Off-line" (0 tokens IA) ou "Rever Orientação (N já feitos)" para inspecionar OCR, páginas deitadas e folhas duplas em todo o acervo. Use "Corrigir Orient. & Duplas" em lote na aba Orient. / Duplas antes de aplicar "OCR Off-line" em lote (que pula automaticamente arquivos com orientação/duplas pendentes para evitar retrabalho). Qualquer página com tinta visual que falhar no OCR off-line (ou erro de leitura) é encaminhada automaticamente para a aba "Enviar p/ IA".'
+        name: 'Organizador da Biblioteca — Modo 2: Detecção Off-line + Correção por IA Gratuita + Reset',
+        desc: 'Na janela do Organizador, alterne no topo para "OCR & PDFs Off-line". A varredura off-line (0 tokens) só detecta texto vertical, páginas duplas e sem OCR; nada é corrigido pelo tablet. Todos esses livros entram na fila única "Enviar p/ IA" e são corrigidos somente com créditos gratuitos, em rodadas que respeitam o limite por livro e a cota do dia. O botão "Resetar correções" apaga somente os PDFs gerados pelo app nas pastas de destino (com confirmação mostrando a contagem), preserva qualquer arquivo em caso de dúvida, limpa o estado de auditoria e nunca apaga nem altera os originais, que voltam a aparecer nas listas.'
       },
       {
         name: 'Backup no Celular (.eblib) e no Google Drive',

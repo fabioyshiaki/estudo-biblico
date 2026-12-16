@@ -1,14 +1,15 @@
 /**
- * Motor de Auditoria Off-line de OCR, Texto Vertical (Orientação), Divisão de Páginas Duplas
- * em funções independentes e Recuperação OCR via IA para PDFs da Biblioteca (v6.4).
+ * Motor de Auditoria Off-line (somente DETECÇÃO) e Correção via IA gratuita
+ * para PDFs da Biblioteca (v6.5). O tablet só detecta texto vertical, páginas
+ * duplas e sem OCR; a CORREÇÃO é somente pela IA gratuita (contrato 4.7).
+ * A correção geométrica local foi desligada: cortava páginas simples ao meio.
  * - Nunca altera arquivos .pdf originais do usuário.
  * - Suporta acervos acima de 8.000 PDFs (até 200.000 itens).
  * - No APK Android, a Auditoria Off-line (`startOfflinePdfAuditScan`) roda em thread Java nativa
  *   dentro do `AiBackgroundService`, continuando sem pausar ao sair do app ou desligar a tela.
- * - Separa completamente os lotes de:
- *   1. `startFixVerticalTextBatch` — Corrige somente PDFs com texto na vertical/rotacionado.
- *   2. `startSplitDoublePagesBatch` — Divide somente PDFs com páginas duplas ("livro aberto").
- * - Mantém `startFixOrientationAndSpreadsBatch` para retrocompatibilidade.
+ * - Fila única "Enviar p/ IA": texto vertical, páginas duplas, sem OCR e
+ *   falhas do OCR off-line entram na mesma fila de correção por IA gratuita.
+ * - Os antigos lotes locais (vertical/duplas/OCR off-line) estão desligados.
  */
 
 import { appLogger } from '../core/logger.js';
@@ -50,12 +51,11 @@ import {
   auditPdfOffline,
   markPdfAuditStatus,
   listPdfAuditStatuses,
-  indexPdfBookForSearchWithControls,
+  getAiTranscribedPages,
   getPdfFailedPages,
   saveAiOcrPageText,
-  fixPdfOrientationAndSpreads,
-  getEffectivePdfOutputDir,
-  normalizePdfOutputDir
+  createAiCorrectedPdf,
+  getEffectivePdfOutputDir
 } from '../formats/library-pdf-ocr-service.js';
 
 const AI_OCR_SYSTEM_PROMPT = [
@@ -65,13 +65,13 @@ const AI_OCR_SYSTEM_PROMPT = [
   '1. Retorne APENAS o texto transcrito puro (sem explicações, sem comentários, sem cercas de código Markdown).',
   '2. Não invente palavras nem resuma o conteúdo.',
   '3. Mantenha quebras de linha naturais entre títulos, parágrafos e itens de lista.',
-  '4. Se a página for puramente em branco ou tiver apenas uma ilustração sem texto legível, responda exatamente: [PAGINA_SEM_TEXTO]'
+  '4. Se a página for puramente em branco ou tiver apenas uma ilustração sem texto legível, responda exatamente: [PAGINA_SEM_TEXTO]',
+  '5. Se o texto estiver na vertical, deitado ou invertido, transcreva já na orientação correta de leitura, como se a página estivesse em pé.',
+  '6. Se a imagem mostrar duas páginas lado a lado (livro aberto), transcreva primeiro a página da esquerda inteira, depois uma linha contendo exatamente [[NOVA_PAGINA]], e então a página da direita inteira. Nunca misture as duas páginas.'
 ].join('\n');
 
 const BATTERY_OPT_PROMPT_KEY = 'estudo_biblico_battery_opt_prompted_v1';
 const AUDIT_FILE_TIMEOUT_MS = 60_000;
-const FIX_LAYOUT_FILE_TIMEOUT_MS = 135_000;
-const OCR_BOOK_TIMEOUT_MS = 240_000;
 
 function withFileTimeout(promise, timeoutMs, label = 'processamento do PDF') {
   let timerId = null;
@@ -496,9 +496,7 @@ export async function loadPdfBooksWithAudit({
       counts.ready++;
     } else if (status === 'needs_ocr') {
       counts.needsOcr++;
-    } else if (status === 'needs_ai') {
-      counts.needsAi++;
-    } else {
+    } else if (status === 'unchecked') {
       counts.unchecked++;
     }
 
@@ -508,6 +506,9 @@ export async function loadPdfBooksWithAudit({
     if (hasSpread) counts.hasSpread++;
     if (needsRotation) counts.needsRotation++;
     if (needsLayoutFix) counts.needsLayoutFix++;
+    // Fila única de correção por IA gratuita.
+    const aiQueue = status === 'needs_ai' || status === 'needs_ocr' || needsLayoutFix;
+    if (aiQueue) counts.needsAi++;
 
     return {
       ...book,
@@ -519,6 +520,7 @@ export async function loadPdfBooksWithAudit({
       rotatedPagesCount: Number(audit && audit.rotatedPagesCount) || 0,
       rotationChecked,
       needsLayoutFix,
+      aiQueue,
       failedPages: Number(audit && audit.failedPages) || 0,
       auditPageCount: Number(audit && audit.pageCount) || Number(book.totalPages) || 0,
       auditNote: String((audit && audit.note) || '')
@@ -831,593 +833,35 @@ export async function startOfflinePdfAuditScan({
 }
 
 // ============================================================================
-// 2. OCR LOCAL OFF-LINE EM LOTE (0 TOKENS — SOMENTE NOS QUE PRECISAM)
+// 2. CORREÇÃO LOCAL DESLIGADA (NADA PELO TABLET)
+// O OCR local em lote e a correção geométrica (girar vertical / separar
+// duplas) foram desligados a pedido do usuário: a correção geométrica cortava
+// páginas simples verticais ao meio. O tablet só DETECTA (auditoria off-line,
+// 0 tokens); texto vertical, páginas duplas e sem OCR são corrigidos somente
+// pela IA gratuita, na fila única "Enviar p/ IA" (seção 4).
 // ============================================================================
 
-export async function startOfflineOcrBatch({
-  books = [],
-  personalFilter = '',
-  searchQuery = '',
-  limit = 10,
-  skipLayoutIssues = true,
-  skipDoublePages = undefined
-} = {}) {
-  if (jobState.running) return false;
-  if (!isPdfGeometryAvailable()) {
-    eventBus.emit(EVENTS.TOAST, 'O OCR local off-line está disponível apenas no APK Android instalado.');
-    return false;
-  }
+const LOCAL_FIX_DISABLED_MSG =
+  'Correção pelo tablet desligada. Texto vertical, páginas duplas e sem OCR são corrigidos somente pela IA gratuita, na fila "Enviar p/ IA".';
 
-  const skipLayout = skipDoublePages !== undefined ? Boolean(skipDoublePages) : Boolean(skipLayoutIssues);
-  const isExplicitBooks = Array.isArray(books) && books.length > 0;
-  let queue = isExplicitBooks ? books.slice() : [];
-
-  if (!queue.length) {
-    const loaded = await loadPdfBooksWithAudit({ personalFilter, searchQuery });
-    const allNeedsOcr = loaded.items.filter((b) => b.ocrStatus === 'needs_ocr');
-    const eligible = skipLayout
-      ? allNeedsOcr.filter((b) => !b.hasSpreadPages && !b.needsRotation)
-      : allNeedsOcr;
-
-    if (!eligible.length && allNeedsOcr.length > 0 && skipLayout) {
-      eventBus.emit(
-        EVENTS.TOAST,
-        `Os ${allNeedsOcr.length} PDF(s) pendentes neste filtro têm texto vertical ou páginas duplas. Corrija-os primeiro ou desmarque a opção de pular.`
-      );
-      return false;
-    }
-
-    const numericLimit = Number(limit);
-    const isContinuous = numericLimit === 0 || limit === 'continuous' || limit === 'all';
-    queue = isContinuous
-      ? eligible.slice()
-      : eligible.slice(0, Math.max(1, Math.min(200, numericLimit || 10)));
-  }
-
-  if (!queue.length) {
-    eventBus.emit(EVENTS.TOAST, 'Nenhum PDF precisando de OCR off-line neste filtro. Execute a auditoria primeiro.');
-    return false;
-  }
-
-  jobState.running = true;
-  jobState.paused = false;
-  jobState.mode = 'ocr_batch';
-  jobState.done = 0;
-  jobState.target = queue.length;
-  jobState.ok = 0;
-  jobState.skipped = 0;
-  jobState.needsAiCount = 0;
-  jobState.errors = 0;
-  jobState.currentTitle = '';
-  jobState.statusMsg = 'Preparando OCR local off-line (0 tokens IA)...';
-  jobState.activeInstance = 'free';
-  jobState.sessionTokens = 0;
-  jobState.recentLogs = [];
-
-  const bgTask = startBackgroundTask({
-    title: 'OCR Local Off-line (Biblioteca)',
-    kind: 'pdf_ocr_batch',
-    instance: 'free',
-    total: queue.length,
-    detail: 'Processando somente PDFs sem texto/OCR (0 tokens IA)...',
-    canPause: true,
-    onPause: () => {
-      jobState.paused = true;
-      jobState.statusMsg = 'OCR off-line pausado.';
-      notifyJobListeners();
-    },
-    onResume: () => {
-      jobState.paused = false;
-      jobState.statusMsg = 'Retomando OCR off-line...';
-      notifyJobListeners();
-    },
-    onStop: () => {
-      jobState.running = false;
-      jobState.paused = false;
-      jobState.statusMsg = `OCR off-line parado em ${jobState.done}/${jobState.target}.`;
-      jobState.currentTitle = '';
-      activeBgTask = null;
-      notifyJobListeners();
-    }
-  });
-
-  activeBgTask = bgTask;
-  notifyJobListeners();
-
-  (async () => {
-    try {
-      for (let i = 0; i < queue.length; i++) {
-        await bgTask.waitIfPaused();
-        if (bgTask.isStopped()) break;
-
-        const book = queue[i];
-        const title = book.title || book.fileName || `PDF ${i + 1}`;
-        jobState.currentTitle = title;
-
-        const preAudit = await withFileTimeout(
-          auditPdfOffline(book.path, { forceRefresh: false }),
-          AUDIT_FILE_TIMEOUT_MS,
-          `pré-auditoria de "${title}"`
-        ).catch(() => null);
-        if (!isExplicitBooks && preAudit && (preAudit.ocrStatus === 'digital' || preAudit.ocrStatus === 'ocr_cached')) {
-          jobState.skipped++;
-          jobState.done = i + 1;
-          recordLiveAuditUpdate(book.path, {
-            ocrStatus: preAudit.ocrStatus,
-            hasSpreadPages: Boolean(preAudit.hasSpreadPages),
-            spreadPagesCount: Number(preAudit.spreadPagesCount) || 0,
-            needsRotation: Boolean(preAudit.needsRotation),
-            rotatedPagesCount: Number(preAudit.rotatedPagesCount) || 0,
-            rotationChecked: Boolean(preAudit.rotationChecked),
-            failedPages: Number(preAudit.failedPages) || 0,
-            pageCount: Number(preAudit.pageCount) || book.auditPageCount || 0,
-            note: String(preAudit.note || '')
-          });
-          pushJobLog({
-            ok: true,
-            title,
-            detail: 'Pulado automaticamente (já possui texto/OCR pronto)'
-          });
-          bgTask.update({ done: jobState.done, total: queue.length, currentItem: title });
-          notifyJobListeners();
-          continue;
-        }
-
-        jobState.statusMsg = `OCR off-line ${i + 1}/${queue.length}: ${title}`;
-        bgTask.update({
-          done: i,
-          total: queue.length,
-          currentItem: title,
-          detail: jobState.statusMsg
-        });
-        notifyJobListeners();
-
-        try {
-          const res = await withFileTimeout(
-            indexPdfBookForSearchWithControls(book.path, {
-              bookTitle: title,
-              totalPages: (preAudit && preAudit.pageCount) || book.auditPageCount || 0,
-              useOcrFallback: true,
-              externalBgTask: bgTask,
-              onStep: (st) => {
-                jobState.statusMsg = `Livro ${i + 1}/${queue.length} • Págs. ${st.startPage}–${st.endPage}/${st.pageCount} (OCR: ${st.ocrPages}${st.failedPages ? ` • Falhas: ${st.failedPages}` : ''})`;
-                bgTask.update({ detail: jobState.statusMsg });
-                notifyJobListeners();
-              }
-            }),
-            OCR_BOOK_TIMEOUT_MS,
-            `OCR de "${title}"`
-          );
-
-          const totalFailed = Number(res && res.failedPages) || 0;
-          const nextStatus = totalFailed > 0
-            ? 'needs_ai'
-            : ((res && res.ocrStatus) || 'ocr_cached');
-
-          recordLiveAuditUpdate(book.path, {
-            ocrStatus: nextStatus,
-            hasSpreadPages: Boolean((preAudit && preAudit.hasSpreadPages) || book.hasSpreadPages),
-            spreadPagesCount: Number((preAudit && preAudit.spreadPagesCount) || book.spreadPagesCount) || 0,
-            needsRotation: Boolean((preAudit && preAudit.needsRotation) || book.needsRotation),
-            rotatedPagesCount: Number((preAudit && preAudit.rotatedPagesCount) || book.rotatedPagesCount) || 0,
-            rotationChecked: Boolean((preAudit && preAudit.rotationChecked) || book.rotationChecked),
-            failedPages: totalFailed,
-            pageCount: Number(res && res.pageCount) || book.auditPageCount || 0,
-            note: String((res && (res.note || res.summary)) || '')
-          });
-
-          if (nextStatus === 'needs_ai') {
-            jobState.needsAiCount++;
-            pushJobLog({
-              ok: false,
-              title,
-              detail: `Movido para "Enviar p/ IA" (${totalFailed || 1} pág. sem leitura off-line)`
-            });
-          } else {
-            jobState.ok++;
-            pushJobLog({
-              ok: true,
-              title,
-              detail: `OCR pronto (${res.digitalPages} dig., ${res.ocrPages} OCR local)`
-            });
-          }
-        } catch (err) {
-          if (err && err.code === 'ABORTED') throw err;
-          jobState.errors++;
-          jobState.needsAiCount++;
-          const msg = (err && err.message) || 'Falha no OCR off-line';
-          const errNote = `Erro no OCR off-line: ${msg}`;
-          appLogger.warn('PDF_OCR_BATCH', `${title}: ${msg}`);
-
-          await markPdfAuditStatus(book.path, { ocrStatus: 'needs_ai', note: errNote }).catch(() => null);
-          recordLiveAuditUpdate(book.path, {
-            ocrStatus: 'needs_ai',
-            hasSpreadPages: Boolean((preAudit && preAudit.hasSpreadPages) || book.hasSpreadPages),
-            spreadPagesCount: Number((preAudit && preAudit.spreadPagesCount) || book.spreadPagesCount) || 0,
-            needsRotation: Boolean((preAudit && preAudit.needsRotation) || book.needsRotation),
-            rotatedPagesCount: Number((preAudit && preAudit.rotatedPagesCount) || book.rotatedPagesCount) || 0,
-            rotationChecked: Boolean((preAudit && preAudit.rotationChecked) || book.rotationChecked),
-            failedPages: Math.max(1, Number(book.failedPages) || 0),
-            pageCount: Number((preAudit && preAudit.pageCount) || book.auditPageCount) || 0,
-            note: errNote
-          });
-          pushJobLog({
-            ok: false,
-            title,
-            detail: `Movido para "Enviar p/ IA" (erro): ${msg}`
-          });
-        }
-
-        jobState.done = i + 1;
-        bgTask.update({
-          done: jobState.done,
-          total: queue.length,
-          detail: `${jobState.ok} pronto(s) • ${jobState.needsAiCount} p/ IA • ${jobState.skipped} pulado(s)`
-        });
-        notifyJobListeners();
-      }
-
-      if (!bgTask.isStopped()) {
-        const errTag = jobState.errors > 0 ? ` (${jobState.errors} erro(s))` : '';
-        const msg = `OCR off-line concluído: ${jobState.ok} pronto(s), ${jobState.needsAiCount} encaminhado(s) p/ IA${errTag}, ${jobState.skipped} pulado(s).`;
-        jobState.running = false;
-        jobState.paused = false;
-        jobState.currentTitle = '';
-        jobState.statusMsg = msg;
-        activeBgTask = null;
-        bgTask.finish(msg);
-        eventBus.emit(EVENTS.TOAST, msg);
-        notifyJobListeners();
-      }
-    } catch (err) {
-      if (err && err.code === 'ABORTED') {
-        jobState.running = false;
-        jobState.paused = false;
-        jobState.currentTitle = '';
-        jobState.statusMsg = `OCR off-line parado em ${jobState.done}/${jobState.target}.`;
-        activeBgTask = null;
-        notifyJobListeners();
-        return;
-      }
-      const msg = (err && err.message) || 'Erro no lote de OCR off-line.';
-      jobState.running = false;
-      jobState.paused = false;
-      jobState.currentTitle = '';
-      jobState.statusMsg = msg;
-      activeBgTask = null;
-      bgTask.fail(msg);
-      eventBus.emit(EVENTS.TOAST, msg);
-      notifyJobListeners();
-    }
-  })();
-
-  return true;
+export async function startOfflineOcrBatch() {
+  eventBus.emit(EVENTS.TOAST, LOCAL_FIX_DISABLED_MSG);
+  return false;
 }
 
-// ============================================================================
-// 3. FUNÇÕES INDEPENDENTES EM LOTE: TEXTO VERTICAL × PÁGINAS DUPLAS (ORIGINAIS INTACTOS)
-// ============================================================================
-
-export async function startFixOrientationAndSpreadsBatch({
-  books = [],
-  personalFilter = '',
-  searchQuery = '',
-  limit = 10,
-  rightToLeft = false,
-  fixOrientation = true,
-  splitDoublePages = true,
-  outputDir = ''
-} = {}) {
-  // Pasta de destino dos novos PDFs: a escolhida pelo usuário na tela ou,
-  // sem escolha, a preferência salva/padrão (Documents/EstudoBiblico/PDFs_Separados).
-  const effectiveOutputDir = normalizePdfOutputDir(outputDir) || getEffectivePdfOutputDir();
-  const doOrient = Boolean(fixOrientation);
-  const doSplit = Boolean(splitDoublePages);
-  if (!doOrient && !doSplit) return false;
-  if (jobState.running) return false;
-
-  if (!isPdfGeometryAvailable()) {
-    eventBus.emit(EVENTS.TOAST, 'Esta ferramenta de PDF está disponível apenas no APK Android instalado.');
-    return false;
-  }
-
-  const onlyVertical = doOrient && !doSplit;
-  const onlySpreads = !doOrient && doSplit;
-
-  let queue = Array.isArray(books) && books.length ? books.slice() : [];
-  if (!queue.length) {
-    const loaded = await loadPdfBooksWithAudit({ personalFilter, searchQuery });
-    const filtered = onlyVertical
-      ? loaded.items.filter((b) => Boolean(b.needsRotation))
-      : (onlySpreads
-          ? loaded.items.filter((b) => Boolean(b.hasSpreadPages))
-          : loaded.items.filter((b) => Boolean(b.needsRotation || b.hasSpreadPages)));
-    const numericLimit = Number(limit);
-    const isContinuous = numericLimit === 0 || limit === 'continuous' || limit === 'all';
-    queue = isContinuous
-      ? filtered.slice()
-      : filtered.slice(0, Math.max(1, Math.min(200, numericLimit || 10)));
-  }
-
-  if (!queue.length) {
-    const emptyMsg = onlyVertical
-      ? 'Nenhum PDF com texto na vertical pendente neste filtro.'
-      : (onlySpreads
-          ? 'Nenhum PDF com páginas duplas pendente neste filtro.'
-          : 'Nenhum PDF com texto vertical ou páginas duplas pendente neste filtro.');
-    eventBus.emit(EVENTS.TOAST, emptyMsg);
-    return false;
-  }
-
-  const modeId = onlyVertical
-    ? 'vertical_fix_batch'
-    : (onlySpreads ? 'split_spreads_batch' : 'layout_fix_batch');
-  const taskTitle = onlyVertical
-    ? 'Corrigir Texto Vertical (PDFs)'
-    : (onlySpreads ? 'Dividir Páginas Duplas (PDFs)' : 'Corrigir Orientação & Duplas (PDFs)');
-  const taskDetail = onlyVertical
-    ? 'Girando páginas com texto na vertical/invertido para leitura em pé (originais intactos)...'
-    : (onlySpreads
-        ? 'Detectando calha central e separando folhas duplas em páginas simples (originais intactos)...'
-        : 'Colocando páginas em pé e dividindo folhas duplas...');
-
-  jobState.running = true;
-  jobState.paused = false;
-  jobState.mode = modeId;
-  jobState.done = 0;
-  jobState.target = queue.length;
-  jobState.ok = 0;
-  jobState.skipped = 0;
-  jobState.needsAiCount = 0;
-  jobState.errors = 0;
-  jobState.currentTitle = '';
-  jobState.statusMsg = taskDetail;
-  jobState.activeInstance = 'free';
-  jobState.sessionTokens = 0;
-  jobState.recentLogs = [];
-
-  const bgTask = startBackgroundTask({
-    title: taskTitle,
-    kind: modeId,
-    instance: 'free',
-    total: queue.length,
-    detail: taskDetail,
-    canPause: true,
-    onPause: () => {
-      jobState.paused = true;
-      jobState.statusMsg = `${taskTitle} pausado.`;
-      notifyJobListeners();
-    },
-    onResume: () => {
-      jobState.paused = false;
-      jobState.statusMsg = `Retomando ${taskTitle}...`;
-      notifyJobListeners();
-    },
-    onStop: () => {
-      jobState.running = false;
-      jobState.paused = false;
-      jobState.statusMsg = `Parado em ${jobState.done}/${jobState.target} (${jobState.ok} novo(s) PDF(s)).`;
-      jobState.currentTitle = '';
-      activeBgTask = null;
-      notifyJobListeners();
-    }
-  });
-
-  activeBgTask = bgTask;
-  notifyJobListeners();
-
-  (async () => {
-    let destinationErrorMsg = '';
-    try {
-      for (let i = 0; i < queue.length; i++) {
-        await bgTask.waitIfPaused();
-        if (bgTask.isStopped()) break;
-
-        const book = queue[i];
-        const title = book.title || book.fileName || `PDF ${i + 1}`;
-        jobState.currentTitle = title;
-        jobState.statusMsg = onlyVertical
-          ? `Corrigindo texto vertical ${i + 1}/${queue.length}...`
-          : (onlySpreads
-              ? `Dividindo páginas duplas ${i + 1}/${queue.length}...`
-              : `Corrigindo ${i + 1}/${queue.length}...`);
-        bgTask.update({
-          done: i,
-          total: queue.length,
-          currentItem: title,
-          detail: jobState.statusMsg
-        });
-        notifyJobListeners();
-
-        try {
-          const res = await withFileTimeout(
-            fixPdfOrientationAndSpreads(book.path, {
-              fixOrientation: doOrient,
-              splitDoublePages: doSplit,
-              rightToLeft: Boolean(rightToLeft),
-              outputDir: effectiveOutputDir,
-              registerInCatalog: true,
-              categoryPath: book.categoryPath || ''
-            }),
-            FIX_LAYOUT_FILE_TIMEOUT_MS,
-            `${taskTitle} ("${title}")`
-          );
-
-          if (res && res.created) {
-            jobState.ok++;
-            jobState.catalogMutatedSeq += 1;
-
-            if (res.outputPath) {
-              await withFileTimeout(
-                auditPdfOffline(res.outputPath, { forceRefresh: true }),
-                AUDIT_FILE_TIMEOUT_MS,
-                `auditoria de "${res.fileName || title}"`
-              ).catch(() => null);
-            }
-
-            const rotCnt = Number(res.rotatedPages) || 0;
-            const splitCnt = Number(res.splitSourcePages) || 0;
-            const detailSummary = onlyVertical
-              ? `${rotCnt} página(s) girada(s) em pé`
-              : (onlySpreads
-                  ? `${res.originalPages} → ${res.outputPages} págs. (${splitCnt} dupla(s) separada(s))`
-                  : `${res.originalPages} → ${res.outputPages} págs. • ${rotCnt} girada(s) • ${splitCnt} dupla(s)`);
-            const note = `Novo PDF salvo em: ${res.fileName} (${detailSummary}).`;
-
-            recordLiveAuditUpdate(book.path, {
-              ocrStatus: book.ocrStatus || 'unchecked',
-              hasSpreadPages: doSplit ? false : Boolean(book.hasSpreadPages),
-              spreadPagesCount: doSplit ? 0 : (Number(book.spreadPagesCount) || 0),
-              needsRotation: doOrient ? false : Boolean(book.needsRotation),
-              rotatedPagesCount: doOrient ? 0 : (Number(book.rotatedPagesCount) || 0),
-              rotationChecked: true,
-              failedPages: Number(book.failedPages) || 0,
-              pageCount: Number(res.originalPages) || book.auditPageCount || 0,
-              note
-            });
-            pushJobLog({
-              ok: true,
-              title,
-              detail: `Salvo (${detailSummary})`
-            });
-          } else {
-            jobState.skipped++;
-            recordLiveAuditUpdate(book.path, {
-              ocrStatus: book.ocrStatus || 'unchecked',
-              hasSpreadPages: doSplit ? false : Boolean(book.hasSpreadPages),
-              spreadPagesCount: doSplit ? 0 : (Number(book.spreadPagesCount) || 0),
-              needsRotation: doOrient ? false : Boolean(book.needsRotation),
-              rotatedPagesCount: doOrient ? 0 : (Number(book.rotatedPagesCount) || 0),
-              rotationChecked: true,
-              failedPages: Number(book.failedPages) || 0,
-              pageCount: book.auditPageCount || 0,
-              note: (res && res.message) || 'Nenhum ajuste necessário.'
-            });
-            pushJobLog({
-              ok: true,
-              title,
-              detail: 'Já estava correto (removido da fila)'
-            });
-          }
-        } catch (err) {
-          if (err && err.code === 'ABORTED') throw err;
-          const msg = (err && err.message) || 'Falha ao processar PDF.';
-          // Pasta de destino inválida/sem gravação: para o lote inteiro sem
-          // marcar os livros como erro (o problema é o destino, não os PDFs).
-          if (/pasta de destino/i.test(msg)) {
-            destinationErrorMsg = msg;
-            jobState.errors++;
-            jobState.done = i + 1;
-            jobState.statusMsg = msg;
-            pushJobLog({ ok: false, title, detail: msg });
-            bgTask.update({
-              done: jobState.done,
-              total: queue.length,
-              detail: msg
-            });
-            notifyJobListeners();
-            eventBus.emit(EVENTS.TOAST, msg);
-            break;
-          }
-          jobState.errors++;
-          jobState.needsAiCount++;
-          const errNote = `Pulado por erro (${onlyVertical ? 'Texto Vertical' : (onlySpreads ? 'Páginas Duplas' : 'Ajuste')}): ${msg}`;
-          appLogger.warn('PDF_LAYOUT_FIX_BATCH', `${title}: ${msg}`);
-
-          // Marca o arquivo com erro no banco e retira da fila atual para continuar nos próximos PDFs
-          await markPdfAuditStatus(book.path, {
-            ocrStatus: 'needs_ai',
-            note: errNote,
-            clearSpread: doSplit,
-            clearRotation: doOrient
-          }).catch(() => null);
-          recordLiveAuditUpdate(book.path, {
-            ocrStatus: 'needs_ai',
-            hasSpreadPages: doSplit ? false : Boolean(book.hasSpreadPages),
-            spreadPagesCount: doSplit ? 0 : (Number(book.spreadPagesCount) || 0),
-            needsRotation: doOrient ? false : Boolean(book.needsRotation),
-            rotatedPagesCount: doOrient ? 0 : (Number(book.rotatedPagesCount) || 0),
-            rotationChecked: true,
-            failedPages: Math.max(1, Number(book.failedPages) || 0),
-            pageCount: book.auditPageCount || 0,
-            note: errNote
-          });
-          pushJobLog({
-            ok: false,
-            title,
-            detail: `Pulado e marcado com erro: ${msg}`
-          });
-        }
-
-        jobState.done = i + 1;
-        bgTask.update({
-          done: jobState.done,
-          total: queue.length,
-          detail: `${jobState.ok} novo(s) PDF(s) • ${jobState.errors} erro(s)`
-        });
-        notifyJobListeners();
-      }
-
-      if (!bgTask.isStopped()) {
-        const msg = destinationErrorMsg || (onlyVertical
-          ? `Texto vertical corrigido: ${jobState.ok} novo(s) PDF(s) salvo(s), ${jobState.skipped} já corretos, ${jobState.errors} erro(s).`
-          : (onlySpreads
-              ? `Páginas duplas separadas: ${jobState.ok} novo(s) PDF(s) salvo(s), ${jobState.skipped} já simples, ${jobState.errors} erro(s).`
-              : `Concluído: ${jobState.ok} novo(s) PDF(s) salvo(s), ${jobState.skipped} já corretos, ${jobState.errors} erro(s).`));
-        jobState.running = false;
-        jobState.paused = false;
-        jobState.currentTitle = '';
-        jobState.statusMsg = msg;
-        activeBgTask = null;
-        bgTask.finish(msg);
-        eventBus.emit(EVENTS.TOAST, msg);
-        notifyJobListeners();
-      }
-    } catch (err) {
-      if (err && err.code === 'ABORTED') {
-        jobState.running = false;
-        jobState.paused = false;
-        jobState.currentTitle = '';
-        jobState.statusMsg = `Parado em ${jobState.done}/${jobState.target}.`;
-        activeBgTask = null;
-        notifyJobListeners();
-        return;
-      }
-      const msg = (err && err.message) || 'Erro ao processar PDFs em lote.';
-      jobState.running = false;
-      jobState.paused = false;
-      jobState.currentTitle = '';
-      jobState.statusMsg = msg;
-      activeBgTask = null;
-      bgTask.fail(msg);
-      eventBus.emit(EVENTS.TOAST, msg);
-      notifyJobListeners();
-    }
-  })();
-
-  return true;
+export async function startFixOrientationAndSpreadsBatch() {
+  eventBus.emit(EVENTS.TOAST, LOCAL_FIX_DISABLED_MSG);
+  return false;
 }
 
-/**
- * Função dedicada e independente: corrige SOMENTE PDFs com texto na vertical / invertido.
- */
-export async function startFixVerticalTextBatch(options = {}) {
-  return startFixOrientationAndSpreadsBatch({
-    ...options,
-    fixOrientation: true,
-    splitDoublePages: false
-  });
+export async function startFixVerticalTextBatch() {
+  eventBus.emit(EVENTS.TOAST, LOCAL_FIX_DISABLED_MSG);
+  return false;
 }
 
-/**
- * Função dedicada e independente: divide SOMENTE PDFs com páginas duplas ("livro aberto").
- */
-export async function startSplitDoublePagesBatch(options = {}) {
-  return startFixOrientationAndSpreadsBatch({
-    ...options,
-    fixOrientation: false,
-    splitDoublePages: true
-  });
+export async function startSplitDoublePagesBatch() {
+  eventBus.emit(EVENTS.TOAST, LOCAL_FIX_DISABLED_MSG);
+  return false;
 }
 
 // ============================================================================
@@ -1471,8 +915,51 @@ function getFreeDailyQuotaState(modelId) {
   return { usedToday, capToday, dailyLimit };
 }
 
+function bookNeedsFullAiTranscription(book) {
+  return Boolean(
+    book && (book.needsRotation || book.hasSpreadPages || book.needsLayoutFix ||
+      book.ocrStatus === 'needs_ocr')
+  );
+}
+
+/**
+ * Páginas-alvo da IA. Livro com texto vertical, páginas duplas ou sem OCR:
+ * transcrição do livro INTEIRO (retomando das páginas já feitas pela IA em
+ * rodadas anteriores, respeitando o teto por rodada), para gerar o PDF
+ * corrigido ao completar. Livro só com falhas pontuais (needs_ai): apenas as
+ * páginas que falharam, para recuperar o texto no índice local.
+ */
 async function resolveAiOcrTargetPages(book, maxPagesLimit) {
   const cap = Math.max(1, Math.min(80, Number(maxPagesLimit) || 40));
+  const fullBook = bookNeedsFullAiTranscription(book);
+  let totalBookPages = Math.max(0, Number(book && book.auditPageCount) || 0);
+  if (!totalBookPages) {
+    const pdfInfo = await openPdfBook(book.path);
+    totalBookPages = Math.max(0, Number(pdfInfo && pdfInfo.pageCount) || 0);
+  }
+
+  if (fullBook) {
+    let done = new Set();
+    try {
+      const res = await getAiTranscribedPages(book.path);
+      const nums = Array.isArray(res && res.pageNumbers) ? res.pageNumbers : [];
+      done = new Set(nums.map((n) => Math.trunc(Number(n))).filter((n) => n >= 1));
+    } catch (err) {
+      done = new Set();
+    }
+    const pending = [];
+    for (let pg = 1; pg <= totalBookPages; pg++) {
+      if (!done.has(pg)) pending.push(pg);
+    }
+    return {
+      targetPages: pending.slice(0, cap),
+      totalBookPages,
+      fullBook: true,
+      alreadyDone: done.size,
+      pendingTotal: pending.length
+    };
+  }
+
   let targetPages = [];
   try {
     const failInfo = await getPdfFailedPages(book.path);
@@ -1484,15 +971,18 @@ async function resolveAiOcrTargetPages(book, maxPagesLimit) {
   } catch (err) {
     targetPages = [];
   }
-
-  if (!targetPages.length) {
-    const pdfInfo = await openPdfBook(book.path);
-    const total = Math.max(0, Number(pdfInfo && pdfInfo.pageCount) || 0);
-    const upto = Math.min(total, cap);
-    for (let p = 1; p <= upto; p++) targetPages.push(p);
-    return targetPages;
+  if (!targetPages.length && totalBookPages > 0) {
+    const upto = Math.min(totalBookPages, cap);
+    for (let pg = 1; pg <= upto; pg++) targetPages.push(pg);
+    return { targetPages, totalBookPages, fullBook: false, alreadyDone: 0, pendingTotal: targetPages.length };
   }
-  return targetPages.slice(0, cap);
+  return {
+    targetPages: targetPages.slice(0, cap),
+    totalBookPages,
+    fullBook: false,
+    alreadyDone: 0,
+    pendingTotal: targetPages.length
+  };
 }
 
 /**
@@ -1509,9 +999,22 @@ async function runAiOcrForBook(book, bgTask, {
   onPageProgress = null
 } = {}) {
   const title = book.title || book.fileName || 'PDF';
-  const targetPages = await resolveAiOcrTargetPages(book, maxPagesLimit);
-  const result = { ok: 0, errors: 0, tokens: 0, quotaStop: false, quotaReason: '', totalPages: targetPages.length };
-  if (!targetPages.length) return result;
+  const plan = await resolveAiOcrTargetPages(book, maxPagesLimit);
+  const targetPages = plan.targetPages;
+  const result = {
+    ok: 0, errors: 0, tokens: 0, quotaStop: false, quotaReason: '',
+    totalPages: targetPages.length, totalBookPages: plan.totalBookPages,
+    fullBook: plan.fullBook, alreadyDone: plan.alreadyDone,
+    pendingTotal: plan.pendingTotal, correctedPdf: null
+  };
+  if (!targetPages.length) {
+    // Nada pendente nesta rodada: tenta fechar o PDF corrigido se o livro
+    // inteiro já foi transcrito pela IA em rodadas anteriores.
+    if (plan.fullBook && plan.totalBookPages > 0) {
+      result.correctedPdf = await tryCreateAiCorrectedPdf(book, plan.totalBookPages);
+    }
+    return result;
+  }
 
   for (let i = 0; i < targetPages.length; i++) {
     await bgTask.waitIfPaused();
@@ -1644,7 +1147,56 @@ async function runAiOcrForBook(book, bgTask, {
       });
     }
   }
+  if (plan.fullBook && plan.totalBookPages > 0 && !bgTask.isStopped()) {
+    result.correctedPdf = await tryCreateAiCorrectedPdf(book, plan.totalBookPages);
+  }
   return result;
+}
+
+/**
+ * Gera o PDF corrigido na pasta escolhida quando a transcrição da IA está
+ * completa; se incompleta, apenas registra o progresso (sem PDF parcial,
+ * sem ocultar o original). Nunca usa correção geométrica local.
+ */
+async function tryCreateAiCorrectedPdf(book, totalBookPages) {
+  try {
+    const res = await createAiCorrectedPdf(book.path, {
+      title: book.title || book.fileName || '',
+      totalPages: totalBookPages,
+      outputDir: getEffectivePdfOutputDir(),
+      categoryPath: book.categoryPath || ''
+    });
+    if (res && res.created) {
+      jobState.catalogMutatedSeq += 1;
+      await markPdfAuditStatus(book.path, {
+        ocrStatus: 'ocr_cached',
+        note: `PDF corrigido pela IA gratuita salvo em: ${res.fileName || ''}. Original preservado no tablet e oculto nas listas da Biblioteca.`,
+        clearSpread: true,
+        clearRotation: true
+      }).catch(() => null);
+      recordLiveAuditUpdate(book.path, {
+        ocrStatus: 'ocr_cached',
+        hasSpreadPages: false,
+        spreadPagesCount: 0,
+        needsRotation: false,
+        rotatedPagesCount: 0,
+        rotationChecked: true,
+        failedPages: 0,
+        pageCount: totalBookPages,
+        note: `PDF corrigido pela IA gratuita salvo em: ${res.fileName || ''}.`
+      });
+      pushJobLog({
+        ok: true,
+        title: book.title || book.fileName || 'PDF',
+        detail: `PDF corrigido pela IA salvo na pasta de destino (${res.outputPages || totalBookPages} pág.)`
+      });
+    }
+    return res;
+  } catch (err) {
+    const msg = (err && err.message) || 'Falha ao gerar o PDF corrigido.';
+    pushJobLog({ ok: false, title: book.title || book.fileName || 'PDF', detail: msg });
+    return { created: false, error: msg };
+  }
 }
 
 function beginAiOcrJob({ title, total, detail, modelId }) {
@@ -1723,24 +1275,26 @@ export async function startAiOcrRecoveryForBook(book, {
 
   let targetCount = 0;
   try {
-    targetCount = (await resolveAiOcrTargetPages(book, maxPagesLimit)).length;
+    targetCount = (await resolveAiOcrTargetPages(book, maxPagesLimit)).targetPages.length;
   } catch (err) {
     eventBus.emit(EVENTS.TOAST, 'Não foi possível renderizar páginas deste PDF (pode estar protegido por senha ou corrompido).');
     return false;
   }
-  if (!targetCount) {
-    eventBus.emit(EVENTS.TOAST, 'Nenhuma página pendente de recuperação IA neste PDF.');
+  if (!targetCount && !bookNeedsFullAiTranscription(book)) {
+    eventBus.emit(EVENTS.TOAST, 'Nenhuma página pendente de correção por IA neste PDF.');
     return false;
   }
+  // Livro de layout/sem OCR já todo transcrito: targetCount pode ser 0 e a
+  // rodada só fecha o PDF corrigido (sem gastar cota).
 
   const bgTask = beginAiOcrJob({
-    title: `OCR por IA (gratuito): ${title}`,
-    total: targetCount,
-    detail: `Recuperando ${targetCount} página(s) que falharam no OCR off-line, só com créditos gratuitos...`,
+    title: `Correção por IA (gratuito): ${title}`,
+    total: Math.max(1, targetCount),
+    detail: `Corrigindo ${targetCount} página(s) só com créditos gratuitos (texto vertical, duplas ou sem OCR)...`,
     modelId: chosenModel
   });
   jobState.currentTitle = title;
-  jobState.statusMsg = `Enviando ${targetCount} página(s) difícil(is) para OCR por IA gratuito...`;
+  jobState.statusMsg = `Enviando ${targetCount} página(s) para correção por IA gratuita...`;
   notifyJobListeners();
 
   (async () => {
@@ -1761,6 +1315,15 @@ export async function startAiOcrRecoveryForBook(book, {
       if (bgTask.isStopped()) return;
       if (res.quotaStop) {
         finishAiOcrJob(bgTask, `${res.quotaReason} Salvas ${res.ok} página(s) de "${title}" antes de parar.`);
+        return;
+      }
+      if (res.correctedPdf && res.correctedPdf.created) {
+        finishAiOcrJob(bgTask, `PDF corrigido pela IA gratuita salvo para "${title}" na pasta de destino. O original continua no tablet, oculto nas listas da Biblioteca.`);
+        return;
+      }
+      if (res.fullBook) {
+        const doneTotal = (res.alreadyDone || 0) + res.ok;
+        finishAiOcrJob(bgTask, `Correção por IA de "${title}" em andamento: ${doneTotal}/${res.totalBookPages} pág. transcritas. O PDF corrigido será gerado ao completar o livro (limite gratuito por rodada).`);
         return;
       }
       finishAiOcrJob(bgTask, `OCR por IA gratuito concluído para "${title}": ${res.ok}/${res.totalPages} pág. salvas no índice local.`);
@@ -1807,7 +1370,7 @@ export async function startAiOcrRecoveryBatch({
   let queue = Array.isArray(books) && books.length ? books.slice() : [];
   if (!queue.length) {
     const loaded = await loadPdfBooksWithAudit({ personalFilter, searchQuery });
-    queue = loaded.items.filter((b) => b.ocrStatus === 'needs_ai');
+    queue = loaded.items.filter((b) => b.aiQueue || b.ocrStatus === 'needs_ai' || b.ocrStatus === 'needs_ocr' || b.needsLayoutFix);
     const numericLimit = Number(limit);
     const isContinuous = numericLimit === 0 || limit === 'continuous' || limit === 'all';
     if (!isContinuous) {
@@ -1816,7 +1379,7 @@ export async function startAiOcrRecoveryBatch({
   }
 
   if (!queue.length) {
-    eventBus.emit(EVENTS.TOAST, 'Nenhum PDF aguardando OCR por IA neste filtro.');
+    eventBus.emit(EVENTS.TOAST, 'Nenhum PDF aguardando correção por IA neste filtro.');
     return false;
   }
 
@@ -1828,9 +1391,9 @@ export async function startAiOcrRecoveryBatch({
   }
 
   const bgTask = beginAiOcrJob({
-    title: 'OCR por IA em lote (gratuito)',
+    title: 'Correção por IA em lote (gratuito)',
     total: queue.length,
-    detail: `Recuperando ${queue.length} livro(s) da fila "Enviar p/ IA", só com créditos gratuitos...`,
+    detail: `Corrigindo ${queue.length} livro(s) da fila "Enviar p/ IA" (vertical, duplas, sem OCR), só com créditos gratuitos...`,
     modelId: chosenModel
   });
 
@@ -1862,7 +1425,9 @@ export async function startAiOcrRecoveryBatch({
           });
           jobState.ok += res.ok;
           jobState.errors += res.errors;
-          if (res.ok > 0 && res.errors === 0 && !res.quotaStop) {
+          if (res.correctedPdf && res.correctedPdf.created) {
+            // tryCreateAiCorrectedPdf já atualizou a auditoria e o catálogo.
+          } else if (!res.fullBook && res.ok > 0 && res.errors === 0 && !res.quotaStop) {
             recordLiveAuditUpdate(book.path, {
               ocrStatus: 'ocr_cached',
               hasSpreadPages: Boolean(book.hasSpreadPages),
@@ -1873,6 +1438,13 @@ export async function startAiOcrRecoveryBatch({
               failedPages: 0,
               pageCount: Number(book.auditPageCount) || 0,
               note: `OCR por IA gratuito concluído (${res.ok} pág. recuperada(s)).`
+            });
+          } else if (res.fullBook && res.ok > 0 && !res.quotaStop) {
+            const doneTotal = (res.alreadyDone || 0) + res.ok;
+            pushJobLog({
+              ok: true,
+              title,
+              detail: `Transcrição por IA: ${doneTotal}/${res.totalBookPages} pág. (PDF corrigido ao completar)`
             });
           }
           if (res.quotaStop) {
@@ -1904,7 +1476,7 @@ export async function startAiOcrRecoveryBatch({
         finishAiOcrJob(bgTask, `${quotaReason} Lote parado em ${jobState.done}/${queue.length} livro(s), com ${jobState.ok} página(s) salva(s).`);
         return;
       }
-      finishAiOcrJob(bgTask, `OCR por IA gratuito em lote concluído: ${queue.length} livro(s), ${jobState.ok} página(s) recuperada(s), ${jobState.errors} erro(s).`);
+      finishAiOcrJob(bgTask, `Correção por IA gratuita em lote concluída: ${queue.length} livro(s), ${jobState.ok} página(s) transcrita(s), ${jobState.errors} erro(s).`);
     } catch (err) {
       if (err && err.code === 'ABORTED') {
         jobState.running = false;
