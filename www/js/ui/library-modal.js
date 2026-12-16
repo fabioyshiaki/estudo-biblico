@@ -48,6 +48,7 @@ import {
   updateTabMeta
 } from './app-tabs-manager.js';
 import { renderUiIcon } from './ui-icons.js';
+import { getPdfReviewedBadge } from '../formats/library-pdf-ocr-service.js';
 
 const PAGE_SIZE = 80;
 const UI_REV = 6;
@@ -130,7 +131,10 @@ function hasLinkedOriginal(book) {
 
 function correctedBadgeHtml(book) {
   if (!isLocallyCorrectedBook(book)) return '';
-  return '<span class="lib-corrected-badge" title="Versão corrigida localmente pelo aplicativo">Corrigido</span>';
+  const reviewed = getPdfReviewedBadge(book.path)
+    ? ' <span class="lib-corrected-badge" title="Revisor dos corrigidos: aprovado página por página, sem defeitos">Revisado</span>'
+    : '';
+  return '<span class="lib-corrected-badge" title="Versão corrigida localmente pelo aplicativo">Corrigido</span>' + reviewed;
 }
 
 function escapeHtml(str) {

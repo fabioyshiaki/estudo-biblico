@@ -191,6 +191,12 @@ function renderOcrStatusBadge(item) {
   if (item.manualEligible) {
     badges.push('<span class="lib-ocr-badge lib-ocr-badge--needs-ai" title="A correção automática já tentou e a dúvida/falha persistiu: use Editar manualmente neste livro">Elegível ao manual</span>');
   }
+  if (item.isCorrectedBook) {
+    badges.push('<span class="lib-corrected-badge" title="Versão corrigida localmente pelo aplicativo">Corrigido</span>');
+  }
+  if (item.reviewedApproved) {
+    badges.push('<span class="lib-ocr-badge lib-ocr-badge--cached" title="Revisor dos corrigidos: aprovado página por página, sem defeitos">Revisado</span>');
+  }
 
   return badges.join(' ');
 }
@@ -243,7 +249,9 @@ export function mountLibraryOcrAuditView({
       localQueue: 0,
       needsLocal: 0,
       manualEligible: 0,
-      algorithmAttempted: 0
+      algorithmAttempted: 0,
+      correctedBooks: 0,
+      reviewedApproved: 0
     },
     globalCache: { cachedPages: 0, cachedBooks: 0, sizeBytes: 0 },
     loading: true,
@@ -329,7 +337,9 @@ export function mountLibraryOcrAuditView({
       localQueue: 0,
       needsLocal: 0,
       manualEligible: 0,
-      algorithmAttempted: 0
+      algorithmAttempted: 0,
+      correctedBooks: 0,
+      reviewedApproved: 0
     };
     for (const it of state.items) {
       Object.assign(it, classifyPdfAudit(it, it.audit));
@@ -360,6 +370,8 @@ export function mountLibraryOcrAuditView({
       if (it.localQueue) c.needsLocal++;
       if (it.manualEligible) c.manualEligible++;
       if (it.algorithmAttempted) c.algorithmAttempted++;
+      if (it.isCorrectedBook) c.correctedBooks++;
+      if (it.reviewedApproved) c.reviewedApproved++;
     }
     c.pendingAuditTotal = c.unchecked + c.pendingLayoutCheck;
     state.counts = c;
@@ -394,6 +406,7 @@ export function mountLibraryOcrAuditView({
         if (f.has('single_vertical') && !(it.singleVerticalPagesCount > 0)) return false;
         return true;
       }
+      if (state.subTab === 'corrected') return Boolean(it.isCorrectedBook);
       if (state.subTab === 'unchecked') return it.ocrStatus === 'unchecked' || it.pendingLayoutCheck;
       return true;
     });
@@ -452,6 +465,7 @@ export function mountLibraryOcrAuditView({
         <strong>2. Páginas duplas:</strong> separar esquerda/direita somente folha confirmada pelo conteúdo e pela calha central. Na dúvida, a folha fica inteira.<br/>
         <strong>3. Verificar OCR nativo:</strong> por último, conferir o texto/OCR já presente; o que faltar é corrigido com OCR local, no próprio aparelho.<br/>
         <strong>Tudo local, sem IA e sem internet:</strong> a formatação original é preservada (recorte vetorial nas etapas 1-2; imagem original com camada de texto na etapa 3). Em livros grandes pode demorar — acompanhe o progresso e use Pausar/Parar quando precisar.<br/>
+        Depois de corrigir, use <strong>Revisar corrigidos</strong>: o revisor confere página por página somente os livros já corrigidos, repara automaticamente o que der (sem piorar o que estava aceitável) e manda só o não resolvido para a edição manual, para você não precisar revisar na mão.<br/>
         Se a correção automática não ficar boa, o botão <strong>Editar manualmente</strong> aparece no livro (somente depois da tentativa do aplicativo) para você marcar folha, calha ou regiões de texto com o dedo/caneta.<br/>
         Um livro só é <strong>pronto</strong> depois das três verificações e da validação do PDF gerado. Ele pode aparecer em mais de uma etapa, mas o tratamento segue 1 → 2 → 3.<br/>
         <strong>Correção parcial não é livro pronto:</strong> se restar folha dupla sem separar, folha em dúvida ou saída sem camada de texto, o resultado é relatado como parcial com as contagens (folhas separadas, restantes com motivo e páginas com texto), o original continua visível e o livro não entra em Já Prontos. Livro escaneado sem texto precisa da etapa 3: separar duplas sozinho gera parcial sem OCR — use <strong>Corrigir localmente (1-3)</strong>.
@@ -502,6 +516,9 @@ export function mountLibraryOcrAuditView({
             </label>
             <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-local-batch" ${c.needsAi <= 0 ? 'disabled' : ''} title="Correção local completa 1→2→3: gira/separa folhas duplas confirmadas e faz OCR local da etapa 3 no próprio aparelho, preservando a imagem original. Resultado com folha restante ou sem camada de texto é relatado como parcial, nunca pronto. Pode demorar em livros grandes.">
               Correção local 1-3 (${c.needsAi > 0 ? (state.ocrBatchLimit === 0 ? `todos • ${formatNumber(c.needsAi)}` : `até ${Math.min(state.ocrBatchLimit, c.needsAi)}`) : '0'})
+            </button>
+            <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-review-batch" ${(!geomOk || c.correctedBooks <= 0) ? 'disabled' : ''} title="Revisor dos corrigidos: confere página por página somente os livros que já passaram pela correção (virar duplas, duplas e OCR), repara automaticamente o que der a partir do original e manda só o não resolvido para a edição manual. Nunca roda na biblioteca inteira nem altera o original.">
+              Revisar corrigidos (${c.correctedBooks > 0 ? (state.ocrBatchLimit === 0 ? `todos • ${formatNumber(c.correctedBooks)}` : `até ${Math.min(state.ocrBatchLimit, c.correctedBooks)}`) : '0'})
             </button>
             <button type="button" class="lib-btn lib-btn--danger lib-btn--sm" id="lib-ocr-reset-corrections" ${!geomOk ? 'disabled' : ''} title="Apaga somente os PDFs gerados pelo app nas pastas de destino e limpa o estado de auditoria. Os originais nunca são apagados.">
               Resetar correções
@@ -630,6 +647,21 @@ export function mountLibraryOcrAuditView({
         'Não foi possível iniciar a correção local. Tente de novo; se repetir, use Editar manualmente no livro.'));
     });
 
+    controlsEl.querySelector('#lib-ocr-review-batch')?.addEventListener('click', () => {
+      const startReviewBatch = pdfAuditEngine.startReviewCorrectedBatch;
+      if (typeof startReviewBatch !== 'function') {
+        onToast('O revisor dos corrigidos ainda não está disponível nesta versão do aplicativo.');
+        return;
+      }
+      Promise.resolve(startReviewBatch({
+        personalFilter: state.personalFilter,
+        searchQuery: state.searchQuery,
+        limit: state.ocrBatchLimit,
+        rightToLeft: state.rightToLeft
+      })).catch((err) => toastError(onToast, err,
+        'Não foi possível iniciar o revisor dos corrigidos. Os arquivos anteriores foram mantidos; tente de novo.'));
+    });
+
     controlsEl.querySelector('#lib-ocr-reset-corrections')?.addEventListener('click', async () => {
       try {
         const plan = await planResetCorrectedPdfs();
@@ -700,6 +732,7 @@ export function mountLibraryOcrAuditView({
       { id: 'stage1_rotated_spread', label: `1. Folha dupla girada (${formatNumber(c.stage1RotatedSpread)})` },
       { id: 'stage2_double_pages', label: `2. Páginas duplas (${formatNumber(c.stage2DoublePages)}${c.uncertainSpread ? ` + ${formatNumber(c.uncertainSpread)} dúvida` : ''})` },
       { id: 'stage3_native_ocr', label: `3. OCR nativo / local (${formatNumber(c.stage3NativeOcr)}${c.uncertainSpread ? ` + ${formatNumber(c.uncertainSpread)} dúvida` : ''})` },
+      { id: 'corrected', label: `Corrigidos p/ revisar (${formatNumber(c.correctedBooks || 0)})` },
       { id: 'ready', label: `Já Prontos (${formatNumber(c.ready)})` },
       { id: 'unchecked', label: `A Verificar (${formatNumber(c.pendingAuditTotal)})` },
       { id: 'all', label: `Todos PDFs (${formatNumber(c.totalPdfs)})` }
@@ -784,6 +817,8 @@ export function mountLibraryOcrAuditView({
         hint = state.counts.pendingAuditTotal > 0
           ? 'Toque em "Verificar etapas 1-3" acima. A verificação do OCR nativo é a última etapa.'
           : 'Nenhum PDF aguardando OCR local ou revisão manual de folha duvidosa.';
+      } else if (state.subTab === 'corrected') {
+        hint = 'Nenhum livro corrigido neste filtro. O revisor só confere livros que já passaram pela correção (virar duplas, duplas e OCR).';
       } else if (state.subTab === 'ready' && state.readyFilters.size) {
         hint = 'Nenhum livro já pronto combina com todos os subfiltros marcados. Desmarque algum filtro acima para ampliar.';
       }
@@ -836,6 +871,11 @@ export function mountLibraryOcrAuditView({
             ` : ''}
             ${(item.needsLocalText && item.separatorQueue) ? `
               <span style="font-size:11.5px;color:var(--text-muted);">Sem texto: só separar é parcial sem OCR</span>
+            ` : ''}
+            ${item.isCorrectedBook ? `
+              <button type="button" class="lib-btn lib-btn--sm" data-ocr-review="${idx}" ${(jobBusy || isRowBusy) ? 'disabled' : ''} title="Revisor: conferir este livro corrigido página por página (dupla restante, texto cortado, faixa de scanner, página-fatia, geometria e camada de texto), reparar automaticamente o que der e mandar só o não resolvido para a edição manual">
+                <span>Revisar corrigido</span>
+              </button>
             ` : ''}
             ${canEditManually(item) ? `
               <button type="button" class="lib-btn lib-btn--sm" data-ocr-manual="${idx}" ${(jobBusy || isRowBusy) ? 'disabled' : ''} title="Recurso manual, para depois da tentativa automática: marcar folha, calha ou regiões de texto com o dedo/caneta e corrigir localmente, sem IA">
@@ -980,6 +1020,22 @@ export function mountLibraryOcrAuditView({
           // Mesmo mecanismo de lote existente: progresso, Pausar/Retomar/Parar.
           Promise.resolve(startLocalBook(item, {})).catch((err) => toastError(onToast, err,
             'Não foi possível iniciar a correção local deste livro. Tente de novo; se repetir, use Editar manualmente.'));
+        }
+      }
+      return;
+    }
+
+    const reviewBtn = ev.target.closest('[data-ocr-review]');
+    if (reviewBtn) {
+      const item = filtered[Number(reviewBtn.getAttribute('data-ocr-review'))];
+      if (item) {
+        const startReviewBook = pdfAuditEngine.startReviewCorrectedForBook;
+        if (typeof startReviewBook !== 'function') {
+          onToast('O revisor dos corrigidos ainda não está disponível nesta versão do aplicativo.');
+        } else {
+          Promise.resolve(startReviewBook(item, { rightToLeft: state.rightToLeft }))
+            .catch((err) => toastError(onToast, err,
+              'Não foi possível revisar este livro corrigido. O arquivo anterior foi mantido; tente de novo.'));
         }
       }
       return;
