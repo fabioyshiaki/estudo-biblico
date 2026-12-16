@@ -24,8 +24,12 @@ import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
 import com.tom_roush.pdfbox.io.MemoryUsageSetting;
 import com.tom_roush.pdfbox.pdmodel.PDDocument;
 import com.tom_roush.pdfbox.pdmodel.PDPage;
+import com.tom_roush.pdfbox.cos.COSArray;
+import com.tom_roush.pdfbox.cos.COSBase;
+import com.tom_roush.pdfbox.cos.COSName;
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream;
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle;
+import com.tom_roush.pdfbox.pdmodel.common.PDStream;
 import com.tom_roush.pdfbox.pdmodel.font.PDFont;
 import com.tom_roush.pdfbox.pdmodel.font.PDType0Font;
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font;
@@ -36,8 +40,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
-import java.io.InputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -918,11 +923,20 @@ public class PdfGeometryAndSpreadEngine {
                                 && Math.min(best.leftInkShare, best.rightInkShare) >= 0.12f
                                 && best.centerInkDensity <= 0.0035f
                                 && Math.min(best.leftOcrLetters, best.rightOcrLetters) >= 6;
+                            // Folha de rosto girada com metade em branco:
+                            // dúvida explícita com folha/motivo, nunca some
+                            // só como "Precisa OCR" (a correção local decide
+                            // pelo padrão retroativo do livro).
+                            boolean blankHalfEvidence = best != null
+                                && best.blankHalfSide >= 0
+                                && best.centerInkDensity <= 0.012f
+                                && Math.max(best.leftOcrLetters, best.rightOcrLetters) >= 4
+                                && Math.min(best.leftOcrLetters, best.rightOcrLetters) <= 3;
                             if (best != null && best.confirmed) {
                                 sampledRotatedChecked++;
                                 sampledRotatedConfirmed++;
                                 sampleOrientation.put(p, bestDir);
-                            } else if (sparseBothHalves) {
+                            } else if (sparseBothHalves || blankHalfEvidence) {
                                 sampledRotatedChecked++;
                                 // 4º elemento = 1: direção ainda ambígua;
                                 // a rechecagem com contexto não confirma
@@ -930,7 +944,9 @@ public class PdfGeometryAndSpreadEngine {
                                 sampledUncertain.add(new int[] { p, bestDir, 1, 1 });
                                 if (uncertainReason.isEmpty()) {
                                     uncertainReason = "folha " + p
-                                        + ": possível folha dupla girada esparsa; a orientação não foi confirmada com segurança";
+                                        + (blankHalfEvidence && !sparseBothHalves
+                                            ? ": possível folha dupla girada com uma metade em branco (folha de rosto)"
+                                            : ": possível folha dupla girada esparsa; a orientação não foi confirmada com segurança");
                                 }
                             }
                         } catch (Throwable ignored) {}
@@ -1229,6 +1245,9 @@ public class PdfGeometryAndSpreadEngine {
             out.put("originalPath", rawPath == null ? "" : rawPath);
             out.put("splitSourcePages", 0);
             out.put("uncertainSpreadPages", 0);
+            out.put("remainingSpreadSheets", -1);
+            out.put("textLayerPages", -1);
+            out.put("complete", false);
             out.put("message",
                 "Página simples com texto na vertical não é virada automaticamente. " +
                 "A etapa de texto na vertical trata somente folha dupla girada: girar primeiro e separar depois.");
@@ -1350,6 +1369,28 @@ public class PdfGeometryAndSpreadEngine {
             int firstUncertainSheet = 0;
             // Candidatas não confirmadas na 1ª passada: [índice, addCW, girada?1:0]
             java.util.List<int[]> uncertainCandidates = new java.util.ArrayList<>();
+            // TODAS as folhas que podem ser dupla e não separaram na 1ª
+            // passada, incluindo as primeiras (antes de o padrão do livro
+            // ser conhecido) e as de evidência fraca (folha de rosto
+            // girada esparsa/branca, orientação ainda desconhecida). A 2ª
+            // passada reavalia todas com o padrão aprendido; candidata
+            // fraca só separa com padrão forte + evidência de conteúdo na
+            // direção do padrão, então página simples em pé de livro misto
+            // continua intacta. candidateAddCW=-1: direção a resolver pelo
+            // padrão das giradas confirmadas.
+            boolean[] candidatePerPage = new boolean[totalPages];
+            int[] candidateAddCW = new int[totalPages];
+            boolean[] candidateRotated = new boolean[totalPages];
+            boolean[] candidateWeak = new boolean[totalPages];
+            boolean[] candidateCountedUncertain = new boolean[totalPages];
+            boolean[] candidateAnalyzedWithContext = new boolean[totalPages];
+            String[] candidateReason = new String[totalPages];
+            PdfOrientationAndLayoutHelper.SpreadContentResult[] contentPerPage =
+                new PdfOrientationAndLayoutHelper.SpreadContentResult[totalPages];
+            for (int i = 0; i < totalPages; i++) {
+                candidateAddCW[i] = -1;
+                candidateReason[i] = "";
+            }
             java.util.List<String> sheetNotes = new java.util.ArrayList<>();
             boolean anySidewaysVote = probeVotes[1] + probeVotes[3] > 0;
 
@@ -1394,6 +1435,11 @@ public class PdfGeometryAndSpreadEngine {
                     } else {
                         uncertainCount++;
                         uncertainCandidates.add(new int[] { i, dominantSidewaysCW, 1 });
+                        candidatePerPage[i] = true;
+                        candidateAddCW[i] = dominantSidewaysCW;
+                        candidateRotated[i] = true;
+                        candidateCountedUncertain[i] = true;
+                        candidateReason[i] = "orientação da folha deitada não confirmada";
                         if (firstUncertainReason.isEmpty()) {
                             firstUncertainReason = "orientação da folha deitada não confirmada";
                             firstUncertainSheet = i + 1;
@@ -1474,35 +1520,85 @@ public class PdfGeometryAndSpreadEngine {
                                     && Math.min(best.leftInkShare, best.rightInkShare) >= 0.12f
                                     && best.centerInkDensity <= 0.0035f
                                     && Math.min(best.leftOcrLetters, best.rightOcrLetters) >= 6;
+                                // Folha de rosto girada: uma metade em
+                                // branco e título esparso na outra. Não
+                                // confirma sozinha, mas NÃO some: vira
+                                // dúvida contada e a 2ª passada decide
+                                // pelo padrão do livro (caso real: folha 1
+                                // da Resenha ficou inteira e girada).
+                                boolean blankHalfEvidence = best != null
+                                    && best.blankHalfSide >= 0
+                                    && best.centerInkDensity <= 0.012f
+                                    && Math.max(best.leftOcrLetters, best.rightOcrLetters) >= 4
+                                    && Math.min(best.leftOcrLetters, best.rightOcrLetters) <= 3;
                                 if (best != null && best.confirmed) {
                                     addCW = bestDir;
                                     rotatedCandidate = true;
                                     anySidewaysVote = true;
                                     precomputedContent = best;
-                                } else if (sparseBothHalves) {
-                                    String reason = "possível folha dupla girada esparsa; a orientação não foi confirmada com segurança";
+                                } else if (sparseBothHalves || blankHalfEvidence) {
+                                    String reason = blankHalfEvidence && !sparseBothHalves
+                                        ? "possível folha dupla girada com uma metade em branco (folha de rosto); aguardando o padrão do livro"
+                                        : "possível folha dupla girada esparsa; a orientação não foi confirmada com segurança";
                                     uncertainCount++;
                                     uncertainCandidates.add(new int[] { i, bestDir, 1 });
+                                    candidatePerPage[i] = true;
+                                    candidateAddCW[i] = bestDir;
+                                    candidateRotated[i] = true;
+                                    candidateCountedUncertain[i] = true;
+                                    candidateReason[i] = reason;
+                                    contentPerPage[i] = best;
+                                    trimPerPage[i][0] = best.trimLeftFraction;
+                                    trimPerPage[i][1] = best.trimRightFraction;
+                                    trimPerPage[i][2] = best.trimTopFraction;
+                                    trimPerPage[i][3] = best.trimBottomFraction;
                                     if (firstUncertainReason.isEmpty()) {
                                         firstUncertainReason = reason;
                                         firstUncertainSheet = i + 1;
                                     }
                                     if (sheetNotes.size() < 200) {
                                         sheetNotes.add("Folha " + (i + 1)
-                                            + ": mantida inteira (" + reason + ")");
+                                            + ": mantida inteira por enquanto (" + reason + ")");
                                     }
                                     continue;
                                 } else {
-                                    continue; // sem evidência de dupla: intacta
+                                    // Sem evidência agora: candidata fraca.
+                                    // Se o resto do livro confirmar padrão
+                                    // forte de duplas giradas com esta
+                                    // geometria, a 2ª passada reavalia esta
+                                    // folha na direção do padrão; sem padrão,
+                                    // fica intacta e nem vira dúvida.
+                                    candidatePerPage[i] = true;
+                                    candidateRotated[i] = true;
+                                    candidateWeak[i] = true;
+                                    candidateReason[i] = "sem evidência de dupla na 1ª passada";
+                                    continue;
                                 }
                             } catch (Throwable ignored) {
+                                candidatePerPage[i] = true;
+                                candidateRotated[i] = true;
+                                candidateWeak[i] = true;
+                                candidateReason[i] = "falha ao sondar a folha na 1ª passada";
                                 continue;
                             }
                         } else {
-                            continue; // página simples em pé: intacta
+                            // Em pé nesta sondagem, mas se o livro confirmar
+                            // padrão forte de duplas giradas com esta
+                            // geometria, a 2ª passada reavalia (folha de
+                            // rosto esparsa pode "parecer" em pé). Sem
+                            // padrão forte + evidência, intacta.
+                            candidatePerPage[i] = true;
+                            candidateRotated[i] = true;
+                            candidateWeak[i] = true;
+                            candidateReason[i] = "orientação em pé na sondagem da própria folha";
+                            continue;
                         }
                     } else {
-                        continue; // amostrada em pé/invertida: simples, intacta
+                        candidatePerPage[i] = true;
+                        candidateRotated[i] = true;
+                        candidateWeak[i] = true;
+                        candidateReason[i] = "amostrada em pé/invertida";
+                        continue; // simples, salvo padrão forte contrário
                     }
                 } else {
                     if (sampleAdd != null && (sampleAdd == 90 || sampleAdd == 270) && ratio < 1f) {
@@ -1519,6 +1615,11 @@ public class PdfGeometryAndSpreadEngine {
                     }
                 } catch (Exception e) {
                     uncertainCount++;
+                    candidatePerPage[i] = true;
+                    candidateAddCW[i] = addCW;
+                    candidateRotated[i] = rotatedCandidate;
+                    candidateCountedUncertain[i] = true;
+                    candidateReason[i] = "não foi possível renderizar a folha para confirmação";
                     if (firstUncertainReason.isEmpty()) {
                         firstUncertainReason = "não foi possível renderizar a folha para confirmação";
                         firstUncertainSheet = i + 1;
@@ -1548,6 +1649,16 @@ public class PdfGeometryAndSpreadEngine {
                     // Não derruba o livro: guarda para a 2ª passada com
                     // contexto (metade em branco/esparsa) e segue folha a folha.
                     uncertainCandidates.add(new int[] { i, addCW, rotatedCandidate ? 1 : 0 });
+                    candidatePerPage[i] = true;
+                    candidateAddCW[i] = addCW;
+                    candidateRotated[i] = rotatedCandidate;
+                    candidateCountedUncertain[i] = true;
+                    candidateReason[i] = content.reason;
+                    contentPerPage[i] = content;
+                    trimPerPage[i][0] = content.trimLeftFraction;
+                    trimPerPage[i][1] = content.trimRightFraction;
+                    trimPerPage[i][2] = content.trimTopFraction;
+                    trimPerPage[i][3] = content.trimBottomFraction;
                     // Girada com orientação lateral confiante mas sem
                     // confirmação é DÚVIDA (elegível ao manual), não some
                     // como página simples vertical.
@@ -1580,88 +1691,174 @@ public class PdfGeometryAndSpreadEngine {
                 }
             }
 
-            // 2ª passada com contexto + PADRÃO DO LIVRO: havendo folhas
-            // duplas já confirmadas, metade em branco e folha de rosto
-            // esparsa podem confirmar pela geometria + calha + OCR. Além
-            // disso, folha com a MESMA geometria (proporção, tipo e giro)
-            // das duplas confirmadas usa o padrão aprendido (calha e
-            // aparo de faixa medianos) sem reconfirmar do zero — caso
-            // real: prefácio separou e folhas idênticas seguintes ficaram
-            // duplas porque uma metade pontuou mal isolada. Sem nenhuma
-            // dupla confirmada, nada afrouxa; e mesmo com padrão exigimos
-            // calha limpa e conteúdo nas duas metades (ou metade em
-            // branco coerente), para página simples deitada de livro
-            // misto não ser cortada pelo padrão das outras.
-            int confirmedSoFar = normalSpreadCount + rotatedSpreadCount;
-            if (confirmedSoFar >= 1 && !uncertainCandidates.isEmpty() && renderer != null) {
+            // 2ª passada RETROATIVA com contexto + PADRÃO DO LIVRO sobre
+            // TODAS as candidatas não separadas — incluindo as primeiras
+            // folhas, anteriores à confirmação do padrão (caso real: folha
+            // 1 girada/esparsa ficou inteira enquanto as demais separaram)
+            // e candidatas fracas (orientação em pé/desconhecida na
+            // sondagem). Repete enquanto houver progresso, porque cada
+            // folha separada fortalece o padrão das seguintes.
+            // Salvaguardas: sem nenhuma dupla confirmada nada afrouxa;
+            // candidata fraca exige padrão forte (≥3 giradas confirmadas
+            // p/ reavaliar, evidência de conteúdo na direção do padrão);
+            // padrão forte (≥8 do mesmo tipo ou ≥1/4 do livro) separa
+            // folha de mesma geometria salvo evidência contrária forte
+            // (texto atravessando o centro). Página simples de livro que
+            // não é de duplas nunca entra: sem padrão, sem reavaliação.
+            for (int pass = 0; pass < 3; pass++) {
+                int confirmedSoFar = normalSpreadCount + rotatedSpreadCount;
+                if (confirmedSoFar < 1 || renderer == null) break;
+                boolean progressed = false;
                 TextRecognizer spreadRec;
                 synchronized (ocrLock) {
                     spreadRec = getRecognizerLocked();
                 }
-                for (int[] cand : uncertainCandidates) {
-                    int i = cand[0];
-                    if (splitPerPage[i]) continue;
+                for (int i = 0; i < totalPages; i++) {
+                    if (!candidatePerPage[i] || splitPerPage[i]) continue;
                     if (System.currentTimeMillis() > deadlineMs) break;
-                    boolean rotatedCandidate = cand[2] == 1;
-                    int candAddCW = PdfOrientationAndLayoutHelper.normalizeRotation(cand[1]);
+                    boolean rotatedCandidate = candidateRotated[i];
+
+                    // Padrão aprendido das confirmadas do mesmo tipo.
+                    java.util.List<Float> ratios = new java.util.ArrayList<>();
+                    java.util.List<Float> gutters = new java.util.ArrayList<>();
+                    java.util.List<Float> widths = new java.util.ArrayList<>();
+                    java.util.List<Float> heights = new java.util.ArrayList<>();
+                    java.util.List<Float>[] trims = new java.util.List[4];
+                    for (int e = 0; e < 4; e++) trims[e] = new java.util.ArrayList<>();
+                    int[] patternDirVotes = new int[4];
+                    for (int j = 0; j < totalPages; j++) {
+                        if (!splitPerPage[j]
+                            || rotatedSpreadPerPage[j] != rotatedCandidate) continue;
+                        ratios.add(effectiveRatio(srcDoc.getPage(j)));
+                        gutters.add(gutterPerPage[j]);
+                        float[] dims = effectiveDims(srcDoc.getPage(j));
+                        widths.add(dims[0]);
+                        heights.add(dims[1]);
+                        for (int e = 0; e < 4; e++) trims[e].add(trimPerPage[j][e]);
+                        patternDirVotes[addCWPerPage[j] / 90]++;
+                    }
+                    int patternCount = ratios.size();
+                    if (patternCount < 1) continue;
+                    int patternDir = 0;
+                    for (int d = 1; d < 4; d++) {
+                        if (patternDirVotes[d] > patternDirVotes[patternDir]) patternDir = d;
+                    }
+                    int candAddCW = candidateAddCW[i] >= 0
+                        ? PdfOrientationAndLayoutHelper.normalizeRotation(candidateAddCW[i])
+                        : patternDir * 90;
+                    // Candidata fraca só é reavaliada com padrão já forte
+                    // do mesmo tipo e na direção dominante do padrão.
+                    if (candidateWeak[i]
+                        && (patternCount < 3 || candAddCW != patternDir * 90)) {
+                        continue;
+                    }
+                    float candRatio = effectiveRatio(srcDoc.getPage(i));
+                    float[] candDims = effectiveDims(srcDoc.getPage(i));
+                    float medianRatio = medianFloat(ratios);
+                    float medianW = medianFloat(widths);
+                    float medianH = medianFloat(heights);
+                    boolean sameGeometry = medianRatio > 0f && candRatio > 0f
+                        && Math.abs(candRatio - medianRatio) / medianRatio
+                            <= (patternCount >= 2 ? 0.045f : 0.015f)
+                        && medianW > 0f && medianH > 0f
+                        && Math.abs(candDims[0] - medianW) / medianW <= 0.07f
+                        && Math.abs(candDims[1] - medianH) / medianH <= 0.07f;
+                    if (candidateWeak[i] && !sameGeometry) continue;
+
                     PdfOrientationAndLayoutHelper.SpreadContentResult content =
-                        PdfOrientationAndLayoutHelper.analyzeSpreadContentAdvanced(
-                            renderer, i, cand[1], spreadRec, ocrLock, true);
+                        contentPerPage[i];
+                    if (content == null || !candidateAnalyzedWithContext[i]
+                        || candidateAddCW[i] < 0) {
+                        content = PdfOrientationAndLayoutHelper.analyzeSpreadContentAdvanced(
+                            renderer, i, candAddCW, spreadRec, ocrLock, true);
+                        contentPerPage[i] = content;
+                        candidateAnalyzedWithContext[i] = true;
+                        candidateAddCW[i] = candAddCW;
+                        trimPerPage[i][0] = content.trimLeftFraction;
+                        trimPerPage[i][1] = content.trimRightFraction;
+                        trimPerPage[i][2] = content.trimTopFraction;
+                        trimPerPage[i][3] = content.trimBottomFraction;
+                    }
+
                     boolean byBookPattern = false;
+                    boolean byStrongPattern = false;
                     float patternGutter = content.gutterFraction;
                     float[] patternTrim = new float[] {
                         content.trimLeftFraction, content.trimRightFraction,
                         content.trimTopFraction, content.trimBottomFraction };
-                    if (!content.confirmed) {
-                        // Padrão aprendido das confirmadas do mesmo tipo/giro.
-                        java.util.List<Float> ratios = new java.util.ArrayList<>();
-                        java.util.List<Float> gutters = new java.util.ArrayList<>();
-                        java.util.List<Float>[] trims = new java.util.List[4];
-                        for (int e = 0; e < 4; e++) trims[e] = new java.util.ArrayList<>();
-                        for (int j = 0; j < totalPages; j++) {
-                            if (!splitPerPage[j]
-                                || rotatedSpreadPerPage[j] != rotatedCandidate
-                                || addCWPerPage[j] != candAddCW) continue;
-                            ratios.add(effectiveRatio(srcDoc.getPage(j)));
-                            gutters.add(gutterPerPage[j]);
-                            for (int e = 0; e < 4; e++) trims[e].add(trimPerPage[j][e]);
-                        }
-                        int patternCount = ratios.size();
-                        float candRatio = effectiveRatio(srcDoc.getPage(i));
-                        float medianRatio = medianFloat(ratios);
-                        boolean sameGeometry = patternCount >= 1 && medianRatio > 0f
-                            && candRatio > 0f
-                            && Math.abs(candRatio - medianRatio) / medianRatio
-                                <= (patternCount >= 2 ? 0.04f : 0.015f);
+                    if (!content.confirmed && sameGeometry) {
                         float minShare = Math.min(content.leftInkShare, content.rightInkShare);
                         float maxShare = Math.max(content.leftInkShare, content.rightInkShare);
+                        int minOcr = Math.min(content.leftOcrLetters, content.rightOcrLetters);
+                        int maxOcr = Math.max(content.leftOcrLetters, content.rightOcrLetters);
                         boolean bothHalves = minShare >= 0.16f;
                         boolean blankHalf = content.blankHalfSide >= 0 && maxShare >= 0.80f;
                         boolean gutterClean = content.centerInkDensity
                             <= (patternCount >= 2 ? 0.015f : 0.010f);
                         boolean ocrBoth = content.leftOcrLetters >= 8
                             && content.rightOcrLetters >= 8;
-                        boolean ocrBlank = Math.min(content.leftOcrLetters, content.rightOcrLetters) <= 2
-                            && Math.max(content.leftOcrLetters, content.rightOcrLetters) >= 24;
+                        boolean ocrBlank = minOcr <= 2 && maxOcr >= 24;
                         boolean inkStrong = content.confidenceScore >= 0.62f
                             && content.centerInkDensity <= 0.007f;
-                        if (sameGeometry && gutterClean
+                        if (gutterClean
                             && ((bothHalves && (ocrBoth || inkStrong))
                                 || (blankHalf && (ocrBlank || inkStrong)))) {
                             byBookPattern = true;
+                        }
+                        // Padrão FORTE do livro (dezenas de duplas no caso
+                        // real): mesma geometria separa salvo evidência
+                        // contrária forte — texto atravessando o centro
+                        // (calha densa + muitas linhas cruzando). Limiares
+                        // isolados de calha/OCR não derrubam mais folhas
+                        // de miolo idênticas às já separadas.
+                        boolean strongPattern = patternCount >= 8
+                            || patternCount * 4 >= totalPages;
+                        boolean strongContrary =
+                            (content.centerInkDensity > 0.035f
+                                && content.crossingRatio > 0.20f)
+                            || content.centerInkDensity > 0.060f
+                            || (content.crossingRatio > 0.35f
+                                && content.centerInkDensity > 0.015f);
+                        boolean strongEvidence =
+                            (minShare >= 0.14f && minOcr >= 8)
+                            || (content.blankHalfSide >= 0 && maxShare >= 0.75f
+                                && maxOcr >= 4 && minOcr <= 3
+                                && content.centerInkDensity <= 0.012f)
+                            || (minShare >= 0.10f && minOcr >= 6
+                                && content.centerInkDensity <= 0.008f);
+                        if (candidateWeak[i]) {
+                            // Fraca (parecia simples/em pé): exige calha
+                            // limpa de verdade, sem atravessamento.
+                            strongEvidence = strongEvidence
+                                && content.centerInkDensity <= 0.012f
+                                && content.crossingRatio <= 0.20f;
+                        }
+                        if (!byBookPattern && strongPattern && !strongContrary
+                            && strongEvidence) {
+                            byStrongPattern = true;
+                        }
+                        if (byBookPattern || byStrongPattern) {
                             float medianGutter = medianFloat(gutters);
                             patternGutter = Math.abs(content.gutterFraction - medianGutter) <= 0.05f
                                 ? content.gutterFraction : medianGutter;
                             for (int e = 0; e < 4; e++) {
                                 patternTrim[e] = Math.max(patternTrim[e], medianFloat(trims[e]));
                             }
-                        } else if (patternCount >= 1 && sheetNotes.size() < 200) {
-                            sheetNotes.add("Folha " + (i + 1)
-                                + ": mantida inteira mesmo com padrão de duplas no livro ("
-                                + content.reason + ")");
                         }
                     }
-                    if (!content.confirmed && !byBookPattern) continue;
+                    if (!content.confirmed && !byBookPattern && !byStrongPattern) {
+                        if (pass == 2 && candidateCountedUncertain[i]
+                            && sheetNotes.size() < 200) {
+                            sheetNotes.add("Folha " + (i + 1)
+                                + ": mantida inteira mesmo com padrão de duplas no livro ("
+                                + content.reason
+                                + "; calha=" + Math.round(content.centerInkDensity * 1000f) / 1000f
+                                + ", atravessamento=" + Math.round(content.crossingRatio * 100f) + "%"
+                                + ", OCR=" + content.leftOcrLetters + "/"
+                                + content.rightOcrLetters + " letras)");
+                        }
+                        continue;
+                    }
                     splitPerPage[i] = true;
                     rotatedSpreadPerPage[i] = rotatedCandidate;
                     addCWPerPage[i] = candAddCW;
@@ -1673,18 +1870,51 @@ public class PdfGeometryAndSpreadEngine {
                     if (content.blankHalfSide >= 0) blankHalfCount++;
                     if (rotatedCandidate) rotatedSpreadCount++;
                     else normalSpreadCount++;
-                    if (uncertainCount > 0) uncertainCount--;
+                    if (candidateCountedUncertain[i] && uncertainCount > 0) uncertainCount--;
+                    candidateCountedUncertain[i] = false;
+                    progressed = true;
                     if (sheetNotes.size() < 200) {
                         sheetNotes.add("Folha " + (i + 1) + ": "
                             + (rotatedCandidate ? "girada e separada" : "separada")
-                            + (byBookPattern
-                                ? " pelo padrão do livro (mesma geometria/calha das folhas já confirmadas)"
-                                : " na 2ª passada com contexto do livro")
+                            + (byStrongPattern
+                                ? " pelo padrão forte do livro (mesma geometria das folhas já confirmadas, sem texto atravessando o centro)"
+                                : byBookPattern
+                                    ? " pelo padrão do livro (mesma geometria/calha das folhas já confirmadas)"
+                                    : " na 2ª passada retroativa com contexto do livro")
                             + (content.blankHalfSide >= 0 ? " (uma metade em branco, preservada)" : ""));
                     }
                 }
+                if (!progressed) break;
             }
 
+            // Relatório por folha das duplas restantes, com motivo/métricas.
+            // A primeira dúvida é recalculada: a da 1ª passada pode ter
+            // sido separada na 2ª passada retroativa.
+            firstUncertainSheet = 0;
+            firstUncertainReason = "";
+            for (int i = 0; i < totalPages; i++) {
+                if (candidateCountedUncertain[i] && !splitPerPage[i]
+                    && firstUncertainSheet == 0) {
+                    firstUncertainSheet = i + 1;
+                    firstUncertainReason = contentPerPage[i] != null
+                        && !contentPerPage[i].reason.isEmpty()
+                        ? contentPerPage[i].reason : candidateReason[i];
+                }
+            }
+            for (int i = 0; i < totalPages; i++) {
+                if (!candidateCountedUncertain[i] || splitPerPage[i]) continue;
+                if (sheetNotes.size() >= 200) break;
+                PdfOrientationAndLayoutHelper.SpreadContentResult c = contentPerPage[i];
+                sheetNotes.add("Folha " + (i + 1) + ": dupla restante mantida inteira ("
+                    + (c != null && !c.reason.isEmpty() ? c.reason : candidateReason[i])
+                    + (c != null
+                        ? "; calha=" + Math.round(c.centerInkDensity * 1000f) / 1000f
+                            + ", atravessamento=" + Math.round(c.crossingRatio * 100f) + "%"
+                            + ", OCR=" + c.leftOcrLetters + "/" + c.rightOcrLetters + " letras"
+                        : "")
+                    + ")");
+            }
+            int remainingSpreadSheets = uncertainCount;
             int spreadSourceCount = normalSpreadCount + rotatedSpreadCount;
             if (renderer != null) {
                 try { renderer.close(); } catch (Exception ignored) {}
@@ -1723,6 +1953,17 @@ public class PdfGeometryAndSpreadEngine {
                 noOp.put("sheetReport", new JSONArray(sheetNotes));
                 noOp.put("firstUncertainSheet", firstUncertainSheet);
                 noOp.put("firstUncertainReason", firstUncertainReason);
+                noOp.put("remainingSpreadSheets", remainingSpreadSheets);
+                noOp.put("remainingLandscapePages", -1);
+                noOp.put("textLayerPages", -1);
+                noOp.put("pagesWithoutText", -1);
+                noOp.put("complete", remainingSpreadSheets == 0);
+                JSONArray noOpReasons = new JSONArray();
+                if (remainingSpreadSheets > 0) {
+                    noOpReasons.put(remainingSpreadSheets
+                        + " folha(s) dupla(s) restante(s) sem confirmação segura");
+                }
+                noOp.put("incompleteReasons", noOpReasons);
                 noOp.put("message", msg);
                 return noOp;
             }
@@ -1734,14 +1975,35 @@ public class PdfGeometryAndSpreadEngine {
             outFile = buildUniqueOutputFile(outDir, srcFile.getName(), suffix);
             tempFile = new File(outDir, ".tmp-separador-" + System.currentTimeMillis() + "-" + outFile.getName());
 
+            // Geometria coerente do livro: calha/aparo de cada grupo
+            // (tipo+giro) são puxados para a mediana do grupo quando o
+            // desvio é ruído de detecção — sem isso as metades saíam com
+            // largura variando dezenas de pontos folha a folha.
+            canonicalizeSplitGeometry(splitPerPage, rotatedSpreadPerPage,
+                addCWPerPage, gutterPerPage, trimPerPage);
+
             outDoc = new PDDocument(MemoryUsageSetting.setupTempFileOnly());
             int keptSinglePages = 0;
             for (int i = 0; i < totalPages; i++) {
                 PDPage srcPage = srcDoc.getPage(i);
                 if (!splitPerPage[i]) {
-                    // Página simples/duvidosa/vertical: cópia integral, sem
-                    // girar e sem cortar.
-                    outDoc.importPage(srcPage);
+                    if (candidateCountedUncertain[i] && !candidateRotated[i]
+                        && contentPerPage[i] != null) {
+                        // Dupla restante deitada mantida inteira: apara a
+                        // faixa de scanner das bordas (sem separar) e
+                        // normaliza a caixa. Página simples/duvidosa
+                        // girada continua cópia integral, sem virar/cortar.
+                        int finalRot = PdfOrientationAndLayoutHelper.normalizeRotation(
+                            srcPage.getRotation() + Math.max(0, candidateAddCW[i]));
+                        PDRectangle box = PdfOrientationAndLayoutHelper.getEffectiveBox(srcPage);
+                        PDRectangle keptRect = PdfOrientationAndLayoutHelper.computeVisualRect(
+                            box, finalRot,
+                            trimPerPage[i][0], trimPerPage[i][2],
+                            1f - trimPerPage[i][1], 1f - trimPerPage[i][3]);
+                        importNormalizedPage(outDoc, srcPage, keptRect, finalRot);
+                    } else {
+                        outDoc.importPage(srcPage);
+                    }
                     keptSinglePages++;
                     continue;
                 }
@@ -1754,21 +2016,16 @@ public class PdfGeometryAndSpreadEngine {
                 PDRectangle firstRect = rightToLeft ? halves[1] : halves[0];
                 PDRectangle secondRect = rightToLeft ? halves[0] : halves[1];
 
-                PDPage p1 = outDoc.importPage(srcPage);
-                p1.setRotation(finalRot);
-                p1.setMediaBox(firstRect);
-                p1.setCropBox(firstRect);
-                PdfOrientationAndLayoutHelper.clearAuxiliaryPageBoxes(p1);
-
-                PDPage p2 = outDoc.importPage(srcPage);
-                p2.setRotation(finalRot);
-                p2.setMediaBox(secondRect);
-                p2.setCropBox(secondRect);
-                PdfOrientationAndLayoutHelper.clearAuxiliaryPageBoxes(p2);
+                // Metade gerada = página retrato limpa: rotação 0, caixa
+                // desde (0,0), conteúdo em pé via matriz vetorial (sem
+                // rasterizar; imagem/texto originais preservados).
+                importNormalizedPage(outDoc, srcPage, firstRect, finalRot);
+                importNormalizedPage(outDoc, srcPage, secondRect, finalRot);
             }
             outDoc.save(tempFile);
             int expectedOutputPages = totalPages + spreadSourceCount;
-            validateSeparatedPdf(tempFile, expectedOutputPages, splitPerPage, addCWPerPage);
+            GeneratedPdfStats splitStats = validateSeparatedPdf(
+                tempFile, expectedOutputPages, splitPerPage, addCWPerPage);
             if (!tempFile.renameTo(outFile)) {
                 throw new IllegalStateException(
                     "O PDF separado foi validado, mas não foi possível movê-lo para o nome final na pasta de destino. Nenhum arquivo quebrado foi entregue.");
@@ -1791,7 +2048,25 @@ public class PdfGeometryAndSpreadEngine {
                     : "") +
                 (singleVerticalCount > 0
                     ? " • " + singleVerticalCount + " página(s) simples vertical(is) sem virar/cortar"
-                    : "") + ").";
+                    : "") +
+                (splitStats.textLayerPages == 0
+                    ? " • sem camada de texto: etapa 3 (OCR local) ainda pendente"
+                    : " • " + splitStats.textLayerPages + " pág. com camada de texto") + ").";
+            boolean splitComplete = remainingSpreadSheets == 0
+                && splitStats.textLayerPages > 0
+                && splitStats.incoherentGeometryPages == 0;
+            JSONArray splitReasons = new JSONArray();
+            if (remainingSpreadSheets > 0) {
+                splitReasons.put(remainingSpreadSheets
+                    + " folha(s) dupla(s) restante(s) mantida(s) inteira(s)");
+            }
+            if (splitStats.textLayerPages == 0) {
+                splitReasons.put("sem camada de texto: etapa 3 (OCR local) pendente");
+            }
+            if (splitStats.incoherentGeometryPages > 0) {
+                splitReasons.put(splitStats.incoherentGeometryPages
+                    + " pág. gerada(s) fora da faixa de geometria do livro");
+            }
             // Confirmadas já foram separadas; resta só a dúvida, se houver.
             saveSeparatorAudit(
                 srcFile, totalPages, 0, 0,
@@ -1818,6 +2093,14 @@ public class PdfGeometryAndSpreadEngine {
             out.put("firstUncertainReason", firstUncertainReason);
             out.put("keptSinglePages", keptSinglePages);
             out.put("rightToLeft", rightToLeft);
+            out.put("remainingSpreadSheets", remainingSpreadSheets);
+            out.put("remainingLandscapePages", splitStats.remainingLandscapePages);
+            out.put("textLayerPages", splitStats.textLayerPages);
+            out.put("pagesWithoutText", splitStats.pagesWithoutText);
+            out.put("nonZeroRotationPages", splitStats.nonZeroRotationPages);
+            out.put("incoherentGeometryPages", splitStats.incoherentGeometryPages);
+            out.put("complete", splitComplete);
+            out.put("incompleteReasons", splitReasons);
             out.put("validated", true);
             out.put("message", msg);
             return out;
@@ -1886,12 +2169,165 @@ public class PdfGeometryAndSpreadEngine {
         }
     }
 
+    /** Estatísticas da validação do PDF gerado (reaberto do temporário). */
+    private static class GeneratedPdfStats {
+        int pages = 0;
+        int textLayerPages = 0;
+        int pagesWithoutText = 0;
+        int remainingLandscapePages = 0;
+        int nonZeroRotationPages = 0;
+        int incoherentGeometryPages = 0;
+    }
+
     /**
-     * Reabre o temporário e confere contagem, tamanho e dimensões. As metades
-     * separadas precisam ficar em proporção de página simples; qualquer
-     * incoerência apaga o temporário (quem chama) e nada é entregue.
+     * Puxa calha/aparo de cada grupo (tipo+giro, ≥3 folhas) para a mediana
+     * do grupo quando o desvio é ruído de detecção. Desvio grande de
+     * verdade (folha deslocada na digitalização) é preservado. Sem isso,
+     * metades do mesmo livro saíam com largura variando dezenas de pontos
+     * (ex.: 377-417 e 348-420 nos casos reais).
      */
-    private static void validateSeparatedPdf(
+    private static void canonicalizeSplitGeometry(
+        boolean[] splitPerPage,
+        boolean[] rotatedSpreadPerPage,
+        int[] addCWPerPage,
+        float[] gutterPerPage,
+        float[][] trimPerPage
+    ) {
+        java.util.Map<String, java.util.List<Integer>> groups =
+            new java.util.HashMap<>();
+        for (int i = 0; i < splitPerPage.length; i++) {
+            if (!splitPerPage[i]) continue;
+            String key = (rotatedSpreadPerPage[i] ? "rot" : "nor")
+                + ":" + addCWPerPage[i];
+            java.util.List<Integer> group = groups.get(key);
+            if (group == null) {
+                group = new java.util.ArrayList<>();
+                groups.put(key, group);
+            }
+            group.add(i);
+        }
+        for (java.util.List<Integer> group : groups.values()) {
+            if (group.size() < 3) continue;
+            java.util.List<Float> gutters = new java.util.ArrayList<>();
+            java.util.List<Float>[] trims = new java.util.List[4];
+            for (int e = 0; e < 4; e++) trims[e] = new java.util.ArrayList<>();
+            for (int i : group) {
+                gutters.add(gutterPerPage[i]);
+                for (int e = 0; e < 4; e++) trims[e].add(trimPerPage[i][e]);
+            }
+            float medianGutter = medianFloat(gutters);
+            float gutterSnap = group.size() >= 5 ? 0.085f : 0.04f;
+            float[] medianTrim = new float[4];
+            for (int e = 0; e < 4; e++) medianTrim[e] = medianFloat(trims[e]);
+            for (int i : group) {
+                if (Math.abs(gutterPerPage[i] - medianGutter) <= gutterSnap) {
+                    gutterPerPage[i] = medianGutter;
+                }
+                for (int e = 0; e < 4; e++) {
+                    // Aparo: mediana manda dentro de 10% da folha — folha
+                    // em que a faixa cinza escapou da detecção herda o
+                    // aparo do livro em vez de manter a faixa.
+                    if (Math.abs(trimPerPage[i][e] - medianTrim[e]) <= 0.10f) {
+                        trimPerPage[i][e] = medianTrim[e];
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Importa {@code rect} (coordenadas do PDF de origem) como página nova
+     * limpa: rotação 0, MediaBox/CropBox desde (0,0) com as dimensões já
+     * giradas para leitura, conteúdo em pé por matriz de transformação
+     * vetorial prependida ao fluxo original (sem rasterizar, sem refluir:
+     * imagem, vetores e texto digital originais intactos). Anotações da
+     * folha original não são copiadas para a metade: as coordenadas delas
+     * pertencem à folha inteira e apareceriam deslocadas.
+     */
+    private static PDPage importNormalizedPage(
+        PDDocument outDoc,
+        PDPage srcPage,
+        PDRectangle rect,
+        int finalRot
+    ) throws Exception {
+        PDPage page = outDoc.importPage(srcPage);
+        int rot = PdfOrientationAndLayoutHelper.normalizeRotation(finalRot);
+        float llx = rect.getLowerLeftX();
+        float lly = rect.getLowerLeftY();
+        float w = Math.max(1f, rect.getWidth());
+        float h = Math.max(1f, rect.getHeight());
+        boolean swapped = rot == 90 || rot == 270;
+        float outW = swapped ? h : w;
+        float outH = swapped ? w : h;
+        float a, b, c, d, e, f;
+        if (rot == 90) {
+            // X = y-lly ; Y = (llx+w)-x
+            a = 0f; b = -1f; c = 1f; d = 0f; e = -lly; f = llx + w;
+        } else if (rot == 180) {
+            a = -1f; b = 0f; c = 0f; d = -1f; e = llx + w; f = lly + h;
+        } else if (rot == 270) {
+            // X = (lly+h)-y ; Y = x-llx
+            a = 0f; b = 1f; c = -1f; d = 0f; e = lly + h; f = -llx;
+        } else {
+            a = 1f; b = 0f; c = 0f; d = 1f; e = -llx; f = -lly;
+        }
+        String pre = String.format(Locale.US,
+            "q %.4f %.4f %.4f %.4f %.4f %.4f cm\n", a, b, c, d, e, f);
+        prependAppendContentStreams(outDoc, page, pre, "\nQ\n");
+        PDRectangle clean = new PDRectangle(0f, 0f, outW, outH);
+        page.setRotation(0);
+        page.setMediaBox(clean);
+        page.setCropBox(clean);
+        PdfOrientationAndLayoutHelper.clearAuxiliaryPageBoxes(page);
+        if (page.getCOSObject() != null) {
+            page.getCOSObject().removeItem(COSName.ANNOTATIONS);
+        }
+        return page;
+    }
+
+    /** Insere fluxo antes e depois do conteúdo existente da página. */
+    private static void prependAppendContentStreams(
+        PDDocument doc,
+        PDPage page,
+        String pre,
+        String post
+    ) throws Exception {
+        PDStream preStream = new PDStream(doc);
+        OutputStream preOut = preStream.createOutputStream();
+        try {
+            preOut.write(pre.getBytes("ISO-8859-1"));
+        } finally {
+            preOut.close();
+        }
+        PDStream postStream = new PDStream(doc);
+        OutputStream postOut = postStream.createOutputStream();
+        try {
+            postOut.write(post.getBytes("ISO-8859-1"));
+        } finally {
+            postOut.close();
+        }
+        COSArray contents = new COSArray();
+        contents.add(preStream.getCOSObject());
+        COSBase existing = page.getCOSObject().getDictionaryObject(COSName.CONTENTS);
+        if (existing instanceof COSArray) {
+            COSArray arr = (COSArray) existing;
+            for (int i = 0; i < arr.size(); i++) contents.add(arr.get(i));
+        } else if (existing != null) {
+            contents.add(existing);
+        }
+        contents.add(postStream.getCOSObject());
+        page.getCOSObject().setItem(COSName.CONTENTS, contents);
+    }
+
+    /**
+     * Reabre o temporário e confere contagem, tamanho, geometria das
+     * metades (retrato limpo rot0, caixa desde 0,0, largura coerente com a
+     * mediana do livro), páginas paisagem restantes e camada de texto.
+     * Incoerência estrutural das metades (nossa construção) reprova e nada
+     * é entregue; desvio de largura e paisagem restante são contados e
+     * reportados para o resultado nunca ser "completo" em silêncio.
+     */
+    private static GeneratedPdfStats validateSeparatedPdf(
         File tempFile,
         int expectedOutputPages,
         boolean[] splitPerPage,
@@ -1900,6 +2336,7 @@ public class PdfGeometryAndSpreadEngine {
         if (tempFile == null || !tempFile.exists() || tempFile.length() < 1024L) {
             throw new IllegalStateException("Validação do PDF separado falhou: arquivo temporário vazio ou pequeno demais. Nenhum arquivo foi gerado.");
         }
+        GeneratedPdfStats stats = new GeneratedPdfStats();
         PDDocument check = null;
         try {
             check = PDDocument.load(tempFile, MemoryUsageSetting.setupTempFileOnly());
@@ -1909,6 +2346,8 @@ public class PdfGeometryAndSpreadEngine {
                     "Validação do PDF separado falhou: esperadas " + expectedOutputPages +
                     " páginas, encontradas " + pages + ". Nenhum arquivo foi gerado.");
             }
+            stats.pages = pages;
+            java.util.List<Float> halfWidths = new java.util.ArrayList<>();
             int outIdx = 0;
             for (int i = 0; i < splitPerPage.length; i++) {
                 int copies = splitPerPage[i] ? 2 : 1;
@@ -1923,21 +2362,57 @@ public class PdfGeometryAndSpreadEngine {
                         throw new IllegalStateException(
                             "Validação do PDF separado falhou: página de saída pequena demais. Nenhum arquivo foi gerado.");
                     }
+                    if (rot != 0) stats.nonZeroRotationPages++;
+                    if (effW > effH * 1.16f) stats.remainingLandscapePages++;
                     if (splitPerPage[i]) {
                         float halfRatio = effW / effH;
-                        // Calha fora do centro em folha larga gera metade
-                        // quase quadrada legítima; 0,92 derrubava o livro
-                        // inteiro no fim. Teto coerente com a calha confirmada.
                         if (halfRatio < 0.30f || halfRatio > 1.08f) {
                             throw new IllegalStateException(
                                 "Validação do PDF separado falhou: metade separada com proporção incoerente (" +
                                 halfRatio + "). Nenhum arquivo foi gerado.");
                         }
+                        if (rot != 0
+                            || Math.abs(box.getLowerLeftX()) > 1f
+                            || Math.abs(box.getLowerLeftY()) > 1f) {
+                            throw new IllegalStateException(
+                                "Validação do PDF separado falhou: metade separada sem geometria limpa (rotação "
+                                + rot + ", origem " + box.getLowerLeftX() + ","
+                                + box.getLowerLeftY() + "). Nenhum arquivo foi gerado.");
+                        }
+                        halfWidths.add(effW);
                     }
                 }
             }
+            float medianHalfW = medianFloat(halfWidths);
+            if (medianHalfW > 0f) {
+                for (float halfW : halfWidths) {
+                    if (Math.abs(halfW - medianHalfW) > Math.max(25f, medianHalfW * 0.12f)) {
+                        stats.incoherentGeometryPages++;
+                    }
+                }
+            }
+            countTextLayerPages(check, stats);
+            return stats;
         } finally {
             closeQuietly(check);
+        }
+    }
+
+    /** Conta páginas com texto extraível (≥4 caracteres não-espaço). */
+    private static void countTextLayerPages(PDDocument doc, GeneratedPdfStats stats) {
+        PDFTextStripper stripper = new PDFTextStripper();
+        stripper.setSortByPosition(true);
+        int total = doc.getNumberOfPages();
+        for (int i = 1; i <= total; i++) {
+            int chars = 0;
+            try {
+                stripper.setStartPage(i);
+                stripper.setEndPage(i);
+                chars = countNonSpace(normalizeText(stripper.getText(doc)));
+            } catch (Exception ignored) {
+            }
+            if (chars >= 4) stats.textLayerPages++;
+            else stats.pagesWithoutText++;
         }
     }
 
@@ -2054,6 +2529,8 @@ public class PdfGeometryAndSpreadEngine {
         float score = 0f;
         int letters = 0;
         float avgConfidence = 0f;
+        /** Motivo pt-BR da falha de OCR, quando houve (nunca silencioso). */
+        String error = "";
     }
 
     /**
@@ -2091,6 +2568,8 @@ public class PdfGeometryAndSpreadEngine {
         JSONArray sheetReport = new JSONArray();
         int firstUncertainSheet = 0;
         String firstUncertainReason = "";
+        int remainingSpreadSheets = uncertain;
+        int splitTextLayerPages = -1;
 
         // Também tenta separar quando a auditoria só viu dúvida: metade em
         // branco/esparsa e livro misto confirmam na revalidação folha a
@@ -2100,6 +2579,8 @@ public class PdfGeometryAndSpreadEngine {
                 "Etapas 1-2: confirmando e separando páginas duplas (local)...");
             JSObject split = splitConfirmedSpreadPages(rawPath, 0, rightToLeft, 0.01, customOutputDir);
             uncertain = split.optInt("uncertainSpreadPages", uncertain);
+            remainingSpreadSheets = split.optInt("remainingSpreadSheets", uncertain);
+            splitTextLayerPages = split.optInt("textLayerPages", -1);
             splitSourcePages = split.optInt("splitSourcePages", 0);
             splitMessage = split.optString("message", "");
             JSONArray sr = split.optJSONArray("sheetReport");
@@ -2131,6 +2612,11 @@ public class PdfGeometryAndSpreadEngine {
             ocr.put("pagesOcred", 0);
             ocr.put("failedPages", Math.max(1, outputPagesHint));
             ocr.put("totalPages", outputPagesHint);
+            ocr.put("textLayerPages", Math.max(0, splitTextLayerPages));
+            JSONArray failReport = new JSONArray();
+            failReport.put("OCR local falhou após a separação: "
+                + userFacingMessage(ocrErr, "erro interno de leitura"));
+            ocr.put("ocrFailureReport", failReport);
             splitMessage = (splitMessage.isEmpty() ? "" : splitMessage + " ")
                 + "O OCR local falhou depois da separação ("
                 + userFacingMessage(ocrErr, "erro interno de leitura")
@@ -2140,18 +2626,44 @@ public class PdfGeometryAndSpreadEngine {
         int failedPages = ocr.optInt("failedPages", 0);
         int totalPages = ocr.optInt("totalPages", outputPagesHint);
         boolean ocrCreated = ocr.optBoolean("created", false);
+        int textLayerPages = ocr.optInt("textLayerPages",
+            splitTextLayerPages >= 0 ? splitTextLayerPages : 0);
+        int pagesWithoutText = ocr.optInt("pagesWithoutText",
+            Math.max(0, totalPages - textLayerPages));
+        JSONArray ocrFailureReport = ocr.optJSONArray("ocrFailureReport");
+        if (ocrFailureReport == null) ocrFailureReport = new JSONArray();
 
         boolean created = splitCreated || ocrCreated;
         String outputPath = ocrCreated
             ? ocr.optString("outputPath", "")
             : (splitCreated ? ocrSource.getAbsolutePath() : "");
-        boolean manualEligible = uncertain > 0 || failedPages > 0;
-        String result = !created ? "failed"
-            : (manualEligible ? (uncertain > 0 ? "uncertain" : "partial") : "ok");
+        // Completo só com: nenhuma dupla restante, nenhuma página com
+        // conteúdo sem leitura e camada de texto presente. Parcial nunca
+        // é apresentado como completo (nem esconde o original).
+        boolean complete = remainingSpreadSheets == 0 && failedPages == 0
+            && textLayerPages > 0;
+        JSONArray incompleteReasons = new JSONArray();
+        if (remainingSpreadSheets > 0) {
+            incompleteReasons.put(remainingSpreadSheets
+                + " folha(s) dupla(s) restante(s) mantida(s) inteira(s)");
+        }
+        if (failedPages > 0) {
+            incompleteReasons.put(failedPages
+                + " pág. com conteúdo sem leitura local confiável");
+        }
+        if (textLayerPages == 0) {
+            incompleteReasons.put("sem camada de texto (etapa 3 não concluída)");
+        }
+        boolean manualEligible = !complete;
+        String result = !created
+            ? (complete ? "ok" : "failed")
+            : (complete ? "ok" : (remainingSpreadSheets > 0 ? "uncertain" : "partial"));
 
         StringBuilder msg = new StringBuilder();
         if (created) {
-            msg.append("Correção local concluída");
+            msg.append(complete
+                ? "Correção local concluída"
+                : "Correção local parcial (não é o livro pronto)");
             if (splitSourcePages > 0) msg.append(" • ").append(splitSourcePages).append(" folha(s) dupla(s) separada(s)");
             if (pagesOcred > 0) msg.append(" • OCR local em ").append(pagesOcred).append(" pág. (camada invisível, visual original preservado)");
             if (uncertain > 0) msg.append(" • ").append(uncertain).append(" folha(s) duvidosa(s) mantida(s) inteira(s), elegível(is) à ferramenta manual");
@@ -2161,17 +2673,19 @@ public class PdfGeometryAndSpreadEngine {
             msg.append("A correção local não conseguiu ler este PDF com segurança (")
                 .append(failedPages).append(" pág. sem leitura, ")
                 .append(uncertain).append(" folha(s) duvidosa(s)). Ele fica elegível à ferramenta manual; nenhum arquivo foi gerado.");
-        } else {
+        } else if (complete) {
             msg.append("Nada a corrigir localmente: o PDF já tem texto e nenhuma folha dupla/dúvida pendente. Nenhum arquivo foi gerado.");
             result = "ok";
             manualEligible = false;
+        } else {
+            msg.append("A correção local não concluiu este PDF; ele fica elegível à ferramenta manual e nenhum arquivo foi gerado.");
         }
         if (!splitMessage.isEmpty() && !splitCreated && hasSpread) {
             msg.append(" ").append(splitMessage);
         }
 
         cacheDb.recordLocalCorrectionAttempt(absPath, result, manualEligible, msg.toString());
-        if (created && !manualEligible) {
+        if (created && complete) {
             markPdfAuditStatus(absPath, "ocr_cached", msg.toString(), true, true);
         }
 
@@ -2188,6 +2702,12 @@ public class PdfGeometryAndSpreadEngine {
         out.put("splitSourcePages", splitSourcePages);
         out.put("uncertainSpreadPages", uncertain);
         out.put("manualEligible", manualEligible);
+        out.put("remainingSpreadSheets", remainingSpreadSheets);
+        out.put("textLayerPages", textLayerPages);
+        out.put("pagesWithoutText", pagesWithoutText);
+        out.put("complete", complete);
+        out.put("incompleteReasons", incompleteReasons);
+        out.put("ocrFailureReport", ocrFailureReport);
         out.put("sheetReport", sheetReport);
         out.put("firstUncertainSheet", firstUncertainSheet);
         out.put("firstUncertainReason", firstUncertainReason);
@@ -2231,6 +2751,8 @@ public class PdfGeometryAndSpreadEngine {
             int pagesOcred = 0;
             int failedPages = 0;
             int digitalKept = 0;
+            int blankPages = 0;
+            java.util.List<String> ocrFailureReport = new java.util.ArrayList<>();
 
             for (int i = 0; i < totalPages; i++) {
                 checkLocalControls();
@@ -2252,15 +2774,17 @@ public class PdfGeometryAndSpreadEngine {
                 }
 
                 List<PdfOrientationAndLayoutHelper.TextBox> boxes = new ArrayList<>();
+                String pageOcrError = "";
                 if (manualRegions) {
                     for (float[] r : regions) {
                         boxes.addAll(ocrRegionBoxes(renderer, i, r));
                     }
                 } else {
-                    Bitmap bmp = renderPageBitmap(renderer, i, 2200);
+                    Bitmap bmp = renderPageBitmap(renderer, i, 1600);
                     try {
                         OcrPageResult res = bmp != null ? ocrBitmapMultiPass(bmp) : new OcrPageResult();
                         boxes = res.boxes;
+                        pageOcrError = res.error;
                         if (res.letters < MIN_VALID_OCR_ALNUM) {
                             // Reaproveita texto já salvo localmente (OCR/IA
                             // anterior) só como reserva, sem enviar nada.
@@ -2283,6 +2807,16 @@ public class PdfGeometryAndSpreadEngine {
                         serializeBoxes(boxes).toString());
                 } else if (manualRegions || pageHasInk(renderer, i)) {
                     failedPages++;
+                    if (ocrFailureReport.size() < 200) {
+                        ocrFailureReport.add("Página " + (i + 1) + ": "
+                            + (manualRegions
+                                ? "OCR local não leu as regiões marcadas com segurança"
+                                : "página com conteúdo visual sem leitura local confiável")
+                            + (pageOcrError.isEmpty() ? "" : " (" + pageOcrError + ")")
+                            + " — elegível ao OCR manual por regiões");
+                    }
+                } else {
+                    blankPages++;
                 }
             }
 
@@ -2292,6 +2826,12 @@ public class PdfGeometryAndSpreadEngine {
             out.put("pagesOcred", pagesOcred);
             out.put("failedPages", failedPages);
             out.put("digitalKeptPages", digitalKept);
+            out.put("blankPages", blankPages);
+            out.put("ocrFailureReport", new JSONArray(ocrFailureReport));
+            // Sem arquivo novo, a camada existente é a digital já presente.
+            out.put("textLayerPages", digitalKept);
+            out.put("pagesWithoutText", Math.max(0, totalPages - digitalKept));
+            out.put("complete", failedPages == 0);
 
             if (pagesOcred == 0) {
                 out.put("created", false);
@@ -2311,7 +2851,10 @@ public class PdfGeometryAndSpreadEngine {
                 : buildUniqueOutputFile(outDir, srcFile.getName(), suffix);
             tempFile = new File(outDir, ".tmp-ocr-local-" + System.currentTimeMillis() + "-" + outFile.getName());
             outDoc.save(tempFile);
-            validateGeneratedPdf(tempFile, totalPages);
+            // Etapa 3 sobre as páginas GERADAS, com prova: a camada tem
+            // que ser extraível nas páginas OCRizadas + digitais mantidas.
+            GeneratedPdfStats ocrStats = validateGeneratedPdf(
+                tempFile, totalPages, pagesOcred + digitalKept);
             if (outFile.exists() && suffix == null) {
                 // Arquivo gerado pelo app (separado): substituição atômica
                 // pelo temporário já validado, mantendo o mesmo nome.
@@ -2331,7 +2874,14 @@ public class PdfGeometryAndSpreadEngine {
             out.put("created", true);
             out.put("outputPath", outFile.getAbsolutePath());
             out.put("fileName", outFile.getName());
-            out.put("message", "OCR local aplicado em " + pagesOcred + " pág. com camada invisível sobre o visual original.");
+            out.put("textLayerPages", ocrStats.textLayerPages);
+            out.put("pagesWithoutText", ocrStats.pagesWithoutText);
+            out.put("remainingLandscapePages", ocrStats.remainingLandscapePages);
+            out.put("nonZeroRotationPages", ocrStats.nonZeroRotationPages);
+            out.put("message", "OCR local aplicado em " + pagesOcred + " pág. com camada invisível sobre o visual original."
+                + (failedPages > 0
+                    ? " " + failedPages + " pág. sem leitura local confiável (ver relatório por página)."
+                    : ""));
             return out;
         } catch (Throwable t) {
             if (tempFile != null && tempFile.exists()) {
@@ -2454,12 +3004,8 @@ public class PdfGeometryAndSpreadEngine {
                 int finalRot = PdfOrientationAndLayoutHelper.normalizeRotation(pageRot + addCW);
                 PDRectangle box = PdfOrientationAndLayoutHelper.getEffectiveBox(srcPage);
                 for (float[] rect : new float[][] { first, second }) {
-                    PDPage outPage = outDoc.importPage(srcPage);
                     PDRectangle userRect = visualRectToUserRect(box, pageRot, rect);
-                    outPage.setRotation(finalRot);
-                    outPage.setMediaBox(userRect);
-                    outPage.setCropBox(userRect);
-                    PdfOrientationAndLayoutHelper.clearAuxiliaryPageBoxes(outPage);
+                    importNormalizedPage(outDoc, srcPage, userRect, finalRot);
                 }
             }
 
@@ -2469,7 +3015,7 @@ public class PdfGeometryAndSpreadEngine {
                 anyRotated ? " (Corrigido e Separado)" : " (Páginas Separadas)");
             tempFile = new File(outDir, ".tmp-manual-" + System.currentTimeMillis() + "-" + outFile.getName());
             outDoc.save(tempFile);
-            validateGeneratedPdf(tempFile, expectedPages);
+            GeneratedPdfStats manualStats = validateGeneratedPdf(tempFile, expectedPages);
             if (!tempFile.renameTo(outFile)) {
                 throw new IllegalStateException("O PDF da correção manual foi validado, mas não foi possível movê-lo para o nome final na pasta de destino.");
             }
@@ -2486,6 +3032,16 @@ public class PdfGeometryAndSpreadEngine {
             out.put("originalPages", totalPages);
             out.put("outputPages", expectedPages);
             out.put("manualPages", byPage.size());
+            out.put("remainingSpreadSheets", -1);
+            out.put("remainingLandscapePages", manualStats.remainingLandscapePages);
+            out.put("textLayerPages", manualStats.textLayerPages);
+            out.put("pagesWithoutText", manualStats.pagesWithoutText);
+            // Manual trata só as folhas marcadas: nunca declara o livro
+            // inteiro completo sem conferir as restantes/etapa 3.
+            out.put("complete", false);
+            JSONArray manualReasons = new JSONArray();
+            manualReasons.put("correção manual aplicada só às folhas marcadas; conferir folhas restantes e camada de texto");
+            out.put("incompleteReasons", manualReasons);
             out.put("validated", true);
             out.put("message", msg);
             return out;
@@ -2563,6 +3119,14 @@ public class PdfGeometryAndSpreadEngine {
         out.put("fileName", ocr.optString("fileName", ""));
         out.put("pagesOcred", pagesOcred);
         out.put("failedPages", ocr.optInt("failedPages", 0));
+        out.put("textLayerPages", ocr.optInt("textLayerPages", 0));
+        out.put("pagesWithoutText", ocr.optInt("pagesWithoutText", 0));
+        out.put("ocrFailureReport", ocr.optJSONArray("ocrFailureReport") != null
+            ? ocr.optJSONArray("ocrFailureReport") : new JSONArray());
+        out.put("complete", false);
+        JSONArray manualOcrReasons = new JSONArray();
+        manualOcrReasons.put("OCR manual aplicado só às regiões marcadas; conferir o restante do livro");
+        out.put("incompleteReasons", manualOcrReasons);
         out.put("message", msg);
         return out;
     }
@@ -2605,10 +3169,26 @@ public class PdfGeometryAndSpreadEngine {
         return r;
     }
 
-    private static void validateGeneratedPdf(File tempFile, int expectedPages) throws Exception {
+    private static GeneratedPdfStats validateGeneratedPdf(
+        File tempFile, int expectedPages
+    ) throws Exception {
+        return validateGeneratedPdf(tempFile, expectedPages, 0);
+    }
+
+    /**
+     * Validação forte do PDF gerado: contagem, dimensões mínimas, rotação/
+     * paisagem restantes contadas e — quando a etapa 3 era esperada —
+     * camada de texto extraível em pelo menos {@code minTextLayerPages}
+     * páginas. Sem a camada esperada, reprova em pt-BR em vez de entregar
+     * "sucesso" sem texto (caso real: livro separado com zero texto).
+     */
+    private static GeneratedPdfStats validateGeneratedPdf(
+        File tempFile, int expectedPages, int minTextLayerPages
+    ) throws Exception {
         if (tempFile == null || !tempFile.exists() || tempFile.length() < 1024L) {
             throw new IllegalStateException("Validação do PDF gerado falhou: arquivo temporário vazio ou pequeno demais. Nenhum arquivo foi gerado.");
         }
+        GeneratedPdfStats stats = new GeneratedPdfStats();
         PDDocument check = null;
         try {
             check = PDDocument.load(tempFile, MemoryUsageSetting.setupTempFileOnly());
@@ -2617,13 +3197,29 @@ public class PdfGeometryAndSpreadEngine {
                     expectedPages + " páginas, encontradas " + check.getNumberOfPages() +
                     ". Nenhum arquivo foi gerado.");
             }
+            stats.pages = expectedPages;
             for (int i = 0; i < expectedPages; i++) {
-                PDRectangle box = PdfOrientationAndLayoutHelper.getEffectiveBox(check.getPage(i));
+                PDPage pg = check.getPage(i);
+                PDRectangle box = PdfOrientationAndLayoutHelper.getEffectiveBox(pg);
                 if (box.getWidth() < 50f || box.getHeight() < 50f) {
                     throw new IllegalStateException("Validação do PDF gerado falhou: página " +
                         (i + 1) + " pequena demais. Nenhum arquivo foi gerado.");
                 }
+                int rot = PdfOrientationAndLayoutHelper.normalizeRotation(pg.getRotation());
+                boolean swapped = rot == 90 || rot == 270;
+                float effW = swapped ? box.getHeight() : box.getWidth();
+                float effH = swapped ? box.getWidth() : box.getHeight();
+                if (rot != 0) stats.nonZeroRotationPages++;
+                if (effW > effH * 1.16f) stats.remainingLandscapePages++;
             }
+            countTextLayerPages(check, stats);
+            if (minTextLayerPages > 0 && stats.textLayerPages < minTextLayerPages) {
+                throw new IllegalStateException(
+                    "Validação do PDF gerado falhou: camada de texto esperada em "
+                    + minTextLayerPages + " pág., mas só " + stats.textLayerPages
+                    + " pág. têm texto extraível. Nenhum arquivo foi gerado.");
+            }
+            return stats;
         } finally {
             closeQuietly(check);
         }
@@ -2775,7 +3371,7 @@ public class PdfGeometryAndSpreadEngine {
             float scale = (float) targetWidth / (float) ptW;
             int bmpW = Math.max(1, Math.round(ptW * scale));
             int bmpH = Math.max(1, Math.round(ptH * scale));
-            int maxH = 3200;
+            int maxH = 2600;
             if (bmpH > maxH) {
                 float down = (float) maxH / (float) bmpH;
                 bmpW = Math.max(1, Math.round(bmpW * down));
@@ -2889,6 +3485,9 @@ public class PdfGeometryAndSpreadEngine {
             if (binarized != null) binarized.recycle();
             if (deskewed != null) deskewed.recycle();
         }
+        if (best.letters < 4 && best.error.isEmpty()) {
+            best.error = "OCR local não encontrou texto legível nesta página";
+        }
         List<PdfOrientationAndLayoutHelper.TextBox> ordered =
             PdfOrientationAndLayoutHelper.reorderBoxesInReadingOrder(best.boxes);
         best.boxes.clear();
@@ -2940,6 +3539,13 @@ public class PdfGeometryAndSpreadEngine {
             out.score = scoreOcrResult(out);
             return out;
         } catch (Exception e) {
+            // Falha reportada, não silenciosa: quem chama registra página
+            // e motivo em pt-BR no relatório da correção.
+            String detail = String.valueOf(e);
+            out.error = (detail.contains("Timeout") || detail.contains("timed out"))
+                ? "tempo limite do OCR local excedido nesta página"
+                : "falha do OCR local nesta página";
+            Log.e(TAG, "OCR local falhou [detalhe técnico: " + e + "]", e);
             return out;
         }
     }
@@ -3285,6 +3891,17 @@ public class PdfGeometryAndSpreadEngine {
         float effH = swapped ? box.getWidth() : box.getHeight();
         if (effW <= 1f || effH <= 1f) return 0f;
         return effW / effH;
+    }
+
+    /** Dimensões visuais [largura, altura] da folha como exibida. */
+    private static float[] effectiveDims(PDPage page) {
+        if (page == null) return new float[] { 0f, 0f };
+        PDRectangle box = PdfOrientationAndLayoutHelper.getEffectiveBox(page);
+        int rot = PdfOrientationAndLayoutHelper.normalizeRotation(page.getRotation());
+        boolean swapped = rot == 90 || rot == 270;
+        return swapped
+            ? new float[] { box.getHeight(), box.getWidth() }
+            : new float[] { box.getWidth(), box.getHeight() };
     }
 
     private static float medianFloat(java.util.List<Float> values) {

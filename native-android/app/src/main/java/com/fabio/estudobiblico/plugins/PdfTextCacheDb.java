@@ -37,7 +37,11 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
     // v4: sondagem visual esparsa das primeiras folhas (folha de rosto
     // girada escaneada) + dúvida explícita; auditorias v3 voltam para
     // reclassificação em vez de ficarem presas no resultado antigo.
-    public static final int CURRENT_LAYOUT_AUDIT_VERSION = 4;
+    // v5: padrão retroativo do livro (folha 1 girada/esparsa/branca),
+    // padrão forte p/ folhas restantes, aparo de faixa cinza corrigido e
+    // geometria de saída normalizada; auditorias v4 voltam para
+    // reclassificação em vez de ficarem presas como prontas.
+    public static final int CURRENT_LAYOUT_AUDIT_VERSION = 5;
 
     private final Context appContext;
 

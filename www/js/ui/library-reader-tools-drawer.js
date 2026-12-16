@@ -22,7 +22,10 @@ import {
 } from '../formats/library-pdf-ocr-service.js';
 import { renderUiIcon } from './ui-icons.js';
 import { sanitizeUserMessage } from '../core/user-facing-error.js';
-import { classifyPdfAudit } from '../ai/library-pdf-layout-classification.js';
+import {
+  classifyPdfAudit,
+  mergeOutputAuditIntoSummary
+} from '../ai/library-pdf-layout-classification.js';
 
 import { openLibraryManualFixEditor } from './library-manual-fix-editor.js';
 
@@ -485,6 +488,10 @@ export function renderReaderDisplayDrawer({
                               ? 'Este livro foi analisado com a lógica antiga. Reverifique as etapas 1-3 para confirmar folha girada, duplas e OCR nativo, nesta ordem.'
                               : 'Nenhuma folha dupla detectada. A etapa 3 confere o OCR/texto nativo por último.')
                     : 'A verificação das etapas 1 a 3 é automática e local, sem IA. A formatação original é preservada.')}
+                ${auditCls && auditCls.needsLocalText ? `<br/><strong>Etapa 3:</strong> ${auditCls.missingTextLayer
+                  ? 'a última saída ficou sem camada de texto'
+                  : 'falta texto/OCR neste livro'} — separar duplas sozinho gera correção <strong>parcial</strong> sem OCR; a correção completa 1→2→3 fica no Organizador (OCR &amp; PDFs Off-line).` : ''}
+                ${auditCls && auditCls.partialCorrection ? '<br/><strong>Correção parcial anterior:</strong> ainda não está pronto e o original continua visível.' : ''}
               </div>
               ${auditCls && auditCls.hasSpreadPages ? `
                 <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text-muted);">
@@ -495,7 +502,7 @@ export function renderReaderDisplayDrawer({
               <div class="lib-toolbar-row" style="gap:6px;">
                 ${auditCls && auditCls.separatorQueue ? `
                   <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-pdf-split-btn" ${spreadState.splitting ? 'disabled' : ''}>
-                    ${spreadState.splitting ? 'Separando com segurança...' : (auditCls.hasSpreadPages ? 'Separar duplas confirmadas' : 'Revalidar folha duvidosa')}
+                    ${spreadState.splitting ? 'Separando com segurança...' : (auditCls.needsLocalText ? 'Só separar (parcial, sem OCR)' : (auditCls.hasSpreadPages ? 'Separar duplas confirmadas' : 'Revalidar folha duvidosa'))}
                   </button>
                 ` : ''}
                 ${auditCls && auditCls.manualEligible ? `
@@ -512,8 +519,9 @@ export function renderReaderDisplayDrawer({
               ${splitRes && splitRes.created ? `
                 <div style="padding:8px;border-radius:7px;border:1px solid var(--accent);background:var(--accent-soft);font-size:12px;line-height:1.4;display:flex;flex-direction:column;gap:6px;">
                   <div>
-                    <strong>Novo PDF salvo:</strong> ${escapeHtml(splitRes.fileName)}<br/>
-                    ${splitRes.originalPages} → <strong>${splitRes.outputPages} páginas</strong> (${splitRes.splitSourcePages} folha(s) separadas).
+                    <strong>${splitRes.partial ? 'Novo PDF salvo — correção parcial, ainda não está pronto:' : 'Novo PDF salvo (correção completa):'}</strong> ${escapeHtml(splitRes.fileName)}<br/>
+                    ${splitRes.originalPages} → <strong>${splitRes.outputPages} páginas</strong> (${splitRes.separatedSheets ?? splitRes.splitSourcePages ?? 0} folha(s) separada(s)${Number(splitRes.remainingSpreadSheets) > 0 ? `, ${splitRes.remainingSpreadSheets} dupla(s) restante(s)` : ''}${Number(splitRes.uncertainSpreadPages) > 0 ? `, ${splitRes.uncertainSpreadPages} em dúvida` : ''}${splitRes.textLayerPages !== null && splitRes.textLayerPages !== undefined ? `, ${splitRes.textLayerPages} página(s) com texto` : ''}).
+                    ${splitRes.message ? `<br/>${escapeHtml(sanitizeUserMessage(splitRes.message, { fallback: 'Correção parcial — ainda não está pronto. O original continua visível.', emptyFallback: '' }))}` : ''}
                   </div>
                   ${splitRes.registeredBook && typeof onOpenNewSplitBook === 'function' ? `
                     <div>
@@ -624,31 +632,75 @@ export function renderReaderDisplayDrawer({
       spreadState.splitting = true;
       onRerenderDrawer();
       try {
+        const clsBefore = classifyPdfAudit(book, spreadState.audit || null);
         const res = await splitDoublePagesToNewPdf(book.path, {
           rightToLeft: Boolean(spreadState.rightToLeft),
           outputDir: getEffectivePdfOutputDir(),
-          categoryPath: book.categoryPath || ''
+          categoryPath: book.categoryPath || '',
+          // Etapa 3 obrigatória sem texto: separador sozinho é parcial.
+          needsOcr: Boolean(clsBefore.needsLocalText || clsBefore.missingTextLayer),
+          ocrStatus: clsBefore.ocrStatus,
+          expectedSpreadSheets: clsBefore.spreadPagesCount,
+          expectedRotatedSheets: clsBefore.rotatedSpreadPagesCount
         });
+        // Reauditoria do PDF gerado: pendência na saída rebaixa a parcial.
+        if (res && res.created && res.correctionSummary) {
+          const outputPath = String(res.outputPath ||
+            (res.registeredBook && res.registeredBook.path) || '');
+          if (outputPath) {
+            try {
+              const outputAudit = await auditPdfOffline(outputPath, { forceRefresh: true });
+              const merged = mergeOutputAuditIntoSummary(
+                res.correctionSummary, outputAudit, {});
+              if (merged !== res.correctionSummary) {
+                res.correctionSummary = merged;
+                res.complete = merged.complete;
+                res.partial = merged.partial;
+                res.ok = merged.complete;
+                res.remainingSpreadSheets = merged.remainingSpreadSheets;
+                res.uncertainSpreadPages = merged.uncertainSpreadPages;
+                res.textLayerPages = merged.textLayerPages;
+                res.manualEligible = merged.manualEligible;
+                res.message = merged.report;
+              }
+            } catch (auditErr) {
+              // Reverificação sem resposta não inventa sucesso: vale o
+              // veredito com contagens já calculado pelo serviço.
+            }
+          }
+        }
         spreadState.lastSplitResult = res || null;
         if (res && res.created) {
+          const remaining = Number(res.remainingSpreadSheets) || 0;
+          const remainingRotated = Math.min(
+            remaining, Number(res.remainingRotatedSheets) || 0);
           spreadState.audit = {
             ...(spreadState.audit || {}),
-            hasSpreadPages: false,
-            spreadPagesCount: 0,
-            normalSpreadPagesCount: 0,
-            rotatedSpreadPagesCount: 0,
-            needsRotation: false,
+            // Parcial não zera pendência: restantes/dúvida/etapa 3 ficam.
+            hasSpreadPages: remaining > 0,
+            spreadPagesCount: remaining,
+            normalSpreadPagesCount: Math.max(0, remaining - remainingRotated),
+            rotatedSpreadPagesCount: remainingRotated,
+            needsRotation: remainingRotated > 0,
             uncertainSpreadPagesCount: Number(res.uncertainSpreadPages) || 0,
             singleVerticalPagesCount: Number(res.singleVerticalPages) || 0,
+            complete: Boolean(res.complete),
+            partial: Boolean(res.partial),
+            remainingSpreadSheets: remaining,
+            remainingRotatedSheets: remainingRotated,
+            textLayerPages: res.textLayerPages ?? null,
+            manualEligible: Boolean(res.manualEligible),
+            algorithmAttempted: true,
+            localLastResult: res.complete ? 'completed' : 'partial',
             note: sanitizeUserMessage(res.message, {
-              fallback: 'Páginas duplas separadas localmente. O original foi preservado.',
+              fallback: 'Correção parcial — ainda não está pronto. O original continua visível.',
               emptyFallback: ''
             })
           };
         }
         onToast(sanitizeUserMessage(res && res.message, {
-          fallback: res && res.created
-            ? 'Páginas duplas separadas localmente. O original foi preservado.'
+          fallback: res && res.partial
+            ? 'Correção parcial — ainda não está pronto. O original continua visível.'
             : 'O separador não criou um novo PDF neste livro. Tente de novo; se repetir, use Editar manualmente.'
         }));
       } catch (err) {
@@ -667,7 +719,8 @@ export function renderReaderDisplayDrawer({
       const clsNow = classifyPdfAudit(book, spreadState.audit || null);
       const initialMode = clsNow.stage1RotatedSpread
         ? 'rotated'
-        : (clsNow.uncertainSpreadPagesCount > 0 || clsNow.stage2DoublePages)
+        : (clsNow.remainingSpreadSheets > 0 ||
+            clsNow.uncertainSpreadPagesCount > 0 || clsNow.stage2DoublePages)
           ? 'spread'
           : (clsNow.needsLocalText ? 'ocr' : 'spread');
       try {
