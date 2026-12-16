@@ -337,8 +337,8 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
         desc: 'Roda interativa dos 12 meses judaicos (estação, clima, colheita, festas, história e eco no NT), buscador de meses na Bíblia e ciclos sagrados (semanal, mensal, anuais, Sabático e Jubileu).'
       },
       {
-        name: '15. Semântica & Tópicos',
-        desc: 'Tópicos de Nave (busca por tema e tópicos do versículo atual, com referências tocáveis), resumo dos 93 domínios semânticos de Louw-Nida do livro (a lista completa fica em Texto Original, Domínios — DNA Semântico, sem duplicar aqui) e virtudes e vícios de nove tradições (tiny-virtues; as histórias citadas ficam fora, pois não são cobertas pela licença) com busca, cartões recolhíveis, nomes e tradições em português e tradução da definição sob demanda. Os bancos são pacotes opcionais baixados da internet só pelo seu toque, extraídos e guardados no aparelho para uso offline, com licença e crédito de cada fonte; gerencie em Configurações, Dados & Offline, Pacotes de dados. Conteúdos em inglês, como nas fontes, exceto os rótulos de virtudes e tradições.'
+        name: '15. Tópicos de Nave',
+        desc: 'Índice Tópico de Nave: busca de passagens por tema e tópicos do versículo atual, com subtópicos e referências tocáveis que abrem no leitor. É pacote opcional baixado da internet só pelo seu toque, extraído e guardado no aparelho para uso offline, com licença e crédito da fonte; gerencie em Configurações, Dados & Offline, Pacotes de dados. Nomes dos tópicos em inglês, como na obra original.'
       },
       {
         name: '14. Medidas, Moedas & Horários',

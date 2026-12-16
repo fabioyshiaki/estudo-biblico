@@ -5,7 +5,7 @@
  * Lista o catálogo de pacotes opcionais baixáveis da internet, com tamanho,
  * licença/crédito, baixar (progresso + cancelar), remover e estado instalado.
  * Nada baixa sem toque. Depois de instalado, o uso é offline no
- * Estúdio Visual → Semântica & Tópicos.
+ * Estúdio Visual → Tópicos de Nave.
  */
 
 import {
@@ -107,7 +107,7 @@ export function createDataPackagesSection({ onToast } = {}) {
         <p class="row-sub" style="margin:4px 0 0;">
           Bancos de dados abertos baixados da internet só quando você toca em baixar,
           extraídos e guardados no aparelho para uso offline no Estúdio Visual, aba
-          <strong>Semântica &amp; Tópicos</strong>. Sem custo e sem chave. Cada pacote mostra
+          <strong>Tópicos de Nave</strong>. Sem custo e sem chave. Cada pacote mostra
           tamanho, licença e crédito da fonte.
         </p>
         ${lastError ? `<p class="row-sub" style="margin:8px 0 0;color:var(--danger,#b42318);">${escapeHtml(lastError)}</p>` : ''}
@@ -143,7 +143,7 @@ export function createDataPackagesSection({ onToast } = {}) {
         signal: abortController ? abortController.signal : undefined,
         onProgress: (p) => { progress = p; render(); }
       });
-      if (typeof onToast === 'function') onToast('Pacote instalado. Já pode usar offline em Semântica & Tópicos.');
+      if (typeof onToast === 'function') onToast('Pacote instalado. Já pode usar offline em Tópicos de Nave.');
     } catch (err) {
       const aborted = err && (err.name === 'AbortError' || /abort/i.test(String(err.message || '')));
       lastError = aborted

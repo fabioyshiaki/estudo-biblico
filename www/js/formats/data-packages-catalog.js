@@ -85,43 +85,6 @@ function normalizeNave(rows) {
   return records.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-function normalizeTinyVirtues(rows) {
-  return rows.map((row) => {
-    if (row && row.virtue && row.tradition && row.definition) {
-      return {
-        kind: 'virtue',
-        id: String(row.id || ''),
-        tradition: String(row.tradition || ''),
-        listName: String(row.list_name || ''),
-        virtue: String(row.virtue || ''),
-        virtueKind: String(row.kind || ''),
-        definition: String(row.definition || '')
-      };
-    }
-    // História/dilema: mantém texto e os rótulos mais fortes.
-    const labels = [];
-    const rawLabels = row && row.virtue_labels && typeof row.virtue_labels === 'object'
-      ? row.virtue_labels : {};
-    Object.entries(rawLabels).forEach(([key, value]) => {
-      const signed = value && typeof value === 'object' ? Number(value.signed) : Number(value);
-      if (Number.isFinite(signed) && Math.abs(signed) >= 0.5) {
-        labels.push({ key, signed });
-      }
-    });
-    labels.sort((a, b) => Math.abs(b.signed) - Math.abs(a.signed));
-    return {
-      kind: 'story',
-      id: String((row && row.id) || ''),
-      story: String((row && row.story) || ''),
-      actor: String((row && row.actor) || ''),
-      act: String((row && row.act) || ''),
-      tradition: String((row && row.tradition) || ''),
-      source: String((row && row.source) || ''),
-      labels: labels.slice(0, 8)
-    };
-  }).filter((r) => r.kind === 'virtue' || r.story);
-}
-
 export const DATA_PACKAGES_CATALOG = Object.freeze([
   {
     id: 'nave-topicos',
@@ -145,19 +108,7 @@ export const DATA_PACKAGES_CATALOG = Object.freeze([
     downloadUrl: 'http://www.justverses.com/downloads/zips/nave.zip',
     sha256: '4e41e97b2f035c723b98bbac88a5ef39e306bece6c1cf8d10edb97d31bc3cc8a',
     normalize: normalizeNave
-  },
-  {
-    id: 'tiny-virtues-virtudes',
-    title: 'Virtudes e vícios de nove tradições (tiny-virtues)',
-    description: 'As virtudes e vícios de nove tradições (cristã, estoica, budista e outras) em 569 registros de listas, com definição de cada uma, para comparar como cada tradição entende coragem, humildade, generosidade etc. Definições em inglês.',
-    sourceUrl: 'https://huggingface.co/datasets/wassname/tiny-virtues',
-    license: 'CC BY 4.0',
-    credit: 'tiny-virtues (wassname)',
-    sizeBytes: 57405,
-    recordCount: 569,
-    rowsApi: { dataset: 'wassname/tiny-virtues', config: 'virtues', split: 'train', total: 569 },
-    normalize: normalizeTinyVirtues
-  },
+  }
 ]);
 
 export function getDataPackageById(id) {

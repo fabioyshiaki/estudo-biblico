@@ -25,7 +25,7 @@ export const VS_TOOLS = Object.freeze([
   { id: 'prophecies', label: 'Profecias', hint: 'Catálogo e cumprimentos' },
   { id: 'feasts', label: 'Festas', hint: 'Calendário bíblico' },
   { id: 'converter', label: 'Medidas', hint: 'Pesos, moedas e horas' },
-  { id: 'semantic', label: 'Semântica & Tópicos', hint: 'Nave, Louw-Nida, virtudes e temas' }
+  { id: 'semantic', label: 'Tópicos de Nave', hint: 'Índice tópico: passagens por tema' }
 ]);
 
 function escapeHtml(str) {

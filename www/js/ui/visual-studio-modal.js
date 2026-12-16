@@ -379,7 +379,7 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="prophecies" title="${tabHint}">Profecias</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="feasts" title="${tabHint}">Festas</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="converter" title="${tabHint}">Medidas</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="semantic" title="${tabHint}">Semântica &amp; Tópicos</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="semantic" title="${tabHint}">Tópicos de Nave</button>
     </nav>
 
     <main class="vs-body" id="vs-body"></main>
