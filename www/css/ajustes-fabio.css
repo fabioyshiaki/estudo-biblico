@@ -827,3 +827,50 @@ html[data-theme] body .mac-body .mac-ot-comp-chip {
   border-radius: 4px !important;
   box-shadow: none !important;
 }
+
+/* Ocultar etiquetas de verdade (17/12/2026, captura de Fabio em
+   Romanos 16: "Etiquetas (0/8)", tudo em Ocultar, e os versículos
+   continuavam mostrando Referências/Locais/Personagens).
+   Causa: a regra de proporção acima fixa display:inline-flex
+   !important com especificidade (0,2,2)/(0,2,3) e este arquivo é
+   carregado por último, vencendo as regras de ocultar de
+   editorial-unified-v3.css (mesma ou menor especificidade).
+   Estas regras, no fim do arquivo e com especificidade maior,
+   restauram o ocultar: grupo de categoria, cada categoria,
+   grupo Texto Original, cada fonte e notas do usuário.
+   Vale para leitor principal e réplica da Exegese, que usam as
+   mesmas classes. */
+html[data-theme].hide-verse-badges body .v-companion-bar,
+html[data-theme].hide-verse-badges body button.verse-xref-btn,
+html[data-theme].hide-verse-badges body button.v-map-pin-btn,
+html[data-theme].hide-verse-badges body button.verse-people-btn,
+html[data-theme].hide-verse-badges body button.verse-event-btn,
+html[data-theme].hide-verse-badges body button.verse-measure-btn,
+html[data-theme].hide-verse-badges body button.v-companion-btn,
+html[data-theme].hide-badge-people body button.verse-people-btn,
+html[data-theme].hide-badge-places body button.v-map-pin-btn,
+html[data-theme].hide-badge-events body button.verse-event-btn,
+html[data-theme].hide-badge-xrefs body button.verse-xref-btn,
+html[data-theme].hide-badge-plants body button.v-companion-btn--plants,
+html[data-theme].hide-badge-animals body button.v-companion-btn--animals,
+html[data-theme].hide-badge-objects body button.v-companion-btn--objects,
+html[data-theme].hide-badge-measures body button.verse-measure-btn,
+html[data-theme].hide-original-badges body .v-orig-bar,
+html[data-theme].hide-original-badges body button.v-orig-pill,
+html[data-theme].hide-user-notes body button.verse-note-btn {
+  display: none !important;
+}
+html[data-theme].hide-orig-src-clear_bible body button.v-orig-pill[data-orig-source-id="clear_bible"],
+html[data-theme].hide-orig-src-centerblc_lxx body button.v-orig-pill[data-orig-source-id="centerblc_lxx"],
+html[data-theme].hide-orig-src-stepbible_data body button.v-orig-pill[data-orig-source-id="stepbible_data"],
+html[data-theme].hide-orig-src-etcbc_peshitta body button.v-orig-pill[data-orig-source-id="etcbc_peshitta"],
+html[data-theme].hide-orig-src-bibcrit body button.v-orig-pill[data-orig-source-id="bibcrit"],
+html[data-theme].hide-orig-src-etcbc_bhsa body button.v-orig-pill[data-orig-source-id="etcbc_bhsa"],
+html[data-theme].hide-orig-src-opentext_nt body button.v-orig-pill[data-orig-source-id="opentext_nt"],
+html[data-theme].hide-orig-src-openscriptures_hebrew_lexicon body button.v-orig-pill[data-orig-source-id="openscriptures_hebrew_lexicon"],
+html[data-theme].hide-orig-src-chjensen_semantic_roles body button.v-orig-pill[data-orig-source-id="chjensen_semantic_roles"],
+html[data-theme].hide-orig-src-centerblc_n1904 body button.v-orig-pill[data-orig-source-id="centerblc_n1904"],
+html[data-theme].hide-orig-src-nuberea_unified_grammar body button.v-orig-pill[data-orig-source-id="nuberea_unified_grammar"],
+html[data-theme].hide-orig-src-biblical_sacrifices body button.v-orig-pill[data-orig-source-id="biblical_sacrifices"] {
+  display: none !important;
+}
