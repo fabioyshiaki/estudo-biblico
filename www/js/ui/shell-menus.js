@@ -34,6 +34,11 @@ import {
 } from '../formats/epigraphs-service.js';
 import { isWikipediaModule } from '../formats/wikipedia-service.js';
 import { renderUiIcon } from './ui-icons.js';
+import {
+  isInSplitPane,
+  isSplitActive,
+  toggleSplitScreen
+} from './global-split-screen.js';
 
 const RECENT_STORAGE_KEY = 'estudo_biblico_recent_mods_v1';
 const MAX_RECENT = 14;
@@ -1466,6 +1471,36 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     });
   }
 
+  // Divisão de tela global: mora aqui dentro do ⋮, sem botão na barra
+  // superior (pedido de Fabio, 17/12/2026). No segundo lado aparece
+  // desabilitada — nada de divisão dentro da divisão.
+  function buildSplitSectionHtml() {
+    const inPane = isInSplitPane();
+    const active = !inPane && isSplitActive();
+    return `
+      <section class="ms-ov-group">
+        <div class="ms-ov-group-body">
+          <div class="ms-ov-row">
+            <span class="ms-ov-label">Dividir a tela${inPane ? '<span class="ms-ov-label-muted">já está no segundo lado</span>' : ''}</span>
+            <button type="button" class="ms-ov-pill ms-ov-pill--soft${active ? ' is-active' : ''}" id="ov-toggle-split-screen" aria-pressed="${active ? 'true' : 'false'}"${inPane ? ' disabled' : ''}>
+              ${active ? 'Ligado' : 'Desligado'}
+            </button>
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  function bindSplitEvents() {
+    bodyEl.querySelector('#ov-toggle-split-screen')?.addEventListener('click', () => {
+      if (isInSplitPane()) return;
+      toggleSplitScreen();
+      // Fecha o menu: a divisão abre/fecha atrás da folha e Fabio vê o
+      // resultado na hora. Reabrir o ⋮ mostra o estado novo.
+      close();
+    });
+  }
+
   function buildTextSectionHtml(prefs) {
     const curFont = prefs.fontFamily || 'serif';
     const curTheme = prefs.theme || 'paper';
@@ -2108,10 +2143,12 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     const inheritedWs = currentWs === 'exegesis' ? 'exegesis' : currentWs;
 
     bodyEl.innerHTML =
+      buildSplitSectionHtml() +
       buildTextSectionHtml(prefs) +
       buildStaticSectionsForWorkspace(inheritedWs, prefs) +
       '<div id="ov-dynamic-provider-host"></div>';
 
+    bindSplitEvents();
     bindTextEvents();
     bindStaticEventsForWorkspace(inheritedWs);
 

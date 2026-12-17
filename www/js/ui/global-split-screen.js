@@ -5,8 +5,11 @@
  * (Mesa Exegética em 2 painéis / réplicas da Exegese, já desmontadas).
  *
  * Como funciona:
- * - Botão ao lado do menu ⋮ na barra superior, visível em qualquer tela
- *   que mostre a barra. Ativa/desativa a divisão.
+ * - Opção "Dividir a tela" dentro do menu ⋮ (seção Tela, em
+ *   shell-menus.js), acessível em qualquer tela que mostre a barra.
+ *   Ativa/desativa a divisão; sem botão na barra superior (pedido de
+ *   Fabio, 17/12/2026). No segundo lado a opção aparece desabilitada:
+ *   nada de divisão dentro da divisão.
  * - O lado principal é ESTA instância do app, sem remontar nada: o corpo
  *   da página vira o painel (transform cria o bloco de contenção dos
  *   elementos fixos, então modais, folhas e menus desta instância ficam
@@ -169,12 +172,6 @@ function applyLayout() {
   document.body.classList.toggle('eb-split-portrait', active && isPortrait());
   document.body.classList.toggle('eb-split-landscape', active && !isPortrait());
   document.body.classList.toggle('eb-split-swapped', active && swapped);
-  const btn = document.getElementById('btn-split-screen');
-  if (btn) {
-    btn.classList.toggle('is-active', active);
-    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-    btn.title = active ? 'Fechar divisão de tela' : 'Dividir a tela';
-  }
   // Quem mede a tela (mapas, leitor, editores) precisa saber do novo tamanho.
   window.dispatchEvent(new Event('resize'));
 }
@@ -277,8 +274,9 @@ export function initGlobalSplitScreen() {
   if (typeof document === 'undefined') return;
 
   if (isInsideSplitPane()) {
-    // Segundo lado: sem botão de dividir (nada de divisão dentro da
-    // divisão) e ouvindo o pedido de abrir o menu de recursos.
+    // Segundo lado: sem dividir de novo (nada de divisão dentro da
+    // divisão; a opção no ⋮ aparece desabilitada) e ouvindo o pedido
+    // de abrir o menu de recursos.
     document.body.classList.add('eb-in-split-pane');
     // Aqui a viewport já é o painel; as variáveis acompanham para o
     // mesmo CSS de teto/rolagem valer nos dois lados.
@@ -299,12 +297,6 @@ export function initGlobalSplitScreen() {
 
   loadRatio();
   watchOverlays();
-
-  const btn = document.getElementById('btn-split-screen');
-  if (btn && !btn.dataset.ebSplitBound) {
-    btn.dataset.ebSplitBound = '1';
-    btn.addEventListener('click', () => toggleSplitScreen());
-  }
 
   let resizeTimer = 0;
   window.addEventListener('resize', () => {

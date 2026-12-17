@@ -884,14 +884,6 @@ html[data-theme].hide-orig-src-biblical_sacrifices body button.v-orig-pill[data-
 #eb-split-divider {
   display: none;
 }
-body.eb-in-split-pane #btn-split-screen {
-  display: none !important;
-}
-#btn-split-screen.is-active {
-  color: var(--accent) !important;
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  border-radius: 10px;
-}
 body.eb-split-active {
   transform: translateZ(0);
   overflow: hidden;
