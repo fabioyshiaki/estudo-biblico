@@ -471,7 +471,9 @@ export function openExegesisModal({
 
     setWorkspaceTopbarConfig('exegesis', {
       primaryLabel: getPrimaryBoxLabel(),
-      primaryTitle: `Exegese (${resLbl}) — Trocar aplicação ou navegar`,
+      primaryTitle: isMacAppResource(exgState.activeResource)
+        ? `Exegese (${resLbl}) — Trocar aplicação`
+        : `Exegese (${resLbl}) — Trocar aplicação ou navegar`,
       primaryHasCaret: true,
       primaryActive: activeDropdown === 'primary',
       onPrimaryClick: togglePrimaryDropdown,
@@ -531,18 +533,12 @@ export function openExegesisModal({
       study: 'Editor Completo'
     };
 
+    // Nas três aplicações do Texto Original o menu da 1ª caixa abre
+    // direto na lista de aplicações: mudar de versículo é só pela
+    // 2ª caixa (pedido do Fabio em 17/12/2026, sem seção "Navegar"
+    // nem caixinhas de versículo anterior/próximo aqui).
     let navSectionHtml = '';
-    if (isMacAppResource(exgState.activeResource)) {
-      navSectionHtml = `
-        <div class="exg-menu-sec">Navegar — ${escapeHtml(getResourceLabel(exgState.activeResource))}</div>
-        <div class="exg-menu-nav-row">
-          <button type="button" class="exg-menu-nav-btn" id="exg-nav-prev">&lsaquo; Vers. ant.</button>
-          <button type="button" class="exg-menu-nav-btn is-primary" id="exg-nav-loc">Livro / Cap. / Vers.</button>
-          <button type="button" class="exg-menu-nav-btn" id="exg-nav-next">Próx. vers. &rsaquo;</button>
-        </div>
-        <div class="exg-menu-sep"></div>
-      `;
-    } else if (exgState.activeResource === 'notes') {
+    if (exgState.activeResource === 'notes') {
       navSectionHtml = `
         <div class="exg-menu-sec">Notas</div>
         <div class="exg-menu-nav-row">
@@ -581,35 +577,6 @@ export function openExegesisModal({
 
     menuHostEl.querySelector('#exg-menu-bg')?.addEventListener('click', closeDropdowns);
 
-    menuHostEl.querySelector('#exg-nav-loc')?.addEventListener('click', () => {
-      closeDropdowns();
-      openNativeLocationPicker();
-    });
-    menuHostEl.querySelector('#exg-nav-prev')?.addEventListener('click', () => {
-      closeDropdowns();
-      if (isMacAppResource(exgState.activeResource)) {
-        const nextV = Math.max(1, (Number(exgState.verse) || 1) - 1);
-        if (nextV !== exgState.verse) {
-          exgState.verse = nextV;
-          saveMem();
-          if (primaryCtrl && typeof primaryCtrl.navigateTo === 'function') {
-            primaryCtrl.navigateTo(exgState.book, exgState.chapter, exgState.verse);
-          }
-          syncUnifiedTopbar();
-        }
-      }
-    });
-    menuHostEl.querySelector('#exg-nav-next')?.addEventListener('click', () => {
-      closeDropdowns();
-      if (isMacAppResource(exgState.activeResource)) {
-        exgState.verse = (Number(exgState.verse) || 1) + 1;
-        saveMem();
-        if (primaryCtrl && typeof primaryCtrl.navigateTo === 'function') {
-          primaryCtrl.navigateTo(exgState.book, exgState.chapter, exgState.verse);
-        }
-        syncUnifiedTopbar();
-      }
-    });
     menuHostEl.querySelector('#exg-nav-notes-list')?.addEventListener('click', () => {
       closeDropdowns();
       if (primaryCtrl && primaryCtrl.toggleNotesList) primaryCtrl.toggleNotesList();
