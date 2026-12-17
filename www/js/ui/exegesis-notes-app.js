@@ -64,6 +64,18 @@ function formatDateShort(ts) {
   }
 }
 
+function formatDateLong(ts) {
+  if (!ts) return '';
+  try {
+    const d = new Date(ts);
+    const dia = d.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' });
+    const hora = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    return `${dia} \u00b7 ${hora}`;
+  } catch (err) {
+    return '';
+  }
+}
+
 function plainTextToHtml(txt) {
   const clean = String(txt || '');
   if (!clean) return '';
@@ -199,21 +211,11 @@ function ensureExegesisNotesAppStyles() {
       display: flex;
       flex-direction: column;
     }
-    .ena-toolbar {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      padding: 7px 10px;
-      border-bottom: 1px solid var(--border);
-      background: var(--bg-surface);
-      overflow-x: auto;
-      flex-shrink: 0;
-      -webkit-overflow-scrolling: touch;
-    }
+    .ena-main { position: relative; }
     .ena-tool-btn {
       min-height: 31px;
-      padding: 0 9px;
-      border-radius: 7px;
+      padding: 0 12px;
+      border-radius: 999px;
       border: 1px solid var(--border);
       background: var(--bg-app);
       color: var(--text-main);
@@ -229,80 +231,127 @@ function ensureExegesisNotesAppStyles() {
       border-color: var(--accent);
       color: var(--accent-text, #fff);
     }
-    .ena-tool-sep {
-      width: 1px;
-      height: 20px;
-      background: var(--border);
-      flex-shrink: 0;
-      margin: 0 2px;
-    }
     .ena-editor-scroll {
       flex: 1 1 auto;
       min-height: 0;
       overflow-y: auto;
-      padding: 14px 16px 36px;
+      padding: 26px 28px 48px;
     }
     .ena-editor-inner {
       max-width: 760px;
       margin: 0 auto;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 12px;
+    }
+    .ena-note-date {
+      font-size: 14.5px;
+      color: var(--text-muted);
     }
     .ena-title-input {
       width: 100%;
       border: 0;
-      border-bottom: 1.5px solid var(--border);
       background: transparent;
       color: var(--text-main);
-      font-family: var(--reader-font-family, Georgia, serif);
-      font-size: 22px;
+      font-family: var(--font-ui, system-ui, sans-serif);
+      font-size: 30px;
       font-weight: 800;
-      padding: 4px 2px 8px;
+      line-height: 1.2;
+      padding: 0;
       box-sizing: border-box;
     }
-    .ena-title-input:focus {
-      outline: none;
-      border-bottom-color: var(--accent);
-    }
+    .ena-title-input:focus { outline: none; }
+    .ena-title-input::placeholder { color: var(--text-muted); opacity: .55; }
     .ena-tags-row {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 16px;
       flex-wrap: wrap;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+      font-size: 15px;
+    }
+    .ena-tag-hash {
+      border: 0; background: transparent; padding: 0;
+      color: var(--accent); font: inherit; cursor: pointer;
+    }
+    .ena-tag-add {
+      border: 0; background: transparent; padding: 0;
+      color: var(--accent); font: inherit; cursor: pointer;
+    }
+    .ena-tags-edit {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      padding-bottom: 14px; border-bottom: 1px solid var(--border);
     }
     .ena-tags-input {
-      flex: 1 1 180px;
-      min-height: 30px;
-      padding: 3px 9px;
-      border-radius: 8px;
+      flex: 1 1 220px;
+      min-height: 34px;
+      padding: 4px 14px;
+      border-radius: 999px;
       border: 1px solid var(--border);
       background: var(--bg-surface);
       color: var(--text-main);
       font-family: inherit;
-      font-size: 12.2px;
+      font-size: 13px;
+      min-width: 0;
     }
     .ena-editor-area {
       min-height: 360px;
-      padding: 12px 14px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
+      padding: 6px 0;
+      border: 0;
+      background: transparent;
       color: var(--text-main);
-      font-family: var(--reader-font-family, Georgia, serif);
-      font-size: var(--reader-font-size, 18px);
-      line-height: var(--reader-line-height, 1.7);
+      font-family: var(--font-ui, system-ui, sans-serif);
+      font-size: 19px;
+      line-height: 1.65;
       outline: none;
       word-break: break-word;
-    }
-    .ena-editor-area:focus {
-      border-color: var(--accent);
     }
     .ena-editor-area:empty::before {
       content: attr(data-placeholder);
       color: var(--text-muted);
       pointer-events: none;
     }
+    .ena-bottom-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 18px calc(6px + env(safe-area-inset-bottom, 0px));
+      border-top: 1px solid var(--border);
+      background: var(--bg-surface);
+      flex-shrink: 0;
+    }
+    .ena-icon-btn {
+      width: 48px; height: 44px;
+      display: inline-flex; align-items: center; justify-content: center;
+      border: 0; background: transparent; border-radius: 10px;
+      color: var(--text-main); cursor: pointer; font-family: inherit;
+      font-size: 17px; font-weight: 700; flex-shrink: 0;
+    }
+    .ena-icon-btn:active { background: var(--accent-soft); }
+    .ena-icon-btn svg { width: 23px; height: 23px; }
+    .ena-menu-backdrop {
+      position: absolute; inset: 0; z-index: 30; background: transparent;
+    }
+    .ena-menu {
+      position: absolute; bottom: 64px; z-index: 31;
+      min-width: 250px; max-width: min(320px, 86vw);
+      background: var(--bg-surface); color: var(--text-main);
+      border: 1px solid var(--border); border-radius: 14px;
+      box-shadow: 0 14px 38px rgba(0,0,0,.22);
+      padding: 6px; display: flex; flex-direction: column;
+    }
+    .ena-menu.is-left { left: 14px; }
+    .ena-menu.is-right { right: 14px; }
+    .ena-menu-item {
+      display: flex; align-items: center; gap: 10px;
+      width: 100%; padding: 12px 12px; border: 0; border-radius: 9px;
+      background: transparent; color: var(--text-main);
+      font-family: inherit; font-size: 14.5px; text-align: left; cursor: pointer;
+    }
+    .ena-menu-item:active { background: var(--accent-soft); }
+    .ena-menu-item.is-danger { color: #c62828; }
+    .ena-menu-sep { height: 1px; background: var(--border); margin: 5px 8px; }
     .ena-status-bar {
       display: flex;
       align-items: center;
@@ -336,6 +385,16 @@ function downloadTextFile(fileName, content, mimeType = 'text/plain;charset=utf-
   }
 }
 
+const ENA_ICONS = {
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 4v16M4 12h16"/></svg>',
+  list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1" fill="currentColor" stroke="none"/></svg>',
+  ordered: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 4v4M3 6.5 4 4l1 1" stroke-width="1.4"/><path d="M3.2 11h2l-2 2h2.2" stroke-width="1.4"/><path d="M3.4 16.2c.3-.7 2-.8 2 .2 0 1-1.8 1-2 .1M3.4 19.4c.2.7 2 .8 2-.2 0-1-1.8-1-2-.1" stroke-width="1.4"/></svg>',
+  task: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="13" height="13" rx="2.5"/><path d="m6.8 11.8 2.2 2.2 3.8-4.2M20 12h1.5"/></svg>',
+  undo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 5.5 4.8 9.2l3.7 3.7"/><path d="M5 9.2h8.2a5.3 5.3 0 0 1 0 10.6H9"/></svg>',
+  redo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m15.5 5.5 3.7 3.7-3.7 3.7"/><path d="M19 9.2h-8.2a5.3 5.3 0 0 0 0 10.6H15"/></svg>',
+  more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>'
+};
+
 export function mountExegesisNotesApp({
   containerEl,
   state = {},
@@ -359,12 +418,14 @@ export function mountExegesisNotesApp({
   let notes = [];
   let activeNoteId = String(state.activeNoteId || '');
   let searchQuery = '';
-  let sidebarOpen = window.innerWidth >= 720;
+  let sidebarOpen = false;
+  let openMenu = null; // 'insert' | 'more' | null
+  let tagsEditing = false;
   let saveTimer = null;
   let savedRange = null;
   let suppressNextSync = false;
 
-  function createBlankNoteObject(title = 'Nova Nota', isUnsavedDraft = true) {
+  function createBlankNoteObject(title = '', isUnsavedDraft = true) {
     const now = Date.now();
     return {
       id: genId(),
@@ -422,7 +483,7 @@ export function mountExegesisNotesApp({
     saveLocalNotes(notes);
 
     if (!notes.length) {
-      notes.push(createBlankNoteObject('Nova Nota', true));
+      notes.push(createBlankNoteObject('', true));
     }
 
     if (!activeNoteId || !notes.some((n) => n.id === activeNoteId)) {
@@ -441,7 +502,7 @@ export function mountExegesisNotesApp({
     const cur = getActiveNote();
     if (!cur) return;
     const plainBody = cur.body || htmlToPlainText(cur.html);
-    if (cur.isUnsavedDraft && !plainBody.trim() && (!cur.title || cur.title === 'Nova Nota')) {
+    if (cur.isUnsavedDraft && !plainBody.trim() && !String(cur.title || '').trim()) {
       return;
     }
     cur.isUnsavedDraft = false;
@@ -451,7 +512,7 @@ export function mountExegesisNotesApp({
     suppressNextSync = true;
     saveExegesisNote({
       id: cur.id,
-      title: cur.title || 'Nota',
+      title: String(cur.title || '').trim() || 'Nova Nota',
       body: plainBody,
       tags: Array.isArray(cur.tags) ? cur.tags : [],
       anchors: Array.isArray(cur.anchors) ? cur.anchors : []
@@ -464,7 +525,7 @@ export function mountExegesisNotesApp({
     if (statusEl) {
       statusEl.textContent = 'Salvo automaticamente';
     }
-    onStateChange({ activeNoteId: cur.id, activeNoteTitle: cur.title });
+    onStateChange({ activeNoteId: cur.id, activeNoteTitle: String(cur.title || '').trim() || 'Nova Nota' });
   }
 
   function scheduleAutoSave(statusEl) {
@@ -475,6 +536,42 @@ export function mountExegesisNotesApp({
       persistActiveNoteNow(statusEl);
       renderListOnly();
     }, 420);
+  }
+
+  function captureEditorOffset(editorEl) {
+    const sel = window.getSelection && window.getSelection();
+    if (!sel || !sel.rangeCount || !editorEl || !editorEl.contains(sel.anchorNode)) return null;
+    const range = sel.getRangeAt(0);
+    const pre = range.cloneRange();
+    pre.selectNodeContents(editorEl);
+    pre.setEnd(range.startContainer, range.startOffset);
+    return pre.toString().length;
+  }
+
+  function restoreEditorOffset(editorEl, offset) {
+    if (!editorEl || offset === null || offset === undefined) return;
+    const walker = document.createTreeWalker(editorEl, NodeFilter.SHOW_TEXT);
+    let remaining = offset;
+    let node = walker.nextNode();
+    let last = null;
+    while (node) {
+      last = node;
+      if (remaining <= node.textContent.length) {
+        const range = document.createRange();
+        range.setStart(node, remaining);
+        range.collapse(true);
+        savedRange = range;
+        return;
+      }
+      remaining -= node.textContent.length;
+      node = walker.nextNode();
+    }
+    if (last) {
+      const range = document.createRange();
+      range.setStart(last, last.textContent.length);
+      range.collapse(true);
+      savedRange = range;
+    }
   }
 
   function captureEditorSelection(editorEl) {
@@ -522,7 +619,7 @@ export function mountExegesisNotesApp({
       const preview = (n.body || htmlToPlainText(n.html) || 'Sem conteúdo...').slice(0, 90);
       return `
         <button type="button" class="ena-card${isAct ? ' is-active' : ''}" data-ena-pick="${escapeHtml(n.id)}">
-          <div class="ena-card-title">${n.pinned ? '' : ''}${escapeHtml(n.title || 'Sem título')}</div>
+          <div class="ena-card-title">${n.pinned ? '' : ''}${escapeHtml(String(n.title || '').trim() || (n.isUnsavedDraft ? 'Nova Nota' : 'Sem título'))}</div>
           <div class="ena-card-snippet">${escapeHtml(preview)}</div>
           <div class="ena-card-meta">
             <span>${escapeHtml((n.tags || []).slice(0, 2).join(', '))}</span>
@@ -555,69 +652,75 @@ export function mountExegesisNotesApp({
         </aside>
 
         <section class="ena-main">
-          <div class="ena-toolbar" data-bref-skip="1" data-ai-no-translate="1">
-            <button type="button" class="ena-tool-btn" id="ena-toggle-list" title="Mostrar/ocultar lista de notas">
-              ${sidebarOpen ? 'Ocultar lista' : `Notas (${savedCount})`}
-            </button>
-            <button type="button" class="ena-tool-btn is-primary" id="ena-insert-resource" title="Incluir trecho de Bíblia, Comentário ou Dicionário">
-              + Bíblia / Com. / Dic.
-            </button>
-            <button type="button" class="ena-tool-btn" id="ena-voice-dictate" title="Ditar nota por voz ou transcrever áudio (Google Cloud Speech-to-Text)">
-              Ditar
-            </button>
-            <button type="button" class="ena-tool-btn" id="ena-vision-ocr" title="Extrair texto de foto de livro ou caderno (Google Cloud Vision OCR)">
-              OCR Foto
-            </button>
-            <button type="button" class="ena-tool-btn" id="ena-youtube-videos" title="Pesquisar vídeos e estudos bíblicos no YouTube">
-              Vídeos
-            </button>
-            <span class="ena-tool-sep"></span>
-            <button type="button" class="ena-tool-btn" data-ena-cmd="bold" title="Negrito"><strong>B</strong></button>
-            <button type="button" class="ena-tool-btn" data-ena-cmd="italic" title="Itálico"><em>I</em></button>
-            <button type="button" class="ena-tool-btn" data-ena-cmd="underline" title="Sublinhado"><u>U</u></button>
-            <button type="button" class="ena-tool-btn" data-ena-cmd="insertUnorderedList" title="Lista">&bull; Lista</button>
-            <button type="button" class="ena-tool-btn" data-ena-cmd="insertOrderedList" title="Lista numerada">1. Lista</button>
-            <button type="button" class="ena-tool-btn" id="ena-add-check" title="Adicionar item de checklist">&#9744; Tarefa</button>
-            <button type="button" class="ena-tool-btn" data-ena-cmd="undo" title="Desfazer">&#8630;</button>
-            <button type="button" class="ena-tool-btn" data-ena-cmd="redo" title="Refazer">&#8631;</button>
-            <span class="ena-tool-sep"></span>
-            <button type="button" class="ena-tool-btn" id="ena-pin-note" title="Fixar no topo">${cur && cur.pinned ? 'Fixada' : 'Fixar'}</button>
-            <button type="button" class="ena-tool-btn" id="ena-set-open" title="Definir como nota aberta para receber versículos da Bíblia">${isReaderOpen ? '✓ Nota aberta' : 'Receber vers.'}</button>
-            <button type="button" class="ena-tool-btn" id="ena-copy-note" title="Copiar nota">Copiar</button>
-            <button type="button" class="ena-tool-btn" id="ena-export-txt" title="Exportar TXT">TXT</button>
-            <button type="button" class="ena-tool-btn" id="ena-delete-note" title="Excluir nota" style="color:#c62828;">Excluir</button>
-          </div>
-
           <div class="ena-editor-scroll">
             <div class="ena-editor-inner">
+              <div class="ena-note-date">${escapeHtml(formatDateLong(cur && cur.createdAt))}</div>
               <input
                 type="text"
                 class="ena-title-input"
                 id="ena-title"
                 value="${escapeHtml((cur && cur.title) || '')}"
-                placeholder="Título da nota..."
+                placeholder="Título da nota"
               />
-              <div class="ena-tags-row" style="display:flex;align-items:center;gap:6px;">
+              ${tagsEditing ? `
+              <div class="ena-tags-edit">
                 <input
                   type="text"
                   class="ena-tags-input"
                   id="ena-tags"
                   value="${escapeHtml(cur && Array.isArray(cur.tags) ? cur.tags.join(', ') : '')}"
                   placeholder="Etiquetas separadas por vírgula (ex.: sermão, romanos, graça)..."
-                  style="flex:1;min-width:0;"
                 />
-                <button type="button" class="ena-tool-btn" id="ena-suggest-tags" title="Sugerir etiquetas automaticamente pelo texto (Google Cloud Natural Language)">
-                  Sugerir etiquetas
-                </button>
-              </div>
+                <button type="button" class="ena-tool-btn" id="ena-suggest-tags" title="Sugerir etiquetas automaticamente pelo texto">Sugerir etiquetas</button>
+                <button type="button" class="ena-tool-btn is-primary" id="ena-tags-done">Pronto</button>
+              </div>` : `
+              <div class="ena-tags-row">
+                ${(cur && Array.isArray(cur.tags) ? cur.tags : []).map((t) => `<button type="button" class="ena-tag-hash" data-ena-tags-edit="1">#${escapeHtml(t)}</button>`).join('')}
+                <button type="button" class="ena-tag-add" data-ena-tags-edit="1">+ etiqueta</button>
+                <input type="hidden" id="ena-tags" value="${escapeHtml(cur && Array.isArray(cur.tags) ? cur.tags.join(', ') : '')}" />
+              </div>`}
               <div
                 class="ena-editor-area"
                 id="ena-editor"
                 contenteditable="true"
                 spellcheck="true"
-                data-placeholder="Escreva suas anotações aqui ou toque em '+ Bíblia / Com. / Dic.' na barra acima para incluir passagens, comentários ou verbetes..."
+                data-placeholder="Escreva suas anotações aqui..."
               >${(cur && cur.html) || ''}</div>
             </div>
+          </div>
+
+          ${openMenu ? `<div class="ena-menu-backdrop" id="ena-menu-backdrop"></div>` : ''}
+          ${openMenu === 'insert' ? `
+          <div class="ena-menu is-left" id="ena-menu" data-ai-no-translate="1">
+            <button type="button" class="ena-menu-item" id="ena-insert-resource">+ Bíblia / Comentário / Dicionário</button>
+            <button type="button" class="ena-menu-item" id="ena-voice-dictate">Ditar</button>
+            <button type="button" class="ena-menu-item" id="ena-vision-ocr">OCR Foto</button>
+            <button type="button" class="ena-menu-item" id="ena-youtube-videos">Vídeos</button>
+            <div class="ena-menu-sep"></div>
+            <button type="button" class="ena-menu-item" id="ena-pin-note">${cur && cur.pinned ? 'Desfixar nota' : 'Fixar nota'}</button>
+          </div>` : ''}
+          ${openMenu === 'more' ? `
+          <div class="ena-menu is-right" id="ena-menu" data-ai-no-translate="1">
+            <button type="button" class="ena-menu-item" id="ena-toggle-list">${sidebarOpen ? 'Ocultar lista de notas' : `Lista de notas (${savedCount})`}</button>
+            <button type="button" class="ena-menu-item" id="ena-set-open">${isReaderOpen ? '✓ Recebendo versículos' : 'Receber versículos nesta nota'}</button>
+            <div class="ena-menu-sep"></div>
+            <button type="button" class="ena-menu-item" id="ena-copy-note">Copiar nota</button>
+            <button type="button" class="ena-menu-item" id="ena-export-txt">Exportar TXT</button>
+            <div class="ena-menu-sep"></div>
+            <button type="button" class="ena-menu-item is-danger" id="ena-delete-note">Excluir nota</button>
+          </div>` : ''}
+
+          <div class="ena-bottom-bar" data-bref-skip="1" data-ai-no-translate="1">
+            <button type="button" class="ena-icon-btn" id="ena-open-insert" title="Inserir" aria-label="Inserir">${ENA_ICONS.plus}</button>
+            <button type="button" class="ena-icon-btn" data-ena-cmd="bold" title="Negrito" aria-label="Negrito"><strong>B</strong></button>
+            <button type="button" class="ena-icon-btn" data-ena-cmd="italic" title="Itálico" aria-label="Itálico"><em>I</em></button>
+            <button type="button" class="ena-icon-btn" data-ena-cmd="underline" title="Sublinhado" aria-label="Sublinhado"><u>U</u></button>
+            <button type="button" class="ena-icon-btn" data-ena-cmd="insertUnorderedList" title="Lista" aria-label="Lista">${ENA_ICONS.list}</button>
+            <button type="button" class="ena-icon-btn" data-ena-cmd="insertOrderedList" title="Lista numerada" aria-label="Lista numerada">${ENA_ICONS.ordered}</button>
+            <button type="button" class="ena-icon-btn" id="ena-add-check" title="Tarefa" aria-label="Tarefa">${ENA_ICONS.task}</button>
+            <button type="button" class="ena-icon-btn" data-ena-cmd="undo" title="Desfazer" aria-label="Desfazer">${ENA_ICONS.undo}</button>
+            <button type="button" class="ena-icon-btn" data-ena-cmd="redo" title="Refazer" aria-label="Refazer">${ENA_ICONS.redo}</button>
+            <button type="button" class="ena-icon-btn" id="ena-open-more" title="Mais opções" aria-label="Mais opções">${ENA_ICONS.more}</button>
           </div>
 
           <div class="ena-status-bar">
@@ -640,7 +743,7 @@ export function mountExegesisNotesApp({
     const syncFromDom = () => {
       const active = getActiveNote();
       if (!active || !editorEl) return;
-      active.title = (titleInp ? titleInp.value : active.title) || 'Sem título';
+      active.title = titleInp ? titleInp.value : active.title;
       active.tags = (tagsInp ? tagsInp.value : '')
         .split(',')
         .map((t) => t.trim())
@@ -664,6 +767,44 @@ export function mountExegesisNotesApp({
       renderListOnly();
     });
 
+    const closeMenuDom = () => {
+      openMenu = null;
+      containerEl.querySelector('#ena-menu')?.remove();
+      containerEl.querySelector('#ena-menu-backdrop')?.remove();
+    };
+    containerEl.querySelector('#ena-open-insert')?.addEventListener('mousedown', (ev) => ev.preventDefault());
+    containerEl.querySelector('#ena-open-more')?.addEventListener('mousedown', (ev) => ev.preventDefault());
+    containerEl.querySelector('#ena-open-insert')?.addEventListener('click', () => {
+      const offset = captureEditorOffset(editorEl);
+      openMenu = openMenu === 'insert' ? null : 'insert';
+      render();
+      restoreEditorOffset(containerEl.querySelector('#ena-editor'), offset);
+    });
+    containerEl.querySelector('#ena-open-more')?.addEventListener('click', () => {
+      const offset = captureEditorOffset(editorEl);
+      openMenu = openMenu === 'more' ? null : 'more';
+      render();
+      restoreEditorOffset(containerEl.querySelector('#ena-editor'), offset);
+    });
+    containerEl.querySelector('#ena-menu-backdrop')?.addEventListener('click', closeMenuDom);
+    containerEl.querySelector('#ena-menu')?.addEventListener('click', (ev) => {
+      if (ev.target.closest('button')) closeMenuDom();
+    });
+    containerEl.querySelectorAll('[data-ena-tags-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const offset = captureEditorOffset(editorEl);
+        tagsEditing = true;
+        render();
+        restoreEditorOffset(containerEl.querySelector('#ena-editor'), offset);
+        containerEl.querySelector('#ena-tags')?.focus();
+      });
+    });
+    containerEl.querySelector('#ena-tags-done')?.addEventListener('click', () => {
+      syncFromDom();
+      tagsEditing = false;
+      render();
+    });
+
     containerEl.querySelector('#ena-toggle-list')?.addEventListener('click', () => {
       sidebarOpen = !sidebarOpen;
       render();
@@ -671,9 +812,11 @@ export function mountExegesisNotesApp({
 
     containerEl.querySelector('#ena-new-note')?.addEventListener('click', () => {
       persistActiveNoteNow();
-      const fresh = createBlankNoteObject('Nova Nota', true);
+      const fresh = createBlankNoteObject('', true);
       notes.unshift(fresh);
       activeNoteId = fresh.id;
+      tagsEditing = false;
+      openMenu = null;
       if (window.innerWidth < 720) sidebarOpen = false;
       render();
       containerEl.querySelector('#ena-title')?.focus();
@@ -684,6 +827,8 @@ export function mountExegesisNotesApp({
       if (!btn) return;
       persistActiveNoteNow();
       activeNoteId = btn.getAttribute('data-ena-pick') || activeNoteId;
+      tagsEditing = false;
+      openMenu = null;
       if (window.innerWidth < 720) sidebarOpen = false;
       render();
     });
@@ -809,6 +954,7 @@ export function mountExegesisNotesApp({
         const p = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
         return p !== 0 ? p : (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
       });
+      openMenu = null;
       persistActiveNoteNow();
       render();
     });
@@ -876,7 +1022,7 @@ export function mountExegesisNotesApp({
       }
 
       if (!notes.length) {
-        notes.push(createBlankNoteObject('Nova Nota', true));
+        notes.push(createBlankNoteObject('', true));
       }
       activeNoteId = notes[0].id;
       onStateChange({ activeNoteId, activeNoteTitle: notes[0].title });
@@ -913,10 +1059,13 @@ export function mountExegesisNotesApp({
     },
     createNewNote() {
       persistActiveNoteNow();
-      const fresh = createBlankNoteObject('Nova Nota', true);
+      const fresh = createBlankNoteObject('', true);
       notes.unshift(fresh);
       activeNoteId = fresh.id;
+      tagsEditing = false;
+      openMenu = null;
       render();
+      containerEl.querySelector('#ena-title')?.focus();
     },
     toggleNotesList() {
       sidebarOpen = !sidebarOpen;
@@ -925,7 +1074,7 @@ export function mountExegesisNotesApp({
     getTopbarInfo() {
       const cur = getActiveNote();
       return {
-        noteTitle: (cur && cur.title) || 'Notas',
+        noteTitle: String((cur && cur.title) || '').trim() || 'Nova Nota',
         totalNotes: notes.filter((n) => !n.isUnsavedDraft).length
       };
     },
