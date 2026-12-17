@@ -277,22 +277,21 @@ let isSyncingInternalDicts = false;
 let maculaDbSnapshot = null;
 const jumpHistory = [];
 function getExegesisActiveSubArea() {
+  // Cópias de Bíblia/Comentário/Dicionário/Biblioteca removidas da Exegese
+  // (17/12/2026): estado salvo antigo cai no Texto Original.
+  const valid = new Set(['macula', 'frase-discurso', 'variantes-versoes', 'notes', 'study']);
   try {
     const wsMem = getWorkspaceState('exegesis');
-    if (wsMem && typeof wsMem.activeResource === 'string' && wsMem.activeResource) {
-      return wsMem.activeResource;
-    }
+    if (wsMem && valid.has(wsMem.activeResource)) return wsMem.activeResource;
     const raw = window.localStorage.getItem(EXEGESIS_LOCAL_MEM_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed.activeResource === 'string' && parsed.activeResource) {
-        return parsed.activeResource;
-      }
+      if (parsed && valid.has(parsed.activeResource)) return parsed.activeResource;
     }
   } catch (err) {
     // fallback abaixo
   }
-  return 'bible';
+  return 'macula';
 }
 
 function getWorkspaceTabSubtitle(ws) {
@@ -316,10 +315,9 @@ function getWorkspaceTabSubtitle(ws) {
   if (ws === 'exegesis') {
     const sub = getExegesisActiveSubArea();
     const subNames = {
-      bible: 'Bíblia',
-      commentary: 'Comentário',
-      dictionary: 'Dicionário',
-      library: 'Biblioteca',
+      macula: 'Texto Original',
+      'frase-discurso': 'Frase e Discurso',
+      'variantes-versoes': 'Variantes e Versões',
       notes: 'Notas',
       study: 'Estudo'
     };

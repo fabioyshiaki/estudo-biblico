@@ -1477,7 +1477,7 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     const curTitleSize = Number.isFinite(Number(prefs.titleFontSize)) ? Number(prefs.titleFontSize) : 26;
     const curEpigraphSize = Number.isFinite(Number(prefs.epigraphFontSize)) ? Number(prefs.epigraphFontSize) : 18;
     const curTagSize = Number.isFinite(Number(prefs.tagFontSize)) ? Number(prefs.tagFontSize) : 11;
-    const isDictContext = currentWs === 'dictionary' || (currentWs === 'exegesis' && currentSubArea === 'dictionary');
+    const isDictContext = currentWs === 'dictionary';
     const titleLabel = isDictContext ? 'Tamanho do título (verbete)' : 'Tamanho do título';
     const epigraphLabel = isDictContext ? 'Tamanho da epígrafe (dicionário/subtítulo)' : 'Tamanho da epígrafe / subtítulo';
 
@@ -2103,8 +2103,9 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     const targetScroll = preserveScroll ? Math.max(0, bodyEl.scrollTop) : 0;
     const prefs = store.getPrefs();
 
-    // Se estiver na Exegese, herda as opções da aplicação mãe (`currentSubArea`)
-    const inheritedWs = currentWs === 'exegesis' ? (currentSubArea || 'bible') : currentWs;
+    // Exegese não tem cópias de Bíblia/Comentário/Dicionário/Biblioteca
+    // (17/12/2026): não herda seções dessas áreas; só as próprias + provedor.
+    const inheritedWs = currentWs === 'exegesis' ? 'exegesis' : currentWs;
 
     bodyEl.innerHTML =
       buildTextSectionHtml(prefs) +
