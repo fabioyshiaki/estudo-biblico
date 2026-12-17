@@ -471,9 +471,7 @@ export function openExegesisModal({
 
     setWorkspaceTopbarConfig('exegesis', {
       primaryLabel: getPrimaryBoxLabel(),
-      primaryTitle: isMacAppResource(exgState.activeResource)
-        ? `Exegese (${resLbl}) — Trocar aplicação`
-        : `Exegese (${resLbl}) — Trocar aplicação ou navegar`,
+      primaryTitle: `Exegese (${resLbl}) — Trocar aplicação`,
       primaryHasCaret: true,
       primaryActive: activeDropdown === 'primary',
       onPrimaryClick: togglePrimaryDropdown,
@@ -533,35 +531,13 @@ export function openExegesisModal({
       study: 'Editor Completo'
     };
 
-    // Nas três aplicações do Texto Original o menu da 1ª caixa abre
-    // direto na lista de aplicações: mudar de versículo é só pela
-    // 2ª caixa (pedido do Fabio em 17/12/2026, sem seção "Navegar"
-    // nem caixinhas de versículo anterior/próximo aqui).
-    let navSectionHtml = '';
-    if (exgState.activeResource === 'notes') {
-      navSectionHtml = `
-        <div class="exg-menu-sec">Notas</div>
-        <div class="exg-menu-nav-row">
-          <button type="button" class="exg-menu-nav-btn" id="exg-nav-notes-list">Lista de notas</button>
-          <button type="button" class="exg-menu-nav-btn is-primary" id="exg-nav-notes-new">+ Nova Nota</button>
-        </div>
-        <div class="exg-menu-sep"></div>
-      `;
-    } else if (exgState.activeResource === 'study') {
-      navSectionHtml = `
-        <div class="exg-menu-sec">Estudo</div>
-        <div class="exg-menu-nav-row">
-          <button type="button" class="exg-menu-nav-btn" id="exg-nav-study-list">Meus Estudos</button>
-          <button type="button" class="exg-menu-nav-btn is-primary" id="exg-nav-study-new">+ Novo Estudo</button>
-        </div>
-        <div class="exg-menu-sep"></div>
-      `;
-    }
-
+    // O menu da 1ª caixa abre direto na lista de aplicações em todas
+    // elas: versículo muda só pela 2ª caixa nas três do Texto Original
+    // e as opções de Notas/Estudo também moram na 2ª caixa (pedidos
+    // do Fabio em 17/12/2026).
     menuHostEl.innerHTML = `
       <div class="exg-menu-backdrop" id="exg-menu-bg"></div>
       <div class="exg-menu-panel" style="top:${topPx}px;left:${leftPx}px;">
-        ${navSectionHtml}
         <div class="exg-menu-sec">Aplicações na Exegese</div>
         ${RESOURCE_TABS.map((t) => {
           const isAct = exgState.activeResource === t.id;
@@ -576,23 +552,6 @@ export function openExegesisModal({
     `;
 
     menuHostEl.querySelector('#exg-menu-bg')?.addEventListener('click', closeDropdowns);
-
-    menuHostEl.querySelector('#exg-nav-notes-list')?.addEventListener('click', () => {
-      closeDropdowns();
-      if (primaryCtrl && primaryCtrl.toggleNotesList) primaryCtrl.toggleNotesList();
-    });
-    menuHostEl.querySelector('#exg-nav-notes-new')?.addEventListener('click', () => {
-      closeDropdowns();
-      if (primaryCtrl && primaryCtrl.createNewNote) primaryCtrl.createNewNote();
-    });
-    menuHostEl.querySelector('#exg-nav-study-list')?.addEventListener('click', () => {
-      closeDropdowns();
-      if (primaryCtrl && primaryCtrl.toggleStudiesList) primaryCtrl.toggleStudiesList();
-    });
-    menuHostEl.querySelector('#exg-nav-study-new')?.addEventListener('click', () => {
-      closeDropdowns();
-      if (primaryCtrl && primaryCtrl.createNewStudy) primaryCtrl.createNewStudy('exegetical');
-    });
 
     menuHostEl.querySelectorAll('[data-exg-pick-res]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -617,10 +576,30 @@ export function openExegesisModal({
     }
 
     if (exgState.activeResource === 'notes') {
-      closeDropdowns();
-      if (primaryCtrl && typeof primaryCtrl.toggleNotesList === 'function') {
-        primaryCtrl.toggleNotesList();
+      if (activeDropdown === 'secondary') {
+        closeDropdowns();
+        return;
       }
+      activeDropdown = 'secondary';
+      syncUnifiedTopbar();
+      const topPx = getMenuAnchorTop();
+      menuHostEl.innerHTML = `
+        <div class="exg-menu-backdrop" id="exg-menu-bg"></div>
+        <div class="exg-menu-panel" style="top:${topPx}px;right:10px;">
+          <div class="exg-menu-sec">Notas</div>
+          <button type="button" class="exg-menu-item" id="exg-notes-list"><span>Lista de notas</span></button>
+          <button type="button" class="exg-menu-item" id="exg-notes-new"><span>+ Nova Nota</span></button>
+        </div>
+      `;
+      menuHostEl.querySelector('#exg-menu-bg')?.addEventListener('click', closeDropdowns);
+      menuHostEl.querySelector('#exg-notes-list')?.addEventListener('click', () => {
+        closeDropdowns();
+        if (primaryCtrl && primaryCtrl.toggleNotesList) primaryCtrl.toggleNotesList();
+      });
+      menuHostEl.querySelector('#exg-notes-new')?.addEventListener('click', () => {
+        closeDropdowns();
+        if (primaryCtrl && primaryCtrl.createNewNote) primaryCtrl.createNewNote();
+      });
       return;
     }
 
@@ -636,7 +615,7 @@ export function openExegesisModal({
         <div class="exg-menu-backdrop" id="exg-menu-bg"></div>
         <div class="exg-menu-panel" style="top:${topPx}px;right:10px;">
           <div class="exg-menu-sec">Estudo</div>
-          <button type="button" class="exg-menu-item" id="exg-st-list"><span>Lista de Estudos</span></button>
+          <button type="button" class="exg-menu-item" id="exg-st-list"><span>Meus Estudos</span></button>
           <button type="button" class="exg-menu-item" id="exg-st-new"><span>+ Novo Estudo</span></button>
           <div class="exg-menu-sep"></div>
           <button type="button" class="exg-menu-item" id="exg-st-pdf"><span>Salvar em PDF / Imprimir</span></button>
