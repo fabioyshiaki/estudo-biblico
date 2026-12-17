@@ -20,6 +20,7 @@ import {
   createStudyDoc,
   loadAndMergeRichStudies,
   saveRichStudies,
+  deleteStructuredStudySource,
   pushDocumentSnapshot,
   computeDocumentStats,
   importDocumentFile,
@@ -131,6 +132,31 @@ export function mountExegesisStudyEditor({
     saveTimer = window.setTimeout(() => {
       if (!destroyed) persistNow(false);
     }, 650);
+  }
+
+  // Exclui um estudo salvo (× da lista ou item do Arquivo/Modelos), sempre
+  // com confirmação mostrando o título. Se era o aberto, abre outro existente
+  // (ou um novo em branco, se era o único) — nunca documento fantasma.
+  function deleteStudyById(id) {
+    const target = studies.find((s) => s.id === id);
+    if (!target) return false;
+    if (!window.confirm(`Excluir o estudo "${target.title || 'Novo Estudo Bíblico'}"?`)) return false;
+    const wasActive = target.id === activeStudyId;
+    if (wasActive) {
+      // Descarta o auto-save pendente do estudo excluído para ele não voltar.
+      if (saveTimer) { window.clearTimeout(saveTimer); saveTimer = null; }
+    } else {
+      persistNow(false); // salva as edições do estudo aberto antes de mexer na lista
+    }
+    studies = studies.filter((s) => s.id !== target.id);
+    deleteStructuredStudySource(target.sourceStructuredId);
+    if (!studies.length) studies.push(createStudyDoc('Novo Estudo Bíblico', 'blank'));
+    if (wasActive) activeStudyId = studies[0].id;
+    saveRichStudies(studies);
+    onStateChange({ activeStudyId }); // atualiza título e contagem "Estudos (n)" da 2.ª caixa
+    render();
+    onToast('Estudo excluído.');
+    return true;
   }
 
   function collectHeadings() {
@@ -992,6 +1018,10 @@ export function mountExegesisStudyEditor({
       if (window.innerWidth <= 960) leftPaneOpen = false;
       render();
     }));
+    scopeEl.querySelectorAll('[data-we-del-doc]').forEach((b) => b.addEventListener('click', (ev) => {
+      ev.stopPropagation(); // o × exclui, não abre o estudo
+      deleteStudyById(b.getAttribute('data-we-del-doc'));
+    }));
     scopeEl.querySelectorAll('[data-we-jump-h]').forEach((b) => b.addEventListener('click', () => {
       const id = b.getAttribute('data-we-jump-h');
       const target = getEditorEl()?.querySelector(`#${CSS.escape(id)}`);
@@ -1129,14 +1159,8 @@ export function mountExegesisStudyEditor({
           render();
           onToast('Documento duplicado.');
         } else if (a === 'del-doc') {
-          if (!window.confirm(`Excluir o documento "${doc.title}"?`)) return;
-          studies = studies.filter((s) => s.id !== doc.id);
-          if (!studies.length) studies.push(createStudyDoc('Novo Estudo Bíblico', 'blank'));
-          activeStudyId = studies[0].id;
-          backstageOpen = false;
-          saveRichStudies(studies);
-          render();
-          onToast('Documento excluído.');
+          backstageOpen = false; // fecha na renderização da exclusão; cancelar restaura
+          if (!deleteStudyById(doc.id)) backstageOpen = true;
         }
       }));
     }

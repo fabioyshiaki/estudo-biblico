@@ -1156,6 +1156,49 @@
   border-color: var(--we-accent);
   background: var(--we-accent-soft);
 }
+/* Cartão de estudo salvo: abrir à esquerda, × de excluir no canto */
+.we-study-card {
+  flex-direction: row;
+  align-items: stretch;
+  gap: 2px;
+  padding: 4px 4px 4px 10px;
+}
+.we-study-open {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.we-study-del {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--we-muted);
+  font-family: inherit;
+  font-size: 19px;
+  line-height: 1;
+  cursor: pointer;
+}
+.we-study-del:hover,
+.we-study-del:active {
+  background: color-mix(in srgb, #dc2626 12%, transparent);
+  color: #dc2626;
+}
 .we-field {
   width: 100%;
   min-height: 32px;

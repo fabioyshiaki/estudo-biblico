@@ -162,6 +162,17 @@ export function getStudyById(studyId) {
   return loadStudiesArray().find((s) => s && s.id === id) || null;
 }
 
+export function deleteStudy(studyId) {
+  const id = String(studyId || '').trim();
+  if (!id) return false;
+  const all = loadStudiesArray();
+  const next = all.filter((s) => !s || s.id !== id);
+  if (next.length === all.length) return false;
+  saveStudiesArray(next);
+  notifyUserDataChanged({ kind: 'studies', studyId: id, deleted: true });
+  return true;
+}
+
 export function createStudy({
   title = '',
   description = '',

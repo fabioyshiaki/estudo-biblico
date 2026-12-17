@@ -59,10 +59,13 @@ export function renderLeftPaneHtml({
         <button type="button" class="we-btn-primary" data-we-act="new-doc" title="Novo Estudo">+ Novo</button>
       </div>
       ${list.map((s) => `
-        <button type="button" class="we-card-item${s.id === activeStudyId ? ' is-active' : ''}" data-we-open-doc="${escapeHtml(s.id)}" style="text-align:left;cursor:pointer;">
-          <strong style="font-size:12.8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${s.pinned ? '★ ' : ''}${escapeHtml(s.title)}</strong>
-          <span style="font-size:11px;color:var(--we-muted);">${new Date(s.updatedAt || Date.now()).toLocaleDateString('pt-BR')}</span>
-        </button>
+        <div class="we-card-item we-study-card${s.id === activeStudyId ? ' is-active' : ''}">
+          <button type="button" class="we-study-open" data-we-open-doc="${escapeHtml(s.id)}" title="Abrir estudo">
+            <strong style="font-size:12.8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${s.pinned ? '★ ' : ''}${escapeHtml(s.title)}</strong>
+            <span style="font-size:11px;color:var(--we-muted);">${new Date(s.updatedAt || Date.now()).toLocaleDateString('pt-BR')}</span>
+          </button>
+          <button type="button" class="we-study-del" data-we-del-doc="${escapeHtml(s.id)}" title="Excluir estudo" aria-label="Excluir estudo ${escapeHtml(s.title)}">&times;</button>
+        </div>
       `).join('') || '<div style="font-size:12px;color:var(--we-muted);padding:8px;">Nenhum estudo encontrado.</div>'}
     `;
   } else if (tab === 'headings') {

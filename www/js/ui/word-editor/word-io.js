@@ -3,7 +3,7 @@
  * e exportação (PDF/Impressão, DOCX/DOC, HTML, Markdown, TXT) do Editor Word da Exegese.
  */
 
-import { listStudies } from '../../formats/verse-user-data.js';
+import { listStudies, deleteStudy } from '../../formats/verse-user-data.js';
 import {
   escapeHtml,
   stripHtmlToPlain,
@@ -189,6 +189,13 @@ export function loadAndMergeRichStudies() {
 
   saved.sort((a, b) => (Number(b.pinned) - Number(a.pinned)) || (b.updatedAt - a.updatedAt));
   return saved;
+}
+
+// Remove também a origem estruturada (se houver), senão a mesclagem de
+// loadAndMergeRichStudies ressuscitaria o estudo excluído ao reabrir.
+export function deleteStructuredStudySource(sourceStructuredId) {
+  if (!sourceStructuredId) return false;
+  try { return deleteStudy(sourceStructuredId); } catch (_) { return false; }
 }
 
 export function saveRichStudies(list) {
