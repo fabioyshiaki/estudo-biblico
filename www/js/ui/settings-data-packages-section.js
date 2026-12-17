@@ -2,7 +2,7 @@
  * Seção "Pacotes de dados (Semântica, Categorização e Tópicos)" em
  * Configurações → Dados & Offline.
  *
- * Lista o catálogo de pacotes opcionais baixáveis da internet, com tamanho,
+ * Lista o catálogo de pacotes de dados (embutidos ou baixáveis), com tamanho,
  * licença/crédito, baixar (progresso + cancelar), remover e estado instalado.
  * Nada baixa sem toque. Depois de instalado, o uso é offline no
  * Estúdio Visual → Tópicos de Nave.
@@ -105,10 +105,10 @@ export function createDataPackagesSection({ onToast } = {}) {
       <div class="settings-card" style="margin-bottom:10px;">
         <div class="row-title">Pacotes de dados — Semântica, Categorização e Tópicos</div>
         <p class="row-sub" style="margin:4px 0 0;">
-          Bancos de dados abertos baixados da internet só quando você toca em baixar,
-          extraídos e guardados no aparelho para uso offline no Estúdio Visual, aba
-          <strong>Tópicos de Nave</strong>. Sem custo e sem chave. Cada pacote mostra
-          tamanho, licença e crédito da fonte.
+          Bancos de dados usados offline no Estúdio Visual, aba
+          <strong>Tópicos de Nave</strong>. O Índice Tópico de Nave traduzido já vem
+          embutido no aplicativo, sem download. Cada pacote mostra tamanho, licença
+          e crédito da fonte.
         </p>
         ${lastError ? `<p class="row-sub" style="margin:8px 0 0;color:var(--danger,#b42318);">${escapeHtml(lastError)}</p>` : ''}
       </div>

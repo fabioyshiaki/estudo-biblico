@@ -13,8 +13,9 @@
  *   extração no aparelho (zip, gz, json, jsonl, tsv/csv) e gravação dos registros
  *   normalizados no IndexedDB (offline-cache, categoria "data-package").
  * - Depois de instalado, o uso é 100% offline. Remover apaga só o pacote.
- * - Pacotes pequenos/essenciais podem ir embutidos no build (campo `embeddedUrl`);
- *   nesse caso o serviço lê o arquivo local em vez de baixar.
+ * - Pacotes embutidos no build (campo `embeddedUrl`, ex.: o Nave traduzido
+ *   em www/data/nave-topicos-ptbr.json) são lidos do arquivo local, sem
+ *   download; registro antigo baixado do mesmo pacote é limpo do aparelho.
  */
 
 import { appLogger } from '../core/logger.js';
@@ -69,9 +70,12 @@ export async function listInstalledDataPackages() {
   for (const rec of records) {
     const id = String(rec.key || '').replace(CACHE_KEY_PREFIX, '');
     // Pacote que saiu do catálogo (ex.: removido a pedido do Fabio em
-    // 16/12/2026): limpa o registro antigo do aparelho, sem quebrar nada —
-    // ele já não tinha tela nem uso.
-    if (!getDataPackageById(id)) {
+    // 16/12/2026) ou que virou embutido (Nave traduzido, 17/12/2026: o
+    // banco local substitui o baixado em inglês): limpa o registro antigo
+    // do aparelho, sem quebrar nada — favoritos/recentes ficam em outro
+    // armazenamento e usam os mesmos ids.
+    const catalogPkg = getDataPackageById(id);
+    if (!catalogPkg || catalogPkg.embeddedUrl) {
       memoryCache.delete(id);
       try { await deleteCacheRecord(cacheKey(id)); } catch (err) { /* inerte se falhar */ }
       continue;
@@ -701,16 +705,17 @@ export async function getDataPackageRecords(id) {
   if (pkg.embeddedUrl) {
     try {
       const response = await fetch(pkg.embeddedUrl);
-      if (!response.ok) return null;
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const buffer = await response.arrayBuffer();
       const rawRows = await extractPackageRecords(pkg, buffer);
       const normalize = typeof pkg.normalize === 'function' ? pkg.normalize : (rows) => rows;
       const records = normalize(rawRows) || [];
+      if (!records.length) throw new Error('arquivo local sem registros');
       memoryCache.set(id, records);
       return records;
     } catch (err) {
       appLogger.warn('DATA_PACKAGES', `Falha ao ler pacote embutido ${id}`, err);
-      return null;
+      throw ptBrError('Não foi possível ler o banco de dados que vem embutido no aplicativo. Toque em "Tentar de novo"; se continuar, reinstale o aplicativo para restaurar o arquivo.');
     }
   }
   const rec = await getCacheRecord(cacheKey(id));

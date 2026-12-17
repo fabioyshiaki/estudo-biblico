@@ -1,17 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Texto claro (HTTP) proibido em geral; exceção ÚNICA para
-  www.justverses.com, que só serve HTTP (o HTTPS fecha a conexão vazio —
-  conferido em 16/12/2026) e hospeda o zip público do Índice Tópico de
-  Nave. Sem esta exceção o Android (targetSdk 28+) bloqueia até o
-  HttpURLConnection nativo com "Cleartext HTTP traffic not permitted".
-  A integridade do pacote é garantida pelo SHA-256 do catálogo, verificado
-  no JS antes de instalar. Nenhum outro host pode entrar aqui sem
-  justificativa equivalente registrada no AGENTS.md §4.10.
+  Texto claro (HTTP) proibido em geral, sem exceção. A exceção que existia
+  para www.justverses.com saiu em 17/12/2026: o Índice Tópico de Nave
+  traduzido (padrão ARC) passou a vir embutido no aplicativo
+  (www/data/nave-topicos-ptbr.json), sem download. Nenhum host pode entrar
+  aqui sem justificativa equivalente registrada no AGENTS.md §4.10.
 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">www.justverses.com</domain>
-    </domain-config>
 </network-security-config>

@@ -380,12 +380,9 @@ public class MapReaderPlugin extends Plugin {
      * data-packages-catalog.js). Conferido no endereço inicial e a cada
      * redirecionamento — pacote novo em host novo exige atualizar esta lista.
      *
-     * - www.justverses.com: ÚNICO host com http permitido. O JustVerses só
-     *   serve HTTP (o HTTPS fecha a conexão vazio; conferido em 16/12/2026:
-     *   http://www.justverses.com/downloads/zips/nave.zip responde 200 e o
-     *   SHA-256 confere com o catálogo). A exceção de texto claro fica só
-     *   neste host (res/xml/network_security_config.xml) e a integridade é
-     *   garantida pelo SHA-256 verificado no JS antes de instalar.
+     * - Nenhum host com http permitido: o Nave traduzido vem embutido no
+     *   aplicativo (17/12/2026) e a exceção de texto claro do JustVerses
+     *   foi removida (res/xml/network_security_config.xml).
      * - huggingface.co e datasets-server.huggingface.co: só https.
      * - *.huggingface.co e *.hf.co (só https): CDN do Hugging Face para onde
      *   o /resolve/ redireciona (ex.: cdn-lfs.huggingface.co,
@@ -398,9 +395,6 @@ public class MapReaderPlugin extends Plugin {
         String host = url.getHost() != null
             ? url.getHost().toLowerCase(Locale.ROOT) : "";
         if (host.isEmpty()) return false;
-        if ("www.justverses.com".equals(host)) {
-            return "http".equals(protocol) || "https".equals(protocol);
-        }
         if (!"https".equals(protocol)) return false;
         return "huggingface.co".equals(host)
             || "datasets-server.huggingface.co".equals(host)
@@ -417,8 +411,7 @@ public class MapReaderPlugin extends Plugin {
      * Baixa um pacote de dados fora da WebView (HttpURLConnection nativo).
      *
      * O fetch da WebView (origem https://localhost) bloqueia por conteúdo
-     * misto/CORS — foi o "Failed to fetch" cru que o Fabio viu no Índice
-     * Tópico de Nave em 16/12/2026, pois o JustVerses só serve HTTP.
+     * misto/CORS em pacotes baixáveis.
      * Aqui não há CORS nem conteúdo misto: redirecionamentos são seguidos
      * manualmente (máx. 5) validando o host a cada salto, com teto de
      * bytes, timeouts, progresso via notifyListeners("dataPackageProgress",

@@ -34,80 +34,52 @@ export function parseNaveRefs(text) {
   return refs;
 }
 
-function normalizeNave(rows) {
-  const topics = new Map(); // id -> {id, name, code}
-  const categories = new Map(); // subId -> label
-  const subtopics = [];
-  rows.forEach((row) => {
-    const cells = String(row._raw || '').split('\t');
-    if (row._file === 'topics') {
-      // id \t NOME \t $$T0001327
-      if (cells.length >= 2) topics.set(cells[0], { id: cells[0], name: cells[1].trim(), code: (cells[2] || '').trim() });
-    } else if (row._file === 'categories') {
-      // topicId \t subId \t rótulo \t ordem \t $$T...
-      if (cells.length >= 3) categories.set(cells[1], cells[2].trim());
-    } else if (row._file === 'subtopics') {
-      // topicId \t subId \t ? \t descrição \t ? \t $$T... \t referências
-      if (cells.length >= 7) {
-        subtopics.push({
-          topicId: cells[0],
-          subId: cells[1],
-          label: categories.get(cells[1]) || cells[3].trim(),
-          description: cells[3].trim(),
-          refsText: cells[6].trim(),
-          refs: parseNaveRefs(cells[6])
-        });
-      }
-    }
+/**
+ * Banco do Nave traduzido para pt-BR (padrão ARC), embutido no aplicativo
+ * em www/data/nave-topicos-ptbr.json — sem download. Cada registro traz o
+ * nome traduzido e o original em inglês (busca nos dois idiomas); os ids
+ * são os mesmos da fonte, então favoritos/recentes antigos continuam.
+ */
+function normalizeNavePt(rows) {
+  const records = (Array.isArray(rows) ? rows : []).map((row) => {
+    const subs = Array.isArray(row.subtopicos) ? row.subtopicos : [];
+    const subtopics = subs.map((s) => ({
+      label: String(s.rotulo || ''),
+      labelOriginal: String(s.rotuloOriginal || ''),
+      description: String(s.descricao || ''),
+      descriptionOriginal: String(s.descricaoOriginal || ''),
+      refsText: String(s.refsTexto || ''),
+      refs: (Array.isArray(s.refs) ? s.refs : [])
+        .filter((r) => Array.isArray(r) && r.length >= 3)
+        .map((r) => ({ book: Number(r[0]), chapter: Number(r[1]), verse: Number(r[2]) }))
+        .filter((r) => r.book >= 1 && r.book <= 66 && r.chapter >= 1 && r.verse >= 1)
+    }));
+    return {
+      id: String(row.id),
+      name: String(row.nome || ''),
+      nameOriginal: String(row.nomeOriginal || ''),
+      code: String(row.codigo || ''),
+      subtopics,
+      refCount: subtopics.reduce((acc, s) => acc + s.refs.length, 0)
+    };
   });
-  // Um registro por tópico, com seus subtópicos — consulta rápida offline.
-  const byTopic = new Map();
-  subtopics.forEach((sub) => {
-    if (!byTopic.has(sub.topicId)) byTopic.set(sub.topicId, []);
-    byTopic.get(sub.topicId).push(sub);
-  });
-  const records = [];
-  topics.forEach((topic) => {
-    const subs = byTopic.get(topic.id) || [];
-    records.push({
-      id: topic.id,
-      name: topic.name,
-      code: topic.code,
-      subtopics: subs.map((s) => ({
-        label: s.label,
-        description: s.description,
-        refsText: s.refsText,
-        refs: s.refs
-      })),
-      refCount: subs.reduce((acc, s) => acc + s.refs.length, 0)
-    });
-  });
-  return records.sort((a, b) => a.name.localeCompare(b.name));
+  return records.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 }
 
 export const DATA_PACKAGES_CATALOG = Object.freeze([
   {
     id: 'nave-topicos',
-    title: 'Índice Tópico de Nave (tópicos e passagens)',
-    description: 'O clássico índice tópico de Orville Nave: milhares de tópicos com subtópicos e referências bíblicas, para buscar passagens por tema e ver os tópicos de um versículo. Nomes dos tópicos em inglês, como na obra original.',
+    title: 'Índice Tópico de Nave (traduzido — padrão ARC)',
+    description: 'O clássico índice tópico de Orville Nave traduzido para o português: 4.673 tópicos, 22.560 subtópicos e 61.621 referências, com nomes e termos na forma da Almeida Revista e Corrigida (ARC) nas passagens citadas. Já vem embutido no aplicativo, sem download; a busca encontra em português e também pelo nome original em inglês.',
     sourceUrl: 'https://github.com/rdtaylorjr/ecce',
-    license: 'Obra de Nave em domínio público (arquivos do JustVerses.com)',
-    credit: "Orville J. Nave, Nave's Topical Bible; arquivos do JustVerses.com, indicados pelo projeto ecce",
-    sizeBytes: 3880937,
+    license: 'Obra de Nave em domínio público (arquivos do JustVerses.com); tradução pt-BR do aplicativo',
+    credit: "Orville J. Nave, Nave's Topical Bible; tradução para português com a ARC como padrão",
+    sizeBytes: 6346012,
     recordCount: 4673,
-    format: 'zip',
-    entryPattern: '(topics|categories|subtopics)\.txt$',
-    innerFormat: 'tsv-raw',
-    // ATENÇÃO: http:// de propósito — o JustVerses só serve HTTP (o HTTPS
-    // fecha a conexão vazio; conferido em 16/12/2026: esta URL responde
-    // 200, 3.880.937 bytes, SHA-256 abaixo confere). Por isso o download
-    // vai pelo caminho nativo (MapReader.downloadDataPackage, fora da
-    // WebView: sem conteúdo misto/CORS), com exceção de texto claro só
-    // para www.justverses.com (network_security_config.xml) e integridade
-    // garantida pelo SHA-256 antes de instalar. Não "corrigir" para https.
-    downloadUrl: 'http://www.justverses.com/downloads/zips/nave.zip',
-    sha256: '4e41e97b2f035c723b98bbac88a5ef39e306bece6c1cf8d10edb97d31bc3cc8a',
-    normalize: normalizeNave
+    format: 'json',
+    recordsPath: 'topicos',
+    embeddedUrl: 'data/nave-topicos-ptbr.json',
+    normalize: normalizeNavePt
   }
 ]);
 

@@ -1,7 +1,8 @@
 /**
  * Estúdio Visual → Tópicos de Nave.
  *
- * Índice Tópico de Nave (pacote baixável, domínio público) no mesmo padrão
+ * Índice Tópico de Nave traduzido para pt-BR (padrão ARC, banco local
+ * embutido em www/data/nave-topicos-ptbr.json, sem download) no mesmo padrão
  * interativo das outras ferramentas do Estúdio Visual (Parábolas, Milagres,
  * Texto Original): cartões de resumo (KPI), controles na 2.ª caixa quando
  * acoplado, índice alfabético A–Z, busca por tópico/subtópico, ordenações,
@@ -9,21 +10,15 @@
  * detalhe do tópico com todos os subtópicos e todas as referências
  * tocáveis (data-bible-ref), filtro por livro, relacionados por
  * referências compartilhadas, favoritos e recentes.
- * Pacote não instalado mostra explicação e botão de baixar ali mesmo
- * (progresso/cancelar); depois o uso é offline. Crédito/licença visíveis.
+ * O banco já vem no aplicativo e abre offline; a busca encontra em
+ * português e pelo nome original em inglês. Crédito/licença visíveis.
  * (Desacordos, Passagens em camadas, atalho Louw-Nida e Virtudes removidos
  * a pedido do Fabio em 16/12/2026; não reintroduzir sem ele pedir.)
  */
 
 import { getBookName, getBookAbbr } from '../core/canon.js';
 import { normalizeWordKey } from '../formats/analytics-service.js';
-import {
-  getDataPackageRecords,
-  getDataPackageStatus,
-  installDataPackage,
-  formatBytes,
-  sanitizeDownloadError
-} from '../formats/data-packages-service.js';
+import { getDataPackageRecords } from '../formats/data-packages-service.js';
 import { getDataPackageById, NAVE_BOOK_ABBR } from '../formats/data-packages-catalog.js';
 import { escapeHtml, formatIntBr, ensureVisualStudioStyles } from './visual-studio-renderers.js';
 import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
@@ -150,7 +145,9 @@ function refChip(ref) {
 }
 
 function topicLetter(name) {
-  const m = /[A-Za-z]/.exec(String(name || ''));
+  // Letra do índice pelo nome traduzido, sem acento (Á -> A, Ç -> C).
+  const plain = String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const m = /[A-Za-z]/.exec(plain);
   return m ? m[0].toUpperCase() : '#';
 }
 
@@ -200,8 +197,10 @@ export function buildNaveIndex(records) {
     letterCounts.set(letter, (letterCounts.get(letter) || 0) + 1);
     r._letter = letter;
     r._nameKey = normalizeWordKey(r.name);
+    r._nameOriginalKey = normalizeWordKey(r.nameOriginal || '');
+    // Busca em português e pelo nome/subtópico original em inglês.
     r._haystack = normalizeWordKey(
-      `${r.name} ${r.subtopics.map((s) => `${s.label} ${s.description}`).join(' ')}`
+      `${r.name} ${r.nameOriginal || ''} ${r.subtopics.map((s) => `${s.label} ${s.description} ${s.labelOriginal || ''} ${s.descriptionOriginal || ''}`).join(' ')}`
     );
     subtopicCount += r.subtopics.length;
     const anchorVerses = new Set();
@@ -298,7 +297,6 @@ export function renderSemanticExplorer(container, {
 
   const state = naveState;
   let destroyed = false;
-  let abortController = null;
   let index = null;
   let sentinelCleanup = null;
   let bookTopicCountCache = null;
@@ -338,7 +336,7 @@ export function renderSemanticExplorer(container, {
         </div>
         <div class="vs-controls-grid">
           <input type="search" class="vs-select" data-nave-query value="${escapeHtml(state.query)}"
-            placeholder="Buscar tópico ou subtópico (em inglês: ex. FAITH, PRAYER, LOVE)…" autocomplete="off" />
+            placeholder="Buscar tópico ou subtópico (ex.: FÉ, ORAÇÃO, AMOR — também aceita o nome em inglês)…" autocomplete="off" />
         </div>
         <div class="vs-seg-row" role="group" aria-label="Ordenação">
           ${SORTS.map((s) => `
@@ -429,58 +427,14 @@ export function renderSemanticExplorer(container, {
   }
 
   async function ensurePackage() {
-    const status = await getDataPackageStatus(PKG_ID);
-    if (status.installed) return getDataPackageRecords(PKG_ID);
-    const pkg = getDataPackageById(PKG_ID);
-    container.innerHTML = `
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">${escapeHtml(pkg.title)}</span></div>
-        <p style="margin:0;">${escapeHtml(pkg.description)}</p>
-        <p class="vs-nave-muted" style="margin:0;">Download de ${formatBytes(pkg.sizeBytes || 0)} da fonte oficial, guardado no aparelho para uso offline. Sem custo e sem chave. Também dá para gerenciar em Configurações → Dados &amp; Offline.</p>
-        ${creditHtml()}
-        <div class="vs-progress-track" data-nave-progress-track hidden>
-          <div class="vs-progress-fill" data-nave-progress-fill style="width:0%;"></div>
-        </div>
-        <div class="vs-seg-row">
-          <button type="button" class="vs-chip-btn is-active" data-nave-install>Baixar e instalar agora</button>
-          <button type="button" class="vs-chip-btn" data-nave-cancel hidden>Cancelar</button>
-          <span data-nave-progress class="vs-nave-muted"></span>
-        </div>
-      </section>`;
-    const progressEl = container.querySelector('[data-nave-progress]');
-    const progressTrack = container.querySelector('[data-nave-progress-track]');
-    const progressFill = container.querySelector('[data-nave-progress-fill]');
-    const installBtn = container.querySelector('[data-nave-install]');
-    const cancelBtn = container.querySelector('[data-nave-cancel]');
-    cancelBtn.addEventListener('click', () => {
-      if (abortController) abortController.abort();
-    });
-    installBtn.addEventListener('click', async () => {
-      installBtn.disabled = true;
-      cancelBtn.hidden = false;
-      progressTrack.hidden = false;
-      abortController = typeof AbortController === 'function' ? new AbortController() : null;
-      try {
-        await installDataPackage(PKG_ID, {
-          signal: abortController ? abortController.signal : undefined,
-          onProgress: (p) => {
-            if (p.phase === 'download' && p.total) {
-              progressFill.style.width = `${Math.min(100, Math.round((p.received / p.total) * 100))}%`;
-            }
-            progressEl.textContent = p.phase === 'download'
-              ? `Baixando… ${p.total ? Math.min(100, Math.round((p.received / p.total) * 100)) + '%' : formatBytes(p.received)}`
-              : 'Extraindo e salvando…';
-          }
-        });
-        if (!destroyed) loadAndRender();
-      } catch (err) {
-        progressEl.textContent = sanitizeDownloadError(err);
-        installBtn.disabled = false;
-        cancelBtn.hidden = true;
-        progressTrack.hidden = true;
-      }
-    });
-    return null;
+    // Banco traduzido embutido no aplicativo: lê o arquivo local, sem
+    // download. Falha de leitura vira erro em pt-BR com "Tentar de novo"
+    // (loadAndRender), nunca tela travada nem botão de baixar.
+    const records = await getDataPackageRecords(PKG_ID);
+    if (!records || !records.length) {
+      throw new Error('Não foi possível ler o banco de tópicos traduzido que vem no aplicativo. Toque em "Tentar de novo"; se continuar, reinstale o aplicativo para restaurar o arquivo.');
+    }
+    return records;
   }
 
   function isFavorite(id) {
@@ -506,8 +460,8 @@ export function renderSemanticExplorer(container, {
       const scored = [];
       list.forEach((r) => {
         let rank = -1;
-        if (r._nameKey.startsWith(queryKey)) rank = 0;
-        else if (r._nameKey.includes(queryKey)) rank = 1;
+        if (r._nameKey.startsWith(queryKey) || (r._nameOriginalKey && r._nameOriginalKey.startsWith(queryKey))) rank = 0;
+        else if (r._nameKey.includes(queryKey) || (r._nameOriginalKey && r._nameOriginalKey.includes(queryKey))) rank = 1;
         else if (r._haystack.includes(queryKey)) rank = 2;
         if (rank >= 0) scored.push({ r, rank });
       });
@@ -531,7 +485,7 @@ export function renderSemanticExplorer(container, {
     const queryKey = normalizeWordKey(state.query);
     if (!queryKey || topic._nameKey.includes(queryKey)) return null;
     return topic.subtopics.find((s) =>
-      normalizeWordKey(`${s.label} ${s.description}`).includes(queryKey)) || null;
+      normalizeWordKey(`${s.label} ${s.description} ${s.labelOriginal || ''} ${s.descriptionOriginal || ''}`).includes(queryKey)) || null;
   }
 
   function topicRowHtml(topic) {
@@ -729,10 +683,11 @@ export function renderSemanticExplorer(container, {
     const groups = [];
     const groupByLabel = new Map();
     topic.subtopics.forEach((sub, subIdx) => {
-      let group = groupByLabel.get(sub.label);
+      const groupKey = sub.labelOriginal || sub.label;
+      let group = groupByLabel.get(groupKey);
       if (!group) {
         group = { label: sub.label, items: [] };
-        groupByLabel.set(sub.label, group);
+        groupByLabel.set(groupKey, group);
         groups.push(group);
       }
       group.items.push({ sub, subIdx });
@@ -766,7 +721,8 @@ export function renderSemanticExplorer(container, {
             const visibleRefs = refs.slice(0, limit);
             const showDesc = sub.description
               && sub.description !== sub.label
-              && !/^General reference\(s\) to this category$/i.test(sub.description);
+              && !/^Referências gerais a esta categoria$/i.test(sub.description)
+              && !/^General reference\(s\) to this category$/i.test(sub.descriptionOriginal || '');
             return `
               ${showDesc ? `<div class="vs-nave-sub-desc">${escapeHtml(sub.description)}</div>` : ''}
               <div class="vs-nave-refs">
@@ -788,7 +744,7 @@ export function renderSemanticExplorer(container, {
       <section class="vs-card">
         <div class="vs-card-head">
           <span class="vs-card-title" style="font-size:17px;">${escapeHtml(topic.name)}</span>
-          <span class="vs-nave-muted">nomes em inglês, como na obra</span>
+          <span class="vs-nave-muted">traduzido — padrão ARC${topic.nameOriginal ? ` • original: ${escapeHtml(topic.nameOriginal)}` : ''}</span>
         </div>
         <div class="vs-kpi-grid">
           <div class="vs-kpi-card"><span class="vs-kpi-label">Subtópicos</span><span class="vs-kpi-value">${formatIntBr(topic.subtopics.length)}</span></div>
@@ -889,8 +845,8 @@ export function renderSemanticExplorer(container, {
       container.innerHTML = `
         <section class="vs-card">
           <div class="vs-card-head"><span class="vs-card-title">Tópicos de Nave</span></div>
-          <p style="margin:0;">Não foi possível carregar os tópicos guardados no aparelho.</p>
-          <p class="vs-nave-muted" style="margin:0;">${escapeHtml(sanitizeDownloadError(err))}</p>
+          <p style="margin:0;">Não foi possível carregar os tópicos do banco local do aplicativo.</p>
+          <p class="vs-nave-muted" style="margin:0;">${escapeHtml(err && err.message ? err.message : 'Erro inesperado ao ler o banco local de tópicos.')}</p>
           <div class="vs-seg-row">
             <button type="button" class="vs-chip-btn is-active" data-nave-retry>Tentar de novo</button>
           </div>
@@ -904,6 +860,5 @@ export function renderSemanticExplorer(container, {
   return () => {
     destroyed = true;
     if (sentinelCleanup) sentinelCleanup();
-    if (abortController) abortController.abort();
   };
 }
