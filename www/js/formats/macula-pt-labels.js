@@ -914,8 +914,50 @@ export const COMMON_SPEAKERS_PT = Object.freeze({
   uncleanspirit: 'Espírito imundo',
   evilspirit: 'Espírito maligno',
   narrator: 'Narrador',
-  scripture: 'Escritura'
+  scripture: 'Escritura',
+  korah: 'Corá'
 });
+
+// Rótulos compostos de falantes da base de citações (Clear-Bible/FCBH) que a
+// tradução estática precisa resolver sem depender do cache de IA — o cache já
+// traduziu "narrator-ROM" como "narrador de 1Co" no aparelho do Fabio.
+const SPEAKER_BOOK_PT = Object.freeze({
+  GEN: 'Gênesis', EXO: 'Êxodo', LEV: 'Levítico', NUM: 'Números', DEU: 'Deuteronômio',
+  JOS: 'Josué', JDG: 'Juízes', RUT: 'Rute', '1SA': '1 Samuel', '2SA': '2 Samuel',
+  '1KI': '1 Reis', '2KI': '2 Reis', '1CH': '1 Crônicas', '2CH': '2 Crônicas',
+  EZR: 'Esdras', NEH: 'Neemias', EST: 'Ester', JOB: 'Jó', PSA: 'Salmos',
+  PRO: 'Provérbios', ECC: 'Eclesiastes', SNG: 'Cantares', ISA: 'Isaías',
+  JER: 'Jeremias', LAM: 'Lamentações', EZK: 'Ezequiel', DAN: 'Daniel',
+  HOS: 'Oseias', JOL: 'Joel', AMO: 'Amós', OBA: 'Obadias', JON: 'Jonas',
+  MIC: 'Miqueias', NAM: 'Naum', HAB: 'Habacuque', ZEP: 'Sofonias', HAG: 'Ageu',
+  ZEC: 'Zacarias', MAL: 'Malaquias', MAT: 'Mateus', MRK: 'Marcos', LUK: 'Lucas',
+  JHN: 'João', ACT: 'Atos', ROM: 'Romanos', '1CO': '1 Coríntios',
+  '2CO': '2 Coríntios', GAL: 'Gálatas', EPH: 'Efésios', PHP: 'Filipenses',
+  COL: 'Colossenses', '1TH': '1 Tessalonicenses', '2TH': '2 Tessalonicenses',
+  '1TI': '1 Timóteo', '2TI': '2 Timóteo', TIT: 'Tito', PHM: 'Filemom',
+  HEB: 'Hebreus', JAS: 'Tiago', '1PE': '1 Pedro', '2PE': '2 Pedro',
+  '1JN': '1 João', '2JN': '2 João', '3JN': '3 João', JUD: 'Judas', REV: 'Apocalipse'
+});
+
+const SPEAKER_COMPOUND_PATTERNS = [
+  {
+    re: /^narrator[- ]([1-3]?[A-Z]{2,3})$/i,
+    pt: (m) => `narrador de ${SPEAKER_BOOK_PT[m[1].toUpperCase()] || m[1].toUpperCase()}`
+  },
+  { re: /^we\s*\(the apostles, including paul\)$/i, pt: () => 'nós (os apóstolos, incluindo Paulo)' },
+  { re: /^we\s*\(believers\)$/i, pt: () => 'nós (crentes)' },
+  { re: /^one of you$/i, pt: () => 'um de vós (interlocutor)' },
+  { re: /^molded thing$/i, pt: () => 'coisa formada (o vaso)' },
+  { re: /^you\s*\(hypothetical(?:\s+gentile)?\)$/i, pt: (m) => (/gentile/i.test(m[0]) ? 'tu (gentio hipotético)' : 'tu (interlocutor hipotético)') }
+];
+
+function translateSpeakerCompoundStaticPt(clean) {
+  for (const pat of SPEAKER_COMPOUND_PATTERNS) {
+    const m = pat.re.exec(clean);
+    if (m) return pat.pt(m);
+  }
+  return '';
+}
 
 const SPEAKER_PREFIX_PATTERNS = [
   { re: /^follower\s+of\s+(.+)$/i, pt: 'Seguidor de' },
@@ -1438,6 +1480,7 @@ export function translateQuoteDeliveryPt(rawDelivery) {
 function isSingleSpeakerPhraseStaticallyCovered(rawPhrase) {
   const clean = String(rawPhrase || '').trim();
   if (!clean) return true;
+  if (translateSpeakerCompoundStaticPt(clean)) return true;
 
   const parenMatch = /^(.+?)\s*\(([^()]+)\)$/.exec(clean);
   if (parenMatch) {
@@ -1473,6 +1516,13 @@ function translateSingleSpeakerPhraseStaticPt(rawPhrase) {
   const clean = String(rawPhrase || '').trim();
   if (!clean) return '';
 
+  // Curadoria estática vence o cache de IA: rótulo composto e nome exato do
+  // dicionário não podem ser sobrescritos por tradução guardada errada.
+  const compound = translateSpeakerCompoundStaticPt(clean);
+  if (compound) return compound;
+  const exactFirst = COMMON_SPEAKERS_PT[normKey(clean)];
+  if (exactFirst) return exactFirst;
+
   const cached = getCachedMaculaPt('speaker', clean);
   if (cached) return cached;
 
@@ -1502,11 +1552,24 @@ function translateSingleSpeakerPhraseStaticPt(rawPhrase) {
 
 function computePureSpeakerPt(clean) {
   if (!clean) return '';
-  const cached = getCachedMaculaPt('speaker', clean);
-  if (cached) return cached;
 
+  const compound = translateSpeakerCompoundStaticPt(clean);
+  if (compound) return compound;
   const exact = COMMON_SPEAKERS_PT[normKey(clean)];
   if (exact) return exact;
+  // Rótulo composto por vírgulas todo coberto pela curadoria estática também
+  // ignora o cache (ex.: "narrator-ROM, we (believers)" já veio errado dele).
+  if ((clean.includes('|') || clean.includes(',') || clean.includes(';'))
+    && isSpeakerStaticallyTranslatedPt(clean)) {
+    return clean
+      .split(/[|,;]+/)
+      .map((part) => translateSingleSpeakerPhraseStaticPt(part))
+      .filter(Boolean)
+      .join(', ');
+  }
+
+  const cached = getCachedMaculaPt('speaker', clean);
+  if (cached) return cached;
 
   if (clean.includes('|') || clean.includes(',') || clean.includes(';')) {
     return clean

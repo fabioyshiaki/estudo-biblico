@@ -765,6 +765,18 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
         <div class="vs-kpi-card"><span class="vs-kpi-label">Aninhamento Máx.</span><span class="vs-kpi-value">Nível ${maxNest}</span></div>
       </div>
 
+      <section class="vs-card">
+        <p style="margin:0;color:var(--text-muted);line-height:1.55;font-size:13px;">
+          Este recurso conta só as <strong>citações diretas anotadas</strong> na base de falantes
+          (Clear-Bible/FCBH): trechos entre aspas nas traduções inglesas, projetados no texto
+          original, com o falante identificado. A voz do <strong>autor da carta ou do narrador</strong>
+          não entra na contagem — por isso uma epístola como Romanos mostra poucos falantes, quase
+          todos vozes do Antigo Testamento citadas por Paulo (Deus, Davi, Isaías, Moisés), e
+          saudações como a de <strong>Tércio em Romanos 16:22</strong> não aparecem: na base, ela não
+          é anotada como citação direta. Livros narrativos (Gênesis, Atos) têm centenas de citações.
+        </p>
+      </section>
+
       <section class="vs-card vs-mac-chart-card">
         <div class="vs-card-head">
           <span class="vs-card-title">Quem Mais Fala no Recorte (Citações Diretas)</span>
