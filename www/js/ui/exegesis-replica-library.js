@@ -23,7 +23,17 @@ import {
   bindAutoLoadSentinel
 } from '../core/auto-load-more.js';
 import { mountLibraryReader } from './library-reader-view.js';
-import { openBiblePopup } from './resource-popups.js';
+// Sem popup (17/12/2026): abertura roteada pela regra do painel
+// (app-tabs-bridge.js + global-split-screen.js).
+function openBibleResource(detail = {}) {
+  window.dispatchEvent(new CustomEvent('app:open-bible', { detail }));
+}
+function openCommentaryResource(detail = {}) {
+  window.dispatchEvent(new CustomEvent('app:open-commentary', { detail }));
+}
+function openDictionaryResource(detail = {}) {
+  window.dispatchEvent(new CustomEvent('app:open-dictionary', { detail }));
+}
 
 const SHELF_PAGE_SIZE = 40;
 
@@ -1184,7 +1194,7 @@ export function mountExegesisLibraryReplica({
       },
       onNavigateBible: (parsed) => {
         if (parsed && parsed.book) {
-          openBiblePopup({
+          openBibleResource({
             book: parsed.book,
             chapter: parsed.chapter || 1,
             verse: parsed.verse || 1,

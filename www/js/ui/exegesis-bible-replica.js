@@ -84,11 +84,17 @@ import {
   applyExegesisMarksToElement,
   renderFreehandStrokesForContainer
 } from './exegesis-markup-engine.js';
-import {
-  openBiblePopup,
-  openCommentaryPopup,
-  openDictionaryPopup
-} from './resource-popups.js';
+// Sem popup (17/12/2026): abertura roteada pela regra do painel
+// (app-tabs-bridge.js + global-split-screen.js).
+function openBibleResource(detail = {}) {
+  window.dispatchEvent(new CustomEvent('app:open-bible', { detail }));
+}
+function openCommentaryResource(detail = {}) {
+  window.dispatchEvent(new CustomEvent('app:open-commentary', { detail }));
+}
+function openDictionaryResource(detail = {}) {
+  window.dispatchEvent(new CustomEvent('app:open-dictionary', { detail }));
+}
 
 const RE_HEBREW_CHARS = /[\u0590-\u05FF\uFB1D-\uFB4F]/;
 
@@ -353,13 +359,13 @@ export function mountExegesisBibleReplica({
     return fallback;
   }
 
-  function lookupInPopupOrReplica(term, opts = {}) {
+  function lookupInDictionaryOrReplica(term, opts = {}) {
     if (!term) return;
     if (typeof onOpenDictTerm === 'function') {
       onOpenDictTerm(term, (opts && opts.moduleHint) || '');
       return;
     }
-    openDictionaryPopup({
+    openDictionaryResource({
       term,
       modulePath: (opts && opts.modulePath) || '',
       moduleHint: (opts && opts.moduleHint) || '',
@@ -380,10 +386,10 @@ export function mountExegesisBibleReplica({
       initialSubTab: cfg.initialSubTab || '',
       initialRecension: cfg.initialRecension || '',
       focusSection: cfg.focusSection || '',
-      onLookupDictionary: (term, lookupOpts) => lookupInPopupOrReplica(term, lookupOpts),
+      onLookupDictionary: (term, lookupOpts) => lookupInDictionaryOrReplica(term, lookupOpts),
       onNavigateVerse: (parsed) => {
         if (parsed && parsed.book) {
-          openBiblePopup({
+          openBibleResource({
             book: parsed.book,
             chapter: parsed.chapter || 1,
             verse: parsed.verse || 1,
@@ -759,7 +765,7 @@ export function mountExegesisBibleReplica({
             render({ preserveScroll: true });
           },
           onOpenCommentary: (payload) => {
-            openCommentaryPopup({
+            openCommentaryResource({
               book: (payload && payload.book) || state.book,
               chapter: (payload && payload.chapter) || state.chapter,
               verse: (payload && payload.verse) || vNum,
@@ -775,7 +781,7 @@ export function mountExegesisBibleReplica({
               xrefsList: xrefsMap.get(rv) || [],
               originText: extractPlainVerseText(vObj),
               originBibleLabel: modLabel,
-              onNavigateBible: (parsed) => openBiblePopup({ ...parsed, onToast })
+              onNavigateBible: (parsed) => openBibleResource({ ...parsed, onToast })
             });
           },
           onOpenSources: () => {}
@@ -910,8 +916,8 @@ export function mountExegesisBibleReplica({
           title: `Recursos — ${formatReference(state.book, state.chapter)}`,
           notes: chapterStudyNotes,
           initialNoteIdx: Number(chStudyBtn.dataset.snChapterIdx) || 0,
-          onNavigateRef: (parsed) => openBiblePopup({ ...parsed, onToast }),
-          onLookupDictionary: (term, opts) => lookupInPopupOrReplica(term, opts)
+          onNavigateRef: (parsed) => openBibleResource({ ...parsed, onToast }),
+          onLookupDictionary: (term, opts) => lookupInDictionaryOrReplica(term, opts)
         });
         return;
       }
@@ -929,8 +935,8 @@ export function mountExegesisBibleReplica({
             title: `Comentários — ${formatReference(state.book, state.chapter, vNum)}`,
             notes: trayNotes,
             initialNoteIdx: Number(verseStudyBtn.dataset.snIdx) || 0,
-            onNavigateRef: (parsed) => openBiblePopup({ ...parsed, onToast }),
-            onLookupDictionary: (term, opts) => lookupInPopupOrReplica(term, opts)
+            onNavigateRef: (parsed) => openBibleResource({ ...parsed, onToast }),
+            onLookupDictionary: (term, opts) => lookupInDictionaryOrReplica(term, opts)
           });
         }
         return;
@@ -976,7 +982,7 @@ export function mountExegesisBibleReplica({
             xrefsList: list,
             originText: extractPlainVerseText(vObj),
             originBibleLabel: modLabel,
-            onNavigateBible: (parsed) => openBiblePopup({ ...parsed, onToast })
+            onNavigateBible: (parsed) => openBibleResource({ ...parsed, onToast })
           });
         }
         return;
@@ -996,7 +1002,7 @@ export function mountExegesisBibleReplica({
             eventsList: list,
             initialEventId: list[0].id,
             docked: false,
-            onNavigateBible: (parsed) => openBiblePopup({ ...parsed, onToast })
+            onNavigateBible: (parsed) => openBibleResource({ ...parsed, onToast })
           });
         }
         return;
@@ -1016,8 +1022,8 @@ export function mountExegesisBibleReplica({
             peopleList: list,
             initialPersonId: list[0].id,
             docked: false,
-            onNavigateBible: (parsed) => openBiblePopup({ ...parsed, onToast }),
-            onLookupDictionary: (term, opts) => lookupInPopupOrReplica(term, opts)
+            onNavigateBible: (parsed) => openBibleResource({ ...parsed, onToast }),
+            onLookupDictionary: (term, opts) => lookupInDictionaryOrReplica(term, opts)
           });
         }
         return;
@@ -1033,7 +1039,7 @@ export function mountExegesisBibleReplica({
           openMapViewerModal({
             markerInfo,
             docked: false,
-            onNavigateBible: (parsed) => openBiblePopup({ ...parsed, onToast })
+            onNavigateBible: (parsed) => openBibleResource({ ...parsed, onToast })
           });
         }
         return;
@@ -1049,7 +1055,7 @@ export function mountExegesisBibleReplica({
         const group = groups.find((g) => g.category === cat);
         if (group && Array.isArray(group.entries) && group.entries.length) {
           if (group.entries.length === 1) {
-            openDictionaryPopup({
+            openDictionaryResource({
               term: group.entries[0],
               modulePath: group.module ? group.module.path : '',
               onToast
@@ -1059,7 +1065,7 @@ export function mountExegesisBibleReplica({
               title: `${group.label} — ${formatReference(state.book, state.chapter, vNum)}`,
               items: group.entries.map((entry) => ({ label: entry, raw: entry })),
               onSelect: (chosen) => {
-                openDictionaryPopup({
+                openDictionaryResource({
                   term: chosen.raw,
                   modulePath: group.module ? group.module.path : '',
                   onToast
@@ -1075,7 +1081,7 @@ export function mountExegesisBibleReplica({
       const fsCode = resolveTappedFsCode(ev.target);
       if (fsCode) {
         ev.stopPropagation();
-        lookupInPopupOrReplica(fsCode, { moduleHint: 'fs' });
+        lookupInDictionaryOrReplica(fsCode, { moduleHint: 'fs' });
         return;
       }
 
@@ -1083,21 +1089,21 @@ export function mountExegesisBibleReplica({
       if (lexEl) {
         ev.stopPropagation();
         if (lexEl.dataset.strong) {
-          lookupInPopupOrReplica(lexEl.dataset.strong, { moduleHint: 'strong' });
+          lookupInDictionaryOrReplica(lexEl.dataset.strong, { moduleHint: 'strong' });
         } else if (lexEl.dataset.morph) {
-          lookupInPopupOrReplica(lexEl.dataset.morph, { moduleHint: 'morph' });
+          lookupInDictionaryOrReplica(lexEl.dataset.morph, { moduleHint: 'morph' });
         } else if (lexEl.dataset.lemmaLookup) {
           const primary = String(lexEl.dataset.lemmaLookup || '').trim();
           const isHeb = RE_HEBREW_CHARS.test(primary);
-          lookupInPopupOrReplica(primary || stripHebrewMarks(primary), { moduleHint: isHeb ? 'hebr' : '' });
+          lookupInDictionaryOrReplica(primary || stripHebrewMarks(primary), { moduleHint: isHeb ? 'hebr' : '' });
         } else if (lexEl.dataset.ln) {
-          lookupInPopupOrReplica(String(lexEl.dataset.ln).split(',')[0].trim(), { moduleHint: 'louw' });
+          lookupInDictionaryOrReplica(String(lexEl.dataset.ln).split(',')[0].trim(), { moduleHint: 'louw' });
         } else if (lexEl.dataset.bdb) {
-          lookupInPopupOrReplica(lexEl.dataset.bdb, { moduleHint: 'bdb' });
+          lookupInDictionaryOrReplica(lexEl.dataset.bdb, { moduleHint: 'bdb' });
         } else if (lexEl.dataset.twot) {
-          lookupInPopupOrReplica(lexEl.dataset.twot, { moduleHint: 'twot' });
+          lookupInDictionaryOrReplica(lexEl.dataset.twot, { moduleHint: 'twot' });
         } else if (lexEl.dataset.gk || lexEl.dataset.hgk) {
-          lookupInPopupOrReplica(lexEl.dataset.gk || lexEl.dataset.hgk, { moduleHint: 'gk' });
+          lookupInDictionaryOrReplica(lexEl.dataset.gk || lexEl.dataset.hgk, { moduleHint: 'gk' });
         }
         return;
       }

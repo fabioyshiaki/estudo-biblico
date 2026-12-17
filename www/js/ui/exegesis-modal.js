@@ -45,7 +45,17 @@ import {
   registerOverflowAreaProvider,
   unregisterOverflowAreaProvider
 } from './shell-menus.js';
-import { openDictionaryPopup } from './resource-popups.js';
+// Sem popup (17/12/2026): abertura roteada pela regra do painel
+// (app-tabs-bridge.js + global-split-screen.js).
+function openBibleResource(detail = {}) {
+  window.dispatchEvent(new CustomEvent('app:open-bible', { detail }));
+}
+function openCommentaryResource(detail = {}) {
+  window.dispatchEvent(new CustomEvent('app:open-commentary', { detail }));
+}
+function openDictionaryResource(detail = {}) {
+  window.dispatchEvent(new CustomEvent('app:open-dictionary', { detail }));
+}
 
 const EXEGESIS_LOCAL_MEM_KEY = 'estudo_biblico_exegesis_mem_v3';
 const LOCAL_SIMPLE_NOTES_KEY = 'estudo_biblico_exegesis_simple_notes_v1';
@@ -936,16 +946,23 @@ export function openExegesisModal({
       return;
     }
 
-    // Âncoras das cópias removidas: sem destino morto. Termo abre o Dicionário
-    // original em popup; passagem abre no Texto Original; livro orienta à
-    // Biblioteca original (a nota e a âncora ficam preservadas).
+    // Âncoras das cópias removidas: sem destino morto e sem popup. Termo abre
+    // o Dicionário original e livro abre a Biblioteca original, os dois pela
+    // regra do painel; passagem abre no Texto Original.
     if (anchor.type === 'dictionary_term' || anchor.type === 'strong') {
-      openDictionaryPopup({ term: anchor.strongCode || anchor.word || '', onToast: toast });
+      openDictionaryResource({ term: anchor.strongCode || anchor.word || '', onToast: toast });
       return;
     }
 
     if (anchor.type === 'library_book') {
-      toast('Este livro abre na Biblioteca (fora da Exegese). A nota continua guardada.');
+      window.dispatchEvent(new CustomEvent('app:open-library', {
+        detail: {
+          bookPath: anchor.bookPath || '',
+          bookTitle: anchor.bookTitle || '',
+          pageNumber: anchor.pageNumber || 0,
+          chapterIndex: anchor.chapterIndex || 0
+        }
+      }));
       return;
     }
 
@@ -983,7 +1000,7 @@ export function openExegesisModal({
           const nextRes = MAC_RESOURCE_BY_APP[appId];
           if (nextRes) selectPrimaryResource(nextRes);
         },
-        onLookupDictionary: (term, opts) => openDictionaryPopup({
+        onLookupDictionary: (term, opts) => openDictionaryResource({
           term,
           moduleHint: (opts && opts.moduleHint) || '',
           onToast: toast

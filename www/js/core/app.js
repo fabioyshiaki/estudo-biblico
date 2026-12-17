@@ -34,15 +34,15 @@ import {
   clearWorkspaceTopbarOwner
 } from './workspace-topbar-bridge.js';
 import {
-  initAppTabsAndPopups,
+  initAppTabsAndResources,
   syncWorkspaceTab,
   refreshWorkspaceTabSubtitle,
   registerModalRootPanelTab,
   registerMaculaPanelTab,
   registerQuickAiPanelTab,
-  openBiblePopupFromApp,
-  openCommentaryPopupFromApp,
-  openDictionaryPopupFromApp
+  openBibleFromApp,
+  openCommentaryFromApp,
+  openDictionaryFromApp
 } from './app-tabs-bridge.js';
 import { onExegesisAnnotationsChanged } from '../formats/exegesis-annotations-store.js';
 import { clearCompanionCache } from '../formats/companion-dicts.js';
@@ -635,7 +635,7 @@ function openMaculaPanelDialog({
     }),
     onNavigateVerse: (parsed) => {
       if (!parsed || !parsed.book) return;
-      openBiblePopupFromApp(parsed);
+      openBibleFromApp(parsed);
     },
     onAskAiWithGrounding: (prompt) => {
       openGeminiAiDialog({
@@ -917,7 +917,7 @@ async function openEventsForPlaceTarget({ placeName = '', lat = null, lng = null
   openEventsDialog({ initialMode: 'timeline', restoreMemory: true });
 }
 
-function openLibraryDialog({ restoreMemory = true } = {}) {
+function openLibraryDialog({ restoreMemory = true, initialBook = null } = {}) {
   saveCurrentReaderScroll();
   closeTransientUi();
   closeAllDockedWorkspaces({ keep: 'library' });
@@ -928,9 +928,10 @@ function openLibraryDialog({ restoreMemory = true } = {}) {
   openLibraryModal({
     docked: true,
     restoreMemory,
+    initialBook,
     onNavigateBible: (parsed) => {
       if (!parsed || !parsed.book) return;
-      openBiblePopupFromApp(parsed);
+      openBibleFromApp(parsed);
     },
     onToast: showToast
   });
@@ -1012,7 +1013,7 @@ function openMapsDialog(
     },
     onNavigateBible: (parsed) => {
       if (!parsed || !parsed.book) return;
-      openBiblePopupFromApp(parsed);
+      openBibleFromApp(parsed);
     }
   });
 }
@@ -1069,7 +1070,7 @@ function openPhotosDialog({
     },
     onOpenBibleRef: (parsed) => {
       if (!parsed || !parsed.book) return;
-      openBiblePopupFromApp(parsed);
+      openBibleFromApp(parsed);
     },
     onOpenEvents: (payload) => {
       openEventsForPlaceTarget(payload);
@@ -1158,7 +1159,7 @@ function handleTapUnlinkedWord({
     verseText,
     bibleLabel,
     onLookupDictionary: (term, opts) => {
-      openDictionaryPopupFromApp((opts && opts.cleanTerm) || term, {});
+      openDictionaryFromApp((opts && opts.cleanTerm) || term, {});
     },
     onSearchAllDictionaries: (term) => {
       openUnifiedSearchDialog({
@@ -1183,10 +1184,10 @@ function handleTapUnlinkedWord({
       });
     },
     onLookupStrong: (code) => {
-      openDictionaryPopupFromApp(code, { moduleHint: 'strong' });
+      openDictionaryFromApp(code, { moduleHint: 'strong' });
     },
     onLookupMorph: (code) => {
-      openDictionaryPopupFromApp(code, { moduleHint: 'morph' });
+      openDictionaryFromApp(code, { moduleHint: 'morph' });
     },
     onCopySuccess: (msg) => {
       showToast(msg);
@@ -1218,7 +1219,7 @@ function openShebanqFreqDialog(payload = {}) {
     originVerse,
     onOpenDictionaryEntry: ({ modulePath = '', word = '' } = {}) => {
       if (!word) return;
-      openDictionaryPopupFromApp(word, { modulePath });
+      openDictionaryFromApp(word, { modulePath });
     },
     onSearchBible: (query) => {
       if (!query) return;
@@ -1279,7 +1280,7 @@ function openPeopleDialog({
     docked: true,
     restoreMemory: shouldRestore,
     onNavigateBible: (parsed) => {
-      openBiblePopupFromApp(parsed);
+      openBibleFromApp(parsed);
     },
     onLookupDictionary: (term, opts) => {
       const cands = buildPersonDictionaryCandidates(
@@ -1287,7 +1288,7 @@ function openPeopleDialog({
         (opts && opts.fallbackTerms) || [],
         (opts && opts.originalName) || ''
       );
-      openDictionaryPopupFromApp(cands[0] || term, { moduleHint: 'person' });
+      openDictionaryFromApp(cands[0] || term, { moduleHint: 'person' });
     },
     onOpenPlace: (payload) => {
       openPersonPlaceTarget(payload);
@@ -1339,7 +1340,7 @@ async function openEventPersonTarget({ name = '', originalName = '', originVerse
     appLogger.warn('EVENTS_PERSON', `Falha ao localizar "${primaryQuery}" na genealogia`, err);
   }
 
-  openDictionaryPopupFromApp(cleanName || cleanOrig, { moduleHint: 'person' });
+  openDictionaryFromApp(cleanName || cleanOrig, { moduleHint: 'person' });
 }
 
 async function openEventPlaceTarget({ name = '', originalName = '' } = {}) {
@@ -1394,7 +1395,7 @@ function openEventsDialog({
     docked: true,
     restoreMemory: shouldRestore,
     onNavigateBible: (parsed) => {
-      openBiblePopupFromApp(parsed);
+      openBibleFromApp(parsed);
     },
     onOpenPerson: (payload) => {
       openEventPersonTarget(payload);
@@ -1437,10 +1438,10 @@ function openVisualStudioDialog({
     restoreMemory: shouldRestore,
     onNavigateVerse: ({ book, chapter, verse }) => {
       if (!book || !chapter) return;
-      openBiblePopupFromApp({ book, chapter, verse: verse || 1 });
+      openBibleFromApp({ book, chapter, verse: verse || 1 });
     },
     onLookupDictionary: (term, opts) => {
-      openDictionaryPopupFromApp(term, opts || {});
+      openDictionaryFromApp(term, opts || {});
     },
     onAskAiWithGrounding: (prompt) => {
       openGeminiAiDialog({ initialPrompt: prompt, autoSend: true, restoreMemory: false });
@@ -1491,7 +1492,7 @@ function openGeminiAiDialog({
     restoreMemory,
     onNavigateVerse: ({ book, chapter, verse }) => {
       if (!book || !chapter) return;
-      openBiblePopupFromApp({ book, chapter, verse: verse || 1 });
+      openBibleFromApp({ book, chapter, verse: verse || 1 });
     },
     onOpenSettings: (opts) => openSettingsSafe(opts || { initialTab: 'gemini' }),
     onToast: showToast
@@ -1545,7 +1546,7 @@ function openXrefsDialog({
     originText,
     originBibleLabel,
     onNavigateBible: (parsed) => {
-      openBiblePopupFromApp(parsed);
+      openBibleFromApp(parsed);
     }
   });
 
@@ -1640,7 +1641,7 @@ async function openCommentaryFromSearch({
   syncJumpBackButton();
 }
 
-async function openDictionaryFromSearch({ modulePath = '', word = '' } = {}) {
+async function openDictionaryFromSearch({ modulePath = '', word = '', moduleHint = '' } = {}) {
   if (!word) return;
   saveCurrentReaderScroll();
   closeAllDockedWorkspaces();
@@ -1664,6 +1665,7 @@ async function openDictionaryFromSearch({ modulePath = '', word = '' } = {}) {
   syncModeChrome();
   await openDictionaryEntry(word, {
     modulePath: modulePath || '',
+    moduleHint: moduleHint || '',
     pushHistory: true,
     fallbackAll: !modulePath,
     directWord: true
@@ -1725,7 +1727,7 @@ function handleOpenCompanionGroup({ group, refLabel }) {
   }
 
   if (group.entries.length === 1) {
-    openDictionaryPopupFromApp(group.entries[0], { modulePath: group.module.path });
+    openDictionaryFromApp(group.entries[0], { modulePath: group.module.path });
     return;
   }
 
@@ -1750,7 +1752,7 @@ function handleOpenCompanionGroup({ group, refLabel }) {
     const chosen = group.entries[idx];
     if (!chosen) return;
     closeModal();
-    openDictionaryPopupFromApp(chosen, { modulePath: group.module.path });
+    openDictionaryFromApp(chosen, { modulePath: group.module.path });
   });
 }
 
@@ -2066,7 +2068,7 @@ async function openTermInDictionary(
 
   const chosenTerm = String(term || (Array.isArray(fallbackTerms) && fallbackTerms[0]) || '').trim();
   if (!chosenTerm) return;
-  openDictionaryPopupFromApp(chosenTerm, {
+  openDictionaryFromApp(chosenTerm, {
     modulePath: sourceModulePath || '',
     moduleHint
   });
@@ -2737,7 +2739,7 @@ async function bootstrap() {
   applyVisualPrefs(store.getPrefs());
   initWorkspaceTopbarBridge();
 
-  initAppTabsAndPopups({
+  initAppTabsAndResources({
     getCurrentWorkspace: () => currentWorkspace,
     getWorkspaceSubtitle: (ws) => getWorkspaceTabSubtitle(ws),
     openWorkspace: (ws) => openWorkspaceById(ws),
@@ -2745,7 +2747,14 @@ async function bootstrap() {
     navigateFullBible: (target) => navigateToBibleReference(target, { recordHistory: true }),
     navigateFullCommentary: (target) => openCommentaryFromSearch(target),
     navigateFullDictionary: (target) => openDictionaryFromSearch(target),
-    onBeforeOpenPopup: () => closeTransientUi(),
+    navigateFullLibrary: (target) => openLibraryDialog({
+      restoreMemory: false,
+      initialBook: target && target.bookPath
+        ? { path: target.bookPath, title: target.bookTitle || '',
+            currentPage: target.pageNumber || 0, currentChapter: target.chapterIndex || 0 }
+        : null
+    }),
+    onBeforeOpenResource: () => closeTransientUi(),
     showToast
   });
 
@@ -2779,7 +2788,7 @@ async function bootstrap() {
   });
 
   registerGeminiAppBridge({
-    navigateToBible: (parsed) => openBiblePopupFromApp(parsed),
+    navigateToBible: (parsed) => openBibleFromApp(parsed),
     openLibrary: (opts) => openLibraryDialog(opts || {}),
     openExegesis: (opts) => openExegesisDialog(opts || {}),
     openMaps: (markerInfo, initialPlace, opts) => openMapsDialog(markerInfo, initialPlace, opts || {}),
@@ -2790,8 +2799,8 @@ async function bootstrap() {
     openSacrifices: (opts) => openSacrificesDialog(opts || {}),
     openTools: (opts) => openToolsDialog(opts || {}),
     openXrefs: (opts) => openXrefsDialog(opts || {}),
-    openDictionaryTerm: (term, opts) => openDictionaryPopupFromApp(term, opts || {}),
-    openCommentary: (opts) => openCommentaryPopupFromApp(opts || {}),
+    openDictionaryTerm: (term, opts) => openDictionaryFromApp(term, opts || {}),
+    openCommentary: (opts) => openCommentaryFromApp(opts || {}),
     openMaculaPanel: (opts) => openMaculaPanelDialog(opts || {}),
     openDownloadInbox: () => openDownloadInboxDialog(),
     showToast
@@ -2857,10 +2866,11 @@ async function bootstrap() {
     };
   });
 
-  // Qualquer passagem bíblica tocada em qualquer lugar do app abre o Popup da Bíblia
+  // Qualquer passagem bíblica tocada em qualquer lugar do app abre a Bíblia
+  // pela regra do painel (sem popup): nela mesma ou no outro lado da divisão
   initGlobalBibleRefs({
     onNavigate: (parsed) => {
-      openBiblePopupFromApp(parsed);
+      openBibleFromApp(parsed);
     },
     onInvalidRef: (raw) => {
       showToast(`Referência não reconhecida: ${raw}`);
@@ -2889,7 +2899,7 @@ async function bootstrap() {
     onOpenVersePeople: (payload) => openPeopleDialog(payload),
     onOpenVerseEvents: (payload) => openEventsDialog(payload),
     onOpenVerseXrefs: (payload) => openXrefsDialog(payload),
-    onOpenCommentary: (payload) => openCommentaryPopupFromApp(payload),
+    onOpenCommentary: (payload) => openCommentaryFromApp(payload),
     onTapUnlinkedWord: (payload) => handleTapUnlinkedWord(payload),
     onBibleChromeUpdated: () => refreshWorkspaceTabSubtitle('bible'),
     onOpenAiWithPrompt: (prompt) => openGeminiAiDialog({
@@ -2906,7 +2916,7 @@ async function bootstrap() {
     onOpenFootnote: (ref, text) => openFootnoteModal(ref, text),
     onToast: showToast,
     onNavigateBible: (parsed) => {
-      openBiblePopupFromApp(parsed);
+      openBibleFromApp(parsed);
     },
     onLookupDictionary: (term, opts) => openTermInDictionary(term, opts),
     onOpenCommentaryPicker: () => openCommentaryPickerFrom(),
@@ -2937,7 +2947,7 @@ async function bootstrap() {
       updateDictionaryChrome(meta);
     },
     onNavigateBible: (parsed) => {
-      openBiblePopupFromApp(parsed);
+      openBibleFromApp(parsed);
     }
   });
 
@@ -2947,7 +2957,7 @@ async function bootstrap() {
       initialQuery: text,
       autoRun: true
     }),
-    onSearchDictionary: (text) => openDictionaryPopupFromApp(text),
+    onSearchDictionary: (text) => openDictionaryFromApp(text),
     onSearchCommentary: (text) => openUnifiedSearchDialog({
       kind: 'commentary',
       initialQuery: text,

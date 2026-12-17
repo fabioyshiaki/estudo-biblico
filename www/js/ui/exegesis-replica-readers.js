@@ -54,10 +54,17 @@ import {
   getReplicaModuleLabel,
   openExegesisReplicaTextEditor
 } from './exegesis-replica-filter.js';
-import {
-  openBiblePopup,
-  openDictionaryPopup
-} from './resource-popups.js';
+// Sem popup (17/12/2026): abertura roteada pela regra do painel
+// (app-tabs-bridge.js + global-split-screen.js).
+function openBibleResource(detail = {}) {
+  window.dispatchEvent(new CustomEvent('app:open-bible', { detail }));
+}
+function openCommentaryResource(detail = {}) {
+  window.dispatchEvent(new CustomEvent('app:open-commentary', { detail }));
+}
+function openDictionaryResource(detail = {}) {
+  window.dispatchEvent(new CustomEvent('app:open-dictionary', { detail }));
+}
 import { openFootnoteModal } from './nav-modal.js';
 
 export { mountExegesisBibleReplica } from './exegesis-bible-replica.js';
@@ -492,7 +499,7 @@ export function mountExegesisCommentaryReplica({
         const raw = bibleLink.getAttribute('data-bible-ref') || bibleLink.textContent || '';
         const parsed = parseBibleReference(raw, { allowChapterOnly: true });
         if (parsed && parsed.book) {
-          openBiblePopup({
+          openBibleResource({
             book: parsed.book,
             chapter: parsed.chapter || 1,
             verse: parsed.verse || 1,
@@ -516,7 +523,7 @@ export function mountExegesisCommentaryReplica({
           ? parseBibleReference(term, { allowChapterOnly: false, allowNumeric: false })
           : null;
         if (maybeBible && maybeBible.book) {
-          openBiblePopup({
+          openBibleResource({
             book: maybeBible.book,
             chapter: maybeBible.chapter || 1,
             verse: maybeBible.verse || 1,
@@ -526,7 +533,7 @@ export function mountExegesisCommentaryReplica({
         }
         if (term) {
           if (typeof onOpenDictTerm === 'function') onOpenDictTerm(term, hint);
-          else openDictionaryPopup({ term, moduleHint: hint, onToast });
+          else openDictionaryResource({ term, moduleHint: hint, onToast });
         }
       }
     });
@@ -1243,7 +1250,7 @@ export function mountExegesisDictionaryReplica({
         const raw = bibleLink.getAttribute('data-bible-ref') || bibleLink.textContent || '';
         const parsed = parseBibleReference(raw, { allowChapterOnly: true });
         if (parsed && parsed.book) {
-          openBiblePopup({
+          openBibleResource({
             book: parsed.book,
             chapter: parsed.chapter || 1,
             verse: parsed.verse || 1,
@@ -1272,7 +1279,7 @@ export function mountExegesisDictionaryReplica({
           ? parseBibleReference(term, { allowChapterOnly: false, allowNumeric: false })
           : null;
         if (maybeBible && maybeBible.book) {
-          openBiblePopup({
+          openBibleResource({
             book: maybeBible.book,
             chapter: maybeBible.chapter || 1,
             verse: maybeBible.verse || 1,

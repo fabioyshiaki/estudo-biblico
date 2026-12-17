@@ -231,13 +231,14 @@ export function destroyLibraryModal() {
 export async function openLibraryModal({
   docked = false,
   restoreMemory = false,
+  initialBook = null,
   onNavigateBible = null,
   onToast = () => {}
 } = {}) {
   ensureLibraryStyles();
 
   if (docked && activeController && activeController.docked && activeOverlay && activeOverlay.isConnected) {
-    activeController.resume({ onNavigateBible, onToast });
+    activeController.resume({ onNavigateBible, onToast, initialBook });
     return;
   }
 
@@ -356,7 +357,8 @@ export async function openLibraryModal({
     removingBatch: false,
     pendingRestoreScroll: hasRecentRev ? (Number(savedMem.scrollTop) || 0) : 0,
     pendingRestoreCount: savedLoadedCount,
-    pendingOpenBook: savedOpenBook
+    // Livro pedido explicitamente (âncora de nota etc.) vence o restaurado.
+    pendingOpenBook: (initialBook && initialBook.path) ? { ...initialBook } : savedOpenBook
   };
 
   function expandAncestorsForPath(catPath) {
@@ -757,7 +759,7 @@ export async function openLibraryModal({
     if (docked) clearWorkspaceTopbarOwner('library');
   }
 
-  function resumeLibrary({ onNavigateBible: nextNav = null, onToast: nextToast = null } = {}) {
+  function resumeLibrary({ onNavigateBible: nextNav = null, onToast: nextToast = null, initialBook: nextBook = null } = {}) {
     if (destroyed) return;
     if (typeof nextNav === 'function') currentOnNavigateBible = nextNav;
     if (typeof nextToast === 'function') currentOnToast = nextToast;
@@ -765,6 +767,11 @@ export async function openLibraryModal({
     suspended = false;
     restoringScroll = true;
     overlay.classList.remove('hidden');
+    if (nextBook && nextBook.path) {
+      // Abertura roteada para este painel: abre o livro pedido no leitor.
+      const targetBook = state.books.find((b) => b.path === nextBook.path) || { ...nextBook };
+      openBookInReader(targetBook);
+    }
     overlay.removeAttribute('data-lib-suspended');
     syncLibraryTabEntry({ activate: true });
     syncTopChrome();

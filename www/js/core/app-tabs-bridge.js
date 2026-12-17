@@ -1,8 +1,10 @@
 /**
  * Ponte central do Gerenciador de Abas em Segundo Plano, Tecla Voltar do Android
- * e Janelas Popup (Bíblia, Comentários e Dicionários) (v1.0).
- * - Mantém todas as aplicações, painéis internos (Organizador IA, Texto Original,
- *   Configurações, Assistente IA, Referências, etc.) e popups como abas únicas.
+ * e abertura de Bíblia, Comentário, Dicionário e Biblioteca (sem popup,
+ * pedido de Fabio em 17/12/2026: clique abre na tela/painel pela regra da
+ * divisão — ver global-split-screen.js, getResourceOpenTarget).
+ * - Mantém todas as aplicações e painéis internos (Organizador IA, Texto Original,
+ *   Configurações, Assistente IA, Referências, etc.) como abas únicas.
  * - Observa automaticamente o fechamento de modais/painéis para remover abas fechadas
  *   sem interferir quando o painel é apenas minimizado para segundo plano.
  */
@@ -18,10 +20,9 @@ import {
   getOpenTabs
 } from '../ui/app-tabs-manager.js';
 import {
-  openBiblePopup,
-  openCommentaryPopup,
-  openDictionaryPopup
-} from '../ui/resource-popups.js';
+  getResourceOpenTarget,
+  sendResourceToOtherPane
+} from '../ui/global-split-screen.js';
 import { closeModal } from '../ui/nav-modal.js';
 import { closeMaculaVersePanel } from '../ui/macula-verse-panel.js';
 import { closeAiQuickAssistant } from '../ui/ai-quick-assistant.js';
@@ -37,7 +38,8 @@ let bridgeHandlers = {
   navigateFullBible: () => {},
   navigateFullCommentary: () => {},
   navigateFullDictionary: () => {},
-  onBeforeOpenPopup: () => {},
+  navigateFullLibrary: () => {},
+  onBeforeOpenResource: () => {},
   showToast: () => {}
 };
 
@@ -367,72 +369,109 @@ export function registerQuickAiPanelTab({ onReopen = null } = {}) {
 }
 
 // ============================================================================
-// POPUPS UNIFICADOS (BÍBLIA, COMENTÁRIOS E DICIONÁRIOS)
+// ABERTURA DE BÍBLIA / COMENTÁRIO / DICIONÁRIO / BIBLIOTECA (SEM POPUP)
+// Regra de Fabio (17/12/2026): sem divisão, abre nela mesma; com divisão,
+// clique no painel de cima/esquerda abre no outro painel (sem mexer onde
+// clicou) e clique no painel debaixo/direita muda o próprio painel.
 // ============================================================================
 
-export function openBiblePopupFromApp(parsed = {}) {
-  if (!parsed || !parsed.book) return null;
-  if (typeof bridgeHandlers.onBeforeOpenPopup === 'function') {
-    bridgeHandlers.onBeforeOpenPopup();
+function routeResourceOpen(kind, payload, openHere) {
+  if (getResourceOpenTarget() === 'other' && sendResourceToOtherPane(kind, payload)) {
+    return true;
   }
-  return openBiblePopup({
+  if (typeof bridgeHandlers.onBeforeOpenResource === 'function') {
+    bridgeHandlers.onBeforeOpenResource();
+  }
+  openHere(payload);
+  return true;
+}
+
+export function openBibleFromApp(parsed = {}) {
+  if (!parsed || !parsed.book) return null;
+  const payload = {
     book: Number(parsed.book) || 1,
     chapter: Number(parsed.chapter) || 1,
     verse: Number(parsed.verse) || 1,
-    modulePath: parsed.preferredModulePath || parsed.modulePath || '',
-    onOpenFullApp: (target) => {
-      if (typeof bridgeHandlers.navigateFullBible === 'function') {
-        bridgeHandlers.navigateFullBible(target);
-      }
-    },
-    onToast: bridgeHandlers.showToast
+    preferredModulePath: parsed.preferredModulePath || parsed.modulePath || ''
+  };
+  return routeResourceOpen('bible', payload, (target) => {
+    if (typeof bridgeHandlers.navigateFullBible === 'function') {
+      bridgeHandlers.navigateFullBible(target);
+    }
   });
 }
 
-export function openCommentaryPopupFromApp(payload = {}) {
-  if (typeof bridgeHandlers.onBeforeOpenPopup === 'function') {
-    bridgeHandlers.onBeforeOpenPopup();
-  }
+export function openCommentaryFromApp(payload = {}) {
   const st = store.getState();
-  return openCommentaryPopup({
+  const target = {
     book: Number(payload.book) || st.book || 1,
     chapter: Number(payload.chapter) || st.chapter || 1,
     verse: Number(payload.verse) || st.verse || 1,
     modulePath: payload.modulePath || '',
     showIntro: Boolean(payload.showIntro),
-    onOpenFullApp: (target) => {
-      if (typeof bridgeHandlers.navigateFullCommentary === 'function') {
-        bridgeHandlers.navigateFullCommentary(target);
-      }
-    },
-    onToast: bridgeHandlers.showToast
+    scopeKind: payload.scopeKind || (payload.showIntro ? 'bookIntro' : 'verse'),
+    fromVerse: Number(payload.fromVerse) || 0,
+    toVerse: Number(payload.toVerse) || 0
+  };
+  return routeResourceOpen('commentary', target, (t) => {
+    if (typeof bridgeHandlers.navigateFullCommentary === 'function') {
+      bridgeHandlers.navigateFullCommentary(t);
+    }
   });
 }
 
-export function openDictionaryPopupFromApp(term = '', opts = {}) {
-  if (typeof bridgeHandlers.onBeforeOpenPopup === 'function') {
-    bridgeHandlers.onBeforeOpenPopup();
-  }
-  return openDictionaryPopup({
-    term: String(term || (opts && opts.word) || '').trim(),
+export function openDictionaryFromApp(term = '', opts = {}) {
+  const target = {
+    word: String(term || (opts && opts.word) || '').trim(),
     modulePath: (opts && opts.modulePath) || '',
-    moduleHint: (opts && opts.moduleHint) || '',
-    onOpenFullApp: (target) => {
-      if (typeof bridgeHandlers.navigateFullDictionary === 'function') {
-        bridgeHandlers.navigateFullDictionary(target);
-      }
-    },
-    onToast: bridgeHandlers.showToast
+    moduleHint: (opts && opts.moduleHint) || ''
+  };
+  if (!target.word) return null;
+  return routeResourceOpen('dictionary', target, (t) => {
+    if (typeof bridgeHandlers.navigateFullDictionary === 'function') {
+      bridgeHandlers.navigateFullDictionary(t);
+    }
   });
 }
 
-export function initAppTabsAndPopups(handlers = {}) {
+export function openLibraryFromApp(payload = {}) {
+  const target = {
+    bookPath: String(payload.bookPath || payload.path || ''),
+    bookTitle: String(payload.bookTitle || payload.title || ''),
+    pageNumber: Number(payload.pageNumber) || 0,
+    chapterIndex: Number(payload.chapterIndex) || 0
+  };
+  return routeResourceOpen('library', target, (t) => {
+    if (typeof bridgeHandlers.navigateFullLibrary === 'function') {
+      bridgeHandlers.navigateFullLibrary(t);
+    }
+  });
+}
+
+function openResourceHere(kind, payload = {}) {
+  // Chegou do outro painel: abre NESTE painel, sem rotear de novo.
+  if (typeof bridgeHandlers.onBeforeOpenResource === 'function') {
+    bridgeHandlers.onBeforeOpenResource();
+  }
+  if (kind === 'bible' && typeof bridgeHandlers.navigateFullBible === 'function') {
+    bridgeHandlers.navigateFullBible(payload);
+  } else if (kind === 'commentary' && typeof bridgeHandlers.navigateFullCommentary === 'function') {
+    bridgeHandlers.navigateFullCommentary(payload);
+  } else if (kind === 'dictionary' && typeof bridgeHandlers.navigateFullDictionary === 'function') {
+    bridgeHandlers.navigateFullDictionary(payload);
+  } else if (kind === 'library' && typeof bridgeHandlers.navigateFullLibrary === 'function') {
+    bridgeHandlers.navigateFullLibrary(payload);
+  }
+}
+
+export function initAppTabsAndResources(handlers = {}) {
   bridgeHandlers = { ...bridgeHandlers, ...(handlers || {}) };
 
   initAppTabsManager();
   installDynamicPanelObservers();
 
-  // Escuta eventos globais para reativação de abas e abertura dos 3 popups de qualquer tela
+  // Escuta eventos globais para reativação de abas e abertura das 4 áreas
+  // (Bíblia, Comentário, Dicionário, Biblioteca) de qualquer tela, sem popup
   window.addEventListener('app:activate-workspace-tab', (ev) => {
     const ws = ev && ev.detail && ev.detail.workspace ? String(ev.detail.workspace) : '';
     if (!ws || ws === bridgeHandlers.getCurrentWorkspace()) return;
@@ -441,19 +480,30 @@ export function initAppTabsAndPopups(handlers = {}) {
     }
   });
 
-  window.addEventListener('app:open-bible-popup', (ev) => {
+  window.addEventListener('app:open-bible', (ev) => {
     const detail = (ev && ev.detail && typeof ev.detail === 'object') ? ev.detail : {};
-    openBiblePopupFromApp(detail);
+    openBibleFromApp(detail);
   });
 
-  window.addEventListener('app:open-commentary-popup', (ev) => {
+  window.addEventListener('app:open-commentary', (ev) => {
     const detail = (ev && ev.detail && typeof ev.detail === 'object') ? ev.detail : {};
-    openCommentaryPopupFromApp(detail);
+    openCommentaryFromApp(detail);
   });
 
-  window.addEventListener('app:open-dictionary-popup', (ev) => {
+  window.addEventListener('app:open-dictionary', (ev) => {
     const detail = (ev && ev.detail && typeof ev.detail === 'object') ? ev.detail : {};
-    openDictionaryPopupFromApp(detail.term || detail.word || '', detail);
+    openDictionaryFromApp(detail.term || detail.word || '', detail);
+  });
+
+  window.addEventListener('app:open-library', (ev) => {
+    const detail = (ev && ev.detail && typeof ev.detail === 'object') ? ev.detail : {};
+    openLibraryFromApp(detail);
+  });
+
+  // Abertura roteada do outro painel da divisão: abre neste painel.
+  window.addEventListener('app:open-resource-here', (ev) => {
+    const detail = (ev && ev.detail && typeof ev.detail === 'object') ? ev.detail : {};
+    openResourceHere(detail.kind, detail.payload || {});
   });
 }
 

@@ -50,6 +50,7 @@
  */
 
 const RATIO_KEY = 'estudo_biblico_split_ratio_v1';
+const STATE_KEY = 'estudo_biblico_split_state_v1';
 const PANE_NAME = 'eb-split-pane';
 
 let frameEl = null;
@@ -58,6 +59,7 @@ let active = false;
 let swapped = false;
 let ratio = 0.5;
 let frameLoadedOnce = false;
+let paneSplitState = { active: false, swapped: false };
 
 function isInsideSplitPane() {
   try {
@@ -161,6 +163,66 @@ function watchOverlays() {
   overlayObserver.observe(document.body, { childList: true, subtree: true });
 }
 
+function publishSplitState() {
+  // O segundo lado precisa saber se está em cima/esquerda ou embaixo/
+  // direita para a regra de abertura (clique em cima/esquerda abre no
+  // outro painel; clique embaixo/direita muda o próprio painel).
+  paneSplitState = { active, swapped };
+  try {
+    window.localStorage.setItem(STATE_KEY, JSON.stringify(paneSplitState));
+  } catch (err) { /* estado também vai por postMessage */ }
+  try {
+    frameEl?.contentWindow?.postMessage(
+      { type: 'eb-split-state', ...paneSplitState }, window.location.origin);
+  } catch (err) { /* iframe ainda carregando; lê do armazenamento */ }
+}
+
+function readSplitState() {
+  if (!isInsideSplitPane()) return { active, swapped };
+  try {
+    const raw = window.localStorage.getItem(STATE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        paneSplitState = { active: Boolean(parsed.active), swapped: Boolean(parsed.swapped) };
+      }
+    }
+  } catch (err) { /* usa o último estado recebido por mensagem */ }
+  return paneSplitState;
+}
+
+/**
+ * Regra de abertura de Bíblia/Comentário/Dicionário/Biblioteca
+ * (pedido de Fabio, 17/12/2026; sem popup):
+ * - sem divisão: abre nela mesma ('self');
+ * - clique no painel de cima (retrato) ou da esquerda (paisagem):
+ *   abre no outro painel ('other'), sem mexer onde clicou;
+ * - clique no painel debaixo ou da direita: ele mesmo muda ('self').
+ * O painel principal é cima/esquerda, salvo quando os lados foram
+ * trocados (⇄); o segundo lado é sempre o oposto.
+ */
+export function getResourceOpenTarget() {
+  const state = readSplitState();
+  if (!state.active) return 'self';
+  const iAmTopOrLeft = isInsideSplitPane() ? state.swapped : !state.swapped;
+  return iAmTopOrLeft ? 'other' : 'self';
+}
+
+export function sendResourceToOtherPane(kind, payload = {}) {
+  const message = { type: 'eb-open-resource', kind, payload };
+  try {
+    if (isInsideSplitPane()) {
+      window.parent.postMessage(message, window.location.origin);
+      return true;
+    }
+    if (frameEl && frameEl.contentWindow) {
+      frameEl.contentWindow.postMessage(message, window.location.origin);
+      return true;
+    }
+  } catch (err) { /* cai para abertura local no chamador */ }
+  return false;
+}
+
 function applyLayout() {
   const root = document.documentElement;
   root.style.setProperty('--eb-split-ratio', String(ratio));
@@ -168,6 +230,7 @@ function applyLayout() {
   root.style.setProperty('--eb-panel-w', `${size.w}px`);
   root.style.setProperty('--eb-panel-h', `${size.h}px`);
   if (active) clampOverlaysToPanel(); else clearOverlayClamps();
+  if (!isInsideSplitPane()) publishSplitState();
   document.body.classList.toggle('eb-split-active', active);
   document.body.classList.toggle('eb-split-portrait', active && isPortrait());
   document.body.classList.toggle('eb-split-landscape', active && !isPortrait());
@@ -184,6 +247,7 @@ function ensureFrame() {
   frameEl.title = 'Segundo lado da tela dividida';
   frameEl.setAttribute('aria-label', 'Segundo lado da tela dividida');
   frameEl.addEventListener('load', () => {
+    publishSplitState();
     if (frameLoadedOnce) return;
     frameLoadedOnce = true;
     // Primeira abertura: aciona o menu de recursos do segundo lado para
@@ -288,8 +352,15 @@ export function initGlobalSplitScreen() {
     window.addEventListener('resize', publishPanelSize);
     window.addEventListener('message', (ev) => {
       if (ev.origin !== window.location.origin) return;
-      if (ev.data && ev.data.type === 'eb-split-open-resource-menu') {
+      if (!ev.data || typeof ev.data !== 'object') return;
+      if (ev.data.type === 'eb-split-state') {
+        paneSplitState = { active: Boolean(ev.data.active), swapped: Boolean(ev.data.swapped) };
+      } else if (ev.data.type === 'eb-split-open-resource-menu') {
         document.getElementById('btn-main-menu')?.click();
+      } else if (ev.data.type === 'eb-open-resource') {
+        window.dispatchEvent(new CustomEvent('app:open-resource-here', {
+          detail: { kind: ev.data.kind, payload: ev.data.payload || {} }
+        }));
       }
     });
     return;
@@ -306,6 +377,17 @@ export function initGlobalSplitScreen() {
   });
   window.addEventListener('orientationchange', () => {
     if (active) window.setTimeout(applyLayout, 120);
+  });
+
+  // Abertura vinda do segundo lado (clique em cima/esquerda lá abre aqui).
+  window.addEventListener('message', (ev) => {
+    if (ev.origin !== window.location.origin) return;
+    if (!frameEl || ev.source !== frameEl.contentWindow) return;
+    if (ev.data && ev.data.type === 'eb-open-resource') {
+      window.dispatchEvent(new CustomEvent('app:open-resource-here', {
+        detail: { kind: ev.data.kind, payload: ev.data.payload || {} }
+      }));
+    }
   });
 
   // Acesso programático (menu ⋮ ou outras superfícies podem alternar).
