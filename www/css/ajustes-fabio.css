@@ -747,3 +747,83 @@ html[data-theme] body .mac-body .mac-n1904-synop-card {
   border-radius: 4px !important;
   box-shadow: none !important;
 }
+
+/* Faixa de palavras igual ao Design 1 aprovado por Fabio em
+   16/12/2026 (comparação mockup x aplicativo): no desenho cada
+   palavra é só texto — original em cima, glosa pequena embaixo —
+   sem caixa oval; só a selecionada tem contorno discreto quase
+   quadrado, bem próximo do texto. O erro no aplicativo era a regra
+   geral de pílulas (button[class*="chip"], especificidade 0,4,1,
+   !important) impondo border-radius:999px e padding largo às
+   palavras do interlinear, transformando cada uma numa oval
+   grande. As regras abaixo têm especificidade (0,7,3)/(0,8,3) +
+   !important e vêm no fim do arquivo, vencendo a regra de
+   pílulas e os estilos injetados pelos painéis (lições
+   e298944/7e015e9). Área de toque preservada pelo padding. */
+html[data-theme] body .mac-body .mac-orig-box {
+  gap: 8px 14px !important;
+}
+html[data-theme] body .mac-body button[class*="chip"].mac-tok-chip:not([class*="danger"]):not([class*="tag"]):not([class*="stat"]),
+html[data-theme] body .mac-body button[class*="chip"].mac-bdb-word-chip:not([class*="danger"]):not([class*="tag"]):not([class*="stat"]) {
+  background: transparent !important;
+  border: 1.5px solid transparent !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+  min-height: 44px !important;
+  min-width: 40px !important;
+  padding: 4px 6px !important;
+}
+html[data-theme] body .mac-body button[class*="chip"].mac-tok-chip.is-selected:not([class*="danger"]):not([class*="tag"]):not([class*="stat"]),
+html[data-theme] body .mac-body button[class*="chip"].mac-bdb-word-chip.is-selected:not([class*="danger"]):not([class*="tag"]):not([class*="stat"]) {
+  border-color: var(--accent, #274c77) !important;
+  border-radius: 6px !important;
+  background: var(--accent-soft, rgba(39, 76, 119, 0.14)) !important;
+  background: color-mix(in srgb, var(--accent, #274c77) 16%, transparent) !important;
+  box-shadow: none !important;
+}
+html[data-theme] body .mac-body button[class*="chip"].mac-tok-chip.is-part-hl:not([class*="danger"]):not([class*="tag"]):not([class*="stat"]) {
+  border-color: var(--p-col, #d97706) !important;
+  border-radius: 6px !important;
+  background: var(--p-soft, rgba(217, 119, 6, 0.16)) !important;
+  box-shadow: none !important;
+}
+html[data-theme] body .mac-body button[class*="chip"].mac-tok-chip.has-part-color:not([class*="danger"]):not([class*="tag"]):not([class*="stat"]) {
+  background: var(--p-soft, transparent) !important;
+  border-color: transparent !important;
+  border-radius: 6px !important;
+}
+html[data-theme] body .mac-body button[class*="chip"].mac-tok-chip.is-implicit:not([class*="danger"]):not([class*="tag"]):not([class*="stat"]) {
+  border-style: dashed !important;
+  border-color: var(--border, rgba(31, 35, 40, 0.28)) !important;
+  background: transparent !important;
+}
+html[data-theme] body .mac-body button[class*="chip"].mac-tok-chip.is-protasis:not([class*="danger"]):not([class*="tag"]):not([class*="stat"]) {
+  border-bottom: 3px solid #2563eb !important;
+}
+html[data-theme] body .mac-body button[class*="chip"].mac-tok-chip.is-apodosis:not([class*="danger"]):not([class*="tag"]):not([class*="stat"]) {
+  border-bottom: 3px solid #059669 !important;
+}
+html[data-theme] body .mac-body button[class*="chip"].mac-tok-chip.is-step-variant:not([class*="danger"]):not([class*="tag"]):not([class*="stat"]) {
+  border-bottom: 3px solid var(--var-col, #c2410c) !important;
+}
+html[data-theme] body .mac-body button[class*="chip"].mac-bdb-word-chip.is-root:not([class*="danger"]):not([class*="tag"]):not([class*="stat"]) {
+  border-top: 3px solid var(--accent, #274c77) !important;
+}
+/* Selos discretos, sem empurrar a palavra para uma oval alta. */
+html[data-theme] body .mac-body .mac-step-chip-badges,
+html[data-theme] body .mac-body .mac-tok-pbadge {
+  margin-bottom: 1px !important;
+}
+html[data-theme] body .mac-body .mac-step-badge,
+html[data-theme] body .mac-body .mac-tok-pbadge {
+  font-size: 8.5px !important;
+  padding: 0 4px !important;
+  line-height: 1.4 !important;
+}
+/* Frases/componentes da sintaxe no mesmo formato quase quadrado. */
+html[data-theme] body .mac-body .mac-bhsa-phrase-chip,
+html[data-theme] body .mac-body .mac-n1904-phr-chip,
+html[data-theme] body .mac-body .mac-ot-comp-chip {
+  border-radius: 4px !important;
+  box-shadow: none !important;
+}
