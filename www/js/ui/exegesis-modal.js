@@ -63,7 +63,11 @@ import { openDictionaryPopup } from './resource-popups.js';
 
 const EXEGESIS_LOCAL_MEM_KEY = 'estudo_biblico_exegesis_mem_v3';
 const LOCAL_SIMPLE_NOTES_KEY = 'estudo_biblico_exegesis_simple_notes_v1';
-const VALID_RESOURCES = new Set(['bible', 'commentary', 'dictionary', 'library', 'macula', 'notes', 'study']);
+const VALID_RESOURCES = new Set(['bible', 'commentary', 'dictionary', 'library', 'macula', 'frase-discurso', 'variantes-versoes', 'notes', 'study']);
+// Design 1 (16/12/2026): Texto Original dividido em três aplicações.
+const MAC_APP_BY_RESOURCE = { macula: 'palavra', 'frase-discurso': 'frase', 'variantes-versoes': 'variantes' };
+const MAC_RESOURCE_BY_APP = { palavra: 'macula', frase: 'frase-discurso', variantes: 'variantes-versoes' };
+function isMacAppResource(resId) { return Object.prototype.hasOwnProperty.call(MAC_APP_BY_RESOURCE, resId); }
 
 const SHORT_BOOK_ABBR = [
   '',
@@ -83,6 +87,8 @@ const RESOURCE_TABS = Object.freeze([
   { id: 'dictionary', label: 'Dicionário' },
   { id: 'library', label: 'Biblioteca' },
   { id: 'macula', label: 'Texto Original' },
+  { id: 'frase-discurso', label: 'Frase e Discurso' },
+  { id: 'variantes-versoes', label: 'Variantes e Versões' },
   { id: 'notes', label: 'Notas' },
   { id: 'study', label: 'Estudo' }
 ]);
@@ -358,6 +364,7 @@ export function openExegesisModal({
 
   let destroyed = false;
   let primaryCtrl = null;
+  const macSharedState = { selectedTokenIdx: 0 };
   let catalogCleanup = null;
   let notesDrawerCtrl = null;
   let markupCtrl = null;
@@ -483,8 +490,8 @@ export function openExegesisModal({
     if (exgState.activeResource === 'library') {
       return 'Biblioteca';
     }
-    if (exgState.activeResource === 'macula') {
-      return 'Texto Original';
+    if (isMacAppResource(exgState.activeResource)) {
+      return getResourceLabel(exgState.activeResource);
     }
     if (exgState.activeResource === 'notes') {
       return info.noteTitle || 'Notas';
@@ -518,7 +525,7 @@ export function openExegesisModal({
         ? exgState.libraryBook.title
         : 'Todos os livros • Estante';
     }
-    if (exgState.activeResource === 'macula') {
+    if (isMacAppResource(exgState.activeResource)) {
       return formatCompactRef(exgState.book, exgState.chapter, exgState.verse);
     }
     if (exgState.activeResource === 'notes') {
@@ -554,8 +561,8 @@ export function openExegesisModal({
       secondaryLabel: getSecondaryBoxLabel(),
       secondaryTitle: exgState.activeResource === 'library'
         ? 'Navegar, buscar, filtrar, ordenar e visualizar a Biblioteca'
-        : (exgState.activeResource === 'macula'
-            ? 'Escolher Livro, Capítulo e Versículo do Texto Original'
+        : (isMacAppResource(exgState.activeResource)
+            ? 'Escolher Livro, Capítulo e Versículo'
             : `Selecionar módulo / opções de ${resLbl}`),
       secondaryActive: activeDropdown === 'secondary' || exgState.catalogOpen || libMenuOpen,
       secondaryHasDot: Boolean(penSt.active || exgState.catalogOpen || libHasFilter),
@@ -615,6 +622,8 @@ export function openExegesisModal({
       dictionary: exgState.dictWord || 'Termos',
       library: exgState.libraryBook ? (exgState.libraryBook.title || 'Livro') : 'Acervo',
       macula: refShort,
+      'frase-discurso': refShort,
+      'variantes-versoes': refShort,
       notes: 'Bloco de Notas',
       study: 'Editor Completo'
     };
@@ -630,9 +639,9 @@ export function openExegesisModal({
         </div>
         <div class="exg-menu-sep"></div>
       `;
-    } else if (!exgState.catalogOpen && exgState.activeResource === 'macula') {
+    } else if (!exgState.catalogOpen && isMacAppResource(exgState.activeResource)) {
       navSectionHtml = `
-        <div class="exg-menu-sec">Navegar no Texto Original</div>
+        <div class="exg-menu-sec">Navegar — ${escapeHtml(getResourceLabel(exgState.activeResource))}</div>
         <div class="exg-menu-nav-row">
           <button type="button" class="exg-menu-nav-btn" id="exg-nav-prev">&lsaquo; Vers. ant.</button>
           <button type="button" class="exg-menu-nav-btn is-primary" id="exg-nav-loc">Livro / Cap. / Vers.</button>
@@ -713,7 +722,7 @@ export function openExegesisModal({
       closeDropdowns();
       if (exgState.activeResource === 'bible' && primaryCtrl && primaryCtrl.stepChapter) {
         primaryCtrl.stepChapter(-1);
-      } else if (exgState.activeResource === 'macula') {
+      } else if (isMacAppResource(exgState.activeResource)) {
         const nextV = Math.max(1, (Number(exgState.verse) || 1) - 1);
         if (nextV !== exgState.verse) {
           exgState.verse = nextV;
@@ -733,7 +742,7 @@ export function openExegesisModal({
       closeDropdowns();
       if (exgState.activeResource === 'bible' && primaryCtrl && primaryCtrl.stepChapter) {
         primaryCtrl.stepChapter(1);
-      } else if (exgState.activeResource === 'macula') {
+      } else if (isMacAppResource(exgState.activeResource)) {
         exgState.verse = (Number(exgState.verse) || 1) + 1;
         saveMem();
         if (primaryCtrl && typeof primaryCtrl.navigateTo === 'function') {
@@ -856,7 +865,7 @@ export function openExegesisModal({
       return;
     }
 
-    if (exgState.activeResource === 'macula') {
+    if (isMacAppResource(exgState.activeResource)) {
       closeDropdowns();
       openNativeLocationPicker();
       return;
@@ -913,7 +922,7 @@ export function openExegesisModal({
     // ativo é o Texto Original (decisão do Fabio em 16/12/2026): não
     // é aba na linha de funções. As linhas abrem a gaveta de tradução
     // e as fontes instaladas no próprio painel, sem perder o estado.
-    const translateGroupHtml = exgState.activeResource === 'macula' ? `
+    const translateGroupHtml = isMacAppResource(exgState.activeResource) ? `
       <section class="ms-ov-group">
         <button type="button" class="ms-ov-group-head" id="exg-ov-toggle-translate">
           <span>Traduzir e IA</span>
@@ -1343,14 +1352,20 @@ export function openExegesisModal({
       return;
     }
 
-    if (resId === 'macula') {
+    if (isMacAppResource(resId)) {
       primaryCtrl = mountMaculaVersePanel({
         containerEl: primaryPaneEl,
         book: exgState.book,
         chapter: exgState.chapter,
         verse: exgState.verse,
+        initialApp: MAC_APP_BY_RESOURCE[resId],
         initialTab: 'interlinear',
         initialSourceId: 'clear_bible',
+        sharedState: macSharedState,
+        onSwitchApp: (appId) => {
+          const nextRes = MAC_RESOURCE_BY_APP[appId];
+          if (nextRes) selectPrimaryResource(nextRes);
+        },
         onLookupDictionary: (term, opts) => openDictionaryPopup({
           term,
           moduleHint: (opts && opts.moduleHint) || '',

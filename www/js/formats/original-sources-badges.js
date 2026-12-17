@@ -41,39 +41,34 @@ const PILL_LABELS_BY_PROJECT_ID = Object.freeze({
   biblical_sacrifices: 'Sacrifícios'
 });
 
-// Hierarquia função → subfunção → fonte (16/12/2026): o menu da
-// etiqueta lista função e subfunção e abre no caminho certo do
-// Texto Original. Sacrifícios abre no Estúdio Visual. A Gramática
-// Unificada sai da navegação (sem análise do versículo) e fica
-// registrada em Texto Original → menu ⋮ → Fontes instaladas.
+// Design 1 (16/12/2026): três aplicações — Texto Original
+// (palavra), Frase e Discurso e Variantes e Versões. O menu da
+// etiqueta lista aplicação e seção e abre na aplicação certa.
+// Sacrifícios abre no Estúdio Visual. A Gramática Unificada sai da
+// navegação e fica registrada no menu ⋮ → Fontes instaladas.
 const FUNCTION_LABELS = Object.freeze({
-  palavra: 'Palavra por palavra',
-  significado: 'Significado',
-  frase: 'Frase e sintaxe',
-  quem: 'Quem faz o quê',
-  variantes: 'Variantes e versões',
-  ocorrencias: 'Ocorrências'
+  palavra: 'Texto Original — Palavra',
+  frase: 'Frase e Discurso',
+  variantes: 'Variantes e Versões'
 });
 
 function functionIdForResource(res) {
   if (!res) return 'palavra';
   if (res.functionId) return res.functionId;
-  if (res.focusSection === 'speakers') return 'quem';
+  if (res.focusSection === 'speakers') return 'frase';
   if (res.focusSection === 'conditionals') return 'frase';
   if (res.focusSection === 'criticism') return 'variantes';
   if (res.sourceId === 'bibcrit') return 'variantes';
-  if (res.sourceId === 'openscriptures_hebrew_lexicon') return res.subTab === 'search' ? 'ocorrencias' : 'significado';
+  if (res.sourceId === 'openscriptures_hebrew_lexicon') return 'palavra';
   if (res.sourceId === 'chjensen_semantic_roles') {
-    if (res.subTab === 'collo') return 'ocorrencias';
-    if (res.subTab === 'participles') return 'frase';
-    return 'quem';
+    return 'frase';
   }
   if (res.subTab === 'criticism' || res.subTab === 'synopsis') return 'variantes';
-  if (res.subTab === 'names') return 'quem';
+  if (res.subTab === 'names') return 'frase';
   if (res.subTab === 'discourse' || res.subTab === 'syntax') return 'frase';
   if (res.tab === 'syntax') return 'frase';
-  if (res.tab === 'participants') return 'quem';
-  if (res.tab === 'discourse') return 'quem';
+  if (res.tab === 'participants') return 'frase';
+  if (res.tab === 'discourse') return 'frase';
   return 'palavra';
 }
 
@@ -95,7 +90,8 @@ const SUBFUNCTION_LABELS = Object.freeze({
   sinopse: 'Sinopse Aland',
   buscar: 'Buscar ocorrências',
   'pesquisa-bdb': 'Pesquisa BDB e Strong',
-  colostrucoes: 'Colostruções'
+  colostrucoes: 'Colostruções',
+  recensoes: 'Recensões da Septuaginta'
 });
 
 function subFunctionIdForResource(res) {
