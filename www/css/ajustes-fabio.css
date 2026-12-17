@@ -669,3 +669,20 @@ html[data-theme] body .v-companion-btn svg {
   height: 1em !important;
   flex: none !important;
 }
+
+/* Caixa do texto original corrido (hebraico/grego/siríaco) no
+   formato mais quadrado do Design 1 aprovado por Fabio em
+   16/12/2026: cantos quase retos, em todas as fontes e nas três
+   aplicações. Só essa caixa muda; pílulas de palavra, inspetor e
+   seções ficam como estão. Especificidade alta + !important para
+   vencer os estilos injetados pelos painéis. */
+html[data-theme] body .mac-lxx-fulltext,
+html[data-theme] body .mac-step-fulltext,
+html[data-theme] body .mac-pesh-fulltext,
+html[data-theme] body .mac-bhsa-fulltext,
+html[data-theme] body .mac-ot-fulltext,
+html[data-theme] body .mac-n1904-fulltext,
+html[data-theme] body .mac-bc-wit-box,
+html[data-theme] body .mac-bdb-entry-text {
+  border-radius: 4px !important;
+}
