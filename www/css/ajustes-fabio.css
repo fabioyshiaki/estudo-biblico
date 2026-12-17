@@ -686,3 +686,64 @@ html[data-theme] body .mac-bc-wit-box,
 html[data-theme] body .mac-bdb-entry-text {
   border-radius: 4px !important;
 }
+
+/* Design 1 (aprovado por Fabio em 16/12/2026) nas caixas em volta
+   do texto original: no desenho não há caixa cinza arredondada em
+   volta da faixa de palavras nem cartão com grade de caixinhas no
+   inspetor — palavras soltas sobre o fundo e inspetor em linhas
+   rótulo—valor com divisória fina. A regra anterior (3150b31) só
+   cobria o texto corrido (*-fulltext); o contêiner da faixa
+   (.mac-orig-box, usado por Clear-Bible, Septuaginta, STEPBible,
+   Peshitta, BHSA, OpenText e Nestle 1904) e o inspetor
+   (.mac-card--accent + .mac-kv) ficaram de fora, por isso a caixa
+   continuava arredondada no tablet. Especificidade alta +
+   !important para vencer os estilos injetados pelos painéis
+   (lição do e298944). Pílulas de palavra e marcação da
+   selecionada não mudam. */
+html[data-theme] body .mac-body .mac-orig-box {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 4px !important;
+  box-shadow: none !important;
+  padding: 4px 2px !important;
+}
+html[data-theme] body .mac-body .mac-card {
+  border-radius: 4px !important;
+  box-shadow: none !important;
+}
+html[data-theme] body .mac-body .mac-card.mac-card--accent {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 4px !important;
+  box-shadow: none !important;
+  padding: 4px 2px !important;
+}
+html[data-theme] body .mac-body .mac-kv-grid {
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)) !important;
+  gap: 0 28px !important;
+}
+html[data-theme] body .mac-body .mac-kv {
+  background: transparent !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12)) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 7px 2px !important;
+  flex-direction: row !important;
+  align-items: baseline !important;
+  gap: 12px !important;
+}
+html[data-theme] body .mac-body .mac-kv-k {
+  flex: 0 0 38% !important;
+}
+html[data-theme] body .mac-body .mac-diff-card,
+html[data-theme] body .mac-body .mac-diff-side,
+html[data-theme] body .mac-body .mac-diff-full-box,
+html[data-theme] body .mac-body .mac-bc-card,
+html[data-theme] body .mac-body .mac-chj-role-card,
+html[data-theme] body .mac-body .mac-step-var-card,
+html[data-theme] body .mac-body .mac-step-pn-card,
+html[data-theme] body .mac-body .mac-n1904-synop-card {
+  border-radius: 4px !important;
+  box-shadow: none !important;
+}
