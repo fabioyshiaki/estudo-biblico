@@ -58,14 +58,14 @@ import {
   getExternalDbsForBook,
   clearExternalDbsCache
 } from '../formats/external-dbs-service.js';
-import { clearStepBibleCache } from '../formats/stepbible-service.js';
+import { clearStepBibleCache, getStepBibleVerseBundle } from '../formats/stepbible-service.js';
 import { clearPeshittaCache } from '../formats/peshitta-service.js';
-import { clearBibCritCache } from '../formats/bibcrit-service.js';
-import { clearBhsaCache } from '../formats/bhsa-service.js';
-import { clearOpenTextCache } from '../formats/opentext-service.js';
-import { clearHebrewLexiconCache } from '../formats/hebrew-lexicon-service.js';
-import { clearChJensenCache } from '../formats/chjensen-service.js';
-import { clearCenterBlcN1904Cache } from '../formats/centerblc-n1904-service.js';
+import { clearBibCritCache, getBibCritVerseBundle } from '../formats/bibcrit-service.js';
+import { clearBhsaCache, getBhsaVerseBundle } from '../formats/bhsa-service.js';
+import { clearOpenTextCache, getOpenTextVerseBundle } from '../formats/opentext-service.js';
+import { clearHebrewLexiconCache, getHebrewLexiconVerseBundle } from '../formats/hebrew-lexicon-service.js';
+import { clearChJensenCache, getChJensenVerseBundle } from '../formats/chjensen-service.js';
+import { clearCenterBlcN1904Cache, getCenterBlcN1904VerseBundle } from '../formats/centerblc-n1904-service.js';
 import { clearSacrificesCache } from '../formats/sacrifices-service.js';
 import {
   ensureExternalDbsPanelStyles,
@@ -1520,6 +1520,14 @@ export function openMaculaVersePanel({
   // de versículo/palavra/fonte.
   let sectionClosed = false;
   let pendingSectionScroll = false;
+  // Disponibilidade por seção na passagem atual (pedido do Fabio:
+  // recurso sem nada a mostrar não aparece entre as opções).
+  // Desconhecido/erro de sondagem = visível (erro aparece ao abrir,
+  // nunca some como se fosse vazio). Cache por passagem+aplicação.
+  const sectionAvailCache = new Map();
+  let sectionAvail = {};
+  let sectionAvailKey = '';
+  let sectionAvailProbingKey = '';
   if (initialFunction === 'traduzir') {
     if (initialSubFunction === 'fontes') {
       overflowView = 'fontes';
@@ -1749,6 +1757,134 @@ export function openMaculaVersePanel({
       || null;
   }
 
+  function visibleSubFunctions() {
+    return macSubFunctionsFor(activeFunction, isNT)
+      .filter((sf) => sectionAvail[sf.id] !== false);
+  }
+
+  // Critério de vazio por seção: só some quem mostraria apenas
+  // "nenhum..." nesta passagem. Busca própria (Pesquisa BDB,
+  // Colostruções, Sinopse) e inspetor da palavra ficam sempre.
+  function computeClearAvailability(avail) {
+    const hasClear = Boolean(bundle && bundle.available);
+    const len = (x) => (Array.isArray(x) ? x.length : 0);
+    if (activeFunction === 'palavra') {
+      avail.interlinear = true;
+      avail.dicionario = true;
+      avail.buscar = true;
+      avail['pesquisa-bdb'] = Boolean(findExternalDbById('openscriptures_hebrew_lexicon'));
+    } else if (activeFunction === 'frase') {
+      avail.arvore = hasClear && len(bundle.tokens) > 0;
+      avail.condicionais = hasClear
+        && (len(bundle.conditionals) > 0 || len(bundle.nonConditionals) > 0);
+      avail.participantes = hasClear
+        && (len(bundle.participants) > 0 || len(bundle.frameRelations) > 0);
+      // Tabela de falantes vazia é falha da base: mantém visível
+      // para o erro aparecer, não some como vazio.
+      avail.falantes = hasClear && (len(bundle.speakers) > 0
+        || Number((dbStatus && dbStatus.speakersCount) || 0) === 0);
+      avail.colostrucoes = Boolean(findExternalDbById('chjensen_semantic_roles'));
+    } else if (activeFunction === 'variantes') {
+      avail.recensoes = Boolean(findExternalDbById('centerblc_lxx'));
+      avail.sinopse = Boolean(findExternalDbById('centerblc_n1904'));
+    }
+    return avail;
+  }
+
+  async function probeSectionAvailability() {
+    const key = `${b}:${c}:${v}:${activeFunction}`;
+    if (sectionAvailCache.has(key)) {
+      sectionAvailKey = key;
+      sectionAvail = { ...sectionAvailCache.get(key) };
+      ensureOpenSectionVisible();
+      return;
+    }
+    if (sectionAvailProbingKey === key) return;
+    sectionAvailProbingKey = key;
+    sectionAvailKey = key;
+    const avail = computeClearAvailability({});
+    sectionAvail = { ...avail };
+    const len = (x) => (Array.isArray(x) ? x.length : 0);
+    const jobs = [];
+    const probe = (fn, apply) => jobs.push((async () => {
+      try { apply(await fn()); } catch (err) { /* erro: mantém visível */ }
+    })());
+
+    if (activeFunction === 'palavra') {
+      if (findExternalDbById('openscriptures_hebrew_lexicon')) {
+        probe(() => getHebrewLexiconVerseBundle(b, c, v),
+          (x) => { avail.raizes = len(x && x.verseEntries) > 0; });
+      } else avail.raizes = false;
+    } else if (activeFunction === 'frase') {
+      if (findExternalDbById('chjensen_semantic_roles')) {
+        probe(() => getChJensenVerseBundle(b, c, v), (x) => {
+          avail.papeis = len(x && x.clauses) > 0 || len(x && x.roles) > 0;
+          avail.aktionsart = len(x && x.aktionsart) > 0;
+          avail.locdir = len(x && x.locDir) > 0;
+          avail.participles = len(x && x.participles) > 0;
+        });
+      } else {
+        avail.papeis = avail.aktionsart = avail.locdir = avail.participles = false;
+      }
+      if (findExternalDbById('stepbible_data')) {
+        probe(() => getStepBibleVerseBundle(b, c, v),
+          (x) => { avail.nomes = len(x && x.properNames) > 0; });
+      } else avail.nomes = false;
+      const discourse = [
+        ['etcbc_bhsa', getBhsaVerseBundle],
+        ['opentext_nt', getOpenTextVerseBundle],
+        ['centerblc_n1904', getCenterBlcN1904VerseBundle]
+      ].filter(([id]) => findExternalDbById(id));
+      if (!discourse.length) avail.oracoes = false;
+      else {
+        let any = false; let failed = false;
+        jobs.push(Promise.all(discourse.map(async ([, fn]) => {
+          try { const x = await fn(b, c, v); if (len(x && x.clauses) > 0) any = true; }
+          catch (err) { failed = true; }
+        })).then(() => { avail.oracoes = any || failed; }));
+      }
+    } else if (activeFunction === 'variantes') {
+      const diff = bundle && bundle.editionDiff;
+      let any = Boolean(isNT && diff);
+      let failed = false;
+      const critJobs = [];
+      if (findExternalDbById('stepbible_data')) {
+        critJobs.push(getStepBibleVerseBundle(b, c, v)
+          .then((x) => { if (len(x && x.variants) > 0) any = true; })
+          .catch(() => { failed = true; }));
+      }
+      if (findExternalDbById('bibcrit')) {
+        critJobs.push(getBibCritVerseBundle(b, c, v)
+          .then((x) => { if (len(x && x.collations) > 0) any = true; })
+          .catch(() => { failed = true; }));
+      }
+      jobs.push(Promise.all(critJobs).then(() => { avail.critica = any || failed; }));
+    }
+
+    await Promise.all(jobs);
+    if (sectionAvailProbingKey === key) sectionAvailProbingKey = '';
+    sectionAvailCache.set(key, { ...avail });
+    if (destroyed || sectionAvailKey !== key) return;
+    sectionAvail = { ...avail };
+    ensureOpenSectionVisible();
+    render();
+  }
+
+  // Se a seção aberta esvaziou na nova passagem, fecha e abre a
+  // primeira com conteúdo (ou nenhuma, se todas vazias).
+  let ensuringSection = false;
+  function ensureOpenSectionVisible() {
+    if (sectionClosed || loading || ensuringSection) return;
+    const sf = currentSubFunction();
+    if (!sf || sectionAvail[sf.id] !== false) return;
+    const first = visibleSubFunctions()[0];
+    if (!first) { sectionClosed = true; return; }
+    activeSubFunction = first.id;
+    ensuringSection = true;
+    Promise.resolve(openCurrentSubFunction())
+      .finally(() => { ensuringSection = false; });
+  }
+
   function subFunctionSourceEntry(sourceId) {
     const sf = currentSubFunction();
     if (!sf) return null;
@@ -1815,6 +1951,7 @@ export function openMaculaVersePanel({
 
   async function selectSubFunction(nextSubFunction) {
     if (destroyed || !macFindSubFunction(activeFunction, nextSubFunction, isNT)) return;
+    if (sectionAvail[nextSubFunction] === false) return;
     overflowView = '';
     pendingSacrificesRedirect = false;
     // Tocar na seção aberta recolhe: tudo volta à ordem original.
@@ -1848,7 +1985,9 @@ export function openMaculaVersePanel({
     const subs = macSubFunctionsFor(nextFunction, isNT);
     const keep = subs.find((sf) => sf.sources.some((e) => e.sourceId === activeSourceId));
     activeSubFunction = (keep || subs[0] || {}).id || '';
+    sectionAvail = {};
     await openCurrentSubFunction();
+    probeSectionAvailability();
   }
 
   // Opções do menu ⋮ do Texto Original (Exegese): abrem sobre a
@@ -1889,6 +2028,7 @@ export function openMaculaVersePanel({
     dbStatus = st;
     bundle = res;
     externalDbs = Array.isArray(extList) ? extList : [];
+    probeSectionAvailability();
 
     if (bundle && bundle.edition) activeEdition = bundle.edition;
 
@@ -3094,8 +3234,8 @@ export function openMaculaVersePanel({
   }
 
   function buildOpenSectionHeaderHtml() {
-    const subs = macSubFunctionsFor(activeFunction, isNT);
-    if (subs.length < 2 || sectionClosed) return '';
+    const subs = visibleSubFunctions();
+    if (!subs.length || sectionClosed) return '';
     const sf = currentSubFunction();
     if (!sf) return '';
     return `
@@ -3106,8 +3246,8 @@ export function openMaculaVersePanel({
   }
 
   function buildSectionListHtml() {
-    const subs = macSubFunctionsFor(activeFunction, isNT);
-    if (subs.length < 2) return '';
+    const subs = visibleSubFunctions();
+    if (!subs.length) return '';
     const sf = currentSubFunction();
     const closed = sectionClosed ? subs : subs.filter((x) => !sf || x.id !== sf.id);
     if (!closed.length) return '';
@@ -3197,6 +3337,7 @@ export function openMaculaVersePanel({
 
   function render() {
     if (destroyed) return;
+    if (!loading) ensureOpenSectionVisible();
     const isExternalActive = activeSourceId !== 'clear_bible';
     const hasClearBible = Boolean(bundle && bundle.available);
     const hasAnyDb = hasClearBible || externalDbs.length > 0;
@@ -3224,7 +3365,9 @@ export function openMaculaVersePanel({
     ` : '';
 
     if (sectionClosed && overflowView !== 'fontes') {
-      bodyHtml = sacrificesRedirectHtml;
+      bodyHtml = sacrificesRedirectHtml + (!visibleSubFunctions().length && hasAnyDb
+        ? '<div class="mac-card" style="color:var(--text-muted);">Nenhum recurso desta aplicação tem conteúdo nesta passagem.</div>'
+        : '');
     } else if (loading) {
       bodyHtml = '<div class="mac-card" style="text-align:center;padding:24px;">Consultando base do Texto Original off-line...</div>';
     } else if (overflowView === 'fontes') {
