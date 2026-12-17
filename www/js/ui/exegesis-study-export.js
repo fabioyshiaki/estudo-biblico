@@ -1,49 +1,14 @@
 /**
- * Modelos, Estilos, Sumário Automático e Motor de Impressão / Salvar PDF
+ * Estilos, Sumário Automático e Motor de Impressão / Salvar PDF
  * para a aplicação "Estudo" da Exegese (v1.0).
  */
 
+// Sem modelos preenchidos (pedido do Fabio, 17/12/2026): só o em branco.
 export const STUDY_TEMPLATES = Object.freeze([
   {
     id: 'blank',
     label: 'Em branco',
     html: '<p><br></p>'
-  },
-  {
-    id: 'exegetical',
-    label: 'Estudo Exegético Completo',
-    html:
-      '<h1>Título do Estudo Exegético</h1>' +
-      '<p><strong>Texto-base:</strong> (Insira a passagem pelo botão Bíblia)</p>' +
-      '<h2>1. Contexto Histórico e Literário</h2><p>Autor, destinatários, época e propósito do livro.</p>' +
-      '<h2>2. Análise Estrutural e Sintática</h2><p>Divisões do texto, conectores lógicos e paralelismos.</p>' +
-      '<h2>3. Estudo de Termos no Original (Hebraico / Grego)</h2>' +
-      '<table><thead><tr><th>Termo</th><th>Strong / Lema</th><th>Sentido no Contexto</th></tr></thead>' +
-      '<tbody><tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr></tbody></table>' +
-      '<h2>4. Síntese Teológica e Referências Cruzadas</h2><p>Conexões com o restante das Escrituras.</p>' +
-      '<h2>5. Aplicação Prática</h2><p>Implicações para a fé e a vida cristã.</p>'
-  },
-  {
-    id: 'sermon',
-    label: 'Esboço de Sermão / Pregação',
-    html:
-      '<h1>Tema da Mensagem</h1>' +
-      '<p><strong>Texto principal:</strong> &nbsp; | &nbsp; <strong>Objetivo:</strong> &nbsp;</p>' +
-      '<h2>Introdução</h2><p>Gancho inicial, contexto da passagem e proposição central.</p>' +
-      '<h2>1. Primeiro Ponto</h2><p>Explicação bíblica, ilustração e aplicação.</p>' +
-      '<h2>2. Segundo Ponto</h2><p>Explicação bíblica, ilustração e aplicação.</p>' +
-      '<h2>3. Terceiro Ponto</h2><p>Explicação bíblica, ilustração e aplicação.</p>' +
-      '<h2>Conclusão e Apelo</h2><p>Síntese final e chamado prático.</p>'
-  },
-  {
-    id: 'thematic',
-    label: 'Estudo Temático / Doutrinário',
-    html:
-      '<h1>Doutrina / Tema</h1>' +
-      '<h2>1. Definição Bíblica</h2><p>Resumo claro do conceito.</p>' +
-      '<h2>2. No Antigo Testamento</h2><ul><li>Passagem e observação</li></ul>' +
-      '<h2>3. No Novo Testamento</h2><ul><li>Passagem e observação</li></ul>' +
-      '<h2>4. Síntese e Perguntas para Discussão</h2><ol><li>Pergunta 1</li></ol>'
   }
 ]);
 

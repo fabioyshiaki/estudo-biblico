@@ -64,6 +64,7 @@ export function renderLeftPaneHtml({
             <strong style="font-size:12.8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${s.pinned ? '★ ' : ''}${escapeHtml(s.title)}</strong>
             <span style="font-size:11px;color:var(--we-muted);">${new Date(s.updatedAt || Date.now()).toLocaleDateString('pt-BR')}</span>
           </button>
+          <button type="button" class="we-study-rename" data-we-rename-doc="${escapeHtml(s.id)}" title="Renomear estudo" aria-label="Renomear estudo ${escapeHtml(s.title)}">&#9998;</button>
           <button type="button" class="we-study-del" data-we-del-doc="${escapeHtml(s.id)}" title="Excluir estudo" aria-label="Excluir estudo ${escapeHtml(s.title)}">&times;</button>
         </div>
       `).join('') || '<div style="font-size:12px;color:var(--we-muted);padding:8px;">Nenhum estudo encontrado.</div>'}

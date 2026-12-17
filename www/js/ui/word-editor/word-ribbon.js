@@ -64,7 +64,7 @@ export function renderFileMenuHtml({ ribbonMode, ribbonSubmenuOpen, leftPaneOpen
         </div>` : ''}
         <div class="we-file-sep"></div>
         ${item('toggle-left', ICO.list, leftPaneOpen ? 'Ocultar Meus Estudos e Navegação' : 'Meus Estudos e Navegação')}
-        ${item('open-backstage', ICO.open, 'Modelos, informações e exportação…')}
+        ${item('open-backstage', ICO.open, 'Informações e exportação…')}
       </div>
   `;
 }
@@ -466,7 +466,7 @@ export function renderBackstageHtml({ doc, tab = 'new', stats }) {
   if (tab === 'new') {
     content = `
       <h3 style="margin:0;">Novo Documento</h3>
-      <p style="margin:0;font-size:13px;color:var(--we-muted);">Escolha um modelo estruturado ou comece em branco.</p>
+      <p style="margin:0;font-size:13px;color:var(--we-muted);">O estudo novo abre sempre em branco e pede um título antes de abrir.</p>
       <div class="we-bs-grid">
         ${WORD_TEMPLATES.map((t) => `
           <button type="button" class="we-bs-card" data-bs-tpl="${t.id}">

@@ -647,7 +647,7 @@ export function openExegesisModal({
       });
       menuHostEl.querySelector('#exg-st-new')?.addEventListener('click', () => {
         closeDropdowns();
-        if (primaryCtrl && primaryCtrl.createNewStudy) primaryCtrl.createNewStudy('exegetical');
+        if (primaryCtrl && primaryCtrl.createNewStudy) primaryCtrl.createNewStudy();
       });
       menuHostEl.querySelector('#exg-st-pdf')?.addEventListener('click', () => {
         closeDropdowns();

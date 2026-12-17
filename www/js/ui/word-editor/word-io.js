@@ -1,5 +1,5 @@
 /**
- * Persistência, migração, modelos, histórico de versões, importação (.docx, .html, .md, .txt)
+ * Persistência, migração, histórico de versões, importação (.docx, .html, .md, .txt)
  * e exportação (PDF/Impressão, DOCX/DOC, HTML, Markdown, TXT) do Editor Word da Exegese.
  */
 
@@ -34,51 +34,16 @@ export const DOC_THEMES = Object.freeze([
   { id: 'seminary', label: 'Seminário & Exegese', font: '"Noto Serif", Georgia, serif', headingFont: '"Noto Serif", Georgia, serif', accent: '#7c2d12' }
 ]);
 
+// Sem modelos preenchidos (pedido do Fabio, 17/12/2026): estudo novo abre
+// sempre em branco. O catálogo guarda só o documento em branco; os modelos
+// estruturados (exegético, sermão, fichamento) foram apagados daqui para
+// não voltarem em nenhum caminho de criação.
 export const WORD_TEMPLATES = Object.freeze([
   {
     id: 'blank',
     label: 'Documento em Branco',
     desc: 'Folha limpa pronta para começar do zero.',
     html: '<p><br></p>'
-  },
-  {
-    id: 'exegetical',
-    label: 'Estudo Exegético Estruturado',
-    desc: 'Contexto, análise sintática, termos no original e síntese.',
-    html:
-      '<h1>Título do Estudo Exegético</h1>' +
-      '<p><strong>Texto-base:</strong> (Insira a passagem pelo botão Bíblia na aba Inserir)</p>' +
-      '<h2>1. Contexto Histórico e Literário</h2><p>Autor, destinatários, data e propósito do livro.</p>' +
-      '<h2>2. Análise Estrutural e Sintática</h2><p>Divisões do texto, conectores lógicos e paralelismos.</p>' +
-      '<h2>3. Estudo de Termos no Original (Hebraico / Grego)</h2>' +
-      '<table><thead><tr><th>Termo</th><th>Strong / Lema</th><th>Sentido no Contexto</th></tr></thead>' +
-      '<tbody><tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr></tbody></table>' +
-      '<h2>4. Síntese Teológica e Referências Cruzadas</h2><p>Conexões com o restante das Escrituras.</p>' +
-      '<h2>5. Aplicação Prática</h2><p>Implicações para a fé e a vida cristã.</p>'
-  },
-  {
-    id: 'sermon',
-    label: 'Esboço de Sermão / Aula',
-    desc: 'Introdução, pontos principais, ilustrações e conclusão.',
-    html:
-      '<h1>Tema da Mensagem / Aula</h1>' +
-      '<p><strong>Texto principal:</strong> &nbsp; | &nbsp; <strong>Objetivo:</strong> &nbsp;</p>' +
-      '<h2>Introdução</h2><p>Contexto da passagem e proposição central.</p>' +
-      '<h2>1. Primeiro Ponto</h2><p>Explicação bíblica, ilustração e aplicação.</p>' +
-      '<h2>2. Segundo Ponto</h2><p>Explicação bíblica, ilustração e aplicação.</p>' +
-      '<h2>3. Terceiro Ponto</h2><p>Explicação bíblica, ilustração e aplicação.</p>' +
-      '<h2>Conclusão e Aplicação</h2><p>Síntese final e chamado prático.</p>'
-  },
-  {
-    id: 'reading_notes',
-    label: 'Fichamento de Leitura',
-    desc: 'Resumo analítico, citações-chave e observações críticas.',
-    html:
-      '<h1>Fichamento de Obra / Comentário</h1>' +
-      '<p><strong>Obra / Autor:</strong> &nbsp; | &nbsp; <strong>Capítulos / Páginas:</strong> &nbsp;</p>' +
-      '<h2>Tese Central</h2><p>Resumo objetivo do argumento principal do autor.</p>' +
-      '<h2>Citações Relevantes</h2><blockquote><p>“Insira aqui uma citação marcante com página ou referência.”</p></blockquote>' +
-      '<h2>Avaliação Crítica e Aplicações</h2><ul><li>Ponto forte / contribuição</li><li>Observação exegética ou contraponto</li></ul>'
   }
 ]);
 
@@ -131,8 +96,9 @@ export function normalizeStudyDoc(raw) {
   };
 }
 
-export function createStudyDoc(title = 'Novo Estudo Bíblico', templateId = 'blank') {
-  const tpl = WORD_TEMPLATES.find((t) => t.id === templateId) || WORD_TEMPLATES[0];
+export function createStudyDoc(title = 'Novo Estudo Bíblico') {
+  // Sempre em branco: nenhum modelo preenchido, venha o pedido de onde vier.
+  const tpl = WORD_TEMPLATES[0];
   return normalizeStudyDoc({
     id: genDocId(),
     title,
@@ -184,7 +150,7 @@ export function loadAndMergeRichStudies() {
   } catch (_) { /* noop */ }
 
   if (!saved.length) {
-    saved.push(createStudyDoc('Novo Estudo Bíblico', 'exegetical'));
+    saved.push(createStudyDoc('Novo Estudo Bíblico'));
   }
 
   saved.sort((a, b) => (Number(b.pinned) - Number(a.pinned)) || (b.updatedAt - a.updatedAt));

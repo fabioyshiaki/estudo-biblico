@@ -150,12 +150,50 @@ export function mountExegesisStudyEditor({
     }
     studies = studies.filter((s) => s.id !== target.id);
     deleteStructuredStudySource(target.sourceStructuredId);
-    if (!studies.length) studies.push(createStudyDoc('Novo Estudo Bíblico', 'blank'));
+    if (!studies.length) studies.push(createStudyDoc('Novo Estudo Bíblico'));
     if (wasActive) activeStudyId = studies[0].id;
     saveRichStudies(studies);
     onStateChange({ activeStudyId }); // atualiza título e contagem "Estudos (n)" da 2.ª caixa
     render();
     onToast('Estudo excluído.');
+    return true;
+  }
+
+  // Estudo novo: sempre em branco e sempre pedindo o título antes de abrir
+  // (pedido do Fabio, 17/12/2026). Cancelar ou deixar o nome vazio não cria.
+  function createBlankStudy() {
+    const name = window.prompt('Título do novo estudo:', '');
+    if (name === null) return false; // cancelou: nada é criado
+    const title = name.trim();
+    if (!title) { onToast('Dê um título ao estudo para criá-lo.'); return false; }
+    persistNow(true); // salva o estudo aberto antes de trocar
+    const fresh = createStudyDoc(title);
+    studies.unshift(fresh);
+    activeStudyId = fresh.id;
+    saveRichStudies(studies);
+    onStateChange({ activeStudyId }); // título na 1.ª caixa e contagem "Estudos (n)"
+    render();
+    onToast(`Estudo "${title}" criado em branco.`);
+    return true;
+  }
+
+  // Renomeia um estudo da lista (lápis no cartão de Meus Estudos). Nome
+  // vazio ou cancelar não salva nada; se for o aberto, a 1.ª caixa acompanha.
+  function renameStudyById(id) {
+    const target = studies.find((x) => x.id === id);
+    if (!target) return false;
+    const name = window.prompt('Novo título do estudo:', target.title || '');
+    if (name === null) return false; // cancelou
+    const title = name.trim();
+    if (!title) { onToast('O título não pode ficar vazio.'); return false; }
+    if (title === target.title) return false;
+    persistNow(false); // grava as edições do aberto antes de mexer na lista
+    target.title = title;
+    target.updatedAt = Date.now();
+    saveRichStudies(studies);
+    onStateChange({ activeStudyId }); // 1.ª caixa mostra o novo título se era o aberto
+    render();
+    onToast(`Estudo renomeado para "${title}".`);
     return true;
   }
 
@@ -432,16 +470,7 @@ export function mountExegesisStudyEditor({
     if (act === 'toggle-left') { leftPaneOpen = !leftPaneOpen; render(); return; }
     if (act === 'close-left') { leftPaneOpen = false; render(); return; }
     if (act === 'close-right') { rightPaneMode = ''; render(); return; }
-    if (act === 'new-doc') {
-      persistNow(true);
-      const fresh = createStudyDoc('Novo Estudo Bíblico', 'blank');
-      studies.unshift(fresh);
-      activeStudyId = fresh.id;
-      saveRichStudies(studies);
-      render();
-      onToast('Novo documento criado.');
-      return;
-    }
+    if (act === 'new-doc') { createBlankStudy(); return; }
     if (act === 'open-import') { refreshRibbonOnly(); containerEl.querySelector('#we-import-file')?.click(); return; }
     if (act === 'save-now') { persistNow(true); refreshRibbonOnly(); onToast('Documento salvo.'); return; }
     if (act === 'save-as') {
@@ -1018,6 +1047,10 @@ export function mountExegesisStudyEditor({
       if (window.innerWidth <= 960) leftPaneOpen = false;
       render();
     }));
+    scopeEl.querySelectorAll('[data-we-rename-doc]').forEach((b) => b.addEventListener('click', (ev) => {
+      ev.stopPropagation(); // o lápis renomeia, não abre o estudo
+      renameStudyById(b.getAttribute('data-we-rename-doc'));
+    }));
     scopeEl.querySelectorAll('[data-we-del-doc]').forEach((b) => b.addEventListener('click', (ev) => {
       ev.stopPropagation(); // o × exclui, não abre o estudo
       deleteStudyById(b.getAttribute('data-we-del-doc'));
@@ -1112,13 +1145,8 @@ export function mountExegesisStudyEditor({
       bs.addEventListener('click', (ev) => { if (ev.target === bs) { backstageOpen = false; render(); } });
       bs.querySelectorAll('[data-bs-tab]').forEach((b) => b.addEventListener('click', () => { backstageTab = b.getAttribute('data-bs-tab'); render(); }));
       bs.querySelectorAll('[data-bs-tpl]').forEach((b) => b.addEventListener('click', () => {
-        persistNow(true);
-        const tplId = b.getAttribute('data-bs-tpl');
-        const fresh = createStudyDoc(tplId === 'blank' ? 'Novo Estudo Bíblico' : b.querySelector('strong')?.textContent || 'Novo Estudo', tplId);
-        studies.unshift(fresh);
-        activeStudyId = fresh.id;
-        backstageOpen = false;
-        saveRichStudies(studies);
+        // Só existe o em branco; criar pede o título como em qualquer caminho.
+        if (createBlankStudy()) backstageOpen = false;
         render();
       }));
       bs.querySelectorAll('[data-bs-restore]').forEach((b) => b.addEventListener('click', () => {
@@ -1172,7 +1200,7 @@ export function mountExegesisStudyEditor({
       try {
         const res = await importDocumentFile(file);
         persistNow(true);
-        const imported = createStudyDoc(res.title, 'blank');
+        const imported = createStudyDoc(res.title);
         imported.html = res.html;
         studies.unshift(imported);
         activeStudyId = imported.id;
@@ -1392,13 +1420,8 @@ export function mountExegesisStudyEditor({
 
   return {
     refresh: () => { studies = loadAndMergeRichStudies(); render(); },
-    createNewStudy(templateId = 'blank') {
-      persistNow(true);
-      const fresh = createStudyDoc('Novo Estudo Bíblico', templateId);
-      studies.unshift(fresh);
-      activeStudyId = fresh.id;
-      saveRichStudies(studies);
-      leftPaneOpen = false;
+    createNewStudy() {
+      if (createBlankStudy()) leftPaneOpen = false;
       render();
     },
     toggleStudiesList() {

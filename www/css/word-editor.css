@@ -1156,7 +1156,7 @@
   border-color: var(--we-accent);
   background: var(--we-accent-soft);
 }
-/* Cartão de estudo salvo: abrir à esquerda, × de excluir no canto */
+/* Cartão de estudo salvo: abrir à esquerda, lápis de renomear e × de excluir no canto */
 .we-study-card {
   flex-direction: row;
   align-items: stretch;
@@ -1176,6 +1176,28 @@
   font-family: inherit;
   text-align: left;
   cursor: pointer;
+}
+.we-study-rename {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--we-muted);
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.we-study-rename:hover,
+.we-study-rename:active {
+  background: var(--we-accent-soft);
+  color: var(--we-accent);
 }
 .we-study-del {
   flex: 0 0 auto;
