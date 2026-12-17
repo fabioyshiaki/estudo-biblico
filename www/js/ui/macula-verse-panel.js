@@ -616,6 +616,12 @@ export function ensureMaculaPanelStyles() {
       color: var(--accent, #274c77);
       font-weight: 800;
     }
+    .mac-section-list--open {
+      border-top: 0;
+    }
+    .mac-section-list--open .mac-section-row.is-open .mac-section-chevron {
+      color: var(--accent, #274c77);
+    }
     .mac-section-chevron {
       color: var(--text-muted, #5a616a);
       font-size: 16px;
@@ -1509,6 +1515,11 @@ export function openMaculaVersePanel({
   // Visão aberta pelo menu ⋮ ('' | 'traduzir-pt' | 'fontes'); não é
   // função e não aparece na linha de abas.
   let overflowView = '';
+  // Seção recolhida pelo toque no cabeçalho aberto: nenhuma seção
+  // aberta e a lista volta à ordem original. Preservado ao trocar
+  // de versículo/palavra/fonte.
+  let sectionClosed = false;
+  let pendingSectionScroll = false;
   if (initialFunction === 'traduzir') {
     if (initialSubFunction === 'fontes') {
       overflowView = 'fontes';
@@ -1805,8 +1816,19 @@ export function openMaculaVersePanel({
   async function selectSubFunction(nextSubFunction) {
     if (destroyed || !macFindSubFunction(activeFunction, nextSubFunction, isNT)) return;
     overflowView = '';
-    activeSubFunction = nextSubFunction;
     pendingSacrificesRedirect = false;
+    // Tocar na seção aberta recolhe: tudo volta à ordem original.
+    if (!sectionClosed && currentSubFunction() && currentSubFunction().id === nextSubFunction) {
+      sectionClosed = true;
+      pendingSectionScroll = true;
+      render();
+      return;
+    }
+    // A anterior volta ao lugar dela na lista fechada e a nova
+    // sobe: o cabeçalho dela fica acima do conteúdo aberto.
+    sectionClosed = false;
+    activeSubFunction = nextSubFunction;
+    pendingSectionScroll = true;
     await openCurrentSubFunction();
   }
 
@@ -1818,6 +1840,7 @@ export function openMaculaVersePanel({
       return;
     }
     overflowView = '';
+    sectionClosed = false;
     activeFunction = nextFunction;
     pendingSacrificesRedirect = false;
     // Primeira subfunção da função; a fonte atual é mantida se ela
@@ -3057,20 +3080,40 @@ export function openMaculaVersePanel({
     return `${buildSpeakersSectionHtml()}${buildConditionalsSectionHtml()}${isNT ? buildClearBibleCriticismSectionHtml(bundle && bundle.editionDiff) : ''}`;
   }
 
-  // Design 1: sem fileiras de função/subfunção. As seções da
-  // aplicação são linhas recolhíveis abaixo do conteúdo; a aberta
-  // vem marcada. Só o seletor de fonte da tarefa fica no topo.
+  // Design 1: sem fileiras de função/subfunção. A seção aberta
+  // sobe: o cabeçalho dela fica imediatamente acima do conteúdo
+  // aberto, no topo da área de seções; as fechadas ficam abaixo do
+  // conteúdo, na ordem original. Ao trocar, a anterior volta ao
+  // lugar dela e a nova sobe; tocar na aberta recolhe tudo.
+  function buildSectionRowHtml(x, isOpen) {
+    return `
+          <button type="button" class="mac-section-row${isOpen ? ' is-open' : ''}" data-mac-subfunction="${escapeHtml(x.id)}" aria-expanded="${isOpen ? 'true' : 'false'}">
+            <span>${escapeHtml(x.label)}</span>
+            <span class="mac-section-chevron">${isOpen ? '▾' : '›'}</span>
+          </button>`;
+  }
+
+  function buildOpenSectionHeaderHtml() {
+    const subs = macSubFunctionsFor(activeFunction, isNT);
+    if (subs.length < 2 || sectionClosed) return '';
+    const sf = currentSubFunction();
+    if (!sf) return '';
+    return `
+      <nav class="mac-section-list mac-section-list--open" aria-label="Seção aberta">
+        ${buildSectionRowHtml(sf, true)}
+      </nav>
+    `;
+  }
+
   function buildSectionListHtml() {
     const subs = macSubFunctionsFor(activeFunction, isNT);
     if (subs.length < 2) return '';
     const sf = currentSubFunction();
+    const closed = sectionClosed ? subs : subs.filter((x) => !sf || x.id !== sf.id);
+    if (!closed.length) return '';
     return `
       <nav class="mac-section-list" aria-label="Seções desta aplicação">
-        ${subs.map((x) => `
-          <button type="button" class="mac-section-row${sf && sf.id === x.id ? ' is-open' : ''}" data-mac-subfunction="${escapeHtml(x.id)}" aria-expanded="${sf && sf.id === x.id ? 'true' : 'false'}">
-            <span>${escapeHtml(x.label)}</span>
-            <span class="mac-section-chevron">${sf && sf.id === x.id ? '▾' : '›'}</span>
-          </button>`).join('')}
+        ${closed.map((x) => buildSectionRowHtml(x, false)).join('')}
       </nav>
     `;
   }
@@ -3166,7 +3209,8 @@ export function openMaculaVersePanel({
           : 'Análise do Texto Original (66 livros off-line)');
 
     const sectionListHtml = hasAnyDb ? buildSectionListHtml() : '';
-    const sourceBarHtml = buildSourcePillsHtml(hasClearBible);
+    const openSectionHeaderHtml = hasAnyDb && overflowView !== 'fontes' ? buildOpenSectionHeaderHtml() : '';
+    const sourceBarHtml = sectionClosed && overflowView !== 'fontes' ? '' : buildSourcePillsHtml(hasClearBible);
 
     const trHtml = buildTranslationDrawerHtml();
     let bodyHtml = '';
@@ -3179,7 +3223,9 @@ export function openMaculaVersePanel({
       </section>
     ` : '';
 
-    if (loading) {
+    if (sectionClosed && overflowView !== 'fontes') {
+      bodyHtml = sacrificesRedirectHtml;
+    } else if (loading) {
       bodyHtml = '<div class="mac-card" style="text-align:center;padding:24px;">Consultando base do Texto Original off-line...</div>';
     } else if (overflowView === 'fontes') {
       bodyHtml = `${sacrificesRedirectHtml}${buildInstalledSourcesHtml()}`;
@@ -3224,7 +3270,7 @@ export function openMaculaVersePanel({
 
         ${sourceBarHtml}
 
-        <div class="mac-body">${bodyHtml}${overflowView === 'fontes' ? '' : sectionListHtml}</div>
+        <div class="mac-body">${openSectionHeaderHtml}${bodyHtml}${overflowView === 'fontes' ? '' : sectionListHtml}</div>
 
         <div class="mac-foot">
           ${hasAnyDb ? buildAppShortcutsHtml() : ''}
@@ -3240,6 +3286,21 @@ export function openMaculaVersePanel({
     `;
 
     bindEvents();
+
+    // Ao abrir/trocar/recolher, leva o cabeçalho da seção (aberta
+    // no topo, ou a recolhida de volta na lista) para a vista.
+    if (pendingSectionScroll && !loading) {
+      pendingSectionScroll = false;
+      const sfNow = currentSubFunction();
+      const row = sfNow
+        ? backdrop.querySelector(`[data-mac-subfunction="${sfNow.id}"]`)
+        : null;
+      if (row && typeof row.scrollIntoView === 'function') {
+        window.requestAnimationFrame(() => {
+          if (!destroyed) row.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+      }
+    }
 
     // Rola automaticamente até a seção escolhida pelo menu da etiqueta Clear-Bible
     if (!loading && !isExternalActive && hasClearBible && pendingFocusSection) {
@@ -3503,6 +3564,7 @@ export function openMaculaVersePanel({
         activeTab = 'interlinear';
         activeFunction = 'palavra';
         activeSubFunction = 'interlinear';
+        sectionClosed = false;
         activeFocusSection = '';
 
         if (targetEd !== activeEdition) {
@@ -3556,6 +3618,7 @@ export function openMaculaVersePanel({
         activeTab = 'participants';
         activeFunction = 'frase';
         activeSubFunction = 'participantes';
+        sectionClosed = false;
         highlightedParticipantRef = refKey;
         render();
       });
