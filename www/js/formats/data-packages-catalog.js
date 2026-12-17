@@ -41,24 +41,25 @@ export function parseNaveRefs(text) {
  * são os mesmos da fonte, então favoritos/recentes antigos continuam.
  */
 function normalizeNavePt(rows) {
+  // Formato compacto do arquivo embutido (arrays, p/ caber no aplicativo):
+  // [id, nome, nomeOriginal, codigo, [[rotulo, rotuloOriginal, descricao, refsTexto], ...]]
+  // A versão completa legível, com descricaoOriginal e refs expandidas,
+  // é o banco entregue a Fabio (nave-topicos-ptbr.json).
   const records = (Array.isArray(rows) ? rows : []).map((row) => {
-    const subs = Array.isArray(row.subtopicos) ? row.subtopicos : [];
+    const subs = Array.isArray(row[4]) ? row[4] : [];
     const subtopics = subs.map((s) => ({
-      label: String(s.rotulo || ''),
-      labelOriginal: String(s.rotuloOriginal || ''),
-      description: String(s.descricao || ''),
-      descriptionOriginal: String(s.descricaoOriginal || ''),
-      refsText: String(s.refsTexto || ''),
-      refs: (Array.isArray(s.refs) ? s.refs : [])
-        .filter((r) => Array.isArray(r) && r.length >= 3)
-        .map((r) => ({ book: Number(r[0]), chapter: Number(r[1]), verse: Number(r[2]) }))
-        .filter((r) => r.book >= 1 && r.book <= 66 && r.chapter >= 1 && r.verse >= 1)
+      label: String(s[0] || ''),
+      labelOriginal: String(s[1] || ''),
+      description: String(s[2] || ''),
+      descriptionOriginal: '',
+      refsText: String(s[3] || ''),
+      refs: parseNaveRefs(s[3])
     }));
     return {
-      id: String(row.id),
-      name: String(row.nome || ''),
-      nameOriginal: String(row.nomeOriginal || ''),
-      code: String(row.codigo || ''),
+      id: String(row[0]),
+      name: String(row[1] || ''),
+      nameOriginal: String(row[2] || ''),
+      code: String(row[3] || ''),
       subtopics,
       refCount: subtopics.reduce((acc, s) => acc + s.refs.length, 0)
     };
@@ -74,7 +75,7 @@ export const DATA_PACKAGES_CATALOG = Object.freeze([
     sourceUrl: 'https://github.com/rdtaylorjr/ecce',
     license: 'Obra de Nave em domínio público (arquivos do JustVerses.com); tradução pt-BR do aplicativo',
     credit: "Orville J. Nave, Nave's Topical Bible; tradução para português com a ARC como padrão",
-    sizeBytes: 6346012,
+    sizeBytes: 2923638,
     recordCount: 4673,
     format: 'json',
     recordsPath: 'topicos',
