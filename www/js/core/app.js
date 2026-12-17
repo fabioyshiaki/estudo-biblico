@@ -239,7 +239,7 @@ import {
   sendSelectedTextToNote,
   sendSelectedTextToStudy
 } from '../ui/selection-notes-helper.js';
-import { initGlobalSplitScreen } from '../ui/global-split-screen.js';
+import { initGlobalSplitScreen, isInSplitPane } from '../ui/global-split-screen.js';
 
 appLogger.installGlobalHandlers();
 initGlobalSplitScreen();
@@ -2989,16 +2989,36 @@ async function bootstrap() {
   await syncPermissionAndData();
   await restoreInitialWorkspace();
 
-  setupDownloadInboxAutoSync({
-    onSourcesUpdated: handleInboxSourcesUpdated,
-    onPeopleUpdated: handleInboxPeopleUpdated,
-    onMaculaUpdated: handleInboxMaculaUpdated
-  });
+  // Fonte configurada no outro lado da tela dividida aparece neste:
+  // o store anuncia a mudança e aqui relê fontes/módulos do nativo.
+  try {
+    const splitSync = new BroadcastChannel('estudo_biblico_split_sync_v1');
+    let splitSyncTimer = 0;
+    splitSync.onmessage = (ev) => {
+      const data = ev && ev.data;
+      if (!data || data.type !== 'sources-changed') return;
+      if (data.from === (isInSplitPane() ? 'pane' : 'main')) return;
+      window.clearTimeout(splitSyncTimer);
+      splitSyncTimer = window.setTimeout(() => {
+        syncPermissionAndData().catch(() => {});
+      }, 250);
+    };
+  } catch (err) { /* sem BroadcastChannel: vale ao reabrir */ }
 
-  initEpubPdfQueueAutoResume();
-  initLibraryAiAutopilot();
+  // Tarefas de fundo rodam só no lado principal; no segundo lado elas
+  // duplicariam trabalho (inbox, filas, verificação de arquivos).
+  if (!isInSplitPane()) {
+    setupDownloadInboxAutoSync({
+      onSourcesUpdated: handleInboxSourcesUpdated,
+      onPeopleUpdated: handleInboxPeopleUpdated,
+      onMaculaUpdated: handleInboxMaculaUpdated
+    });
 
-  verifyAllFilesOnStartup({ force: true }).catch(() => {});
+    initEpubPdfQueueAutoResume();
+    initLibraryAiAutopilot();
+
+    verifyAllFilesOnStartup({ force: true }).catch(() => {});
+  }
 
   window.__APP_MAIN_LOADED__ = true;
 }

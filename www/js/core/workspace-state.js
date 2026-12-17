@@ -6,6 +6,26 @@
 
 const WORKSPACE_STORAGE_KEY = 'estudo_biblico_workspace_mem_v1';
 
+// Divisão de tela: o segundo lado compartilha fontes/configurações/dados,
+// mas a memória de telas (tela ativa, filtros, rolagens) é dele — fica na
+// sessionStorage do quadro, sem arrastar nem ser arrastada pelo principal.
+const IN_SPLIT_PANE = (() => {
+  try {
+    return typeof window !== 'undefined' &&
+      window.parent && window.parent !== window;
+  } catch (err) {
+    return false;
+  }
+})();
+
+function workspaceStorage() {
+  try {
+    return IN_SPLIT_PANE ? window.sessionStorage : window.localStorage;
+  } catch (err) {
+    return window.localStorage;
+  }
+}
+
 export const VALID_WORKSPACES = Object.freeze([
   'bible',
   'commentary',
@@ -133,7 +153,11 @@ function mergeSection(defObj, savedObj) {
 function loadInitialState() {
   const base = deepClone(DEFAULT_WORKSPACE_DATA);
   try {
-    const raw = window.localStorage.getItem(WORKSPACE_STORAGE_KEY);
+    let raw = workspaceStorage().getItem(WORKSPACE_STORAGE_KEY);
+    if (!raw && IN_SPLIT_PANE) {
+      // Primeira abertura do segundo lado: parte da memória do principal.
+      raw = window.localStorage.getItem(WORKSPACE_STORAGE_KEY);
+    }
     if (!raw) return base;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return base;
@@ -163,7 +187,7 @@ export function flushWorkspaceState() {
     saveTimer = null;
   }
   try {
-    window.localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(mem));
+    workspaceStorage().setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(mem));
   } catch (err) {
     // Ignora falha de cota no storage
   }

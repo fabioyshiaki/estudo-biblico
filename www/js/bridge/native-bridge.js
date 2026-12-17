@@ -2,7 +2,21 @@ import { appLogger } from '../core/logger.js';
 
 function getNativePlugin() {
   if (typeof window === 'undefined') return null;
-  const cap = window.Capacitor;
+  // Divisão de tela: o segundo lado roda num iframe e o Capacitor só
+  // injeta a ponte nativa no quadro principal. Sem herdar a ponte do
+  // pai, este lado caía no fallback web (sem fontes/módulos reais).
+  // O shim em index.html já copia window.Capacitor do pai; aqui fica a
+  // segunda linha de defesa, caso a injeção chegue depois do boot.
+  let cap = window.Capacitor;
+  if ((!cap || !cap.Plugins || !cap.Plugins.BibleCore) &&
+      window.parent && window.parent !== window) {
+    try {
+      if (window.parent.Capacitor) {
+        cap = window.parent.Capacitor;
+        window.Capacitor = cap;
+      }
+    } catch (err) { /* pai de outra origem: segue sem ponte */ }
+  }
   if (!cap || !cap.Plugins || !cap.Plugins.BibleCore) return null;
   return cap.Plugins.BibleCore;
 }

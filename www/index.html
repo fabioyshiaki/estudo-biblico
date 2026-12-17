@@ -5,6 +5,39 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <base href="/" />
   <title>Estudo Bíblico</title>
+  <script>
+    // Divisão de tela: o segundo lado é o MESMO aplicativo num iframe.
+    // O Capacitor injeta a ponte nativa (window.Capacitor) só no quadro
+    // principal; sem herdá-la, o segundo lado caía no fallback web, sem
+    // fontes/módulos registrados ("Nenhum módulo bíblico registrado").
+    // Herdar também localStorage/IndexedDB do quadro principal garante
+    // as mesmas configurações e os mesmos dados salvos nos dois lados.
+    (function inheritFromParentFrame() {
+      try {
+        if (!window.parent || window.parent === window) return;
+        var parentWin = window.parent;
+        if (parentWin.Capacitor) {
+          window.Capacitor = parentWin.Capacitor;
+        }
+        try {
+          if (parentWin.localStorage && window.localStorage !== parentWin.localStorage) {
+            Object.defineProperty(window, 'localStorage', {
+              value: parentWin.localStorage,
+              configurable: true
+            });
+          }
+        } catch (e) { /* mantém o localStorage próprio (mesma origem) */ }
+        try {
+          if (parentWin.indexedDB && window.indexedDB !== parentWin.indexedDB) {
+            Object.defineProperty(window, 'indexedDB', {
+              value: parentWin.indexedDB,
+              configurable: true
+            });
+          }
+        } catch (e) { /* mantém o IndexedDB próprio (mesma origem) */ }
+      } catch (e) { /* quadro de outra origem: nada a herdar */ }
+    })();
+  </script>
   <link rel="stylesheet" href="./css/tokens.css" />
   <link rel="stylesheet" href="./css/base.css" />
   <link rel="stylesheet" href="./css/topbar.css" />

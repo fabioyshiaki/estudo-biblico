@@ -5,6 +5,42 @@ import {
 } from '../formats/wikipedia-service.js';
 
 const STORAGE_KEY = 'estudo_biblico_v1_state';
+// Divisão de tela: o segundo lado é o mesmo aplicativo (mesmas fontes,
+// configurações e dados), mas navega por conta própria. A navegação dele
+// (modo, módulo ativo de cada área, livro/capítulo/versículo) fica na
+// sessionStorage do próprio quadro; preferências e overrides de módulo
+// são compartilhados e sincronizados entre os lados.
+const SPLIT_PANE_NAV_KEY = 'estudo_biblico_split_pane_nav_v1';
+const SPLIT_SYNC_CHANNEL = 'estudo_biblico_split_sync_v1';
+
+function isInSplitPane() {
+  try {
+    return typeof window !== 'undefined' &&
+      window.parent && window.parent !== window;
+  } catch (err) {
+    return false;
+  }
+}
+
+const IN_SPLIT_PANE = isInSplitPane();
+const SPLIT_INSTANCE_ID = IN_SPLIT_PANE ? 'pane' : 'main';
+
+let splitSyncChannel = null;
+try {
+  if (typeof BroadcastChannel !== 'undefined') {
+    splitSyncChannel = new BroadcastChannel(SPLIT_SYNC_CHANNEL);
+  }
+} catch (err) {
+  splitSyncChannel = null;
+}
+
+function broadcastSplitSync(message) {
+  try {
+    if (splitSyncChannel) {
+      splitSyncChannel.postMessage({ ...message, from: SPLIT_INSTANCE_ID });
+    }
+  } catch (err) { /* sincronização é reforço; o storage compartilhado vale */ }
+}
 
 export const READER_THEMES = Object.freeze([
   { id: 'light', label: 'Claro', isDark: false },
@@ -264,6 +300,21 @@ function compareModules(a, b, sortBy) {
 
 const persisted = loadPersisted();
 
+// Navegação inicial: no segundo lado, retoma a navegação dele nesta
+// sessão (fechar/reabrir a divisão); na primeira abertura, começa onde
+// o lado principal está. Configurações vêm sempre do estado compartilhado.
+const paneNav = (() => {
+  if (!IN_SPLIT_PANE) return null;
+  try {
+    const raw = window.sessionStorage.getItem(SPLIT_PANE_NAV_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch (err) {
+    return null;
+  }
+})();
+const initialNav = paneNav || persisted;
+
 const state = {
   hasStoragePermission: false,
   sources: [],
@@ -271,13 +322,13 @@ const state = {
   moduleOverrides: (persisted.moduleOverrides && typeof persisted.moduleOverrides === 'object')
     ? { ...persisted.moduleOverrides }
     : {},
-  activeMode: normalizeMode(persisted.activeMode),
-  activeModulePath: typeof persisted.activeModulePath === 'string' ? persisted.activeModulePath : '',
-  activeDictionaryPath: typeof persisted.activeDictionaryPath === 'string' ? persisted.activeDictionaryPath : '',
-  activeCommentaryPath: typeof persisted.activeCommentaryPath === 'string' ? persisted.activeCommentaryPath : '',
-  book: Number(persisted.book) > 0 ? Number(persisted.book) : 1,
-  chapter: Number(persisted.chapter) > 0 ? Number(persisted.chapter) : 1,
-  verse: Number(persisted.verse) > 0 ? Number(persisted.verse) : 1,
+  activeMode: normalizeMode(initialNav.activeMode),
+  activeModulePath: typeof initialNav.activeModulePath === 'string' ? initialNav.activeModulePath : '',
+  activeDictionaryPath: typeof initialNav.activeDictionaryPath === 'string' ? initialNav.activeDictionaryPath : '',
+  activeCommentaryPath: typeof initialNav.activeCommentaryPath === 'string' ? initialNav.activeCommentaryPath : '',
+  book: Number(initialNav.book) > 0 ? Number(initialNav.book) : 1,
+  chapter: Number(initialNav.chapter) > 0 ? Number(initialNav.chapter) : 1,
+  verse: Number(initialNav.verse) > 0 ? Number(initialNav.verse) : 1,
   prefs: mergePrefs(DEFAULT_PREFS, persisted.prefs || {}),
   booksCache: new Map(),
   chaptersCache: new Map()
@@ -306,16 +357,47 @@ function applyModuleOverride(mod) {
   };
 }
 
+function navigationSnapshot() {
+  return {
+    activeMode: state.activeMode,
+    activeModulePath: state.activeModulePath,
+    activeDictionaryPath: state.activeDictionaryPath,
+    activeCommentaryPath: state.activeCommentaryPath,
+    book: state.book,
+    chapter: state.chapter,
+    verse: state.verse
+  };
+}
+
 function persistNow() {
   try {
+    if (IN_SPLIT_PANE) {
+      // Navegação do segundo lado fica só na sessão dele; no estado
+      // compartilhado ele grava apenas configurações/overrides,
+      // preservando a navegação do lado principal como está no disco.
+      try {
+        window.sessionStorage.setItem(
+          SPLIT_PANE_NAV_KEY,
+          JSON.stringify(navigationSnapshot())
+        );
+      } catch (err) { /* sessão indisponível: navegação só em memória */ }
+      const shared = loadPersisted();
+      const payload = {
+        activeMode: shared.activeMode,
+        activeModulePath: shared.activeModulePath,
+        activeDictionaryPath: shared.activeDictionaryPath,
+        activeCommentaryPath: shared.activeCommentaryPath,
+        book: shared.book,
+        chapter: shared.chapter,
+        verse: shared.verse,
+        prefs: state.prefs,
+        moduleOverrides: state.moduleOverrides
+      };
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      return;
+    }
     const payload = {
-      activeMode: state.activeMode,
-      activeModulePath: state.activeModulePath,
-      activeDictionaryPath: state.activeDictionaryPath,
-      activeCommentaryPath: state.activeCommentaryPath,
-      book: state.book,
-      chapter: state.chapter,
-      verse: state.verse,
+      ...navigationSnapshot(),
       prefs: state.prefs,
       moduleOverrides: state.moduleOverrides
     };
@@ -324,6 +406,68 @@ function persistNow() {
     // Ignora caso storage esteja indisponível
   }
 }
+
+// Configuração mudada num lado vale para o outro: aplica prefs/overrides
+// vindos do outro lado sem tocar na navegação deste lado e sem ecoar.
+let applyingRemotePrefs = false;
+function applyRemoteSharedState(shared) {
+  if (!shared || typeof shared !== 'object') return;
+  const nextPrefs = mergePrefs(DEFAULT_PREFS, shared.prefs || {});
+  const nextOverrides = (shared.moduleOverrides && typeof shared.moduleOverrides === 'object')
+    ? { ...shared.moduleOverrides }
+    : {};
+  const prefsChanged = JSON.stringify(nextPrefs) !== JSON.stringify(state.prefs);
+  const overridesChanged =
+    JSON.stringify(nextOverrides) !== JSON.stringify(state.moduleOverrides);
+  if (!prefsChanged && !overridesChanged) return;
+  applyingRemotePrefs = true;
+  try {
+    state.prefs = nextPrefs;
+    state.moduleOverrides = nextOverrides;
+    eventBus.emit(EVENTS.PREFS_CHANGED, store.getPrefs());
+  } finally {
+    applyingRemotePrefs = false;
+  }
+}
+
+function sourcesSignature(sources, modules) {
+  const src = Array.isArray(sources) ? sources : [];
+  const mods = Array.isArray(modules) ? modules : [];
+  if (!src.length && !mods.length) return '';
+  const srcPart = src.map((s) => String((s && (s.path || s.id)) || '')).join('|');
+  const modPart = mods
+    .map((m) => `${(m && m.path) || ''}:${(m && m.isFavorite) ? 1 : 0}`)
+    .join('|');
+  return `${srcPart}#${modPart}`;
+}
+
+function announceSharedStateChanged() {
+  if (applyingRemotePrefs) return;
+  broadcastSplitSync({
+    type: 'shared-state',
+    prefs: state.prefs,
+    moduleOverrides: state.moduleOverrides
+  });
+}
+
+if (splitSyncChannel) {
+  splitSyncChannel.onmessage = (ev) => {
+    const data = ev && ev.data;
+    if (!data || data.from === SPLIT_INSTANCE_ID) return;
+    if (data.type === 'shared-state') {
+      applyRemoteSharedState(data);
+    }
+  };
+}
+
+try {
+  window.addEventListener('storage', (ev) => {
+    if (!ev || ev.key !== STORAGE_KEY || !ev.newValue) return;
+    try {
+      applyRemoteSharedState(JSON.parse(ev.newValue));
+    } catch (err) { /* valor ilegível: mantém o estado atual */ }
+  });
+} catch (err) { /* sem evento de storage neste ambiente */ }
 
 export const store = {
   getState() {
@@ -383,6 +527,7 @@ export const store = {
       state.moduleOverrides[p] = { abbr: cleanAbbr, title: cleanTitle };
     }
     persistNow();
+    announceSharedStateChanged();
     eventBus.emit(EVENTS.PREFS_CHANGED, this.getPrefs());
   },
 
@@ -391,6 +536,7 @@ export const store = {
     if (!p || !state.moduleOverrides[p]) return;
     delete state.moduleOverrides[p];
     persistNow();
+    announceSharedStateChanged();
     eventBus.emit(EVENTS.PREFS_CHANGED, this.getPrefs());
   },
 
@@ -417,12 +563,15 @@ export const store = {
   updatePrefs(partial) {
     state.prefs = mergePrefs(state.prefs, partial);
     persistNow();
+    announceSharedStateChanged();
     eventBus.emit(EVENTS.PREFS_CHANGED, this.getPrefs());
   },
 
   setSourcesAndModules(sources, modules) {
+    const prevSignature = sourcesSignature(state.sources, state.modules);
     state.sources = Array.isArray(sources) ? sources : [];
     state.modules = Array.isArray(modules) ? modules : [];
+    const nextSignature = sourcesSignature(state.sources, state.modules);
 
     let changed = false;
 
@@ -455,6 +604,13 @@ export const store = {
       sources: state.sources,
       modules: state.modules
     });
+
+    // Fonte configurada num lado aparece no outro: avisa só quando a
+    // lista muda de verdade (o outro lado relê do nativo; ao reler a
+    // mesma lista, a assinatura não muda e não há eco/laço).
+    if (nextSignature !== prevSignature && prevSignature !== '') {
+      broadcastSplitSync({ type: 'sources-changed' });
+    }
   },
 
   setModulesOnly(modules) {

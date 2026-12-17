@@ -16,7 +16,11 @@
  *   qualquer aplicação, aplicação dentro de aplicação, configuração ou
  *   janela pode ser aberta nele, com barra superior própria. Ao abrir
  *   pela primeira vez, o menu de recursos dele é acionado para Fabio
- *   escolher o que abrir.
+ *   escolher o que abrir. É o MESMO aplicativo, não um novo: herda a
+ *   ponte nativa do Capacitor e o armazenamento do quadro principal
+ *   (shim em index.html + native-bridge.js), então enxerga as mesmas
+ *   fontes/módulos, configurações e dados salvos; só a navegação de
+ *   cada lado é independente (store.js).
  * - Retrato: um painel em cima, outro embaixo. Paisagem: lado a lado.
  *   Girar o tablet reorganiza mantendo as duas telas e a proporção.
  * - Divisor arrastável ajusta a proporção (persistida); botões no
@@ -51,6 +55,10 @@ function isInsideSplitPane() {
   } catch (err) {
     return true;
   }
+}
+
+export function isInSplitPane() {
+  return isInsideSplitPane();
 }
 
 function isPortrait() {
