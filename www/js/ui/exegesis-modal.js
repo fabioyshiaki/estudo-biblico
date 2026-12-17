@@ -404,6 +404,27 @@ export function openExegesisModal({
     return docked ? getWorkspaceTopbarAnchorTop() : 56;
   }
 
+  // Menu da 2ª caixa (Notas/Estudo) ancorado à própria caixa: borda
+  // esquerda alinhada à dela e largura igual à dela, como o menu da
+  // 1ª caixa. Antes era right:10px com largura fixa de 320px, então
+  // o menu colava na borda da tela, deslocado da caixa que o abre
+  // (apontado pelo Fabio em 17/12/2026). Largura mínima só para o
+  // conteúdo caber em tela estreita, sem vazar da tela.
+  function getSecondaryMenuStyle() {
+    const topPx = getMenuAnchorTop();
+    const rect = document.getElementById('btn-ws-top-secondary')?.getBoundingClientRect();
+    if (!rect) return `top:${topPx}px;right:10px;`;
+    const widthPx = Math.round(Math.min(
+      Math.max(rect.width, 240),
+      Math.max(200, window.innerWidth - 20)
+    ));
+    const leftPx = Math.max(10, Math.min(
+      Math.round(rect.left),
+      window.innerWidth - widthPx - 10
+    ));
+    return `top:${topPx}px;left:${leftPx}px;width:${widthPx}px;`;
+  }
+
   function closeDropdowns() {
     activeDropdown = '';
     if (menuHostEl) menuHostEl.innerHTML = '';
@@ -582,10 +603,9 @@ export function openExegesisModal({
       }
       activeDropdown = 'secondary';
       syncUnifiedTopbar();
-      const topPx = getMenuAnchorTop();
       menuHostEl.innerHTML = `
         <div class="exg-menu-backdrop" id="exg-menu-bg"></div>
-        <div class="exg-menu-panel" style="top:${topPx}px;right:10px;">
+        <div class="exg-menu-panel" style="${getSecondaryMenuStyle()}">
           <div class="exg-menu-sec">Notas</div>
           <button type="button" class="exg-menu-item" id="exg-notes-list"><span>Lista de notas</span></button>
           <button type="button" class="exg-menu-item" id="exg-notes-new"><span>+ Nova Nota</span></button>
@@ -610,10 +630,9 @@ export function openExegesisModal({
       }
       activeDropdown = 'secondary';
       syncUnifiedTopbar();
-      const topPx = getMenuAnchorTop();
       menuHostEl.innerHTML = `
         <div class="exg-menu-backdrop" id="exg-menu-bg"></div>
-        <div class="exg-menu-panel" style="top:${topPx}px;right:10px;">
+        <div class="exg-menu-panel" style="${getSecondaryMenuStyle()}">
           <div class="exg-menu-sec">Estudo</div>
           <button type="button" class="exg-menu-item" id="exg-st-list"><span>Meus Estudos</span></button>
           <button type="button" class="exg-menu-item" id="exg-st-new"><span>+ Novo Estudo</span></button>
