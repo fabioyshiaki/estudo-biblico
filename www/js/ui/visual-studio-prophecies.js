@@ -37,13 +37,29 @@ const EN_BOOK_TO_ID = {
   'jude': 65, 'revelation': 66, 'rev': 66
 };
 
-const EN_BOOK_KEYS_SORTED = Object.keys(EN_BOOK_TO_ID).sort((a, b) => b.length - a.length);
+const PT_BOOK_TO_ID = {
+  'genesis': 1, 'exodo': 2, 'levitico': 3, 'numeros': 4, 'deuteronomio': 5, 'josue': 6,
+  'juizes': 7, 'rute': 8, '1 samuel': 9, '2 samuel': 10, '1 reis': 11, '2 reis': 12,
+  '1 cronicas': 13, '2 cronicas': 14, 'esdras': 15, 'neemias': 16, 'ester': 17, 'jo': 18,
+  'salmos': 19, 'proverbios': 20, 'eclesiastes': 21, 'cantares de salomao': 22, 'canticos': 22,
+  'isaias': 23, 'jeremias': 24, 'lamentacoes': 25, 'ezequiel': 26, 'daniel': 27, 'oseias': 28,
+  'joel': 29, 'amos': 30, 'obadias': 31, 'jonas': 32, 'miqueias': 33, 'naum': 34,
+  'habacuque': 35, 'sofonias': 36, 'ageu': 37, 'zacarias': 38, 'malaquias': 39,
+  'mateus': 40, 'marcos': 41, 'lucas': 42, 'joao': 43, 'atos': 44, 'romanos': 45,
+  '1 corintios': 46, '2 corintios': 47, 'galatas': 48, 'efesios': 49, 'filipenses': 50,
+  'colossenses': 51, '1 tessalonicenses': 52, '2 tessalonicenses': 53, '1 timoteo': 54,
+  '2 timoteo': 55, 'tito': 56, 'filemom': 57, 'hebreus': 58, 'tiago': 59, '1 pedro': 60,
+  '2 pedro': 61, '1 joao': 62, '2 joao': 63, '3 joao': 64, 'judas': 65, 'apocalipse': 66
+};
+const BOOK_TO_ID = { ...EN_BOOK_TO_ID, ...PT_BOOK_TO_ID };
+function stripAccents(str) { return String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+const BOOK_KEYS_SORTED = Object.keys(BOOK_TO_ID).sort((a, b) => b.length - a.length);
 
 const STATUS_MAP = {
-  'Fulfilled': { id: 'fulfilled', label: 'Cumprida', color: '#059669' },
-  'Partially Fulfilled': { id: 'partial', label: 'Parcialmente Cumprida', color: '#d97706' },
-  'Future': { id: 'future', label: 'Futura / Pendente', color: '#7c3aed' },
-  'Disputed': { id: 'disputed', label: 'Debatida', color: '#0284c7' }
+  'Cumprida': { id: 'fulfilled', label: 'Cumprida', color: '#059669' },
+  'Parcialmente cumprida': { id: 'partial', label: 'Parcialmente Cumprida', color: '#d97706' },
+  'Futura': { id: 'future', label: 'Futura / Pendente', color: '#7c3aed' },
+  'Debatida': { id: 'disputed', label: 'Debatida', color: '#0284c7' }
 };
 
 const STATUS_SHORT_LABELS = {
@@ -54,21 +70,18 @@ const STATUS_SHORT_LABELS = {
 };
 
 const CATEGORY_MAP = {
-  'Messianic': { label: 'Messiânica', color: '#2563eb' },
-  'Judgment': { label: 'Juízo & Advertência', color: '#e11d48' },
-  'Israel': { label: 'Israel & Aliança', color: '#059669' },
-  'Gentile Nations': { label: 'Nações Gentias', color: '#d97706' },
-  'Second Coming': { label: 'Segunda Vinda', color: '#7c3aed' },
-  'Kingdom of God': { label: 'Reino de Deus', color: '#0d9488' },
-  'Holy Spirit': { label: 'Espírito Santo', color: '#0284c7' },
-  'Resurrection': { label: 'Ressurreição', color: '#9333ea' },
-  'Millennium': { label: 'Milênio', color: '#4f46e5' },
-  'New Heaven and New Earth': { label: 'Novos Céus e Nova Terra', color: '#0891b2' },
-  'Church': { label: 'Igreja & Missão', color: '#0f766e' },
-  'Jerusalem': { label: 'Jerusalém & Templo', color: '#b45309' },
-  'End Times': { label: 'Fim dos Tempos', color: '#7c3aed' },
-  'Covenant': { label: 'Aliança', color: '#059669' },
-  'Restoration': { label: 'Restauração', color: '#10b981' }
+  'Messiânica': { label: 'Messiânica', color: '#2563eb' },
+  'Juízo': { label: 'Juízo', color: '#e11d48' },
+  'Israel': { label: 'Israel', color: '#059669' },
+  'Nações Gentias': { label: 'Nações Gentias', color: '#d97706' },
+  'Segunda Vinda': { label: 'Segunda Vinda', color: '#7c3aed' },
+  'Reino de Deus': { label: 'Reino de Deus', color: '#0d9488' },
+  'Espírito Santo': { label: 'Espírito Santo', color: '#0284c7' },
+  'Ressurreição': { label: 'Ressurreição', color: '#9333ea' },
+  'Milênio': { label: 'Milênio', color: '#4f46e5' },
+  'Novos Céus e Nova Terra': { label: 'Novos Céus e Nova Terra', color: '#0891b2' },
+  'Igreja': { label: 'Igreja', color: '#0f766e' },
+  'Jerusalém': { label: 'Jerusalém', color: '#b45309' }
 };
 
 const TRADITION_PT = {
@@ -106,17 +119,17 @@ function translateStatus(rawStatus) {
   return STATUS_MAP[clean] || { id: 'other', label: clean || 'Outro', color: '#64748b' };
 }
 
-function parseEnglishBibleRef(rawRef) {
+function parseBibleRef(rawRef) {
   const str = String(rawRef || '').trim();
   if (!str) return null;
-  const lower = str.toLowerCase();
+  const lower = stripAccents(str).toLowerCase();
 
-  for (const key of EN_BOOK_KEYS_SORTED) {
+  for (const key of BOOK_KEYS_SORTED) {
     if (!lower.startsWith(key)) continue;
     const after = str.slice(key.length);
     if (after && !/^[\s.:]/.test(after)) continue;
 
-    const bookId = EN_BOOK_TO_ID[key];
+    const bookId = BOOK_TO_ID[key];
     const rest = after.replace(/^[\s.:]+/, '').trim();
     if (!rest) continue;
 
@@ -134,8 +147,8 @@ function parseEnglishBibleRef(rawRef) {
 function normalizeDataset(rawArray) {
   if (!Array.isArray(rawArray)) return [];
   return rawArray.map((item, idx) => {
-    const parsedMain = parseEnglishBibleRef(item.ref);
-    const bookId = parsedMain ? parsedMain.book : (EN_BOOK_TO_ID[String(item.book || '').toLowerCase()] || 0);
+    const parsedMain = parseBibleRef(item.ref);
+    const bookId = parsedMain ? parsedMain.book : (BOOK_TO_ID[stripAccents(item.book || '').toLowerCase()] || 0);
     const testament = bookId >= 40 ? 'NT' : (bookId >= 1 ? 'AT' : 'AT');
     const st = translateStatus(item.status);
     const cat = translateCategory(item.category);
@@ -143,7 +156,7 @@ function normalizeDataset(rawArray) {
     const prophetClean = String(item.prophet || 'Não informado').trim();
     const fulfList = Array.isArray(item.fulfillmentRefs)
       ? item.fulfillmentRefs.map((r) => {
-          const p = parseEnglishBibleRef(r);
+          const p = parseBibleRef(r);
           return p ? { isBible: true, ...p } : { isBible: false, label: String(r) };
         })
       : [];
@@ -178,7 +191,7 @@ function normalizeDataset(rawArray) {
       fourViews: item.fourViews && typeof item.fourViews === 'object' ? item.fourViews : null,
       fulfillmentRefs: fulfList,
       searchIndex: normalizeWordKey(
-        `${parsedMain ? parsedMain.ptLabel : ''} ${bookId ? getBookName(bookId) : ''} ${item.ref || ''} ${item.book || ''} ${prophetClean} ${cat.label} ${subClean} ${item.desc || ''} ${item.payneRef || ''} ${(Array.isArray(item.keywords) ? item.keywords.join(' ') : '')}`
+        `${parsedMain ? parsedMain.ptLabel : ''} ${bookId ? getBookName(bookId) : ''} ${item.ref || ''} ${item.book || ''} ${prophetClean} ${cat.label} ${subClean} ${item.desc || ''} ${item.text || ''} ${item.payneRef || ''} ${(Array.isArray(item.keywords) ? item.keywords.join(' ') : '')} ${item.original ? `${item.original.ref || ''} ${item.original.book || ''} ${item.original.prophet || ''} ${item.original.category || ''} ${item.original.sub || ''} ${item.original.desc || ''} ${(Array.isArray(item.original.keywords) ? item.original.keywords.join(' ') : '')}` : ''}`
       )
     };
   });
@@ -189,13 +202,13 @@ async function loadPropheciesDataset() {
   if (loadPromise) return loadPromise;
 
   loadPromise = (async () => {
-    const urls = ['./data/prophecies.json', 'data/prophecies.json', './assets/data/prophecies.json'];
+    const urls = ['./data/profecias-ptbr.json', 'data/profecias-ptbr.json', './assets/data/profecias-ptbr.json'];
     for (const url of urls) {
       try {
         const res = await fetch(url);
         if (!res.ok) continue;
         const json = await res.json();
-        const arr = Array.isArray(json) ? json : (Array.isArray(json && json.prophecies) ? json.prophecies : null);
+        const arr = Array.isArray(json) ? json : (Array.isArray(json && json.profecias) ? json.profecias : null);
         if (arr && arr.length) {
           cachedProphecies = normalizeDataset(arr);
           return cachedProphecies;
@@ -311,7 +324,7 @@ export function renderPropheciesTab(containerEl, {
       return '<section class="vs-card"><div class="vs-card-title">Explorador de Profecias</div><div style="font-size:13px;color:var(--text-muted);">Carregando base de profecias...</div></section>';
     }
     if (loadFailed || !allData.length) {
-      return '<section class="vs-card"><div class="vs-card-title">Base de Profecias indisponível</div><div style="font-size:13px;color:var(--text-muted);">Envie <code>www/data/prophecies.json</code> para ativar os filtros.</div></section>';
+      return '<section class="vs-card"><div class="vs-card-title">Explorador de Profecias</div><div style="font-size:13px;color:var(--text-muted);">Não foi possível ler o banco local de profecias traduzidas (padrão ARC).</div></section>';
     }
 
     return `
@@ -541,19 +554,23 @@ export function renderPropheciesTab(containerEl, {
     if (destroyed || !containerEl) return;
 
     if (loading) {
-      containerEl.innerHTML = '<section class="vs-progress-box"><div style="font-weight:700;">Carregando base de profecias (www/data/prophecies.json)...</div></section>';
+      containerEl.innerHTML = '<section class="vs-progress-box"><div style="font-weight:700;">Carregando base de profecias traduzida (padrão ARC)...</div></section>';
       return;
     }
 
     if (loadFailed || !allData.length) {
       containerEl.innerHTML = `
         <section class="vs-card">
-          <div class="vs-card-title">Base de Profecias não encontrada</div>
-          <p style="margin:0;color:var(--text-muted);line-height:1.5;">
-            Envie o arquivo <strong><code>prophecies.json</code></strong> para a pasta <strong><code>www/data/prophecies.json</code></strong> no GitHub e recompile o APK para ativar o catálogo completo nos Modos C (individual) e B (agrupado por tema).
+          <div class="vs-card-title">Base de Profecias indisponível</div>
+          <p style="margin:0 0 10px;color:var(--text-muted);line-height:1.5;">
+            Não foi possível ler o banco local de profecias traduzidas (padrão ARC). Verifique se o aplicativo foi atualizado por completo e tente de novo.
           </p>
+          <button type="button" class="vs-chip-btn" id="vs-prop-retry">Tentar de novo</button>
         </section>
       `;
+      containerEl.querySelector('#vs-prop-retry')?.addEventListener('click', () => {
+        cachedProphecies = null; loadPromise = null; loadFailed = false; loading = true; render(); loadData();
+      });
       return;
     }
 
@@ -723,9 +740,7 @@ export function renderPropheciesTab(containerEl, {
     });
   }
 
-  render();
-
-  if (loading) {
+  function loadData() {
     loadPropheciesDataset().then((res) => {
       if (destroyed) return;
       loading = false;
@@ -740,6 +755,10 @@ export function renderPropheciesTab(containerEl, {
       render();
     });
   }
+
+  render();
+
+  if (loading) loadData();
 
   return () => { destroyed = true; };
 }

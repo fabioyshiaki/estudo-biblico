@@ -66,7 +66,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
   ],
 
   directoryMap: {
-    'www/': ['index.html', 'build-info.js (gerado no build)', 'data/ (bases JSON geradas/embutidas como prophecies.json)'],
+    'www/': ['index.html', 'build-info.js (gerado no build)', 'data/ (bases JSON geradas/embutidas como profecias-ptbr.json e nave-topicos-ptbr.json)'],
     'www/css/ (ordem crítica em index.html)': [
       'tokens.css', 'base.css', 'topbar.css', 'reader.css', 'interlinear.css',
       'linguistic.css', 'linguistic-totht.css', 'linguistic-shebanq.css',

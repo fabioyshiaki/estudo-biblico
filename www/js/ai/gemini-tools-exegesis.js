@@ -638,12 +638,12 @@ export async function execAnaliseEstudio(args = {}, { signal = null } = {}) {
 
 async function ensurePropheciesRaw() {
   if (cachedPropheciesRaw) return cachedPropheciesRaw;
-  for (const url of ['./data/prophecies.json', 'data/prophecies.json']) {
+  for (const url of ['./data/profecias-ptbr.json', 'data/profecias-ptbr.json']) {
     try {
       const res = await fetch(url);
       if (!res.ok) continue;
       const json = await res.json();
-      const arr = Array.isArray(json) ? json : (Array.isArray(json && json.prophecies) ? json.prophecies : null);
+      const arr = Array.isArray(json) ? json : (Array.isArray(json && json.profecias) ? json.profecias : null);
       if (arr && arr.length) {
         cachedPropheciesRaw = arr;
         return arr;
@@ -656,7 +656,7 @@ async function ensurePropheciesRaw() {
 export async function execConsultarProfeciasPayne(args = {}) {
   const all = await ensurePropheciesRaw();
   if (!all.length) {
-    return { erro: 'Arquivo www/data/prophecies.json não encontrado no aplicativo.' };
+    return { erro: 'Banco local de profecias traduzidas (www/data/profecias-ptbr.json) não encontrado no aplicativo.' };
   }
 
   const rawQ = String(args.consulta || '').trim();
@@ -668,9 +668,9 @@ export async function execConsultarProfeciasPayne(args = {}) {
 
   const scored = [];
   for (const p of all) {
-    if (statusFilter && p.status !== statusFilter) continue;
+    if (statusFilter && p.status !== statusFilter && (!p.original || p.original.status !== statusFilter)) continue;
     const hay = normalizeWordKey(
-      `${p.ref || ''} ${p.book || ''} ${p.category || ''} ${p.sub || ''} ${p.prophet || ''} ${p.desc || ''} ${p.payneRef || ''} ${(Array.isArray(p.keywords) ? p.keywords.join(' ') : '')}`
+      `${p.ref || ''} ${p.book || ''} ${p.category || ''} ${p.sub || ''} ${p.prophet || ''} ${p.desc || ''} ${p.text || ''} ${p.payneRef || ''} ${(Array.isArray(p.keywords) ? p.keywords.join(' ') : '')} ${p.original ? `${p.original.ref || ''} ${p.original.book || ''} ${p.original.category || ''} ${p.original.sub || ''} ${p.original.prophet || ''} ${p.original.desc || ''} ${(Array.isArray(p.original.keywords) ? p.original.keywords.join(' ') : '')}` : ''}`
     );
 
     let score = 0;
@@ -709,6 +709,7 @@ export async function execConsultarProfeciasPayne(args = {}) {
     confianca: p.confidence ?? null,
     payneRef: p.payneRef || '',
     descricao: p.desc || '',
+    texto_arc: p.text || '',
     cumprimentos: Array.isArray(p.fulfillmentRefs) ? p.fulfillmentRefs : [],
     termo_original: p.hebrewKey || '',
     arqueologia: p.archaeology || '',
@@ -718,7 +719,7 @@ export async function execConsultarProfeciasPayne(args = {}) {
   }));
 
   return {
-    fonte: 'BibleProphecyExplorer.com / Catálogo Payne (www/data/prophecies.json)',
+    fonte: 'Catálogo Payne traduzido pt-BR, padrão ARC (www/data/profecias-ptbr.json)',
     consulta: rawQ,
     total_base: all.length,
     total_encontradas: scored.length,

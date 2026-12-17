@@ -265,7 +265,7 @@ export function getGeminiFunctionDeclarations({
     },
     {
       name: 'consultar_profecias_payne',
-      description: 'Consulta o catálogo completo de profecias bíblicas (www/data/prophecies.json — base Payne) com referências de cumprimento, arqueologia, termos hebraicos/gregos, 4 visões escatológicas e leituras das tradições (Judaica, Católica, Protestante, Dispensacionalista, Amilenista, Preterista, Acadêmica).',
+      description: 'Consulta o catálogo completo de profecias bíblicas (www/data/profecias-ptbr.json — base Payne traduzida pt-BR, padrão ARC) com referências de cumprimento, arqueologia, termos hebraicos/gregos, 4 visões escatológicas e leituras das tradições (Judaica, Católica, Protestante, Dispensacionalista, Amilenista, Preterista, Acadêmica).',
       parameters: {
         type: 'OBJECT',
         properties: {
@@ -275,7 +275,7 @@ export function getGeminiFunctionDeclarations({
           },
           status: {
             type: 'STRING',
-            enum: ['todos', 'Fulfilled', 'Partially Fulfilled', 'Future', 'Disputed'],
+            enum: ['todos', 'Cumprida', 'Parcialmente cumprida', 'Futura', 'Debatida'],
             description: 'Filtro opcional de status.'
           },
           limite: {
