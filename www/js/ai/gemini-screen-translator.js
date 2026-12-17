@@ -999,6 +999,116 @@ function splitIntoBatches(items, maxChars = 2600, maxItems = 16) {
   return batches;
 }
 
+
+// ============================================================================
+// SESSÃO VIVA: reaplica a tradução quando a tela redesenha (ex.: expandir
+// categoria nos Tópicos de Nave recria o DOM em inglês via innerHTML).
+// A tradução é guardada por texto original (byCore), não só nos nós antigos.
+// ============================================================================
+
+function buildByCore(entries) {
+  const map = new Map();
+  for (const e of entries || []) {
+    if (e && typeof e.core === 'string' && typeof e.translatedCore === 'string') {
+      map.set(e.core, e.translatedCore);
+    }
+  }
+  return map;
+}
+
+function stopSessionObserver(sess) {
+  if (!sess) return;
+  if (sess.domObserver) { try { sess.domObserver.disconnect(); } catch (err) { /* noop */ } sess.domObserver = null; }
+  if (sess.reapplyTimer) { clearTimeout(sess.reapplyTimer); sess.reapplyTimer = null; }
+}
+
+// Reextrai os nós atuais da tela e aplica o modo vigente pelo mapa byCore.
+// Devolve os textos novos ainda sem tradução (só relevantes no modo traduzido).
+function reapplySessionToCurrentDom(sess) {
+  if (!sess || !sess.rootEl || !sess.rootEl.isConnected) return [];
+  if (!sess.byCore) sess.byCore = buildByCore(sess.entries);
+  const nodes = extractTranslatableNodes(sess.rootEl);
+  const unknown = [];
+  const seenUnknown = new Set();
+  const freshEntries = [];
+  for (const n of nodes) {
+    if (sess.byCore.has(n.core)) {
+      const translatedCore = sess.byCore.get(n.core);
+      freshEntries.push({ ...n, translatedCore });
+      const wanted = sess.mode === 'translated'
+        ? `${n.lead}${translatedCore}${n.trail}`
+        : n.raw;
+      if (n.node.nodeValue !== wanted) n.node.nodeValue = wanted;
+    } else if (sess.mode === 'translated' && !seenUnknown.has(n.core)) {
+      // Nó já exibindo a tradução, ou texto de interface já em pt-BR
+      // (ex.: "Mostrar mais referências"), não é trecho novo a traduzir.
+      if (!sess.translatedValues) sess.translatedValues = new Set(sess.byCore.values());
+      const looksPtBr = /[ãõçáéíóúâêôà]/i.test(n.core)
+        || /^(mostrar|expandir|recolher|voltar|favorit|referências|tópicos|nenhum)/i.test(n.core);
+      if (!sess.translatedValues.has(n.core) && !looksPtBr) {
+        seenUnknown.add(n.core);
+        unknown.push(n.core);
+      }
+    }
+  }
+  if (freshEntries.length) sess.entries = freshEntries;
+  return unknown;
+}
+
+async function translateUnknownCores(sess, cores) {
+  const pending = (cores || []).filter((c) => c && !sess.byCore.has(c) && !(sess.failedCores && sess.failedCores.has(c)));
+  if (!pending.length || sess.translatingUnknown) return;
+  sess.translatingUnknown = true;
+  try {
+    const unique = pending.map((core) => {
+      const prot = protectAncientTerms(core);
+      return { core, protectedText: prot.protectedText, tokens: prot.tokens };
+    });
+    const { translated, modelId } = await translateCoreList(unique, {
+      sourceLang: sess.sourceLang || 'auto',
+      customLang: sess.customLang || '',
+      signal: null,
+      onProgress: null
+    });
+    if (modelId) sess.modelId = modelId;
+    if (!sess.failedCores) sess.failedCores = new Set();
+    unique.forEach((item, i) => {
+      const t = translated[i];
+      if (t && t !== item.core) sess.byCore.set(item.core, t);
+      else { sess.byCore.set(item.core, item.core); sess.failedCores.add(item.core); }
+    });
+    // Trecho que falhou fica no original só nele; o resto segue traduzido.
+    sess.translatedValues = null;
+    if (activeSession === sess) reapplySessionToCurrentDom(sess);
+  } catch (err) {
+    // Sem derrubar a sessão: os trechos novos ficam no original desta vez.
+    if (!sess.failedCores) sess.failedCores = new Set();
+    pending.forEach((c) => sess.failedCores.add(c));
+    appLogger.warn('AI_TRANSLATE', 'Trechos novos da tela não traduzidos; mantido o original neles.', String(err && err.message || err));
+  } finally {
+    sess.translatingUnknown = false;
+  }
+}
+
+function startSessionObserver(sess) {
+  stopSessionObserver(sess);
+  if (typeof MutationObserver === 'undefined' || !sess.rootEl) return;
+  sess.domObserver = new MutationObserver(() => {
+    if (activeSession !== sess) { stopSessionObserver(sess); return; }
+    if (sess.reapplyTimer) clearTimeout(sess.reapplyTimer);
+    sess.reapplyTimer = setTimeout(() => {
+      sess.reapplyTimer = null;
+      if (activeSession !== sess) return;
+      const unknown = reapplySessionToCurrentDom(sess);
+      if (sess.mode === 'translated' && unknown.length) {
+        translateUnknownCores(sess, unknown);
+      }
+    }, 120);
+  });
+  // childList: redesenho troca os nós; mudar nodeValue não dispara isto.
+  sess.domObserver.observe(sess.rootEl, { childList: true, subtree: true });
+}
+
 // ============================================================================
 // CONTROLE DE SESSÃO ATIVA (APLICAR, ALTERNAR ORIGINAL/TRADUZIDO, SALVAR)
 // ============================================================================
@@ -1006,14 +1116,11 @@ function splitIntoBatches(items, maxChars = 2600, maxItems = 16) {
 export function setTranslationViewMode(mode) {
   const sess = getActiveTranslationSession();
   if (!sess) return false;
-  const next = mode === 'original' ? 'original' : 'translated';
-  for (const entry of sess.entries) {
-    if (!entry.node || !entry.node.isConnected) continue;
-    entry.node.nodeValue = next === 'translated'
-      ? `${entry.lead}${entry.translatedCore}${entry.trail}`
-      : entry.raw;
+  sess.mode = mode === 'original' ? 'original' : 'translated';
+  const unknown = reapplySessionToCurrentDom(sess);
+  if (sess.mode === 'translated' && unknown.length) {
+    translateUnknownCores(sess, unknown);
   }
-  sess.mode = next;
   notifySessionListeners();
   return true;
 }
@@ -1021,11 +1128,9 @@ export function setTranslationViewMode(mode) {
 export function clearActiveTranslationFromDom() {
   const sess = getActiveTranslationSession();
   if (sess) {
-    for (const entry of sess.entries) {
-      if (entry.node && entry.node.isConnected) {
-        entry.node.nodeValue = entry.raw;
-      }
-    }
+    stopSessionObserver(sess);
+    sess.mode = 'original';
+    reapplySessionToCurrentDom(sess);
   }
   activeSession = null;
   notifySessionListeners();
@@ -1049,7 +1154,9 @@ export async function saveActiveTranslation() {
     sourceLangLabel: sess.sourceLangLabel,
     targetLang: 'pt-BR',
     modelId: sess.modelId || '',
-    segments: sess.entries.map((e) => ({ o: e.core, t: e.translatedCore }))
+    segments: sess.byCore && sess.byCore.size
+      ? Array.from(sess.byCore.entries()).map(([o, t]) => ({ o, t }))
+      : sess.entries.map((e) => ({ o: e.core, t: e.translatedCore }))
   };
   const ok = await saveTranslationRecord(record);
   if (ok) {
@@ -1120,6 +1227,7 @@ export async function applySavedTranslationToCurrentScreen(workspaceHint = '') {
     };
   });
 
+  if (activeSession && activeSession !== existingSess) stopSessionObserver(activeSession);
   activeSession = {
     key,
     title: saved.title || ctx.title,
@@ -1137,66 +1245,21 @@ export async function applySavedTranslationToCurrentScreen(workspaceHint = '') {
     rootEl: ctx.rootEl,
     mode: 'original',
     isSaved: true,
-    entries
+    entries,
+    byCore: byOrig,
+    customLang: saved.customLang || ''
   };
 
+  startSessionObserver(activeSession);
   setTranslationViewMode('translated');
   return activeSession;
 }
 
-export async function translateCurrentScreen({
-  sourceLang = 'auto',
-  customLang = '',
-  workspaceHint = '',
-  forceRetranslate = false,
-  signal = null,
-  onProgress = null
-} = {}) {
-  const canCloudTranslate = checkGoogleCloudServiceQuota('translation', 50).allowed;
-  if (!canCloudTranslate && !hasGeminiApiKey()) {
-    throw new Error('Configure sua Conta de Serviço Google Cloud (500 mil car./mês grátis) ou uma chave Gemini em Configurações → IA antes de traduzir.');
-  }
-
-  await ensureSavedTranslationsIndexLoaded();
-  const ctx = detectActiveScreenContext(workspaceHint);
-  if (!ctx || !ctx.rootEl) {
-    throw new Error('Não foi encontrado conteúdo legível nesta tela para traduzir.');
-  }
-
-  const prevSess = getActiveTranslationSession();
-  if (prevSess && prevSess.rootEl === ctx.rootEl) {
-    setTranslationViewMode('original');
-  }
-
-  const nodes = extractTranslatableNodes(ctx.rootEl);
-  if (!nodes.length) {
-    throw new Error('Nenhum trecho textual traduzível foi encontrado nesta tela.');
-  }
-
-  const key = computeScreenContentKey(ctx, nodes);
-  if (!forceRetranslate) {
-    const saved = await getSavedTranslation(key);
-    if (saved && Array.isArray(saved.segments) && saved.segments.length) {
-      return applySavedTranslationToCurrentScreen(workspaceHint);
-    }
-  }
-
-  const uniqueCores = [];
-  const coreToUniqueIdx = new Map();
-  for (const n of nodes) {
-    if (!coreToUniqueIdx.has(n.core)) {
-      coreToUniqueIdx.set(n.core, uniqueCores.length);
-      const prot = protectAncientTerms(n.core);
-      uniqueCores.push({
-        core: n.core,
-        protectedText: prot.protectedText,
-        tokens: prot.tokens
-      });
-    }
-  }
-
-  const batches = splitIntoBatches(uniqueCores);
-  const translatedByUniqueIdx = new Array(uniqueCores.length);
+// Traduz uma lista de textos únicos (núcleo reaproveitado pela tela inteira
+// e pelos trechos novos que surgem ao expandir/redesenhar).
+async function translateCoreList(items, { sourceLang = 'auto', customLang = '', signal = null, onProgress = null } = {}) {
+  const batches = splitIntoBatches(items);
+  const translatedByUniqueIdx = new Array(items.length);
   const sysPrompt = buildTranslationSystemPrompt(sourceLang, customLang);
   let usedModel = '';
   let totalParsed = 0;
@@ -1294,6 +1357,114 @@ export async function translateCurrentScreen({
     }
   }
 
+
+  // Trecho que faltou ou voltou igual ao original (tradução parcial) ganha
+  // uma nova tentativa em lote menor; se falhar de novo, fica o original só
+  // naquele trecho, sem derrubar os demais.
+  const missingIdx = [];
+  for (let i = 0; i < items.length; i++) {
+    const t = translatedByUniqueIdx[i];
+    if (!t || (t === items[i].core && /\s/.test(items[i].core))) missingIdx.push(i);
+  }
+  if (missingIdx.length) {
+    const retryItems = missingIdx.map((i) => items[i]);
+    const retryBatches = splitIntoBatches(retryItems, 1200, 6);
+    for (const batch of retryBatches) {
+      try {
+        let got = null;
+        if (sourceLang !== 'pt-old') {
+          const ctRes = await translateTextsWithCloudTranslation(
+            batch.map((item) => item.protectedText),
+            { targetLang: 'pt', sourceLang, signal }
+          );
+          if (ctRes && ctRes.ok && Array.isArray(ctRes.translations) && ctRes.translations.length === batch.length) {
+            got = ctRes.translations.map((t) => String(t || '').trim());
+            usedModel = usedModel || 'google-cloud-translation';
+          }
+        }
+        if ((!got || got.some((t, i) => !t || t === batch[i].core)) && hasGeminiApiKey()) {
+          const promptText =
+            'Traduza todos os blocos abaixo para Português do Brasil (pt-BR), devolvendo cada bloco no formato <seg id="N">...</seg>:\n\n' +
+            batch.map((item, i) => `<seg id="${i}">${item.protectedText}</seg>`).join('\n');
+          const res = await callGeminiWithCascade({
+            systemInstruction: sysPrompt, promptText, signal, forceTier: 'balanced'
+          });
+          if (res && res.modelId) usedModel = res.modelId;
+          const parsed = parseBatchResponse(res && res.text, batch.map((_, i) => i));
+          got = batch.map((item, i) => (parsed[i] ? String(parsed[i]).trim() : (got && got[i]) || ''));
+        }
+        if (got) {
+          batch.forEach((item, i) => {
+            const t = got[i];
+            if (t && t !== item.core) {
+              translatedByUniqueIdx[items.indexOf(item)] = restoreAncientTerms(t, item.tokens);
+              totalParsed++;
+            }
+          });
+        }
+      } catch (err) {
+        appLogger.warn('AI_TRANSLATE', 'Nova tentativa de trecho falhou; mantido o original nele.', String(err && err.message || err));
+      }
+    }
+  }
+
+  return { translated: translatedByUniqueIdx, modelId: usedModel, totalParsed };
+}
+
+export async function translateCurrentScreen({
+  sourceLang = 'auto',
+  customLang = '',
+  workspaceHint = '',
+  forceRetranslate = false,
+  signal = null,
+  onProgress = null
+} = {}) {
+  const canCloudTranslate = checkGoogleCloudServiceQuota('translation', 50).allowed;
+  if (!canCloudTranslate && !hasGeminiApiKey()) {
+    throw new Error('Configure sua Conta de Serviço Google Cloud (500 mil car./mês grátis) ou uma chave Gemini em Configurações → IA antes de traduzir.');
+  }
+
+  await ensureSavedTranslationsIndexLoaded();
+  const ctx = detectActiveScreenContext(workspaceHint);
+  if (!ctx || !ctx.rootEl) {
+    throw new Error('Não foi encontrado conteúdo legível nesta tela para traduzir.');
+  }
+
+  const prevSess = getActiveTranslationSession();
+  if (prevSess && prevSess.rootEl === ctx.rootEl) {
+    setTranslationViewMode('original');
+  }
+
+  const nodes = extractTranslatableNodes(ctx.rootEl);
+  if (!nodes.length) {
+    throw new Error('Nenhum trecho textual traduzível foi encontrado nesta tela.');
+  }
+
+  const key = computeScreenContentKey(ctx, nodes);
+  if (!forceRetranslate) {
+    const saved = await getSavedTranslation(key);
+    if (saved && Array.isArray(saved.segments) && saved.segments.length) {
+      return applySavedTranslationToCurrentScreen(workspaceHint);
+    }
+  }
+
+  const uniqueCores = [];
+  const coreToUniqueIdx = new Map();
+  for (const n of nodes) {
+    if (!coreToUniqueIdx.has(n.core)) {
+      coreToUniqueIdx.set(n.core, uniqueCores.length);
+      const prot = protectAncientTerms(n.core);
+      uniqueCores.push({
+        core: n.core,
+        protectedText: prot.protectedText,
+        tokens: prot.tokens
+      });
+    }
+  }
+
+  const { translated: translatedByUniqueIdx, modelId: usedModel, totalParsed } =
+    await translateCoreList(uniqueCores, { sourceLang, customLang, signal, onProgress });
+
   if (totalParsed === 0) {
     throw new Error('A IA respondeu fora do formato esperado e não foi possível aplicar a tradução. Verifique o log em Configurações → Sistema ou troque o motor da IA.');
   }
@@ -1309,6 +1480,7 @@ export async function translateCurrentScreen({
 
   const existingSaved = await getSavedTranslation(key);
 
+  if (activeSession) stopSessionObserver(activeSession);
   activeSession = {
     key,
     title: ctx.title,
@@ -1326,9 +1498,12 @@ export async function translateCurrentScreen({
     rootEl: ctx.rootEl,
     mode: 'original',
     isSaved: Boolean(existingSaved),
-    entries
+    entries,
+    byCore: buildByCore(entries),
+    customLang
   };
 
+  startSessionObserver(activeSession);
   setTranslationViewMode('translated');
   return activeSession;
 }

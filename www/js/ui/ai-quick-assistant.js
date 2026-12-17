@@ -119,9 +119,10 @@ async function readClipboardSafe() {
 }
 
 function isSessionDomAlive(sess) {
-  if (!sess || !sess.rootEl || !sess.rootEl.isConnected) return false;
-  if (!Array.isArray(sess.entries) || !sess.entries.length) return false;
-  return sess.entries.some((e) => e && e.node && e.node.isConnected);
+  // A tela pode redesenhar o conteúdo (ex.: expandir categoria nos Tópicos
+  // de Nave troca todos os nós de texto); a sessão continua viva enquanto a
+  // raiz estiver na tela — o tradutor reaplica pelo mapa de textos.
+  return Boolean(sess && sess.rootEl && sess.rootEl.isConnected);
 }
 
 function getLiveTranslationSession() {
