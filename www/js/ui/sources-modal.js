@@ -15,6 +15,7 @@ import { createSourcesSettingsTab } from './settings-sources-tab.js';
 import { createAiSettingsTab } from './settings-ai-tab.js';
 import { createGoogleCloudSettingsTab } from './settings-google-cloud-section.js';
 import { createSystemManualTabs } from './settings-system-manual-tabs.js';
+import { createModulesSettingsTab } from './settings-modules-tab.js';
 import { registerModalRootPanelTab } from '../core/app-tabs-bridge.js';
 import { updateTabMeta } from './app-tabs-manager.js';
 
@@ -25,6 +26,7 @@ const SETTINGS_TAB_LABELS = Object.freeze({
   gemini: 'Assistente IA',
   gcloud: 'Google Cloud',
   data: 'Dados & Offline',
+  modules: 'Módulos instalados',
   system: 'Sistema',
   manual: 'Manual'
 });
@@ -38,6 +40,7 @@ function normalizeSettingsTab(rawTab) {
     rawTab === 'priorities' ||
     rawTab === 'gemini' ||
     rawTab === 'data' ||
+    rawTab === 'modules' ||
     rawTab === 'manual'
   ) {
     return rawTab;
@@ -60,6 +63,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
       <button type="button" class="modal-tab ${activeTab === 'gemini' ? 'active' : ''}" data-cfg-tab="gemini">Assistente IA</button>
       <button type="button" class="modal-tab ${activeTab === 'gcloud' ? 'active' : ''}" data-cfg-tab="gcloud">Google Cloud</button>
       <button type="button" class="modal-tab ${activeTab === 'data' ? 'active' : ''}" data-cfg-tab="data">Dados &amp; Offline</button>
+      <button type="button" class="modal-tab ${activeTab === 'modules' ? 'active' : ''}" data-cfg-tab="modules">Módulos</button>
       <button type="button" class="modal-tab ${activeTab === 'system' ? 'active' : ''}" data-cfg-tab="system" id="cfg-tab-system">Sistema${errLabel}</button>
       <button type="button" class="modal-tab ${activeTab === 'manual' ? 'active' : ''}" data-cfg-tab="manual">Manual</button>
     `
@@ -130,6 +134,12 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
     isTabActive
   });
 
+  const modulesTab = createModulesSettingsTab({
+    modal,
+    isModalOpen,
+    isTabActive
+  });
+
   const systemManualTabs = createSystemManualTabs({
     modal,
     isModalOpen,
@@ -145,6 +155,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
     else if (activeTab === 'gemini') aiTab.render();
     else if (activeTab === 'gcloud') googleCloudTab.render();
     else if (activeTab === 'data') readingPrioDataTabs.renderDataTab();
+    else if (activeTab === 'modules') modulesTab.render();
     else if (activeTab === 'manual') systemManualTabs.renderManualTab();
     else systemManualTabs.renderSystemTab();
   }
