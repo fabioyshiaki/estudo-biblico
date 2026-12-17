@@ -31,7 +31,6 @@ import {
 } from './word-editor/word-io.js';
 import { createWordEngine } from './word-editor/word-engine.js';
 import {
-  renderTitleBarHtml,
   renderRibbonHtml,
   renderBackstageHtml,
   renderMiniBarHtml,
@@ -59,13 +58,17 @@ export function mountExegesisStudyEditor({
     : studies[0].id;
 
   let activeTab = 'home';
-  let ribbonMode = window.innerWidth < 760 ? 'compact' : 'full';
+  const RIBBON_MODE_KEY = 'estudo_biblico_we_ribbon_mode_v1';
+  const savedRibbonMode = (() => { try { return window.localStorage.getItem(RIBBON_MODE_KEY); } catch (_) { return null; } })();
+  let ribbonMode = ['full', 'compact', 'hidden'].includes(savedRibbonMode)
+    ? savedRibbonMode
+    : (window.innerWidth < 760 ? 'compact' : 'full');
   let viewMode = 'print'; // 'print' | 'web' | 'reading'
-  let focusMode = false;
+  let fileMenuOpen = false;
+  let ribbonSubmenuOpen = false;
   let showRuler = true;
   let showPilcrow = false;
   let zoom = 100;
-  let saveStatus = 'saved'; // 'saved' | 'saving' | 'dirty'
   let saveTimer = null;
 
   let leftPaneOpen = false;
@@ -113,8 +116,6 @@ export function mountExegesisStudyEditor({
     const ed = getEditorEl();
     if (!doc) return;
     if (ed) doc.html = ed.innerHTML;
-    const titleInp = containerEl.querySelector('#we-doc-title');
-    if (titleInp && titleInp.value.trim()) doc.title = titleInp.value.trim();
     const hdrEl = containerEl.querySelector('#we-header-zone');
     const ftrEl = containerEl.querySelector('#we-footer-zone');
     if (hdrEl) doc.pageConfig.headerText = hdrEl.innerText.replace(/^Cabeçalho\s*/i, '').trim();
@@ -122,16 +123,10 @@ export function mountExegesisStudyEditor({
     doc.updatedAt = Date.now();
     if (createSnapshot) pushDocumentSnapshot(doc, 'Salvamento manual');
     saveRichStudies(studies);
-    saveStatus = 'saved';
-    const pill = containerEl.querySelector('#we-save-pill');
-    if (pill) { pill.textContent = 'Salvo'; pill.className = 'we-save-pill'; }
     onStateChange({ activeStudyId: doc.id });
   }
 
   function scheduleSave() {
-    saveStatus = 'dirty';
-    const pill = containerEl.querySelector('#we-save-pill');
-    if (pill) { pill.textContent = 'Salvando...'; pill.className = 'we-save-pill is-saving'; }
     if (saveTimer) window.clearTimeout(saveTimer);
     saveTimer = window.setTimeout(() => {
       if (!destroyed) persistNow(false);
@@ -183,7 +178,6 @@ export function mountExegesisStudyEditor({
     if (!edState.hasImage && activeTab === 'image-format') activeTab = 'home';
 
     const rootClasses = ['we-root'];
-    if (focusMode) rootClasses.push('is-focus-mode');
     if (viewMode === 'reading') rootClasses.push('is-reading-mode');
 
     const footnotesHtml = (doc.footnotes || []).length ? `
@@ -215,11 +209,10 @@ export function mountExegesisStudyEditor({
 
     containerEl.innerHTML = `
       <div class="${rootClasses.join(' ')}" id="we-root">
-        <button type="button" class="we-focus-exit-fab" data-we-act="exit-special-mode">Sair do ${focusMode ? 'Modo Foco' : 'Modo Leitura'} (Esc)</button>
+        <button type="button" class="we-focus-exit-fab" data-we-act="exit-special-mode">Sair do Modo Leitura (Esc)</button>
 
-        ${renderTitleBarHtml({ doc, saveStatus, ribbonMode, leftPaneOpen })}
         <div id="we-ribbon-host">
-          ${renderRibbonHtml({ activeTab, ribbonMode, state: edState, doc, showPilcrow, showRuler, leftPaneOpen, rightPaneMode, viewMode })}
+          ${renderRibbonHtml({ activeTab, ribbonMode, state: edState, doc, showPilcrow, showRuler, leftPaneOpen, rightPaneMode, viewMode, fileMenuOpen, ribbonSubmenuOpen })}
         </div>
 
         <div class="we-workspace">
@@ -300,7 +293,7 @@ export function mountExegesisStudyEditor({
     const st = engine.queryState();
     if (!st.inTable && (activeTab === 'table-design' || activeTab === 'table-layout')) activeTab = 'home';
     if (!st.hasImage && activeTab === 'image-format') activeTab = 'home';
-    host.innerHTML = renderRibbonHtml({ activeTab, ribbonMode, state: st, doc, showPilcrow, showRuler, leftPaneOpen, rightPaneMode, viewMode });
+    host.innerHTML = renderRibbonHtml({ activeTab, ribbonMode, state: st, doc, showPilcrow, showRuler, leftPaneOpen, rightPaneMode, viewMode, fileMenuOpen, ribbonSubmenuOpen });
     bindRibbonEvents(host);
   }
 
@@ -383,6 +376,33 @@ export function mountExegesisStudyEditor({
     const doc = getActiveDoc();
     if (!doc) return;
 
+    if (act === 'open-file-menu') {
+      fileMenuOpen = !fileMenuOpen;
+      if (!fileMenuOpen) ribbonSubmenuOpen = false;
+      refreshRibbonOnly();
+      return;
+    }
+    if (act === 'ribbon-submenu') {
+      ribbonSubmenuOpen = !ribbonSubmenuOpen;
+      refreshRibbonOnly();
+      return;
+    }
+    if (act.startsWith('set-ribbon:')) {
+      const mode = act.slice('set-ribbon:'.length);
+      if (['full', 'compact', 'hidden'].includes(mode)) {
+        ribbonMode = mode;
+        try { window.localStorage.setItem(RIBBON_MODE_KEY, mode); } catch (_) { /* preferência só na sessão */ }
+      }
+      fileMenuOpen = false;
+      ribbonSubmenuOpen = false;
+      render();
+      return;
+    }
+    if (anchorEl?.closest?.('.we-file-menu')) {
+      fileMenuOpen = false;
+      ribbonSubmenuOpen = false;
+    }
+
     if (act === 'toggle-left') { leftPaneOpen = !leftPaneOpen; render(); return; }
     if (act === 'close-left') { leftPaneOpen = false; render(); return; }
     if (act === 'close-right') { rightPaneMode = ''; render(); return; }
@@ -396,18 +416,31 @@ export function mountExegesisStudyEditor({
       onToast('Novo documento criado.');
       return;
     }
-    if (act === 'open-import') { containerEl.querySelector('#we-import-file')?.click(); return; }
-    if (act === 'save-now') { persistNow(true); onToast('Documento salvo.'); return; }
-    if (act === 'undo') { engine.exec('undo'); return; }
-    if (act === 'redo') { engine.exec('redo'); return; }
-    if (act === 'print') { persistNow(false); printOrExportPdf(doc, { onToast }); return; }
-    if (act === 'cycle-ribbon') {
-      ribbonMode = ribbonMode === 'full' ? 'compact' : ribbonMode === 'compact' ? 'hidden' : 'full';
-      render();
+    if (act === 'open-import') { refreshRibbonOnly(); containerEl.querySelector('#we-import-file')?.click(); return; }
+    if (act === 'save-now') { persistNow(true); refreshRibbonOnly(); onToast('Documento salvo.'); return; }
+    if (act === 'save-as') {
+      persistNow(false);
+      const name = window.prompt('Salvar como:', doc.title);
+      if (name && name.trim()) {
+        const copy = JSON.parse(JSON.stringify(doc));
+        copy.id = `stdoc_${Date.now().toString(36)}`;
+        copy.title = name.trim();
+        copy.createdAt = Date.now();
+        copy.updatedAt = Date.now();
+        studies.unshift(copy);
+        activeStudyId = copy.id;
+        saveRichStudies(studies);
+        render();
+        onToast(`Estudo salvo como "${copy.title}".`);
+      } else {
+        refreshRibbonOnly();
+      }
       return;
     }
-    if (act === 'toggle-focus') { focusMode = !focusMode; render(); return; }
-    if (act === 'exit-special-mode') { focusMode = false; if (viewMode === 'reading') viewMode = 'print'; render(); return; }
+    if (act === 'undo') { refreshRibbonOnly(); engine.exec('undo'); return; }
+    if (act === 'redo') { refreshRibbonOnly(); engine.exec('redo'); return; }
+    if (act === 'print') { refreshRibbonOnly(); persistNow(false); printOrExportPdf(doc, { onToast }); return; }
+    if (act === 'exit-special-mode') { if (viewMode === 'reading') viewMode = 'print'; render(); return; }
     if (act === 'open-backstage') { persistNow(false); backstageOpen = true; render(); return; }
 
     // Área de transferência & Fonte
@@ -1023,14 +1056,9 @@ export function mountExegesisStudyEditor({
     const doc = getActiveDoc();
     const ed = getEditorEl();
 
-    containerEl.querySelectorAll('.we-titlebar [data-we-act], .we-focus-exit-fab, #we-mini-bar [data-we-act]').forEach((b) => {
+    containerEl.querySelectorAll('.we-focus-exit-fab, #we-mini-bar [data-we-act]').forEach((b) => {
       b.addEventListener('mousedown', (ev) => { ev.preventDefault(); engine.saveSelection(); });
       b.addEventListener('click', () => handleAction(b.getAttribute('data-we-act'), b));
-    });
-
-    containerEl.querySelector('#we-doc-title')?.addEventListener('change', (ev) => {
-      doc.title = ev.target.value.trim() || 'Sem título';
-      persistNow(false);
     });
 
     containerEl.querySelector('#we-pane-backdrop')?.addEventListener('click', () => {
@@ -1312,7 +1340,7 @@ export function mountExegesisStudyEditor({
       closePopovers();
       engine.cancelFormatPainter();
       if (backstageOpen) { backstageOpen = false; render(); return; }
-      if (focusMode) { focusMode = false; render(); return; }
+      if (fileMenuOpen) { fileMenuOpen = false; ribbonSubmenuOpen = false; refreshRibbonOnly(); return; }
       if (leftPaneOpen) { leftPaneOpen = false; render(); return; }
       if (rightPaneMode) { rightPaneMode = ''; render(); return; }
     }
@@ -1320,6 +1348,11 @@ export function mountExegesisStudyEditor({
 
   const onGlobalClick = (ev) => {
     if (destroyed) return;
+    if (fileMenuOpen && !ev.target.closest('.we-file-menu, [data-we-act="open-file-menu"]')) {
+      fileMenuOpen = false;
+      ribbonSubmenuOpen = false;
+      refreshRibbonOnly();
+    }
     if (activePopoverEl && !activePopoverEl.contains(ev.target) && !ev.target.closest('[data-we-act]')) {
       closePopovers();
     }

@@ -26,22 +26,6 @@
   user-select: none;
 }
 
-.we-root.is-focus-mode {
-  position: fixed;
-  inset: 0;
-  z-index: 9500;
-}
-
-.we-root.is-focus-mode .we-titlebar,
-.we-root.is-focus-mode .we-ribbon-wrap,
-.we-root.is-focus-mode .we-left-pane,
-.we-root.is-focus-mode .we-right-pane,
-.we-root.is-focus-mode .we-ruler-h-wrap,
-.we-root.is-focus-mode .we-ruler-v,
-.we-root.is-focus-mode .we-statusbar {
-  display: none !important;
-}
-
 .we-focus-exit-fab {
   display: none;
   position: fixed;
@@ -58,7 +42,6 @@
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
   cursor: pointer;
 }
-.we-root.is-focus-mode .we-focus-exit-fab,
 .we-root.is-reading-mode .we-focus-exit-fab {
   display: inline-flex;
   align-items: center;
@@ -70,76 +53,7 @@
   display: none !important;
 }
 
-/* ---------- 1. Barra de Título e Quick Access Toolbar (QAT) ---------- */
-.we-titlebar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 36px;
-  padding: 3px 10px;
-  background: var(--we-chrome-bg);
-  border-bottom: 1px solid var(--we-border);
-  flex-shrink: 0;
-}
-
-.we-qat-left,
-.we-qat-right {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
-}
-
-.we-qat-center {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
-.we-doc-name-input {
-  min-width: 110px;
-  max-width: 320px;
-  width: 100%;
-  height: 26px;
-  padding: 0 8px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-main);
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 700;
-  text-align: center;
-  text-overflow: ellipsis;
-}
-.we-doc-name-input:hover {
-  border-color: var(--we-border);
-  background: var(--bg-app);
-}
-.we-doc-name-input:focus {
-  outline: none;
-  border-color: var(--we-accent);
-  background: var(--bg-app);
-  text-align: left;
-}
-
-.we-save-pill {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--we-muted);
-  white-space: nowrap;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: var(--bg-app);
-  border: 1px solid var(--we-border);
-}
-.we-save-pill.is-saving { color: #b45309; }
-.we-save-pill.is-dirty { color: #dc2626; }
-
+/* ---------- 1. Botões de ícone (painéis) ---------- */
 .we-icon-btn {
   display: inline-flex;
   align-items: center;
@@ -181,6 +95,7 @@
 
 /* ---------- 2. Faixa de Opções (Ribbon) ---------- */
 .we-ribbon-wrap {
+  position: relative;
   display: flex;
   flex-direction: column;
   background: var(--we-chrome-bg);
@@ -245,6 +160,58 @@
 .we-rtab--ctx.is-active {
   color: #0d9488;
 }
+
+/* Menu Arquivo (layout D): topo limpo, só abas; ações da antiga faixa vivem aqui */
+.we-file-menu {
+  position: absolute;
+  top: 34px;
+  left: 10px;
+  z-index: 9600;
+  display: flex;
+  flex-direction: column;
+  min-width: 300px;
+  max-width: min(360px, calc(100vw - 20px));
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid var(--we-border);
+  background: var(--we-chrome-bg);
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.24);
+}
+.we-file-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.we-file-item:hover { background: var(--bg-app); }
+.we-file-item svg {
+  width: 17px;
+  height: 17px;
+  stroke: var(--we-muted);
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+.we-file-item strong { color: var(--we-accent); font-weight: 700; }
+.we-file-chev { margin-left: auto; color: var(--we-muted); font-weight: 700; }
+.we-file-sep { height: 1px; background: var(--we-border); margin: 5px 8px; }
+.we-file-submenu { display: flex; flex-direction: column; }
+.we-file-item--sub { padding-left: 41px; font-weight: 500; }
+.we-file-item--sub.is-active { color: var(--we-accent); font-weight: 700; }
+.we-file-check { width: 14px; margin-left: -26px; text-align: center; color: var(--we-accent); font-weight: 800; }
 
 .we-ribbon-body {
   display: flex;

@@ -30,7 +30,6 @@ const ICO = {
   undo: '<svg viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>',
   redo: '<svg viewBox="0 0 24 24"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"/></svg>',
   print: '<svg viewBox="0 0 24 24"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>',
-  focus: '<svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>',
   list: '<svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg>',
   paste: '<svg viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>',
   table: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>',
@@ -42,35 +41,35 @@ const ICO = {
   bible: '<svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>'
 };
 
-export function renderTitleBarHtml({ doc, saveStatus, ribbonMode, leftPaneOpen }) {
-  const statusLabel = saveStatus === 'saving' ? 'Salvando...' : saveStatus === 'dirty' ? 'Alterações pendentes' : 'Salvo';
-  const statusCls = saveStatus === 'saving' ? 'is-saving' : saveStatus === 'dirty' ? 'is-dirty' : '';
-  const ribbonLbl = ribbonMode === 'full' ? 'Ribbon: Completa' : ribbonMode === 'compact' ? 'Ribbon: Compacta' : 'Ribbon: Oculta';
-
+export function renderFileMenuHtml({ ribbonMode, ribbonSubmenuOpen, leftPaneOpen }) {
+  const ribbonLbl = ribbonMode === 'full' ? 'Completa' : ribbonMode === 'compact' ? 'Compacta' : 'Oculta';
+  const item = (act, icon, label) => `
+        <button type="button" class="we-file-item" data-we-act="${act}">${icon}<span>${label}</span></button>`;
   return `
-    <div class="we-titlebar">
-      <div class="we-qat-left">
-        <button type="button" class="we-icon-btn${leftPaneOpen ? ' is-active' : ''}" data-we-act="toggle-left" title="Meus Estudos e Navegação">${ICO.list}</button>
-        <button type="button" class="we-icon-btn" data-we-act="new-doc" title="Novo Documento">${ICO.newDoc}</button>
-        <button type="button" class="we-icon-btn" data-we-act="open-import" title="Abrir / Importar (.docx, .html, .md, .txt)">${ICO.open}</button>
-        <button type="button" class="we-icon-btn" data-we-act="save-now" title="Salvar agora (Ctrl+S)">${ICO.save}</button>
-        <button type="button" class="we-icon-btn" data-we-act="undo" title="Desfazer (Ctrl+Z)">${ICO.undo}</button>
-        <button type="button" class="we-icon-btn" data-we-act="redo" title="Refazer (Ctrl+Y)">${ICO.redo}</button>
-        <button type="button" class="we-icon-btn" data-we-act="print" title="Imprimir / Exportar PDF (Ctrl+P)">${ICO.print}</button>
+      <div class="we-file-menu" role="menu" aria-label="Menu Arquivo">
+        ${item('new-doc', ICO.newDoc, 'Novo estudo')}
+        ${item('open-import', ICO.open, 'Abrir estudo…')}
+        ${item('save-now', ICO.save, 'Salvar')}
+        ${item('save-as', ICO.newDoc, 'Salvar como…')}
+        ${item('print', ICO.print, 'Imprimir / Salvar em PDF')}
+        <div class="we-file-sep"></div>
+        ${item('undo', ICO.undo, 'Desfazer')}
+        ${item('redo', ICO.redo, 'Refazer')}
+        <div class="we-file-sep"></div>
+        <button type="button" class="we-file-item" data-we-act="ribbon-submenu" aria-expanded="${ribbonSubmenuOpen ? 'true' : 'false'}">${ICO.list}<span>Faixa de opções <strong>${ribbonLbl}</strong></span><span class="we-file-chev">${ribbonSubmenuOpen ? '▾' : '›'}</span></button>
+        ${ribbonSubmenuOpen ? `
+        <div class="we-file-submenu">
+          ${[['full', 'Completa'], ['compact', 'Compacta'], ['hidden', 'Oculta']].map(([mode, label]) => `
+          <button type="button" class="we-file-item we-file-item--sub${ribbonMode === mode ? ' is-active' : ''}" data-we-act="set-ribbon:${mode}"><span class="we-file-check">${ribbonMode === mode ? '✓' : ''}</span><span>${label}</span></button>`).join('')}
+        </div>` : ''}
+        <div class="we-file-sep"></div>
+        ${item('toggle-left', ICO.list, leftPaneOpen ? 'Ocultar Meus Estudos e Navegação' : 'Meus Estudos e Navegação')}
+        ${item('open-backstage', ICO.open, 'Modelos, informações e exportação…')}
       </div>
-      <div class="we-qat-center">
-        <input type="text" class="we-doc-name-input" id="we-doc-title" value="${escapeHtml(doc.title)}" aria-label="Nome do documento" title="Clique para renomear o documento" />
-        <span class="we-save-pill ${statusCls}" id="we-save-pill">${statusLabel}</span>
-      </div>
-      <div class="we-qat-right">
-        <button type="button" class="we-icon-btn" data-we-act="cycle-ribbon" title="Alternar modo da Faixa de Opções">${ribbonLbl}</button>
-        <button type="button" class="we-icon-btn" data-we-act="toggle-focus" title="Modo Foco / Tela Cheia">${ICO.focus}</button>
-      </div>
-    </div>
   `;
 }
 
-export function renderRibbonHtml({ activeTab, ribbonMode, state, doc, showPilcrow, showRuler, leftPaneOpen, rightPaneMode, viewMode }) {
+export function renderRibbonHtml({ activeTab, ribbonMode, state, doc, showPilcrow, showRuler, leftPaneOpen, rightPaneMode, viewMode, fileMenuOpen = false, ribbonSubmenuOpen = false }) {
   const cfg = doc.pageConfig || {};
   const ctxTabs = [];
   if (state.inTable) {
@@ -366,7 +365,6 @@ export function renderRibbonHtml({ activeTab, ribbonMode, state, doc, showPilcro
           <button type="button" class="we-rbtn${viewMode === 'reading' ? ' is-active' : ''}" data-we-view="reading">Modo de Leitura</button>
           <button type="button" class="we-rbtn${viewMode === 'print' ? ' is-active' : ''}" data-we-view="print">Layout de Impressão</button>
           <button type="button" class="we-rbtn${viewMode === 'web' ? ' is-active' : ''}" data-we-view="web">Layout da Web</button>
-          <button type="button" class="we-rbtn" data-we-act="toggle-focus">Modo Foco</button>
         </div>
         <div class="we-rgroup-label">Modos de Exibição</div>
       </div>
@@ -446,7 +444,7 @@ export function renderRibbonHtml({ activeTab, ribbonMode, state, doc, showPilcro
   return `
     <div class="we-ribbon-wrap ${ribbonMode === 'compact' ? 'is-compact' : ribbonMode === 'hidden' ? 'is-hidden' : ''}">
       <div class="we-ribbon-tabs" role="tablist">
-        <button type="button" class="we-rtab we-rtab--file" data-we-act="open-backstage">Arquivo</button>
+        <button type="button" class="we-rtab we-rtab--file" data-we-act="open-file-menu" aria-haspopup="menu" aria-expanded="${fileMenuOpen ? 'true' : 'false'}">Arquivo</button>
         ${RIBBON_TABS.map((t) => `
           <button type="button" class="we-rtab${activeTab === t.id ? ' is-active' : ''}" data-we-tab="${t.id}">${escapeHtml(t.label)}</button>
         `).join('')}
@@ -454,6 +452,7 @@ export function renderRibbonHtml({ activeTab, ribbonMode, state, doc, showPilcro
           <button type="button" class="we-rtab we-rtab--ctx${activeTab === t.id ? ' is-active' : ''}" data-we-tab="${t.id}">${escapeHtml(t.label)}</button>
         `).join('')}
       </div>
+      ${fileMenuOpen ? renderFileMenuHtml({ ribbonMode, ribbonSubmenuOpen, leftPaneOpen }) : ''}
       <div class="we-ribbon-body">${bodyHtml}</div>
     </div>
   `;
