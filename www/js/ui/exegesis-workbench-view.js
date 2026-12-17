@@ -1,3 +1,11 @@
+/**
+ * DESATIVADO em 17/12/2026 (pedido de Fabio): a antiga Mesa Exegética
+ * dividida (Bíblia + Dicionário em 2 painéis) foi substituída pela
+ * divisão de tela global (global-split-screen.js), que funciona para
+ * qualquer aplicação em qualquer lugar. Este arquivo fica preservado,
+ * mas não é montado nem importado; a função exportada é um stub inerte
+ * para nenhuma superfície antiga voltar a dividir a tela por aqui.
+ */
 import { store } from '../core/store.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { getBookName, formatReference } from '../core/canon.js';
@@ -117,7 +125,12 @@ function ensureExegesisDarkFontStyles() {
   document.head.appendChild(style);
 }
 
-export function createExegesisWorkbenchView(containerEl, {
+export function createExegesisWorkbenchView() {
+  // Desativado: ver cabeçalho do arquivo. Divisão agora é global.
+  return { destroy: () => {}, getState: () => ({}) };
+}
+
+function createExegesisWorkbenchViewLegacy(containerEl, {
   initialState = {},
   onStateChange = () => {},
   onOpenCatalog = null

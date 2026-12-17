@@ -170,7 +170,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     items: [
       {
         name: '4 Réplicas Independentes e Editáveis (Sem Alterar as Telas Padrão)',
-        desc: 'Ao abrir Exegese, todas as opções antigas de catálogo ficam ocultas por padrão e você entra direto na Mesa Exegética com réplicas próprias de Bíblia, Comentário, Dicionário e Biblioteca (em modo 1 Painel ou 2 Painéis simultâneos). Tudo o que você trocar, filtrar, marcar, anotar ou editar na réplica (com botão "Editar texto" e "Restaurar original") fica 100% isolado dentro da Exegese, sem nunca alterar as telas padrão nem os arquivos originais do usuário.'
+        desc: 'A Exegese reúne Texto Original, Frase e Discurso, Variantes e Versões, Notas e Estudo. Para ver duas coisas ao mesmo tempo, use a divisão de tela global: botão ao lado do menu ⋮ na barra superior, em qualquer lugar do aplicativo. Em pé, um lado fica em cima e o outro embaixo; deitado, um ao lado do outro. Cada lado abre qualquer aplicação, configuração ou janela, com navegação independente, e o divisor no meio ajusta a proporção, troca os lados e fecha a divisão sem perder o estado de nenhum dos dois.'
       },
       {
         name: 'Seletor Filtrável pelas Etiquetas Anotadas (incl. Transliteração)',

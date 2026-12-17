@@ -239,8 +239,10 @@ import {
   sendSelectedTextToNote,
   sendSelectedTextToStudy
 } from '../ui/selection-notes-helper.js';
+import { initGlobalSplitScreen } from '../ui/global-split-screen.js';
 
 appLogger.installGlobalHandlers();
+initGlobalSplitScreen();
 
 const EXEGESIS_WS_FLAG_KEY = 'estudo_biblico_ws_exegesis_active_v1';
 const EXEGESIS_LOCAL_MEM_KEY = 'estudo_biblico_exegesis_mem_v3';

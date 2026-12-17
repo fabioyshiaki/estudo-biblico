@@ -874,3 +874,129 @@ html[data-theme].hide-orig-src-nuberea_unified_grammar body button.v-orig-pill[d
 html[data-theme].hide-orig-src-biblical_sacrifices body button.v-orig-pill[data-orig-source-id="biblical_sacrifices"] {
   display: none !important;
 }
+
+/* ===== Divisão de tela global (17/12/2026, pedido de Fabio) =====
+   Painel principal = esta instância: o body vira o painel e o transform
+   confina os elementos fixos (modais/folhas/menus) a ele. Segundo lado =
+   iframe com instância completa, filho do <html> (fora do body).
+   Retrato: em cima/embaixo. Paisagem: lado a lado. */
+#eb-split-frame,
+#eb-split-divider {
+  display: none;
+}
+body.eb-in-split-pane #btn-split-screen {
+  display: none !important;
+}
+#btn-split-screen.is-active {
+  color: var(--accent) !important;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-radius: 10px;
+}
+body.eb-split-active {
+  transform: translateZ(0);
+  overflow: hidden;
+}
+body.eb-split-active .app-shell {
+  height: 100% !important;
+}
+body.eb-split-landscape {
+  width: calc(var(--eb-split-ratio, 0.5) * 100vw);
+  height: 100dvh;
+}
+body.eb-split-landscape.eb-split-swapped {
+  margin-left: calc((1 - var(--eb-split-ratio, 0.5)) * 100vw);
+}
+body.eb-split-portrait {
+  width: 100%;
+height: calc(var(--eb-split-ratio, 0.5) * 100dvh);
+}
+body.eb-split-portrait.eb-split-swapped {
+  margin-top: calc((1 - var(--eb-split-ratio, 0.5)) * 100dvh);
+}
+body.eb-split-active ~ #eb-split-frame {
+  display: block;
+  position: fixed;
+  border: 0;
+  background: var(--bg-app, #fff);
+  z-index: 2147483000;
+}
+body.eb-split-landscape ~ #eb-split-frame {
+  top: 0;
+  right: 0;
+  width: calc((1 - var(--eb-split-ratio, 0.5)) * 100vw);
+  height: 100dvh;
+}
+body.eb-split-landscape.eb-split-swapped ~ #eb-split-frame {
+  right: auto;
+  left: 0;
+}
+body.eb-split-portrait ~ #eb-split-frame {
+  left: 0;
+  bottom: 0;
+  width: 100vw;
+  height: calc((1 - var(--eb-split-ratio, 0.5)) * 100dvh);
+}
+body.eb-split-portrait.eb-split-swapped ~ #eb-split-frame {
+  bottom: auto;
+  top: 0;
+}
+body.eb-split-active ~ #eb-split-divider {
+  display: flex;
+  position: fixed;
+  z-index: 2147483001;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: color-mix(in srgb, var(--accent, #2563eb) 22%, var(--bg-app, #fff));
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+body.eb-split-landscape ~ #eb-split-divider {
+  top: 0;
+  height: 100dvh;
+  width: 16px;
+  left: calc(var(--eb-split-ratio, 0.5) * 100vw - 8px);
+  flex-direction: column;
+  cursor: col-resize;
+}
+body.eb-split-landscape.eb-split-swapped ~ #eb-split-divider {
+  left: calc((1 - var(--eb-split-ratio, 0.5)) * 100vw - 8px);
+}
+body.eb-split-portrait ~ #eb-split-divider {
+  left: 0;
+  width: 100vw;
+  height: 16px;
+  top: calc(var(--eb-split-ratio, 0.5) * 100dvh - 8px);
+  flex-direction: row;
+  cursor: row-resize;
+}
+body.eb-split-portrait.eb-split-swapped ~ #eb-split-divider {
+  top: calc((1 - var(--eb-split-ratio, 0.5)) * 100dvh - 8px);
+}
+.eb-split-grip {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-main, #111) 35%, transparent);
+  flex: 0 0 auto;
+}
+body.eb-split-landscape ~ #eb-split-divider .eb-split-grip {
+  width: 4px;
+  height: 44px;
+}
+body.eb-split-portrait ~ #eb-split-divider .eb-split-grip {
+  width: 44px;
+  height: 4px;
+}
+.eb-split-divider-btn {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--text-main, #111) 18%, transparent);
+  border-radius: 999px;
+  background: var(--bg-app, #fff);
+  color: var(--text-main, #111);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}

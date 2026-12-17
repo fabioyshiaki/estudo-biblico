@@ -154,7 +154,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'exegesis-replica-filter.js (Exegese v3: seletor isolado de módulos filtrável por etiquetas anotadas + editor isolado de texto na réplica)',
       'exegesis-replica-readers.js (Exegese v3: réplicas independentes e editáveis de Bíblia, Comentário e Dicionário dentro da Exegese)',
       'exegesis-replica-library.js (Exegese v3: réplica independente e editável da Biblioteca PDF/EPUB com 4 camadas sobre PDF sem alterar progresso padrão)',
-      'exegesis-modal.js (Exegese v3: Mesa Exegética isolada com 4 réplicas, modo 1 ou 2 painéis, barra de marcação, painel de notas e Catálogo oculto por padrão)',
+      'exegesis-modal.js (Exegese: Texto Original, Frase e Discurso, Variantes e Versões, Notas e Estudo; sem réplicas) + global-split-screen.js (divisão de tela global pelo botão ao lado do ⋮: retrato empilhado, paisagem lado a lado, segundo lado é instância completa do app)',
       'feature-help-popover.js',
       'gemini-notebook-dialogs.js (Notebook v2.1: diálogos de caderno e importadores com atualização parcial da lista da Biblioteca mantendo teclado/foco intactos, detecção de checkpoint com Retomar/Reiniciar e foco na página citada)',
       'gemini-notebook-studio-view.js (Fase 3: sub-aba Estúdio & Notas com 9 geradores, citações clicáveis e player TTS 2 vozes)',

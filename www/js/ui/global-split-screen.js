@@ -1,0 +1,227 @@
+/**
+ * Divisão de tela global (pedido de Fabio, 17/12/2026).
+ *
+ * Uma única divisão para o aplicativo inteiro, substituindo as antigas
+ * (Mesa Exegética em 2 painéis / réplicas da Exegese, já desmontadas).
+ *
+ * Como funciona:
+ * - Botão ao lado do menu ⋮ na barra superior, visível em qualquer tela
+ *   que mostre a barra. Ativa/desativa a divisão.
+ * - O lado principal é ESTA instância do app, sem remontar nada: o corpo
+ *   da página vira o painel (transform cria o bloco de contenção dos
+ *   elementos fixos, então modais, folhas e menus desta instância ficam
+ *   confinados ao painel). Texto não salvo, rolagem e seleção não se
+ *   perdem ao abrir/fechar/girar.
+ * - O outro lado é uma segunda instância completa do app num iframe:
+ *   qualquer aplicação, aplicação dentro de aplicação, configuração ou
+ *   janela pode ser aberta nele, com barra superior própria. Ao abrir
+ *   pela primeira vez, o menu de recursos dele é acionado para Fabio
+ *   escolher o que abrir.
+ * - Retrato: um painel em cima, outro embaixo. Paisagem: lado a lado.
+ *   Girar o tablet reorganiza mantendo as duas telas e a proporção.
+ * - Divisor arrastável ajusta a proporção (persistida); botões no
+ *   divisor trocam os lados e fecham a divisão. Fechar só esconde o
+ *   segundo lado (iframe vivo, oculto): reabrir restaura as duas telas
+ *   como estavam.
+ *
+ * Limites honestos:
+ * - Seletores nativos do Android (arquivo, pasta, impressão, compartilhar)
+ *   e diálogos do sistema abrem por cima da tela inteira e voltam; não
+ *   vivem dentro de um painel.
+ * - Os dois lados compartilham o armazenamento do aparelho: editar a
+ *   MESMA nota/estudo nos dois lados ao mesmo tempo pode sobrescrever;
+ *   o salvamento automático de cada lado grava no mesmo registro.
+ * - No painel principal, código que mede window.innerWidth enxerga a
+ *   largura total do tablet; o segundo lado enxerga a largura real dele.
+ */
+
+const RATIO_KEY = 'estudo_biblico_split_ratio_v1';
+const PANE_NAME = 'eb-split-pane';
+
+let frameEl = null;
+let dividerEl = null;
+let active = false;
+let swapped = false;
+let ratio = 0.5;
+let frameLoadedOnce = false;
+
+function isInsideSplitPane() {
+  try {
+    return window.self !== window.top || window.name === PANE_NAME;
+  } catch (err) {
+    return true;
+  }
+}
+
+function isPortrait() {
+  return window.innerHeight >= window.innerWidth;
+}
+
+function clampRatio(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 0.5;
+  return Math.min(0.75, Math.max(0.25, n));
+}
+
+function loadRatio() {
+  try {
+    ratio = clampRatio(window.localStorage.getItem(RATIO_KEY));
+  } catch (err) {
+    ratio = 0.5;
+  }
+}
+
+function saveRatio() {
+  try {
+    window.localStorage.setItem(RATIO_KEY, String(ratio));
+  } catch (err) { /* preferência é opcional */ }
+}
+
+function applyLayout() {
+  const root = document.documentElement;
+  root.style.setProperty('--eb-split-ratio', String(ratio));
+  document.body.classList.toggle('eb-split-active', active);
+  document.body.classList.toggle('eb-split-portrait', active && isPortrait());
+  document.body.classList.toggle('eb-split-landscape', active && !isPortrait());
+  document.body.classList.toggle('eb-split-swapped', active && swapped);
+  const btn = document.getElementById('btn-split-screen');
+  if (btn) {
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    btn.title = active ? 'Fechar divisão de tela' : 'Dividir a tela';
+  }
+  // Quem mede a tela (mapas, leitor, editores) precisa saber do novo tamanho.
+  window.dispatchEvent(new Event('resize'));
+}
+
+function ensureFrame() {
+  if (frameEl) return frameEl;
+  frameEl = document.createElement('iframe');
+  frameEl.id = 'eb-split-frame';
+  frameEl.name = PANE_NAME;
+  frameEl.title = 'Segundo lado da tela dividida';
+  frameEl.setAttribute('aria-label', 'Segundo lado da tela dividida');
+  frameEl.addEventListener('load', () => {
+    if (frameLoadedOnce) return;
+    frameLoadedOnce = true;
+    // Primeira abertura: aciona o menu de recursos do segundo lado para
+    // Fabio escolher o que abrir nele (aplicação, sub-aplicação ou
+    // configuração). Depois disso o estado dele é preservado.
+    window.setTimeout(() => {
+      try {
+        frameEl.contentWindow.postMessage({ type: 'eb-split-open-resource-menu' }, window.location.origin);
+      } catch (err) { /* segundo lado abre na última tela dele */ }
+    }, 900);
+  });
+  frameEl.src = '/';
+  document.documentElement.appendChild(frameEl);
+  return frameEl;
+}
+
+function ensureDivider() {
+  if (dividerEl) return dividerEl;
+  dividerEl = document.createElement('div');
+  dividerEl.id = 'eb-split-divider';
+  dividerEl.setAttribute('role', 'separator');
+  dividerEl.setAttribute('aria-label', 'Divisor da tela. Arraste para ajustar a proporção.');
+  dividerEl.innerHTML = `
+    <span class="eb-split-grip" aria-hidden="true"></span>
+    <button type="button" class="eb-split-divider-btn" data-eb-split-swap
+      aria-label="Trocar os lados" title="Trocar os lados">⇄</button>
+    <button type="button" class="eb-split-divider-btn" data-eb-split-close
+      aria-label="Fechar divisão de tela" title="Fechar divisão">×</button>
+  `;
+  document.documentElement.appendChild(dividerEl);
+
+  dividerEl.querySelector('[data-eb-split-close]').addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    setSplitActive(false);
+  });
+  dividerEl.querySelector('[data-eb-split-swap]').addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    swapped = !swapped;
+    applyLayout();
+  });
+
+  let drag = null;
+  dividerEl.addEventListener('pointerdown', (ev) => {
+    if (ev.target.closest('button')) return;
+    drag = { pointerId: ev.pointerId };
+    try { dividerEl.setPointerCapture(ev.pointerId); } catch (err) { /* sem captura */ }
+    ev.preventDefault();
+  });
+  dividerEl.addEventListener('pointermove', (ev) => {
+    if (!drag || ev.pointerId !== drag.pointerId) return;
+    const portrait = isPortrait();
+    const total = portrait ? window.innerHeight : window.innerWidth;
+    const pos = portrait ? ev.clientY : ev.clientX;
+    if (!total) return;
+    // ratio é o tamanho do painel principal; se os lados estão trocados,
+    // o painel principal é o segundo, então inverte.
+    ratio = clampRatio(swapped ? 1 - pos / total : pos / total);
+    applyLayout();
+  });
+  const endDrag = (ev) => {
+    if (!drag || ev.pointerId !== drag.pointerId) return;
+    drag = null;
+    saveRatio();
+  };
+  dividerEl.addEventListener('pointerup', endDrag);
+  dividerEl.addEventListener('pointercancel', endDrag);
+  return dividerEl;
+}
+
+export function setSplitActive(next) {
+  active = Boolean(next);
+  if (active) {
+    ensureFrame();
+    ensureDivider();
+  }
+  applyLayout();
+}
+
+export function toggleSplitScreen() {
+  setSplitActive(!active);
+}
+
+export function isSplitActive() {
+  return active;
+}
+
+export function initGlobalSplitScreen() {
+  if (typeof document === 'undefined') return;
+
+  if (isInsideSplitPane()) {
+    // Segundo lado: sem botão de dividir (nada de divisão dentro da
+    // divisão) e ouvindo o pedido de abrir o menu de recursos.
+    document.body.classList.add('eb-in-split-pane');
+    window.addEventListener('message', (ev) => {
+      if (ev.origin !== window.location.origin) return;
+      if (ev.data && ev.data.type === 'eb-split-open-resource-menu') {
+        document.getElementById('btn-main-menu')?.click();
+      }
+    });
+    return;
+  }
+
+  loadRatio();
+
+  const btn = document.getElementById('btn-split-screen');
+  if (btn && !btn.dataset.ebSplitBound) {
+    btn.dataset.ebSplitBound = '1';
+    btn.addEventListener('click', () => toggleSplitScreen());
+  }
+
+  let resizeTimer = 0;
+  window.addEventListener('resize', () => {
+    if (!active) return;
+    window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(applyLayout, 60);
+  });
+  window.addEventListener('orientationchange', () => {
+    if (active) window.setTimeout(applyLayout, 120);
+  });
+
+  // Acesso programático (menu ⋮ ou outras superfícies podem alternar).
+  window.addEventListener('app:toggle-split-screen', () => toggleSplitScreen());
+}
