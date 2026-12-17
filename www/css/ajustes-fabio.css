@@ -1000,3 +1000,69 @@ body.eb-split-portrait ~ #eb-split-divider .eb-split-grip {
   line-height: 1;
   cursor: pointer;
 }
+
+/* ===== Janelas/menus cabendo no painel da tela dividida (17/12/2026) =====
+   Causa do menu "quebrado": tamanhos em vw/dvh medem a tela inteira,
+   mas o painel principal tem meia altura/largura. global-split-screen.js
+   publica --eb-panel-w/--eb-panel-h com o tamanho real do painel
+   (atualiza ao arrastar o divisor e ao girar); aqui toda janela
+   sobreposta ganha teto nesse tamanho e rolagem interna, com
+   cabeçalho/ações fixos. Sem divisão, nada muda. Especificidade maior
+   que editorial-overlays/editorial-design-system (classe a mais). */
+html[data-theme] body.eb-split-active .modal-backdrop,
+html[data-theme] body.eb-in-split-pane .modal-backdrop {
+  padding: 10px !important;
+}
+html[data-theme] body.eb-split-active .modal-sheet,
+html[data-theme] body.eb-in-split-pane .modal-sheet {
+  width: min(100%, 700px) !important;
+  max-width: calc(var(--eb-panel-w, 100vw) - 20px) !important;
+  max-height: calc(var(--eb-panel-h, 100dvh) - 20px) !important;
+}
+html[data-theme] body.eb-split-active .modal-body,
+html[data-theme] body.eb-in-split-pane .modal-body {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+}
+html[data-theme] body.eb-split-active .ms-popover-panel,
+html[data-theme] body.eb-split-active [class*="-menu-panel"],
+html[data-theme] body.eb-split-active [class*="-popover"]:not([class*="backdrop"]):not([class*="-list"]):not([class*="-search"]):not([class*="-footer"]):not([class*="-empty"]),
+html[data-theme] body.eb-split-active [class*="-dropdown-panel"],
+html[data-theme] body.eb-split-active [class*="-dialog-sheet"],
+html[data-theme] body.eb-split-active .tsp-menu,
+html[data-theme] body.eb-split-active .sab-menu,
+html[data-theme] body.eb-split-active .ena-menu,
+html[data-theme] body.eb-split-active .ai-qa-sheet,
+html[data-theme] body.eb-split-active .app-tabs-sheet,
+html[data-theme] body.eb-split-active .floating-popup,
+html[data-theme] body.eb-split-active .verse-actions-menu,
+html[data-theme] body.eb-in-split-pane .ms-popover-panel,
+html[data-theme] body.eb-in-split-pane [class*="-menu-panel"],
+html[data-theme] body.eb-in-split-pane [class*="-popover"]:not([class*="backdrop"]):not([class*="-list"]):not([class*="-search"]):not([class*="-footer"]):not([class*="-empty"]),
+html[data-theme] body.eb-in-split-pane [class*="-dropdown-panel"],
+html[data-theme] body.eb-in-split-pane [class*="-dialog-sheet"],
+html[data-theme] body.eb-in-split-pane .tsp-menu,
+html[data-theme] body.eb-in-split-pane .sab-menu,
+html[data-theme] body.eb-in-split-pane .ena-menu,
+html[data-theme] body.eb-in-split-pane .ai-qa-sheet,
+html[data-theme] body.eb-in-split-pane .app-tabs-sheet,
+html[data-theme] body.eb-in-split-pane .floating-popup,
+html[data-theme] body.eb-in-split-pane .verse-actions-menu {
+  max-width: calc(var(--eb-panel-w, 100vw) - 16px) !important;
+  max-height: calc(var(--eb-panel-h, 100dvh) - 16px) !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+}
+html[data-theme] body.eb-split-active .ms-bottom-sheet,
+html[data-theme] body.eb-in-split-pane .ms-bottom-sheet {
+  max-width: var(--eb-panel-w, 100vw) !important;
+  max-height: calc(var(--eb-panel-h, 100dvh) - 8px) !important;
+}
+html[data-theme] body.eb-split-active .ms-sheet-body,
+html[data-theme] body.eb-in-split-pane .ms-sheet-body {
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+}

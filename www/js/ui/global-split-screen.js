@@ -35,8 +35,15 @@
  * - Os dois lados compartilham o armazenamento do aparelho: editar a
  *   MESMA nota/estudo nos dois lados ao mesmo tempo pode sobrescrever;
  *   o salvamento automático de cada lado grava no mesmo registro.
- * - No painel principal, código que mede window.innerWidth enxerga a
- *   largura total do tablet; o segundo lado enxerga a largura real dele.
+ * - No painel principal, código que mede window.innerWidth/innerHeight
+ *   (e CSS em vw/dvh) enxerga a tela total do tablet — era o defeito dos
+ *   menus "quebrados" na divisão (seletor de passagem, termos etc. com
+ *   88dvh num painel de meia altura). Correção na raiz: este módulo
+ *   publica --eb-panel-w/--eb-panel-h (tamanho real do painel) e o CSS
+ *   de ajustes-fabio.css limita toda janela/menu sobreposto a esse
+ *   tamanho, com rolagem interna; menus posicionados por JS são
+ *   recolhidos para dentro do painel (clampOverlaysToPanel). No segundo
+ *   lado (iframe) a viewport já é o painel, e as variáveis acompanham.
  */
 
 const RATIO_KEY = 'estudo_biblico_split_ratio_v1';
@@ -85,9 +92,79 @@ function saveRatio() {
   } catch (err) { /* preferência é opcional */ }
 }
 
+function panelSize() {
+  // Tamanho real do painel principal. Sem divisão, é a tela toda.
+  if (!active) return { w: window.innerWidth, h: window.innerHeight };
+  return isPortrait()
+    ? { w: window.innerWidth, h: Math.round(ratio * window.innerHeight) }
+    : { w: Math.round(ratio * window.innerWidth), h: window.innerHeight };
+}
+
+const OVERLAY_SELECTOR = [
+  '.modal-sheet', '.ms-popover-panel', '.ms-bottom-sheet',
+  '[class*="-menu-panel"]', '[class*="-popover"]', '[class*="-dropdown-panel"]',
+  '[class*="-dialog-sheet"]', '.tsp-menu', '.sab-menu', '.ena-menu',
+  '.ai-qa-sheet', '.app-tabs-sheet', '.floating-popup', '.verse-actions-menu'
+].join(',');
+
+let clampQueued = false;
+function clampOverlaysToPanel() {
+  // Menus posicionados por JS medindo window.innerWidth/innerHeight
+  // nascem fora do painel (ou maiores que ele). Recolhe cada janela
+  // sobreposta visível para dentro do painel; o teto de tamanho e a
+  // rolagem interna são do CSS (ajustes-fabio.css, --eb-panel-w/h).
+  if (!active || clampQueued) return;
+  clampQueued = true;
+  requestAnimationFrame(() => {
+    clampQueued = false;
+    if (!active) return;
+    const panel = document.body.getBoundingClientRect();
+    document.querySelectorAll(OVERLAY_SELECTOR).forEach((el) => {
+      if (el.closest('#eb-split-divider')) return;
+      const rect = el.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const style = window.getComputedStyle(el);
+      if (style.position !== 'fixed' && style.position !== 'absolute') return;
+      let touched = false;
+      // Coordenadas de elemento fixo confinado pelo transform do body
+      // são relativas à origem do painel.
+      if (el.style.left && rect.right > panel.right) {
+        const left = Math.max(8, panel.width - rect.width - 8);
+        el.style.left = `${Math.round(left)}px`;
+        touched = true;
+      }
+      if (el.style.top && rect.bottom > panel.bottom) {
+        const top = Math.max(8, panel.height - rect.height - 8);
+        el.style.top = `${Math.round(top)}px`;
+        touched = true;
+      }
+      if (touched) el.dataset.ebPanelClamped = '1';
+    });
+  });
+}
+
+function clearOverlayClamps() {
+  document.querySelectorAll('[data-eb-panel-clamped]').forEach((el) => {
+    el.style.removeProperty('left');
+    el.style.removeProperty('top');
+    delete el.dataset.ebPanelClamped;
+  });
+}
+
+let overlayObserver = null;
+function watchOverlays() {
+  if (overlayObserver || typeof MutationObserver === 'undefined') return;
+  overlayObserver = new MutationObserver(() => clampOverlaysToPanel());
+  overlayObserver.observe(document.body, { childList: true, subtree: true });
+}
+
 function applyLayout() {
   const root = document.documentElement;
   root.style.setProperty('--eb-split-ratio', String(ratio));
+  const size = panelSize();
+  root.style.setProperty('--eb-panel-w', `${size.w}px`);
+  root.style.setProperty('--eb-panel-h', `${size.h}px`);
+  if (active) clampOverlaysToPanel(); else clearOverlayClamps();
   document.body.classList.toggle('eb-split-active', active);
   document.body.classList.toggle('eb-split-portrait', active && isPortrait());
   document.body.classList.toggle('eb-split-landscape', active && !isPortrait());
@@ -203,6 +280,14 @@ export function initGlobalSplitScreen() {
     // Segundo lado: sem botão de dividir (nada de divisão dentro da
     // divisão) e ouvindo o pedido de abrir o menu de recursos.
     document.body.classList.add('eb-in-split-pane');
+    // Aqui a viewport já é o painel; as variáveis acompanham para o
+    // mesmo CSS de teto/rolagem valer nos dois lados.
+    const publishPanelSize = () => {
+      document.documentElement.style.setProperty('--eb-panel-w', `${window.innerWidth}px`);
+      document.documentElement.style.setProperty('--eb-panel-h', `${window.innerHeight}px`);
+    };
+    publishPanelSize();
+    window.addEventListener('resize', publishPanelSize);
     window.addEventListener('message', (ev) => {
       if (ev.origin !== window.location.origin) return;
       if (ev.data && ev.data.type === 'eb-split-open-resource-menu') {
@@ -213,6 +298,7 @@ export function initGlobalSplitScreen() {
   }
 
   loadRatio();
+  watchOverlays();
 
   const btn = document.getElementById('btn-split-screen');
   if (btn && !btn.dataset.ebSplitBound) {
