@@ -1451,6 +1451,48 @@ export const nativeBridge = {
     );
   },
 
+  // Atualização pelo GitHub (AGENTS.md §4.15): download nativo com
+  // progresso e abertura do instalador do Android. Nunca instala
+  // silenciosamente; a confirmação é sempre do sistema.
+  downloadAndInstallApk({ url, fileName, expectedSize = 0, sha256 = '' } = {}) {
+    return invokeMethod('downloadAndInstallApk', {
+      url: String(url || ''),
+      fileName: String(fileName || 'go-bible.apk'),
+      expectedSize: Number(expectedSize) || 0,
+      sha256: String(sha256 || '')
+    });
+  },
+
+  installDownloadedApk(path) {
+    return invokeMethod('installDownloadedApk', { path: String(path || '') });
+  },
+
+  onApkDownloadProgress(callback) {
+    const plugin = getNativePlugin();
+    if (!plugin || typeof plugin.addListener !== 'function' || typeof callback !== 'function') {
+      return () => {};
+    }
+    let handle = null;
+    let removed = false;
+    try {
+      const maybePromise = plugin.addListener('apkDownloadProgress', callback);
+      if (maybePromise && typeof maybePromise.then === 'function') {
+        maybePromise.then((h) => {
+          handle = h;
+          if (removed && handle && typeof handle.remove === 'function') handle.remove();
+        }).catch(() => {});
+      } else {
+        handle = maybePromise;
+      }
+    } catch (err) { /* sem progresso: o download segue */ }
+    return () => {
+      removed = true;
+      try {
+        if (handle && typeof handle.remove === 'function') handle.remove();
+      } catch (err) { /* já removido */ }
+    };
+  },
+
   async writeClipboard(text = '') {
     if (!this.isNative()) return { ok: false };
     try {

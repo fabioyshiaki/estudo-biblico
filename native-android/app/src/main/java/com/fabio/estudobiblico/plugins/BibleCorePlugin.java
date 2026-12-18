@@ -30,9 +30,14 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.OutputStreamWriter;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -3165,6 +3170,162 @@ public class BibleCorePlugin extends Plugin {
                 });
             } catch (Exception e) {
                 call.reject("Não foi possível compartilhar o documento: " + e.getMessage());
+            }
+        });
+    }
+
+
+    // ------------------------------------------------------------------
+    // Atualização pelo GitHub (AGENTS.md §4.15): baixa o APK da Release
+    // pública para o cache do aplicativo, confere tamanho e SHA-256 (se
+    // informado) e abre o instalador do Android via FileProvider.
+    // Instalação sempre com confirmação do sistema; nunca silenciosa.
+    // Mesmo appId: atualização por cima, dados e módulos preservados.
+    // ------------------------------------------------------------------
+
+    private File apkUpdateDir() {
+        File dir = new File(getContext().getCacheDir(), "updates");
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+
+    private String sha256Hex(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = new FileInputStream(file)) {
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = in.read(buffer)) > 0) digest.update(buffer, 0, read);
+        }
+        StringBuilder hex = new StringBuilder();
+        for (byte b : digest.digest()) hex.append(String.format(Locale.US, "%02x", b));
+        return hex.toString();
+    }
+
+    // Devolve true se o instalador foi aberto; false se falta a permissão
+    // "instalar aplicativos desconhecidos" (abre a tela do sistema).
+    private boolean openApkInstaller(File apk) {
+        Context context = getContext();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && !context.getPackageManager().canRequestPackageInstalls()) {
+            Intent settings = new Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + context.getPackageName()));
+            settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(settings);
+            return false;
+        }
+        Uri uri = FileProvider.getUriForFile(
+                context, context.getPackageName() + ".fileprovider", apk);
+        Intent install = new Intent(Intent.ACTION_VIEW);
+        install.setDataAndType(uri, "application/vnd.android.package-archive");
+        install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        install.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(install);
+        return true;
+    }
+
+    @PluginMethod
+    public void downloadAndInstallApk(PluginCall call) {
+        String url = call.getString("url", "");
+        String fileName = call.getString("fileName", "go-bible.apk");
+        long expectedSize = call.getLong("expectedSize", 0L);
+        String expectedSha256 = call.getString("sha256", "");
+        if (url == null || !url.startsWith("https://")) {
+            call.reject("Endereço de download inválido.");
+            return;
+        }
+        String safeName = fileName == null ? "go-bible.apk"
+                : fileName.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+        if (safeName.isEmpty() || !safeName.toLowerCase(Locale.US).endsWith(".apk")) {
+            safeName = "go-bible.apk";
+        }
+        final String finalName = safeName;
+        executor.execute(() -> {
+            HttpURLConnection conn = null;
+            try {
+                File out = new File(apkUpdateDir(), finalName);
+                File part = new File(apkUpdateDir(), finalName + ".part");
+                conn = (HttpURLConnection) new URL(url).openConnection();
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(60000);
+                conn.setInstanceFollowRedirects(true);
+                conn.setRequestProperty("User-Agent", "GoBible-Android");
+                int status = conn.getResponseCode();
+                if (status < 200 || status >= 300) {
+                    throw new Exception("o GitHub respondeu " + status);
+                }
+                long total = conn.getContentLengthLong();
+                if (total <= 0) total = expectedSize;
+                long downloaded = 0;
+                int lastPercent = -1;
+                try (InputStream in = conn.getInputStream();
+                     FileOutputStream fos = new FileOutputStream(part)) {
+                    byte[] buffer = new byte[64 * 1024];
+                    int read;
+                    while ((read = in.read(buffer)) > 0) {
+                        fos.write(buffer, 0, read);
+                        downloaded += read;
+                        if (total > 0) {
+                            int percent = (int) Math.min(100, downloaded * 100 / total);
+                            if (percent != lastPercent) {
+                                lastPercent = percent;
+                                JSObject progress = new JSObject();
+                                progress.put("percent", percent);
+                                progress.put("downloaded", downloaded);
+                                progress.put("total", total);
+                                notifyListeners("apkDownloadProgress", progress);
+                            }
+                        }
+                    }
+                    fos.flush();
+                }
+                if (expectedSize > 0 && part.length() != expectedSize) {
+                    part.delete();
+                    throw new Exception("tamanho baixado não confere");
+                }
+                if (expectedSha256 != null && !expectedSha256.trim().isEmpty()
+                        && !sha256Hex(part).equalsIgnoreCase(expectedSha256.trim())) {
+                    part.delete();
+                    throw new Exception("SHA-256 não confere");
+                }
+                if (out.exists()) out.delete();
+                if (!part.renameTo(out)) {
+                    throw new Exception("não foi possível concluir o arquivo baixado");
+                }
+                boolean opened = openApkInstaller(out);
+                JSObject ret = new JSObject();
+                ret.put("ok", opened);
+                ret.put("needsInstallPermission", !opened);
+                ret.put("path", out.getAbsolutePath());
+                ret.put("sizeBytes", out.length());
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Não foi possível baixar a atualização: " + e.getMessage());
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        });
+    }
+
+    @PluginMethod
+    public void installDownloadedApk(PluginCall call) {
+        String path = call.getString("path", "");
+        executor.execute(() -> {
+            try {
+                File apk = new File(path == null ? "" : path);
+                String dirPath = apkUpdateDir().getCanonicalPath();
+                if (!apk.isFile() || !apk.getCanonicalPath().startsWith(dirPath)) {
+                    call.reject("Arquivo de atualização não encontrado. Baixe de novo.");
+                    return;
+                }
+                boolean opened = openApkInstaller(apk);
+                JSObject ret = new JSObject();
+                ret.put("ok", opened);
+                ret.put("needsInstallPermission", !opened);
+                ret.put("path", apk.getAbsolutePath());
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Não foi possível abrir o instalador: " + e.getMessage());
             }
         });
     }

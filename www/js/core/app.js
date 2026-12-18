@@ -241,6 +241,7 @@ import {
 } from '../ui/selection-notes-helper.js';
 import { initGlobalSplitScreen, isInSplitPane } from '../ui/global-split-screen.js';
 import { runStartupPreflight, hideSplash } from './preflight.js';
+import { scheduleAppUpdateCheck } from './app-update.js';
 
 appLogger.installGlobalHandlers();
 initGlobalSplitScreen();
@@ -3071,6 +3072,10 @@ async function bootstrap() {
     initLibraryAiAutopilot();
 
     verifyAllFilesOnStartup({ force: true }).catch(() => {});
+
+    // Atualização pelo GitHub: depois da abertura/pré-voo, sem travar o
+    // uso e fora do pré-voo (rede nunca bloqueia nem vira erro de abertura).
+    scheduleAppUpdateCheck();
   }
 
   window.__APP_MAIN_LOADED__ = true;

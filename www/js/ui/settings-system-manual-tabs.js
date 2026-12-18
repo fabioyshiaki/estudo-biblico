@@ -218,6 +218,10 @@ export function createSystemManualTabs({
           ` : ''}
         </div>
         ${metaSubBits.length ? `<div class="row-sub" style="margin-top:4px;">${escapeHtml(metaSubBits.join(' • '))}</div>` : ''}
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;">
+          <button type="button" class="secondary-btn" id="btn-check-app-update">Verificar atualização</button>
+          <span id="app-update-status" class="row-sub" role="status"></span>
+        </div>
         ${currentChangesHtml}
         ${historyPanelHtml}
       </div>
@@ -315,6 +319,22 @@ export function createSystemManualTabs({
 
       <div id="logs-list-box">${listHtml}</div>
     `;
+
+    modal.body.querySelector('#btn-check-app-update')?.addEventListener('click', async (ev) => {
+      const btn = ev.currentTarget;
+      const status = modal.body.querySelector('#app-update-status');
+      btn.disabled = true;
+      if (status) status.textContent = 'Consultando o GitHub…';
+      try {
+        const { checkForAppUpdate } = await import('../core/app-update.js');
+        const message = await checkForAppUpdate({ manual: true });
+        if (status) status.textContent = message || '';
+      } catch (err) {
+        if (status) status.textContent = 'Não foi possível verificar atualização agora.';
+      } finally {
+        btn.disabled = false;
+      }
+    });
 
     modal.body.querySelector('#btn-toggle-ver-history')?.addEventListener('click', () => {
       showVersionHistory = !showVersionHistory;

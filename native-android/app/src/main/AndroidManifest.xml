@@ -5,6 +5,11 @@
     <!-- Reservado para futuras integrações opcionais (ex.: sincronização ou IA) -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Atualização pelo GitHub: abrir o instalador do Android para o APK
+         baixado da Release. A instalação sempre pede confirmação do
+         sistema e a permissão "instalar aplicativos desconhecidos". -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- Câmera e Microfone (Chat da IA: fotos, gravação/ditado por voz e controle de áudio) -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
