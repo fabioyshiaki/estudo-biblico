@@ -1407,16 +1407,18 @@ html[data-theme] body .verse-item.is-jump-target button[class].sn-chip {
 /* Menu principal opção B monocromática (Fabio, 18/12/2026): sem caixa
    ao redor dos ícones existentes — ícone solto, todos numa cor só
    seguindo o tema (--text-muted, inclusive o selecionado), sem cor
-   por item ("ficou feio"), sem divisória entre itens, mais respiro.
+   por item ("ficou feio"), sem divisória entre itens. Espaçamento
+   E1 aprovado em imagem (18/12/2026): linhas de 44px, respiro
+   moderado, itens mais juntos que os 52px anteriores.
    Só o menu principal (.ms-popover-list--menu); desenhos de ícone
    intactos (ui-icons.js, stroke currentColor). */
 html[data-theme] body .ms-popover-list--menu .ms-dropdown-row {
-  min-height: 52px !important;
+  min-height: 44px !important;
   margin-bottom: 0 !important;
 }
 html[data-theme] body .ms-popover-list--menu .ms-dropdown-btn {
-  min-height: 52px !important;
-  padding: 8px 14px !important;
+  min-height: 44px !important;
+  padding: 6px 14px !important;
   gap: 16px !important;
 }
 html[data-theme] body .ms-popover-list--menu .ms-menu-ic {
