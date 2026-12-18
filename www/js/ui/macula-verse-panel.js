@@ -1796,7 +1796,7 @@ export function openMaculaVersePanel({
       avail.falantes = hasClear && (len(bundle.speakers) > 0
         || Number((dbStatus && dbStatus.speakersCount) || 0) === 0);
       avail.colostrucoes = Boolean(findExternalDbById('chjensen_semantic_roles'));
-      // ACAI é banco embutido traduzido (padrão ARC): a seção existe
+      // ACAI é módulo externo traduzido (padrão ARC): a seção existe
       // mesmo sem macula_bible.db e lê o banco só ao abrir.
       avail.acai = true;
     } else if (activeFunction === 'variantes') {
@@ -3353,9 +3353,9 @@ export function openMaculaVersePanel({
     const code = ponto5Code(b, c, v);
     let inner = '';
     if (acaiState.loading || (!acaiState.versiculos && !acaiState.error)) {
-      inner = '<div style="color:var(--text-muted);">Carregando referentes e falas do ACAI (banco embutido, padrão ARC)…</div>';
+      inner = '<div style="color:var(--text-muted);">Carregando referentes e falas do ACAI (módulo no tablet, padrão ARC)…</div>';
     } else if (acaiState.error) {
-      inner = `<div style="color:var(--text-muted);">${escapeHtml(acaiState.error.message || 'Não foi possível ler o banco ACAI embutido.')}</div>
+      inner = `<div style="color:var(--text-muted);">${escapeHtml(acaiState.error.message || 'Não foi possível ler o módulo ACAI instalado no tablet.')}</div>
         <div><button type="button" class="mac-btn" id="mac-acai-retry">Tentar de novo</button></div>`;
     } else {
       const nomeDe = (id) => (acaiState.entidades && acaiState.entidades.byId.get(id)) || null;
@@ -3399,7 +3399,7 @@ export function openMaculaVersePanel({
     if (!loading) ensureOpenSectionVisible();
     const isExternalActive = activeSourceId !== 'clear_bible';
     const hasClearBible = Boolean(bundle && bundle.available);
-    // ACAI embutido conta como conteúdo de Frase e Discurso mesmo sem
+    // ACAI (módulo externo) conta como conteúdo de Frase e Discurso mesmo sem
     // macula_bible.db instalado (banco local traduzido, padrão ARC).
     const hasAnyDb = hasClearBible || externalDbs.length > 0 || activeFunction === 'frase';
     const refTitle = isExternalActive ? extCtrl.getActiveRefLabel() : formatReference(b, c, v);

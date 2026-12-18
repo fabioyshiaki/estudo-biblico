@@ -11,7 +11,7 @@
  * - "613 Mandamentos": consulta com busca e filtro por
  *   polaridade/livro, texto da ARC exibido (CC BY 4.0).
  *
- * Bancos embutidos em www/data/ (ver formats/ponto5-bancos.js),
+ * Módulos externos .dct.mybible no tablet (ver formats/ponto5-bancos.js),
  * carregamento preguiçoso ao abrir a aba, erro em pt-BR com
  * "Tentar de novo", sem tradução em tempo de execução (container com
  * data-ai-no-translate). Passagem tocável chama onNavigateVerse, que o
@@ -109,7 +109,7 @@ function loadingHtml(titulo, texto) {
 
 function errorHtml(titulo, err) {
   return `<section class="vs-card"><div class="vs-card-title">${escapeHtml(titulo)}</div>
-    <div class="p5-muted">${escapeHtml((err && err.message) || 'Não foi possível ler o banco local embutido.')}</div>
+    <div class="p5-muted">${escapeHtml((err && err.message) || 'Não foi possível ler o módulo instalado no tablet.')}</div>
     <div><button type="button" class="vs-chip-btn" data-p5-retry="1">Tentar de novo</button></div></section>`;
 }
 
