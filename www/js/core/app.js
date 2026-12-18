@@ -240,6 +240,7 @@ import {
   sendSelectedTextToStudy
 } from '../ui/selection-notes-helper.js';
 import { initGlobalSplitScreen, isInSplitPane } from '../ui/global-split-screen.js';
+import { runStartupPreflight, hideSplash } from './preflight.js';
 
 appLogger.installGlobalHandlers();
 initGlobalSplitScreen();
@@ -575,7 +576,7 @@ function getCurrentSelectionContext() {
     verse: st.verse || 1,
     refLabel: ws === 'bible'
       ? formatReference(st.book || 1, st.chapter || 1, st.verse || 1)
-      : ((meta && meta.label) || 'Estudo Bíblico'),
+      : ((meta && meta.label) || 'Go Bible'),
     sourceLabel: ws === 'bible'
       ? getPreferredModuleLabel(bible, 'Bíblia', 'bible')
       : ''
@@ -2999,6 +3000,40 @@ async function bootstrap() {
   await syncPermissionAndData();
   await restoreInitialWorkspace();
 
+  // Pré-voo Go Bible (18/12/2026): atrás da tela de abertura, pré-carrega
+  // os recursos e navega/testa todas as áreas; depois restaura a área em
+  // que o Fabio estava e mostra o resumo se houver erros/avisos.
+  {
+    const initialWorkspace = currentWorkspace;
+    const memSnapshot = new Map();
+    try {
+      for (let i = 0; i < window.localStorage.length; i += 1) {
+        const key = window.localStorage.key(i);
+        if (key && /workspace|_mem_|visual_studio|exegesis/.test(key)) {
+          memSnapshot.set(key, window.localStorage.getItem(key));
+        }
+      }
+    } catch (err) { /* sem snapshot: restaura só a área */ }
+    await runStartupPreflight({
+      openWorkspace: (id) => openWorkspaceById(id),
+      openExegesis: (tab) => openExegesisDialog({ initialTab: tab }),
+      openVisualStudio: (tab) => openVisualStudioDialog({ initialTab: tab }),
+      openTools: (tab) => openToolsDialog({ initialTab: tab, restoreMemory: false }),
+      openSettings: (tab) => openSettingsSafe({ initialTab: tab }),
+      closeSettings: () => closeModal(),
+      isSplitPane: () => isInSplitPane(),
+      restore: async () => {
+        try {
+          for (const [key, value] of memSnapshot) {
+            if (value === null) window.localStorage.removeItem(key);
+            else window.localStorage.setItem(key, value);
+          }
+        } catch (err) { /* mantém o estado atual */ }
+        openWorkspaceById(initialWorkspace);
+      }
+    });
+  }
+
   // Fonte configurada no outro lado da tela dividida aparece neste:
   // o store anuncia a mudança e aqui relê fontes/módulos do nativo.
   try {
@@ -3034,6 +3069,7 @@ async function bootstrap() {
 }
 
 bootstrap().catch((err) => {
+  hideSplash();
   appLogger.error('BOOTSTRAP', err && err.message ? err.message : 'Erro ao iniciar aplicativo.', err);
   showToast(err && err.message ? err.message : 'Erro ao iniciar aplicativo.');
   console.error('[app] Falha no bootstrap:', err);

@@ -242,7 +242,7 @@ export function syncWorkspaceTab(ws, { activate = true, subtitle = '' } = {}) {
   registerOrActivateTab({
     id: tabId,
     kind: 'workspace',
-    title: meta.label || 'Estudo Bíblico',
+    title: meta.label || 'Go Bible',
     subtitle: resolvedSub,
     icon: meta.icon || 'bible',
     closable: true,

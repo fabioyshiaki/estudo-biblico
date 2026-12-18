@@ -1,6 +1,6 @@
 {
   "appId": "com.fabio.estudobiblico",
-  "appName": "Estudo Bíblico",
+  "appName": "Go Bible",
   "webDir": "www",
   "android": {
     "allowMixedContent": false,

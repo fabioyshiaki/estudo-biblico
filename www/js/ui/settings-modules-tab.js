@@ -109,7 +109,7 @@ export function buildInstalledModulesReport({ generatedAt = new Date(), groups =
   const embeddedItems = totalItems - deviceItems;
 
   const lines = [];
-  lines.push('# Módulos instalados — Estudo Bíblico');
+  lines.push('# Módulos instalados — Go Bible');
   lines.push('');
   lines.push(`Documento gerado pelo aplicativo em ${dateLabel} para a IA saber tudo que está instalado.`);
   if (deviceLabel) lines.push(`Aparelho/ambiente: ${deviceLabel}.`);
@@ -648,7 +648,7 @@ export function createModulesSettingsTab({ modal, isModalOpen, isTabActive }) {
         try {
           await nativeBridge.shareTextDocument(fileName, text, {
             mimeType: 'text/markdown',
-            title: 'Módulos instalados — Estudo Bíblico'
+            title: 'Módulos instalados — Go Bible'
           });
         } catch (err) {
           toast(`Não foi possível compartilhar: ${err && err.message ? err.message : err}. Use Salvar documento ou Copiar texto.`);
@@ -661,10 +661,10 @@ export function createModulesSettingsTab({ modal, isModalOpen, isTabActive }) {
             ? new File([text], fileName, { type: 'text/markdown' })
             : null;
           if (file && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
-            await navigator.share({ title: 'Módulos instalados — Estudo Bíblico', files: [file] });
+            await navigator.share({ title: 'Módulos instalados — Go Bible', files: [file] });
             return;
           }
-          await navigator.share({ title: 'Módulos instalados — Estudo Bíblico', text });
+          await navigator.share({ title: 'Módulos instalados — Go Bible', text });
           return;
         }
         throw new Error('compartilhar indisponível');
