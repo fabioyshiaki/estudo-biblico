@@ -1058,3 +1058,44 @@ html[data-theme] body.eb-in-split-pane .ms-sheet-body {
   overflow-y: auto !important;
   overscroll-behavior: contain;
 }
+
+/* Faixas de abas em pílula sem corte embaixo (capturas de Fabio em
+   18/12/2026: "Ir para passagem" e Configurações). Causa: a regra
+   antiga de aba com sublinhado em editorial-overlays.css
+   (border-bottom: 2.5px solid transparent !important) vencia o
+   contorno da pílula só na parte de baixo — a selecionada ganhava
+   border-color do destaque e aparecia inteira; as outras perdiam a
+   borda inferior. Correção na regra compartilhada: contorno igual
+   nos quatro lados, faixa com respiro em cima/embaixo e rolagem só
+   horizontal, sem cortar na vertical. Vale também para as faixas
+   semelhantes do Estúdio Visual e do Organizador da Biblioteca. */
+html[data-theme] body .modal-tabs,
+html[data-theme] body .vs-hub-tabs,
+html[data-theme] body .lib-ai-tabs-row {
+  align-items: center !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  padding-top: 8px !important;
+  padding-bottom: 10px !important;
+  box-sizing: border-box !important;
+}
+html[data-theme] body .lib-ai-tabs-row {
+  padding-top: 2px !important;
+  padding-bottom: 2px !important;
+}
+html[data-theme] body .modal-tabs .modal-tab,
+html[data-theme] body .vs-hub-tabs .vs-hub-tab,
+html[data-theme] body .lib-ai-tabs-row > button {
+  border: 1.5px solid var(--border, rgba(31, 35, 40, 0.22)) !important;
+  border-radius: 999px !important;
+  box-sizing: border-box !important;
+  flex: 0 0 auto !important;
+}
+html[data-theme] body .modal-tabs .modal-tab.active,
+html[data-theme] body .vs-hub-tabs .vs-hub-tab.is-active,
+html[data-theme] body .lib-ai-tabs-row > button.is-active,
+html[data-theme] body .lib-ai-tabs-row > button.active {
+  background: var(--accent, #274c77) !important;
+  border-color: var(--accent, #274c77) !important;
+  color: #ffffff !important;
+}
