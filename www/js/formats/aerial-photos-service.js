@@ -1,4 +1,5 @@
 import { appLogger } from '../core/logger.js';
+import { loadEbAppJson } from './ebapp.js';
 import {
   isOfflineCacheSupported,
   hasCacheRecord,
@@ -10,7 +11,7 @@ import {
   formatBytes
 } from './offline-cache.js';
 
-const AERIAL_DATASET_URL = 'data/aerial-photos-1925.json';
+// Catálogo Dalman: módulo FotosAereasDalman.ebapp.
 const AERIAL_CACHE_CATEGORY = 'aerial_media';
 
 let loadPromise = null;
@@ -101,12 +102,8 @@ function hydrateDataset(payload) {
 export function ensureAerialPhotosLoaded() {
   if (loaded) return Promise.resolve(true);
   if (loadPromise) return loadPromise;
-  if (typeof window === 'undefined' || typeof window.fetch !== 'function') {
-    return Promise.resolve(false);
-  }
-
-  loadPromise = window.fetch(AERIAL_DATASET_URL)
-    .then((resp) => (resp && resp.ok ? resp.json() : null))
+  loadPromise = loadEbAppJson('fotos-aereas', 'dados')
+    .catch(() => null)
     .then((payload) => {
       if (payload) {
         hydrateDataset(payload);
@@ -114,7 +111,7 @@ export function ensureAerialPhotosLoaded() {
       return loaded;
     })
     .catch((err) => {
-      appLogger.warn('AERIAL_PHOTOS', 'Falha ao carregar data/aerial-photos-1925.json', err);
+      appLogger.warn('AERIAL_PHOTOS', 'Módulo FotosAereasDalman.ebapp não instalado', err);
       return false;
     });
 

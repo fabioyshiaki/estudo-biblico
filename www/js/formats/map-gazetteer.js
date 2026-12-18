@@ -2,7 +2,7 @@
 // aliases, hierarquia part-of, proximidade, links externos, confiança acadêmica,
 // sítios arqueológicos e candidatas alternativas (OpenBible.info + Theographic).
 
-const BIBLE_PLACES_DATASET_URL = 'data/bible-places.json';
+// Lugares OpenBible/Theographic: módulo GeografiaBiblica.ebapp.
 
 export const PLACE_FEATURE_TYPES = [
   { code: 'city', label: 'Cidade / Localidade', shortLabel: 'Cidades', icon: '🏛️' },
@@ -1031,15 +1031,8 @@ function hydrateDatasetPayload(payload) {
 export function ensureBiblePlacesLoaded() {
   if (datasetLoaded) return Promise.resolve(true);
   if (datasetLoadPromise) return datasetLoadPromise;
-  if (typeof window === 'undefined' || typeof window.fetch !== 'function') {
-    return Promise.resolve(false);
-  }
-
-  datasetLoadPromise = window.fetch(BIBLE_PLACES_DATASET_URL)
-    .then((resp) => {
-      if (!resp || !resp.ok) return null;
-      return resp.json();
-    })
+  datasetLoadPromise = loadEbAppJson('geografia', 'lugares')
+    .catch(() => null)
     .then((payload) => {
       if (payload) {
         hydrateDatasetPayload(payload);

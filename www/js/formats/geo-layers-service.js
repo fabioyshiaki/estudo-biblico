@@ -1,4 +1,5 @@
 import { appLogger } from '../core/logger.js';
+import { loadEbAppJson } from './ebapp.js';
 import {
   isOfflineCacheSupported,
   getCacheRecord,
@@ -13,10 +14,7 @@ import {
   formatBytes
 } from './offline-cache.js';
 
-const JOURNEYS_DATA_URL = 'data/paul-journeys.json';
-const LINKED_PLACES_URL = 'data/geo-linked-places.json';
-const WATER_BODIES_URL = 'data/bible-water-bodies.json';
-const OPENBIBLE_PHOTOS_URL = 'data/openbible-photos.json';
+// Rotas/água/fotos/ligados: módulo GeografiaBiblica.ebapp (chaves rotas, agua, fotos, ligados).
 const PREF_GEO_LAYERS_KEY = 'estudo_biblico_geo_layers_prefs_v1';
 
 const PKG_KEY_LPF_FULL = 'geo_pkg_theographic_lpf_full_v1';
@@ -542,12 +540,8 @@ export function saveGeoLayersPrefs(partial = {}) {
 export function ensurePaulJourneysLoaded() {
   if (journeysLoaded) return Promise.resolve(true);
   if (journeysLoadPromise) return journeysLoadPromise;
-  if (typeof window === 'undefined' || typeof window.fetch !== 'function') {
-    return Promise.resolve(false);
-  }
-
-  journeysLoadPromise = window.fetch(JOURNEYS_DATA_URL)
-    .then((resp) => (resp && resp.ok ? resp.json() : null))
+  journeysLoadPromise = loadEbAppJson('geografia', 'rotas')
+    .catch(() => null)
     .then((payload) => {
       if (payload && Array.isArray(payload.journeys)) {
         allJourneys = payload.journeys;
@@ -564,7 +558,7 @@ export function ensurePaulJourneysLoaded() {
       return journeysLoaded;
     })
     .catch((err) => {
-      appLogger.warn('GEO_LAYERS', 'Falha ao carregar data/paul-journeys.json', err);
+      appLogger.warn('GEO_LAYERS', 'Módulo GeografiaBiblica.ebapp não instalado (rotas)', err);
       return false;
     });
 
@@ -585,8 +579,8 @@ export function ensureWaterBodiesLoaded() {
     return Promise.resolve(true);
   }
 
-  waterLoadPromise = window.fetch(WATER_BODIES_URL)
-    .then((resp) => (resp && resp.ok ? resp.json() : null))
+  waterLoadPromise = loadEbAppJson('geografia', 'agua')
+    .catch(() => null)
     .then((payload) => {
       // Aceita apenas schema v2 (com waterCategory e livre dos polígonos de busca sobre terra seca da v1)
       const isV2 = Boolean(payload && Number(payload.v) >= 2 && Array.isArray(payload.features));
@@ -630,12 +624,8 @@ export function ensureWaterBodiesLoaded() {
 export function ensureOpenBiblePhotosLoaded() {
   if (photosLoaded) return Promise.resolve(true);
   if (photosLoadPromise) return photosLoadPromise;
-  if (typeof window === 'undefined' || typeof window.fetch !== 'function') {
-    return Promise.resolve(false);
-  }
-
-  photosLoadPromise = window.fetch(OPENBIBLE_PHOTOS_URL)
-    .then((resp) => (resp && resp.ok ? resp.json() : null))
+  photosLoadPromise = loadEbAppJson('geografia', 'fotos')
+    .catch(() => null)
     .then((payload) => {
       if (payload && payload.byPlaceIdx && typeof payload.byPlaceIdx === 'object') {
         openBiblePhotosPayload = payload;
@@ -644,7 +634,7 @@ export function ensureOpenBiblePhotosLoaded() {
       return photosLoaded;
     })
     .catch((err) => {
-      appLogger.warn('GEO_LAYERS', 'Falha ao carregar data/openbible-photos.json', err);
+      appLogger.warn('GEO_LAYERS', 'Módulo GeografiaBiblica.ebapp não instalado (fotos)', err);
       return false;
     });
 
@@ -765,14 +755,11 @@ export async function ensureLinkedPlacesLoaded({ forceCacheReload = false } = {}
       // Segue para o bundle embutido
     }
 
-    if (!lpfSummary && typeof window !== 'undefined' && typeof window.fetch === 'function') {
+    if (!lpfSummary) {
       try {
-        const resp = await window.fetch(LINKED_PLACES_URL);
-        if (resp && resp.ok) {
-          lpfSummary = await resp.json();
-        }
+        lpfSummary = await loadEbAppJson('geografia', 'ligados');
       } catch (err) {
-        appLogger.warn('GEO_LAYERS', 'Falha ao carregar data/geo-linked-places.json', err);
+        appLogger.warn('GEO_LAYERS', 'Módulo GeografiaBiblica.ebapp não instalado (ligados)', err);
       }
     }
 

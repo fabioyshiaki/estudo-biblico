@@ -10,6 +10,7 @@
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
+import { loadEbAppJson } from './ebapp.js';
 import { store } from '../core/store.js';
 import {
   DEUTEROCANON_IDS,
@@ -64,12 +65,7 @@ export async function ensureBuiltinDeuterocanonLoaded() {
 
   builtinLoadPromise = (async () => {
     try {
-      const resp = await fetch('data/deuterocanon-pt.json');
-      if (!resp.ok) {
-        builtinDataCache = false;
-        return false;
-      }
-      const json = await resp.json();
+      const json = await loadEbAppJson('deuterocanonicos', 'dados');
       if (json && typeof json === 'object' && json.books && typeof json.books === 'object') {
         builtinDataCache = json;
         return json;

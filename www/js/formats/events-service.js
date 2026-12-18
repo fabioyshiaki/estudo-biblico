@@ -1,4 +1,5 @@
 import { appLogger } from '../core/logger.js';
+import { loadEbAppJson } from './ebapp.js';
 import { translatePlaceName } from './people-pt-translator.js';
 import {
   BIBLICAL_ERAS,
@@ -10,7 +11,7 @@ import {
   translateEventTitle
 } from './events-pt-translator.js';
 
-const THEOGRAPHIC_EVENTS_URL = 'data/theographic-events.json';
+// Base Theographic: módulo de Aplicações EventosTheographic.ebapp.
 
 const SHORT_BOOK_ABBR = [
   '',
@@ -214,17 +215,9 @@ export function ensureTheographicEventsLoaded() {
   if (loadState === 'loaded') return Promise.resolve(true);
   if (loadState === 'unavailable') return Promise.resolve(false);
   if (loadPromise) return loadPromise;
-  if (typeof window === 'undefined' || typeof window.fetch !== 'function') {
-    loadState = 'unavailable';
-    return Promise.resolve(false);
-  }
-
   loadState = 'loading';
-  loadPromise = window.fetch(THEOGRAPHIC_EVENTS_URL)
-    .then((resp) => {
-      if (!resp || !resp.ok) return null;
-      return resp.json();
-    })
+  loadPromise = loadEbAppJson('eventos', 'dados')
+    .catch(() => null)
     .then((payload) => {
       if (payload && hydrateEventsPayload(payload)) {
         return true;
@@ -234,7 +227,7 @@ export function ensureTheographicEventsLoaded() {
     })
     .catch((err) => {
       loadState = 'unavailable';
-      appLogger.warn('EVENTS_THEO', 'Base de eventos bíblicos indisponível no APK atual', err);
+      appLogger.warn('EVENTS_THEO', 'Módulo de Eventos (EventosTheographic.ebapp) não instalado', err);
       return false;
     });
 

@@ -1,8 +1,9 @@
 import { appLogger } from '../core/logger.js';
+import { loadEbAppJson } from './ebapp.js';
 import { getBookName } from '../core/canon.js';
 import { translatePersonName, translatePlaceName } from './people-pt-translator.js';
 
-const THEOGRAPHIC_PEOPLE_URL = 'data/theographic-people.json';
+// Base Theographic: módulo de Aplicações PessoasTheographic.ebapp (fora do app).
 const MAX_HUMAN_LIFESPAN = 969; // Matusalém (Gênesis 5:27)
 
 export const PEOPLE_GROUP_CATEGORIES = [
@@ -862,7 +863,7 @@ export function setPeopleDbPath(path) {
 }
 
 export function resolvePeopleDbPath() {
-  return customDbPath || THEOGRAPHIC_PEOPLE_URL;
+  return customDbPath || 'PessoasTheographic.ebapp';
 }
 
 export function clearPeopleCache() {
@@ -873,17 +874,9 @@ export function ensureTheographicPeopleLoaded() {
   if (loadState === 'loaded') return Promise.resolve(true);
   if (loadState === 'unavailable') return Promise.resolve(false);
   if (loadPromise) return loadPromise;
-  if (typeof window === 'undefined' || typeof window.fetch !== 'function') {
-    loadState = 'unavailable';
-    return Promise.resolve(false);
-  }
-
   loadState = 'loading';
-  loadPromise = window.fetch(THEOGRAPHIC_PEOPLE_URL)
-    .then((resp) => {
-      if (!resp || !resp.ok) return null;
-      return resp.json();
-    })
+  loadPromise = loadEbAppJson('pessoas', 'dados')
+    .catch(() => null)
     .then((payload) => {
       if (payload && hydratePeoplePayload(payload)) {
         return true;
@@ -893,7 +886,7 @@ export function ensureTheographicPeopleLoaded() {
     })
     .catch((err) => {
       loadState = 'unavailable';
-      appLogger.warn('PEOPLE_THEO', 'Base de pessoas indisponível no APK atual', err);
+      appLogger.warn('PEOPLE_THEO', 'Módulo de Pessoas (PessoasTheographic.ebapp) não instalado', err);
       return false;
     });
 

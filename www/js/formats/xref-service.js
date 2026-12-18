@@ -1,10 +1,10 @@
 import { store } from '../core/store.js';
+import { loadEbAppJson } from './ebapp.js';
 import { getBookName } from '../core/canon.js';
 import { appLogger } from '../core/logger.js';
 import { getAdapterForModule } from './format-registry.js';
 
-const XREF_BASE_URL = 'data/xrefs';
-const XREF_MANIFEST_URL = `${XREF_BASE_URL}/manifest.json`;
+// Referências cruzadas OpenBible: módulo ReferenciasCruzadas.ebapp (manifesto + livro-N).
 const MAX_CACHED_BOOKS = 12;
 const MAX_CACHED_CHAPTER_TEXTS = 48;
 
@@ -160,17 +160,9 @@ export function ensureXrefManifestLoaded() {
   if (manifestState === 'loaded') return Promise.resolve(true);
   if (manifestState === 'unavailable') return Promise.resolve(false);
   if (manifestPromise) return manifestPromise;
-  if (typeof window === 'undefined' || typeof window.fetch !== 'function') {
-    manifestState = 'unavailable';
-    return Promise.resolve(false);
-  }
-
   manifestState = 'loading';
-  manifestPromise = window.fetch(XREF_MANIFEST_URL)
-    .then((resp) => {
-      if (!resp || !resp.ok) return null;
-      return resp.json();
-    })
+  manifestPromise = loadEbAppJson('referencias-cruzadas', 'manifesto')
+    .catch(() => null)
     .then((payload) => {
       if (payload && toInt(payload.totalLinks, 0) > 0) {
         manifestInfo = {
@@ -189,7 +181,7 @@ export function ensureXrefManifestLoaded() {
     })
     .catch((err) => {
       manifestState = 'unavailable';
-      appLogger.warn('XREF_DB', 'Base de referências cruzadas indisponível no APK atual', err);
+      appLogger.warn('XREF_DB', 'Módulo ReferenciasCruzadas.ebapp não instalado', err);
       return false;
     });
 
@@ -240,11 +232,8 @@ export async function loadXrefBook(book) {
     return bookLoadPromises.get(b);
   }
 
-  const promise = window.fetch(`${XREF_BASE_URL}/${b}.json`)
-    .then((resp) => {
-      if (!resp || !resp.ok) return null;
-      return resp.json();
-    })
+  const promise = loadEbAppJson('referencias-cruzadas', `livro-${b}`)
+    .catch(() => null)
     .then((payload) => {
       const normalized = (payload && typeof payload === 'object' && payload.c && typeof payload.c === 'object')
         ? payload

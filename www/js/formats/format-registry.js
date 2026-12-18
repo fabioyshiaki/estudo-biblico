@@ -1,5 +1,6 @@
 import { myswordBibleAdapter } from './mysword-bible.js';
 import { myswordDictionaryAdapter } from './mysword-dictionary.js';
+import { ebAppAdapter } from './ebapp.js';
 
 const adapters = new Map();
 
@@ -27,3 +28,4 @@ export function listRegisteredFormats(resourceKind = null) {
 
 registerFormatAdapter(myswordBibleAdapter);
 registerFormatAdapter(myswordDictionaryAdapter);
+registerFormatAdapter(ebAppAdapter);
