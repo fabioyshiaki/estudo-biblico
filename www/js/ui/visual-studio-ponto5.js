@@ -356,11 +356,11 @@ export function renderMandamentosTab(container, opts = {}) {
       // categoria 12px/700 maiúsculas colorida; referência app-open-ref-btn.
       // Verde #059669 e vermelho #e11d48 são cores das próprias Festas.
       const painel = (pol, cor, titulo, total, descricao, rotulo) => `
-          <div style="flex:1;min-width:250px;display:flex;flex-direction:column;gap:8px;padding:13px;border-radius:10px;border:1.5px solid ${cor};background:var(--bg-app);">
+          <div style="flex:1;min-width:250px;display:flex;flex-direction:column;gap:6px;padding:13px;border-radius:10px;border:1.5px solid ${cor};background:var(--bg-app);">
             <strong style="font-size:16px;color:${cor};">${titulo}</strong>
-            <div style="font-size:56px;font-weight:900;line-height:1;color:${cor};">${formatIntBr(total)}</div>
+            <div style="font-size:34px;font-weight:800;line-height:1.1;color:${cor};">${formatIntBr(total)}</div>
             <div>${descricao}</div>
-            <div class="vs-seg-row" style="margin-top:5px;">
+            <div class="vs-seg-row" style="margin-top:4px;">
               <button type="button" class="vs-q-badge" data-p5-pol="${state.polaridade === pol ? 'all' : pol}"
                 style="background:var(--bg-surface);border:1px solid ${cor};color:${cor};cursor:pointer;font-family:inherit;">${state.polaridade === pol ? 'Ver todos' : rotulo}</button>
             </div>

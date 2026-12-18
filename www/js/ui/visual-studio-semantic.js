@@ -33,7 +33,7 @@ const PAGE_SIZE = 60;
 const PAGE_STEP = 180;
 const SUB_REF_PAGE = 60;
 // Paleta das Festas (ConteudoVisual.ebapp: meses e datas sagradas),
-// reutilizada nas pílulas do versículo e nas barras dos cartões.
+// reutilizada nas barras do cartão do versículo e dos cartões da grade.
 const FEAST_COLORS = ['#059669', '#e11d48', '#7c3aed', '#2563eb', '#0284c7',
   '#10b981', '#0d9488', '#4f46e5', '#0891b2', '#d97706', '#ea580c', '#f59e0b',
   '#be123c', '#9333ea'];
@@ -152,6 +152,42 @@ function ensureNaveStyles() {
       gap: 10px; flex-wrap: wrap; font-weight: 800; color: var(--accent, #2561a0);
     }
     .vs-nave-verse-text { font-style: italic; color: var(--text-muted, #626d7a); }
+    .vs-nave-verse-topics {
+      display: grid; grid-template-columns: 1fr 1fr; column-gap: 26px;
+      margin-top: 6px;
+    }
+    .vs-nave-verse-col { display: flex; flex-direction: column; min-width: 0; }
+    .vs-nave-verse-col + .vs-nave-verse-col {
+      border-left: 1px solid var(--border, rgba(0,0,0,.11)); padding-left: 26px;
+    }
+    .vs-nave-verse-row {
+      width: 100%; text-align: left; cursor: pointer; border: none; background: none;
+      color: var(--text-main, #1f242b); font-family: inherit; padding: 7px 0 8px;
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .vs-nave-verse-row:active { transform: scale(.995); }
+    .vs-nave-verse-row-head {
+      display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+    }
+    .vs-nave-verse-row-name {
+      font-weight: 800; font-size: 14.5px; text-transform: uppercase;
+      overflow-wrap: anywhere;
+    }
+    .vs-nave-verse-row-count {
+      font-weight: 800; font-size: 14.5px; color: var(--accent, #2561a0);
+      font-variant-numeric: tabular-nums; white-space: nowrap;
+    }
+    .vs-nave-verse-track {
+      display: block; height: 5px; border-radius: 999px;
+      background: rgba(128,128,128,.16); overflow: hidden;
+    }
+    .vs-nave-verse-fill { display: block; height: 100%; border-radius: 999px; }
+    @media (max-width: 560px) {
+      .vs-nave-verse-topics { grid-template-columns: 1fr; }
+      .vs-nave-verse-col + .vs-nave-verse-col {
+        border-left: none; padding-left: 0;
+      }
+    }
     .vs-nave-grid-wrap { display: flex; gap: 9px; align-items: flex-start; }
     .vs-nave-grid {
       flex: 1; min-width: 0; display: grid;
@@ -555,15 +591,39 @@ export function renderSemanticExplorer(container, {
       </article>`;
   }
 
-  function topicChipsHtml(ids, colored = false) {
+  function topicChipsHtml(ids) {
     return ids
       .map((id) => index.byId.get(id))
       .filter(Boolean)
-      .map((t) => colored
-        ? `<button type="button" class="vs-q-badge vs-nave-topic-chip" data-nave-topic="${escapeHtml(t.id)}"
-            style="background:var(--bg-surface);border:1px solid ${topicColor(t)};color:${topicColor(t)};cursor:pointer;font-family:inherit;font-weight:700;">${escapeHtml(t.name)} (${formatIntBr(t.refCount)})</button>`
-        : `<button type="button" class="vs-chip-btn vs-nave-topic-chip" data-nave-topic="${escapeHtml(t.id)}">${escapeHtml(t.name)} (${formatIntBr(t.refCount)})</button>`)
+      .map((t) => `<button type="button" class="vs-chip-btn vs-nave-topic-chip" data-nave-topic="${escapeHtml(t.id)}">${escapeHtml(t.name)} (${formatIntBr(t.refCount)})</button>`)
       .join(' ');
+  }
+
+  // Cartão do versículo, variante D2 aprovada pelo Fabio em imagem
+  // (18/12/2026): duas colunas de linhas ordenadas por peso (primeira
+  // metade à esquerda, resto à direita, divisor vertical), nome forte
+  // e neutro, contagem à direita e barra fina de peso na cor que o
+  // tópico tem na grade abaixo. A barra usa raiz quadrada sobre o
+  // maior peso do versículo para os tópicos pequenos não sumirem.
+  function verseTopicsHtml(ids) {
+    const topics = ids.map((id) => index.byId.get(id)).filter(Boolean);
+    if (!topics.length) return '';
+    const max = Math.max(...topics.map((t) => t.refCount), 1);
+    const rowHtml = (t) => {
+      const pct = Math.max(4, Math.round(Math.sqrt(t.refCount / max) * 100));
+      return `<button type="button" class="vs-nave-verse-row" data-nave-topic="${escapeHtml(t.id)}">
+          <span class="vs-nave-verse-row-head">
+            <span class="vs-nave-verse-row-name">${escapeHtml(t.name)}</span>
+            <span class="vs-nave-verse-row-count">${formatIntBr(t.refCount)}</span>
+          </span>
+          <span class="vs-nave-verse-track"><span class="vs-nave-verse-fill" style="width:${pct}%;background:${topicColor(t)};"></span></span>
+        </button>`;
+    };
+    const half = Math.ceil(topics.length / 2);
+    const cols = [topics.slice(0, half), topics.slice(half)].filter((c) => c.length);
+    return `<div class="vs-nave-verse-topics">${cols
+      .map((col) => `<div class="vs-nave-verse-col">${col.map(rowHtml).join('')}</div>`)
+      .join('')}</div>`;
   }
 
   // Texto exato da ARC do versículo atual, lido do módulo ARC registrado
@@ -654,7 +714,7 @@ export function renderSemanticExplorer(container, {
             ? 'Carregando o texto da ARC…'
             : 'Texto da ARC não encontrado nos módulos registrados neste aparelho.'}</div>
         <div>${verseTopicIds.length
-          ? topicChipsHtml(verseTopicIds, true)
+          ? verseTopicsHtml(verseTopicIds)
           : '<span class="vs-nave-muted">Nenhum tópico de Nave aponta para este versículo.</span>'}</div>
         ${verseTopicIds.length ? `<div class="vs-nave-muted">${formatIntBr(verseTopicIds.length)} tópico(s) neste versículo · ordenados por peso</div>` : ''}
       </section>
