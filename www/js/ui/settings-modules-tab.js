@@ -605,7 +605,7 @@ export function createModulesSettingsTab({ modal, isModalOpen, isTabActive }) {
         ${loadError ? `<p class="row-sub" style="margin:0 0 10px;color:var(--danger,#b42318);">${escapeHtml(loadError)}</p>` : ''}
         <div class="browser-actions" style="margin:0 0 10px;">
           <button type="button" class="primary-btn" id="cfg-modules-share" ${loading || !groups ? 'disabled' : ''}>Compartilhar documento</button>
-          <button type="button" class="secondary-btn" id="cfg-modules-download" ${loading || !groups ? 'disabled' : ''}>Baixar documento (.md)</button>
+          <button type="button" class="secondary-btn" id="cfg-modules-download" ${loading || !groups ? 'disabled' : ''}>Salvar documento (.md)</button>
           <button type="button" class="secondary-btn" id="cfg-modules-copy" ${loading || !groups ? 'disabled' : ''}>Copiar texto</button>
           <button type="button" class="secondary-btn" id="cfg-modules-refresh" ${loading ? 'disabled' : ''}>${loading ? 'Lendo módulos...' : 'Atualizar lista'}</button>
         </div>
@@ -642,8 +642,21 @@ export function createModulesSettingsTab({ modal, isModalOpen, isTabActive }) {
 
     modal.body.querySelector('#cfg-modules-refresh')?.addEventListener('click', () => load(true));
 
-    modal.body.querySelector('#cfg-modules-download')?.addEventListener('click', () => {
-      const ok = downloadTextFile(installedModulesFileName(), reportText());
+    modal.body.querySelector('#cfg-modules-download')?.addEventListener('click', async () => {
+      const fileName = installedModulesFileName();
+      const text = reportText();
+      if (nativeBridge.isNative()) {
+        try {
+          const res = await nativeBridge.saveTextDocument(fileName, text);
+          toast(res && res.path
+            ? `Documento salvo em ${res.path}. Anexe esse arquivo na conversa com a IA.`
+            : 'O documento não foi salvo; use Copiar texto.');
+        } catch (err) {
+          toast(`Não foi possível salvar o documento: ${err && err.message ? err.message : err}. Use Copiar texto.`);
+        }
+        return;
+      }
+      const ok = downloadTextFile(fileName, text);
       toast(ok
         ? 'Documento de módulos gerado. Mande o arquivo para a IA aqui na conversa.'
         : 'Não foi possível baixar o documento; use Copiar texto.');
@@ -653,12 +666,23 @@ export function createModulesSettingsTab({ modal, isModalOpen, isTabActive }) {
       const ok = await copyText(reportText());
       toast(ok
         ? 'Lista de módulos copiada. Cole na conversa com a IA.'
-        : 'Não foi possível copiar; use Baixar documento.');
+        : 'Não foi possível copiar; use Salvar documento.');
     });
 
     modal.body.querySelector('#cfg-modules-share')?.addEventListener('click', async () => {
       const text = reportText();
       const fileName = installedModulesFileName();
+      if (nativeBridge.isNative()) {
+        try {
+          await nativeBridge.shareTextDocument(fileName, text, {
+            mimeType: 'text/markdown',
+            title: 'Módulos instalados — Estudo Bíblico'
+          });
+        } catch (err) {
+          toast(`Não foi possível compartilhar: ${err && err.message ? err.message : err}. Use Salvar documento ou Copiar texto.`);
+        }
+        return;
+      }
       try {
         if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
           const file = typeof File === 'function'

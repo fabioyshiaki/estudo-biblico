@@ -17,6 +17,7 @@ import android.provider.Settings;
 
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -29,6 +30,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -2936,6 +2940,88 @@ public class BibleCorePlugin extends Plugin {
                 out.put("ok", false);
             }
             call.resolve(out);
+        });
+    }
+
+
+    // Salva documento de texto em pasta visível (Documents/EstudoBiblico) e
+    // confere o arquivo gravado antes de responder. Download via Blob no
+    // WebView do Capacitor não gera arquivo visível no Android.
+    private File writeVisibleTextDocument(String fileName, String content) throws Exception {
+        String safeName = fileName == null ? "" : fileName.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+        if (safeName.isEmpty()) safeName = "documento.md";
+        File docs = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS);
+        File dir = new File(docs, "EstudoBiblico");
+        if (!dir.exists() && !dir.mkdirs()) {
+            throw new Exception("não foi possível criar a pasta " + dir.getAbsolutePath());
+        }
+        File out = new File(dir, safeName);
+        try (OutputStreamWriter writer = new OutputStreamWriter(
+                new FileOutputStream(out), StandardCharsets.UTF_8)) {
+            writer.write(content == null ? "" : content);
+            writer.flush();
+        }
+        if (!out.isFile() || out.length() <= 0) {
+            throw new Exception("o arquivo não foi gravado em " + out.getAbsolutePath());
+        }
+        return out;
+    }
+
+    @PluginMethod
+    public void saveTextDocument(PluginCall call) {
+        String fileName = call.getString("fileName", "documento.md");
+        String content = call.getString("content", "");
+        executor.execute(() -> {
+            try {
+                File out = writeVisibleTextDocument(fileName, content);
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("path", out.getAbsolutePath());
+                ret.put("fileName", out.getName());
+                ret.put("sizeBytes", out.length());
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Não foi possível salvar o documento: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void shareTextDocument(PluginCall call) {
+        String fileName = call.getString("fileName", "documento.md");
+        String content = call.getString("content", "");
+        String mimeType = call.getString("mimeType", "text/markdown");
+        String title = call.getString("title", "Compartilhar documento");
+        executor.execute(() -> {
+            try {
+                File out = writeVisibleTextDocument(fileName, content);
+                Uri uri = FileProvider.getUriForFile(
+                        getContext(),
+                        getContext().getPackageName() + ".fileprovider",
+                        out);
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType(mimeType == null || mimeType.trim().isEmpty() ? "text/plain" : mimeType);
+                send.putExtra(Intent.EXTRA_STREAM, uri);
+                send.putExtra(Intent.EXTRA_SUBJECT, title);
+                send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                Intent chooser = Intent.createChooser(send, title);
+                chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                getActivity().runOnUiThread(() -> {
+                    try {
+                        getActivity().startActivity(chooser);
+                        JSObject ret = new JSObject();
+                        ret.put("ok", true);
+                        ret.put("path", out.getAbsolutePath());
+                        ret.put("fileName", out.getName());
+                        ret.put("sizeBytes", out.length());
+                        call.resolve(ret);
+                    } catch (ActivityNotFoundException e) {
+                        call.reject("Nenhum aplicativo disponível para compartilhar o documento.");
+                    }
+                });
+            } catch (Exception e) {
+                call.reject("Não foi possível compartilhar o documento: " + e.getMessage());
+            }
         });
     }
 

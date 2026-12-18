@@ -1425,6 +1425,26 @@ export const nativeBridge = {
     }
   },
 
+  saveTextDocument(fileName, content) {
+    return runLogged('EXPORT', 'saveTextDocument', { file: shortFileName(fileName) }, () =>
+      invokeMethod('saveTextDocument', {
+        fileName: String(fileName || 'documento.md'),
+        content: String(content || '')
+      })
+    );
+  },
+
+  shareTextDocument(fileName, content, { mimeType = 'text/markdown', title = 'Compartilhar documento' } = {}) {
+    return runLogged('EXPORT', 'shareTextDocument', { file: shortFileName(fileName) }, () =>
+      invokeMethod('shareTextDocument', {
+        fileName: String(fileName || 'documento.md'),
+        content: String(content || ''),
+        mimeType: String(mimeType || 'text/markdown'),
+        title: String(title || 'Compartilhar documento')
+      })
+    );
+  },
+
   async writeClipboard(text = '') {
     if (!this.isNative()) return { ok: false };
     try {
