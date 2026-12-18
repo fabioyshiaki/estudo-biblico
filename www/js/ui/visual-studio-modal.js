@@ -420,7 +420,7 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="consulta" title="${tabHint}">Consulta e Alinhamentos</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="sankey" title="${tabHint}">Sankey de Seções</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="epigrafia" title="${tabHint}">Epigrafia Antiga</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="moedas-fotos" title="${tabHint}">Moedas, Fotos e Museus</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="moedas-fotos" title="${tabHint}">Moedas e Museus</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="estradas" title="${tabHint}">Estradas e Lugares Antigos</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="christian-pure" title="${tabHint}">Christian Pure</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="lexicos-ubs" title="${tabHint}">Léxicos da Natureza (UBS)</button>
@@ -1046,7 +1046,7 @@ function navigateFromPlugin(pos) {
       consulta: 'Consulta e Alinhamentos — JFA11 alinhada ao SBLGNT e ULT/UST de consulta (ARC é o padrão)',
       sankey: 'Sankey de Seções — como 20 traduções dividem cada livro em perícopes',
       epigrafia: 'Epigrafia Antiga — inscrições do IIP (CC BY-NC) e do EDH (CC BY-SA), licença por item',
-      'moedas-fotos': 'Moedas, Fotos e Museus — ODbL, Matson sem restrições conhecidas (não é CC0) e museus CC0',
+      'moedas-fotos': 'Moedas e Museus — ODbL e museus CC0',
       estradas: 'Estradas e Lugares Antigos — Itiner-e com certeza por segmento e lugares do Pleiades',
       'christian-pure': 'Christian Pure — conjuntos com rótulo de modelo/inferência e licença sempre visíveis',
       'lexicos-ubs': 'Léxicos da Natureza (UBS) — fauna, flora e realia com passagens'

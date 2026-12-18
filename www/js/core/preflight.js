@@ -486,7 +486,7 @@ async function runStartupPreflightOnce(hooks) {
     ['consulta', 'Estúdio Visual · Consulta e Alinhamentos'],
     ['sankey', 'Estúdio Visual · Sankey de Seções']
     ['epigrafia', 'Estúdio Visual · Epigrafia Antiga'],
-    ['moedas-fotos', 'Estúdio Visual · Moedas, Fotos e Museus'],
+    ['moedas-fotos', 'Estúdio Visual · Moedas e Museus'],
     ['estradas', 'Estúdio Visual · Estradas e Lugares Antigos'],
     ['christian-pure', 'Estúdio Visual · Christian Pure'],
     ['lexicos-ubs', 'Estúdio Visual · Léxicos da Natureza (UBS)']

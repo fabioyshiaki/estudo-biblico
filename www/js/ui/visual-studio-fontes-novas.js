@@ -3,8 +3,8 @@
  * módulos .ebapp instalados no tablet, pelo serviço fontes-novas-service.js
  * (somente leitura; nenhum dado embutido aqui):
  *  - Epigrafia Antiga (IIP CC BY-NC / EDH CC BY-SA, licença por item);
- *  - Moedas, Fotos e Museus (ODbL / Matson sem restrições conhecidas —
- *    não é CC0 / museus CC0; imagem só sob demanda e só quando liberada);
+ *  - Moedas e Museus (ODbL / museus CC0; imagem só sob demanda e só
+ *    quando liberada; fotos Matson removidas — LOC recusa as miniaturas);
  *  - Estradas e Lugares Antigos (Itiner-e CC BY, certeza por segmento
  *    sempre visível — conjecturada não é fato; Pleiades CC BY 3.0);
  *  - Christian Pure (rótulo de modelo/inferência e licença sempre
@@ -21,7 +21,7 @@
 import { escapeHtml, formatIntBr, ensureVisualStudioStyles } from './visual-studio-renderers.js';
 import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
 import {
-  epigrafiaBusca, moedasBusca, moedaExemplares, fotosHistoricasBusca,
+  epigrafiaBusca, moedasBusca, moedaExemplares,
   objetosMuseusBusca, estradasBusca, lugaresAntigosBusca,
   christianPureConjunto, ubsTematicoBusca
 } from '../formats/fontes-novas-service.js';
@@ -536,10 +536,8 @@ export function renderEpigrafiaTab(container, opts = {}) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 2 — Moedas, Fotos e Museus                                          */
+/* 2 — Moedas e Museus (fotos Matson removidas: LOC recusa miniaturas) */
 /* ------------------------------------------------------------------ */
-
-const MATSON_DIREITOS = 'Coleção Matson (Library of Congress): sem restrições conhecidas de publicação — isso não é CC0; a avaliação de direitos é do usuário.';
 
 function exemplarLiberado(ex) {
   return ex.imagem_liberada === 1 || ex.imagem_liberada === '1' || ex.imagem_liberada === true;
@@ -547,18 +545,13 @@ function exemplarLiberado(ex) {
 
 export function renderMoedasFotosTab(container, opts = {}) {
   return mountBuscaTab(container, opts, {
-    titulo: 'Moedas, Fotos e Museus',
+    titulo: 'Moedas e Museus',
     cor: '#7b4a21',
     modos: [
       {
         id: 'moedas', label: 'Moedas',
         placeholder: 'Buscar moeda por nome, autoridade, casa da moeda ou denominação (ex.: denário)…',
         exemplos: ['denário', 'Augusto', 'Roma']
-      },
-      {
-        id: 'fotos', label: 'Fotos históricas',
-        placeholder: 'Buscar foto por título ou lugar (ex.: Jerusalem, Belém)…',
-        exemplos: ['Jerusalem', 'Belém']
       },
       {
         id: 'objetos', label: 'Objetos de museus',
@@ -568,28 +561,15 @@ export function renderMoedasFotosTab(container, opts = {}) {
     ],
     introHtml: (state) => `<div class="fn-muted" style="margin-bottom:9px;">${esc({
       moedas: 'Tipos de moeda antiga (metadados ODbL). A imagem de um exemplar só aparece quando a coleção a liberou — exemplar sem imagem liberada não mostra imagem.',
-      fotos: 'Fotografias históricas da coleção Matson (Library of Congress), em geral do fim do século XIX e início do XX. Títulos na forma da fonte, em inglês — “Jerusalem” encontra; “Jerusalém” pode não encontrar. Direitos: sem restrições conhecidas, o que não é CC0.',
       objetos: 'Objetos de museus (Met, Cleveland e Smithsonian) em CC0. Títulos e culturas na forma da fonte, em inglês.'
     }[state.modo] || '')} Nenhuma imagem carrega sozinha: ela só é buscada ao tocar em “Mostrar imagem”.</div>`,
     creditHtml: () => creditCardHtml(
-      'Dados do módulo MoedasFotosMuseus.ebapp. Moedas: metadados sob ODbL-1.0; imagem de exemplar só quando a coleção a liberou, com a licença da coleção indicada no item. Fotos: coleção Matson, Library of Congress — sem restrições conhecidas de publicação, o que não é CC0; a avaliação de direitos é do usuário. Objetos: Metropolitan Museum of Art, Cleveland Museum of Art e Smithsonian Institution, CC0-1.0.'),
+      'Dados do módulo MoedasFotosMuseus.ebapp. Moedas: metadados sob ODbL-1.0; imagem de exemplar só quando a coleção a liberou, com a licença da coleção indicada no item. Objetos: Metropolitan Museum of Art, Cleveland Museum of Art e Smithsonian Institution, CC0-1.0.'),
     buscar: (modo, termo, limite, deslocamento) => {
-      if (modo === 'fotos') return fotosHistoricasBusca(termo, limite, deslocamento);
       if (modo === 'objetos') return objetosMuseusBusca(termo, limite, deslocamento);
       return moedasBusca(termo, limite, deslocamento);
     },
     cartao: (item, modo) => {
-      if (modo === 'fotos') {
-        return {
-          categoria: `Foto histórica · Matson`,
-          titulo: limpo(item.titulo) || 'Fotografia sem título',
-          linhas: [
-            [item.lugar_pt, item.data].filter(tem).join(' · '),
-            tem(item.criador) ? `Criador: ${item.criador}` : ''
-          ],
-          rodape: limpo(item.direitos) || MATSON_DIREITOS
-        };
-      }
       if (modo === 'objetos') {
         return {
           categoria: `${limpo(item.museu) || 'Museu'} · ${limpo(item.licenca) || 'CC0'}`,
@@ -616,20 +596,6 @@ export function renderMoedasFotosTab(container, opts = {}) {
       };
     },
     detalhe: (item, modo, ctx) => {
-      if (modo === 'fotos') {
-        const direitos = limpo(item.direitos) || MATSON_DIREITOS;
-        return `<div class="fn-cat" style="color:#7b4a21;">Foto histórica · Coleção Matson</div>
-          <div style="font-size:16px;font-weight:700;color:#7b4a21;">${esc(limpo(item.titulo) || 'Fotografia sem título')}</div>
-          <div class="fn-muted">Título na forma da fonte, em inglês.</div>
-          ${dlHtml([
-            ['Lugar', item.lugar_pt],
-            ['Data', item.data],
-            ['Criador', item.criador],
-            ['Página do item (Library of Congress)', item.item_url]
-          ])}
-          <div class="fn-warn" style="margin:10px 0;">Direitos: ${esc(direitos)}</div>
-          ${ctx.imagem(`foto:${item.id}`, limpo(item.imagem_url) || item.miniatura_url, direitos)}`;
-      }
       if (modo === 'objetos') {
         const licenca = `Licença: ${limpo(item.licenca) || 'CC0-1.0'} (${limpo(item.museu) || 'museu'}).`;
         return `<div class="fn-cat" style="color:#7b4a21;">${esc(limpo(item.museu))} · ${esc(limpo(item.licenca) || 'CC0')}</div>
@@ -690,12 +656,11 @@ export function renderMoedasFotosTab(container, opts = {}) {
     },
     vazioDica: (modo, termo) => {
       if (!termo) return 'Nada neste módulo para mostrar.';
-      if (modo === 'fotos') return `Nenhuma foto encontrada para “${termo}”. Os títulos estão em inglês: tente “Jerusalem”, “Bethlehem” ou o lugar em português quando houver (ex.: “Belém”).`;
       if (modo === 'objetos') return `Nenhum objeto encontrado para “${termo}”. Títulos e culturas estão em inglês: tente “lamp”, “coin” ou deixe a busca vazia para navegar.`;
       return `Nenhuma moeda encontrada para “${termo}”. Tente a denominação (“denário”), a autoridade (“Augusto”) ou a casa da moeda.`;
     },
     rotuloTopo: (state) => {
-      const label = { moedas: 'Moedas', fotos: 'Fotos históricas', objetos: 'Objetos' }[state.modo] || 'Moedas';
+      const label = { moedas: 'Moedas', objetos: 'Objetos' }[state.modo] || 'Moedas';
       return state.termo.trim() ? `${label} · “${state.termo.trim()}”` : label;
     }
   });
