@@ -69,10 +69,10 @@ function refChipHtml(code) {
   const label = ponto5RefLabel(code);
   if (!parsed || parsed.book < 1 || parsed.book > 66) {
     // Deuterocanônico: sem texto ARC, referência só de leitura.
-    return `<span class="p5-chip p5-chip--static" title="Livro deuterocanônico, sem texto na ARC">${escapeHtml(label)}</span>`;
+    return `<span class="app-open-ref-btn" title="Livro deuterocanônico, sem texto na ARC">${escapeHtml(label)}</span>`;
   }
   const verse = parsed.verse || 1;
-  return `<button type="button" class="p5-chip" data-p5-ref="${parsed.book}.${parsed.chapter}.${verse}" title="Abrir na Bíblia">${escapeHtml(label)}</button>`;
+  return `<button type="button" class="app-open-ref-btn" data-p5-ref="${parsed.book}.${parsed.chapter}.${verse}" title="Abrir na Bíblia">${escapeHtml(label)}</button>`;
 }
 
 function bindRefChips(root, onNavigateVerse) {
@@ -347,6 +347,24 @@ export function renderMandamentosTab(container, opts = {}) {
     bodyHtml: (banco) => {
       const list = filtered(banco);
       const shown = list.slice(0, state.visible);
+      const totalPos = banco.mandamentos.filter((m) => m.polaridade === 'positivo').length;
+      const totalNeg = banco.mandamentos.length - totalPos;
+      // Padrão Festas (visual-studio-feasts.js), replicado com exatidão:
+      // painel de detalhe padding:13px/radius:10px/borda 1.5px colorida/
+      // fundo var(--bg-app); grade minmax(255px,1fr) gap:9px; cartão
+      // padding:12px/radius:10px/borda var(--border)/barra esquerda 4px;
+      // categoria 12px/700 maiúsculas colorida; referência app-open-ref-btn.
+      // Verde #059669 e vermelho #e11d48 são cores das próprias Festas.
+      const painel = (pol, cor, titulo, total, descricao, rotulo) => `
+          <div style="flex:1;min-width:250px;display:flex;flex-direction:column;gap:8px;padding:13px;border-radius:10px;border:1.5px solid ${cor};background:var(--bg-app);">
+            <strong style="font-size:16px;color:${cor};">${titulo}</strong>
+            <div style="font-size:56px;font-weight:900;line-height:1;color:${cor};">${formatIntBr(total)}</div>
+            <div>${descricao}</div>
+            <div class="vs-seg-row" style="margin-top:5px;">
+              <button type="button" class="vs-q-badge" data-p5-pol="${state.polaridade === pol ? 'all' : pol}"
+                style="background:var(--bg-surface);border:1px solid ${cor};color:${cor};cursor:pointer;font-family:inherit;">${state.polaridade === pol ? 'Ver todos' : rotulo}</button>
+            </div>
+          </div>`;
       return `
         ${opts.docked ? '' : searchControlsHtml({
           placeholder: 'Buscar mandamento (ex.: sábado, matar, primícias)…',
@@ -354,21 +372,39 @@ export function renderMandamentosTab(container, opts = {}) {
           extraHtml: filterChipsHtml(banco)
         })}
         <section class="vs-card">
-          <div class="vs-card-title">Os 613 Mandamentos — ${formatIntBr(list.length)} encontrado(s)</div>
-          <div class="p5-muted">Enumeração tradicional (248 positivos e 365 negativos), conceitos em português e texto exato da ARC na referência citada. Toque na referência para abrir na Bíblia.</div>
-          <div>${shown.map((m) => {
+          <div class="vs-card-head">
+            <span class="vs-card-title">Os 613 Mandamentos</span>
+            <span style="color:var(--text-muted);">toque num painel para filtrar</span>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:stretch;justify-content:center;">
+            ${painel('positivo', '#059669', 'POSITIVOS', totalPos, 'Mandamentos de fazer: crer, amar, guardar e cumprir.', 'Ver positivos')}
+            ${painel('negativo', '#e11d48', 'NEGATIVOS', totalNeg, 'Mandamentos de não fazer: proibições que guardam a aliança.', 'Ver negativos')}
+          </div>
+        </section>
+        <section class="vs-card">
+          <div class="vs-card-head">
+            <span class="vs-card-title">Os 613 Mandamentos — ${formatIntBr(list.length)} encontrado(s)</span>
+            <span style="color:var(--text-muted);">toque na referência para abrir na Bíblia</span>
+          </div>
+          <div class="p5-muted">Enumeração tradicional (${formatIntBr(totalPos)} positivos e ${formatIntBr(totalNeg)} negativos), conceitos em português e texto exato da ARC na referência citada.</div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(255px,1fr));gap:9px;">
+          ${shown.map((m) => {
             const bookId = { 'Gênesis': 1, 'Êxodo': 2, 'Levítico': 3, 'Números': 4, 'Deuteronômio': 5 }[m.livro] || 0;
+            const cor = m.polaridade === 'positivo' ? '#059669' : '#e11d48';
+            const meta1 = [m.livro, m.categoriaTematica, m.parasha ? `Parashá ${m.parasha}` : ''].filter(Boolean).join(' • ');
+            const meta2 = [m.seferHaChinuch ? `Sefer HaChinuch ${m.seferHaChinuch}` : '', m.mishnehTorah ? `Mishneh Torah: ${m.mishnehTorah.livro} — ${m.mishnehTorah.categoria}` : ''].filter(Boolean).join(' • ');
             return `
-            <div class="p5-row" style="cursor:default">
-              <span class="p5-row-head">
-                <span class="p5-row-name">${m.n}. ${escapeHtml(m.conceito)}</span>
-                <span class="p5-row-meta">${m.polaridade === 'positivo' ? 'Positivo' : 'Negativo'}</span>
-              </span>
-              <span class="p5-arc">"${escapeHtml(m.textoARC)}"</span>
-              <span>${bookId ? refChipHtml(ponto5Code(bookId, m.capitulo, m.versiculo)) : `<span class="p5-chip p5-chip--static">${escapeHtml(m.ref)}</span>`}
-                <span class="p5-muted">${escapeHtml(m.livro)} • ${escapeHtml(m.categoriaTematica || '')}${m.parasha ? ` • Parashá ${escapeHtml(m.parasha)}` : ''}${m.seferHaChinuch ? ` • Sefer HaChinuch ${m.seferHaChinuch}` : ''}${m.mishnehTorah ? ` • Mishneh Torah: ${escapeHtml(m.mishnehTorah.livro)} — ${escapeHtml(m.mishnehTorah.categoria)}` : ''}</span></span>
-            </div>`;
-          }).join('') || '<div class="p5-muted">Nenhum mandamento encontrado para esta busca/filtro.</div>'}</div>
+              <article style="padding:12px;border-radius:10px;border:1px solid var(--border);border-left:4px solid ${cor};background:var(--bg-app);display:flex;flex-direction:column;gap:5px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <span style="font-size:12px;font-weight:700;text-transform:uppercase;color:${cor};">${m.polaridade === 'positivo' ? 'Positivo' : 'Negativo'} · Nº ${m.n}</span>
+                  ${bookId ? refChipHtml(ponto5Code(bookId, m.capitulo, m.versiculo)) : `<span class="app-open-ref-btn">${escapeHtml(m.ref)}</span>`}
+                </div>
+                <strong>${escapeHtml(m.conceito)}</strong>
+                <div class="p5-arc" style="color:var(--text-muted);">"${escapeHtml(m.textoARC)}"</div>
+                <div style="font-size:12.5px;font-weight:600;color:var(--text-muted);margin-top:auto;">${escapeHtml(meta1)}${meta2 ? `<br>${escapeHtml(meta2)}` : ''}</div>
+              </article>`;
+          }).join('') || '<div class="p5-muted">Nenhum mandamento encontrado para esta busca/filtro.</div>'}
+          </div>
           ${list.length > shown.length ? `<div><button type="button" class="vs-chip-btn" data-p5-more="1">Mostrar mais (${formatIntBr(list.length - shown.length)} restantes)</button></div>` : ''}
         </section>
         ${creditHtml(banco.meta)}`;
