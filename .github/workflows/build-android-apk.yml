@@ -13,7 +13,7 @@ jobs:
   build-apk:
     runs-on: ubuntu-latest
     permissions:
-  contents: write
+      contents: write
 
     steps:
       - name: 1. Baixar código do repositório
@@ -37,65 +37,10 @@ jobs:
             find scripts -name "*.mjs" -print0 | xargs -0 -r -n 1 node --check
           fi
 
-      - name: 2.6. Gerar base completa de localidades bíblicas (OpenBible.info)
-        run: |
-          if [ -f "scripts/build-bible-places.mjs" ]; then
-            node scripts/build-bible-places.mjs
-          fi
-
-      - name: 2.6.5. Gerar camadas GeoJSON (18 Rotas Bíblicas, 5 Épocas Políticas e Linked Places)
-        run: |
-          if [ -f "scripts/build-geo-layers.mjs" ]; then
-            node scripts/build-geo-layers.mjs
-          fi
-
-      - name: 2.6.8. Gerar catálogo de Fotos Aéreas Históricas (Dalman 1925 / OpenBible)
-        run: |
-          if [ -f "scripts/build-aerial-photos.mjs" ]; then
-            node scripts/build-aerial-photos.mjs
-          fi
-
-      - name: 2.7. Gerar base completa de pessoas e genealogia (Theographic)
-        run: |
-          if [ -f "scripts/build-theographic-people.mjs" ]; then
-            node scripts/build-theographic-people.mjs
-          fi
-
-      - name: 2.8. Gerar base completa de eventos bíblicos e linha do tempo (Theographic)
-        run: |
-          if [ -f "scripts/build-theographic-events.mjs" ]; then
-            node scripts/build-theographic-events.mjs
-          fi
-
-      - name: 2.8.5. Traduzir eventos bíblicos para português (neural + revisão bíblica)
-        timeout-minutes: 3
-        continue-on-error: true
-        run: |
-          if [ -f "scripts/translate-theographic-events.mjs" ]; then
-            node scripts/translate-theographic-events.mjs
-          fi
-
-      - name: 2.9. Gerar base completa de referências cruzadas offline (OpenBible.info)
-        run: |
-          if [ -f "scripts/build-bible-xrefs.mjs" ]; then
-            node scripts/build-bible-xrefs.mjs
-          fi
-
-      - name: 2.9.1. Gerar base complementar deuterocanônica em português (73 livros + Dn/Et)
-        timeout-minutes: 2
-        continue-on-error: true
-        run: |
-          if [ -f "scripts/build-deuterocanon-pt.mjs" ]; then
-            node scripts/build-deuterocanon-pt.mjs
-          fi
-
-      - name: 2.9.2. Gerar bancos de epígrafes bíblicas em português/traduzidas
-        timeout-minutes: 3
-        continue-on-error: true
-        run: |
-          if [ -f "scripts/build-epigraphs-pt.mjs" ]; then
-            node scripts/build-epigraphs-pt.mjs
-          fi
+      # Dados de recurso NÃO são mais gerados/embutidos no APK (regra de
+      # leveza, 18/12/2026): viraram módulos de Aplicações (.ebapp) que o
+      # Fabio baixa e instala em EstudoBiblico/Modulos/Aplicacoes/.
+      # Os scripts build-*.mjs continuam no repo para gerar os módulos.
 
       - name: 2.9.5. Gerar manifesto de versão e changelog (www/build-info.js)
         run: |
