@@ -75,7 +75,8 @@ const EBAPP_KEYS = {
   'introducoes-livros': ['dados'],
   'ocupacao-arqueologica': ['resumo', 'cruzamentos', 'sitios', 'fases'],
   'inscricoes-antigas': ['dados'],
-  'catena-patristica': ['manifesto']
+  'catena-patristica': ['manifesto'],
+  'retorica-apocalipse': ['dados', 'manifesto']
 };
 
 /**

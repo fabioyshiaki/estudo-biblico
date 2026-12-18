@@ -34,7 +34,8 @@ export const EBAPP_SPECS = Object.freeze({
   'introducoes-livros': { fileName: 'IntroducoesLivros.ebapp', abbr: 'IntrosLivros', rotulo: 'o módulo de Introduções dos Livros' },
   'ocupacao-arqueologica': { fileName: 'OcupacaoArqueologica.ebapp', abbr: 'OcupacaoArq', rotulo: 'o módulo de Ocupação Arqueológica (Sul do Levante)' },
   'inscricoes-antigas': { fileName: 'InscricoesAntigas.ebapp', abbr: 'InscricoesAntigas', rotulo: 'o módulo de Inscrições Antigas' },
-  'catena-patristica': { fileName: 'CatenaPatristica.ebapp', abbr: 'CatenaPatristica', rotulo: 'o módulo da Catena Patrística' }
+  'catena-patristica': { fileName: 'CatenaPatristica.ebapp', abbr: 'CatenaPatristica', rotulo: 'o módulo da Catena Patrística' },
+  'retorica-apocalipse': { fileName: 'RetoricaApocalipse.ebapp', abbr: 'RetoricaAp', rotulo: 'o módulo da Análise Retórica do Apocalipse' }
 });
 
 export function ebappMissingMessage(id) {

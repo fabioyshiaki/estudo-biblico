@@ -79,6 +79,13 @@ import {
   ponto5RefLabel
 } from '../formats/ponto5-bancos.js';
 import { acaiVersiculoHtml } from './visual-studio-ponto5.js';
+import {
+  RETORICA_SOURCE_ID,
+  loadRetoricaApocalipse,
+  clearRetoricaApocalipseCache,
+  retoricaUnidadeDoVersiculo,
+  formatRetoricaPercentual
+} from '../formats/retorica-apocalipse-service.js';
 
 // Design 1 aprovado por Fabio em 16/12/2026 ("design 1, pode
 // aplicar"): o Texto Original é dividido em TRÊS aplicações dentro
@@ -154,6 +161,13 @@ const MAC_HIERARCHY = {
     { id: 'acai', label: 'Referentes e falas (ACAI)', sources: [
       { sourceId: 'clear_bible', clearMode: 'acai' }
     ] },
+    // Ponto 10, item 2: análise retórica computacional só do
+    // Apocalipse (livro 66), fonte própria rotulada (Ziemińska 2026,
+    // CC BY 4.0) — nunca pílula Clear-Bible. Fora do Apocalipse a
+    // seção some da lista (revelationOnly).
+    { id: 'retorica-apocalipse', label: 'Análise retórica do Apocalipse', revelationOnly: true, sources: [
+      { sourceId: RETORICA_SOURCE_ID, clearMode: 'retorica-apocalipse' }
+    ] },
     { id: 'papeis', label: 'Papéis semânticos', sources: [
       { sourceId: 'chjensen_semantic_roles', subTab: 'roles' }
     ] },
@@ -194,23 +208,24 @@ const MAC_LEGACY_FUNCTION_APP = {
   frase: 'frase', quem: 'frase', variantes: 'variantes'
 };
 
-function macSubFunctionsFor(fnId, isNT) {
-  return (MAC_HIERARCHY[fnId] || []).filter((sf) => !sf.ntOnly || isNT);
+function macSubFunctionsFor(fnId, isNT, book = 0) {
+  return (MAC_HIERARCHY[fnId] || []).filter((sf) => (!sf.ntOnly || isNT)
+    && (!sf.revelationOnly || Number(book) === 66));
 }
 
-function macFindSubFunction(fnId, subId, isNT) {
-  return macSubFunctionsFor(fnId, isNT).find((sf) => sf.id === subId) || null;
+function macFindSubFunction(fnId, subId, isNT, book = 0) {
+  return macSubFunctionsFor(fnId, isNT, book).find((sf) => sf.id === subId) || null;
 }
 
 // Caminho função → subfunção para uma entrada (etiqueta, menu ou
 // abertura direta), a partir da fonte/sub-aba/seção pedidas.
-function macEntryFor({ sourceId = '', tab = '', subTab = '', focusSection = '', functionId = '', subFunctionId = '' } = {}, isNT = true) {
+function macEntryFor({ sourceId = '', tab = '', subTab = '', focusSection = '', functionId = '', subFunctionId = '' } = {}, isNT = true, book = 0) {
   // Entrada antiga "Traduzir e IA": não é mais função; cai em Palavra
   // por palavra e o painel abre a gaveta/fontes pelo menu ⋮.
   if (functionId === 'traduzir') return { functionId: 'palavra', subFunctionId: 'interlinear' };
   functionId = MAC_LEGACY_FUNCTION_APP[functionId] || functionId;
   if (functionId && MAC_HIERARCHY[functionId]) {
-    const subs = macSubFunctionsFor(functionId, isNT);
+    const subs = macSubFunctionsFor(functionId, isNT, book);
     const sub = subs.find((sf) => sf.id === subFunctionId)
       || subs.find((sf) => sf.sources.some((e) => e.sourceId === sourceId))
       || subs[0];
@@ -219,6 +234,11 @@ function macEntryFor({ sourceId = '', tab = '', subTab = '', focusSection = '', 
   if (focusSection === 'speakers') return { functionId: 'frase', subFunctionId: 'falantes' };
   if (focusSection === 'conditionals') return { functionId: 'frase', subFunctionId: 'condicionais' };
   if (focusSection === 'criticism') return { functionId: 'variantes', subFunctionId: 'critica' };
+  if (sourceId === RETORICA_SOURCE_ID) {
+    return Number(book) === 66
+      ? { functionId: 'frase', subFunctionId: 'retorica-apocalipse' }
+      : { functionId: 'frase', subFunctionId: 'arvore' };
+  }
   if (sourceId === 'bibcrit') return { functionId: 'variantes', subFunctionId: 'critica' };
   if (sourceId === 'openscriptures_hebrew_lexicon') {
     return subTab === 'search'
@@ -1510,7 +1530,8 @@ export function openMaculaVersePanel({
   // numa função válida (Sacrifícios mostra o atalho para o Estúdio).
   let pendingOpenTranslation = false;
   let pendingSacrificesRedirect = activeSourceId === 'biblical_sacrifices';
-  if (MAC_EXCLUDED_SOURCE_IDS.has(activeSourceId)) {
+  if (MAC_EXCLUDED_SOURCE_IDS.has(activeSourceId)
+    || (activeSourceId === RETORICA_SOURCE_ID && b !== 66)) {
     activeSourceId = 'clear_bible';
   }
   const initialEntry = macEntryFor({
@@ -1520,7 +1541,7 @@ export function openMaculaVersePanel({
     focusSection: pendingFocusSection,
     functionId: initialApp || initialFunction,
     subFunctionId: initialSubFunction
-  }, isNT);
+  }, isNT, b);
   let activeFunction = initialEntry.functionId;
   let activeSubFunction = initialEntry.subFunctionId;
   // Visão aberta pelo menu ⋮ ('' | 'traduzir-pt' | 'fontes'); não é
@@ -1553,6 +1574,7 @@ export function openMaculaVersePanel({
   let bundle = null;
   let dbStatus = null;
   let acaiState = { loading: false, entidades: null, versiculos: null, error: null };
+  let retoricaState = { loading: false, dados: null, error: null };
   let loading = true;
   let selectedTokenIdx = sharedState && Number.isFinite(Number(sharedState.selectedTokenIdx)) ? Math.max(0, Number(sharedState.selectedTokenIdx)) : 0;
   function syncSharedSelection() { if (sharedState) sharedState.selectedTokenIdx = selectedTokenIdx; }
@@ -1764,13 +1786,13 @@ export function openMaculaVersePanel({
   }
 
   function currentSubFunction() {
-    return macFindSubFunction(activeFunction, activeSubFunction, isNT)
-      || macSubFunctionsFor(activeFunction, isNT)[0]
+    return macFindSubFunction(activeFunction, activeSubFunction, isNT, b)
+      || macSubFunctionsFor(activeFunction, isNT, b)[0]
       || null;
   }
 
   function visibleSubFunctions() {
-    return macSubFunctionsFor(activeFunction, isNT)
+    return macSubFunctionsFor(activeFunction, isNT, b)
       .filter((sf) => sectionAvail[sf.id] !== false);
   }
 
@@ -1799,6 +1821,9 @@ export function openMaculaVersePanel({
       // ACAI é módulo externo traduzido (padrão ARC): a seção existe
       // mesmo sem macula_bible.db e lê o banco só ao abrir.
       avail.acai = true;
+      // Retórica do Apocalipse: só no livro 66; módulo ausente aparece
+      // como aviso com Tentar de novo ao abrir, não some em silêncio.
+      avail['retorica-apocalipse'] = b === 66;
     } else if (activeFunction === 'variantes') {
       avail.recensoes = Boolean(findExternalDbById('centerblc_lxx'));
       avail.sinopse = Boolean(findExternalDbById('centerblc_n1904'));
@@ -1908,6 +1933,7 @@ export function openMaculaVersePanel({
 
   function isSourceAvailable(sourceId) {
     if (sourceId === 'clear_bible') return Boolean(bundle && bundle.available);
+    if (sourceId === RETORICA_SOURCE_ID) return b === 66;
     return Boolean(findExternalDbById(sourceId));
   }
 
@@ -1920,6 +1946,12 @@ export function openMaculaVersePanel({
     if (!entry) return;
     overflowView = '';
 
+    if (cleanId === RETORICA_SOURCE_ID) {
+      if (b !== 66) return;
+      activeSourceId = RETORICA_SOURCE_ID;
+      render();
+      return;
+    }
     if (cleanId === 'clear_bible') {
       activeSourceId = 'clear_bible';
       render();
@@ -1965,7 +1997,7 @@ export function openMaculaVersePanel({
   }
 
   async function selectSubFunction(nextSubFunction) {
-    if (destroyed || !macFindSubFunction(activeFunction, nextSubFunction, isNT)) return;
+    if (destroyed || !macFindSubFunction(activeFunction, nextSubFunction, isNT, b)) return;
     if (sectionAvail[nextSubFunction] === false) return;
     overflowView = '';
     pendingSacrificesRedirect = false;
@@ -1997,7 +2029,7 @@ export function openMaculaVersePanel({
     pendingSacrificesRedirect = false;
     // Primeira subfunção da função; a fonte atual é mantida se ela
     // tiver essa subfunção (openCurrentSubFunction decide).
-    const subs = macSubFunctionsFor(nextFunction, isNT);
+    const subs = macSubFunctionsFor(nextFunction, isNT, b);
     const keep = subs.find((sf) => sf.sources.some((e) => e.sourceId === activeSourceId));
     activeSubFunction = (keep || subs[0] || {}).id || '';
     sectionAvail = {};
@@ -2071,7 +2103,7 @@ export function openMaculaVersePanel({
       if (first0) activeSourceId = first0.sourceId;
     }
 
-    if (activeSourceId !== 'clear_bible') {
+    if (activeSourceId !== 'clear_bible' && activeSourceId !== RETORICA_SOURCE_ID) {
       const targetExt = findExternalDbById(activeSourceId);
       if (targetExt) {
         const entry0 = subFunctionSourceEntry(activeSourceId);
@@ -2087,7 +2119,7 @@ export function openMaculaVersePanel({
         return;
       }
       activeSourceId = 'clear_bible';
-    } else if ((!bundle || !bundle.available) && externalDbs.some((d) => !MAC_EXCLUDED_SOURCE_IDS.has(d.projectId))) {
+    } else if (activeSourceId !== RETORICA_SOURCE_ID && (!bundle || !bundle.available) && externalDbs.some((d) => !MAC_EXCLUDED_SOURCE_IDS.has(d.projectId))) {
       activeSourceId = externalDbs.find((d) => !MAC_EXCLUDED_SOURCE_IDS.has(d.projectId)).projectId;
       const entry1 = subFunctionSourceEntry(activeSourceId);
       const initSub = pendingInitialSubTab || (entry1 ? (entry1.subTab || '') : '');
@@ -3286,7 +3318,8 @@ export function openMaculaVersePanel({
     const sf = currentSubFunction();
     if (!sf || !sf.sources.length) return '';
     const entries = sf.sources
-      .filter((e) => e.sourceId === 'clear_bible' ? true : findExternalDbById(e.sourceId));
+      .filter((e) => (e.sourceId === 'clear_bible' || e.sourceId === RETORICA_SOURCE_ID)
+        ? true : findExternalDbById(e.sourceId));
     if (!entries.length) return '';
     const pills = entries.map((e) => {
       const isAct = activeSourceId === e.sourceId;
@@ -3294,6 +3327,10 @@ export function openMaculaVersePanel({
         const label = isNT ? 'Clear-Bible (NT)' : 'Clear-Bible (AT)';
         const tag = hasClearBible ? (isNT ? 'SBL/N1904' : 'WLC') : 'Ausente';
         return `<button type="button" class="mac-src-pill${isAct ? ' is-active' : ''}" style="--src-col:var(--accent, #274c77);" data-mac-fn-source="clear_bible" title="Clear-Bible"><span>${escapeHtml(label)}</span><span class="mac-src-pill-tag">${escapeHtml(tag)}</span></button>`;
+      }
+      if (e.sourceId === RETORICA_SOURCE_ID) {
+        const tip = 'Análise retórica computacional do Apocalipse — Agnieszka B. Ziemińska (2026), dados CC BY 4.0, módulo RetoricaApocalipse.ebapp';
+        return `<button type="button" class="mac-src-pill${isAct ? ' is-active' : ''}" style="--src-col:var(--accent, #274c77);" data-mac-fn-source="${RETORICA_SOURCE_ID}" title="${escapeHtml(tip)}"><span>Ziemińska 2026</span><span class="mac-src-pill-tag">CC BY 4.0</span></button>`;
       }
       const db = findExternalDbById(e.sourceId);
       const col = (db && db.accentColor) || '#0284c7';
@@ -3376,6 +3413,74 @@ export function openMaculaVersePanel({
     `;
   }
 
+
+  function ensureRetoricaLoaded() {
+    // Com erro, só o botão Tentar de novo recarrega (sem laço de
+    // renderização tentando de novo a cada quadro).
+    if (retoricaState.loading || retoricaState.dados || retoricaState.error) return;
+    retoricaState.loading = true;
+    retoricaState.error = null;
+    loadRetoricaApocalipse()
+      .then((dados) => {
+        retoricaState = { loading: false, dados, error: null };
+        if (!destroyed) render();
+      })
+      .catch((err) => {
+        retoricaState = { loading: false, dados: null, error: err };
+        if (!destroyed) render();
+      });
+  }
+
+  function buildRetoricaSectionHtml() {
+    ensureRetoricaLoaded();
+    let inner = '';
+    if (retoricaState.loading || (!retoricaState.dados && !retoricaState.error)) {
+      inner = '<div style="color:var(--text-muted);">Carregando a análise retórica do Apocalipse (módulo no tablet, padrão ARC)…</div>';
+    } else if (retoricaState.error) {
+      inner = `<div style="color:var(--text-muted);">${escapeHtml(retoricaState.error.message || 'Não foi possível ler o módulo RetoricaApocalipse.ebapp instalado no tablet.')}</div>
+        <div><button type="button" class="mac-btn" id="mac-retorica-retry">Tentar de novo</button></div>`;
+    } else {
+      const dados = retoricaState.dados;
+      const unidade = retoricaUnidadeDoVersiculo(dados, c, v);
+      if (!unidade) {
+        inner = '<div style="color:var(--text-muted);">Nenhuma unidade narrativa da análise cobre este versículo.</div>';
+      } else {
+        const linhas = [...dados.vetores]
+          .map((vetor) => ({ ...vetor, valor: Number(unidade.vetores[vetor.id]) || 0 }))
+          .sort((x, y) => y.valor - x.valor)
+          .map((vetor) => `
+            <div style="display:grid;grid-template-columns:minmax(0,1fr) 52px;gap:8px;align-items:center;padding:3px 0;">
+              <div style="min-width:0;">
+                <div style="font-size:12.6px;">${escapeHtml(vetor.rotulo)}</div>
+                <div style="height:7px;border-radius:999px;background:var(--bg-app, #f5f1e8);border:1px solid var(--border, rgba(31,35,40,0.14));overflow:hidden;margin-top:2px;">
+                  <div style="height:100%;width:${Math.max(0, Math.min(100, vetor.valor)).toFixed(1)}%;background:var(--accent, #274c77);"></div>
+                </div>
+              </div>
+              <div style="text-align:right;font-variant-numeric:tabular-nums;font-size:12.6px;">${formatRetoricaPercentual(vetor.valor)}</div>
+            </div>`).join('');
+        const estabilidade = unidade.validacaoEstavel
+          ? 'Esta unidade passou no critério de estabilidade da fonte.'
+          : 'Atenção: esta unidade não passou no critério de estabilidade da fonte (só 16 das 30 passaram) — leia os percentuais com cautela.';
+        inner = `
+          <div style="color:var(--text-muted);font-size:12.4px;margin-bottom:6px;">
+            Unidade narrativa <strong>${escapeHtml(unidade.intervalo)}</strong> (estrutura de Osborne) — o mesmo vetor vale para todos os versículos do intervalo, não é medida por versículo. ${escapeHtml(estabilidade)}
+          </div>
+          <div data-ai-no-translate="1">${linhas}</div>
+          <div style="color:var(--text-muted);font-size:12px;margin-top:10px;display:flex;flex-direction:column;gap:6px;">
+            <div>${escapeHtml(dados.metodo || '')}</div>
+            <div>${escapeHtml(dados.limitacoes || '')}</div>
+            <div>${escapeHtml(dados.atribuicao || '')}</div>
+          </div>`;
+      }
+    }
+    return `
+      <section class="mac-card" data-mac-section="retorica-apocalipse">
+        <div class="mac-card-title">Análise retórica do Apocalipse — ${escapeHtml(formatReference(b, c, v))}</div>
+        ${inner}
+      </section>
+    `;
+  }
+
   function buildClearFunctionHtml() {
     const sf = currentSubFunction();
     const mode = sf && sf.sources[0] ? (sf.sources[0].clearMode || '') : '';
@@ -3386,6 +3491,7 @@ export function openMaculaVersePanel({
     if (mode === 'participantes') return buildParticipantsTabHtml();
     if (mode === 'falantes') return buildSpeakersSectionHtml();
     if (mode === 'acai') return buildAcaiSectionHtml();
+    if (mode === 'retorica-apocalipse') return buildRetoricaSectionHtml();
     if (mode === 'critica') {
       return isNT
         ? buildClearBibleCriticismSectionHtml(bundle && bundle.editionDiff)
@@ -3397,7 +3503,8 @@ export function openMaculaVersePanel({
   function render() {
     if (destroyed) return;
     if (!loading) ensureOpenSectionVisible();
-    const isExternalActive = activeSourceId !== 'clear_bible';
+    const isRetoricaActive = activeSourceId === RETORICA_SOURCE_ID;
+    const isExternalActive = activeSourceId !== 'clear_bible' && !isRetoricaActive;
     const hasClearBible = Boolean(bundle && bundle.available);
     // ACAI (módulo externo) conta como conteúdo de Frase e Discurso mesmo sem
     // macula_bible.db instalado (banco local traduzido, padrão ARC).
@@ -3406,9 +3513,11 @@ export function openMaculaVersePanel({
 
     const headerSub = isExternalActive
       ? extCtrl.getHeaderSubtitle()
-      : (hasClearBible
+      : (isRetoricaActive
+        ? 'Análise computacional por unidade narrativa (Osborne) • Ziemińska 2026, CC BY 4.0'
+        : (hasClearBible
           ? `${bundle.testament === 'OT' ? 'Antigo Testamento (Hebraico/Aramaico • WLC)' : `Novo Testamento (Grego • ${bundle.edition})`} • ${bundle.tokens.length} unidade(s)`
-          : 'Análise do Texto Original (66 livros off-line)');
+          : 'Análise do Texto Original (66 livros off-line)'));
 
     const sectionListHtml = hasAnyDb ? buildSectionListHtml() : '';
     const openSectionHeaderHtml = hasAnyDb && overflowView !== 'fontes' ? buildOpenSectionHeaderHtml() : '';
@@ -3435,7 +3544,7 @@ export function openMaculaVersePanel({
       bodyHtml = `${sacrificesRedirectHtml}${buildInstalledSourcesHtml()}`;
     } else if (isExternalActive) {
       bodyHtml = `${sacrificesRedirectHtml}${trHtml}${extCtrl.renderBodyHtml()}`;
-    } else if (!hasClearBible && !(currentSubFunction() && currentSubFunction().id === 'acai')) {
+    } else if (!hasClearBible && !(currentSubFunction() && ['acai', 'retorica-apocalipse'].includes(currentSubFunction().id))) {
       bodyHtml = `
         <div class="mac-card mac-card--accent">
           <div class="mac-card-title">Base do Texto Original (<code>macula_bible.db</code>) ainda não instalada</div>
@@ -3461,10 +3570,10 @@ export function openMaculaVersePanel({
             <div class="mac-sub">${escapeHtml(headerSub)}</div>
           </div>
           <div class="mac-btn-row">
-            ${hasAnyDb && !isEmbedded ? `
+            ${hasAnyDb && !isEmbedded && !isRetoricaActive ? `
               <button type="button" class="mac-btn${showTrDrawer ? ' mac-btn--ok' : ''}" id="mac-btn-toggle-tr" title="Traduzir e alternar exibição (PT-BR / Ambos / Original)">Traduzir PT-BR</button>
             ` : ''}
-            ${!isExternalActive && isNT && hasClearBible ? `
+            ${activeSourceId === 'clear_bible' && isNT && hasClearBible ? `
               <button type="button" class="mac-btn${activeEdition === 'SBLGNT' ? ' mac-btn--primary' : ''}" data-mac-ed="SBLGNT">SBLGNT</button>
               <button type="button" class="mac-btn${activeEdition === 'N1904' ? ' mac-btn--primary' : ''}" data-mac-ed="N1904">N1904</button>
             ` : ''}
@@ -3507,7 +3616,7 @@ export function openMaculaVersePanel({
     }
 
     // Rola automaticamente até a seção escolhida pelo menu da etiqueta Clear-Bible
-    if (!loading && !isExternalActive && hasClearBible && pendingFocusSection) {
+    if (!loading && !isExternalActive && (hasClearBible || isRetoricaActive) && pendingFocusSection) {
       const targetSec = backdrop.querySelector(`[data-mac-section="${pendingFocusSection}"]`);
       pendingFocusSection = '';
       if (targetSec && typeof targetSec.scrollIntoView === 'function') {
@@ -3541,6 +3650,11 @@ export function openMaculaVersePanel({
     });
     backdrop.querySelector('#mac-acai-retry')?.addEventListener('click', () => {
       acaiState = { loading: false, entidades: null, versiculos: null, error: null };
+      render();
+    });
+    backdrop.querySelector('#mac-retorica-retry')?.addEventListener('click', () => {
+      clearRetoricaApocalipseCache();
+      retoricaState = { loading: false, dados: null, error: null };
       render();
     });
     backdrop.querySelector('#mac-fontes-close')?.addEventListener('click', () => {
@@ -3623,7 +3737,7 @@ export function openMaculaVersePanel({
 
     // Botões de rodapé (IA com Grounding e Copiar Dados) sensíveis à Fonte/Autor ativo
     backdrop.querySelector('#mac-btn-copy-grounding')?.addEventListener('click', async () => {
-      const txt = activeSourceId !== 'clear_bible'
+      const txt = (activeSourceId !== 'clear_bible' && activeSourceId !== RETORICA_SOURCE_ID)
         ? await extCtrl.buildAiGrounding()
         : await buildMaculaAiGroundingText(b, c, v, { edition: activeEdition });
       if (!txt) return;
@@ -3632,7 +3746,7 @@ export function openMaculaVersePanel({
     });
 
     backdrop.querySelector('#mac-btn-send-ai')?.addEventListener('click', async () => {
-      const isExt = activeSourceId !== 'clear_bible';
+      const isExt = activeSourceId !== 'clear_bible' && activeSourceId !== RETORICA_SOURCE_ID;
       const grounding = isExt
         ? await extCtrl.buildAiGrounding()
         : await buildMaculaAiGroundingText(b, c, v, { edition: activeEdition });
@@ -3728,7 +3842,7 @@ export function openMaculaVersePanel({
       }
     });
 
-    if (activeSourceId !== 'clear_bible') {
+    if (activeSourceId !== 'clear_bible' && activeSourceId !== RETORICA_SOURCE_ID) {
       extCtrl.bindEvents(backdrop);
       return;
     }
@@ -3927,6 +4041,12 @@ export function openMaculaVersePanel({
       c = nc;
       v = nv;
       isNT = b >= 40;
+      // Retórica só existe no Apocalipse: sair do livro 66 fecha a
+      // seção e volta para a primeira de Frase e Discurso.
+      if (activeSourceId === RETORICA_SOURCE_ID && b !== 66) {
+        activeSourceId = 'clear_bible';
+        if (activeSubFunction === 'retorica-apocalipse') activeSubFunction = 'arvore';
+      }
       activeEdition = isNT ? 'SBLGNT' : 'WLC';
       selectedTokenIdx = 0;
       highlightedParticipantRef = '';
@@ -3940,7 +4060,7 @@ export function openMaculaVersePanel({
         extCtrl.state.viewChapter = nc;
         extCtrl.state.viewVerse = nv;
       }
-      if (activeSourceId !== 'clear_bible' && extCtrl && typeof extCtrl.reloadCurrent === 'function') {
+      if (activeSourceId !== 'clear_bible' && activeSourceId !== RETORICA_SOURCE_ID && extCtrl && typeof extCtrl.reloadCurrent === 'function') {
         extCtrl.reloadCurrent({ preserveSelection: false });
       } else {
         loadBundle();
