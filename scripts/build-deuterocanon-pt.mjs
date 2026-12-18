@@ -1,3 +1,11 @@
+// Leveza (18/12/2026): dado de recurso vira modulo de Aplicacoes (.ebapp)
+// no tablet, nao embutido no APK. Este script so gera dados quando chamado
+// de proposito para montar o modulo: EBAPP_MODULES=1 node scripts/build-deuterocanon-pt.mjs
+if (process.env.EBAPP_MODULES !== '1') {
+  console.log('[leveza] Geracao embutida desativada; use EBAPP_MODULES=1 para gerar o modulo .ebapp.');
+  process.exit(0);
+}
+
 /**
  * Gerador offline do banco complementar deuterocanônico em Português (`www/data/deuterocanon-pt.json`).
  * - Extrai os 7 livros deuterocanônicos (IDs 67–73: Tobias, Judite, Sabedoria, Eclesiástico,
