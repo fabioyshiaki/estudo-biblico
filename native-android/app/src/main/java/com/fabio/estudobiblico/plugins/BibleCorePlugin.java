@@ -1131,11 +1131,13 @@ public class BibleCorePlugin extends Plugin {
                 }
 
                 if ("file".equals(mode) && validModules.isEmpty()) {
-                    String msg = "mysword_dct".equals(formatId)
+                    String msg = "eb_app".equals(formatId)
+                            ? "O arquivo selecionado não é um módulo de Aplicação (.ebapp) válido."
+                            : ("mysword_dct".equals(formatId)
                             ? "O arquivo selecionado não é um Dicionário MySword (.dct.mybible) válido."
                             : ("mysword_cmt".equals(formatId)
                                 ? "O arquivo selecionado não é um Comentário MySword (.cmt.mybible) válido."
-                                : "O arquivo selecionado não é uma Bíblia MySword (.bbl.mybible) válida.");
+                                : "O arquivo selecionado não é uma Bíblia MySword (.bbl.mybible) válida."));
                     call.reject(msg);
                     return;
                 }
@@ -1211,6 +1213,9 @@ public class BibleCorePlugin extends Plugin {
         String resourceKind = call.getString("resourceKind", null);
         executor.execute(() -> {
             try {
+                if (resourceKind == null || "application".equals(resourceKind)) {
+                    syncApplicationsSource();
+                }
                 JSObject ret = new JSObject();
                 ret.put("modules", registryDb.listModules(resourceKind));
                 if (resourceKind == null || "commentary".equals(resourceKind)) {
@@ -1270,7 +1275,7 @@ public class BibleCorePlugin extends Plugin {
     public void syncChangedSources(PluginCall call) {
         executor.execute(() -> {
             try {
-                boolean anyChanged = false;
+                boolean anyChanged = syncApplicationsSource();
                 List<JSObject> sources = registryDb.getAllSourceRecords();
                 for (JSObject src : sources) {
                     long sourceId = src.getLong("id");
@@ -2535,7 +2540,39 @@ public class BibleCorePlugin extends Plugin {
     private boolean isModuleDestinationKey(String destKey) {
         return "modulesBibles".equals(destKey)
                 || "modulesCommentaries".equals(destKey)
-                || "modulesDictionaries".equals(destKey);
+                || "modulesDictionaries".equals(destKey)
+                || "modulesApplications".equals(destKey);
+    }
+
+    // Módulos de Aplicações (.ebapp): pasta padrão própria, um único dono
+    // de registro; largar o arquivo nela e atualizar fontes já registra.
+    private boolean syncApplicationsSource() {
+        try {
+            AppWorkspaceStorage.ensureWorkspaceTree();
+            File appsDir = AppWorkspaceStorage.getSubfolder("modulesApplications");
+            if (!appsDir.exists() || !appsDir.isDirectory()) return false;
+            List<String> extensions = StorageBrowser.getExtensionsForFormat("eb_app");
+            List<File> files = StorageBrowser.collectTargetFiles(appsDir, "folder", true, extensions);
+            List<ContentValues> validModules = new ArrayList<>();
+            for (File f : files) {
+                ContentValues meta = StorageBrowser.inspectMySwordModule(f, "application", "eb_app", sqlPool);
+                if (meta != null) {
+                    validModules.add(meta);
+                }
+            }
+            long sourceId = registryDb.upsertSource(
+                    appsDir.getAbsolutePath(),
+                    "folder",
+                    true,
+                    "application",
+                    "eb_app",
+                    "EstudoBiblico/Modulos/Aplicacoes"
+            );
+            registryDb.replaceModulesForSource(sourceId, validModules);
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private boolean syncWorkspaceModulesSource() {

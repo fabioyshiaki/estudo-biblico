@@ -13,9 +13,9 @@
  *   extração no aparelho (zip, gz, json, jsonl, tsv/csv) e gravação dos registros
  *   normalizados no IndexedDB (offline-cache, categoria "data-package").
  * - Depois de instalado, o uso é 100% offline. Remover apaga só o pacote.
- * - Pacotes embutidos no build (campo `embeddedUrl`, ex.: o Nave traduzido
- *   em www/data/nave-topicos-ptbr.json) são lidos do arquivo local, sem
- *   download; registro antigo baixado do mesmo pacote é limpo do aparelho.
+ * - Pacotes em módulo de Aplicações (campo `ebappId`, ex.: o Nave traduzido
+ *   em NaveTopicos_PT_ARC.ebapp) são lidos do módulo instalado no tablet;
+ *   registro antigo baixado do mesmo pacote é limpo do aparelho.
  */
 
 import { appLogger } from '../core/logger.js';
@@ -27,6 +27,7 @@ import {
   formatBytes
 } from './offline-cache.js';
 import { DATA_PACKAGES_CATALOG, getDataPackageById } from './data-packages-catalog.js';
+import { loadEbAppJson, isEbAppInstalled, ebappMissingMessage } from './ebapp.js';
 
 export { formatBytes };
 
@@ -48,8 +49,9 @@ export function listDataPackages() {
 export async function getDataPackageStatus(id) {
   const pkg = getDataPackageById(id);
   if (!pkg) return { id, installed: false, unknown: true };
-  if (pkg.embeddedUrl) {
-    return { id, installed: true, embedded: true, sizeBytes: pkg.sizeBytes || 0, recordCount: pkg.recordCount || 0 };
+  if (pkg.ebappId) {
+    const installed = await isEbAppInstalled(pkg.ebappId);
+    return { id, installed, embedded: false, ebapp: true, sizeBytes: pkg.sizeBytes || 0, recordCount: pkg.recordCount || 0 };
   }
   const rec = await getCacheRecord(cacheKey(id));
   if (!rec) return { id, installed: false };
@@ -75,7 +77,7 @@ export async function listInstalledDataPackages() {
     // do aparelho, sem quebrar nada — favoritos/recentes ficam em outro
     // armazenamento e usam os mesmos ids.
     const catalogPkg = getDataPackageById(id);
-    if (!catalogPkg || catalogPkg.embeddedUrl) {
+    if (!catalogPkg || catalogPkg.ebappId) {
       memoryCache.delete(id);
       try { await deleteCacheRecord(cacheKey(id)); } catch (err) { /* inerte se falhar */ }
       continue;
@@ -89,17 +91,18 @@ export async function listInstalledDataPackages() {
       version: (rec.meta && rec.meta.version) || ''
     });
   }
-  DATA_PACKAGES_CATALOG.forEach((pkg) => {
-    if (pkg.embeddedUrl && !installed.has(pkg.id)) {
+  for (const pkg of DATA_PACKAGES_CATALOG) {
+    if (pkg.ebappId && !installed.has(pkg.id) && await isEbAppInstalled(pkg.ebappId)) {
       installed.set(pkg.id, {
         id: pkg.id,
         installed: true,
-        embedded: true,
+        embedded: false,
+        ebapp: true,
         sizeBytes: pkg.sizeBytes || 0,
         recordCount: pkg.recordCount || 0
       });
     }
-  });
+  }
   return installed;
 }
 
@@ -616,7 +619,7 @@ export async function installDataPackage(id, options = {}) {
 async function installDataPackageInternal(id, { signal, onProgress } = {}) {
   const pkg = getDataPackageById(id);
   if (!pkg) throw new Error('Pacote desconhecido.');
-  if (pkg.embeddedUrl) return getDataPackageStatus(id);
+  if (pkg.ebappId) return getDataPackageStatus(id);
   if (!pkg.downloadUrl && !pkg.files && !pkg.rowsApi) {
     throw new Error('Este pacote ainda não tem endereço de download configurado.');
   }
@@ -702,20 +705,20 @@ export async function getDataPackageRecords(id) {
   if (memoryCache.has(id)) return memoryCache.get(id);
   const pkg = getDataPackageById(id);
   if (!pkg) return null;
-  if (pkg.embeddedUrl) {
+  if (pkg.ebappId) {
     try {
-      const response = await fetch(pkg.embeddedUrl);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const buffer = await response.arrayBuffer();
-      const rawRows = await extractPackageRecords(pkg, buffer);
+      const payload = await loadEbAppJson(pkg.ebappId, 'dados');
+      const rawRows = pkg.recordsPath && payload && Array.isArray(payload[pkg.recordsPath])
+        ? payload[pkg.recordsPath]
+        : payload;
       const normalize = typeof pkg.normalize === 'function' ? pkg.normalize : (rows) => rows;
       const records = normalize(rawRows) || [];
       if (!records.length) throw new Error('arquivo local sem registros');
       memoryCache.set(id, records);
       return records;
     } catch (err) {
-      appLogger.warn('DATA_PACKAGES', `Falha ao ler pacote embutido ${id}`, err);
-      throw ptBrError('Não foi possível ler o banco de dados que vem embutido no aplicativo. Toque em "Tentar de novo"; se continuar, reinstale o aplicativo para restaurar o arquivo.');
+      appLogger.warn('DATA_PACKAGES', `Falha ao ler módulo de Aplicações ${id}`, err);
+      throw ptBrError(err && err.message ? err.message : ebappMissingMessage(pkg.ebappId));
     }
   }
   const rec = await getCacheRecord(cacheKey(id));

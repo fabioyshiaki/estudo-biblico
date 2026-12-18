@@ -35,8 +35,8 @@ export function parseNaveRefs(text) {
 }
 
 /**
- * Banco do Nave traduzido para pt-BR (padrão ARC), embutido no aplicativo
- * em www/data/nave-topicos-ptbr.json — sem download. Cada registro traz o
+ * Banco do Nave traduzido para pt-BR (padrão ARC), módulo de Aplicações
+ * NaveTopicos_PT_ARC.ebapp no tablet — fora do aplicativo. Cada registro traz o
  * nome traduzido e o original em inglês (busca nos dois idiomas); os ids
  * são os mesmos da fonte, então favoritos/recentes antigos continuam.
  */
@@ -71,7 +71,7 @@ export const DATA_PACKAGES_CATALOG = Object.freeze([
   {
     id: 'nave-topicos',
     title: 'Índice Tópico de Nave (traduzido — padrão ARC)',
-    description: 'O clássico índice tópico de Orville Nave traduzido para o português: 4.673 tópicos, 22.560 subtópicos e 61.621 referências, com nomes e termos na forma da Almeida Revista e Corrigida (ARC) nas passagens citadas. Já vem embutido no aplicativo, sem download; a busca encontra em português e também pelo nome original em inglês.',
+    description: 'O clássico índice tópico de Orville Nave traduzido para o português: 4.673 tópicos, 22.560 subtópicos e 61.621 referências, com nomes e termos na forma da Almeida Revista e Corrigida (ARC) nas passagens citadas. Módulo de Aplicações (.ebapp) instalado no tablet; a busca encontra em português e também pelo nome original em inglês.',
     sourceUrl: 'https://github.com/rdtaylorjr/ecce',
     license: 'Obra de Nave em domínio público (arquivos do JustVerses.com); tradução pt-BR do aplicativo',
     credit: "Orville J. Nave, Nave's Topical Bible; tradução para português com a ARC como padrão",
@@ -79,7 +79,7 @@ export const DATA_PACKAGES_CATALOG = Object.freeze([
     recordCount: 4673,
     format: 'json',
     recordsPath: 'topicos',
-    embeddedUrl: 'data/nave-topicos-ptbr.json',
+    ebappId: 'nave-topicos',
     normalize: normalizeNavePt
   }
 ]);

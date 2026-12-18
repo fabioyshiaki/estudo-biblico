@@ -12,8 +12,9 @@
  * - ACAI_PT_ARC.dct.mybible: 1.493 entidades + referentes/falas
  *   (CC BY-SA 4.0), Dictionary + AcaiEntidades/AcaiComplementos/
  *   AcaiReferentes/AcaiFalas.
- * - Mandamentos613_PT_ARC.dct.mybible: 613 mandamentos (CC BY 4.0),
- *   Dictionary + Mandamentos613.
+ * - Mandamentos613_PT_ARC.ebapp: 613 mandamentos (CC BY 4.0), módulo de
+ *   APLICAÇÕES (tipo próprio, fora do MySword) em
+ *   EstudoBiblico/Modulos/Aplicacoes/ — aba no Estúdio Visual.
  *
  * Traduzidos offline pt-BR no padrão ARC; sem tradução em tempo de
  * execução. Sem o módulo instalado, erro honesto em pt-BR dizendo qual
@@ -24,13 +25,12 @@
 
 import { getBookAbbr, getBookName } from '../core/canon.js';
 import { nativeBridge } from '../bridge/native-bridge.js';
+import { loadEbAppJson } from './ebapp.js';
 
 export const PONTO5_MODULE_FOLDER = '/storage/emulated/0/mysword/dictionaries/';
 
 const MODULE_SPECS = {
-  aquifer: { fileName: 'Aquifer_PT_ARC.dct.mybible', abbr: 'AquiferPT', rotulo: 'o Dicionário Aquifer' },
   acai: { fileName: 'ACAI_PT_ARC.dct.mybible', abbr: 'ACAIPT', rotulo: 'o módulo ACAI (entidades, referentes e falas)' },
-  mandamentos: { fileName: 'Mandamentos613_PT_ARC.dct.mybible', abbr: 'M613PT', rotulo: 'o módulo dos 613 Mandamentos' }
 };
 
 function lazyLoader(loadFn) {
@@ -259,13 +259,11 @@ export function acaiDadosDoVersiculo(banco, code) {
 // ---------------------------------------------------------------------
 
 export const loadMandamentos = lazyLoader(async () => {
-  const path = await findModulePath(MODULE_SPECS.mandamentos);
-  const [meta, mandamentos] = await Promise.all([
-    readMeta(path),
-    queryAllJson(path, 'Mandamentos613', 'n ASC')
-  ]);
+  const payload = await loadEbAppJson('mandamentos613', 'dados');
+  const meta = (payload && payload.meta) || {};
+  const mandamentos = (payload && Array.isArray(payload.mandamentos)) ? payload.mandamentos : [];
   if (!mandamentos.length) {
-    throw new Error('O módulo Mandamentos613_PT_ARC.dct.mybible está instalado, mas veio sem mandamentos. Baixe o arquivo de novo na conversa e substitua o da pasta de dicionários.');
+    throw new Error('O módulo Mandamentos613_PT_ARC.ebapp está instalado, mas veio sem mandamentos. Baixe o arquivo de novo na conversa e substitua o da pasta de Aplicações.');
   }
   mandamentos.forEach((m) => {
     m._buscaKey = ponto5SearchKey(

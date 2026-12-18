@@ -34,6 +34,9 @@ public final class StorageBrowser {
         if ("mysword_cmt".equals(formatId)) {
             return Collections.singletonList(".cmt.mybible");
         }
+        if ("eb_app".equals(formatId)) {
+            return Collections.singletonList(".ebapp");
+        }
         if ("mysword_all".equals(formatId)) {
             return Arrays.asList(".bbl.mybible", ".dct.mybible", ".cmt.mybible");
         }
@@ -213,15 +216,21 @@ public final class StorageBrowser {
             SqlReadOnlyPool sqlPool
     ) {
         String lowerName = file.getName().toLowerCase(Locale.ROOT);
-        boolean isDict = lowerName.endsWith(".dct.mybible") || "mysword_dct".equals(formatId);
-        boolean isComment = !isDict && (lowerName.endsWith(".cmt.mybible") || "mysword_cmt".equals(formatId));
+        boolean isApp = lowerName.endsWith(".ebapp") || "eb_app".equals(formatId);
+        boolean isDict = !isApp && (lowerName.endsWith(".dct.mybible") || "mysword_dct".equals(formatId));
+        boolean isComment = !isApp && !isDict && (lowerName.endsWith(".cmt.mybible") || "mysword_cmt".equals(formatId));
 
         String actualKind;
         String actualFormatId;
         String ext;
         String fallbackTag;
 
-        if (isDict) {
+        if (isApp) {
+            actualKind = "application";
+            actualFormatId = "eb_app";
+            ext = ".ebapp";
+            fallbackTag = "APP";
+        } else if (isDict) {
             actualKind = "dictionary";
             actualFormatId = "mysword_dct";
             ext = ".dct.mybible";
@@ -241,7 +250,11 @@ public final class StorageBrowser {
         String path = file.getAbsolutePath();
 
         try {
-            String checkSql = (isDict || isComment)
+            String checkSql = isApp
+                    ? "SELECT name FROM sqlite_master WHERE type='table' "
+                    + "AND lower(name) IN ('details', 'ebappmeta', 'ebdados') "
+                    + "GROUP BY 1 HAVING COUNT(DISTINCT lower(name)) >= 3 LIMIT 1"
+                    : (isDict || isComment)
                     ? "SELECT name FROM sqlite_master WHERE type='table' "
                     + "AND lower(name) NOT IN ('details', 'info', 'android_metadata', 'bible') "
                     + "AND lower(name) NOT LIKE 'sqlite_%' LIMIT 1"

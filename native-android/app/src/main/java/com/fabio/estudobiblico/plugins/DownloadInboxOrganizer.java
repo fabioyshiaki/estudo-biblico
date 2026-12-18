@@ -542,6 +542,11 @@ public final class DownloadInboxOrganizer {
         }
 
         // 2. Módulos bíblicos conhecidos
+        if (low.endsWith(".ebapp")) {
+            routeToFolder(file, "modulesApplications", "Módulo de Aplicação (.ebapp)", false, acc);
+            return;
+        }
+
         if (low.endsWith(".bbl.mybible")
                 || low.endsWith(".bbl.twm")
                 || low.endsWith(".ont") || low.endsWith(".nt") || low.endsWith(".ot")

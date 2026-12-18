@@ -56,6 +56,7 @@ public final class AppWorkspaceStorage {
         addFolder("modulesLibrary", "Modulos/Biblioteca", "Módulos → Biblioteca (PDF / EPUB)");
         addFolder("modulesMaps", "Modulos/Mapas", "Módulos → Mapas e Geografia");
         addFolder("modulesExegesis", "Modulos/Exegese", "Módulos → Exegese e Livros");
+        addFolder("modulesApplications", "Modulos/Aplicacoes", "Módulos → Aplicações (.ebapp)");
 
         addFolder("rawData", "DadosBrutos", "Dados Brutos");
         addFolder("clearBibleRoot", "DadosBrutos/ClearBible", "Dados Brutos → Clear-Bible");
@@ -189,6 +190,7 @@ public final class AppWorkspaceStorage {
                 "modulesLibrary",
                 "modulesMaps",
                 "modulesExegesis",
+                "modulesApplications",
                 "maculaDbDir",
                 "centerBlcDbDir",
                 "stepBibleDbDir",
