@@ -158,7 +158,6 @@ function hydrateXrefTuple(tuple) {
  */
 export function ensureXrefManifestLoaded() {
   if (manifestState === 'loaded') return Promise.resolve(true);
-  if (manifestState === 'unavailable') return Promise.resolve(false);
   if (manifestPromise) return manifestPromise;
   manifestState = 'loading';
   manifestPromise = loadEbAppJson('referencias-cruzadas', 'manifesto')
@@ -177,10 +176,12 @@ export function ensureXrefManifestLoaded() {
         return true;
       }
       manifestState = 'unavailable';
+      manifestPromise = null;
       return false;
     })
     .catch((err) => {
       manifestState = 'unavailable';
+      manifestPromise = null;
       appLogger.warn('XREF_DB', 'Módulo ReferenciasCruzadas.ebapp não instalado', err);
       return false;
     });

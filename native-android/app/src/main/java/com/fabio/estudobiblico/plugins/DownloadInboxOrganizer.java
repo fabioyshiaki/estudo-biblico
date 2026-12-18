@@ -1,5 +1,7 @@
 package com.fabio.estudobiblico.plugins;
 
+import android.os.Environment;
+
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 
@@ -68,7 +70,8 @@ public final class DownloadInboxOrganizer {
             movedCount++;
             if ("modulesBibles".equals(destKey)
                     || "modulesCommentaries".equals(destKey)
-                    || "modulesDictionaries".equals(destKey)) {
+                    || "modulesDictionaries".equals(destKey)
+                    || "modulesApplications".equals(destKey)) {
                 touchedModules = true;
             } else if ("peopleDbDir".equals(destKey) && toPath != null && !toPath.isEmpty()) {
                 movedPeoplePath = toPath;
@@ -123,6 +126,11 @@ public final class DownloadInboxOrganizer {
             err.put("inboxPath", inboxDir.getAbsolutePath());
             return err;
         }
+
+        // Fase 0: Downloads público do Android — é para lá que cai o arquivo
+        // baixado da conversa/navegador. Só módulos conhecidos, nível superior,
+        // sem tocar em nenhum outro download do usuário.
+        organizePublicDownloads(acc);
 
         // Fase 1: localizar e limpar pastas dos 4 repositórios Clear-Bible (da mais interna para a mais externa)
         List<File> allDirs = new ArrayList<>();
@@ -527,6 +535,60 @@ public final class DownloadInboxOrganizer {
         return false;
     }
 
+    /**
+     * Varre o Downloads público do Android (Download/ e Downloads/) e organiza
+     * somente módulos reconhecidos pela extensão: .ebapp e MySword
+     * (.bbl/.cmt/.dct/.bok.mybible). Nenhum outro arquivo é tocado.
+     */
+    private static void organizePublicDownloads(ScanAccumulator acc) {
+        Set<String> seenDirs = new HashSet<>();
+        List<File> dirs = new ArrayList<>();
+        try {
+            File pub = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+            if (pub != null) dirs.add(pub);
+        } catch (Exception ignored) {
+        }
+        File extRoot = Environment.getExternalStorageDirectory();
+        if (extRoot != null) {
+            dirs.add(new File(extRoot, "Download"));
+            dirs.add(new File(extRoot, "Downloads"));
+        }
+        for (File dir : dirs) {
+            try {
+                if (dir == null || !dir.isDirectory()) continue;
+                String canon = dir.getCanonicalPath();
+                if (!seenDirs.add(canon)) continue;
+                // Nunca varrer a própria caixa de entrada por aqui (fase 2 cuida).
+                if (canon.equals(AppWorkspaceStorage.getDownloadInboxDir().getCanonicalPath())) continue;
+                File[] children = dir.listFiles();
+                if (children == null) continue;
+                for (File file : children) {
+                    if (file == null || !file.isFile()) continue;
+                    String low = file.getName().toLowerCase(Locale.ROOT);
+                    if (low.endsWith(".ebapp")) {
+                        routeToFolder(file, "modulesApplications", "Módulo de Aplicação (.ebapp)", true, acc);
+                    } else if (low.endsWith(".dct.mybible")) {
+                        routeToFolder(file, "modulesDictionaries", "Dicionário", true, acc);
+                    } else if (low.endsWith(".bbl.mybible")) {
+                        routeToFolder(file, "modulesBibles", "Bíblia", true, acc);
+                    } else if (low.endsWith(".cmt.mybible")) {
+                        routeToFolder(file, "modulesCommentaries", "Comentário", true, acc);
+                    } else if (low.endsWith(".bok.mybible")) {
+                        routeToFolder(file, "modulesExegesis", "Módulo de Estudo", true, acc);
+                    }
+                }
+            } catch (Exception ignored) {
+                // Sem permissão de leitura do Downloads: segue sem derrubar nada.
+            }
+        }
+    }
+
+    /** "Nome (1).ebapp" (download repetido) volta ao nome canônico "Nome.ebapp". */
+    private static String canonicalModuleName(String name) {
+        if (name == null) return "";
+        return name.replaceFirst("\\s*\\(\\d+\\)(?=\\.[^.]+$)", "");
+    }
+
     private static void classifyAndRouteFile(
             File inboxDir,
             File file,
@@ -543,7 +605,7 @@ public final class DownloadInboxOrganizer {
 
         // 2. Módulos bíblicos conhecidos
         if (low.endsWith(".ebapp")) {
-            routeToFolder(file, "modulesApplications", "Módulo de Aplicação (.ebapp)", false, acc);
+            routeToFolder(file, "modulesApplications", "Módulo de Aplicação (.ebapp)", true, acc);
             return;
         }
 
@@ -860,8 +922,8 @@ public final class DownloadInboxOrganizer {
         if (!destDir.exists()) {
             destDir.mkdirs();
         }
-        File dst = moveFileSafe(src, new File(destDir, src.getName()), overwrite);
-        acc.recordMoved(src.getName(), src.getAbsolutePath(), dst.getAbsolutePath(), destKey, category);
+        File dst = moveFileSafe(src, new File(destDir, canonicalModuleName(src.getName())), overwrite);
+        acc.recordMoved(dst.getName(), src.getAbsolutePath(), dst.getAbsolutePath(), destKey, category);
     }
 
     // =========================================================================

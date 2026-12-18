@@ -315,7 +315,7 @@ export function openCompactMapsBoxDropdown({
       <div class="mp-box-panel" style="top:${geo.top}px;left:${geo.left}px;width:${geo.width}px;">
         <div class="mp-box-head">
           <div style="font-size:12.6px;color:var(--text-muted);line-height:1.45;">
-            Nenhum atlas de mapas encontrado na pasta atual.
+            Nenhum atlas de mapas próprio encontrado. O mapa continua funcionando; para usar um atlas seu, configure a pasta dele.
           </div>
           <button type="button" class="mp-box-btn is-primary" id="mp-maps-open-folder">Configurar pasta</button>
         </div>

@@ -2595,8 +2595,8 @@ export async function openPeopleTreeModal({
       state.timelineBuilt = false;
       bodyEl.innerHTML = `
         <div class="pt-empty-card">
-          <h3>Base de personagens e genealogia não encontrada</h3>
-          <p>A base offline do Theographic não está disponível neste build.</p>
+          <h3>Módulo de Pessoas não instalado</h3>
+          <p>Falta o módulo de Pessoas e Genealogia no tablet. Baixe o arquivo PessoasTheographic.ebapp na conversa e abra o aplicativo: ele procura no Downloads, organiza para EstudoBiblico/Modulos/Aplicacoes/ e registra sozinho. Depois volte a esta tela.</p>
           <div style="margin-top:12px;">
             <button type="button" class="primary-btn" id="pt-open-sources">Configurar fontes</button>
           </div>

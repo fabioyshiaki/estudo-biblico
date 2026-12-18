@@ -36,9 +36,9 @@ export const EBAPP_SPECS = Object.freeze({
 
 export function ebappMissingMessage(id) {
   const spec = EBAPP_SPECS[id] || { fileName: `${id}.ebapp`, rotulo: 'o módulo' };
-  return `Falta ${spec.rotulo} no tablet. Baixe o arquivo ${spec.fileName} na conversa, `
-    + `coloque em ${EBAPP_FOLDER} (ou jogue em EstudoBiblico/Download que o aplicativo organiza), `
-    + 'atualize as fontes em Configurações e toque em "Tentar de novo".';
+  return `Falta ${spec.rotulo} no tablet. Baixe o arquivo ${spec.fileName} na conversa e `
+    + 'abra o aplicativo: ele procura sozinho no Downloads do Android e em EstudoBiblico/Download, '
+    + `organiza para ${EBAPP_FOLDER} e registra. Depois toque em "Tentar de novo".`;
 }
 
 const pathCache = new Map();
@@ -51,6 +51,38 @@ function rowField(row, name) {
   return key ? row[key] : '';
 }
 
+function normalizeModuleFileName(name) {
+  // Download repetido da conversa vira "Nome (1).ebapp", "Nome (2).ebapp"...
+  return String(name || '').trim().toLowerCase().replace(/\s*\(\d+\)(?=\.[^.]+$)/, '');
+}
+
+let lastInboxScanAt = 0;
+async function organizeDownloadsOnce() {
+  const now = Date.now();
+  if (now - lastInboxScanAt < 15000) return;
+  lastInboxScanAt = now;
+  try {
+    if (typeof nativeBridge.processDownloadInbox === 'function') {
+      await nativeBridge.processDownloadInbox();
+    }
+  } catch (err) { /* sem permissão de arquivos: segue para o aviso honesto */ }
+}
+
+async function listAllModules() {
+  let modules = [];
+  try {
+    const res = await nativeBridge.listModules('application');
+    modules = res && Array.isArray(res.modules) ? res.modules : [];
+  } catch (err) { modules = []; }
+  try {
+    const res = await nativeBridge.listModules();
+    const all = res && Array.isArray(res.modules) ? res.modules : [];
+    const seen = new Set(modules.map((m) => String((m && m.path) || '')));
+    all.forEach((m) => { if (!seen.has(String((m && m.path) || ''))) modules.push(m); });
+  } catch (err) { /* mantém o que já veio */ }
+  return modules;
+}
+
 export async function findEbAppPath(id) {
   if (pathCache.has(id)) return pathCache.get(id);
   const spec = EBAPP_SPECS[id];
@@ -58,25 +90,43 @@ export async function findEbAppPath(id) {
   if (!nativeBridge.isNative || !nativeBridge.isNative()) {
     throw new Error(ebappMissingMessage(id));
   }
-  let modules = [];
-  try {
-    const res = await nativeBridge.listModules('application');
-    modules = res && Array.isArray(res.modules) ? res.modules : [];
-  } catch (err) { modules = []; }
-  if (!modules.length) {
-    try {
-      const res = await nativeBridge.listModules();
-      modules = res && Array.isArray(res.modules) ? res.modules : [];
-    } catch (err) { modules = []; }
+  let modules = await listAllModules();
+  const pick = (list) => {
+    let wrongFormat = null;
+    for (const m of list) {
+      const path = String((m && m.path) || '');
+      const file = String((m && m.fileName) || path.split('/').pop() || '');
+      const abbr = String((m && (m.abbr || m.abbreviation)) || '');
+      const kind = String((m && (m.resourceKind || m.resource_kind)) || '');
+      const formatId = String((m && (m.formatId || m.format_id)) || '');
+      const isEbApp = file.toLowerCase().endsWith('.ebapp') || kind === 'application' || formatId === 'eb_app';
+      const sameName = normalizeModuleFileName(file) === normalizeModuleFileName(spec.fileName);
+      const sameAbbr = abbr.toLowerCase() === spec.abbr.toLowerCase();
+      if (isEbApp && (sameName || sameAbbr) && path) return { hit: m, wrongFormat: null };
+      // Mesmo nome/abreviação mas outro formato (ex.: dicionário antigo
+      // Mandamentos613_PT_ARC.dct.mybible): nunca ler como .ebapp.
+      if (!isEbApp && (sameAbbr || normalizeModuleFileName(file).startsWith(normalizeModuleFileName(spec.fileName).replace(/\.ebapp$/, '')))) {
+        wrongFormat = wrongFormat || file;
+      }
+    }
+    return { hit: null, wrongFormat };
+  };
+  let { hit, wrongFormat } = pick(modules);
+  if (!hit) {
+    // À prova de leigo: baixar da conversa e abrir o app basta — varre o
+    // Downloads do Android e EstudoBiblico/Download, organiza e registra.
+    await organizeDownloadsOnce();
+    modules = await listAllModules();
+    ({ hit, wrongFormat } = pick(modules));
   }
-  const hit = modules.find((m) => {
-    const path = String((m && m.path) || '');
-    const file = String((m && m.fileName) || path.split('/').pop() || '');
-    const abbr = String((m && (m.abbr || m.abbreviation)) || '');
-    return file.toLowerCase() === spec.fileName.toLowerCase()
-      || abbr.toLowerCase() === spec.abbr.toLowerCase();
-  });
-  if (!hit || !hit.path) throw new Error(ebappMissingMessage(id));
+  if (!hit || !hit.path) {
+    if (wrongFormat) {
+      throw new Error(`Foi encontrado o arquivo ${wrongFormat}, mas ele não é o módulo de Aplicações certo. `
+        + `Baixe o arquivo ${spec.fileName} na conversa e abra o aplicativo: ele organiza e registra sozinho. `
+        + 'Depois toque em "Tentar de novo".');
+    }
+    throw new Error(ebappMissingMessage(id));
+  }
   pathCache.set(id, hit.path);
   return hit.path;
 }
@@ -95,11 +145,21 @@ export async function loadEbAppJson(id, key = 'dados') {
   const cacheKey = `${id}:${key}`;
   if (dataCache.has(cacheKey)) return dataCache.get(cacheKey);
   const path = await findEbAppPath(id);
-  const res = await nativeBridge.queryModule(
-    path,
-    'SELECT parte, dados FROM EbDados WHERE chave = ? ORDER BY parte ASC',
-    [key]
-  );
+  let res;
+  try {
+    res = await nativeBridge.queryModule(
+      path,
+      'SELECT parte, dados FROM EbDados WHERE chave = ? ORDER BY parte ASC',
+      [key]
+    );
+  } catch (err) {
+    // Nunca mostrar SQL/erro cru: arquivo errado ou danificado, em pt-BR.
+    const spec = EBAPP_SPECS[id] || {};
+    const found = String(path || '').split('/').pop() || spec.fileName || id;
+    throw new Error(`O arquivo ${found} não é um módulo de Aplicações válido ou está danificado. `
+      + `Baixe o arquivo ${spec.fileName || `${id}.ebapp`} na conversa e abra o aplicativo: ele substitui, organiza e registra sozinho. `
+      + 'Depois toque em "Tentar de novo".');
+  }
   const rows = res && Array.isArray(res.rows) ? res.rows : [];
   if (!rows.length) {
     const spec = EBAPP_SPECS[id] || {};

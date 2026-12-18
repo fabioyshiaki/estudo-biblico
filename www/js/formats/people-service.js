@@ -906,7 +906,6 @@ export function clearPeopleCache() {
 
 export function ensureTheographicPeopleLoaded() {
   if (loadState === 'loaded') return Promise.resolve(true);
-  if (loadState === 'unavailable') return Promise.resolve(false);
   if (loadPromise) return loadPromise;
   loadState = 'loading';
   loadPromise = loadEbAppJson('pessoas', 'dados')
@@ -916,10 +915,12 @@ export function ensureTheographicPeopleLoaded() {
         return true;
       }
       loadState = 'unavailable';
+      loadPromise = null;
       return false;
     })
     .catch((err) => {
       loadState = 'unavailable';
+      loadPromise = null;
       appLogger.warn('PEOPLE_THEO', 'Módulo de Pessoas (PessoasTheographic.ebapp) não instalado', err);
       return false;
     });

@@ -392,8 +392,8 @@ export async function openXrefModal({
       updateHeader(0);
       listScrollEl.innerHTML = `
         <div class="xr-empty-card">
-          <h3>Base de referências cruzadas ainda não gerada</h3>
-          <p>Compile o APK pelo GitHub Actions após adicionar o script <strong>build-bible-xrefs.mjs</strong> para embutir as referências offline.</p>
+          <h3>Módulo de Referências Cruzadas não instalado</h3>
+          <p>Falta o módulo de Referências Cruzadas no tablet. Baixe o arquivo ReferenciasCruzadas.ebapp na conversa e abra o aplicativo: ele procura no Downloads, organiza para EstudoBiblico/Modulos/Aplicacoes/ e registra sozinho. Depois volte a esta tela.</p>
         </div>
       `;
       return;

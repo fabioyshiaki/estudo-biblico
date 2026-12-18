@@ -113,6 +113,10 @@ export function ensureAerialPhotosLoaded() {
     .catch((err) => {
       appLogger.warn('AERIAL_PHOTOS', 'Módulo FotosAereasDalman.ebapp não instalado', err);
       return false;
+    })
+    .then((ok) => {
+      if (!ok) loadPromise = null; // próxima abertura tenta de novo
+      return ok;
     });
 
   return loadPromise;

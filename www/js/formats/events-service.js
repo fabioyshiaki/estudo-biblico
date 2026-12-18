@@ -232,7 +232,6 @@ function hydrateEventsPayload(payload) {
 
 export function ensureTheographicEventsLoaded() {
   if (loadState === 'loaded') return Promise.resolve(true);
-  if (loadState === 'unavailable') return Promise.resolve(false);
   if (loadPromise) return loadPromise;
   loadState = 'loading';
   loadPromise = loadEbAppJson('eventos', 'dados')
@@ -242,10 +241,12 @@ export function ensureTheographicEventsLoaded() {
         return true;
       }
       loadState = 'unavailable';
+      loadPromise = null;
       return false;
     })
     .catch((err) => {
       loadState = 'unavailable';
+      loadPromise = null;
       appLogger.warn('EVENTS_THEO', 'Módulo de Eventos (EventosTheographic.ebapp) não instalado', err);
       return false;
     });

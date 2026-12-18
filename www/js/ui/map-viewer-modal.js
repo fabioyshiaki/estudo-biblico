@@ -2143,7 +2143,7 @@ function renderShell() {
     // Drawer de mapas (usado apenas no modo não-encaixado)
     if (!modules.length) {
       drawer.innerHTML = `
-        <div class="map-verse-tag">Nenhum atlas cartográfico encontrado na pasta atual.</div>
+        <div class="map-verse-tag">Nenhum atlas cartográfico próprio encontrado. O mapa continua funcionando; para usar um atlas seu, escolha a pasta dele.</div>
         <div class="map-drawer-row">
           <button type="button" class="primary-btn" id="map-no-mod-folder">Escolher pasta de mapas</button>
           <button type="button" class="secondary-btn" id="map-go-photos-btn">Abrir Fotos e Aéreas 1917–1925</button>
