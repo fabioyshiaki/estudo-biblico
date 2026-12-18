@@ -27,8 +27,6 @@ export const VS_TOOLS = Object.freeze([
   { id: 'converter', label: 'Medidas', hint: 'Pesos, moedas e horas' },
   { id: 'semantic', label: 'Tópicos de Nave', hint: 'Índice tópico: passagens por tema' },
   { id: 'sacrifices', label: 'Sacrifícios', hint: 'Tipos, ritos e calculadora' },
-  { id: 'aquifer', label: 'Dicionário Aquifer', hint: '6.130 verbetes em português' },
-  { id: 'acai', label: 'Entidades ACAI', hint: 'Fauna, flora, objetos, deidades e termos' },
   { id: 'mandamentos', label: '613 Mandamentos', hint: 'Conceitos e texto da ARC' }
 ]);
 

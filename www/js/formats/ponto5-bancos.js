@@ -6,7 +6,9 @@
  *
  * - Aquifer_PT_ARC.dct.mybible: 6.130 verbetes (CC BY-SA 4.0), tabela
  *   Dictionary (Word/Data) para o Dicionário comum + AquiferVerbetes
- *   (JSON estruturado) para a aba do Estúdio Visual.
+ *   (JSON estruturado). Acesso pelo Dicionário, como os outros
+ *   módulos — sem tela própria no Estúdio Visual (Fabio, 18/12/2026);
+ *   sem o módulo, o Dicionário simplesmente não o lista.
  * - ACAI_PT_ARC.dct.mybible: 1.493 entidades + referentes/falas
  *   (CC BY-SA 4.0), Dictionary + AcaiEntidades/AcaiComplementos/
  *   AcaiReferentes/AcaiFalas.
@@ -153,29 +155,6 @@ async function readMeta(path) {
     return rows.length ? JSON.parse(String(rowField(rows[0], 'valor') || '{}')) : {};
   } catch (err) { return {}; }
 }
-
-// ---------------------------------------------------------------------
-// Aquifer
-// ---------------------------------------------------------------------
-
-export const loadAquifer = lazyLoader(async () => {
-  const path = await findModulePath(MODULE_SPECS.aquifer);
-  const [meta, verbetes] = await Promise.all([
-    readMeta(path),
-    queryAllJson(path, 'AquiferVerbetes')
-  ]);
-  if (!verbetes.length) {
-    throw new Error('O módulo Aquifer_PT_ARC.dct.mybible está instalado, mas veio sem verbetes. Baixe o arquivo de novo na conversa e substitua o da pasta de dicionários.');
-  }
-  const byId = new Map();
-  verbetes.forEach((v) => {
-    byId.set(Number(v.id), v);
-    v._tituloKey = ponto5SearchKey(v.titulo);
-    v._textoKey = ponto5SearchKey(String(v.texto || '').slice(0, 4000));
-  });
-  verbetes.sort((a, b) => String(a.titulo).localeCompare(String(b.titulo), 'pt-BR'));
-  return { meta, verbetes, byId };
-});
 
 // ---------------------------------------------------------------------
 // ACAI
