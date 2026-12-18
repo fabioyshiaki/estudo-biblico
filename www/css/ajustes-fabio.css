@@ -1099,3 +1099,43 @@ html[data-theme] body .lib-ai-tabs-row > button.active {
   border-color: var(--accent, #274c77) !important;
   color: #ffffff !important;
 }
+
+/* Realce igual em TODAS as etiquetas do versículo selecionado
+   (captura de Fabio em Jó 4:15, 18/12/2026: Referências e Eventos
+   ganhavam contorno forte, mas Clear-Bible, Septuaginta,
+   STEPBible, Peshitta, BHSA e BDB Raízes ficavam iguais às dos
+   versículos não selecionados). Causa: a regra de selecionada em
+   editorial-unified-v3.css listava só parte das categorias
+   (companion, referências, locais, personagens, eventos, notas) e
+   deixava fora Medidas, todas as fontes do Texto Original
+   (button.v-orig-pill), o falante e as notas de estudo do
+   versículo. Esta regra, no fim do arquivo e com especificidade
+   maior que a de proporção igual acima, dá o mesmo realce a todas
+   as famílias: contorno na cor da própria etiqueta + anel de 1px
+   na mesma cor, sem mudar cor, fundo, tamanho nem formato.
+   Ocultar continua vencendo: aqui não há display, e as regras de
+   ocultar acima têm especificidade maior para display:none. */
+html[data-theme] body .verse-item.is-selected .verse-speaker-tag,
+html[data-theme] body .verse-item.is-selected button.v-companion-btn,
+html[data-theme] body .verse-item.is-selected button.verse-measure-btn,
+html[data-theme] body .verse-item.is-selected button.verse-xref-btn,
+html[data-theme] body .verse-item.is-selected button.v-map-pin-btn,
+html[data-theme] body .verse-item.is-selected button.verse-people-btn,
+html[data-theme] body .verse-item.is-selected button.verse-event-btn,
+html[data-theme] body .verse-item.is-selected button.verse-note-btn,
+html[data-theme] body .verse-item.is-selected button.v-orig-pill,
+html[data-theme] body .verse-item.is-selected button.sn-chip,
+html[data-theme] body .verse-item.is-jump-target .verse-speaker-tag,
+html[data-theme] body .verse-item.is-jump-target button.v-companion-btn,
+html[data-theme] body .verse-item.is-jump-target button.verse-measure-btn,
+html[data-theme] body .verse-item.is-jump-target button.verse-xref-btn,
+html[data-theme] body .verse-item.is-jump-target button.v-map-pin-btn,
+html[data-theme] body .verse-item.is-jump-target button.verse-people-btn,
+html[data-theme] body .verse-item.is-jump-target button.verse-event-btn,
+html[data-theme] body .verse-item.is-jump-target button.verse-note-btn,
+html[data-theme] body .verse-item.is-jump-target button.v-orig-pill,
+html[data-theme] body .verse-item.is-jump-target button.sn-chip {
+  opacity: 1 !important;
+  border-color: currentColor !important;
+  box-shadow: 0 0 0 1px currentColor !important;
+}
