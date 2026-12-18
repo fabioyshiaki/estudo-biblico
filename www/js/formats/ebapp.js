@@ -48,7 +48,9 @@ export const EBAPP_SPECS = Object.freeze({
   'epigrafia-antiga': { fileName: 'EpigrafiaAntiga.ebapp', abbr: 'EpigrafiaAntiga', rotulo: 'o módulo de epigrafia antiga (IIP/EDH)' },
   'versoes-orientais': { fileName: 'VersoesOrientais.ebapp', abbr: 'VersoesOrientais', rotulo: 'o módulo de versões orientais (Peshitta, copta, Samaritano, Alepo)' },
   'unfoldingword-notas': { fileName: 'UnfoldingWordNotas.ebapp', abbr: 'UWNotas', rotulo: 'o módulo de notas, perguntas e termos unfoldingWord' },
-  'moedas-fotos-museus': { fileName: 'MoedasFotosMuseus.ebapp', abbr: 'MoedasFotos', rotulo: 'o módulo de moedas, fotos históricas e objetos de museus' }
+  'moedas-fotos-museus': { fileName: 'MoedasFotosMuseus.ebapp', abbr: 'MoedasFotos', rotulo: 'o módulo de moedas, fotos históricas e objetos de museus' },
+  'lxx-morfologia': { fileName: 'LXXMorfologia.ebapp', abbr: 'LXXMorph', rotulo: 'o módulo de morfologia da Septuaginta de Rahlfs (lxx-morph)' },
+  'christian-pure': { fileName: 'ChristianPure.ebapp', abbr: 'ChristianPure', rotulo: 'o módulo Christian Pure (céu de Jerusalém, Páscoa, eventos naturais, autoria, frases, cópias do NT e monte Sinai)' }
 });
 
 export function ebappMissingMessage(id) {

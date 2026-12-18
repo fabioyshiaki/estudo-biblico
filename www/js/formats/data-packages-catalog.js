@@ -236,6 +236,32 @@ export const DATA_PACKAGES_CATALOG = Object.freeze([
     format: 'ebapp',
     ebappId: 'moedas-fotos-museus',
     sha256: 'be6644057de5c62049736a6fc2484fe5b64949e2b5be085e40631a8ab4d30619'
+  },
+  {
+    id: 'lxx-morfologia',
+    title: 'Morfologia da Septuaginta de Rahlfs (lxx-morph)',
+    description: '59 livros, 30.603 versículos, 623.440 tokens com lema/análise/classe e procedência, 24.365 pares MT↔LXX e 426.666 ligações palavra a palavra; nomes em português padrão ARC, grego intacto. Módulo de Aplicações (.ebapp). SHA-256: 3b389b7c8444d05c0ec73aa6ea247697b68de53dcba400ce394705963eabe1b3',
+    sourceUrl: 'https://github.com/OpenScriptorium/lxx-morph',
+    license: 'CC BY 4.0 (dados); Rahlfs 1935 domínio público',
+    credit: 'Seth Kushniryk / OpenScriptorium; edição digital Eliran Wong',
+    sizeBytes: 56938496,
+    recordCount: 623440,
+    format: 'ebapp',
+    ebappId: 'lxx-morfologia',
+    sha256: '3b389b7c8444d05c0ec73aa6ea247697b68de53dcba400ce394705963eabe1b3'
+  },
+  {
+    id: 'christian-pure',
+    title: 'Christian Pure (céu, Páscoa, eventos naturais e mais)',
+    description: '8 conjuntos aprovados na auditoria: céu de Jerusalém e Páscoa (modelo/inferência rotulados), eventos naturais (CC BY-SA na seção), autoria tradição × NABRE, frases não bíblicas, cópias mais antigas do NT e candidatos ao monte Sinai; 13 conjuntos fora declarados no manifesto. Módulo de Aplicações (.ebapp). SHA-256: 0bc88c66bea426f09eb10a133d7b2bb3968a7bd6d6bb42440e2ff0e8d15685cc',
+    sourceUrl: 'https://github.com/christianpure/bible-data',
+    license: 'CC0 (céu/Páscoa); CC BY 4.0; CC BY-SA 4.0 (eventos naturais)',
+    credit: 'Christian Pure (DOI 10.5281/zenodo.24396556); INTF; GeoNames',
+    sizeBytes: 10018816,
+    recordCount: 8,
+    format: 'ebapp',
+    ebappId: 'christian-pure',
+    sha256: '0bc88c66bea426f09eb10a133d7b2bb3968a7bd6d6bb42440e2ff0e8d15685cc'
   }
 ]);
 

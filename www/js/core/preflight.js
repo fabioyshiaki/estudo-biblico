@@ -89,7 +89,9 @@ const EBAPP_KEYS = {
   'epigrafia-antiga': ['manifesto'],
   'versoes-orientais': ['versoes-orientais'],
   'unfoldingword-notas': ['manifesto'],
-  'moedas-fotos-museus': ['dados']
+  'moedas-fotos-museus': ['dados'],
+  'lxx-morfologia': ['manifesto'],
+  'christian-pure': ['manifesto']
 };
 
 /**
