@@ -31,7 +31,9 @@ export const EBAPP_SPECS = Object.freeze({
   deuterocanonicos: { fileName: 'DeuterocanonicosPT.ebapp', abbr: 'DeuteroPT', rotulo: 'o módulo complementar deuterocanônico em português' },
   epigrafes: { fileName: 'EpigrafesPT.ebapp', abbr: 'EpigrafesPT', rotulo: 'o módulo de Epígrafes em português' },
   'conteudo-visual': { fileName: 'ConteudoVisual.ebapp', abbr: 'ConteudoVisual', rotulo: 'o módulo de Conteúdo do Estúdio Visual (Milagres, Parábolas, Harmonia, Festas, Medidas e estrutura literária)' },
-  'introducoes-livros': { fileName: 'IntroducoesLivros.ebapp', abbr: 'IntrosLivros', rotulo: 'o módulo de Introduções dos Livros' }
+  'introducoes-livros': { fileName: 'IntroducoesLivros.ebapp', abbr: 'IntrosLivros', rotulo: 'o módulo de Introduções dos Livros' },
+  'ocupacao-arqueologica': { fileName: 'OcupacaoArqueologica.ebapp', abbr: 'OcupacaoArq', rotulo: 'o módulo de Ocupação Arqueológica (Sul do Levante)' },
+  'inscricoes-antigas': { fileName: 'InscricoesAntigas.ebapp', abbr: 'InscricoesAntigas', rotulo: 'o módulo de Inscrições Antigas' }
 });
 
 export function ebappMissingMessage(id) {

@@ -12,8 +12,14 @@ import {
   getPlaceExternalLinks,
   getPlaceHierarchy,
   getPlaceVerseRefs,
+  getPlaceEnrichmentMeta,
   resolveEnrichedPlace
 } from '../formats/map-gazetteer.js';
+import {
+  ensureOccupationLoaded,
+  getOccupationForPlace,
+  getOccupationLoadError
+} from '../formats/ponto6-bancos.js';
 import { getBookName, formatReference } from '../core/canon.js';
 import {
   getHistoricalNameVariants,
@@ -1125,6 +1131,148 @@ async function hydrateAerialPlateBadges(stripEl, aerialPlates, seq) {
   }
 }
 
+// ---------------------------------------------------------------------
+// Ponto 6 (18/12/2026): identificações/confiança/fontes do OpenBible
+// Geocoding Data (GeografiaBiblica v1.2) e fases de ocupação do módulo
+// OcupacaoArqueologica. Confiança é a escala da fonte (pode passar de
+// 1000 ou ser negativa); proximidade arqueológica não é identificação.
+// ---------------------------------------------------------------------
+
+function enrichmentSectionHtml(place) {
+  const enrichment = place.enrichment || null;
+  const meta = getPlaceEnrichmentMeta();
+  if (!enrichment) {
+    // Módulo v1.2 sem cruzamento seguro para este lugar (165 dos 1.503):
+    // declara, sem inventar vínculo. Módulo antigo: silêncio, como antes.
+    if (meta && Number.isInteger(place.datasetIndex) && place.datasetIndex >= 0) {
+      return `
+        <div class="map-place-section">
+          <span class="map-place-sec-label">Identificações e confiança</span>
+          <div class="map-aliases-text">Este lugar não teve cruzamento seguro com o OpenBible Geocoding Data, então a ficha não mostra identificações alternativas nem confiança dele. Nada foi inventado para preencher.</div>
+        </div>`;
+    }
+    return '';
+  }
+  const identificacoes = (Array.isArray(enrichment.identificacoes)
+    ? enrichment.identificacoes.slice() : [])
+    .sort((a, b) => (Number(b.confianca) || 0) - (Number(a.confianca) || 0));
+  const tipoDetalhado = Array.isArray(enrichment.tipoDetalhado)
+    ? enrichment.tipoDetalhado.filter(Boolean) : [];
+  const fontes = Array.isArray(enrichment.fontesDetalhadas)
+    ? enrichment.fontesDetalhadas : [];
+  const notaEscala = meta && meta.nota ? String(meta.nota) : '';
+  return `
+    <div class="map-place-section">
+      <span class="map-place-sec-label">Identificações e confiança (${identificacoes.length})</span>
+      ${tipoDetalhado.length ? `<div class="map-aliases-text"><strong>Tipo detalhado:</strong> ${escapeHtml(tipoDetalhado.join(', '))}</div>` : ''}
+      <div class="mpc-cand-list">
+        ${identificacoes.map((ident, idx) => {
+          const votos = ident.votos || {};
+          const marcas = (Array.isArray(ident.marcas) ? ident.marcas : [])
+            .map((m) => `${m.rotulo} (${m.quantidade})`).join(', ');
+          const metaBits = [
+            ident.confiancaRotulo ? `confiança ${ident.confiancaRotulo}` : '',
+            Number.isFinite(Number(ident.confianca)) ? `índice ${ident.confianca}` : '',
+            votos.contagem ? `${votos.contagem} voto(s) de fontes` : '',
+            Array.isArray(ident.tipos) && ident.tipos.length ? ident.tipos.join(', ') : '',
+            ident.classe || '',
+            ident.modificador || '',
+            ident.raioMetros ? `raio de ~${ident.raioMetros} m` : ''
+          ].filter(Boolean).join(' • ');
+          const alvo = ident.alvoModerno && ident.alvoModerno !== ident.descricao
+            ? `<div class="map-aliases-text">Sítio moderno: ${escapeHtml(ident.alvoModerno)}</div>` : '';
+          const alvoAntigo = ident.alvoAntigo
+            ? `<div class="map-aliases-text">Lugar antigo ligado: ${escapeHtml(ident.alvoAntigo)}</div>` : '';
+          const panBtn = Number.isFinite(Number(ident.lat)) && Number.isFinite(Number(ident.lng))
+            ? `<button type="button" class="map-mini-action" data-mpc-ident-pan="${idx}"
+                data-lat="${Number(ident.lat)}" data-lng="${Number(ident.lng)}">Ver no mapa</button>` : '';
+          return `
+            <div style="border-top:1px solid var(--border, rgba(0,0,0,.09));padding:7px 2px;">
+              <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;">
+                <strong>${idx + 1}. ${escapeHtml(ident.descricao || '')}</strong>
+                ${panBtn}
+              </div>
+              ${metaBits ? `<div class="map-aliases-text">${escapeHtml(metaBits)}</div>` : ''}
+              ${marcas ? `<div class="map-aliases-text">Marcas das fontes: ${escapeHtml(marcas)}</div>` : ''}
+              ${alvo}${alvoAntigo}
+            </div>`;
+        }).join('')}
+      </div>
+      ${fontes.length ? `
+        <details>
+          <summary style="cursor:pointer;font-weight:700;font-size:13px;">Fontes deste lugar (${fontes.length})</summary>
+          <div class="map-aliases-text">${fontes.map((fonte) => escapeHtml(
+            [fonte.nome, fonte.ano, fonte.tipo, fonte.nota].filter(Boolean).join(' • ')
+          )).join('<br>')}</div>
+          <div class="map-aliases-text">A fonte não atribui cada obra a uma identificação individual; os votos são agregados por identificação.</div>
+        </details>` : ''}
+      ${notaEscala ? `<div class="map-aliases-text">${escapeHtml(notaEscala)}</div>` : ''}
+    </div>`;
+}
+
+function occupationSectionHtml(ocupacao) {
+  if (!ocupacao) return '';
+  const faixa = ocupacao.faixaProximidade === 'alta'
+    ? 'proximidade alta (até 250 m)' : 'proximidade média (250–500 m)';
+  const ambiguidade = ocupacao.ambiguo
+    ? `<div class="map-aliases-text"><strong>Cruzamento ambíguo:</strong> dois sítios estão praticamente à mesma distância; nenhum foi escolhido — os dois aparecem abaixo.</div>`
+    : '';
+  const nomeConfere = ocupacao.nomeAntigoConfere
+    ? '<div class="map-aliases-text">O nome antigo do sítio confere com o nome do lugar bíblico.</div>' : '';
+  return `
+    <div class="map-place-section">
+      <span class="map-place-sec-label">Fases de ocupação arqueológica (${ocupacao.candidatos.length === 1 ? '1 sítio' : `${ocupacao.candidatos.length} sítios`})</span>
+      <div class="map-aliases-text">Sítio(s) a até ${ocupacao.limiarM} m da coordenada deste lugar (${escapeHtml(faixa)}). Proximidade não prova que o sítio seja este lugar bíblico.</div>
+      ${ambiguidade}${nomeConfere}
+      ${ocupacao.candidatos.map((cand) => `
+        <div style="border-top:1px solid var(--border, rgba(0,0,0,.09));padding:7px 2px;">
+          <strong>${escapeHtml(cand.nome || 'Sítio sem nome')}</strong>
+          <span class="map-aliases-text">— a ${Math.round(cand.distanciaM)} m${cand.nomeAntigo ? ` • nome antigo: ${escapeHtml(cand.nomeAntigo)}` : ''}${cand.nomeAlt ? ` • também: ${escapeHtml(cand.nomeAlt)}` : ''}</span>
+          ${cand.qualidadeLocalizacao ? `<div class="map-aliases-text">Localização do sítio: ${escapeHtml(cand.qualidadeLocalizacao)}</div>` : ''}
+          ${cand.fases.length ? cand.fases.map((fase) => {
+            const bits = [
+              fase.tipo,
+              fase.subtipos.length ? fase.subtipos.join(', ') : '',
+              fase.morfologia,
+              fase.estado,
+              fase.tamanhoHa !== null && Number.isFinite(fase.tamanhoHa)
+                ? `${String(fase.tamanhoHa).replace('.', ',')} ha` : '',
+              fase.qualidadeTamanho ? `tamanho: ${fase.qualidadeTamanho}` : ''
+            ].filter(Boolean).join(' • ');
+            const fonteBits = [
+              fase.fonte ? `Fonte: ${fase.fonte}${fase.fonteId ? ` ${fase.fonteId}` : ''}${fase.paginas ? `, p. ${fase.paginas}` : ''}` : '',
+              fase.fonteAlt ? `também ${fase.fonteAlt}${fase.fonteAltId ? ` ${fase.fonteAltId}` : ''}${fase.fonteAltPaginas ? `, p. ${fase.fonteAltPaginas}` : ''}` : ''
+            ].filter(Boolean).join(' • ');
+            return `<div style="padding:4px 0 4px 10px;border-left:3px solid var(--border, rgba(0,0,0,.18));margin:4px 0;">
+              <strong>${escapeHtml(fase.periodo || 'Período não informado')}</strong>
+              ${fase.anos ? `<span class="map-aliases-text">(${escapeHtml(fase.anos)})</span>` : ''}
+              ${bits ? `<div class="map-aliases-text">${escapeHtml(bits)}</div>` : ''}
+              ${fonteBits ? `<div class="map-aliases-text">${escapeHtml(fonteBits)}</div>` : ''}
+            </div>`;
+          }).join('') : '<div class="map-aliases-text">Sem fases registradas para este sítio.</div>'}
+        </div>`).join('')}
+      ${ocupacao.cobertura ? `<div class="map-aliases-text"><strong>Cobertura da base:</strong> ${escapeHtml(ocupacao.cobertura)}${ocupacao.coberturaPeriodo ? ` (${escapeHtml(ocupacao.coberturaPeriodo)})` : ''}. Lugar fora dessa área não tem fases aqui.</div>` : ''}
+      ${ocupacao.incerteza ? `<div class="map-aliases-text">${escapeHtml(ocupacao.incerteza)}</div>` : ''}
+      ${ocupacao.atribuicao ? `<div class="map-aliases-text">${escapeHtml(ocupacao.atribuicao)}</div>` : ''}
+    </div>`;
+}
+
+async function hydrateOccupationSection(slotEl, place, seq) {
+  if (!slotEl || !Number.isInteger(place.datasetIndex) || place.datasetIndex < 0) return;
+  const ok = await ensureOccupationLoaded();
+  if (!slotEl.isConnected || seq !== cardRenderSeq) return;
+  if (!ok) {
+    const reason = getOccupationLoadError();
+    slotEl.innerHTML = reason ? `
+      <div class="map-place-section">
+        <span class="map-place-sec-label">Fases de ocupação arqueológica</span>
+        <div class="map-aliases-text">${escapeHtml(reason)}</div>
+      </div>` : '';
+    return;
+  }
+  slotEl.innerHTML = occupationSectionHtml(getOccupationForPlace(place.datasetIndex));
+}
+
 export function renderLocationInfoCard(cardEl, {
   place: rawPlace,
   relations = null,
@@ -1493,7 +1641,7 @@ export function renderLocationInfoCard(cardEl, {
 
   const creditHtml = `
     <div class="mpc-credit">
-      Dados geográficos: <a href="https://www.openbible.info/geo/" target="_blank" rel="noopener noreferrer">OpenBible.info (CC BY)</a> e <a href="https://github.com/robertrouse/theographic-bible-metadata" target="_blank" rel="noopener noreferrer">Theographic</a>
+      Dados geográficos: <a href="https://www.openbible.info/geo/" target="_blank" rel="noopener noreferrer">OpenBible.info (CC BY)</a> e <a href="https://github.com/robertrouse/theographic-bible-metadata" target="_blank" rel="noopener noreferrer">Theographic</a>${place.enrichment ? '; identificações e confiança: OpenBible Geocoding Data (CC BY 4.0)' : ''}; ocupação arqueológica: Titolo &amp; Palmisano, From Villages to Empires (CC BY 4.0)
     </div>
   `;
 
@@ -1646,6 +1794,8 @@ export function renderLocationInfoCard(cardEl, {
     ${modernSiteHtml}
     ${coordRowHtml}
     ${candidatesHtml}
+    ${enrichmentSectionHtml(place)}
+    <div id="mpc-occupation-slot"></div>
     ${extNoteHtml}
     ${journeysHtml}
     ${aerialHtml}
@@ -1764,6 +1914,17 @@ export function renderLocationInfoCard(cardEl, {
   if (aerialStrip && aerialPlates.length) {
     hydrateAerialPlateBadges(aerialStrip, aerialPlates, seq);
   }
+
+  cardEl.querySelectorAll('[data-mpc-ident-pan]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const lat = Number(btn.getAttribute('data-lat'));
+      const lng = Number(btn.getAttribute('data-lng'));
+      if (Number.isFinite(lat) && Number.isFinite(lng)) onPanToCoords(lat, lng, 10);
+    });
+  });
+
+  const occupationSlot = cardEl.querySelector('#mpc-occupation-slot');
+  if (occupationSlot) hydrateOccupationSection(occupationSlot, place, seq);
 
   const obStrip = cardEl.querySelector('#mpc-ob-photos-strip');
   if (obStrip && obPhotos.length) {

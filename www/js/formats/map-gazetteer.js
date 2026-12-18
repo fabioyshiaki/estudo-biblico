@@ -744,6 +744,9 @@ let verseRefsByDatasetIdx = null;
 let childrenByDatasetIdx = new Map();
 let mergedAllPlaces = ENRICHED_CURATED_CATALOG.slice();
 let placesByNormKey = new Map();
+// Enriquecimento do ponto 6 (GeografiaBiblica v1.2): meta do cruzamento
+// com o OpenBible Geocoding Data; null em módulo antigo sem o campo.
+let datasetEnrichmentMeta = null;
 
 function rebuildPlaceNameIndex() {
   const map = new Map();
@@ -919,6 +922,30 @@ function hydrateDatasetPayload(payload) {
     const photoCount = Number.isFinite(Number(tuple[19])) && Number(tuple[19]) > 0
       ? Math.trunc(Number(tuple[19]))
       : 0;
+    // Campo v1.2 (20): enriquecimento do OpenBible Geocoding Data —
+    // identificações alternativas com confiança, tipo detalhado e fontes
+    // (índices no catálogo `fontesCatalogo` do payload, resolvidos aqui).
+    // Módulo antigo sem o campo: null, ficha segue como antes.
+    const rawEnrichment = (tuple[20] && typeof tuple[20] === 'object') ? tuple[20] : null;
+    const enrichment = rawEnrichment
+      ? {
+        ...rawEnrichment,
+        fontesDetalhadas: (Array.isArray(rawEnrichment.fontes) ? rawEnrichment.fontes : [])
+          .map((entry) => {
+            const fonteIdx = Array.isArray(entry) ? Math.trunc(Number(entry[0])) : -1;
+            const catalogo = Array.isArray(payload.fontesCatalogo)
+              ? payload.fontesCatalogo[fonteIdx] : null;
+            if (!catalogo) return null;
+            return {
+              nome: String(catalogo.nome || ''),
+              ano: catalogo.ano || '',
+              tipo: String(catalogo.tipo || ''),
+              nota: Array.isArray(entry) ? String(entry[1] || '') : ''
+            };
+          })
+          .filter(Boolean)
+      }
+      : null;
 
     if ((!rawPt && !rawEn) || !Number.isFinite(lat) || !Number.isFinite(lng)) {
       hydrated.push(null);
@@ -945,7 +972,8 @@ function hydrateDatasetPayload(payload) {
       radiusMeters,
       sourceCount,
       candidates,
-      photoCount
+      photoCount,
+      enrichment
     };
 
     let placeObj;
@@ -1018,6 +1046,8 @@ function hydrateDatasetPayload(payload) {
   }
 
   datasetPlaces = hydrated;
+  datasetEnrichmentMeta = (payload.enriquecimento && typeof payload.enriquecimento === 'object')
+    ? payload.enriquecimento : null;
   datasetChapters = (payload.chapters && typeof payload.chapters === 'object') ? payload.chapters : {};
   verseRefsByDatasetIdx = null;
   childrenByDatasetIdx = childMap;
@@ -1065,11 +1095,13 @@ export function getBiblePlacesStats() {
   let withConfidence = 0;
   let withCandidates = 0;
   let withModernName = 0;
+  let withEnrichment = 0;
   for (const p of datasetPlaces) {
     if (!p) continue;
     if (p.confidence !== null && p.confidence !== undefined) withConfidence++;
     if (Array.isArray(p.candidates) && p.candidates.length) withCandidates++;
     if (p.modernName) withModernName++;
+    if (p.enrichment) withEnrichment++;
   }
   return {
     loaded: datasetLoaded,
@@ -1078,8 +1110,18 @@ export function getBiblePlacesStats() {
     chapterCount: Object.keys(datasetChapters).length,
     withConfidence,
     withCandidates,
-    withModernName
+    withModernName,
+    withEnrichment
   };
+}
+
+/**
+ * Meta do enriquecimento v1.2 (fonte, licença, nota da escala de
+ * confiança e quantos lugares cruzaram); null em módulo antigo. A ficha
+ * usa para declarar o lugar sem cruzamento seguro sem inventar vínculo.
+ */
+export function getPlaceEnrichmentMeta() {
+  return datasetEnrichmentMeta;
 }
 
 export function getPlaceFeatureTypes() {
@@ -1237,7 +1279,8 @@ export function resolveEnrichedPlace(placeOrName) {
     radiusMeters: placeOrName.radiusMeters || 0,
     sourceCount: placeOrName.sourceCount || 0,
     candidates: Array.isArray(placeOrName.candidates) ? placeOrName.candidates.slice() : [],
-    photoCount: placeOrName.photoCount || 0
+    photoCount: placeOrName.photoCount || 0,
+    enrichment: placeOrName.enrichment || null
   };
 }
 

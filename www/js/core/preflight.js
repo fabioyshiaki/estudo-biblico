@@ -12,7 +12,7 @@
  *     cruzadas, resumo/índice da Biblioteca, estado do Texto Original e
  *     registro de fontes/módulos), nos mesmos caches que as telas usam;
  *  2. navega de verdade em todas as áreas/aplicações/abas (leitores,
- *     Biblioteca, Exegese nas 5 aplicações, Estúdio Visual nas 18 abas,
+ *     Biblioteca, Exegese nas 5 aplicações, Estúdio Visual nas 19 abas,
  *     Mapas, Fotos, Linha do Tempo, Personagens, IA, Ferramentas,
  *     Pesquisa e Configurações nas 9 abas), atrás da imagem, testando
  *     cada uma com tempo limite por verificação;
@@ -51,6 +51,7 @@ import { ensureBiblePlacesLoaded } from '../formats/map-gazetteer.js';
 import { ensureAllGeoLayersLoaded } from '../formats/geo-layers-service.js';
 import { ensureAerialPhotosLoaded } from '../formats/aerial-photos-service.js';
 import { ensureXrefManifestLoaded } from '../formats/xref-service.js';
+import { ensureOccupationLoaded, loadInscricoes } from '../formats/ponto6-bancos.js';
 import { getLibrarySummary, getLibraryFacets } from '../formats/library-service.js';
 import { getMaculaStatus } from '../formats/macula-service.js';
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -71,7 +72,9 @@ const EBAPP_KEYS = {
   deuterocanonicos: ['dados'],
   epigrafes: ['dados'],
   'conteudo-visual': ['canon', 'converter', 'feasts', 'harmony', 'miracles', 'parables'],
-  'introducoes-livros': ['dados']
+  'introducoes-livros': ['dados'],
+  'ocupacao-arqueologica': ['resumo', 'cruzamentos', 'sitios', 'fases'],
+  'inscricoes-antigas': ['dados']
 };
 
 /**
@@ -403,6 +406,8 @@ async function runStartupPreflightOnce(hooks) {
     { name: 'Camadas geográficas e rotas', run: async () => { await ensureAllGeoLayersLoaded(); } },
     { name: 'Fotos Aéreas Históricas', run: async () => { if (!(await ensureAerialPhotosLoaded())) addProblem('warning', 'Fotos Aéreas', ebappMissingMessage('fotos-aereas')); } },
     { name: 'Referências Cruzadas', run: async () => { if (!(await ensureXrefManifestLoaded())) addProblem('warning', 'Referências Cruzadas', ebappMissingMessage('referencias-cruzadas')); } },
+    { name: 'Ocupação Arqueológica', run: async () => { if (!(await ensureOccupationLoaded())) addProblem('warning', 'Ocupação Arqueológica', ebappMissingMessage('ocupacao-arqueologica')); } },
+    { name: 'Inscrições Antigas', run: async () => { await loadInscricoes().catch(() => addProblem('warning', 'Inscrições Antigas', ebappMissingMessage('inscricoes-antigas'))); } },
     {
       name: 'Biblioteca (índice e facetas)',
       run: async () => {
@@ -451,7 +456,8 @@ async function runStartupPreflightOnce(hooks) {
     ['converter', 'Estúdio Visual · Conversor de Medidas'],
     ['semantic', 'Estúdio Visual · Índice Tópico de Nave'],
     ['sacrifices', 'Estúdio Visual · Sacrifícios'],
-    ['mandamentos', 'Estúdio Visual · 613 Mandamentos']
+    ['mandamentos', 'Estúdio Visual · 613 Mandamentos'],
+    ['inscricoes', 'Estúdio Visual · Inscrições Antigas']
   ]) nav(label, () => hooks.openVisualStudio(tab));
   nav('Mapas', () => hooks.openWorkspace('maps'));
   nav('Fotos e Ilustrações', () => hooks.openWorkspace('photos'));

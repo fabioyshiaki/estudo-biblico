@@ -27,7 +27,8 @@ export const VS_TOOLS = Object.freeze([
   { id: 'converter', label: 'Medidas', hint: 'Pesos, moedas e horas' },
   { id: 'semantic', label: 'Tópicos de Nave', hint: 'Índice tópico: passagens por tema' },
   { id: 'sacrifices', label: 'Sacrifícios', hint: 'Tipos, ritos e calculadora' },
-  { id: 'mandamentos', label: '613 Mandamentos', hint: 'Conceitos e texto da ARC' }
+  { id: 'mandamentos', label: '613 Mandamentos', hint: 'Conceitos e texto da ARC' },
+  { id: 'inscricoes', label: 'Inscrições Antigas', hint: 'Texto, tradução ARC e morfologia' }
 ]);
 
 function escapeHtml(str) {
