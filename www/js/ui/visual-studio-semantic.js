@@ -25,7 +25,7 @@ import { normalizeWordKey } from '../formats/analytics-service.js';
 import { getDataPackageRecords } from '../formats/data-packages-service.js';
 import { getDataPackageById, NAVE_BOOK_ABBR } from '../formats/data-packages-catalog.js';
 import { escapeHtml, formatIntBr, ensureVisualStudioStyles } from './visual-studio-renderers.js';
-import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
+import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel, attachAutoLoadMore } from '../core/auto-load-more.js';
 
 const PKG_ID = 'nave-topicos';
 const STATE_KEY = 'estudo_biblico_vs_nave_state_v1';
@@ -815,11 +815,9 @@ export function renderSemanticExplorer(container, {
           </div>
           <nav class="vs-nave-ruler" aria-label="Índice alfabético">${rulerHtml}</nav>
         </div>
-        ${visible.length < list.length ? `
-          ${buildAutoLoadSentinelHtml({ id: 'vs-nave-more-sentinel', text: `Carregando mais tópicos (${formatIntBr(list.length - visible.length)} restantes)…` })}
-          <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn" data-nave-more>Mostrar mais (${formatIntBr(Math.min(PAGE_STEP, list.length - visible.length))} de ${formatIntBr(list.length - visible.length)} restantes)</button>
-          </div>` : ''}
+        ${visible.length < list.length
+          ? buildAutoLoadSentinelHtml({ id: 'vs-nave-more-sentinel', text: `Carregando mais tópicos (${formatIntBr(list.length - visible.length)} restantes)…` })
+          : ''}
         ${creditHtml()}
       </section>`;
 
@@ -856,7 +854,6 @@ export function renderSemanticExplorer(container, {
       renderHome();
       container.scrollTop = scrollTop;
     };
-    container.querySelector('[data-nave-more]')?.addEventListener('click', loadMore);
     if (sentinelCleanup) sentinelCleanup();
     sentinelCleanup = bindAutoLoadSentinel(container, '#vs-nave-more-sentinel', loadMore);
     notifyTopControls(false);
@@ -1011,10 +1008,9 @@ export function renderSemanticExplorer(container, {
         return `<div>
           ${showDesc && !isPair ? `<div class="vs-nave-sub-desc">${escapeHtml(sub.description)}</div>` : ''}
           ${refsHtml}
-          ${refs.length > limit ? `
-            <div class="vs-seg-row" style="margin-top:6px;">
-              <button type="button" class="vs-chip-btn" data-nave-sub-more="${subIdx}">Mostrar mais referências (${formatIntBr(limit)} de ${formatIntBr(refs.length)})</button>
-            </div>` : ''}</div>`;
+          ${refs.length > limit
+            ? buildAutoLoadSentinelHtml({ attrs: `data-nave-sub-more="${subIdx}"`, text: `Carregando mais referências (${formatIntBr(limit)} de ${formatIntBr(refs.length)})…` })
+            : ''}</div>`;
       }).join('') : '';
       return `
         <article class="vs-nave-cat-card${isOpen ? ' is-open' : ''}"
@@ -1125,9 +1121,12 @@ export function renderSemanticExplorer(container, {
         container.scrollTop = scrollTop;
       });
     });
-    container.querySelectorAll('[data-nave-sub-more]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const subIdx = Number(btn.getAttribute('data-nave-sub-more'));
+    // Rolagem infinita: cada subtópico tem seu sentinela; ao rolar até
+    // ele, o próximo lote de referências entra sozinho (sem botão).
+    container.querySelectorAll('[data-nave-sub-more]').forEach((sentinel) => {
+      attachAutoLoadMore(sentinel, () => {
+        if (destroyed || state.view !== 'topic') return;
+        const subIdx = Number(sentinel.getAttribute('data-nave-sub-more'));
         state.subRefLimits.set(subIdx, (state.subRefLimits.get(subIdx) || SUB_REF_PAGE) + SUB_REF_PAGE * 2);
         const scrollTop = container.scrollTop;
         renderTopic();

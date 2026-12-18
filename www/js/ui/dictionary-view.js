@@ -1391,6 +1391,12 @@ export function getDictionaryViewState() {
   return {
     activeModule: active || null,
     activeModulePath: active ? active.path : '',
+    // Palavra aberta: a caixa superior mostra o verbete, não "Termos"
+    // (Fabio, 18/12/2026). Sem isto, quem relia o estado (troca de
+    // tela, preferências) apagava o rótulo de volta para "Termos".
+    entryWord: currentEntry
+      ? String(currentEntry.word || '').trim()
+      : (isWikipediaModule(active) ? 'Pesquisar' : ''),
     currentEntry,
     query: currentQuery,
     filterTerm: currentFilterTerm,

@@ -1626,7 +1626,7 @@ export function renderLocationInfoCard(cardEl, {
   const buildVerseMoreRowHtml = () => {
     const remaining = verseRefs.total - shownVerseRefs;
     return remaining > 0
-      ? `<button type="button" class="map-mini-action" id="mpc-verse-more">Mostrar mais versículos (${remaining} restantes)</button>`
+      ? buildAutoLoadSentinelHtml({ id: 'mpc-verse-more', text: `Carregando mais versículos (${remaining} restantes)…` })
       : '';
   };
   const verseRefsSectionHtml = verseRefs.total
@@ -1704,7 +1704,7 @@ export function renderLocationInfoCard(cardEl, {
               </button>
             `).join('')}
             ${extraBorn > 0
-              ? `<button type="button" class="map-mini-action" data-map-more-people="1">+${extraBorn}</button>`
+              ? buildAutoLoadSentinelHtml({ id: 'map-more-born', text: `Carregando mais pessoas (${extraBorn} restantes)…` })
               : ''}
           </div>
         </div>
@@ -1724,7 +1724,7 @@ export function renderLocationInfoCard(cardEl, {
               </button>
             `).join('')}
             ${extraDied > 0
-              ? `<button type="button" class="map-mini-action" data-map-more-people="1">+${extraDied}</button>`
+              ? buildAutoLoadSentinelHtml({ id: 'map-more-died', text: `Carregando mais pessoas (${extraDied} restantes)…` })
               : ''}
           </div>
         </div>
@@ -1893,21 +1893,28 @@ export function renderLocationInfoCard(cardEl, {
       if (cardEl) cardEl.scrollTop = prevScroll;
     });
   }, { root: cardEl });
-  cardEl.querySelectorAll('[data-map-more-people]').forEach((btn) => {
-    btn.addEventListener('click', onShowMorePeople);
-  });
+  for (const sel of ['#map-more-born', '#map-more-died']) {
+    bindAutoLoadSentinel(cardEl, sel, () => {
+      const prevScroll = cardEl.scrollTop;
+      if (typeof onShowMorePeople === 'function') onShowMorePeople();
+      window.requestAnimationFrame(() => { if (cardEl) cardEl.scrollTop = prevScroll; });
+    }, { root: cardEl });
+  }
   // Chips de versículo usam data-bible-ref: o clique é tratado pelo mecanismo
   // global de referências (bible-refs.js), que abre a passagem no leitor.
-  cardEl.querySelector('#mpc-verse-more-row')?.addEventListener('click', (ev) => {
-    if (!ev.target.closest('#mpc-verse-more')) return;
-    const prevScroll = cardEl.scrollTop;
-    shownVerseRefs = Math.min(verseRefs.total, shownVerseRefs + VERSE_REFS_PAGE_SIZE);
-    const bodyEl = cardEl.querySelector('#mpc-verse-refs-body');
-    if (bodyEl) bodyEl.innerHTML = buildVerseRefsBodyHtml(shownVerseRefs);
-    const rowEl = cardEl.querySelector('#mpc-verse-more-row');
-    if (rowEl) rowEl.innerHTML = buildVerseMoreRowHtml();
-    cardEl.scrollTop = prevScroll;
-  });
+  const bindVerseMoreSentinel = () => {
+    bindAutoLoadSentinel(cardEl, '#mpc-verse-more', () => {
+      const prevScroll = cardEl.scrollTop;
+      shownVerseRefs = Math.min(verseRefs.total, shownVerseRefs + VERSE_REFS_PAGE_SIZE);
+      const bodyEl = cardEl.querySelector('#mpc-verse-refs-body');
+      if (bodyEl) bodyEl.innerHTML = buildVerseRefsBodyHtml(shownVerseRefs);
+      const rowEl = cardEl.querySelector('#mpc-verse-more-row');
+      if (rowEl) rowEl.innerHTML = buildVerseMoreRowHtml();
+      cardEl.scrollTop = prevScroll;
+      bindVerseMoreSentinel();
+    }, { root: cardEl });
+  };
+  bindVerseMoreSentinel();
   cardEl.querySelector('#map-info-open-photos')?.addEventListener('click', onOpenLocalPhotos);
 
   const aerialStrip = cardEl.querySelector('#mpc-aerial-strip');

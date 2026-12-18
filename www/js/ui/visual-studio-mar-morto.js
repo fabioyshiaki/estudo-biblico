@@ -14,6 +14,7 @@ import {
   loadMarMortoIndice, loadMarMortoRolo, clearMarMortoCache, marMortoSearchKey
 } from '../formats/mar-morto-service.js';
 import { CANON_BOOKS } from '../core/canon.js';
+import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
 
 const TIPO_LABEL = {
   biblico: 'Rolo bíblico',
@@ -90,7 +91,7 @@ function listHtml(banco, state) {
         <span class="mm-muted" style="margin-top:auto;">${formatIntBr(r.totalPalavras || 0)} palavras • ${formatIntBr(r.totalTrechos || 0)} trechos</span>
       </button>`).join('') || '<div class="mm-muted">Nenhum rolo encontrado para esta busca.</div>'}
     </div>
-    ${list.length > shown.length ? `<div style="margin-top:10px;"><button type="button" class="vs-chip-btn" data-mm-more-list="1">Mostrar mais (${formatIntBr(list.length - shown.length)} restantes)</button></div>` : ''}
+    ${list.length > shown.length ? buildAutoLoadSentinelHtml({ attrs: 'data-mm-more-list="1"', text: `Carregando mais rolos (${formatIntBr(list.length - shown.length)} restantes)…` }) : ''}
   </section>
   ${creditHtml()}`;
 }
@@ -128,7 +129,7 @@ function detailHtml(rolo, state) {
     </section>
     <section class="vs-card">
       ${shown.map(trechoHtml).join('') || '<div class="mm-muted">Sem trechos neste rolo.</div>'}
-      ${trechos.length > shown.length ? `<div style="margin-top:10px;"><button type="button" class="vs-chip-btn" data-mm-more-trechos="1">Mostrar mais trechos (${formatIntBr(trechos.length - shown.length)} restantes)</button></div>` : ''}
+      ${trechos.length > shown.length ? buildAutoLoadSentinelHtml({ attrs: 'data-mm-more-trechos="1"', text: `Carregando mais trechos (${formatIntBr(trechos.length - shown.length)} restantes)…` }) : ''}
     </section>
     ${creditHtml()}`;
 }
@@ -208,13 +209,17 @@ export function renderMarMortoTab(container, opts = {}) {
       render();
       notifyTopControls();
     });
-    container.querySelector('[data-mm-more-list]')?.addEventListener('click', () => {
+    bindAutoLoadSentinel(container, '[data-mm-more-list]', () => {
+      const scrollTop = container.scrollTop;
       state.listShown += PAGE;
       render();
+      container.scrollTop = scrollTop;
     });
-    container.querySelector('[data-mm-more-trechos]')?.addEventListener('click', () => {
+    bindAutoLoadSentinel(container, '[data-mm-more-trechos]', () => {
+      const scrollTop = container.scrollTop;
       state.trechoShown += PAGE;
       render();
+      container.scrollTop = scrollTop;
     });
     container.querySelectorAll('[data-mm-ref]').forEach((btn) => {
       btn.addEventListener('click', () => {

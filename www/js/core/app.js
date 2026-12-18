@@ -40,6 +40,8 @@ import {
   registerModalRootPanelTab,
   registerMaculaPanelTab,
   registerQuickAiPanelTab,
+  snapshotOpenTabIds,
+  pruneTabsToSnapshot,
   openBibleFromApp,
   openCommentaryFromApp,
   openDictionaryFromApp
@@ -182,10 +184,7 @@ import {
   closeEventsTimelineModal,
   ensureEventsStyles
 } from '../ui/events-timeline-modal.js';
-import {
-  openXrefModal,
-  ensureXrefStyles
-} from '../ui/xref-modal.js';
+import { ensureXrefStyles } from '../ui/xref-modal.js';
 import {
   openWordActionPopover,
   closeWordActionPopover,
@@ -283,7 +282,10 @@ const jumpHistory = [];
 function getExegesisActiveSubArea() {
   // Cópias de Bíblia/Comentário/Dicionário/Biblioteca removidas da Exegese
   // (17/12/2026): estado salvo antigo cai no Texto Original.
-  const valid = new Set(['macula', 'frase-discurso', 'variantes-versoes', 'notes', 'study']);
+  const valid = new Set([
+    'macula', 'fontes-originais', 'renderizacoes',
+    'frase-discurso', 'variantes-versoes', 'referencias', 'notes', 'study'
+  ]);
   try {
     const wsMem = getWorkspaceState('exegesis');
     if (wsMem && valid.has(wsMem.activeResource)) return wsMem.activeResource;
@@ -320,8 +322,11 @@ function getWorkspaceTabSubtitle(ws) {
     const sub = getExegesisActiveSubArea();
     const subNames = {
       macula: 'Texto Original',
+      'fontes-originais': 'Fontes Originais',
+      renderizacoes: 'Renderizações',
       'frase-discurso': 'Frase e Discurso',
       'variantes-versoes': 'Variantes e Versões',
+      referencias: 'Referências',
       notes: 'Notas',
       study: 'Estudo'
     };
@@ -770,7 +775,12 @@ function updateDictionaryChrome(meta = {}) {
     dictLabel.textContent = getPreferredModuleLabel(active, 'Sem Dicionário', 'dictionary');
   }
   if (entryLabel) {
-    entryLabel.textContent = meta.entryWord || (isWiki ? 'Pesquisar' : (active ? 'Termos' : '—'));
+    // Caixa superior = palavra aberta; "Termos" só sem verbete aberto.
+    // Chamadas só com {activeModule} não apagam o verbete atual.
+    const openWord = String(meta.entryWord || '').trim()
+      || String((meta.currentEntry && meta.currentEntry.word) || '').trim()
+      || String(((getDictionaryViewState() || {}).currentEntry || {}).word || '').trim();
+    entryLabel.textContent = openWord || (isWiki ? 'Pesquisar' : (active ? 'Termos' : '—'));
   }
   if (topPrevEntry) topPrevEntry.disabled = !active;
   if (topNextEntry) topNextEntry.disabled = !active;
@@ -941,7 +951,12 @@ function openLibraryDialog({ restoreMemory = true, initialBook = null } = {}) {
 
 function openExegesisDialog({
   initialTab = '',
-  restoreMemory = false
+  restoreMemory = false,
+  book = 0,
+  chapter = 0,
+  verse = 0,
+  xrefsPayload = null,
+  transient = false
 } = {}) {
   saveCurrentReaderScroll();
   closeTransientUi();
@@ -955,7 +970,12 @@ function openExegesisDialog({
   openExegesisModal({
     initialTab,
     docked: true,
-    restoreMemory: shouldRestore
+    restoreMemory: shouldRestore,
+    book,
+    chapter,
+    verse,
+    xrefsPayload,
+    transient
   });
 }
 function openMapsDialog(
@@ -1526,6 +1546,10 @@ function openToolsDialog({
   });
 }
 
+// Referências é aplicação da Exegese (Fabio, 18/12/2026): tocar na
+// etiqueta do versículo (ou no item do menu ⋮) vai direto para lá,
+// com a lista completa em ranking/conexões — sem tela intermediária
+// "Abrir painel completo", sem popup e sem aba de painel solta.
 function openXrefsDialog({
   book = 0,
   chapter = 0,
@@ -1534,37 +1558,25 @@ function openXrefsDialog({
   originText = '',
   originBibleLabel = ''
 } = {}) {
-  closeTransientUi();
   const st = store.getState();
   const targetBook = Number(book) || st.book || 1;
   const targetChapter = Number(chapter) || st.chapter || 1;
   const targetVerse = Number(verse) || st.verse || 1;
 
-  openXrefModal({
+  openExegesisDialog({
+    initialTab: 'referencias',
+    restoreMemory: true,
     book: targetBook,
     chapter: targetChapter,
     verse: targetVerse,
-    xrefsList,
-    originText,
-    originBibleLabel,
-    onNavigateBible: (parsed) => {
-      openBibleFromApp(parsed);
-    }
-  });
-
-  registerModalRootPanelTab({
-    id: 'panel:xrefs',
-    title: 'Referências Cruzadas',
-    subtitle: formatReference(targetBook, targetChapter, targetVerse),
-    icon: 'bible',
-    onReopen: () => openXrefsDialog({
+    xrefsPayload: {
       book: targetBook,
       chapter: targetChapter,
       verse: targetVerse,
       xrefsList,
       originText,
       originBibleLabel
-    })
+    }
   });
 }
 
@@ -3067,9 +3079,14 @@ async function bootstrap() {
   };
 
   const initialPreflightState = capturePreflightState();
+  // Abertura limpa: fotografa as abas antes do pré-voo (só a área
+  // restaurada) para podar depois as que a verificação criar ao
+  // visitar todas as áreas — era isso que abria o aplicativo com
+  // 13 abas. A aba atual e tarefas fixas são preservadas na poda.
+  const tabsBeforePreflight = snapshotOpenTabIds();
   const preflightPromise = runStartupPreflight({
     openWorkspace: (id) => openWorkspaceById(id),
-    openExegesis: (tab) => openExegesisDialog({ initialTab: tab }),
+    openExegesis: (tab) => openExegesisDialog({ initialTab: tab, transient: true }),
     openVisualStudio: (tab) => openVisualStudioDialog({ initialTab: tab }),
     openTools: (tab) => openToolsDialog({ initialTab: tab, restoreMemory: false }),
     openSettings: (tab) => openSettingsSafe({ initialTab: tab }),
@@ -3087,6 +3104,9 @@ async function bootstrap() {
     appLogger.warn('PREFLIGHT', 'verificação de abertura', err);
     hideSplash();
   } finally {
+    // Poda as abas criadas pela verificação (a restauração já
+    // reabriu a área inicial, que fica como aba atual).
+    pruneTabsToSnapshot(tabsBeforePreflight);
     startBackgroundTasks();
   }
 

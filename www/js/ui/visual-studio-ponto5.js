@@ -9,6 +9,7 @@
  */
 
 import { escapeHtml, formatIntBr, ensureVisualStudioStyles } from './visual-studio-renderers.js';
+import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
 import {
   loadMandamentos,
   acaiDadosDoVersiculo,
@@ -405,7 +406,7 @@ export function renderMandamentosTab(container, opts = {}) {
               </article>`;
           }).join('') || '<div class="p5-muted">Nenhum mandamento encontrado para esta busca/filtro.</div>'}
           </div>
-          ${list.length > shown.length ? `<div><button type="button" class="vs-chip-btn" data-p5-more="1">Mostrar mais (${formatIntBr(list.length - shown.length)} restantes)</button></div>` : ''}
+          ${list.length > shown.length ? buildAutoLoadSentinelHtml({ attrs: 'data-p5-more="1"', text: `Carregando mais mandamentos (${formatIntBr(list.length - shown.length)} restantes)…` }) : ''}
         </section>
         ${creditHtml(banco.meta)}`;
     },
@@ -415,9 +416,11 @@ export function renderMandamentosTab(container, opts = {}) {
         state.visible = PAGE_SIZE;
       });
       bindFilters(root, api);
-      root.querySelector('[data-p5-more]')?.addEventListener('click', () => {
+      bindAutoLoadSentinel(root, '[data-p5-more]', () => {
+        const scrollTop = root.scrollTop;
         state.visible += PAGE_SIZE * 3;
         api.render();
+        root.scrollTop = scrollTop;
       });
     }
   });

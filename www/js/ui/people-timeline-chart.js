@@ -1,6 +1,7 @@
 import {
   formatYearNumPt
 } from '../formats/people-service.js';
+import { buildAutoLoadSentinelHtml } from '../core/auto-load-more.js';
 
 const MACRO_START = -4004;
 const MACRO_END = 100;
@@ -341,7 +342,7 @@ export function renderPersonMentionsSectionHtml(
         ${shownRefs.map((ref) => (
           `<button type="button" class="pt-ref-chip" data-pt-verse-ref="${escapeHtml(ref)}" data-pt-verse-book="${selectedBook}">${escapeHtml(ref)}</button>`
         )).join('')}
-        ${remaining > 0 ? `<button type="button" class="pt-mini-btn" id="pt-more-verses">Mostrar todos (+${remaining})</button>` : ''}
+        ${remaining > 0 ? buildAutoLoadSentinelHtml({ id: 'pt-more-verses', text: `Carregando mais versículos (${remaining} restantes)…` }) : ''}
       </div>
     </section>
   `;

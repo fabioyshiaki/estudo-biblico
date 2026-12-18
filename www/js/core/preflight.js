@@ -82,7 +82,6 @@ const EBAPP_KEYS = {
   'renderizacoes-pt': ['manifesto'],
   'alinhamentos-jfa11': ['manifesto'],
   'consulta-ult-ust': ['manifesto'],
-  'pseudepigrafos-ocp': ['manifesto'],
   'ubs-open-license': ['manifesto'],
   'cntr-manuscritos': ['manifesto'],
   'estradas-lugares-antigos': ['resumo'],
@@ -91,7 +90,8 @@ const EBAPP_KEYS = {
   'unfoldingword-notas': ['manifesto'],
   'moedas-fotos-museus': ['dados'],
   'lxx-morfologia': ['manifesto'],
-  'christian-pure': ['manifesto']
+  'christian-pure': ['manifesto'],
+  'sankey-secoes': ['manifesto']
 };
 
 /**
@@ -449,8 +449,11 @@ async function runStartupPreflightOnce(hooks) {
   nav('Biblioteca', () => hooks.openWorkspace('library'));
   for (const [tab, label] of [
     ['macula', 'Exegese · Texto Original'],
+    ['fontes-originais', 'Exegese · Fontes Originais'],
+    ['renderizacoes', 'Exegese · Renderizações'],
     ['frase-discurso', 'Exegese · Frase e Discurso'],
     ['variantes-versoes', 'Exegese · Variantes e Versões'],
+    ['referencias', 'Exegese · Referências'],
     ['notes', 'Exegese · Notas'],
     ['study', 'Exegese · Estudo']
   ]) nav(label, () => hooks.openExegesis(tab));
@@ -475,7 +478,7 @@ async function runStartupPreflightOnce(hooks) {
     ['mandamentos', 'Estúdio Visual · 613 Mandamentos'],
     ['marmorto', 'Estúdio Visual · Mar Morto'],
     ['consulta', 'Estúdio Visual · Consulta e Alinhamentos'],
-    ['pseudepigrafos', 'Estúdio Visual · Pseudoepígrafos']
+    ['sankey', 'Estúdio Visual · Sankey de Seções']
   ]) nav(label, () => hooks.openVisualStudio(tab));
   nav('Mapas', () => hooks.openWorkspace('maps'));
   nav('Fotos e Ilustrações', () => hooks.openWorkspace('photos'));

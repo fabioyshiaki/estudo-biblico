@@ -1,4 +1,5 @@
 import { formatReference } from '../core/canon.js';
+import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
 import { appLogger } from '../core/logger.js';
 import {
   getWorkspaceState,
@@ -389,7 +390,7 @@ export async function openEventsTimelineModal({
     chartCollapsed: Boolean(savedMem && savedMem.chartCollapsed),
     timelineItems: [],
     timelineMacroWindow: null,
-    showAllRanges: false,
+    rangesLimit: 18,
     loadSeq: 0,
     timelineBuilt: false,
     activeTopMenu: '' // '' | 'mode' | 'secondary'
@@ -1314,7 +1315,7 @@ export async function openEventsTimelineModal({
 
     const ev = ctx.event;
     const nav = getScopedNavigation(ctx);
-    const maxRanges = state.showAllRanges ? ev.ranges.length : 18;
+    const maxRanges = state.rangesLimit;
     const shownRanges = ev.ranges.slice(0, maxRanges);
     const remainingRanges = Math.max(0, ev.ranges.length - shownRanges.length);
     const firstRange = ev.ranges && ev.ranges.length ? ev.ranges[0] : null;
@@ -1347,7 +1348,7 @@ export async function openEventsTimelineModal({
                 data-ev-nav-verse="${r.startVerse}"
               >${escapeHtml(r.label)}</button>
             `).join('')}
-            ${remainingRanges > 0 ? `<button type="button" class="ev-mini-btn" id="ev-more-ranges">Mostrar todas (+${remainingRanges.toLocaleString('pt-BR')})</button>` : ''}
+            ${remainingRanges > 0 ? buildAutoLoadSentinelHtml({ id: 'ev-more-ranges', text: `Carregando mais passagens (${remainingRanges.toLocaleString('pt-BR')} restantes)…` }) : ''}
           </div>
         </section>
       `
@@ -1503,10 +1504,12 @@ export async function openEventsTimelineModal({
       });
     });
 
-    bodyEl.querySelector('#ev-more-ranges')?.addEventListener('click', () => {
-      state.showAllRanges = true;
+    bindAutoLoadSentinel(bodyEl, '#ev-more-ranges', () => {
+      const detScrollEl = bodyEl.querySelector('.ev-detail-scroll');
+      if (detScrollEl) pendingRestoreScroll = Math.round(detScrollEl.scrollTop);
+      state.rangesLimit += 60;
       renderDetailView();
-    });
+    }, { root: detScroll || undefined });
 
     bodyEl.querySelectorAll('[data-ev-jump-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1839,7 +1842,7 @@ export async function openEventsTimelineModal({
 
       state.activeEventId = eid;
       state.detailContext = ctx;
-      state.showAllRanges = false;
+      state.rangesLimit = 18;
       if (switchToDetail) {
         state.viewMode = 'detail';
       }

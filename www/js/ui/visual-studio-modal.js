@@ -115,7 +115,7 @@ import { renderSacrificesTab } from './sacrifices-panel-view.js';
 import { renderMandamentosTab } from './visual-studio-ponto5.js';
 import { renderMarMortoTab } from './visual-studio-mar-morto.js';
 import { renderConsultaTab } from './visual-studio-consulta.js';
-import { renderPseudepigrafosTab } from './visual-studio-pseudepigrafos.js';
+import { renderSankeyTab } from './visual-studio-sankey.js';
 import {
   registerOverflowAreaProvider,
   unregisterOverflowAreaProvider
@@ -128,13 +128,13 @@ let activeModalClose = null;
 // da 2ª caixa continua aparecendo pelo onRefresh do plugin (recarrega a base).
 const STATIC_CURATED_TABS = new Set([
   'feasts', 'converter', 'harmony', 'parables', 'miracles', 'prophecies', 'semantic',
-  'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'pseudepigrafos', 'pseudepigrafos'
+  'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey'
 ]);
 
 const PLUGIN_TABS = new Set([
   'macula', 'arcs', 'translations', 'atlas', 'feasts', 'converter', 'semantic',
   'harmony', 'parables', 'miracles', 'prophecies', 'sacrifices',
-  'mandamentos', 'marmorto', 'consulta', 'pseudepigrafos'
+  'mandamentos', 'marmorto', 'consulta', 'sankey'
 ]);
 
 function getPreferredBibleLabel(bible) {
@@ -233,7 +233,7 @@ export function openVisualStudioModal({
   const VALID_TABS = [
     'words', 'macula', 'translations', 'atlas', 'arcs', 'compare', 'xray', 'cooc', 'numq',
     'harmony', 'parables', 'miracles', 'prophecies', 'feasts', 'converter', 'semantic',
-    'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'pseudepigrafos', 'pseudepigrafos'
+    'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey'
   ];
 
   const savedMem = restoreMemory ? getWorkspaceState('visual_studio') : null;
@@ -410,7 +410,7 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="mandamentos" title="${tabHint}">613 Mandamentos</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="marmorto" title="${tabHint}">Mar Morto</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="consulta" title="${tabHint}">Consulta e Alinhamentos</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="pseudepigrafos" title="${tabHint}">Pseudoepígrafos</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="sankey" title="${tabHint}">Sankey de Seções</button>
     </nav>
 
     <main class="vs-body" id="vs-body"></main>
@@ -574,14 +574,6 @@ export function openVisualStudioModal({
       if (scopeType === 'group') return `${getCanonGroupLabel(selectedGroupId)} • ${modeTag}`;
       return `Seleção (${customBooks.size}) • ${modeTag}`;
     }
-    if (activeHubTab === 'pseudepigrafos') {
-      activePluginCleanup = renderPseudepigrafosTab(bodyEl, {
-        ...createPluginTopControlsBridge('pseudepigrafos')
-      }) || null;
-      applyPendingScrollIfAny();
-      return;
-    }
-
     if (activeHubTab === 'compare') {
       if (currentCompareData) {
         return `${currentCompareData.sideA.scopeLabel} × ${currentCompareData.sideB.scopeLabel}`;
@@ -1037,7 +1029,7 @@ function navigateFromPlugin(pos) {
       mandamentos: 'Os 613 Mandamentos — conceitos em português, texto da ARC',
       marmorto: 'Manuscritos do Mar Morto — rolos inteiros, variantes alinhadas à ARC e glosa pt-BR',
       consulta: 'Consulta e Alinhamentos — JFA11 alinhada ao SBLGNT e ULT/UST de consulta (ARC é o padrão)',
-      pseudepigrafos: 'Pseudoepígrafos — edições críticas OCP nos originais, introduções em português'
+      sankey: 'Sankey de Seções — como 20 traduções dividem cada livro em perícopes'
     };
     if (staticTitles[activeHubTab]) {
       subtitleEl.textContent = staticTitles[activeHubTab];
@@ -2269,6 +2261,16 @@ function navigateFromPlugin(pos) {
       activePluginCleanup = renderConsultaTab(bodyEl, {
         initialBook, initialChapter, initialVerse,
         ...createPluginTopControlsBridge('consulta')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+    }
+
+    if (activeHubTab === 'sankey') {
+      activePluginCleanup = renderSankeyTab(bodyEl, {
+        initialBook,
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('sankey')
       }) || null;
       applyPendingScrollIfAny();
       return;

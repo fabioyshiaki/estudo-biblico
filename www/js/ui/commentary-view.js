@@ -7,6 +7,7 @@ import { resolveDictionaryImageUrl } from '../formats/media-cache.js';
 import { ensureCompanionStyles } from '../formats/companion-dicts.js';
 import { getCatenaPage, getCatenaManifesto, translateCatenaCitation, getCachedCatenaTranslation } from '../formats/catena-service.js';
 import { ebappMissingMessage } from '../formats/ebapp.js';
+import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
 
 const SHORT_BOOK_ABBR = [
   '',
@@ -439,9 +440,11 @@ async function mountCatenaSection(rootEl, book, chapter, verse) {
         + (manifesto ? ' Módulo com ' + manifesto.citacoes_no_modulo + ' citações; ' + manifesto.citacoes_fora + ' ficaram fora por licença/procedência e estão listadas no manifesto do módulo.' : '')
         + '</p>'
         + (total ? cards.join('') : '<p>Sem citações da catena para este versículo.</p>')
-        + (offset < total ? '<button type="button" class="secondary-btn" data-catena-more="1">Mostrar mais (' + offset + ' de ' + total + ')</button>' : '')
+        + (offset < total ? buildAutoLoadSentinelHtml({ attrs: 'data-catena-more="1"', text: 'Carregando mais citações (' + offset + ' de ' + total + ')…' }) : '')
         + '</div>';
-      host.querySelector('[data-catena-more]')?.addEventListener('click', renderPage);
+      // Rolagem infinita (Fabio, 18/12/2026): sem botão; o sentinela
+      // carrega a próxima página ao rolar até perto do fim da lista.
+      bindAutoLoadSentinel(host, '[data-catena-more]', renderPage);
       host.querySelectorAll('[data-catena-translate]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const c = shown.find((x) => x.id === btn.getAttribute('data-catena-translate'));

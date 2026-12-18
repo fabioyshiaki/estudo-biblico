@@ -1,7 +1,7 @@
 /**
  * Controlador de Menus Suspensos da Barra Superior Unificada (2 Caixas Exatas)
  * para o Estúdio Visual Bíblico.
- * - Caixa 1: seletor das 20 ferramentas do Estúdio Visual (incl. Texto Original AT/NT).
+ * - Caixa 1: seletor das ferramentas do Estúdio Visual (incl. Texto Original AT/NT).
  * - Caixa 2: painel dinâmico com os controles específicos da ferramenta escolhida
  *   na Caixa 1 (atualizável no lugar sem fechar o menu ao trocar subopções).
  */
@@ -30,7 +30,7 @@ export const VS_TOOLS = Object.freeze([
   { id: 'mandamentos', label: '613 Mandamentos', hint: 'Conceitos e texto da ARC' },
   { id: 'marmorto', label: 'Mar Morto', hint: 'Rolos, variantes e glosa ARC' },
   { id: 'consulta', label: 'Consulta e Alinhamentos', hint: 'JFA11 alinhada e ULT/UST de consulta' },
-  { id: 'pseudepigrafos', label: 'Pseudoepígrafos', hint: 'Edições críticas OCP, originais e intros pt-BR' }
+  { id: 'sankey', label: 'Sankey de Seções', hint: 'Perícopes em 20 traduções' }
 ]);
 
 function escapeHtml(str) {
@@ -191,7 +191,7 @@ function getBox2PositionStyle() {
 }
 
 /**
- * Dropdown da Caixa 1: escolhe uma das 18 ferramentas do Estúdio Visual.
+ * Dropdown da Caixa 1: escolhe uma das ferramentas do Estúdio Visual.
  */
 export function openVisualStudioToolsDropdown({
   hostEl,

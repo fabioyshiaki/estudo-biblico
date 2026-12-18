@@ -96,7 +96,6 @@ const GREEK_VOWEL_BASE = new Set(['α', 'ε', 'η', 'ι', 'ο', 'υ', 'ω', 'ρ'
 
 const RE_COMBINING_MARKS = /[\u0300-\u036f\u0591-\u05C7\u0730-\u074A\u064B-\u065F\u0670]/g;
 const RE_IS_COMBINING_MARK = /[\u0300-\u036f\u0591-\u05C7\u0730-\u074A\u064B-\u065F\u0670]/;
-const RE_RTL_SCRIPT = /[\u0590-\u05FF\u0600-\u06FF\u0700-\u074F]/;
 const RE_STRONG_CODE = /^([GH])\s*0*(\d+)([a-z]?)$/i;
 const RE_REGEX_META = /[.*+?^${}()|[\]\\]/;
 
@@ -697,7 +696,7 @@ function evaluateDictRow(word, altWords, rawData, parsedQuery, opts) {
       snippetHtml: escapeHtml(preview),
       plainText: plainBody,
       hitCount: matched.length || 1,
-      isRtl: RE_RTL_SCRIPT.test(plainBody) && !/[A-Za-zÀ-ÿ]{10,}/.test(plainBody)
+      isRtl: isRtlPredominant(plainBody)
     };
   }
 
@@ -784,7 +783,7 @@ function evaluateDictRow(word, altWords, rawData, parsedQuery, opts) {
     snippetHtml: hl.html,
     plainText: plainBody,
     hitCount: hl.hitCount,
-    isRtl: RE_RTL_SCRIPT.test(plainBody) && !/[A-Za-zÀ-ÿ]{10,}/.test(plainBody)
+    isRtl: isRtlPredominant(plainBody)
   };
 }
 

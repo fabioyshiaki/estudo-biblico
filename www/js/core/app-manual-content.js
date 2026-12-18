@@ -170,7 +170,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     items: [
       {
         name: '4 Réplicas Independentes e Editáveis (Sem Alterar as Telas Padrão)',
-        desc: 'A Exegese reúne Texto Original, Frase e Discurso, Variantes e Versões, Notas e Estudo. Para ver duas coisas ao mesmo tempo, use a divisão de tela global: botão ao lado do menu ⋮ na barra superior, em qualquer lugar do aplicativo. Em pé, um lado fica em cima e o outro embaixo; deitado, um ao lado do outro. Cada lado abre qualquer aplicação, configuração ou janela, com navegação independente, e o divisor no meio ajusta a proporção, troca os lados e fecha a divisão sem perder o estado de nenhum dos dois.'
+        desc: 'A Exegese reúne Texto Original, Fontes Originais, Renderizações, Frase e Discurso, Variantes e Versões, Referências, Notas e Estudo. Tocar na etiqueta Referências de um versículo abre direto na aplicação Referências da Exegese, com a lista completa por relevância e conexões. Para ver duas coisas ao mesmo tempo, use a divisão de tela global: botão ao lado do menu ⋮ na barra superior, em qualquer lugar do aplicativo. Em pé, um lado fica em cima e o outro embaixo; deitado, um ao lado do outro. Cada lado abre qualquer aplicação, configuração ou janela, com navegação independente, e o divisor no meio ajusta a proporção, troca os lados e fecha a divisão sem perder o estado de nenhum dos dois.'
       },
       {
         name: 'Seletor Filtrável pelas Etiquetas Anotadas (incl. Transliteração)',
@@ -189,8 +189,8 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
         desc: 'Toque no botão "Catálogo" no topo da Exegese quando quiser gerenciar etiquetas de Bíblias, Comentários e Dicionários, executar varredura automática somente leitura (atualizando módulos antigos para detectar Transliteração e os novos recursos embutidos sem sobrescrever marcações manuais) ou ler 5 amostras reais antes de travar etiquetas manuais.'
       },
       {
-        name: 'Texto Original em três aplicações',
-        desc: 'O Texto Original é dividido em três aplicações dentro da Exegese, em coluna única com seções recolhíveis: Texto Original (palavra) — interlinear de todas as fontes, inspetor da palavra, significado, dicionário, raízes BDB, sinônimos, ocorrências e Pesquisa BDB e Strong; Frase e Discurso — árvore sintática, orações e discurso, condicionais, participantes, falantes, papéis semânticos e nomes/homônimos; Variantes e Versões — crítica textual, recensões da Septuaginta e sinopse de Aland. Versículo e palavra selecionada são compartilhados entre as três, com atalhos discretos no rodapé de cada tela. Traduzir PT-BR e Fontes instaladas ficam no menu de três pontos (⋮) das três aplicações, no grupo Traduzir e IA. Recursos de fontes e conteúdos diferentes são mantidos todos e etiquetados. Tocar numa etiqueta de fonte no versículo lista aplicação e seção e abre no caminho certo. Sacrifícios fica no Estúdio Visual; a Gramática Unificada, sem análise do versículo, fica registrada no menu ⋮ → Fontes instaladas.'
+        name: 'Aplicações do original na Exegese',
+        desc: 'As aplicações do original ficam dentro da Exegese, em coluna única com seções recolhíveis: Texto Original (palavra) — interlinear Clear-Bible, inspetor da palavra, significado, dicionário, raízes BDB, sinônimos, ocorrências e Pesquisa BDB e Strong; Fontes Originais — Septuaginta, STEPBible, Peshitta, BHSA, OpenText e Nestle 1904, uma seção por fonte instalada; Renderizações — como traduções em português renderizam o lexema selecionado, com busca reversa; Frase e Discurso — árvore sintática, orações e discurso, condicionais, participantes, falantes, papéis semânticos e nomes/homônimos; Variantes e Versões — crítica textual, recensões da Septuaginta e sinopse de Aland. Versículo e palavra selecionada são compartilhados entre todas, com atalhos discretos no rodapé de cada tela. Traduzir PT-BR e Fontes instaladas ficam no menu de três pontos (⋮) dessas aplicações, no grupo Traduzir e IA. Recursos de fontes e conteúdos diferentes são mantidos todos e etiquetados. Tocar numa etiqueta de fonte no versículo lista aplicação e seção e abre no caminho certo. Sacrifícios fica no Estúdio Visual; a Gramática Unificada, sem análise do versículo, fica registrada no menu ⋮ → Fontes instaladas.'
       }
     ]
   },
@@ -202,7 +202,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     items: [
       {
         name: 'Gazetteer Bíblico Offline (OpenBible + Theographic)',
-        desc: 'Localiza cidades, regiões, montes, rios, mares, vales, desertos e marcos bíblicos com nível de confiança geográfica, candidatos alternativos e nome do sítio arqueológico moderno. A ficha de cada lugar traz a seção "Versículos onde aparece", com todas as passagens em que o lugar é citado agrupadas por livro — toque num versículo para abri-lo no leitor; lugares muito citados (como Jerusalém) mostram uma primeira parte e o botão "Mostrar mais versículos" revela o restante. Dados geográficos: OpenBible.info (CC BY) e Theographic.'
+        desc: 'Localiza cidades, regiões, montes, rios, mares, vales, desertos e marcos bíblicos com nível de confiança geográfica, candidatos alternativos e nome do sítio arqueológico moderno. A ficha de cada lugar traz a seção "Versículos onde aparece", com todas as passagens em que o lugar é citado agrupadas por livro — toque num versículo para abri-lo no leitor; lugares muito citados (como Jerusalém) mostram uma primeira parte e o restante entra sozinho ao rolar a ficha (rolagem infinita, sem botão). Dados geográficos: OpenBible.info (CC BY) e Theographic.'
       },
       {
         name: 'Camadas GeoJSON Históricas',

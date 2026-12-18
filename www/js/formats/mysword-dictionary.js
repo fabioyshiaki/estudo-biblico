@@ -74,7 +74,6 @@ const NAMED_ENTITIES = {
   aelig: 'æ', AElig: 'Æ', oelig: 'œ', OElig: 'Œ'
 };
 
-const RE_RTL_SCRIPT = /[\u0590-\u05FF\u0600-\u06FF\u0700-\u074F]/;
 const RE_COMBINING_MARKS = /[\u0300-\u036f\u0591-\u05C7\u0730-\u074A]/g;
 
 function quoteIdent(name) {
@@ -929,7 +928,7 @@ export function formatMySwordDictionaryData(rawData) {
     html: safe,
     footnotes,
     hasImages: imageTokens.length > 0,
-    isRtl: RE_RTL_SCRIPT.test(safe) && !/[A-Za-zÀ-ÿ]{12,}/.test(stripTagsPlain(rawData))
+    isRtl: isRtlPredominant(stripTagsPlain(rawData))
   };
 }
 

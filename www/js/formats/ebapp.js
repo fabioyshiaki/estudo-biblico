@@ -41,7 +41,6 @@ export const EBAPP_SPECS = Object.freeze({
   'renderizacoes-pt': { fileName: 'RenderizacoesPT.ebapp', abbr: 'RenderPT', rotulo: 'o módulo de renderizações em português por lexema' },
   'alinhamentos-jfa11': { fileName: 'AlinhamentosJFA11.ebapp', abbr: 'AlinhJFA11', rotulo: 'o módulo de alinhamentos SBLGNT → Almeida 1911 (JFA11)' },
   'consulta-ult-ust': { fileName: 'ConsultaULTUST.ebapp', abbr: 'ConsultaUW', rotulo: 'o módulo de consulta unfoldingWord (ULT/UST/ULB)' },
-  'pseudepigrafos-ocp': { fileName: 'PseudepigrafosOCP.ebapp', abbr: 'PseudepOCP', rotulo: 'o módulo dos Pseudoepígrafos (OCP)' },
   'ubs-open-license': { fileName: 'UBSOpenLicense.ebapp', abbr: 'UBSOpen', rotulo: 'o módulo UBS Open License (HOTTP, dicionários semânticos e léxicos)' },
   'cntr-manuscritos': { fileName: 'CNTRManuscritos.ebapp', abbr: 'CNTRMss', rotulo: 'o módulo de manuscritos gregos antigos (CNTR)' },
   'estradas-lugares-antigos': { fileName: 'EstradasELugaresAntigos.ebapp', abbr: 'EstradasAntigas', rotulo: 'o módulo de estradas romanas e lugares antigos (Itiner-e/Pleiades)' },
@@ -50,7 +49,8 @@ export const EBAPP_SPECS = Object.freeze({
   'unfoldingword-notas': { fileName: 'UnfoldingWordNotas.ebapp', abbr: 'UWNotas', rotulo: 'o módulo de notas, perguntas e termos unfoldingWord' },
   'moedas-fotos-museus': { fileName: 'MoedasFotosMuseus.ebapp', abbr: 'MoedasFotos', rotulo: 'o módulo de moedas, fotos históricas e objetos de museus' },
   'lxx-morfologia': { fileName: 'LXXMorfologia.ebapp', abbr: 'LXXMorph', rotulo: 'o módulo de morfologia da Septuaginta de Rahlfs (lxx-morph)' },
-  'christian-pure': { fileName: 'ChristianPure.ebapp', abbr: 'ChristianPure', rotulo: 'o módulo Christian Pure (céu de Jerusalém, Páscoa, eventos naturais, autoria, frases, cópias do NT e monte Sinai)' }
+  'christian-pure': { fileName: 'ChristianPure.ebapp', abbr: 'ChristianPure', rotulo: 'o módulo Christian Pure (céu de Jerusalém, Páscoa, eventos naturais, autoria, frases, cópias do NT e monte Sinai)' },
+  'sankey-secoes': { fileName: 'SankeySecoes.ebapp', abbr: 'SankeySecoes', rotulo: 'o módulo do Sankey de Seções (perícopes)' }
 });
 
 export function ebappMissingMessage(id) {

@@ -134,19 +134,6 @@ export const DATA_PACKAGES_CATALOG = Object.freeze([
     sha256: 'ee9628108503e3fd5c36e53a03785fd51a63e8ad332d4a8bb1ca8e699b1da452'
   },
   {
-    id: 'pseudepigrafos-ocp',
-    title: 'Pseudoepígrafos (OCP)',
-    description: 'Edições críticas do Online Critical Pseudepigrapha: 67 obras, 27.116 unidades nos idiomas originais (grego, siríaco, latim, etiópico, aramaico, hebraico), títulos e introduções de 61 obras em português padrão ARC e 10 obras curtas traduzidas; restante no original declarado por obra. Não é texto bíblico nem ARC. Módulo de Aplicações (.ebapp); aparece em Estúdio Visual → Pseudoepígrafos. SHA-256: 3c0b74b28b1293dfa27daa3dcdb06e0849646d41654210d81400077e998f5087',
-    sourceUrl: 'https://pseudepigrapha.org',
-    license: 'CC BY 4.0',
-    credit: 'Ian W. Scott e Ken M. Penner (eds.), The Online Critical Pseudepigrapha',
-    sizeBytes: 5144576,
-    recordCount: 27116,
-    format: 'ebapp',
-    ebappId: 'pseudepigrafos-ocp',
-    sha256: '3c0b74b28b1293dfa27daa3dcdb06e0849646d41654210d81400077e998f5087'
-  },
-  {
     id: 'ubs-open-license',
     title: 'UBS Open License (HOTTP e dicionários semânticos)',
     description: 'Dicionários semânticos hebraico/grego em português oficial UBS, HOTTP 4.515 entradas com tradução de trabalho, léxicos fauna/flora/realia, paralelas e rotas. Imagens fora por licença heterogênea. Módulo de Aplicações (.ebapp). SHA-256: a515646aa178059ff980bc27a7d53f08f822db9692ceed9b29fbb6bfcc6a345d',
@@ -262,6 +249,19 @@ export const DATA_PACKAGES_CATALOG = Object.freeze([
     format: 'ebapp',
     ebappId: 'christian-pure',
     sha256: '0bc88c66bea426f09eb10a133d7b2bb3968a7bd6d6bb42440e2ff0e8d15685cc'
+  },
+  {
+    id: 'sankey-secoes',
+    title: 'Sankey de Seções (perícopes)',
+    description: 'Como 20 traduções inglesas dividem os 66 livros em seções (perícopes): 12.648 seções distintas, altura da barra = traduções com título no versículo, banda = onde a seção termina. Rótulos em português padrão ARC; divisões e versificação são da fonte, não da ARC. Módulo de Aplicações (.ebapp); aparece em Estúdio Visual → Sankey de Seções. SHA-256: 8d38bcb4123a6ea4169eb4b6fbccc448a51319939710d8e3d1314596ad107cf6',
+    sourceUrl: 'https://www.openbible.info/labs/bible-section-sankeys/',
+    license: 'CC BY (Creative Commons Attribution)',
+    credit: 'OpenBible.info',
+    sizeBytes: 274432,
+    recordCount: 12648,
+    format: 'ebapp',
+    ebappId: 'sankey-secoes',
+    sha256: '8d38bcb4123a6ea4169eb4b6fbccc448a51319939710d8e3d1314596ad107cf6'
   }
 ]);
 
