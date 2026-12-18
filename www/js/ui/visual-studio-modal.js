@@ -2081,6 +2081,24 @@ function navigateFromPlugin(pos) {
     if (!bodyEl || destroyed) return;
     runPluginCleanup();
     syncHeaderSubtitle();
+    try {
+      renderBodyInner();
+    } catch (err) {
+      // Erro ao montar a aba nunca deixa a tela anterior sob o título novo
+      // (defeito Medidas, 18/12/2026): aviso em pt-BR na própria tela.
+      console.error('[Estúdio Visual] erro ao montar aba', activeHubTab, err);
+      activePluginCleanup = null;
+      bodyEl.innerHTML = `
+        <section class="vs-card">
+          <div class="vs-card-head"><span class="vs-card-title">Não foi possível abrir esta aplicação</span></div>
+          <p style="color:var(--text-muted);margin:0;">Algo falhou ao montar a tela. Toque em Tentar de novo; se continuar, feche e abra o aplicativo e confira a Verificação de abertura.</p>
+          <div><button type="button" class="vs-chip-btn" id="vs-render-retry">Tentar de novo</button></div>
+        </section>`;
+      bodyEl.querySelector('#vs-render-retry')?.addEventListener('click', () => renderBody());
+    }
+  }
+
+  function renderBodyInner() {
 
     if (activeHubTab === 'semantic') {
       activePluginCleanup = renderSemanticExplorer(bodyEl, {

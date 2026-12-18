@@ -6,6 +6,46 @@ import { loadEbAppJson, mountEbAppGate } from '../formats/ebapp.js';
 let CONVERTER_DATA = null;
 let BIBLICAL_HOURS = null;
 
+// O módulo .ebapp guarda só JSON: funções não sobrevivem à extração.
+// formatModern era função embutida em cada categoria e se perdeu na
+// limpeza de leveza (18/12/2026) — o formatador vive no código, por categoria.
+function fmtNum(v, maxFrac = 2) {
+  return Number(v).toLocaleString('pt-BR', { maximumFractionDigits: maxFrac });
+}
+function formatModernValue(catKey, value) {
+  const v = Math.max(0, Number(value) || 0);
+  if (catKey === 'length') { // fator em metros
+    if (v < 1) return `${fmtNum(v * 100)} cm`;
+    if (v < 1000) return `${fmtNum(v)} m`;
+    return `${fmtNum(v / 1000)} km`;
+  }
+  if (catKey === 'area') { // fator em m²
+    if (v >= 10000) return `${fmtNum(v, 0)} m² (${fmtNum(v / 10000)} ha)`;
+    return `${fmtNum(v, 0)} m²`;
+  }
+  if (catKey === 'weight') { // fator em gramas
+    if (v >= 1000) return `${fmtNum(v / 1000)} kg`;
+    return `${fmtNum(v)} g`;
+  }
+  if (catKey === 'volume') { // fator em litros
+    if (v < 1) return `${fmtNum(v * 1000, 0)} ml`;
+    return `${fmtNum(v)} L`;
+  }
+  if (catKey === 'money') { // fator em denários (1 = 1 dia de trabalho)
+    if (v < 1) return `${fmtNum(v, 4)} de denário`;
+    return v === 1 ? '1 dia de trabalho' : `${fmtNum(v, v < 10 ? 2 : 0)} dias de trabalho`;
+  }
+  return fmtNum(v);
+}
+function attachFormatters() {
+  if (!CONVERTER_DATA) return;
+  for (const [key, cat] of Object.entries(CONVERTER_DATA)) {
+    if (cat && typeof cat.formatModern !== 'function') {
+      cat.formatModern = (value) => formatModernValue(key, value);
+    }
+  }
+}
+
 function ensureConverterStyles() {
   if (typeof document === 'undefined' || document.getElementById('vs-converter-styles')) return;
   const style = document.createElement('style');
@@ -57,6 +97,7 @@ function renderConverterTabInner(containerEl, {
   syncTopControls = null
 } = {}) {
   if (!containerEl) return () => {};
+  attachFormatters();
   ensureConverterStyles();
 
   let activeCat = 'length';
