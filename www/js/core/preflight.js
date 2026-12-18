@@ -407,9 +407,15 @@ async function runStartupPreflightOnce(hooks) {
       name: `Módulo ${spec.fileName || id}`,
       run: async () => {
         for (const key of keys) {
-          const data = await loadEbAppJson(id, key).catch(() => null);
+          // Motivo real, nunca "faltando" para módulo registrado: o
+          // carregador distingue ausente, formato errado e danificado
+          // (UBSOpenLicense registrado gerava aviso falso em 18/12/2026
+          // porque o manifesto em markdown não parseava como JSON).
+          let failure = null;
+          const data = await loadEbAppJson(id, key).catch((err) => { failure = err; return null; });
           if (!data) {
-            addProblem('warning', `Módulo ${spec.fileName || id}`, ebappMissingMessage(id));
+            addProblem('warning', `Módulo ${spec.fileName || id}`,
+              (failure && failure.message) || ebappMissingMessage(id));
             return;
           }
         }

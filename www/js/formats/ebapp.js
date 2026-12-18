@@ -234,6 +234,14 @@ export async function loadEbAppJson(id, key = 'dados') {
   try {
     parsed = JSON.parse(text);
   } catch (err) {
+    // Manifesto pode vir em markdown (UBSOpenLicense, 18/12/2026): é
+    // documento legível do módulo instalado, não módulo faltando nem
+    // danificado. Devolve como texto; dado de recurso continua JSON.
+    if (key === 'manifesto' && text.trim()) {
+      parsed = { texto: text };
+      dataCache.set(cacheKey, parsed);
+      return parsed;
+    }
     const spec = EBAPP_SPECS[id] || {};
     throw new Error(`O módulo ${spec.fileName || id} está danificado (dados ilegíveis). Baixe o arquivo de novo na conversa e substitua o da pasta de Aplicações.`);
   }
