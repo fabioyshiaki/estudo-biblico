@@ -145,6 +145,97 @@ export const DATA_PACKAGES_CATALOG = Object.freeze([
     format: 'ebapp',
     ebappId: 'pseudepigrafos-ocp',
     sha256: '3c0b74b28b1293dfa27daa3dcdb06e0849646d41654210d81400077e998f5087'
+  },
+  {
+    id: 'ubs-open-license',
+    title: 'UBS Open License (HOTTP e dicionários semânticos)',
+    description: 'Dicionários semânticos hebraico/grego em português oficial UBS, HOTTP 4.515 entradas com tradução de trabalho, léxicos fauna/flora/realia, paralelas e rotas. Imagens fora por licença heterogênea. Módulo de Aplicações (.ebapp). SHA-256: a515646aa178059ff980bc27a7d53f08f822db9692ceed9b29fbb6bfcc6a345d',
+    sourceUrl: 'https://github.com/ubsicap/ubs-open-license',
+    license: 'CC BY-SA 4.0',
+    credit: 'United Bible Societies',
+    sizeBytes: 82714624,
+    recordCount: 4515,
+    format: 'ebapp',
+    ebappId: 'ubs-open-license',
+    sha256: 'a515646aa178059ff980bc27a7d53f08f822db9692ceed9b29fbb6bfcc6a345d'
+  },
+  {
+    id: 'cntr-manuscritos',
+    title: 'Manuscritos gregos antigos (CNTR)',
+    description: '189 testemunhas pré-400, 42.492 versículos, 721.965 tokens com danos/correções/nomina sacra; imagens sob demanda no site (não CC). Módulo de Aplicações (.ebapp). SHA-256: eb13e012f734b5cdbb6456093a2b8c43d16bb10176a15d84b26384f27370b6c6',
+    sourceUrl: 'https://github.com/Center-for-New-Testament-Restoration/transcriptions',
+    license: 'CC BY-SA 4.0 (transcrições); CC BY 4.0 (textos)',
+    credit: 'Alan Bunning / CNTR',
+    sizeBytes: 43802624,
+    recordCount: 189,
+    format: 'ebapp',
+    ebappId: 'cntr-manuscritos',
+    sha256: 'eb13e012f734b5cdbb6456093a2b8c43d16bb10176a15d84b26384f27370b6c6'
+  },
+  {
+    id: 'estradas-lugares-antigos',
+    title: 'Estradas romanas e lugares antigos (Itiner-e/Pleiades)',
+    description: '14.769 segmentos de estradas romanas com certeza por segmento e 42.460 lugares Pleiades. Módulo de Aplicações (.ebapp). SHA-256: e2407beaeda9fbec96045dffe55605b981d296dde844a62a23ef12e77502335a',
+    sourceUrl: 'https://itiner-e.org',
+    license: 'CC BY 4.0 (Itiner-e); CC BY 3.0 (Pleiades)',
+    credit: 'Itiner-e; Pleiades',
+    sizeBytes: 16416768,
+    recordCount: 14769,
+    format: 'ebapp',
+    ebappId: 'estradas-lugares-antigos',
+    sha256: 'e2407beaeda9fbec96045dffe55605b981d296dde844a62a23ef12e77502335a'
+  },
+  {
+    id: 'epigrafia-antiga',
+    title: 'Epigrafia antiga (IIP + EDH)',
+    description: '5.552 inscrições do Levante (IIP, CC BY-NC) e 82.450 latinas (EDH, CC BY-SA); imagens sob demanda. Uso não comercial pela parte IIP. Módulo de Aplicações (.ebapp). SHA-256: 0c466780f517f01eb10f43983b6e9f1043e6e7a241e19b1ce06b66ce4f5a19f5',
+    sourceUrl: 'https://www.inscriptionsisraelpalestine.org',
+    license: 'CC BY-NC 4.0 (IIP); CC BY-SA 4.0 (EDH)',
+    credit: 'IIP/Brown University; EDH/Heidelberg',
+    sizeBytes: 121024512,
+    recordCount: 88002,
+    format: 'ebapp',
+    ebappId: 'epigrafia-antiga',
+    sha256: '0c466780f517f01eb10f43983b6e9f1043e6e7a241e19b1ce06b66ce4f5a19f5'
+  },
+  {
+    id: 'versoes-orientais',
+    title: 'Versões orientais (Peshitta, copta, Samaritano, Alepo)',
+    description: 'Peshitta AT, Sedra, copta saídico/boárico, Pentateuco Samaritano e MAM Alepo; NC declarado onde couber, Targuns fora por conflito de licença. Módulo grande de Aplicações (.ebapp), baixar sob demanda. SHA-256: c307dd0af3b8b7b82d59996bad76c55d55b0dd69fa1c50da604fa6552afbb14f',
+    sourceUrl: 'https://github.com/ETCBC/peshitta',
+    license: 'CC BY-NC 4.0 (Peshitta/Sedra/Samaritano); CC BY-SA (copta/MAM)',
+    credit: 'ETCBC; Beth Mardutho; SCRIPTORIUM; DT-UCPH; MAM',
+    sizeBytes: 472076288,
+    recordCount: 103385,
+    format: 'ebapp',
+    ebappId: 'versoes-orientais',
+    sha256: 'c307dd0af3b8b7b82d59996bad76c55d55b0dd69fa1c50da604fa6552afbb14f'
+  },
+  {
+    id: 'unfoldingword-notas',
+    title: 'Notas, perguntas e termos unfoldingWord',
+    description: 'Notas/perguntas/termos pt-BR de 2017 (63.787/14.916/1.051) + inglês v93 integral declarado por linha. Módulo de Aplicações (.ebapp). SHA-256: cbfd54f66112ee5b0afccfb60539ece2cd9dac3972231c3ed2cfff467302e90a',
+    sourceUrl: 'https://git.door43.org/unfoldingWord',
+    license: 'CC BY-SA 4.0',
+    credit: 'unfoldingWord/Door43',
+    sizeBytes: 88903680,
+    recordCount: 80954,
+    format: 'ebapp',
+    ebappId: 'unfoldingword-notas',
+    sha256: 'cbfd54f66112ee5b0afccfb60539ece2cd9dac3972231c3ed2cfff467302e90a'
+  },
+  {
+    id: 'moedas-fotos-museus',
+    title: 'Moedas, fotos históricas e museus',
+    description: '11.931 tipos de moeda, 22.902 exemplares (imagem só com licença liberada), 8.687 fotos Matson/LOC e 12.588 objetos Met/Cleveland/Smithsonian; imagens sob demanda. Módulo de Aplicações (.ebapp). SHA-256: be6644057de5c62049736a6fc2484fe5b64949e2b5be085e40631a8ab4d30619',
+    sourceUrl: 'https://canoanumis.org',
+    license: 'ODbL 1.0 (CANOA); sem restrições conhecidas (Matson); CC0 (museus)',
+    credit: 'CANOA/Nomisma; Library of Congress; Met/Cleveland/Smithsonian',
+    sizeBytes: 29356032,
+    recordCount: 11931,
+    format: 'ebapp',
+    ebappId: 'moedas-fotos-museus',
+    sha256: 'be6644057de5c62049736a6fc2484fe5b64949e2b5be085e40631a8ab4d30619'
   }
 ]);
 

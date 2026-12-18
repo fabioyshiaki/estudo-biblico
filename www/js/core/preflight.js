@@ -82,7 +82,14 @@ const EBAPP_KEYS = {
   'renderizacoes-pt': ['manifesto'],
   'alinhamentos-jfa11': ['manifesto'],
   'consulta-ult-ust': ['manifesto'],
-  'pseudepigrafos-ocp': ['manifesto']
+  'pseudepigrafos-ocp': ['manifesto'],
+  'ubs-open-license': ['manifesto'],
+  'cntr-manuscritos': ['manifesto'],
+  'estradas-lugares-antigos': ['resumo'],
+  'epigrafia-antiga': ['manifesto'],
+  'versoes-orientais': ['versoes-orientais'],
+  'unfoldingword-notas': ['manifesto'],
+  'moedas-fotos-museus': ['dados']
 };
 
 /**
