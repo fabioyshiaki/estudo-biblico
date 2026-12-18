@@ -27,7 +27,19 @@
  *    aberto de dentro de uma folha/menu marca o painel como aninhado
  *    com a âncora, e o pai que contém a âncora fica aberto. Fora
  *    isso, um menu por vez.
- * 5. Divisão de tela: o segundo lado é um iframe (outro documento).
+ * 5. Toque/clique fora fecha (pedido de Fabio, 18/12/2026, menu
+ *    "Aplicações na Exegese" aberto e clicar fora não fechava):
+ *    a varredura de órfãos removia o fundo (backdrop) do menu
+ *    recém-aberto — ele é irmão do painel, não estava entre os
+ *    mantidos — e sem fundo não havia onde o toque de fora cair.
+ *    A varredura agora preserva o fundo do painel mantido, e um
+ *    ouvinte global fecha, depois do clique, todo menu/popover que
+ *    já estava aberto e não contém o alvo (cobre menu sem fundo e
+ *    área acima do fundo, como a barra superior). Quem o clique
+ *    abriu não fecha (não estava aberto no início do clique), quem
+ *    o clique fechou pelo botão que abre/fecha já saiu do DOM, e
+ *    tocar dentro do pai não fecha o pai de menu aninhado.
+ * 6. Divisão de tela: o segundo lado é um iframe (outro documento).
  *    Abrir menu num lado avisa o outro por postMessage para fechar
  *    os menus dele — nenhum lado fica com menu aberto por cima do
  *    outro nem os dois lados com menus ao mesmo tempo.
@@ -98,11 +110,34 @@ const BACKDROP_SELECTOR = [
   '.ena-menu-backdrop'
 ].join(',');
 
+// Menus/popovers que o toque fora fecha. Folhas/diálogos
+// (.modal-sheet, .app-tabs-sheet, .ai-qa-sheet, *-dialog-sheet)
+// ficam de fora: fechar é pelo botão/fechador deles.
+const OUTSIDE_PANEL_SELECTOR = [
+  '.ms-popover-panel',
+  '.ms-bottom-sheet',
+  '[class*="-menu-panel"]',
+  '.lib-dropdown-panel',
+  '.lib-popover-panel',
+  '.tsp-menu',
+  '.sab-menu:not(.hidden)',
+  '.ena-menu',
+  '.we-popover',
+  '.we-file-menu',
+  '.wap-popover',
+  '.vam-panel',
+  '.fhp-card',
+  '.map-layers-popover:not(.hidden)',
+  '.we-ctx-menu.is-open',
+  '.ms-history-dropdown:not(.hidden)'
+].join(',');
+
 const instanceId = `eb-menus-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const closers = new Set();
 const nestedAnchors = new WeakMap();
 let observer = null;
 let messageListenerInstalled = false;
+let outsideListenerInstalled = false;
 let closing = false;
 
 function safeElement(entry) {
@@ -129,13 +164,29 @@ function isKept(el, keepRoots) {
   return false;
 }
 
+function isKeptBackdrop(el, keepRoots) {
+  if (isKept(el, keepRoots)) return true;
+  for (const root of keepRoots) {
+    if (!root) continue;
+    // Fundo do menu recém-aberto: irmão do painel (shell, seletor
+    // temático, versículo) ou no mesmo hospedeiro dele (Exegese e
+    // áreas da barra superior). Removê-lo deixava o menu sem o
+    // toque de fora para fechar.
+    if (el.nextElementSibling === root || el.previousElementSibling === root) return true;
+    const parent = el.parentElement;
+    if (parent && parent !== document.body && parent !== document.documentElement &&
+        parent.contains(root)) return true;
+  }
+  return false;
+}
+
 function sweepOrphanPanels(keepRoots) {
   if (typeof document === 'undefined') return;
   document.querySelectorAll(SWEEP_SELECTOR).forEach((el) => {
     if (!isKept(el, keepRoots)) el.remove();
   });
   document.querySelectorAll(BACKDROP_SELECTOR).forEach((el) => {
-    if (!isKept(el, keepRoots)) el.remove();
+    if (!isKeptBackdrop(el, keepRoots)) el.remove();
   });
 }
 
@@ -251,6 +302,51 @@ function handleAddedPanels(mutations) {
   }
 }
 
+function panelIsVisible(el) {
+  if (!el || !el.isConnected) return false;
+  try {
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') return false;
+  } catch (err) { /* sem estilo computado: vale o retângulo */ }
+  return el.getClientRects().length > 0;
+}
+
+function entryOwnsPanel(entry, panel) {
+  const el = safeElement(entry);
+  if (!el) return false;
+  return el === panel || el.contains(panel) || panel.contains(el) ||
+    el.nextElementSibling === panel || el.previousElementSibling === panel;
+}
+
+function closePanelsClickedOutside(target, panelsBefore) {
+  if (closing || !target || target.nodeType !== 1) return;
+  const called = new Set();
+  for (const panel of panelsBefore) {
+    // Fechou pelo próprio clique (botão que abre/fecha, item do
+    // menu, fundo): nada a fazer. Menu aberto por este clique não
+    // está em panelsBefore, então nunca fecha aqui.
+    if (!panel.isConnected || panel.contains(target)) continue;
+    let matched = false;
+    for (const entry of Array.from(closers)) {
+      if (called.has(entry) || !entryOwnsPanel(entry, panel)) continue;
+      // Pai de menu aninhado: o alvo está dentro do hospedeiro dele
+      // (folha/menu que contém a âncora) — só o aninhado fecha.
+      const el = safeElement(entry);
+      if (el && el !== panel && el.contains(target) && !panel.contains(el)) continue;
+      matched = true;
+      called.add(entry);
+      try {
+        entry.close();
+      } catch (err) { /* fechador quebrado não trava os outros */ }
+    }
+    if (!matched && panel.isConnected && panel.matches(SWEEP_SELECTOR)) {
+      const backdrop = panel.previousElementSibling;
+      if (backdrop && backdrop.matches(BACKDROP_SELECTOR)) backdrop.remove();
+      panel.remove();
+    }
+  }
+}
+
 export function ensureMenuCoordinator() {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
 
@@ -270,6 +366,21 @@ export function ensureMenuCoordinator() {
       // sem devolver o aviso (nada de vai-e-volta entre os lados).
       closeOthers({ broadcast: false });
     });
+  }
+
+  if (!outsideListenerInstalled) {
+    outsideListenerInstalled = true;
+    // Captura só fotografa quem já estava aberto; o fechamento roda
+    // depois do clique inteiro, para o botão que abre/fecha e o
+    // menu novo aberto pelo mesmo clique não serem desfeitos.
+    document.addEventListener('click', (ev) => {
+      const panelsBefore = Array.from(
+        document.querySelectorAll(OUTSIDE_PANEL_SELECTOR)
+      ).filter(panelIsVisible);
+      if (!panelsBefore.length) return;
+      const target = ev.target;
+      window.setTimeout(() => closePanelsClickedOutside(target, panelsBefore), 0);
+    }, true);
   }
 }
 
