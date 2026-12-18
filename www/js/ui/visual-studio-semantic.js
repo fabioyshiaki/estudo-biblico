@@ -74,6 +74,7 @@ const naveState = {
   topicId: '',
   history: [],
   detailBook: 0,
+  detailBooksExpanded: false,
   openSubs: new Set(),
   subRefLimits: new Map(),
   listScrollTop: 0
@@ -130,9 +131,9 @@ function ensureNaveStyles() {
     }
     .vs-nave-fav.is-fav { color: #d97706; border-color: #d97706; }
     .vs-nave-ref-chip {
-      display: inline-block; margin: 2px; padding: 3px 9px; border-radius: 999px;
+      display: inline-block; margin: 2px; padding: 2px 8px; border-radius: 999px;
       border: 1px solid var(--border, rgba(0,0,0,.18)); background: transparent;
-      color: inherit; cursor: pointer; font-size: .86em;
+      color: inherit; cursor: pointer; font-size: .82em; font-family: inherit;
     }
     .vs-nave-topic-chip { margin: 2px; }
     .vs-nave-sub {
@@ -211,6 +212,41 @@ function ensureNaveStyles() {
     }
     .vs-nave-ruler button.is-active { background: var(--accent, #2561a0); color: #ffffff; }
     .vs-nave-ruler button:disabled { opacity: .35; cursor: default; }
+
+    .vs-nave-detail-title { font-size: 20px; font-weight: 800; overflow-wrap: anywhere; }
+    .vs-nave-books { display: grid; grid-template-columns: 1fr 1fr; column-gap: 26px; margin-top: 4px; }
+    .vs-nave-books-col { display: flex; flex-direction: column; min-width: 0; }
+    .vs-nave-book-row {
+      width: 100%; text-align: left; cursor: pointer; border: none; background: none;
+      color: var(--text-main, #1f242b); font-family: inherit; padding: 6px 6px 7px;
+      border-radius: 8px; display: flex; flex-direction: column; gap: 4px;
+    }
+    .vs-nave-book-row:active { transform: scale(.995); }
+    .vs-nave-book-row.is-active { background: rgba(37,99,235,.10); outline: 1.5px solid var(--accent, #2561a0); }
+    .vs-nave-book-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+    .vs-nave-book-name { font-weight: 700; font-size: 14px; overflow-wrap: anywhere; }
+    .vs-nave-book-count { font-weight: 800; font-size: 14px; color: var(--accent, #2561a0); font-variant-numeric: tabular-nums; }
+    .vs-nave-cat-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(255px,1fr)); gap: 9px; }
+    .vs-nave-cat-card { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+    .vs-nave-cat-card.is-open { grid-column: 1 / -1; }
+    .vs-nave-cat-head {
+      width: 100%; text-align: left; cursor: pointer; border: none; background: none;
+      color: var(--text-main, #1f242b); font-family: inherit; padding: 0;
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .vs-nave-cat-eyebrow { font-size: 12px; font-weight: 700; text-transform: uppercase; overflow-wrap: anywhere; }
+    .vs-nave-cat-title { font-weight: 800; font-size: 15px; overflow-wrap: anywhere; }
+    .vs-nave-cat-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .vs-nave-cat-meta .vs-nave-track { flex: 0 1 46%; }
+    .vs-nave-pairs { display: grid; grid-template-columns: 1fr 1fr; column-gap: 26px; row-gap: 8px; margin-top: 8px; }
+    .vs-nave-pair { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+    .vs-nave-pair-arrow { color: var(--text-muted, #626d7a); font-weight: 700; }
+    .vs-nave-ref-chip.is-pair-from { border-color: var(--accent, #2561a0); color: var(--accent, #2561a0); font-weight: 700; }
+    .vs-nave-ref-chip.is-pair-to { border-color: #0d9488; color: #0d9488; font-weight: 700; }
+    .vs-nave-text-btn { border: none; background: none; cursor: pointer; font-family: inherit; color: var(--accent, #2561a0); font-weight: 700; padding: 2px; }
+    @media (max-width: 560px) {
+      .vs-nave-books, .vs-nave-pairs { grid-template-columns: 1fr; }
+    }
     .vs-nave-bar-btn {
       width: 100%; text-align: left; cursor: pointer; border: none; background: none;
       color: var(--text-main, #1f242b); padding: 4px 2px;
@@ -800,6 +836,7 @@ export function renderSemanticExplorer(container, {
     state.view = 'topic';
     state.topicId = id;
     state.detailBook = 0;
+    state.detailBooksExpanded = false;
     state.openSubs = new Set(topic.subtopics.length ? [0] : []);
     state.subRefLimits = new Map();
     pushRecent(id);
@@ -874,33 +911,89 @@ export function renderSemanticExplorer(container, {
       }))
       .filter((group) => group.items.length);
 
+    // Detalhe no padrão Festas, opção A + expandido da B aprovados pelo
+    // Fabio em imagem (18/12/2026): faixa de estatísticas discreta,
+    // referências por livro em barras por peso, categorias em grade
+    // 2 colunas e subtópicos expandidos em pares contidos de pílulas.
+    const booksByWeight = [...bookCounts.entries()]
+      .sort((a, b) => (b[1] - a[1]) || (a[0] - b[0]));
+    const maxBookCount = booksByWeight.length ? booksByWeight[0][1] : 1;
+    const shownBooks = state.detailBooksExpanded ? booksByWeight : booksByWeight.slice(0, 12);
+    const bookRowHtml = ([bookId, count], colIdx) => {
+      const pct = Math.max(3, Math.round((count / maxBookCount) * 100));
+      const cor = colIdx === 0 ? '#2563eb' : '#0d9488';
+      const active = state.detailBook === bookId;
+      return `<button type="button" class="vs-nave-book-row${active ? ' is-active' : ''}" data-nave-book="${bookId}" aria-pressed="${active}">
+          <span class="vs-nave-book-head">
+            <span class="vs-nave-book-name">${escapeHtml(getBookName(bookId))}</span>
+            <span class="vs-nave-book-count">${formatIntBr(count)}</span>
+          </span>
+          <span class="vs-nave-verse-track"><span class="vs-nave-verse-fill" style="width:${pct}%;background:${cor};"></span></span>
+        </button>`;
+    };
+    const bookHalf = Math.ceil(shownBooks.length / 2);
+    const bookCols = [shownBooks.slice(0, bookHalf), shownBooks.slice(bookHalf)]
+      .filter((c) => c.length);
+    const booksHtml = bookCols.length
+      ? `<div class="vs-nave-books">${bookCols
+        .map((col, colIdx) => `<div class="vs-nave-books-col">${col.map((entry) => bookRowHtml(entry, colIdx)).join('')}</div>`)
+        .join('')}</div>`
+      : '<p class="vs-nave-muted">Nenhum livro citado neste tópico.</p>';
+
+    const maxGroupRefs = Math.max(1, ...visibleGroups.map((group) =>
+      group.items.reduce((acc, item) => acc + item.refs.length, 0)));
     const subHtml = visibleGroups.map((group, groupIdx) => {
       const groupRefCount = group.items.reduce((acc, item) => acc + item.refs.length, 0);
       const isOpen = state.openSubs.has(groupIdx);
+      const cor = FEAST_COLORS[groupIdx % FEAST_COLORS.length];
+      // Eyebrow/título como no mockup: "NO NOVO TESTAMENTO" sobre
+      // "(Romanos) do, e ao, Antigo Testamento"; sem parêntese, a
+      // categoria é o título e o eyebrow é genérico.
+      const split = /^(.+?)\s*(\(.+)$/.exec(group.label);
+      const eyebrow = split ? split[1] : 'Categoria';
+      const catTitle = split ? split[2] : group.label;
+      const pct = Math.max(3, Math.round((groupRefCount / maxGroupRefs) * 100));
+      const itemsHtml = isOpen ? group.items.map(({ sub, subIdx, refs }) => {
+        const limit = state.subRefLimits.get(subIdx) || SUB_REF_PAGE;
+        const visibleRefs = refs.slice(0, limit);
+        const showDesc = sub.description
+          && sub.description !== sub.label
+          && !/^Referências gerais a esta categoria$/i.test(sub.description)
+          && !/^General reference\(s\) to this category$/i.test(sub.descriptionOriginal || '');
+        // Par de verdade só quando a descrição diz "X; com Y"
+        // (citação → fonte). Sem par, referências normalmente.
+        const isPair = showDesc && /;\s*com\s+/i.test(sub.description) && visibleRefs.length >= 2;
+        const pairChip = (ref, cls) => {
+          const label = `${getBookAbbr(ref.book)} ${ref.chapter}:${ref.verse}`;
+          return `<button type="button" class="vs-nave-ref-chip ${cls}" data-bible-ref="${ref.book}.${ref.chapter}.${ref.verse}">${escapeHtml(label)}</button>`;
+        };
+        const refsHtml = isPair
+          ? `<div class="vs-nave-pair">${pairChip(visibleRefs[0], 'is-pair-from')}<span class="vs-nave-pair-arrow">→</span>${visibleRefs.slice(1).map((ref) => pairChip(ref, 'is-pair-to')).join(' ')}</div>`
+          : `<div class="vs-nave-refs">${visibleRefs.map(refChip).join(' ') || escapeHtml(sub.refsText)}</div>`;
+        return `<div>
+          ${showDesc && !isPair ? `<div class="vs-nave-sub-desc">${escapeHtml(sub.description)}</div>` : ''}
+          ${refsHtml}
+          ${refs.length > limit ? `
+            <div class="vs-seg-row" style="margin-top:6px;">
+              <button type="button" class="vs-chip-btn" data-nave-sub-more="${subIdx}">Mostrar mais referências (${formatIntBr(limit)} de ${formatIntBr(refs.length)})</button>
+            </div>` : ''}</div>`;
+      }).join('') : '';
       return `
-        <div class="vs-nave-sub">
-          <button type="button" class="vs-nave-sub-head" data-nave-sub="${groupIdx}" aria-expanded="${isOpen}">
-            <span class="vs-nave-sub-label">${isOpen ? '▾' : '▸'} ${escapeHtml(group.label)}</span>
-            <span class="vs-nave-row-meta">${group.items.length > 1 ? `${formatIntBr(group.items.length)} itens • ` : ''}${formatIntBr(groupRefCount)} ref.</span>
+        <article class="vs-nave-cat-card${isOpen ? ' is-open' : ''}"
+          style="padding:12px;border-radius:10px;border:1px solid var(--border);border-left:4px solid ${cor};background:var(--bg-app);">
+          <button type="button" class="vs-nave-cat-head" data-nave-sub="${groupIdx}" aria-expanded="${isOpen}">
+            <span style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">
+              <span class="vs-nave-cat-eyebrow" style="color:${cor};">${escapeHtml(eyebrow)}</span>
+              <span aria-hidden="true">${isOpen ? '▾' : '›'}</span>
+            </span>
+            <span class="vs-nave-cat-title">${escapeHtml(catTitle)}</span>
+            <span class="vs-nave-cat-meta">
+              <span class="vs-nave-row-meta">${group.items.length > 1 ? `${formatIntBr(group.items.length)} itens • ` : ''}${formatIntBr(groupRefCount)} referências</span>
+              <span class="vs-nave-track"><span class="vs-nave-fill" style="width:${pct}%;background:${cor};"></span></span>
+            </span>
           </button>
-          ${isOpen ? group.items.map(({ sub, subIdx, refs }) => {
-            const limit = state.subRefLimits.get(subIdx) || SUB_REF_PAGE;
-            const visibleRefs = refs.slice(0, limit);
-            const showDesc = sub.description
-              && sub.description !== sub.label
-              && !/^Referências gerais a esta categoria$/i.test(sub.description)
-              && !/^General reference\(s\) to this category$/i.test(sub.descriptionOriginal || '');
-            return `
-              ${showDesc ? `<div class="vs-nave-sub-desc">${escapeHtml(sub.description)}</div>` : ''}
-              <div class="vs-nave-refs">
-                ${visibleRefs.map(refChip).join(' ') || escapeHtml(sub.refsText)}
-                ${refs.length > limit ? `
-                  <div class="vs-seg-row" style="margin-top:6px;">
-                    <button type="button" class="vs-chip-btn" data-nave-sub-more="${subIdx}">Mostrar mais referências (${formatIntBr(limit)} de ${formatIntBr(refs.length)})</button>
-                  </div>` : ''}
-              </div>`;
-          }).join('') : ''}
-        </div>`;
+          ${isOpen ? `<div class="vs-nave-pairs">${itemsHtml}</div>` : ''}
+        </article>`;
     }).join('');
 
     container.innerHTML = `
@@ -908,36 +1001,42 @@ export function renderSemanticExplorer(container, {
         <button type="button" class="vs-chip-btn" data-nave-back>← Voltar${state.history.length ? ' ao tópico anterior' : ' aos tópicos'}</button>
         <button type="button" class="vs-chip-btn${fav ? ' is-active' : ''}" data-nave-fav="${escapeHtml(topic.id)}">${fav ? '★ Favorito' : '☆ Favoritar'}</button>
       </div>
+      <div>
+        <div class="vs-nave-detail-title">${escapeHtml(topic.name)}</div>
+        <div class="vs-nave-muted">${topic.nameOriginal ? `original: ${escapeHtml(topic.nameOriginal)} • ` : ''}traduzido — padrão ARC</div>
+      </div>
+      <section class="vs-card">
+        <div class="vs-nave-stats">
+          <span>${formatIntBr(topic.subtopics.length)} subtópicos &nbsp;·&nbsp; ${formatIntBr(topic.refCount)} referências &nbsp;·&nbsp; ${formatIntBr(booksPresent.length)} livros citados &nbsp;·&nbsp; ${formatIntBr(groups.length)} categorias</span>
+        </div>
+      </section>
       <section class="vs-card">
         <div class="vs-card-head">
-          <span class="vs-card-title" style="font-size:17px;">${escapeHtml(topic.name)}</span>
-          <span class="vs-nave-muted">traduzido — padrão ARC${topic.nameOriginal ? ` • original: ${escapeHtml(topic.nameOriginal)}` : ''}</span>
-        </div>
-        <div class="vs-kpi-grid">
-          <div class="vs-kpi-card"><span class="vs-kpi-label">Subtópicos</span><span class="vs-kpi-value">${formatIntBr(topic.subtopics.length)}</span></div>
-          <div class="vs-kpi-card"><span class="vs-kpi-label">Referências</span><span class="vs-kpi-value">${formatIntBr(topic.refCount)}</span></div>
-          <div class="vs-kpi-card"><span class="vs-kpi-label">Livros citados</span><span class="vs-kpi-value">${formatIntBr(booksPresent.length)}</span></div>
-          <div class="vs-kpi-card"><span class="vs-kpi-label">Categorias</span><span class="vs-kpi-value">${formatIntBr(groups.length)}</span></div>
-        </div>
-        <div class="vs-card-head">
           <span class="vs-card-title">Referências por livro</span>
-          <span class="vs-nave-muted">toque para filtrar</span>
+          <span style="color:var(--text-muted);">toque para filtrar</span>
         </div>
         <div class="vs-seg-row">
           <button type="button" class="vs-chip-btn${!state.detailBook ? ' is-active' : ''}" data-nave-book="0">Todos (${formatIntBr(topic.refCount)})</button>
-          ${booksPresent.map(([bookId, count]) => `
-            <button type="button" class="vs-chip-btn${state.detailBook === bookId ? ' is-active' : ''}" data-nave-book="${bookId}">${escapeHtml(getBookAbbr(bookId))} (${formatIntBr(count)})</button>
-          `).join('')}
+          ${state.detailBook ? `<span class="vs-nave-muted">filtrando por ${escapeHtml(getBookName(state.detailBook))} — toque de novo para limpar</span>` : ''}
         </div>
-        <div class="vs-seg-row">
-          <button type="button" class="vs-chip-btn" data-nave-expand>Expandir categorias</button>
-          <button type="button" class="vs-chip-btn" data-nave-collapse>Recolher categorias</button>
-        </div>
-        <div class="vs-nave-rows">
-          ${subHtml || '<p class="vs-nave-muted">Nenhuma categoria com referências neste livro.</p>'}
-        </div>
-        ${creditHtml()}
+        ${booksHtml}
+        ${booksByWeight.length > 12 ? `
+          <div class="vs-nave-muted">${state.detailBooksExpanded
+            ? `mostrando os ${formatIntBr(booksByWeight.length)} livros`
+            : `mostrando os 12 livros com mais referências`} · <button type="button" class="vs-nave-text-btn" data-nave-books-toggle>${state.detailBooksExpanded ? 'mostrar menos' : `ver os ${formatIntBr(booksByWeight.length)}`}</button></div>` : ''}
       </section>
+      <div class="vs-card-head">
+        <span class="vs-card-title" style="font-size:17px;">Categorias</span>
+        <span>
+          <button type="button" class="vs-nave-text-btn" data-nave-expand>Expandir todas</button>
+          <span class="vs-nave-muted">·</span>
+          <button type="button" class="vs-nave-text-btn" data-nave-collapse>Recolher</button>
+        </span>
+      </div>
+      <div class="vs-nave-cat-grid">
+        ${subHtml || '<p class="vs-nave-muted">Nenhuma categoria com referências neste livro.</p>'}
+      </div>
+      ${creditHtml()}
       ${related.length ? `
         <section class="vs-card">
           <div class="vs-card-head">
@@ -964,12 +1063,19 @@ export function renderSemanticExplorer(container, {
     });
     container.querySelectorAll('[data-nave-book]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        state.detailBook = Number(btn.getAttribute('data-nave-book')) || 0;
+        const chosen = Number(btn.getAttribute('data-nave-book')) || 0;
+        state.detailBook = chosen && chosen === state.detailBook ? 0 : chosen;
         state.subRefLimits = new Map();
         const scrollTop = container.scrollTop;
         renderTopic();
         container.scrollTop = scrollTop;
       });
+    });
+    container.querySelector('[data-nave-books-toggle]')?.addEventListener('click', () => {
+      state.detailBooksExpanded = !state.detailBooksExpanded;
+      const scrollTop = container.scrollTop;
+      renderTopic();
+      container.scrollTop = scrollTop;
     });
     container.querySelectorAll('[data-nave-sub]').forEach((btn) => {
       btn.addEventListener('click', () => {
