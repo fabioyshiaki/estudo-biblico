@@ -1,7 +1,7 @@
 /**
  * Controlador de Menus Suspensos da Barra Superior Unificada (2 Caixas Exatas)
  * para o Estúdio Visual Bíblico.
- * - Caixa 1: seletor das 18 ferramentas do Estúdio Visual (incl. Texto Original AT/NT).
+ * - Caixa 1: seletor das 20 ferramentas do Estúdio Visual (incl. Texto Original AT/NT).
  * - Caixa 2: painel dinâmico com os controles específicos da ferramenta escolhida
  *   na Caixa 1 (atualizável no lugar sem fechar o menu ao trocar subopções).
  */
@@ -28,7 +28,8 @@ export const VS_TOOLS = Object.freeze([
   { id: 'semantic', label: 'Tópicos de Nave', hint: 'Índice tópico: passagens por tema' },
   { id: 'sacrifices', label: 'Sacrifícios', hint: 'Tipos, ritos e calculadora' },
   { id: 'mandamentos', label: '613 Mandamentos', hint: 'Conceitos e texto da ARC' },
-  { id: 'inscricoes', label: 'Inscrições Antigas', hint: 'Texto, tradução ARC e morfologia' }
+  { id: 'inscricoes', label: 'Inscrições Antigas', hint: 'Texto, tradução ARC e morfologia' },
+  { id: 'marmorto', label: 'Mar Morto', hint: 'Rolos, variantes e glosa ARC' }
 ]);
 
 function escapeHtml(str) {

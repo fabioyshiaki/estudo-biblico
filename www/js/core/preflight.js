@@ -12,7 +12,7 @@
  *     cruzadas, resumo/índice da Biblioteca, estado do Texto Original e
  *     registro de fontes/módulos), nos mesmos caches que as telas usam;
  *  2. navega de verdade em todas as áreas/aplicações/abas (leitores,
- *     Biblioteca, Exegese nas 5 aplicações, Estúdio Visual nas 19 abas,
+ *     Biblioteca, Exegese nas 5 aplicações, Estúdio Visual nas 20 abas,
  *     Mapas, Fotos, Linha do Tempo, Personagens, IA, Ferramentas,
  *     Pesquisa e Configurações nas 9 abas), atrás da imagem, testando
  *     cada uma com tempo limite por verificação;
@@ -76,7 +76,9 @@ const EBAPP_KEYS = {
   'ocupacao-arqueologica': ['resumo', 'cruzamentos', 'sitios', 'fases'],
   'inscricoes-antigas': ['dados'],
   'catena-patristica': ['manifesto'],
-  'retorica-apocalipse': ['dados', 'manifesto']
+  'retorica-apocalipse': ['dados', 'manifesto'],
+  'bibcrit-pt': ['dados', 'manifesto'],
+  'mar-morto': ['manifesto', 'indice']
 };
 
 /**
@@ -459,7 +461,8 @@ async function runStartupPreflightOnce(hooks) {
     ['semantic', 'Estúdio Visual · Índice Tópico de Nave'],
     ['sacrifices', 'Estúdio Visual · Sacrifícios'],
     ['mandamentos', 'Estúdio Visual · 613 Mandamentos'],
-    ['inscricoes', 'Estúdio Visual · Inscrições Antigas']
+    ['inscricoes', 'Estúdio Visual · Inscrições Antigas'],
+    ['marmorto', 'Estúdio Visual · Mar Morto']
   ]) nav(label, () => hooks.openVisualStudio(tab));
   nav('Mapas', () => hooks.openWorkspace('maps'));
   nav('Fotos e Ilustrações', () => hooks.openWorkspace('photos'));

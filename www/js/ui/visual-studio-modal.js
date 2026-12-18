@@ -114,6 +114,7 @@ import { renderSemanticExplorer } from './visual-studio-semantic.js';
 import { renderSacrificesTab } from './sacrifices-panel-view.js';
 import { renderMandamentosTab } from './visual-studio-ponto5.js';
 import { renderInscricoesTab } from './visual-studio-inscricoes.js';
+import { renderMarMortoTab } from './visual-studio-mar-morto.js';
 import {
   registerOverflowAreaProvider,
   unregisterOverflowAreaProvider
@@ -126,13 +127,13 @@ let activeModalClose = null;
 // da 2ª caixa continua aparecendo pelo onRefresh do plugin (recarrega a base).
 const STATIC_CURATED_TABS = new Set([
   'feasts', 'converter', 'harmony', 'parables', 'miracles', 'prophecies', 'semantic',
-  'sacrifices', 'mandamentos', 'inscricoes'
+  'sacrifices', 'mandamentos', 'inscricoes', 'marmorto'
 ]);
 
 const PLUGIN_TABS = new Set([
   'macula', 'arcs', 'translations', 'atlas', 'feasts', 'converter', 'semantic',
   'harmony', 'parables', 'miracles', 'prophecies', 'sacrifices',
-  'mandamentos', 'inscricoes'
+  'mandamentos', 'inscricoes', 'marmorto'
 ]);
 
 function getPreferredBibleLabel(bible) {
@@ -231,7 +232,7 @@ export function openVisualStudioModal({
   const VALID_TABS = [
     'words', 'macula', 'translations', 'atlas', 'arcs', 'compare', 'xray', 'cooc', 'numq',
     'harmony', 'parables', 'miracles', 'prophecies', 'feasts', 'converter', 'semantic',
-    'sacrifices', 'mandamentos', 'inscricoes'
+    'sacrifices', 'mandamentos', 'inscricoes', 'marmorto'
   ];
 
   const savedMem = restoreMemory ? getWorkspaceState('visual_studio') : null;
@@ -407,6 +408,7 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="sacrifices" title="${tabHint}">Sacrifícios</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="mandamentos" title="${tabHint}">613 Mandamentos</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="inscricoes" title="${tabHint}">Inscrições Antigas</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="marmorto" title="${tabHint}">Mar Morto</button>
     </nav>
 
     <main class="vs-body" id="vs-body"></main>
@@ -1023,7 +1025,8 @@ function navigateFromPlugin(pos) {
       semantic: 'Índice Tópico de Nave — passagens por tema',
       sacrifices: 'Sistema Sacrificial Bíblico — tipos, ritos, calculadora e relatos',
       mandamentos: 'Os 613 Mandamentos — conceitos em português, texto da ARC',
-      inscricoes: 'Inscrições Antigas — texto, tradução no padrão ARC, morfologia e sintaxe'
+      inscricoes: 'Inscrições Antigas — texto, tradução no padrão ARC, morfologia e sintaxe',
+      marmorto: 'Manuscritos do Mar Morto — rolos inteiros, variantes alinhadas à ARC e glosa pt-BR'
     };
     if (staticTitles[activeHubTab]) {
       subtitleEl.textContent = staticTitles[activeHubTab];
@@ -2246,6 +2249,15 @@ function navigateFromPlugin(pos) {
       activePluginCleanup = renderInscricoesTab(bodyEl, {
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('inscricoes')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+    }
+
+    if (activeHubTab === 'marmorto') {
+      activePluginCleanup = renderMarMortoTab(bodyEl, {
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('marmorto')
       }) || null;
       applyPendingScrollIfAny();
       return;

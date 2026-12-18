@@ -1,23 +1,23 @@
 /**
- * Visualizador Dedicado para a base `bibcrit.db` (BibCrit — Colação Crítica) (v2).
- * Fonte única e isolada: Jossifresben/BibCrit (Apache 2.0).
+ * Visualizador do BibCrit em português (módulo BibCrit_PT_ARC.ebapp),
+ * ponto 11, item 1: tradução offline pt-BR no padrão ARC, sem tradução
+ * em tempo de execução. Fonte: Jossifresben/BibCrit (análises Apache-2.0;
+ * corpora com licenças mistas no manifesto do módulo).
  *
  * Recursos exibidos:
  * - Cartões de colação crítica e comparação entre testemunhas manuscritas/textuais.
- * - Tradução PT-BR sob demanda por cartão (salva permanentemente em `longtext` no IndexedDB).
+ * - Texto já em português no módulo; original inglês só para auditoria.
  * - Navegação direta para referências bíblicas associadas.
  * - Mensagem limpa quando não há colação registrada para o versículo/capítulo atual.
  */
 
 import { formatReference } from '../core/canon.js';
 import { eventBus, EVENTS } from '../core/events.js';
-import { hasGeminiApiKey } from '../ai/gemini-config.js';
 import {
   clearBibCritCache,
   getBibCritVerseBundle,
   buildBibCritAiGroundingText
 } from '../formats/bibcrit-service.js';
-import { translateBibCritCollationOnDemand } from '../ai/macula-ai-translator.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -119,9 +119,6 @@ export function createBibCritPanelController({
     loading: false,
     error: '',
     bundle: null,
-    trBusyId: 0,
-    trStatus: '',
-    trError: ''
   };
 
   let loadSeq = 0;
@@ -148,10 +145,6 @@ export function createBibCritPanelController({
 
     state.loading = true;
     state.error = '';
-    if (!preserveSelection) {
-      state.trStatus = '';
-      state.trError = '';
-    }
     onRender();
 
     try {
@@ -164,7 +157,7 @@ export function createBibCritPanelController({
       state.bundle = res;
     } catch (err) {
       if (seq !== loadSeq) return;
-      state.error = (err && err.message) || 'Falha ao consultar bibcrit.db.';
+      state.error = (err && err.message) || 'Falha ao consultar o módulo BibCrit em português.';
       state.bundle = null;
     } finally {
       if (seq === loadSeq) {
@@ -183,41 +176,6 @@ export function createBibCritPanelController({
       targetVerse: state.viewVerse,
       preserveSelection
     });
-  }
-
-  async function handleTranslateCollation(item, { forceRetranslate = false } = {}) {
-    if (!item || !item.id || !item.summaryOrig || state.trBusyId) return;
-    if (!hasGeminiApiKey()) {
-      state.trError = 'Configure sua chave gratuita em Configurações → IA para traduzir colações.';
-      state.trStatus = '';
-      onRender();
-      return;
-    }
-
-    state.trBusyId = item.id;
-    state.trError = '';
-    state.trStatus = `Traduzindo "${item.title}" para PT-BR...`;
-    onRender();
-
-    try {
-      const res = await translateBibCritCollationOnDemand({
-        collationId: item.id,
-        title: item.title,
-        summaryOrig: item.summaryOrig,
-        forceRetranslate
-      });
-      state.trStatus = res.fromCache
-        ? 'Análise já estava salva em PT-BR no cache off-line.'
-        : `Colação traduzida e salva permanentemente (${res.modelId || 'Gemini'}).`;
-      eventBus.emit(EVENTS.TOAST, 'Colação BibCrit salva em PT-BR no cache off-line.');
-      await reload({ preserveSelection: true });
-    } catch (err) {
-      state.trError = (err && err.message) || 'Falha ao traduzir a colação.';
-      state.trStatus = '';
-    } finally {
-      state.trBusyId = 0;
-      onRender();
-    }
   }
 
   async function buildAiGrounding() {
@@ -248,14 +206,14 @@ export function createBibCritPanelController({
 
   function renderBodyHtml() {
     if (state.loading) {
-      return '<div class="mac-card" style="text-align:center;padding:24px;">Consultando BibCrit (Colação Crítica) off-line...</div>';
+      return '<div class="mac-card" style="text-align:center;padding:24px;">Consultando o módulo BibCrit em português...</div>';
     }
     if (state.error) {
       return `<div class="mac-card"><div class="mac-card-title" style="color:#b91c1c;">Erro ao consultar BibCrit</div><div style="color:var(--text-muted);">${escapeHtml(state.error)}</div></div>`;
     }
     const bnd = state.bundle;
     if (!bnd || !bnd.available) {
-      return '<div class="mac-card">Base <code>bibcrit.db</code> não disponível no momento.</div>';
+      return `<div class="mac-card"><div class="mac-card-title">Módulo não instalado</div><div style="color:var(--text-muted);">${escapeHtml(bnd && bnd.missingMessage ? bnd.missingMessage : 'Falta o módulo BibCrit_PT_ARC.ebapp no tablet.')}</div></div>`;
     }
 
     const col = (state.dbInfo && state.dbInfo.accentColor) || '#c2410c';
@@ -269,7 +227,7 @@ export function createBibCritPanelController({
         <section class="mac-card">
           <div class="mac-card-title">Nenhuma colação crítica registrada para ${escapeHtml(bnd.refPt)}</div>
           <div style="color:var(--text-muted);">
-            A base <strong>BibCrit</strong> (<code>bibcrit.db</code>) não possui registros de colação para ${escapeHtml(bnd.bookNamePt)} ${state.viewChapter}. Quando houver dados disponíveis, a etiqueta <strong>BibCrit</strong> aparecerá automaticamente ao lado do versículo.
+            O módulo <strong>BibCrit em português</strong> não possui registros de colação para ${escapeHtml(bnd.bookNamePt)} ${state.viewChapter}. Quando houver dados disponíveis, a etiqueta <strong>BibCrit</strong> aparecerá automaticamente ao lado do versículo.
           </div>
         </section>
       `;
@@ -280,8 +238,7 @@ export function createBibCritPanelController({
       : `Colações críticas registradas para ${escapeHtml(bnd.refPt)}:`;
 
     const itemsHtml = bnd.collations.map((item) => {
-      const isBusy = state.trBusyId === item.id;
-      const showingPt = Boolean(item.isTranslatedPt && item.summaryDisplayMode !== 'orig');
+      const showingPt = true;
       const witHtml = Array.isArray(item.witnesses) && item.witnesses.length
         ? `
           <div class="mac-bc-wit-grid">
@@ -289,7 +246,7 @@ export function createBibCritPanelController({
               <div class="mac-bc-wit-box">
                 <span class="mac-bc-wit-code">${escapeHtml(w.code)} • ${escapeHtml(w.labelPt)}</span>
                 <span class="mac-bc-wit-txt">${escapeHtml(w.readingText)}</span>
-                ${w.noteEn ? `<span style="font-size:11.2px;color:var(--text-muted);">${escapeHtml(w.noteEn)}</span>` : ''}
+                ${w.notaPt ? `<span style="font-size:11.2px;color:var(--text-muted);">${escapeHtml(w.notaPt)}</span>` : ''}
               </div>
             `).join('')}
           </div>
@@ -313,14 +270,6 @@ export function createBibCritPanelController({
           ${witHtml}
 
           <div class="mac-btn-row">
-            ${item.summaryOrig ? `
-              <button type="button"
-                class="mac-btn mac-btn--sm${item.isTranslatedPt ? '' : ' mac-btn--bc'}"
-                data-bc-tr-id="${item.id}"
-                ${state.trBusyId ? 'disabled' : ''}>
-                ${isBusy ? 'Traduzindo...' : (item.isTranslatedPt ? 'Retraduzir' : 'Traduzir para PT-BR')}
-              </button>
-            ` : ''}
             ${item.book >= 1 && item.book <= 66 && typeof onNavigateVerse === 'function' ? `
               <button type="button" class="mac-btn mac-btn--sm" data-bc-jump="${item.book}:${item.chapter}:${item.verse}">
                 Ir para ${escapeHtml(item.refPt)}
@@ -334,8 +283,6 @@ export function createBibCritPanelController({
     return `
       ${bannerHtml}
 
-      ${state.trStatus ? `<div class="mac-step-tr-alert mac-step-tr-alert--info">${escapeHtml(state.trStatus)}</div>` : ''}
-      ${state.trError ? `<div class="mac-step-tr-alert mac-step-tr-alert--err">${escapeHtml(state.trError)}</div>` : ''}
 
       <section class="mac-card">
         <div style="font-size:12px;color:var(--text-muted);">${escapeHtml(scopeNote)}</div>
@@ -348,18 +295,6 @@ export function createBibCritPanelController({
 
   function bindEvents(rootEl) {
     if (!rootEl) return;
-
-    rootEl.querySelectorAll('[data-bc-tr-id]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const cid = Number(btn.getAttribute('data-bc-tr-id')) || 0;
-        const item = (state.bundle && Array.isArray(state.bundle.collations))
-          ? state.bundle.collations.find((x) => x.id === cid)
-          : null;
-        if (item) {
-          handleTranslateCollation(item, { forceRetranslate: Boolean(item.isTranslatedPt) });
-        }
-      });
-    });
 
     rootEl.querySelectorAll('[data-bc-jump]').forEach((btn) => {
       btn.addEventListener('click', () => {

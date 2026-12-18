@@ -35,7 +35,9 @@ export const EBAPP_SPECS = Object.freeze({
   'ocupacao-arqueologica': { fileName: 'OcupacaoArqueologica.ebapp', abbr: 'OcupacaoArq', rotulo: 'o módulo de Ocupação Arqueológica (Sul do Levante)' },
   'inscricoes-antigas': { fileName: 'InscricoesAntigas.ebapp', abbr: 'InscricoesAntigas', rotulo: 'o módulo de Inscrições Antigas' },
   'catena-patristica': { fileName: 'CatenaPatristica.ebapp', abbr: 'CatenaPatristica', rotulo: 'o módulo da Catena Patrística' },
-  'retorica-apocalipse': { fileName: 'RetoricaApocalipse.ebapp', abbr: 'RetoricaAp', rotulo: 'o módulo da Análise Retórica do Apocalipse' }
+  'retorica-apocalipse': { fileName: 'RetoricaApocalipse.ebapp', abbr: 'RetoricaAp', rotulo: 'o módulo da Análise Retórica do Apocalipse' },
+  'bibcrit-pt': { fileName: 'BibCrit_PT_ARC.ebapp', abbr: 'BibCritPT', rotulo: 'o módulo do BibCrit em português (padrão ARC)' },
+  'mar-morto': { fileName: 'MarMorto.ebapp', abbr: 'MarMortoDSS', rotulo: 'o módulo dos Manuscritos do Mar Morto' }
 });
 
 export function ebappMissingMessage(id) {
