@@ -48,6 +48,19 @@ import {
   buildBookIntroCardHtml,
   handleBookIntroClick
 } from './book-intro-card.js';
+
+// Cartão de introdução vem do módulo IntroducoesLivros.ebapp: quando ele
+// termina de carregar, redesenha o capítulo 1 para o cartão aparecer.
+if (typeof window !== 'undefined') {
+  window.addEventListener('ebapp:book-intros-loaded', () => {
+    try {
+      const st = store.getState();
+      if (store.getActiveMode() === 'bible' && Number(st.chapter) === 1) {
+        renderReader({ resetScroll: false });
+      }
+    } catch (err) { /* leitura segue sem o cartão */ }
+  });
+}
 import {
   extractFsCodeFromElement,
   normalizeFsCode

@@ -1,11 +1,27 @@
-import { OT_BOOK_INTROS } from '../data/book-intros-ot.js';
-import { NT_BOOK_INTROS } from '../data/book-intros-nt.js';
 import { getBookName } from '../core/canon.js';
+import { loadEbAppJson } from '../formats/ebapp.js';
 
-const ALL_BOOK_INTROS = {
-  ...OT_BOOK_INTROS,
-  ...NT_BOOK_INTROS
-};
+// Introduções dos 66 livros: módulo de Aplicações IntroducoesLivros.ebapp
+// (fora do aplicativo — regra de leveza). Sem o módulo, o cartão não
+// aparece e a leitura segue intacta.
+let ALL_BOOK_INTROS = null;
+let introsLoadPromise = null;
+
+export function ensureBookIntrosLoaded() {
+  if (ALL_BOOK_INTROS) return Promise.resolve(true);
+  if (introsLoadPromise) return introsLoadPromise;
+  introsLoadPromise = loadEbAppJson('introducoes-livros', 'dados')
+    .then((d) => {
+      ALL_BOOK_INTROS = d && typeof d === 'object' ? d : {};
+      try { window.dispatchEvent(new CustomEvent('ebapp:book-intros-loaded')); } catch (err) { /* sem janela */ }
+      return true;
+    })
+    .catch(() => {
+      introsLoadPromise = null;
+      return false;
+    });
+  return introsLoadPromise;
+}
 
 const COLLAPSE_STORAGE_KEY = 'biblia_book_intro_collapsed_v1';
 
@@ -57,6 +73,7 @@ export function ensureBookIntroStyles() {
 export function getBookIntroData(bookId) {
   const b = Math.trunc(Number(bookId));
   if (!Number.isFinite(b) || b < 1 || b > 66) return null;
+  if (!ALL_BOOK_INTROS) { ensureBookIntrosLoaded(); return null; }
   const data = ALL_BOOK_INTROS[b];
   if (!data) return null;
   return {

@@ -10,155 +10,12 @@ import {
   renderInlinePassageBox,
   parseInlinePassageRefs
 } from './inline-passage-preview.js';
+import { loadEbAppJson, mountEbAppGate } from '../formats/ebapp.js';
 
-const JEWISH_MONTHS = [
-  {
-    num: 1, civilNum: 7, name: 'Nisã (Abibe)', modern: 'Mar–Abr', season: 'Primavera',
-    climate: 'Fim das chuvas tardias; degelo do Hermom enche o Jordão',
-    agri: 'Colheita da cevada e linho', color: '#059669',
-    feasts: ['Páscoa (14)', 'Pães Asmos (15–21)', 'Primícias (16)'],
-    ntFulfillment: 'Crucificação de Cristo (Cordeiro Pascal), sepultamento sem pecado e Ressurreição (Primícias — 1Co 15:20).',
-    events: 'Êxodo do Egito (Êx 12); travessia do Jordão (Js 4:19); início da viagem de Esdras (Ed 7:9).',
-    ref: { book: 3, ch: 23, v: 5, label: 'Lv 23:5–14' },
-    searchRegex: /\b(?:nis[ãa]|abibe|primeiro\s+m[eê]s|m[eê]s\s+primeiro|p[áa]scoa|p[ãa]es\s+asmos|p[ãa]es\s+[áa]zimos)\b/i
-  },
-  {
-    num: 2, civilNum: 8, name: 'Iar (Zive)', modern: 'Abr–Mai', season: 'Primavera',
-    climate: 'Início da estação seca; tempo ameno',
-    agri: 'Fim da colheita da cevada; início do trigo', color: '#10b981',
-    feasts: ['Segunda Páscoa (14)'],
-    ntFulfillment: 'Ascensão de Jesus (40 dias após a Páscoa — At 1:3–9).',
-    events: 'Início do Dilúvio (Gn 7:11); início da construção do Templo por Salomão (1Rs 6:1) e por Zorobabel (Ed 3:8).',
-    ref: { book: 4, ch: 9, v: 11, label: 'Nm 9:11' },
-    searchRegex: /\b(?:iar|zive|segundo\s+m[eê]s|m[eê]s\s+segundo)\b/i
-  },
-  {
-    num: 3, civilNum: 9, name: 'Sivã', modern: 'Mai–Jun', season: 'Verão (seco)',
-    climate: 'Calor seco; ausência de chuvas',
-    agri: 'Colheita do trigo e primeiros figos', color: '#0d9488',
-    feasts: ['Pentecostes / Semanas (6)'],
-    ntFulfillment: 'Derramamento do Espírito Santo e nascimento da Igreja (At 2:1–4).',
-    events: 'Chegada de Israel ao Monte Sinai (Êx 19:1); decreto de Mardoqueu em favor dos judeus (Et 8:9).',
-    ref: { book: 3, ch: 23, v: 15, label: 'Lv 23:15–21' },
-    searchRegex: /\b(?:siv[ãa]|terceiro\s+m[eê]s|m[eê]s\s+terceiro|pentecostes|festa\s+das\s+semanas)\b/i
-  },
-  {
-    num: 4, civilNum: 10, name: 'Tamuz', modern: 'Jun–Jul', season: 'Verão (seco)',
-    climate: 'Calor intenso; orvalho noturno',
-    agri: 'Amadurecimento das primeiras uvas e figos', color: '#d97706',
-    feasts: [],
-    ntFulfillment: '—',
-    events: 'Quebra dos muros de Jerusalém por Nabucodonosor (Jr 39:2; 52:6); visão de Ezequiel junto ao rio Quebar (Ez 1:1).',
-    ref: { book: 26, ch: 8, v: 14, label: 'Ez 8:14' },
-    searchRegex: /\b(?:tamuz|quarto\s+m[eê]s|m[eê]s\s+quarto)\b/i
-  },
-  {
-    num: 5, civilNum: 11, name: 'Abe', modern: 'Jul–Ago', season: 'Verão (seco)',
-    climate: 'Mês mais quente e seco do ano',
-    agri: 'Vindima (colheita principal de uvas)', color: '#ea580c',
-    feasts: [],
-    ntFulfillment: '—',
-    events: 'Morte de Arão no monte Hor (Nm 33:38); destruição do Templo de Salomão (2Rs 25:8); chegada de Esdras a Jerusalém (Ed 7:8).',
-    ref: { book: 15, ch: 7, v: 9, label: 'Ed 7:9' },
-    searchRegex: /\b(?:quinto\s+m[eê]s|m[eê]s\s+quinto)\b/i
-  },
-  {
-    num: 6, civilNum: 12, name: 'Elul', modern: 'Ago–Set', season: 'Verão (seco)',
-    climate: 'Quente e seco; noites começam a refrescar',
-    agri: 'Colheita de tâmaras, romãs e figos de verão', color: '#f59e0b',
-    feasts: [],
-    ntFulfillment: '—',
-    events: 'Conclusão dos muros de Jerusalém por Neemias em 52 dias (Ne 6:15); retomada da obra do Templo com Ageu (Ag 1:15).',
-    ref: { book: 16, ch: 6, v: 15, label: 'Ne 6:15' },
-    searchRegex: /\b(?:elul|sexto\s+m[eê]s|m[eê]s\s+sexto)\b/i
-  },
-  {
-    num: 7, civilNum: 1, name: 'Tisri (Etanim)', modern: 'Set–Out', season: 'Outono',
-    climate: 'Transição para o outono; primeiras nuvens',
-    agri: 'Colheita de azeitonas; início da aragem', color: '#e11d48',
-    feasts: ['Trombetas (1)', 'Dia da Expiação (10)', 'Tabernáculos (15–21)', 'Oitavo Dia (22)'],
-    ntFulfillment: 'Aponta para a volta de Cristo (trombeta), purificação definitiva (Hb 9) e habitação eterna de Deus com os homens (Ap 21:3).',
-    events: 'Dedicação do Templo de Salomão (1Rs 8:2); leitura pública da Lei por Esdras (Ne 8:1–18); Jesus clama sobre a água viva (Jo 7:37).',
-    ref: { book: 3, ch: 23, v: 24, label: 'Lv 23:24–43' },
-    searchRegex: /\b(?:tisri|etanim|s[eé]timo\s+m[eê]s|m[eê]s\s+s[eé]timo|trombetas|expia[çc][ãa]o|tabern[áa]culos|cabanas)\b/i
-  },
-  {
-    num: 8, civilNum: 2, name: 'Hesvã (Bul)', modern: 'Out–Nov', season: 'Outono',
-    climate: 'Início das chuvas temporãs (outono)',
-    agri: 'Plantio de trigo e cevada', color: '#7c3aed',
-    feasts: [],
-    ntFulfillment: '—',
-    events: 'Conclusão do Templo de Salomão após 7 anos (1Rs 6:38); festa alternativa criada por Jeroboão I em Betel (1Rs 12:32).',
-    ref: { book: 11, ch: 6, v: 38, label: '1Rs 6:38' },
-    searchRegex: /\b(?:hesv[ãa]|bul|oitavo\s+m[eê]s|m[eê]s\s+oitavo)\b/i
-  },
-  {
-    num: 9, civilNum: 3, name: 'Quisleu', modern: 'Nov–Dez', season: 'Inverno (chuvoso)',
-    climate: 'Frio e chuvoso',
-    agri: 'Crescimento inicial dos cereais de inverno', color: '#4f46e5',
-    feasts: ['Dedicação / Hanukkah (25)'],
-    ntFulfillment: 'Jesus ensina no pórtico de Salomão durante a Festa da Dedicação declarando-se um com o Pai (Jo 10:22–30).',
-    events: 'Rei Jeoaquim queima o rolo de Jeremias (Jr 36:9,22); Neemias recebe notícias de Jerusalém em Susã (Ne 1:1).',
-    ref: { book: 43, ch: 10, v: 22, label: 'Jo 10:22' },
-    searchRegex: /\b(?:quisleu|nono\s+m[eê]s|m[eê]s\s+nono|festa\s+da\s+dedica[çc][ãa]o)\b/i
-  },
-  {
-    num: 10, civilNum: 4, name: 'Tebete', modern: 'Dez–Jan', season: 'Inverno (chuvoso)',
-    climate: 'Mês mais frio; neve ocasional em Jerusalém',
-    agri: 'Chuvas fortes sustentam as lavouras', color: '#2563eb',
-    feasts: [],
-    ntFulfillment: '—',
-    events: 'Início do cerco final de Nabucodonosor a Jerusalém (2Rs 25:1; Ez 24:1); Ester é levada ao palácio de Assuero (Et 2:16).',
-    ref: { book: 17, ch: 2, v: 16, label: 'Et 2:16' },
-    searchRegex: /\b(?:tebete|d[eé]cimo\s+m[eê]s|m[eê]s\s+d[eé]cimo)\b/i
-  },
-  {
-    num: 11, civilNum: 5, name: 'Sebate', modern: 'Jan–Fev', season: 'Inverno (chuvoso)',
-    climate: 'Frio e chuvas contínuas',
-    agri: 'Florescimento das amendoeiras', color: '#0284c7',
-    feasts: [],
-    ntFulfillment: '—',
-    events: 'Discursos finais de Moisés em Deuteronômio (Dt 1:3); oito visões noturnas do profeta Zacarias (Zc 1:7).',
-    ref: { book: 38, ch: 1, v: 7, label: 'Zc 1:7' },
-    searchRegex: /\b(?:sebate|und[eé]cimo\s+m[eê]s|d[eé]cimo\s+primeiro\s+m[eê]s)\b/i
-  },
-  {
-    num: 12, civilNum: 6, name: 'Adar', modern: 'Fev–Mar', season: 'Inverno / Primavera',
-    climate: 'Chuvas tardias; transição para a primavera',
-    agri: 'Colheita de cítricos e preparação da cevada', color: '#0891b2',
-    feasts: ['Purim (14–15)'],
-    ntFulfillment: 'Celebra a providência fiel de Deus preservando a linhagem pela qual viria o Messias.',
-    events: 'Conclusão do Segundo Templo (Ed 6:15); livramento dos judeus e instituição de Purim (Et 9:1–22).',
-    ref: { book: 17, ch: 9, v: 21, label: 'Et 9:21' },
-    searchRegex: /\b(?:adar|duod[eé]cimo\s+m[eê]s|d[eé]cimo\s+segundo\s+m[eê]s|purim)\b/i
-  }
-];
-
-const FEAST_PERIOD_FILTERS = [
-  { id: 'all', label: 'Todas', color: '#2561a0' },
-  { id: 'weekly', label: 'Semanal', color: '#2563eb' },
-  { id: 'monthly', label: 'Mensal', color: '#0284c7' },
-  { id: 'annual', label: 'Anuais', color: '#059669' },
-  { id: 'multiyear', label: 'Plurianuais (7 / 50 anos)', color: '#7c3aed' }
-];
-
-const ALL_SACRED_TIMES = [
-  { period: 'weekly', freq: 'Semanal (7º dia)', color: '#2563eb', name: 'Sábado (Shabbat)', date: 'Sexta pôr do sol → Sábado pôr do sol', meaning: 'Descanso sagrado, memorial da Criação (Êx 20:11) e da libertação do Egito (Dt 5:15); aponta para o descanso em Cristo (Hb 4).', ref: { book: 3, ch: 23, v: 3, label: 'Lv 23:3' } },
-  { period: 'monthly', freq: 'Mensal (1º dia do mês)', color: '#0284c7', name: 'Festa da Lua Nova (Rosh Chodesh)', date: '1º dia de cada mês lunar', meaning: 'Consagração do novo mês com toque de trombetas de prata e ofertas especiais; sombra das coisas futuras em Cristo (Cl 2:16).', ref: { book: 4, ch: 28, v: 11, label: 'Nm 28:11–15' } },
-  { period: 'annual', freq: 'Anual (Primavera)', color: '#059669', name: 'Páscoa (Pesach)', date: '14 de Nisã (ao entardecer)', meaning: 'Memorial do cordeiro pascal e do livramento da escravidão no Egito; cumprida na crucificação de Cristo (1Co 5:7).', ref: { book: 3, ch: 23, v: 5, label: 'Lv 23:5' } },
-  { period: 'annual', freq: 'Anual (Primavera • 7 dias)', color: '#059669', name: 'Festa dos Pães Asmos (Matzot)', date: '15–21 de Nisã (1ª peregrinação)', meaning: 'Sete dias sem fermento celebrando a saída apressada e a pureza de vida diante de Deus (1Co 5:8).', ref: { book: 3, ch: 23, v: 6, label: 'Lv 23:6–8' } },
-  { period: 'annual', freq: 'Anual (Primavera)', color: '#059669', name: 'Festa das Primícias (Bikkurim)', date: '16 de Nisã (dia após o sábado)', meaning: 'Apresentação do primeiro feixe da colheita de cevada; cumprida na Ressurreição de Jesus, primícias dos que dormem (1Co 15:20).', ref: { book: 3, ch: 23, v: 10, label: 'Lv 23:10–14' } },
-  { period: 'annual', freq: 'Anual (Suplementar)', color: '#10b981', name: 'Segunda Páscoa (Pesach Sheni)', date: '14 de Iar (2º mês)', meaning: 'Provisão misericordiosa para quem estivesse em viagem distante ou impuro no 1º mês poder celebrar a Páscoa.', ref: { book: 4, ch: 9, v: 10, label: 'Nm 9:10–11' } },
-  { period: 'annual', freq: 'Anual (Verão • 50º dia)', color: '#0d9488', name: 'Pentecostes / Semanas (Shavuot)', date: '6 de Sivã (2ª peregrinação)', meaning: 'Ação de graças pela colheita do trigo (50 dias após Primícias); cumprida no derramamento do Espírito Santo (At 2:1–4).', ref: { book: 3, ch: 23, v: 15, label: 'Lv 23:15–21' } },
-  { period: 'annual', freq: 'Anual (Outono)', color: '#e11d48', name: 'Festa das Trombetas (Yom Teruah)', date: '1 de Tisri (Ano Novo Civil)', meaning: 'Convocação solene com toque de shofar inaugurando o 7º mês; ecoa o toque da última trombeta na volta de Cristo (1Ts 4:16).', ref: { book: 3, ch: 23, v: 24, label: 'Lv 23:24–25' } },
-  { period: 'annual', freq: 'Anual (Outono)', color: '#e11d48', name: 'Dia da Expiação (Yom Kippur)', date: '10 de Tisri', meaning: 'Dia mais solene de jejum e purificação nacional no Santo dos Santos; cumprido de uma vez por todas pelo sangue de Cristo (Hb 9:12).', ref: { book: 3, ch: 23, v: 27, label: 'Lv 23:27–32' } },
-  { period: 'annual', freq: 'Anual (Outono • 7 dias)', color: '#e11d48', name: 'Festa dos Tabernáculos (Sukkot)', date: '15–21 de Tisri (3ª peregrinação)', meaning: 'Habitar em tendas lembrando o cuidado de Deus no deserto e celebrando a colheita final; aponta para Deus habitando com os homens (Ap 21:3).', ref: { book: 3, ch: 23, v: 34, label: 'Lv 23:34–43' } },
-  { period: 'annual', freq: 'Anual (Outono)', color: '#be123c', name: 'Oitavo Dia / Assembleia Solene', date: '22 de Tisri (Shemini Atzeret)', meaning: 'Encerramento festivo após os sete dias dos Tabernáculos; provável cenário do clamor de Jesus sobre rios de água viva (Jo 7:37).', ref: { book: 3, ch: 23, v: 36, label: 'Lv 23:36; Jo 7:37' } },
-  { period: 'annual', freq: 'Anual (Inverno • 8 dias)', color: '#4f46e5', name: 'Festa da Dedicação (Hanukkah)', date: '25 de Quisleu (pós-exílica)', meaning: 'Celebrava a purificação e rededicação do Templo (164 a.C.); mencionada no NT quando Jesus ensinou no pórtico de Salomão.', ref: { book: 43, ch: 10, v: 22, label: 'Jo 10:22–23' } },
-  { period: 'annual', freq: 'Anual (Inverno/Primavera)', color: '#0891b2', name: 'Festa de Purim (Sortes)', date: '14–15 de Adar (pós-exílica)', meaning: 'Instituída por Ester e Mardoqueu em memória do livramento providencial dos judeus no Império Persa.', ref: { book: 17, ch: 9, v: 20, label: 'Et 9:20–28' } },
-  { period: 'multiyear', freq: 'A cada 7 anos', color: '#7c3aed', name: 'Ano Sabático (Shemitá)', date: '7º ano agrícola completo', meaning: 'Descanso obrigatório da terra (sem semear nem podar), remissão de dívidas entre israelitas, libertação de servos e leitura pública da Lei.', ref: { book: 3, ch: 25, v: 2, label: 'Lv 25:2–7; Dt 15:1' } },
-  { period: 'multiyear', freq: 'A cada 50 anos (7×7 + 1)', color: '#9333ea', name: 'Ano do Jubileu (Yovel)', date: '50º ano (proclamado em 10 de Tisri)', meaning: 'Toque da trombeta em toda a terra: liberdade a todos os habitantes, perdão de dívidas e devolução das terras às famílias originais; ecoa o "ano aceitável do Senhor" em Lc 4:19.', ref: { book: 3, ch: 25, v: 8, label: 'Lv 25:8–17' } }
-];
+// Conteúdo no módulo de Aplicações ConteudoVisual.ebapp (fora do app).
+let JEWISH_MONTHS = null;
+let FEAST_PERIOD_FILTERS = null;
+let ALL_SACRED_TIMES = null;
 
 function polarToCartesian(cx, cy, r, angleDeg) {
   const rad = ((angleDeg - 90) * Math.PI) / 180;
@@ -207,7 +64,7 @@ function buildGroupOptgroupsHtml(selectedId) {
   `).join('');
 }
 
-export function renderFeastsTab(containerEl, {
+function renderFeastsTabInner(containerEl, {
   onNavigateVerse = null,
   docked = false,
   registerTopControls = null,
@@ -776,3 +633,11 @@ export function renderFeastsTab(containerEl, {
 }
 
 // FIM visual-studio-feasts.js
+export function renderFeastsTab(containerEl, opts = {}) {
+  if (!containerEl) return () => {};
+  if (JEWISH_MONTHS) return renderFeastsTabInner(containerEl, opts);
+  return mountEbAppGate(containerEl, 'conteudo-visual', async () => {
+    const d = await loadEbAppJson('conteudo-visual', 'feasts');
+    JEWISH_MONTHS = d.JEWISH_MONTHS; JEWISH_MONTHS.forEach((m) => { if (m.searchRegexSource) m.searchRegex = new RegExp(m.searchRegexSource, m.searchRegexFlags || 'i'); }); FEAST_PERIOD_FILTERS = d.FEAST_PERIOD_FILTERS; ALL_SACRED_TIMES = d.ALL_SACRED_TIMES;
+  }, () => renderFeastsTabInner(containerEl, opts));
+}

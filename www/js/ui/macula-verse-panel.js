@@ -3364,7 +3364,7 @@ export function openMaculaVersePanel({
         <div style="color:var(--text-muted);font-size:12px;margin-top:8px;">
           Fonte: ACAI © 2025 Mission Mutual; dados ACAI © 2024 BiblioNexus — CC BY-SA 4.0.
           Entidades completas (fauna, flora, objetos e costumes, deidades, termos-chave) no
-          Estúdio Visual → Entidades ACAI; pessoas, lugares e grupos só como complemento
+          Dicionário, pelo módulo ACAI_PT_ARC.dct.mybible; pessoas, lugares e grupos só como complemento
           marcado, sem duplicar as bases atuais. Sem tradução em tempo de execução.
         </div>`;
     }

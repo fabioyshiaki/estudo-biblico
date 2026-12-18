@@ -1,118 +1,11 @@
 import { normalizeWordKey } from '../formats/analytics-service.js';
 import { escapeHtml } from './visual-studio-renderers.js';
+import { loadEbAppJson, mountEbAppGate } from '../formats/ebapp.js';
 
-const HARMONY_PERIODS = [
-  { id: 'all', label: 'Todos os períodos' },
-  { id: 'birth', label: 'Nascimento e Infância' },
-  { id: 'prep', label: 'Preparação e Início' },
-  { id: 'galilee', label: 'Ministério na Galileia' },
-  { id: 'north', label: 'Retiros e Ensino aos Doze' },
-  { id: 'judea', label: 'Caminho para Jerusalém (Judeia/Pereia)' },
-  { id: 'passion', label: 'Semana da Paixão' },
-  { id: 'resurrection', label: 'Ressurreição e Ascensão' }
-];
-
-const GOSPEL_META = [
-  { key: 'mt', book: 40, name: 'Mateus', abbr: 'Mt', color: '#2563eb' },
-  { key: 'mc', book: 41, name: 'Marcos', abbr: 'Mc', color: '#0d9488' },
-  { key: 'lc', book: 42, name: 'Lucas', abbr: 'Lc', color: '#d97706' },
-  { key: 'jo', book: 43, name: 'João', abbr: 'Jo', color: '#e11d48' }
-];
-
-// core: true indica que o evento também aparece na Lista Essencial (resumida)
-const HARMONY_EVENTS = [
-  // NASCIMENTO E INFÂNCIA
-  { core: true, period: 'birth', title: 'Prólogo: O Verbo eterno se fez carne', mt: null, mc: null, lc: null, jo: { ch: 1, v: 1, label: '1:1–18' } },
-  { core: false, period: 'birth', title: 'Prólogo de Lucas a Teófilo', mt: null, mc: null, lc: { ch: 1, v: 1, label: '1:1–4' }, jo: null },
-  { core: false, period: 'birth', title: 'Anúncio do nascimento de João Batista a Zacarias', mt: null, mc: null, lc: { ch: 1, v: 5, label: '1:5–25' }, jo: null },
-  { core: false, period: 'birth', title: 'Anunciação a Maria e visita a Isabel (Magnificat)', mt: null, mc: null, lc: { ch: 1, v: 26, label: '1:26–56' }, jo: null },
-  { core: false, period: 'birth', title: 'Nascimento de João Batista (Benedictus)', mt: null, mc: null, lc: { ch: 1, v: 57, label: '1:57–80' }, jo: null },
-  { core: true, period: 'birth', title: 'Genealogia de Jesus', mt: { ch: 1, v: 1, label: '1:1–17' }, mc: null, lc: { ch: 3, v: 23, label: '3:23–38' }, jo: null },
-  { core: true, period: 'birth', title: 'Nascimento de Jesus em Belém e pastores', mt: { ch: 1, v: 18, label: '1:18–25' }, mc: null, lc: { ch: 2, v: 1, label: '2:1–20' }, jo: null },
-  { core: false, period: 'birth', title: 'Apresentação no Templo (Simeão e Ana)', mt: null, mc: null, lc: { ch: 2, v: 21, label: '2:21–38' }, jo: null },
-  { core: true, period: 'birth', title: 'Visita dos magos, fuga para o Egito e retorno a Nazaré', mt: { ch: 2, v: 1, label: '2:1–23' }, mc: null, lc: null, jo: null },
-  { core: true, period: 'birth', title: 'Jesus aos 12 anos no Templo', mt: null, mc: null, lc: { ch: 2, v: 41, label: '2:41–52' }, jo: null },
-
-  // PREPARAÇÃO E INÍCIO
-  { core: true, period: 'prep', title: 'Ministério de João Batista no deserto', mt: { ch: 3, v: 1, label: '3:1–12' }, mc: { ch: 1, v: 1, label: '1:1–8' }, lc: { ch: 3, v: 1, label: '3:1–18' }, jo: { ch: 1, v: 19, label: '1:19–28' } },
-  { core: true, period: 'prep', title: 'Batismo de Jesus no rio Jordão', mt: { ch: 3, v: 13, label: '3:13–17' }, mc: { ch: 1, v: 9, label: '1:9–11' }, lc: { ch: 3, v: 21, label: '3:21–22' }, jo: { ch: 1, v: 29, label: '1:29–34' } },
-  { core: true, period: 'prep', title: 'Tentação de Jesus no deserto', mt: { ch: 4, v: 1, label: '4:1–11' }, mc: { ch: 1, v: 12, label: '1:12–13' }, lc: { ch: 4, v: 1, label: '4:1–13' }, jo: null },
-  { core: true, period: 'prep', title: 'Bodas de Caná (água em vinho)', mt: null, mc: null, lc: null, jo: { ch: 2, v: 1, label: '2:1–11' } },
-  { core: false, period: 'prep', title: 'Primeira purificação do Templo', mt: null, mc: null, lc: null, jo: { ch: 2, v: 13, label: '2:13–25' } },
-  { core: true, period: 'prep', title: 'Conversa com Nicodemos (Novo Nascimento)', mt: null, mc: null, lc: null, jo: { ch: 3, v: 1, label: '3:1–21' } },
-  { core: false, period: 'prep', title: 'A mulher samaritana no poço de Sicar', mt: null, mc: null, lc: null, jo: { ch: 4, v: 1, label: '4:1–42' } },
-  { core: false, period: 'prep', title: 'Cura do filho do oficial do rei', mt: null, mc: null, lc: null, jo: { ch: 4, v: 46, label: '4:46–54' } },
-
-  // MINISTÉRIO NA GALILEIA
-  { core: false, period: 'galilee', title: 'Rejeição inicial na sinagoga de Nazaré', mt: null, mc: null, lc: { ch: 4, v: 16, label: '4:16–30' }, jo: null },
-  { core: true, period: 'galilee', title: 'Chamado dos primeiros discípulos pescadores', mt: { ch: 4, v: 18, label: '4:18–22' }, mc: { ch: 1, v: 16, label: '1:16–20' }, lc: { ch: 5, v: 1, label: '5:1–11' }, jo: { ch: 1, v: 35, label: '1:35–51' } },
-  { core: false, period: 'galilee', title: 'Dia de curas em Cafarnaum (sogra de Pedro)', mt: { ch: 8, v: 14, label: '8:14–17' }, mc: { ch: 1, v: 21, label: '1:21–34' }, lc: { ch: 4, v: 31, label: '4:31–41' }, jo: null },
-  { core: false, period: 'galilee', title: 'Purificação de um leproso', mt: { ch: 8, v: 1, label: '8:1–4' }, mc: { ch: 1, v: 40, label: '1:40–45' }, lc: { ch: 5, v: 12, label: '5:12–16' }, jo: null },
-  { core: false, period: 'galilee', title: 'Paralítico descido pelo telhado', mt: { ch: 9, v: 1, label: '9:1–8' }, mc: { ch: 2, v: 1, label: '2:1–12' }, lc: { ch: 5, v: 17, label: '5:17–26' }, jo: null },
-  { core: false, period: 'galilee', title: 'Chamado de Mateus (Levi) e questão do jejum', mt: { ch: 9, v: 9, label: '9:9–17' }, mc: { ch: 2, v: 13, label: '2:13–22' }, lc: { ch: 5, v: 27, label: '5:27–39' }, jo: null },
-  { core: false, period: 'galilee', title: 'Paralítico no tanque de Betesda', mt: null, mc: null, lc: null, jo: { ch: 5, v: 1, label: '5:1–47' } },
-  { core: false, period: 'galilee', title: 'Controvérsias sobre o Sábado (espigas e mão seca)', mt: { ch: 12, v: 1, label: '12:1–14' }, mc: { ch: 2, v: 23, label: '2:23–3:6' }, lc: { ch: 6, v: 1, label: '6:1–11' }, jo: null },
-  { core: false, period: 'galilee', title: 'Escolha dos Doze Apóstolos', mt: { ch: 10, v: 1, label: '10:1–4' }, mc: { ch: 3, v: 13, label: '3:13–19' }, lc: { ch: 6, v: 12, label: '6:12–16' }, jo: null },
-  { core: true, period: 'galilee', title: 'Sermão do Monte / Sermão da Planície', mt: { ch: 5, v: 1, label: '5:1–7:29' }, mc: null, lc: { ch: 6, v: 20, label: '6:20–49' }, jo: null },
-  { core: false, period: 'galilee', title: 'Cura do servo do centurião romano', mt: { ch: 8, v: 5, label: '8:5–13' }, mc: null, lc: { ch: 7, v: 1, label: '7:1–10' }, jo: null },
-  { core: false, period: 'galilee', title: 'Ressurreição do filho da viúva de Naim', mt: null, mc: null, lc: { ch: 7, v: 11, label: '7:11–17' }, jo: null },
-  { core: false, period: 'galilee', title: 'Mensageiros de João Batista preso', mt: { ch: 11, v: 2, label: '11:2–19' }, mc: null, lc: { ch: 7, v: 18, label: '7:18–35' }, jo: null },
-  { core: false, period: 'galilee', title: 'Mulher pecadora unge os pés de Jesus', mt: null, mc: null, lc: { ch: 7, v: 36, label: '7:36–50' }, jo: null },
-  { core: false, period: 'galilee', title: 'Acusação de Belzebu e pecado imperdoável', mt: { ch: 12, v: 22, label: '12:22–37' }, mc: { ch: 3, v: 20, label: '3:20–30' }, lc: { ch: 11, v: 14, label: '11:14–23' }, jo: null },
-  { core: true, period: 'galilee', title: 'Parábola do Semeador e Parábolas do Reino', mt: { ch: 13, v: 1, label: '13:1–52' }, mc: { ch: 4, v: 1, label: '4:1–34' }, lc: { ch: 8, v: 4, label: '8:4–18' }, jo: null },
-  { core: true, period: 'galilee', title: 'Jesus acalma a tempestade no mar', mt: { ch: 8, v: 23, label: '8:23–27' }, mc: { ch: 4, v: 35, label: '4:35–41' }, lc: { ch: 8, v: 22, label: '8:22–25' }, jo: null },
-  { core: false, period: 'galilee', title: 'Endemoninhado gadareno (Legião)', mt: { ch: 8, v: 28, label: '8:28–34' }, mc: { ch: 5, v: 1, label: '5:1–20' }, lc: { ch: 8, v: 26, label: '8:26–39' }, jo: null },
-  { core: false, period: 'galilee', title: 'Filha de Jairo e mulher com fluxo de sangue', mt: { ch: 9, v: 18, label: '9:18–26' }, mc: { ch: 5, v: 21, label: '5:21–43' }, lc: { ch: 8, v: 40, label: '8:40–56' }, jo: null },
-  { core: false, period: 'galilee', title: 'Envio missionário dos Doze', mt: { ch: 10, v: 5, label: '10:5–42' }, mc: { ch: 6, v: 7, label: '6:7–13' }, lc: { ch: 9, v: 1, label: '9:1–6' }, jo: null },
-  { core: false, period: 'galilee', title: 'Morte de João Batista por Herodes Antipas', mt: { ch: 14, v: 1, label: '14:1–12' }, mc: { ch: 6, v: 14, label: '6:14–29' }, lc: { ch: 9, v: 7, label: '9:7–9' }, jo: null },
-  { core: true, period: 'galilee', title: 'Multiplicação dos 5 pães e 2 peixes (5 mil)', mt: { ch: 14, v: 13, label: '14:13–21' }, mc: { ch: 6, v: 30, label: '6:30–44' }, lc: { ch: 9, v: 10, label: '9:10–17' }, jo: { ch: 6, v: 1, label: '6:1–15' } },
-  { core: true, period: 'galilee', title: 'Jesus anda sobre as águas', mt: { ch: 14, v: 22, label: '14:22–33' }, mc: { ch: 6, v: 45, label: '6:45–52' }, lc: null, jo: { ch: 6, v: 16, label: '6:16–21' } },
-  { core: false, period: 'galilee', title: 'Discurso do Pão da Vida em Cafarnaum', mt: null, mc: null, lc: null, jo: { ch: 6, v: 22, label: '6:22–71' } },
-
-  // RETIROS E ENSINO AOS DOZE
-  { core: false, period: 'north', title: 'Tradição dos anciãos e pureza interior', mt: { ch: 15, v: 1, label: '15:1–20' }, mc: { ch: 7, v: 1, label: '7:1–23' }, lc: null, jo: null },
-  { core: false, period: 'north', title: 'Fé da mulher siro-fenícia (cananeia)', mt: { ch: 15, v: 21, label: '15:21–28' }, mc: { ch: 7, v: 24, label: '7:24–30' }, lc: null, jo: null },
-  { core: false, period: 'north', title: 'Multiplicação para 4 mil em Decápolis', mt: { ch: 15, v: 32, label: '15:32–39' }, mc: { ch: 8, v: 1, label: '8:1–10' }, lc: null, jo: null },
-  { core: true, period: 'north', title: 'Confissão de Pedro em Cesareia de Filipe', mt: { ch: 16, v: 13, label: '16:13–20' }, mc: { ch: 8, v: 27, label: '8:27–30' }, lc: { ch: 9, v: 18, label: '9:18–21' }, jo: { ch: 6, v: 68, label: '6:68–69' } },
-  { core: false, period: 'north', title: 'Primeiro anúncio da morte e ressurreição', mt: { ch: 16, v: 21, label: '16:21–28' }, mc: { ch: 8, v: 31, label: '8:31–9:1' }, lc: { ch: 9, v: 22, label: '9:22–27' }, jo: null },
-  { core: true, period: 'north', title: 'Transfiguração no monte', mt: { ch: 17, v: 1, label: '17:1–13' }, mc: { ch: 9, v: 2, label: '9:2–13' }, lc: { ch: 9, v: 28, label: '9:28–36' }, jo: null },
-  { core: false, period: 'north', title: 'Cura do menino lunático/endemoninhado', mt: { ch: 17, v: 14, label: '17:14–21' }, mc: { ch: 9, v: 14, label: '9:14–29' }, lc: { ch: 9, v: 37, label: '9:37–43' }, jo: null },
-  { core: false, period: 'north', title: 'Quem é o maior no Reino e perdão fraterno', mt: { ch: 18, v: 1, label: '18:1–35' }, mc: { ch: 9, v: 33, label: '9:33–50' }, lc: { ch: 9, v: 46, label: '9:46–50' }, jo: null },
-
-  // CAMINHO PARA JERUSALÉM (JUDEIA / PEREIA)
-  { core: false, period: 'judea', title: 'Jesus na Festa dos Tabernáculos (Água Viva e Luz)', mt: null, mc: null, lc: null, jo: { ch: 7, v: 1, label: '7:1–8:59' } },
-  { core: false, period: 'judea', title: 'Cura do cego de nascença (Siloé) e Bom Pastor', mt: null, mc: null, lc: null, jo: { ch: 9, v: 1, label: '9:1–10:21' } },
-  { core: false, period: 'judea', title: 'Envio dos Setenta e Dois discípulos', mt: null, mc: null, lc: { ch: 10, v: 1, label: '10:1–24' }, jo: null },
-  { core: true, period: 'judea', title: 'Parábola do Bom Samaritano', mt: null, mc: null, lc: { ch: 10, v: 25, label: '10:25–37' }, jo: null },
-  { core: false, period: 'judea', title: 'Marta e Maria em Betânia', mt: null, mc: null, lc: { ch: 10, v: 38, label: '10:38–42' }, jo: null },
-  { core: true, period: 'judea', title: 'Parábolas da Ovelha, Dracma e Filho Pródigo', mt: { ch: 18, v: 12, label: '18:12–14' }, mc: null, lc: { ch: 15, v: 1, label: '15:1–32' }, jo: null },
-  { core: true, period: 'judea', title: 'Ressurreição de Lázaro em Betânia', mt: null, mc: null, lc: null, jo: { ch: 11, v: 1, label: '11:1–44' } },
-  { core: false, period: 'judea', title: 'Cura dos dez leprosos', mt: null, mc: null, lc: { ch: 17, v: 11, label: '17:11–19' }, jo: null },
-  { core: false, period: 'judea', title: 'Jesus abençoa as crianças', mt: { ch: 19, v: 13, label: '19:13–15' }, mc: { ch: 10, v: 13, label: '10:13–16' }, lc: { ch: 18, v: 15, label: '18:15–17' }, jo: null },
-  { core: true, period: 'judea', title: 'O jovem rico', mt: { ch: 19, v: 16, label: '19:16–30' }, mc: { ch: 10, v: 17, label: '10:17–31' }, lc: { ch: 18, v: 18, label: '18:18–30' }, jo: null },
-  { core: false, period: 'judea', title: 'Cura do cego Bartimeu em Jericó', mt: { ch: 20, v: 29, label: '20:29–34' }, mc: { ch: 10, v: 46, label: '10:46–52' }, lc: { ch: 18, v: 35, label: '18:35–43' }, jo: null },
-  { core: true, period: 'judea', title: 'Encontro com Zaqueu em Jericó', mt: null, mc: null, lc: { ch: 19, v: 1, label: '19:1–10' }, jo: null },
-
-  // SEMANA DA PAIXÃO
-  { core: false, period: 'passion', title: 'Unção de Jesus em Betânia por Maria', mt: { ch: 26, v: 6, label: '26:6–13' }, mc: { ch: 14, v: 3, label: '14:3–9' }, lc: null, jo: { ch: 12, v: 1, label: '12:1–8' } },
-  { core: true, period: 'passion', title: 'Entrada triunfal em Jerusalém', mt: { ch: 21, v: 1, label: '21:1–11' }, mc: { ch: 11, v: 1, label: '11:1–11' }, lc: { ch: 19, v: 28, label: '19:28–40' }, jo: { ch: 12, v: 12, label: '12:12–19' } },
-  { core: true, period: 'passion', title: 'Purificação do Templo', mt: { ch: 21, v: 12, label: '21:12–17' }, mc: { ch: 11, v: 15, label: '11:15–19' }, lc: { ch: 19, v: 45, label: '19:45–48' }, jo: { ch: 2, v: 13, label: '2:13–22' } },
-  { core: false, period: 'passion', title: 'Debates no Templo (Tributo a César e Maior Mandamento)', mt: { ch: 22, v: 15, label: '22:15–46' }, mc: { ch: 12, v: 13, label: '12:13–37' }, lc: { ch: 20, v: 20, label: '20:20–44' }, jo: null },
-  { core: false, period: 'passion', title: 'Sermão Profético (Monte das Oliveiras)', mt: { ch: 24, v: 1, label: '24:1–25:46' }, mc: { ch: 13, v: 1, label: '13:1–37' }, lc: { ch: 21, v: 5, label: '21:5–36' }, jo: null },
-  { core: true, period: 'passion', title: 'Última Ceia / Lava-pés e Discurso do Cenáculo', mt: { ch: 26, v: 17, label: '26:17–30' }, mc: { ch: 14, v: 12, label: '14:12–26' }, lc: { ch: 22, v: 7, label: '22:7–23' }, jo: { ch: 13, v: 1, label: '13:1–17:26' } },
-  { core: true, period: 'passion', title: 'Agonia no Getsêmani e prisão de Jesus', mt: { ch: 26, v: 36, label: '26:36–56' }, mc: { ch: 14, v: 32, label: '14:32–52' }, lc: { ch: 22, v: 39, label: '22:39–53' }, jo: { ch: 18, v: 1, label: '18:1–12' } },
-  { core: false, period: 'passion', title: 'Julgamento no Sinédrio e negação de Pedro', mt: { ch: 26, v: 57, label: '26:57–75' }, mc: { ch: 14, v: 53, label: '14:53–72' }, lc: { ch: 22, v: 54, label: '22:54–71' }, jo: { ch: 18, v: 13, label: '18:13–27' } },
-  { core: true, period: 'passion', title: 'Julgamento diante de Pilatos (e Herodes em Lc)', mt: { ch: 27, v: 11, label: '27:11–26' }, mc: { ch: 15, v: 1, label: '15:1–15' }, lc: { ch: 23, v: 1, label: '23:1–25' }, jo: { ch: 18, v: 28, label: '18:28–19:16' } },
-  { core: true, period: 'passion', title: 'Crucificação e morte no Gólgota', mt: { ch: 27, v: 32, label: '27:32–56' }, mc: { ch: 15, v: 21, label: '15:21–41' }, lc: { ch: 23, v: 26, label: '23:26–49' }, jo: { ch: 19, v: 17, label: '19:17–37' } },
-  { core: true, period: 'passion', title: 'Sepultamento no túmulo de José de Arimateia', mt: { ch: 27, v: 57, label: '27:57–61' }, mc: { ch: 15, v: 42, label: '15:42–47' }, lc: { ch: 23, v: 50, label: '23:50–56' }, jo: { ch: 19, v: 38, label: '19:38–42' } },
-
-  // RESSURREIÇÃO E ASCENSÃO
-  { core: true, period: 'resurrection', title: 'Túmulo vazio e anúncio da ressurreição', mt: { ch: 28, v: 1, label: '28:1–10' }, mc: { ch: 16, v: 1, label: '16:1–8' }, lc: { ch: 24, v: 1, label: '24:1–12' }, jo: { ch: 20, v: 1, label: '20:1–18' } },
-  { core: true, period: 'resurrection', title: 'Caminho de Emaús', mt: null, mc: { ch: 16, v: 12, label: '16:12–13' }, lc: { ch: 24, v: 13, label: '24:13–35' }, jo: null },
-  { core: false, period: 'resurrection', title: 'Aparições aos discípulos em Jerusalém (e Tomé)', mt: null, mc: { ch: 16, v: 14, label: '16:14' }, lc: { ch: 24, v: 36, label: '24:36–43' }, jo: { ch: 20, v: 19, label: '20:19–29' } },
-  { core: true, period: 'resurrection', title: 'Grande Comissão / Restauração de Pedro na Galileia', mt: { ch: 28, v: 16, label: '28:16–20' }, mc: { ch: 16, v: 15, label: '16:15–18' }, lc: { ch: 24, v: 44, label: '24:44–49' }, jo: { ch: 21, v: 1, label: '21:1–25' } },
-  { core: false, period: 'resurrection', title: 'Ascensão de Jesus aos céus', mt: null, mc: { ch: 16, v: 19, label: '16:19–20' }, lc: { ch: 24, v: 50, label: '24:50–53' }, jo: null }
-];
+// Conteúdo no módulo de Aplicações ConteudoVisual.ebapp (fora do app).
+let HARMONY_PERIODS = null;
+let GOSPEL_META = null;
+let HARMONY_EVENTS = null;
 
 function getCoverageType(ev) {
   const cnt = [ev.mt, ev.mc, ev.lc, ev.jo].filter(Boolean).length;
@@ -269,7 +162,7 @@ function buildParallelsFlowSvgHtml(events, selectedIdx) {
   `;
 }
 
-export function renderHarmonyTab(containerEl, {
+function renderHarmonyTabInner(containerEl, {
   onNavigateVerse = null,
   docked = false,
   registerTopControls = null,
@@ -540,3 +433,11 @@ export function renderHarmonyTab(containerEl, {
 }
 
 // FIM visual-studio-harmony.js
+export function renderHarmonyTab(containerEl, opts = {}) {
+  if (!containerEl) return () => {};
+  if (HARMONY_PERIODS) return renderHarmonyTabInner(containerEl, opts);
+  return mountEbAppGate(containerEl, 'conteudo-visual', async () => {
+    const d = await loadEbAppJson('conteudo-visual', 'harmony');
+    HARMONY_PERIODS = d.HARMONY_PERIODS; GOSPEL_META = d.GOSPEL_META; HARMONY_EVENTS = d.HARMONY_EVENTS;
+  }, () => renderHarmonyTabInner(containerEl, opts));
+}
