@@ -6,6 +6,7 @@
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
+import { loadEbAppJson } from './ebapp.js';
 import { store } from '../core/store.js';
 import {
   CANON_BOOKS,
@@ -260,12 +261,7 @@ export async function ensureBuiltinEpigraphsLoaded() {
 
   builtinLoadPromise = (async () => {
     try {
-      const resp = await fetch('data/epigraphs-pt.json');
-      if (!resp.ok) {
-        builtinCache = { sources: [] };
-        return builtinCache;
-      }
-      const json = await resp.json();
+      const json = await loadEbAppJson('epigrafes', 'dados');
       const sources = Array.isArray(json && json.sources)
         ? json.sources.filter((s) => s && s.id && s.entries && typeof s.entries === 'object')
         : [];

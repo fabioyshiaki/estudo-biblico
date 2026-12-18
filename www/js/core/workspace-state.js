@@ -175,6 +175,16 @@ function loadInitialState() {
     ]) {
       base[key] = mergeSection(DEFAULT_WORKSPACE_DATA[key], parsed[key]);
     }
+    // Aba removida do Estúdio Visual (ex.: Aquifer/ACAI, 18/12/2026) não
+    // ressuscita pelo estado salvo: volta para Palavras & Nuvem na carga.
+    const VALID_VISUAL_TABS = [
+      'words', 'macula', 'translations', 'atlas', 'arcs', 'compare', 'xray',
+      'cooc', 'numq', 'harmony', 'parables', 'miracles', 'prophecies',
+      'feasts', 'converter', 'semantic', 'sacrifices', 'mandamentos'
+    ];
+    if (!VALID_VISUAL_TABS.includes(base.visual_studio.tab)) {
+      base.visual_studio.tab = 'words';
+    }
     return base;
   } catch (err) {
     return base;

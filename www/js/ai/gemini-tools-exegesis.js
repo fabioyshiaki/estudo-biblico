@@ -1,4 +1,5 @@
 import { store } from '../core/store.js';
+import { loadEbAppJson } from '../formats/ebapp.js';
 import { getBookName, formatReference } from '../core/canon.js';
 import { getAdapterForModule } from '../formats/format-registry.js';
 import {
@@ -34,7 +35,7 @@ import {
   analyzeBiblicalNumbers,
   analyzeRhetoricalQuestions
 } from '../formats/numbers-questions-analytics.js';
-import { getLiteraryDivisionsForBook } from '../formats/canon-literary-divisions.js';
+import { getLiteraryDivisionsForBook, ensureLiteraryDivisionsLoaded } from '../formats/canon-literary-divisions.js';
 
 let cachedPropheciesRaw = null;
 
@@ -484,8 +485,9 @@ export async function execAnaliseEstudio(args = {}, { signal = null } = {}) {
 
   if (tipo === 'estrutura_literaria') {
     const bookId = scopeA.book || (store.getState().book || 1);
+    await ensureLiteraryDivisionsLoaded();
     const lit = getLiteraryDivisionsForBook(bookId);
-    if (!lit) return { erro: `Estrutura literária não encontrada para o livro #${bookId}.` };
+    if (!lit) return { erro: 'Estrutura literária indisponível: falta o módulo ConteudoVisual.ebapp em EstudoBiblico/Modulos/Aplicacoes/.' };
     return {
       livro: getBookName(bookId),
       arquitetura: lit.structure,
@@ -638,25 +640,21 @@ export async function execAnaliseEstudio(args = {}, { signal = null } = {}) {
 
 async function ensurePropheciesRaw() {
   if (cachedPropheciesRaw) return cachedPropheciesRaw;
-  for (const url of ['./data/profecias-ptbr.json', 'data/profecias-ptbr.json']) {
-    try {
-      const res = await fetch(url);
-      if (!res.ok) continue;
-      const json = await res.json();
-      const arr = Array.isArray(json) ? json : (Array.isArray(json && json.profecias) ? json.profecias : null);
-      if (arr && arr.length) {
-        cachedPropheciesRaw = arr;
-        return arr;
-      }
-    } catch (err) { /* tenta próximo */ }
-  }
+  try {
+    const json = await loadEbAppJson('profecias', 'dados');
+    const arr = Array.isArray(json) ? json : (Array.isArray(json && json.profecias) ? json.profecias : null);
+    if (arr && arr.length) {
+      cachedPropheciesRaw = arr;
+      return arr;
+    }
+  } catch (err) { /* módulo não instalado */ }
   return [];
 }
 
 export async function execConsultarProfeciasPayne(args = {}) {
   const all = await ensurePropheciesRaw();
   if (!all.length) {
-    return { erro: 'Banco local de profecias traduzidas (www/data/profecias-ptbr.json) não encontrado no aplicativo.' };
+    return { erro: 'Módulo das Profecias (Profecias_PT_ARC.ebapp) não instalado no tablet, em EstudoBiblico/Modulos/Aplicacoes/.' };
   }
 
   const rawQ = String(args.consulta || '').trim();
@@ -719,7 +717,7 @@ export async function execConsultarProfeciasPayne(args = {}) {
   }));
 
   return {
-    fonte: 'Catálogo Payne traduzido pt-BR, padrão ARC (www/data/profecias-ptbr.json)',
+    fonte: 'Catálogo Payne traduzido pt-BR, padrão ARC (módulo Profecias_PT_ARC.ebapp)',
     consulta: rawQ,
     total_base: all.length,
     total_encontradas: scored.length,

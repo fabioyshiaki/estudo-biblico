@@ -129,7 +129,7 @@ export function buildAppContextSnapshot() {
     `- Comentário ativo: ${activeCmt ? (activeCmt.abbr || activeCmt.title || activeCmt.fileName) : 'Nenhum'} (Total instalados: ${cmts.length}${cmtList ? ` -> ${cmtList}${cmts.length > 12 ? '...' : ''}` : ''})`,
     `- Dicionário ativo: ${activeDict ? (activeDict.abbr || activeDict.title || activeDict.fileName) : 'Nenhum'} (Total instalados: ${dicts.length})`,
     `- Banco linguístico MACULA (Clear-Bible 66 livros): ${maculaSummary}`,
-    `- Datasets locais embutidos: Pessoas Theographic (${peopleInfo.count || 0}), Eventos (${eventsInfo.count || 0}), Locais GPS (${placesInfo.totalPlaces || 0}), Fotos Aéreas Dalman 1925 (${aerialInfo.totalPlates || 0}), Referências Cruzadas OpenBible (${xrefInfo.totalLinks || 0}), Catálogo de Profecias Payne traduzido pt-BR padrão ARC (profecias-ptbr.json).`
+    `- Datasets em módulos de Aplicações (.ebapp) instalados: Pessoas Theographic (${peopleInfo.count || 0}), Eventos (${eventsInfo.count || 0}), Locais GPS (${placesInfo.totalPlaces || 0}), Fotos Aéreas Dalman 1925 (${aerialInfo.totalPlates || 0}), Referências Cruzadas OpenBible (${xrefInfo.totalLinks || 0}), Catálogo de Profecias Payne traduzido pt-BR padrão ARC (Profecias_PT_ARC.ebapp).`
   ].join('\n');
 }
 

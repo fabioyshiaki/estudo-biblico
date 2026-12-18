@@ -75,6 +75,16 @@ function getKindMeta(kind) {
       iconChar: ''
     };
   }
+  if (kind === 'application') {
+    return {
+      resourceKind: 'application',
+      formatId: 'eb_app',
+      extLabel: '.ebapp',
+      pluralLabel: 'Aplicação(ões)',
+      browserTitle: 'Navegador manual (Módulos de Aplicações .ebapp)',
+      iconChar: ''
+    };
+  }
   if (kind === 'dictionary') {
     return {
       resourceKind: 'dictionary',
@@ -110,6 +120,7 @@ function resolveInitialKind(initialKind) {
     initialKind === 'library' ||
     initialKind === 'people' ||
     initialKind === 'dictionary' ||
+    initialKind === 'application' ||
     initialKind === 'commentary' ||
     initialKind === 'bible'
   ) {
@@ -352,6 +363,9 @@ export function createSourcesSettingsTab({
               + Biblioteca (PDF/EPUB)
             </button>
           ` : ''}
+          <button type="button" class="${browserOpen && browserKind === 'application' ? 'primary-btn' : 'secondary-btn'}" id="btn-browse-apps" ${busy ? 'disabled' : ''}>
+            + Aplicações (.ebapp)
+          </button>
           <button type="button" class="${browserOpen && browserKind === 'people' ? 'primary-btn' : 'secondary-btn'}" id="btn-browse-people" ${busy ? 'disabled' : ''}>
             + Pessoas (peopledata)
           </button>
@@ -534,11 +548,13 @@ export function createSourcesSettingsTab({
 
     if (state.sources.length) {
       const listHtml = state.sources.map((s) => {
-        const unitLabel = s.resourceKind === 'dictionary'
+        const unitLabel = s.resourceKind === 'application'
+          ? 'Aplicação(ões)'
+          : (s.resourceKind === 'dictionary'
           ? 'Dicionário(s)'
           : (s.resourceKind === 'commentary'
             ? 'Comentário(s)'
-            : (s.resourceKind === 'mixed' ? 'Módulo(s)' : 'Bíblia(s)'));
+            : (s.resourceKind === 'mixed' ? 'Módulo(s)' : 'Bíblia(s)')));
         return `
           <div class="source-card">
             <div class="row-main">
@@ -610,6 +626,10 @@ export function createSourcesSettingsTab({
 
     modal.body.querySelector('#btn-browse-library')?.addEventListener('click', () => {
       openBrowserAt(browserDir ? browserDir.currentPath : '', 'library');
+    });
+
+    modal.body.querySelector('#btn-browse-apps')?.addEventListener('click', () => {
+      openBrowserAt(browserDir ? browserDir.currentPath : '', 'application');
     });
 
     modal.body.querySelector('#btn-browse-people')?.addEventListener('click', () => {

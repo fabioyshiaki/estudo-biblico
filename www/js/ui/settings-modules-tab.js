@@ -13,7 +13,6 @@ import { nativeBridge } from '../bridge/native-bridge.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { listAllVisualModules, isMapReaderAvailable } from '../formats/map-service.js';
 import { getLibrarySummary, isLibraryReaderAvailable } from '../formats/library-service.js';
-import { ensureTheographicPeopleLoaded, getPeopleDatasetInfo } from '../formats/people-service.js';
 import { listDataPackages, listInstalledDataPackages, formatBytes } from '../formats/data-packages-service.js';
 import { getMaculaStatus } from '../formats/macula-service.js';
 import { listInstalledExternalDbs } from '../formats/external-dbs-service.js';
@@ -41,6 +40,7 @@ const KIND_LABELS = Object.freeze({
   bible: 'Bíblias',
   commentary: 'Comentários',
   dictionary: 'Dicionários',
+  application: 'Aplicações',
   mixed: 'Módulos mistos',
   library: 'Biblioteca',
   people: 'Pessoas e Genealogia',
@@ -194,7 +194,7 @@ export async function collectInstalledModules() {
       if (!byKind.has(item.resourceKind)) byKind.set(item.resourceKind, []);
       byKind.get(item.resourceKind).push(item);
     }
-    const order = ['bible', 'commentary', 'dictionary'];
+    const order = ['bible', 'commentary', 'dictionary', 'application'];
     const kinds = [...byKind.keys()].sort((a, b) => {
       const ia = order.indexOf(a);
       const ib = order.indexOf(b);
@@ -392,38 +392,11 @@ export async function collectInstalledModules() {
       formatId: 'people_db',
       fileSize: 0
     }] : [],
-    note: peoplePath ? '' : 'Nenhum banco de Pessoas próprio selecionado; vale a base embutida abaixo.',
+    note: peoplePath ? '' : 'Nenhum banco de Pessoas próprio selecionado; a base Theographic é o módulo de Aplicações PessoasTheographic.ebapp (grupo Aplicações).',
     error: peopleDbRes.ok ? '' : peopleDbRes.error
   });
 
-  await settled(ensureTheographicPeopleLoaded());
-  const peopleInfo = getPeopleDatasetInfo();
   const embeddedItems = [];
-  embeddedItems.push({
-    title: 'Pessoas e Genealogia — base Theographic',
-    abbr: 'theographic-people',
-    language: 'en (nomes traduzidos no app)',
-    author: clean(peopleInfo.attribution) || 'Theographic Bible Metadata (CC BY-SA 4.0)',
-    description: 'Personagens, grupos e lugares bíblicos embutidos no aplicativo.',
-    fileName: 'theographic-people.json',
-    path: '',
-    formatId: 'json embutido',
-    fileSize: 0,
-    extra: peopleInfo.loaded
-      ? `${Number(peopleInfo.count).toLocaleString('pt-BR')} pessoas • ${Number(peopleInfo.groupCount).toLocaleString('pt-BR')} grupos • ${Number(peopleInfo.placeCount).toLocaleString('pt-BR')} lugares`
-      : 'Base embutida ainda não carregada nesta sessão.'
-  });
-  embeddedItems.push({
-    title: 'Profecias (traduzidas — padrão ARC)',
-    abbr: 'profecias-ptbr',
-    language: 'pt-BR',
-    author: 'Tradução do aplicativo, citações no texto exato da ARC',
-    description: '980 profecias com cumprimento, categoria e referências, embutidas no aplicativo.',
-    fileName: 'profecias-ptbr.json',
-    path: '',
-    formatId: 'json embutido',
-    fileSize: 0
-  });
   embeddedItems.push({
     title: 'Dicionário Wikipédia (consulta on-line)',
     abbr: 'wikipedia',
@@ -436,7 +409,7 @@ export async function collectInstalledModules() {
     fileSize: 0
   });
 
-  // 6) Pacotes de dados: embutidos e baixados, pelo estado real.
+  // 6) Pacotes de dados: módulo de Aplicações e baixados, pelo estado real.
   const packagesRes = await settled(listInstalledDataPackages());
   const installedPackages = packagesRes.ok && packagesRes.value instanceof Map
     ? packagesRes.value
@@ -462,8 +435,7 @@ export async function collectInstalledModules() {
           st.savedAt ? `Baixado em ${new Date(st.savedAt).toLocaleDateString('pt-BR')}` : ''
         ].filter(Boolean).join(' • ')
       };
-      if (st.embedded) embeddedItems.push(item);
-      else downloadedItems.push(item);
+      downloadedItems.push(item);
     }
   }
   groups.push({
