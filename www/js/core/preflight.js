@@ -300,6 +300,33 @@ export async function runStartupPreflight(hooks) {
     ['manual', 'Configurações · Manual']
   ]) nav(label, () => hooks.openSettings(tab));
 
+  // Organizar downloads ANTES de testar, aguardando terminar: baixar da
+  // conversa e abrir basta, e nenhuma verificação pode correr na frente
+  // da organização e reportar falta de módulo que está no Downloads.
+  if (nativeBridge.isNative && nativeBridge.isNative()) {
+    try {
+      const org = await withTimeout(
+        nativeBridge.processDownloadInbox(), 60000, 'organizar módulos baixados');
+      if (org && org.permissionRequired) {
+        addProblem('warning', 'Permissão de arquivos',
+          'O aplicativo está sem permissão de acesso a todos os arquivos, '
+          + 'então não consegue procurar os módulos baixados nem ler as pastas de módulos. '
+          + 'Conceda em Configurações do Android > Aplicativos > Go Bible > Permissões > Arquivos e mídia (acesso a todos os arquivos) e toque em "Tentar de novo".');
+      }
+      const orgErrors = org && Array.isArray(org.organizeErrors) ? org.organizeErrors : [];
+      for (const message of orgErrors.slice(0, 5)) {
+        addProblem('warning', 'Organizar módulos baixados', String(message));
+      }
+      if (org && org.applicationsRejected) {
+        addProblem('warning', 'Módulos de Aplicações não registrados',
+          `Estão na pasta de Aplicações mas não entraram no registro (arquivo inválido ou danificado): ${org.applicationsRejected}.`);
+      }
+    } catch (err) {
+      appLogger.warn('PREFLIGHT', 'organizar módulos baixados', err);
+      addProblem('warning', 'Organizar módulos baixados', friendlyReason(err));
+    }
+  }
+
   const total = preloadSteps.length + navSteps.length;
   let done = 0;
   const tick = (label) => { done += 1; setSplashProgress(done, total, label); };
@@ -348,6 +375,33 @@ export async function runStartupPreflight(hooks) {
   } catch (err) {
     appLogger.warn('PREFLIGHT', 'restaurar área inicial', err);
     addProblem('error', 'Restaurar área inicial', friendlyReason(err));
+  }
+
+  // Diagnóstico quando algum módulo de Aplicações faltar: pastas
+  // procuradas, o que foi encontrado nelas e quantos estão registrados —
+  // a captura mostra a causa, sem adivinhação.
+  if (problems.some((p) => /\.ebapp|Módulo/.test(p.name))
+      && nativeBridge.isNative && nativeBridge.isNative()
+      && typeof nativeBridge.diagnoseEbAppModules === 'function') {
+    try {
+      const diag = await withTimeout(
+        nativeBridge.diagnoseEbAppModules(), STEP_TIMEOUT_MS, 'diagnóstico de módulos');
+      if (diag) {
+        const folders = Array.isArray(diag.folders) ? diag.folders : [];
+        const parts = folders.map((f) => {
+          const files = Array.isArray(f.moduleFiles) ? f.moduleFiles : [];
+          const state = !f.exists ? 'não existe' : (!f.canRead ? 'sem permissão de leitura' : 'legível');
+          return `${f.path} (${state}; ${files.length ? files.join(', ') : 'nenhum arquivo de módulo'})`;
+        });
+        addProblem('warning', 'Diagnóstico de módulos',
+          `Permissão de todos os arquivos: ${diag.storageAccess ? 'concedida' : 'NÃO concedida'}. `
+          + `Módulos de Aplicações registrados: ${Number(diag.applicationsRegistered) || 0}. `
+          + (diag.applicationsRejected ? `Recusados no registro: ${diag.applicationsRejected}. ` : '')
+          + `Pastas procuradas: ${parts.join(' | ')}`);
+      }
+    } catch (err) {
+      appLogger.warn('PREFLIGHT', 'diagnóstico de módulos', err);
+    }
   }
 
   hideSplash();

@@ -77,6 +77,13 @@ public class BibleCorePlugin extends Plugin {
 
     private volatile boolean workspaceBootstrapped = false;
 
+    // Resultado real da última sincronização de Aplicações (.ebapp): quantos
+    // arquivos da pasta entraram no registro e quais foram recusados. Sem
+    // isto, "módulos atualizados" era afirmado mesmo com 0 registrados
+    // (defeito real de 18/12/2026).
+    private volatile int lastApplicationsRegisteredCount = 0;
+    private volatile String lastApplicationsRejectedNames = "";
+
     @Override
     public void load() {
         executor = Executors.newFixedThreadPool(4);
@@ -2533,6 +2540,8 @@ public class BibleCorePlugin extends Plugin {
         }
 
         result.put("sourcesUpdated", sourcesUpdated);
+        result.put("applicationsRegistered", lastApplicationsRegisteredCount);
+        result.put("applicationsRejected", lastApplicationsRejectedNames);
         result.put("peopleUpdated", peopleUpdated);
         result.put("maculaUpdated", maculaUpdated);
         if (sourcesUpdated) {
@@ -2558,12 +2567,17 @@ public class BibleCorePlugin extends Plugin {
             List<String> extensions = StorageBrowser.getExtensionsForFormat("eb_app");
             List<File> files = StorageBrowser.collectTargetFiles(appsDir, "folder", true, extensions);
             List<ContentValues> validModules = new ArrayList<>();
+            List<String> rejected = new ArrayList<>();
             for (File f : files) {
                 ContentValues meta = StorageBrowser.inspectMySwordModule(f, "application", "eb_app", sqlPool);
                 if (meta != null) {
                     validModules.add(meta);
+                } else {
+                    rejected.add(f.getName());
                 }
             }
+            lastApplicationsRegisteredCount = validModules.size();
+            lastApplicationsRejectedNames = String.join(", ", rejected);
             long sourceId = registryDb.upsertSource(
                     appsDir.getAbsolutePath(),
                     "folder",
@@ -2573,9 +2587,86 @@ public class BibleCorePlugin extends Plugin {
                     "EstudoBiblico/Modulos/Aplicacoes"
             );
             registryDb.replaceModulesForSource(sourceId, validModules);
-            return true;
+            // Só é "atualizado" se algo entrou no registro; pasta vazia ou
+            // todos recusados não pode virar mensagem de sucesso.
+            return !validModules.isEmpty();
         } catch (Exception ignored) {
+            lastApplicationsRegisteredCount = 0;
             return false;
+        }
+    }
+
+    /**
+     * Diagnóstico dos módulos de Aplicações para o relatório de abertura:
+     * permissão, pastas procuradas (Downloads público, EstudoBiblico/Download
+     * e Modulos/Aplicacoes), o que há nelas com nome de módulo e quantos
+     * .ebapp estão registrados. É o que permite ver a causa na captura,
+     * sem adivinhação.
+     */
+    @PluginMethod
+    public void diagnoseEbAppModules(PluginCall call) {
+        executor.execute(() -> {
+            try {
+                JSObject ret = new JSObject();
+                ret.put("storageAccess", hasStorageAccess());
+                JSArray folders = new JSArray();
+                List<File> dirs = new ArrayList<>();
+                try {
+                    File pub = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                    if (pub != null) dirs.add(pub);
+                } catch (Exception ignored) {
+                }
+                File extRoot = Environment.getExternalStorageDirectory();
+                if (extRoot != null) {
+                    dirs.add(new File(extRoot, "Download"));
+                    dirs.add(new File(extRoot, "Downloads"));
+                }
+                dirs.add(AppWorkspaceStorage.getDownloadInboxDir());
+                dirs.add(AppWorkspaceStorage.getSubfolder("modulesApplications"));
+                Set<String> seen = new HashSet<>();
+                for (File dir : dirs) {
+                    if (dir == null) continue;
+                    String path = dir.getAbsolutePath();
+                    if (!seen.add(path)) continue;
+                    JSObject folder = new JSObject();
+                    folder.put("path", path);
+                    folder.put("exists", dir.isDirectory());
+                    folder.put("canRead", dir.isDirectory() && dir.canRead());
+                    JSArray names = new JSArray();
+                    collectModuleLikeNames(dir, 0, names);
+                    folder.put("moduleFiles", names);
+                    folders.put(folder);
+                }
+                ret.put("folders", folders);
+                syncApplicationsSource();
+                ret.put("applicationsRegistered", lastApplicationsRegisteredCount);
+                ret.put("applicationsRejected", lastApplicationsRejectedNames);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao diagnosticar módulos de Aplicações: " + e.getMessage());
+            }
+        });
+    }
+
+    private void collectModuleLikeNames(File dir, int depth, JSArray out) {
+        if (dir == null || depth > 2 || out.length() >= 40) return;
+        File[] children = null;
+        try {
+            children = dir.listFiles();
+        } catch (Exception ignored) {
+        }
+        if (children == null) return;
+        for (File child : children) {
+            if (child == null || child.getName().startsWith(".")) continue;
+            if (child.isFile()) {
+                String low = child.getName().toLowerCase(Locale.ROOT);
+                if (low.contains(".ebapp") || low.contains(".mybible")) {
+                    out.put(child.getName());
+                    if (out.length() >= 40) return;
+                }
+            } else if (child.isDirectory() && depth < 2) {
+                collectModuleLikeNames(child, depth + 1, out);
+            }
         }
     }
 

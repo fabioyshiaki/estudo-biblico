@@ -56,6 +56,16 @@ public final class DownloadInboxOrganizer {
         final Set<String> reposSet = new HashSet<>();
         int movedCount = 0;
         int deletedRepoFilesCount = 0;
+        // Falhas reais de organização (permissão, arquivo travado) e pastas
+        // públicas procuradas: nunca engolir em silêncio (18/12/2026).
+        final JSArray organizeErrors = new JSArray();
+        final JSArray searchedFolders = new JSArray();
+
+        void recordError(String message) {
+            if (organizeErrors.length() < 40) {
+                organizeErrors.put(message != null ? message : "falha sem detalhe");
+            }
+        }
         int unrecognizedCount = 0;
         boolean touchedModules = false;
         boolean externalDbsUpdated = false;
@@ -185,6 +195,8 @@ public final class DownloadInboxOrganizer {
         ret.put("moved", acc.moved);
         ret.put("unrecognized", acc.unrecognized);
         ret.put("destinations", AppWorkspaceStorage.getDestinationChoices());
+        ret.put("organizeErrors", acc.organizeErrors);
+        ret.put("searchedFolders", acc.searchedFolders);
         ret.put("touchedModules", acc.touchedModules);
         ret.put("externalDbsUpdated", acc.externalDbsUpdated);
         ret.put("movedPeoplePath", acc.movedPeoplePath);
@@ -578,6 +590,17 @@ public final class DownloadInboxOrganizer {
                 // Sem permissão de leitura do Downloads: segue sem derrubar nada.
             }
         }
+        for (File dir : dirs) {
+            JSObject folder = new JSObject();
+            folder.put("path", dir.getAbsolutePath());
+            folder.put("exists", dir.isDirectory());
+            folder.put("canRead", dir.isDirectory() && dir.canRead());
+            acc.searchedFolders.put(folder);
+            if (dir.isDirectory() && !dir.canRead()) {
+                acc.recordError("Sem permissão de leitura na pasta " + dir.getAbsolutePath()
+                        + " — o aplicativo não consegue procurar módulos baixados nela.");
+            }
+        }
         candidates.sort(Comparator.comparingLong(File::lastModified));
         for (File file : candidates) {
             try {
@@ -597,8 +620,11 @@ public final class DownloadInboxOrganizer {
                 } else if (low.endsWith(".bok.mybible")) {
                     routeToFolder(file, "modulesExegesis", "Módulo de Estudo", true, acc);
                 }
-            } catch (Exception ignored) {
-                // Um arquivo travado/ilegível não impede os demais de organizar.
+            } catch (Exception e) {
+                // Um arquivo travado/ilegível não impede os demais, mas a
+                // falha é registrada e aparece no relatório — nunca some.
+                acc.recordError("Não foi possível organizar " + file.getName()
+                        + " de " + file.getParent() + ": " + e.getMessage());
             }
         }
     }
@@ -1112,9 +1138,12 @@ public final class DownloadInboxOrganizer {
         File dst = new File(destDir, destName);
         if (overwrite && isModuleFileName(canonical) && dst.isFile()
                 && !dst.getAbsolutePath().equals(src.getAbsolutePath())
-                && dst.lastModified() > src.lastModified()) {
-            // Já existe cópia mais recente instalada: esta é duplicata antiga
-            // do download repetido — consome sem regredir o módulo instalado.
+                && dst.lastModified() > src.lastModified()
+                && dst.length() > 0 && isSqliteFile(dst)) {
+            // Já existe cópia mais recente E íntegra instalada: esta é
+            // duplicata antiga do download repetido — consome sem regredir.
+            // Se o destino estiver vazio/danificado, NÃO consome: a cópia
+            // baixada sobrescreve e conserta o módulo (18/12/2026).
             src.delete();
             acc.recordMoved(dst.getName(), src.getAbsolutePath(), dst.getAbsolutePath(), destKey, category);
             return;
@@ -1147,8 +1176,13 @@ public final class DownloadInboxOrganizer {
             }
         }
 
+        long srcLength = src.length();
         if (src.renameTo(target)) {
-            return target;
+            if (target.isFile() && target.length() == srcLength) {
+                return target;
+            }
+            throw new RuntimeException("Destino conferido não bate com a origem ao mover "
+                    + src.getName() + " para " + target.getAbsolutePath());
         }
 
         try (InputStream in = new FileInputStream(src);
@@ -1161,9 +1195,18 @@ public final class DownloadInboxOrganizer {
             out.flush();
         } catch (Exception e) {
             if (target.exists()) target.delete();
-            throw new RuntimeException("Falha ao mover " + src.getName() + ": " + e.getMessage(), e);
+            throw new RuntimeException("Falha ao mover " + src.getName() + " para "
+                    + target.getAbsolutePath() + ": " + e.getMessage()
+                    + " (o arquivo continua em " + src.getAbsolutePath() + ")", e);
         }
 
+        // Origem só some com destino gravado e conferido (existe + tamanho).
+        if (!target.isFile() || target.length() != srcLength) {
+            if (target.exists()) target.delete();
+            throw new RuntimeException("Cópia de " + src.getName() + " para "
+                    + target.getAbsolutePath() + " não conferiu (tamanho diferente); "
+                    + "o arquivo continua em " + src.getAbsolutePath());
+        }
         src.delete();
         return target;
     }
@@ -1309,6 +1352,17 @@ public final class DownloadInboxOrganizer {
             return c.substring(r.length() + 1);
         }
         return child.getName();
+    }
+
+    /** Cabeçalho SQLite ("SQLite format 3") — destino íntegro, não arquivo vazio/danificado. */
+    private static boolean isSqliteFile(File file) {
+        try (InputStream in = new FileInputStream(file)) {
+            byte[] head = new byte[16];
+            int n = in.read(head);
+            return n == 16 && new String(head, StandardCharsets.US_ASCII).startsWith("SQLite format 3");
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private static String readSmallTextHead(File file, int maxBytes) {

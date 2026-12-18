@@ -428,7 +428,14 @@ function buildMovedToastSummary(res) {
   if (moved > 0) parts.push(`${moved} item(ns) organizado(s) de EstudoBiblico/Download`);
   if (repos.length > 0) parts.push(`Texto Original: ${repos.join(', ')}`);
   if (deleted > 0) parts.push(`${deleted} sobra(s) removida(s) automaticamente`);
-  if (res.sourcesUpdated) parts.push('módulos atualizados');
+  // Sucesso só com contagem real do registro (18/12/2026): nada de
+  // "módulos atualizados" com 0 .ebapp registrados.
+  const appsRegistered = Number(res.applicationsRegistered) || 0;
+  if (appsRegistered > 0) parts.push(`${appsRegistered} módulo(s) de Aplicações registrado(s)`);
+  else if (res.sourcesUpdated) parts.push('fontes de módulos atualizadas');
+  if (res.applicationsRejected) parts.push(`não registrado(s): ${res.applicationsRejected}`);
+  const orgErrors = Array.isArray(res.organizeErrors) ? res.organizeErrors : [];
+  if (orgErrors.length) parts.push(`${orgErrors.length} falha(s) ao organizar: ${orgErrors[0]}`);
   if (res.maculaUpdated) parts.push('base do Texto Original vinculada');
   if (res.peopleUpdated) parts.push('banco de Pessoas vinculado');
   return parts.join(' • ');

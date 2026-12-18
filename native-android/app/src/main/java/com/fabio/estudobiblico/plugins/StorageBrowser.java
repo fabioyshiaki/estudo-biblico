@@ -250,10 +250,15 @@ public final class StorageBrowser {
         String path = file.getAbsolutePath();
 
         try {
+            // ATENÇÃO (defeito real, 18/12/2026): NÃO usar GROUP BY name aqui.
+            // Agrupar por nome faz COUNT(DISTINCT name) valer 1 em cada grupo,
+            // a condição >= 3 nunca passa e TODO .ebapp válido era descartado
+            // silenciosamente do registro. Sem GROUP BY, a contagem é do
+            // conjunto inteiro das três tabelas obrigatórias.
             String checkSql = isApp
-                    ? "SELECT name FROM sqlite_master WHERE type='table' "
-                    + "AND lower(name) IN ('details', 'ebappmeta', 'ebdados') "
-                    + "GROUP BY 1 HAVING COUNT(DISTINCT lower(name)) >= 3 LIMIT 1"
+                    ? "SELECT COUNT(DISTINCT lower(name)) AS cnt FROM sqlite_master "
+                    + "WHERE type='table' AND lower(name) IN ('details', 'ebappmeta', 'ebdados') "
+                    + "HAVING cnt >= 3"
                     : (isDict || isComment)
                     ? "SELECT name FROM sqlite_master WHERE type='table' "
                     + "AND lower(name) NOT IN ('details', 'info', 'android_metadata', 'bible') "

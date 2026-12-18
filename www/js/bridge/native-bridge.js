@@ -862,6 +862,12 @@ export const nativeBridge = {
     );
   },
 
+  diagnoseEbAppModules() {
+    return runLogged('INBOX', 'diagnoseEbAppModules', '', () =>
+      invokeMethod('diagnoseEbAppModules')
+    );
+  },
+
   moveDownloadInboxItem(path, destinationKey) {
     const cleanPath = String(path || '').trim();
     const cleanDest = String(destinationKey || '').trim();
