@@ -1136,7 +1136,12 @@ public final class DownloadInboxOrganizer {
         String canonical = canonicalModuleName(src.getName());
         String destName = isModuleFileName(canonical) ? canonical : src.getName();
         File dst = new File(destDir, destName);
-        if (overwrite && isModuleFileName(canonical) && dst.isFile()
+        // .ebapp baixado sempre substitui o destino: cabeçalho SQLite no
+        // destino não prova tabelas/dados, e consumir a cópia nova por ela
+        // ser "mais antiga" mantinha módulo recusado no registro para sempre.
+        if (overwrite && isModuleFileName(canonical)
+                && !canonical.toLowerCase(Locale.ROOT).endsWith(".ebapp")
+                && dst.isFile()
                 && !dst.getAbsolutePath().equals(src.getAbsolutePath())
                 && dst.lastModified() > src.lastModified()
                 && dst.length() > 0 && isSqliteFile(dst)) {

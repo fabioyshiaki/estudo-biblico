@@ -2,6 +2,8 @@ package com.fabio.estudobiblico.plugins;
 
 import android.content.ContentValues;
 import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
 import android.os.Environment;
 
 import com.getcapacitor.JSArray;
@@ -10,6 +12,9 @@ import com.getcapacitor.JSObject;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -25,6 +30,25 @@ public final class StorageBrowser {
     private static final int MAX_RECURSIVE_DEPTH = 6;
 
     private StorageBrowser() {
+    }
+
+    /** Resultado da inspeção: módulo válido ou motivo específico da recusa. */
+    public static final class Inspection {
+        public final ContentValues values;
+        public final String rejectionReason;
+
+        private Inspection(ContentValues values, String rejectionReason) {
+            this.values = values;
+            this.rejectionReason = rejectionReason == null ? "" : rejectionReason;
+        }
+
+        static Inspection accepted(ContentValues values) {
+            return new Inspection(values, "");
+        }
+
+        static Inspection rejected(String reason) {
+            return new Inspection(null, reason);
+        }
     }
 
     public static List<String> getExtensionsForFormat(String formatId) {
@@ -215,6 +239,15 @@ public final class StorageBrowser {
             String formatId,
             SqlReadOnlyPool sqlPool
     ) {
+        return inspectMySwordModuleDetailed(file, resourceKind, formatId, sqlPool).values;
+    }
+
+    public static Inspection inspectMySwordModuleDetailed(
+            File file,
+            String resourceKind,
+            String formatId,
+            SqlReadOnlyPool sqlPool
+    ) {
         String lowerName = file.getName().toLowerCase(Locale.ROOT);
         boolean isApp = lowerName.endsWith(".ebapp") || "eb_app".equals(formatId);
         boolean isDict = !isApp && (lowerName.endsWith(".dct.mybible") || "mysword_dct".equals(formatId));
@@ -249,27 +282,28 @@ public final class StorageBrowser {
 
         String path = file.getAbsolutePath();
 
-        try {
-            // ATENÇÃO (defeito real, 18/12/2026): NÃO usar GROUP BY name aqui.
-            // Agrupar por nome faz COUNT(DISTINCT name) valer 1 em cada grupo,
-            // a condição >= 3 nunca passa e TODO .ebapp válido era descartado
-            // silenciosamente do registro. Sem GROUP BY, a contagem é do
-            // conjunto inteiro das três tabelas obrigatórias.
-            String checkSql = isApp
-                    ? "SELECT COUNT(DISTINCT lower(name)) AS cnt FROM sqlite_master "
-                    + "WHERE type='table' AND lower(name) IN ('details', 'ebappmeta', 'ebdados') "
-                    + "HAVING cnt >= 3"
-                    : (isDict || isComment)
-                    ? "SELECT name FROM sqlite_master WHERE type='table' "
-                    + "AND lower(name) NOT IN ('details', 'info', 'android_metadata', 'bible') "
-                    + "AND lower(name) NOT LIKE 'sqlite_%' LIMIT 1"
-                    : "SELECT name FROM sqlite_master WHERE type='table' AND lower(name)='bible' LIMIT 1";
-            JSArray tableCheck = sqlPool.query(path, checkSql, null);
-            if (tableCheck.length() == 0) {
-                return null;
+        if (isApp) {
+            Inspection appInspection = inspectEbAppDirect(file, path, sqlPool);
+            if (appInspection.values == null) {
+                return appInspection;
             }
-        } catch (Exception e) {
-            return null;
+            // A abertura direta já provou tabelas/dados. Details continua
+            // opcional abaixo; se a leitura dele falhar, o registro usa o
+            // nome do arquivo em vez de recusar um módulo íntegro.
+        } else {
+            try {
+                String checkSql = (isDict || isComment)
+                        ? "SELECT name FROM sqlite_master WHERE type='table' "
+                        + "AND lower(name) NOT IN ('details', 'info', 'android_metadata', 'bible') "
+                        + "AND lower(name) NOT LIKE 'sqlite_%' LIMIT 1"
+                        : "SELECT name FROM sqlite_master WHERE type='table' AND lower(name)='bible' LIMIT 1";
+                JSArray tableCheck = sqlPool.query(path, checkSql, null);
+                if (tableCheck.length() == 0) {
+                    return Inspection.rejected("não foi encontrada a tabela esperada para este formato");
+                }
+            } catch (Exception e) {
+                return Inspection.rejected("falha ao abrir/consultar o SQLite: " + describeException(e));
+            }
         }
 
         String baseName = stripExtension(file.getName(), ext);
@@ -320,7 +354,123 @@ public final class StorageBrowser {
         cv.put("format_id", actualFormatId);
         cv.put("file_size", file.length());
         cv.put("last_modified", file.lastModified());
-        return cv;
+        return Inspection.accepted(cv);
+    }
+
+    /**
+     * Inspeção .ebapp sem depender do pool nem de consulta agregada.
+     *
+     * Caso real (18/12/2026): mesmo depois de retirar o GROUP BY, os 12
+     * arquivos válidos continuaram recusados sem motivo no tablet. A única
+     * condição capaz de recusar era a consulta ao pool (exceção engolida ou
+     * resultado vazio). Aqui cada condição é conferida separadamente, com
+     * abertura SQLite direta e somente leitura, nomes de tabela lidos um a
+     * um e motivo específico em pt-BR para qualquer recusa.
+     */
+    private static Inspection inspectEbAppDirect(File file, String path, SqlReadOnlyPool sqlPool) {
+        if (file == null || !file.isFile()) {
+            return Inspection.rejected("arquivo não encontrado na pasta de Aplicações");
+        }
+        long size = file.length();
+        if (size <= 0) {
+            return Inspection.rejected("arquivo vazio (0 bytes)");
+        }
+        if (!file.canRead()) {
+            return Inspection.rejected("sem permissão de leitura do arquivo (" + size + " bytes)");
+        }
+        String header = readSqliteHeader(file);
+        if (!"SQLite format 3".equals(header)) {
+            return Inspection.rejected("cabeçalho não é SQLite (encontrado: "
+                    + (header.isEmpty() ? "ilegível" : header) + "; " + size + " bytes)");
+        }
+
+        // Uma conexão antiga do pool pode apontar para a cópia anterior do
+        // mesmo caminho (arquivo substituído pelo organizador). Fecha antes
+        // de inspecionar e depois de registrar, para a leitura da função
+        // também abrir o arquivo atual, não o inode antigo.
+        if (sqlPool != null) {
+            try {
+                sqlPool.closePath(path);
+            } catch (Exception ignored) {
+            }
+        }
+
+        SQLiteDatabase db = null;
+        try {
+            db = SQLiteDatabase.openDatabase(
+                    path,
+                    null,
+                    SQLiteDatabase.OPEN_READONLY | SQLiteDatabase.NO_LOCALIZED_COLLATORS
+            );
+            Set<String> tables = new LinkedHashSet<>();
+            try (Cursor cursor = db.rawQuery(
+                    "SELECT name FROM sqlite_master WHERE type='table'", null)) {
+                while (cursor.moveToNext()) {
+                    String name = cursor.getString(0);
+                    if (name != null && !name.trim().isEmpty()) {
+                        tables.add(name.trim().toLowerCase(Locale.ROOT));
+                    }
+                }
+            }
+            List<String> missing = new ArrayList<>();
+            for (String required : Arrays.asList("details", "ebappmeta", "ebdados")) {
+                if (!tables.contains(required)) missing.add(required);
+            }
+            if (!missing.isEmpty()) {
+                return Inspection.rejected("faltam tabelas obrigatórias " + missing
+                        + " (encontradas: " + tables + "; " + size + " bytes)");
+            }
+
+            long dataRows = 0;
+            try (Cursor cursor = db.rawQuery("SELECT COUNT(*) FROM EbDados", null)) {
+                if (cursor.moveToFirst()) dataRows = cursor.getLong(0);
+            }
+            if (dataRows <= 0) {
+                return Inspection.rejected("tabelas presentes, mas EbDados está vazia (0 linhas; "
+                        + size + " bytes)");
+            }
+            return Inspection.accepted(new ContentValues());
+        } catch (Exception e) {
+            return Inspection.rejected("falha ao abrir/consultar o SQLite no Android: "
+                    + describeException(e) + " (" + size + " bytes)");
+        } finally {
+            if (db != null && db.isOpen()) {
+                try {
+                    db.close();
+                } catch (Exception ignored) {
+                }
+            }
+            if (sqlPool != null) {
+                try {
+                    sqlPool.closePath(path);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
+    private static String readSqliteHeader(File file) {
+        try (InputStream in = new FileInputStream(file)) {
+            byte[] head = new byte[15];
+            int read = 0;
+            while (read < head.length) {
+                int n = in.read(head, read, head.length - read);
+                if (n < 0) break;
+                read += n;
+            }
+            if (read < head.length) return "";
+            return new String(head, StandardCharsets.US_ASCII);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static String describeException(Exception e) {
+        if (e == null) return "erro sem detalhe";
+        String message = e.getMessage();
+        String type = e.getClass().getSimpleName();
+        if (message == null || message.trim().isEmpty()) return type;
+        return type + ": " + message.trim();
     }
 
     private static boolean matchesExtensions(String fileName, List<String> allowedExtensions) {

@@ -319,7 +319,7 @@ export async function runStartupPreflight(hooks) {
       }
       if (org && org.applicationsRejected) {
         addProblem('warning', 'Módulos de Aplicações não registrados',
-          `Estão na pasta de Aplicações mas não entraram no registro (arquivo inválido ou danificado): ${org.applicationsRejected}.`);
+          `Estão na pasta de Aplicações mas não entraram no registro. Motivo por arquivo: ${org.applicationsRejected}.`);
       }
     } catch (err) {
       appLogger.warn('PREFLIGHT', 'organizar módulos baixados', err);

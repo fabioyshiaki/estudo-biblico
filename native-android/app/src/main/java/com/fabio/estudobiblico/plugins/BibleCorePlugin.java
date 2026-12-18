@@ -2569,11 +2569,19 @@ public class BibleCorePlugin extends Plugin {
             List<ContentValues> validModules = new ArrayList<>();
             List<String> rejected = new ArrayList<>();
             for (File f : files) {
-                ContentValues meta = StorageBrowser.inspectMySwordModule(f, "application", "eb_app", sqlPool);
-                if (meta != null) {
-                    validModules.add(meta);
+                StorageBrowser.Inspection inspection =
+                        StorageBrowser.inspectMySwordModuleDetailed(f, "application", "eb_app", sqlPool);
+                if (inspection.values != null) {
+                    validModules.add(inspection.values);
+                    // Garante que a próxima leitura abra o arquivo atual,
+                    // não uma conexão antiga do pool para cópia substituída.
+                    sqlPool.closePath(f.getAbsolutePath());
                 } else {
-                    rejected.add(f.getName());
+                    String reason = inspection.rejectionReason == null
+                            || inspection.rejectionReason.trim().isEmpty()
+                            ? "motivo não informado pela inspeção"
+                            : inspection.rejectionReason.trim();
+                    rejected.add(f.getName() + ": " + reason);
                 }
             }
             lastApplicationsRegisteredCount = validModules.size();
@@ -2590,8 +2598,12 @@ public class BibleCorePlugin extends Plugin {
             // Só é "atualizado" se algo entrou no registro; pasta vazia ou
             // todos recusados não pode virar mensagem de sucesso.
             return !validModules.isEmpty();
-        } catch (Exception ignored) {
+        } catch (Exception e) {
             lastApplicationsRegisteredCount = 0;
+            String message = e.getMessage();
+            lastApplicationsRejectedNames = "falha ao sincronizar a pasta de Aplicações: "
+                    + e.getClass().getSimpleName()
+                    + (message == null || message.trim().isEmpty() ? "" : ": " + message.trim());
             return false;
         }
     }
