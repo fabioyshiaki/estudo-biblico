@@ -46,14 +46,9 @@ import {
   importMaculaPtCacheJson
 } from '../formats/macula-pt-cache.js';
 import {
-  inspectPendingMaculaTranslations,
-  translateAllMaculaSpeakersBatch,
-  translateAllMaculaConditionalsNotesBatch,
-  translateMaculaChapterGlosses,
-  translateLxxChapterGlosses,
-  translateStepChapterGlosses
-} from '../ai/macula-ai-translator.js';
-import { hasGeminiApiKey } from '../ai/gemini-config.js';
+  ensureFontesOriginaisPtLoaded,
+  getFontesOriginaisPtState
+} from '../formats/fontes-originais-pt-service.js';
 import {
   getExternalDbsForBook,
   clearExternalDbsCache
@@ -1503,6 +1498,8 @@ export function openMaculaVersePanel({
     closeMaculaVersePanel();
   }
   ensureMaculaPanelStyles();
+  // Traduções prontas do módulo (sem IA): carrega em paralelo à abertura.
+  ensureFontesOriginaisPtLoaded().catch(() => {});
 
   let b = Number(book) || 1;
   let c = Number(chapter) || 1;
@@ -2139,42 +2136,19 @@ export function openMaculaVersePanel({
 
   async function refreshTranslationInspection() {
     if (destroyed) return;
-    const hasAnyDb = Boolean((bundle && bundle.available) || externalDbs.length > 0);
-    if (!hasAnyDb) {
-      trInspect = null;
-      trInspectLoading = false;
-      render();
-      return;
-    }
-
-    const lxxScope = getCurrentLxxScope();
-    const stepScope = getCurrentStepScope();
-    const inspectBook = activeSourceId === 'centerblc_lxx'
-      ? lxxScope.book
-      : (activeSourceId === 'stepbible_data' ? stepScope.book : b);
-    const inspectChapter = activeSourceId === 'centerblc_lxx'
-      ? lxxScope.chapter
-      : (activeSourceId === 'stepbible_data' ? stepScope.chapter : c);
-    lastInspectedScopeKey = `${activeSourceId}:${inspectBook}:${inspectChapter}:${lxxScope.recension}:${activeEdition}`;
-
-    trInspectLoading = true;
+    // Tradução pronta do módulo FontesOriginais_PT_ARC.ebapp; sem IA.
+    const st = await ensureFontesOriginaisPtLoaded();
+    if (destroyed) return;
+    trInspect = st.loaded ? {
+      translatedSpeakersCount: 0,
+      translatedBibleGlossesCount: st.glossCount,
+      translatedChapterGlossesCount: st.glossCount,
+      translatedNotesCount: 0,
+      moduleGlossCount: st.glossCount,
+      moduleAlandCount: st.alandCount
+    } : null;
+    trInspectLoading = false;
     render();
-    try {
-      const info = await inspectPendingMaculaTranslations({
-        book: inspectBook,
-        chapter: inspectChapter,
-        edition: activeEdition,
-        recension: lxxScope.recension
-      });
-      if (!destroyed) trInspect = info;
-    } catch (err) {
-      // ignora erro de inspeção
-    } finally {
-      if (!destroyed) {
-        trInspectLoading = false;
-        render();
-      }
-    }
   }
 
   async function applyDisplayModeChange({ bucket = '', mode = 'pt', applyAll = false } = {}) {
@@ -2216,131 +2190,34 @@ export function openMaculaVersePanel({
   }
 
   async function runTranslationTask(kind, { forceRetranslate = false } = {}) {
+    // Sem tradução por IA neste conteúdo (regra do Fabio, 18/12/2026):
+    // a tradução vem pronta do módulo FontesOriginais_PT_ARC.ebapp.
     if (trBusy || destroyed) return;
-    if (!hasGeminiApiKey()) {
-      trErrorText = 'Configure sua chave gratuita em Configurações → IA para traduzir em lote.';
-      render();
-      return;
-    }
-
-    const lxxScope = getCurrentLxxScope();
-    const stepScope = getCurrentStepScope();
-
     trBusy = true;
     trErrorText = '';
-    trStatusText = forceRetranslate
-      ? 'Preparando retradução corrigida do capítulo...'
-      : 'Preparando lote de tradução...';
-    trAbort = new AbortController();
+    trStatusText = 'Carregando traduções do módulo FontesOriginais_PT_ARC.ebapp...';
     render();
-
     try {
-      const onProgress = (p) => {
-        if (destroyed) return;
-        const lbl = kind === 'lxx_chapter_glosses'
-          ? 'glosas da Septuaginta (LXX)'
-          : (kind === 'step_chapter_glosses'
-              ? (p.bucket === 'note' ? 'notas de variantes do STEPBible' : 'glosas do STEPBible (Tyndale)')
-              : (p.bucket === 'speaker'
-                  ? 'falantes'
-                  : (p.bucket === 'gloss' ? 'glosas' : 'notas')));
-        trStatusText = `Traduzindo ${lbl} (lote ${p.batchIndex}/${p.totalBatches} • ${p.translatedSoFar}/${p.totalPending} concluídos)...`;
-        render();
-      };
-
-      let res = null;
-      if (kind === 'chapter_glosses') {
-        res = await translateMaculaChapterGlosses({
-          book: b,
-          chapter: c,
-          edition: activeEdition,
-          forceRetranslate,
-          signal: trAbort.signal,
-          onProgress
-        });
-      } else if (kind === 'lxx_chapter_glosses') {
-        res = await translateLxxChapterGlosses({
-          book: lxxScope.book,
-          chapter: lxxScope.chapter,
-          recension: lxxScope.recension,
-          forceRetranslate,
-          signal: trAbort.signal,
-          onProgress
-        });
-      } else if (kind === 'step_chapter_glosses') {
-        res = await translateStepChapterGlosses({
-          book: stepScope.book,
-          chapter: stepScope.chapter,
-          forceRetranslate,
-          signal: trAbort.signal,
-          onProgress
-        });
-      } else if (kind === 'all_speakers') {
-        res = await translateAllMaculaSpeakersBatch({
-          signal: trAbort.signal,
-          onProgress
-        });
-      } else if (kind === 'all_notes') {
-        res = await translateAllMaculaConditionalsNotesBatch({
-          signal: trAbort.signal,
-          onProgress
-        });
-      }
-
+      const st = await ensureFontesOriginaisPtLoaded();
       if (destroyed) return;
-      const totalPend = Number((res && res.totalPending) || 0);
-      const translated = Number((res && res.translatedCount) || 0);
-      const missing = Number((res && res.missingCount) || 0);
-      const reqs = Number((res && res.requestsUsed) || 0);
-      const modelLbl = (res && res.modelId) || 'Gemini';
-
-      if (totalPend === 0) {
-        trStatusText = 'Todos os termos deste conjunto já estão traduzidos em PT-BR.';
-      } else if (translated > 0 && missing > 0) {
-        trStatusText = `Parcialmente concluído: ${translated} termo(s) traduzido(s) e salvo(s); ${missing} ainda pendente(s) (${reqs} req. • ${modelLbl}). Toque novamente para concluir os restantes.`;
-        eventBus.emit(EVENTS.TOAST, `${translated} tradução(ões) salva(s) (${missing} restante(s)).`);
-        clearAllSourceCaches();
-        if (activeSourceId === 'clear_bible') {
-          await loadBundle({ preserveSelection: true });
-        } else {
-          await extCtrl.reloadCurrent({ preserveSelection: true });
-        }
-        if (kind === 'all_speakers') notifyReaderBadgesRefresh();
-      } else if (translated > 0) {
-        trStatusText = `Concluído: ${translated} termo(s) ${forceRetranslate ? 'retraduzido(s)' : 'traduzido(s)'} e salvo(s) permanentemente (${reqs} req. • ${modelLbl}).`;
-        eventBus.emit(EVENTS.TOAST, `${translated} tradução(ões) PT-BR salva(s) no cache.`);
-        clearAllSourceCaches();
-        if (activeSourceId === 'clear_bible') {
-          await loadBundle({ preserveSelection: true });
-        } else {
-          await extCtrl.reloadCurrent({ preserveSelection: true });
-          if (bundle && bundle.available) {
-            getMaculaVerseBundle(b, c, v, { edition: activeEdition })
-              .then((fresh) => {
-                if (!destroyed && fresh) bundle = fresh;
-              })
-              .catch(() => {});
-          }
-        }
-        if (kind === 'all_speakers') notifyReaderBadgesRefresh();
-      } else {
+      if (!st.loaded) {
         trStatusText = '';
-        trErrorText = `A IA não retornou traduções válidas para os ${totalPend} termo(s) pendente(s) (${reqs} req.). Tente novamente em instantes.`;
+        trErrorText = st.error || 'Módulo de traduções não encontrado no tablet.';
+      } else {
+        trStatusText = `Traduções do módulo carregadas: ${st.glossCount} glosas e ${st.alandCount} títulos da Sinopse de Aland em pt-BR (padrão ARC), sem tradução por IA.`;
+        clearAllSourceCaches();
+        if (activeSourceId === 'clear_bible') {
+          await loadBundle({ preserveSelection: true });
+        } else if (extCtrl && extCtrl.reloadCurrent) {
+          await extCtrl.reloadCurrent({ preserveSelection: true });
+        }
       }
       await refreshTranslationInspection();
     } catch (err) {
-      if (destroyed) return;
-      trErrorText = (err && err.code === 'ABORTED')
-        ? 'Tradução cancelada (o progresso dos lotes já concluídos foi salvo).'
-        : ((err && err.message) || 'Falha ao traduzir em lote.');
-      trStatusText = '';
-      clearAllSourceCaches();
-      if (activeSourceId === 'clear_bible') {
-        await loadBundle({ preserveSelection: true });
-      } else {
-        await extCtrl.reloadCurrent({ preserveSelection: true });
+      if (!destroyed) {
+        trErrorText = (err && err.message) || 'Falha ao carregar o módulo de traduções.';
+        trStatusText = '';
       }
-      await refreshTranslationInspection();
     } finally {
       if (!destroyed) {
         trBusy = false;

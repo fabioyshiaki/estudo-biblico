@@ -10,7 +10,6 @@
 
 import { formatReference } from '../core/canon.js';
 import { eventBus, EVENTS } from '../core/events.js';
-import { hasGeminiApiKey } from '../ai/gemini-config.js';
 import {
   clearStepBibleCache,
   getStepBibleVerseBundle,
@@ -19,10 +18,7 @@ import {
   getStepProperNameOccurrences,
   buildStepBibleAiGroundingText
 } from '../formats/stepbible-service.js';
-import {
-  translateStepLexiconMeaning,
-  translateStepProperNamesBatch
-} from '../ai/macula-ai-translator.js';
+import { ensureFontesOriginaisPtLoaded } from '../formats/fontes-originais-pt-service.js';
 
 const VALID_STEP_SUBTABS = new Set(['interlinear', 'criticism', 'names']);
 
@@ -376,84 +372,27 @@ export function createStepBiblePanelController({
     }
   }
 
-  async function handleTranslateLexiconEntry(lexObj, { forceRetranslate = false } = {}) {
-    if (!lexObj || !lexObj.meaningPlain || state.trLexBusyCode || state.trTipnrBusy) return;
-    if (!hasGeminiApiKey()) {
-      state.trError = 'Configure sua chave gratuita em Configurações → IA para traduzir verbetes.';
-      state.trStatus = '';
-      onRender();
-      return;
-    }
-
-    const code = lexObj.dstrong || lexObj.estrong || '';
-    state.trLexBusyCode = code;
-    state.trError = '';
-    state.trStatus = `Traduzindo verbete léxico ${code} para PT-BR...`;
+  async function handleTranslateLexicon(lexObj, { forceRetranslate = false } = {}) {
+    // Sem IA: glosas vêm do módulo FontesOriginais_PT_ARC.ebapp; o verbete
+    // longo TBESH/TBESG permanece no original (LSJ em português é módulo
+    // de dicionário próprio).
+    const st = await ensureFontesOriginaisPtLoaded();
+    state.trError = st.loaded ? '' : (st.error || '');
+    state.trStatus = st.loaded
+      ? `Glosas em pt-BR do módulo (${st.glossCount} termos, padrão ARC). O verbete longo fica no original.`
+      : '';
     onRender();
-
-    try {
-      const res = await translateStepLexiconMeaning({
-        dstrong: lexObj.dstrong,
-        estrong: lexObj.estrong,
-        lemma: lexObj.lemma,
-        meaningPlain: lexObj.meaningPlain,
-        forceRetranslate
-      });
-      state.trStatus = res.fromCache
-        ? `Verbete ${code} já estava salvo em PT-BR.`
-        : `Verbete ${code} traduzido e salvo permanentemente (${res.modelId || 'Gemini'}).`;
-      eventBus.emit(EVENTS.TOAST, `Léxico ${code} salvo em PT-BR no cache off-line.`);
-      await reload({ preserveSelection: true });
-    } catch (err) {
-      state.trError = (err && err.message) || `Falha ao traduzir o verbete ${code}.`;
-      state.trStatus = '';
-    } finally {
-      state.trLexBusyCode = '';
-      onRender();
-    }
+    if (st.loaded) await reload({ preserveSelection: true });
   }
 
   async function handleTranslateProperNames(entities, { forceRetranslate = false } = {}) {
-    if (!Array.isArray(entities) || !entities.length || state.trTipnrBusy || state.trLexBusyCode) return;
-    if (!hasGeminiApiKey()) {
-      state.trError = 'Configure sua chave gratuita em Configurações → IA para traduzir as fichas TIPNR.';
-      state.trStatus = '';
-      onRender();
-      return;
-    }
-
-    state.trTipnrBusy = true;
-    state.trError = '';
-    state.trStatus = `Traduzindo ${entities.length} ficha(s) TIPNR preservando links clicáveis...`;
+    const st = await ensureFontesOriginaisPtLoaded();
+    state.trError = st.loaded ? '' : (st.error || '');
+    state.trStatus = st.loaded
+      ? 'Nomes e glosas em pt-BR vêm do módulo de traduções (padrão ARC), sem IA. A descrição longa TIPNR fica no original.'
+      : '';
     onRender();
-
-    try {
-      const res = await translateStepProperNamesBatch({
-        entities,
-        forceRetranslate,
-        onProgress: (p) => {
-          state.trStatus = `Traduzindo fichas TIPNR (lote ${p.batchIndex}/${p.totalBatches} • ${p.translatedSoFar}/${p.totalPending})...`;
-          onRender();
-        }
-      });
-
-      if (res.totalPending === 0) {
-        state.trStatus = 'Todas as fichas TIPNR deste versículo já estão traduzidas em PT-BR.';
-      } else if (res.translatedCount > 0) {
-        state.trStatus = `${res.translatedCount} ficha(s) TIPNR traduzida(s) e salva(s) permanentemente (${res.modelId || 'Gemini'}).`;
-        eventBus.emit(EVENTS.TOAST, `${res.translatedCount} ficha(s) TIPNR salva(s) em PT-BR.`);
-        await reload({ preserveSelection: true });
-      } else {
-        state.trStatus = '';
-        state.trError = 'A IA não retornou traduções válidas para as fichas TIPNR. Tente novamente.';
-      }
-    } catch (err) {
-      state.trError = (err && err.message) || 'Falha ao traduzir as fichas TIPNR.';
-      state.trStatus = '';
-    } finally {
-      state.trTipnrBusy = false;
-      onRender();
-    }
+    if (st.loaded) await reload({ preserveSelection: true });
   }
 
   async function loadOccurrences(filter, label) {

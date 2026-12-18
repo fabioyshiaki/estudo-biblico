@@ -342,6 +342,27 @@ export async function saveMaculaPtEntries(bucket, entries) {
   return normalizedList.length;
 }
 
+/**
+ * Semeia traduções em RAM a partir do módulo externo
+ * FontesOriginais_PT_ARC.ebapp (tradução pronta, padrão ARC).
+ * Não persiste no IndexedDB: a fonte é o módulo no tablet, e o
+ * módulo vence qualquer tradução antiga feita por IA em cache.
+ */
+export function seedMaculaPtEntriesRam(bucket, entries) {
+  if (!VALID_BUCKETS.includes(bucket) || !entries || typeof entries !== 'object') return 0;
+  let seeded = 0;
+  for (const [rawSrc, rawPt] of Object.entries(entries)) {
+    const src = cleanEntryValue(bucket, rawSrc);
+    const pt = cleanEntryValue(bucket, rawPt);
+    const nk = normalizeMaculaPtKey(bucket, src);
+    if (nk && pt) {
+      ramStore[bucket].set(nk, { src, pt });
+      seeded += 1;
+    }
+  }
+  return seeded;
+}
+
 export function getMaculaPtCacheStats() {
   const speakerCount = ramStore.speaker.size;
   const glossCount = ramStore.gloss.size;

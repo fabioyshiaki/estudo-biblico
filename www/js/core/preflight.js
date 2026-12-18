@@ -77,7 +77,8 @@ const EBAPP_KEYS = {
   'catena-patristica': ['manifesto'],
   'retorica-apocalipse': ['dados', 'manifesto'],
   'bibcrit-pt': ['dados', 'manifesto'],
-  'mar-morto': ['manifesto', 'indice']
+  'mar-morto': ['manifesto', 'indice'],
+  'fontes-originais-pt': ['manifesto']
 };
 
 /**

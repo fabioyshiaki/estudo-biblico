@@ -11,6 +11,7 @@
  * - Registra-se automaticamente no motor unificado de etiquetas (`original-sources-badges.js`).
  */
 
+import { translateAlandTitlePt, ensureFontesOriginaisPtLoaded } from './fontes-originais-pt-service.js';
 import { getBookName, formatReference } from '../core/canon.js';
 import {
   initMaculaPtCache,
@@ -408,9 +409,9 @@ function enrichSynopRow(row) {
     synopNo: String(row.synop_no || '').trim(),
     sectionNo: String(row.synop_section_no || '').trim(),
     chapterNr: String(row.synop_chapter_nr || '').trim(),
-    chapterTitle: String(row.synop_chapter || '').trim(),
+    chapterTitle: translateAlandTitlePt(String(row.synop_chapter || '').trim()),
     eventNr: String(row.synop_event_nr || '').trim(),
-    eventTitle: String(row.synop_event || '').trim(),
+    eventTitle: translateAlandTitlePt(String(row.synop_event || '').trim()),
     passages: safeParsePassages(row.passages_json)
   };
 }
@@ -451,7 +452,7 @@ export async function getCenterBlcN1904ChapterSummary(book, chapter) {
         clausesCount: Number(r.clauses_count) || 0,
         phrasesCount: Number(r.phrases_count) || 0,
         synopNo: String(r.synop_no || '').trim(),
-        synopEvent: String(r.synop_event || '').trim(),
+        synopEvent: translateAlandTitlePt(String(r.synop_event || '').trim()),
         hasCriticalSign: Number(r.has_critical_sign) === 1,
         hasVariant: Number(r.has_variant) === 1
       };
@@ -537,6 +538,7 @@ export async function getCenterBlcN1904VerseBundle(book, chapter, verse) {
   const v = Math.max(1, Number(verse) || 1);
 
   await initMaculaPtCache();
+  await ensureFontesOriginaisPtLoaded();
   const modes = getAllMaculaPtDisplayModes();
   const dbInfo = await getInstalledExternalDb('centerblc_n1904');
 
@@ -638,8 +640,8 @@ export async function getCenterBlcN1904VerseBundle(book, chapter, verse) {
     hasCriticalSign: Boolean(vRow && Number(vRow.has_critical_sign) === 1),
     hasVariant: Boolean(vRow && Number(vRow.has_variant) === 1),
     synopNo: synNo,
-    synopChapter: vRow ? String(vRow.synop_chapter || '').trim() : '',
-    synopEventTitle: vRow ? String(vRow.synop_event || '').trim() : '',
+    synopChapter: vRow ? translateAlandTitlePt(String(vRow.synop_chapter || '').trim()) : '',
+    synopEventTitle: vRow ? translateAlandTitlePt(String(vRow.synop_event || '').trim()) : '',
     synopEvent,
     tokens,
     clauses

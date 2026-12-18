@@ -18,11 +18,23 @@ import {
   getAllMaculaPtDisplayModes,
   getCachedMaculaPt
 } from './macula-pt-cache.js';
+import { ensureFontesOriginaisPtLoaded } from './fontes-originais-pt-service.js';
 import {
   getInstalledExternalDb,
   queryExternalDbByPath
 } from './external-dbs-service.js';
 import { registerExternalSourceSummaryProvider } from './original-sources-badges.js';
+
+// Definição curta BDB/Strong em pt-BR pelo dicionário do módulo
+// FontesOriginais_PT_ARC.ebapp (sem IA); parte sem tradução fica no original.
+function translateShortDefPt(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return '';
+  return text.split(';').map((part) => {
+    const p = part.trim();
+    return getCachedMaculaPt('gloss', p) || p;
+  }).join('; ');
+}
 
 const MAX_LEX_VERSE_CACHE = 120;
 const MAX_LEX_CHAPTER_CACHE = 40;
@@ -146,7 +158,7 @@ function enrichBdbRow(row) {
     strongIds: strongList,
     primaryStrong: firstStrong,
     twot: String(row.twot || '').trim(),
-    shortDef: String(row.short_def || '').trim(),
+    shortDef: translateShortDefPt(row.short_def),
     fullText: String(row.full_text || '').trim(),
     refsCount: Number(row.refs_count) || 0
   };
@@ -258,7 +270,7 @@ export async function getHebrewLexiconVerseBundle(book, chapter, verse) {
   const c = Math.max(1, Number(chapter) || 1);
   const v = Math.max(1, Number(verse) || 1);
 
-  await initMaculaPtCache();
+  await initMaculaPtCache(); await ensureFontesOriginaisPtLoaded();
   const dbInfo = await getInstalledExternalDb('openscriptures_hebrew_lexicon');
 
   if (!dbInfo || !dbInfo.path) {
@@ -323,7 +335,7 @@ export async function getHebrewLexiconVerseBundle(book, chapter, verse) {
  * - Tradução PT-BR sob demanda em cache (`longtext`) respeitando `PT-BR | Ambos | Original`
  */
 export async function getHebrewLexiconEntryDetail({ bdbId = '', strongId = '' } = {}) {
-  await initMaculaPtCache();
+  await initMaculaPtCache(); await ensureFontesOriginaisPtLoaded();
   const modes = getAllMaculaPtDisplayModes();
   const dbInfo = await getInstalledExternalDb('openscriptures_hebrew_lexicon');
   if (!dbInfo || !dbInfo.path) return null;

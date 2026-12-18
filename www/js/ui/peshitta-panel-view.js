@@ -11,14 +11,13 @@
 
 import { formatReference } from '../core/canon.js';
 import { eventBus, EVENTS } from '../core/events.js';
-import { hasGeminiApiKey } from '../ai/gemini-config.js';
 import {
   clearPeshittaCache,
   getEtcbcPeshittaVerseBundle,
   searchEtcbcPeshittaOccurrences,
   buildEtcbcPeshittaAiGroundingText
 } from '../formats/peshitta-service.js';
-import { translatePeshittaVerseOnDemand } from '../ai/macula-ai-translator.js';
+import { ensureFontesOriginaisPtLoaded } from '../formats/fontes-originais-pt-service.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -190,43 +189,16 @@ export function createPeshittaPanelController({
   }
 
   async function handleTranslateVerse({ forceRetranslate = false } = {}) {
-    const bnd = state.bundle;
-    if (!bnd || !bnd.hasVerse || state.trBusy) return;
-    if (!hasGeminiApiKey()) {
-      state.trError = 'Configure sua chave gratuita em Configurações → IA para traduzir a Peshitta Siríaca.';
-      state.trStatus = '';
-      onRender();
-      return;
-    }
-
-    state.trBusy = true;
-    state.trError = '';
-    state.trStatus = `Traduzindo ${bnd.refPt} (Siríaco → PT-BR)...`;
+    // Sem IA: glosas palavra a palavra vêm do módulo de traduções; o
+    // versículo siríaco não ganha tradução inventada na hora — para o
+    // texto em português, a referência é a ARC.
+    const st = await ensureFontesOriginaisPtLoaded();
+    state.trError = st.loaded ? '' : (st.error || '');
+    state.trStatus = st.loaded
+      ? `Glosas em pt-BR do módulo (${st.glossCount} termos, padrão ARC), sem tradução por IA.`
+      : '';
     onRender();
-
-    try {
-      const res = await translatePeshittaVerseOnDemand({
-        book: bnd.book,
-        chapter: bnd.chapter,
-        verse: bnd.verse,
-        refPt: bnd.refPt,
-        textSyriac: bnd.textSyriac,
-        textEtcbc: bnd.textEtcbc,
-        tokens: bnd.tokens,
-        forceRetranslate
-      });
-      state.trStatus = res.fromCache
-        ? 'Tradução já estava salva no cache off-line.'
-        : `Versículo siríaco traduzido e salvo permanentemente (${res.modelId || 'Gemini'}).`;
-      eventBus.emit(EVENTS.TOAST, `Peshitta ${bnd.refPt} salva em PT-BR no cache off-line.`);
-      await reload({ preserveSelection: true });
-    } catch (err) {
-      state.trError = (err && err.message) || 'Falha ao traduzir o versículo da Peshitta.';
-      state.trStatus = '';
-    } finally {
-      state.trBusy = false;
-      onRender();
-    }
+    if (st.loaded) await reload({ preserveSelection: true });
   }
 
   async function loadOccurrences(filter, label) {

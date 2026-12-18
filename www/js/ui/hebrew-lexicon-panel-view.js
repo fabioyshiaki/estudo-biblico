@@ -18,7 +18,7 @@ import {
   searchHebrewLexiconEntries,
   buildHebrewLexiconAiGroundingText
 } from '../formats/hebrew-lexicon-service.js';
-import { translateHebrewLexiconEntryOnDemand } from '../ai/macula-ai-translator.js';
+import { ensureFontesOriginaisPtLoaded } from '../formats/fontes-originais-pt-service.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -343,36 +343,13 @@ export function createHebrewLexiconPanelController({
   }
 
   async function runTranslateCurrentEntry({ forceRetranslate = false } = {}) {
-    if (state.trBusy || !state.detail) return;
-    const det = state.detail;
-    const b = det.bdbEntry;
-    const s = det.strongEntry;
-
-    state.trBusy = true;
-    state.trError = '';
+    // Sem IA: definições curtas Strong/BDB vêm do módulo de traduções;
+    // o verbete longo BDB permanece no original.
+    const st = await ensureFontesOriginaisPtLoaded();
+    state.trError = st.loaded ? '' : (st.error || '');
     onRender();
-
-    try {
-      await translateHebrewLexiconEntryOnDemand({
-        bdbId: b ? b.bdbId : '',
-        strongId: s ? s.strongId : '',
-        lemmaHeb: (b && b.lemmaHeb) || (s && s.lemmaHeb) || '',
-        rootHeb: (b && b.rootHeb) || '',
-        bdbText: (b && b.fullText) || '',
-        strongMeaning: (s && s.meaning) || '',
-        strongUsage: (s && s.usage) || '',
-        strongSource: (s && s.sourceNote) || '',
-        forceRetranslate
-      });
-      await selectEntry({
-        bdbId: state.selectedBdbId,
-        strongId: state.selectedStrongId
-      });
-    } catch (err) {
-      state.trError = (err && err.message) || 'Não foi possível traduzir este verbete agora.';
-    } finally {
-      state.trBusy = false;
-      onRender();
+    if (st.loaded) {
+      await selectEntry({ bdbId: state.selectedBdbId, strongId: state.selectedStrongId });
     }
   }
 
