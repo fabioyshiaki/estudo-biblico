@@ -619,7 +619,6 @@ export function openViewsDropdown({
   onOpenTimeline,
   onOpenPeople,
   onOpenVisualStudio,
-  onOpenSacrifices,
   onOpenGeminiAi,
   onOpenTools,
   onOpenUnifiedSearch,
@@ -654,7 +653,6 @@ export function openViewsDropdown({
       ${typeof onOpenTimeline === 'function' ? menuItem('timeline', 'Linha do Tempo', 'timeline', currentWs === 'timeline') : ''}
       ${typeof onOpenPeople === 'function' ? menuItem('people', 'Personagens', 'people', currentWs === 'people') : ''}
       ${typeof onOpenVisualStudio === 'function' ? menuItem('visual-studio', 'Estúdio Visual', 'visualStudio', currentWs === 'visual_studio') : ''}
-      ${typeof onOpenSacrifices === 'function' ? menuItem('sacrifices', 'Sistema Sacrificial', 'sacrifices', currentWs === 'sacrifices') : ''}
       ${typeof onOpenGeminiAi === 'function' ? menuItem('gemini-ai', 'Assistente IA', 'geminiAi', currentWs === 'gemini_ai') : ''}
       ${typeof onOpenTools === 'function' ? menuItem('tools', 'Ferramentas', 'tools', currentWs === 'tools') : ''}
       ${menuItem('unified-search', 'Busca Global', 'search', currentWs === 'search')}
@@ -680,7 +678,6 @@ export function openViewsDropdown({
     else if (act === 'timeline' && typeof onOpenTimeline === 'function') onOpenTimeline();
     else if (act === 'people' && typeof onOpenPeople === 'function') onOpenPeople();
     else if (act === 'visual-studio' && typeof onOpenVisualStudio === 'function') onOpenVisualStudio();
-    else if (act === 'sacrifices' && typeof onOpenSacrifices === 'function') onOpenSacrifices();
     else if (act === 'gemini-ai' && typeof onOpenGeminiAi === 'function') onOpenGeminiAi();
     else if (act === 'tools' && typeof onOpenTools === 'function') onOpenTools();
     else if (act === 'unified-search') {

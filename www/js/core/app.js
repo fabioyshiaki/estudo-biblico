@@ -1452,7 +1452,7 @@ function openVisualStudioDialog({
 }
 
 // Sacrifícios mora no Estúdio Visual (decisão do Fabio em 16/12/2026):
-// todas as entradas antigas (menu, etiqueta, evento, restauração)
+// todas as entradas antigas (etiqueta, evento, restauração, estado salvo)
 // abrem a aba Sacrifícios de lá, com a passagem preservada.
 function openSacrificesDialog({
   book = 0,
@@ -2275,7 +2275,6 @@ function bindShellEvents() {
       onOpenTimeline: () => openEventsDialog({ restoreMemory: true }),
       onOpenPeople: () => openPeopleDialog({ restoreMemory: true }),
       onOpenVisualStudio: () => openVisualStudioDialog({ restoreMemory: true }),
-      onOpenSacrifices: () => openSacrificesDialog({ restoreMemory: true }),
       onOpenGeminiAi: () => openGeminiAiDialog({ restoreMemory: true }),
       onOpenTools: () => openToolsDialog({ restoreMemory: true }),
       onOpenUnifiedSearch: () => openUnifiedSearchDialog({ restoreMemory: true }),
