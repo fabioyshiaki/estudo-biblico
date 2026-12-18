@@ -6,6 +6,7 @@ import {
   getPeriodQueriesForBook,
   estimateBoundsForMapTitle
 } from './map-gazetteer.js';
+import { verseTagIconSvg, verseTagCountHtml } from './verse-tag-icons.js';
 
 const PREF_ACTIVE_ATLAS_KEY = 'estudo_biblico_active_map_module_v1';
 const PREF_ACTIVE_PHOTO_KEY = 'estudo_biblico_active_photo_module_v1';
@@ -857,12 +858,9 @@ export function buildVerseMapPinHtml(verseNum, markerInfo) {
     .replace(/"/g, '&quot;');
 
   return (
-    `<button type="button" class="v-map-pin-btn" data-map-verse="${Number(verseNum)}" title="${safeTitle}" aria-label="${safeTitle}">` +
-      '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">' +
-        '<path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/>' +
-      '</svg>' +
-      '<span>Locais</span>' +
-      `<span>${count}</span>` +
+    `<button type="button" class="v-map-pin-btn" data-map-verse="${Number(verseNum)}" data-tag-label="Locais" data-tag-count="${count}" title="${safeTitle}" aria-label="${safeTitle}">` +
+      verseTagIconSvg('places') +
+      verseTagCountHtml(count) +
     '</button>'
   );
 }

@@ -1,4 +1,5 @@
 import { nativeBridge } from '../bridge/native-bridge.js';
+import { verseTagIconSvg, verseTagCountHtml } from './verse-tag-icons.js';
 
 const COMPANION_STYLE_ID = 'companion-dicts-styles';
 
@@ -459,13 +460,13 @@ export function buildCompanionBarHtml(verseNum, groups) {
   if (!Array.isArray(groups) || !groups.length) return '';
 
   const buttons = groups.map((g) => {
-    const labelHtml = `<span>${escapeHtml(g.shortLabel || g.label)}</span><span>${g.entries.length}</span>`;
     const title = `${g.label}: ${g.entries.join(', ')}`;
     return (
       `<button type="button" class="v-companion-btn v-companion-btn--${g.category}" ` +
         `data-cmp-verse="${verseNum}" data-cmp-cat="${g.category}" ` +
+        `data-tag-label="${escapeHtml(g.shortLabel || g.label)}" data-tag-count="${g.entries.length}" ` +
         `title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">` +
-        `${g.iconSvg}${labelHtml}` +
+        `${verseTagIconSvg(g.category)}${verseTagCountHtml(g.entries.length)}` +
       '</button>'
     );
   }).join('');

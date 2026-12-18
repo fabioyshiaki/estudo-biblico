@@ -9,6 +9,7 @@
  */
 
 import { openModalShell } from '../ui/nav-modal.js';
+import { verseTagIconSvg, verseTagCountHtml } from './verse-tag-icons.js';
 
 const MEASURES_STYLE_ID = 'bible-measures-inline-styles';
 
@@ -1260,17 +1261,10 @@ export function buildVerseMeasureBtnHtml(verseNum, hits) {
     .map((h) => `${h.hasQty ? `${formatQuantityLabel(h.qty, h.qtyMax)} ` : ''}${h.unitName} (≈ ${h.modernValue})`)
     .join(' • ');
   const safeTitle = escapeHtml(`Medidas bíblicas: ${preview}`);
-  const labelHtml = `<span>Medidas</span><span>${hits.length}</span>`;
-
   return (
-    `<button type="button" class="verse-measure-btn" data-measure-verse="${Number(verseNum)}" title="${safeTitle}" aria-label="${safeTitle}">` +
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-        '<path d="M21.3 8.7L8.7 21.3c-.8.8-2 .8-2.8 0l-3.2-3.2c-.8-.8-.8-2 0-2.8L15.3 2.7c.8-.8 2-.8 2.8 0l3.2 3.2c.8.8.8 2 0 2.8z"></path>' +
-        '<line x1="12" y1="6" x2="14" y2="8"></line>' +
-        '<line x1="9" y1="9" x2="11" y2="11"></line>' +
-        '<line x1="6" y1="12" x2="8" y2="14"></line>' +
-      '</svg>' +
-      labelHtml +
+    `<button type="button" class="verse-measure-btn" data-measure-verse="${Number(verseNum)}" data-tag-label="Medidas" data-tag-count="${hits.length}" title="${safeTitle}" aria-label="${safeTitle}">` +
+      verseTagIconSvg('measures') +
+      verseTagCountHtml(hits.length) +
     '</button>'
   );
 }

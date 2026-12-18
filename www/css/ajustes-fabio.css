@@ -1468,3 +1468,92 @@ html[data-theme].hide-orig-function-variantes body button.v-orig-pill[data-orig-
 html[data-theme].hide-orig-function-biblical_sacrifices body button.v-orig-pill[data-orig-function-id="biblical_sacrifices"] {
   display: none !important;
 }
+
+/* Etiquetas D3 — ícones no fim do versículo, palavras no menu
+   (Fabio, 18/12/2026, opção D3 aprovada em imagem): onde estavam as
+   etiquetas em palavra ficam só ícones monocromáticos do tema
+   (--text-muted), traço fino e compacto, contagem pequena ao lado
+   quando houver, área de toque invisível confortável (altura
+   2.1× --etiqueta-fonte, como no R1) e nome acessível no botão.
+   As palavras vivem na seção Etiquetas do menu ⋮ do versículo, na
+   fonte do menu e sem bolinha colorida; Ler sem subtítulo e sem
+   item solto Referências (verse-actions-menu.js). Supersede o R1
+   ponto+palavra para estas etiquetas; falante com nome continua
+   como está. Sem realce em nenhum ícone, selecionado ou não.
+   "Tamanho da etiqueta" (--etiqueta-fonte) escala ícone e contagem
+   juntos. Não mexe em display: ocultar continua vencendo. */
+html[data-theme] body button[class].v-companion-btn,
+html[data-theme] body button[class].verse-measure-btn,
+html[data-theme] body button[class].verse-xref-btn,
+html[data-theme] body button[class].v-map-pin-btn,
+html[data-theme] body button[class].verse-people-btn,
+html[data-theme] body button[class].verse-event-btn,
+html[data-theme] body button[class].verse-note-btn,
+html[data-theme] body button[class].v-orig-pill {
+  box-sizing: border-box !important;
+  height: calc(var(--etiqueta-fonte, 11px) * 2.1) !important;
+  min-height: 0 !important;
+  min-width: 0 !important;
+  margin: 0 1px !important;
+  padding: 0 0.3em !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--text-muted, #5d646d) !important;
+  box-shadow: none !important;
+  font-family: inherit !important;
+  font-size: var(--etiqueta-fonte, 11px) !important;
+  font-weight: 600 !important;
+  line-height: 1 !important;
+  vertical-align: middle !important;
+  white-space: nowrap !important;
+  align-items: center !important;
+  gap: 0.18em !important;
+}
+html[data-theme] body button[class].v-companion-btn svg.verse-tag-icon,
+html[data-theme] body button[class].verse-measure-btn svg.verse-tag-icon,
+html[data-theme] body button[class].verse-xref-btn svg.verse-tag-icon,
+html[data-theme] body button[class].v-map-pin-btn svg.verse-tag-icon,
+html[data-theme] body button[class].verse-people-btn svg.verse-tag-icon,
+html[data-theme] body button[class].verse-event-btn svg.verse-tag-icon,
+html[data-theme] body button[class].verse-note-btn svg.verse-tag-icon,
+html[data-theme] body button[class].v-orig-pill svg.verse-tag-icon {
+  display: block !important;
+  fill: none !important;
+  width: calc(var(--etiqueta-fonte, 11px) * 1.45) !important;
+  height: calc(var(--etiqueta-fonte, 11px) * 1.45) !important;
+  flex: 0 0 auto !important;
+  color: var(--text-muted, #5d646d) !important;
+}
+html[data-theme] body .verse-tag-count {
+  font-size: calc(var(--etiqueta-fonte, 11px) * 0.95) !important;
+  font-weight: 600 !important;
+  color: var(--text-muted, #5d646d) !important;
+  line-height: 1 !important;
+}
+/* Sem realce em nenhum ícone, selecionado ou não (Fabio,
+   18/12/2026): idêntico ao dos demais versículos. */
+html[data-theme] body .verse-item.is-selected button[class].v-companion-btn,
+html[data-theme] body .verse-item.is-selected button[class].verse-measure-btn,
+html[data-theme] body .verse-item.is-selected button[class].verse-xref-btn,
+html[data-theme] body .verse-item.is-selected button[class].v-map-pin-btn,
+html[data-theme] body .verse-item.is-selected button[class].verse-people-btn,
+html[data-theme] body .verse-item.is-selected button[class].verse-event-btn,
+html[data-theme] body .verse-item.is-selected button[class].verse-note-btn,
+html[data-theme] body .verse-item.is-selected button[class].v-orig-pill,
+html[data-theme] body .verse-item.is-jump-target button[class].v-companion-btn,
+html[data-theme] body .verse-item.is-jump-target button[class].verse-measure-btn,
+html[data-theme] body .verse-item.is-jump-target button[class].verse-xref-btn,
+html[data-theme] body .verse-item.is-jump-target button[class].v-map-pin-btn,
+html[data-theme] body .verse-item.is-jump-target button[class].verse-people-btn,
+html[data-theme] body .verse-item.is-jump-target button[class].verse-event-btn,
+html[data-theme] body .verse-item.is-jump-target button[class].verse-note-btn,
+html[data-theme] body .verse-item.is-jump-target button[class].v-orig-pill {
+  border: 0 !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+  opacity: 1 !important;
+  background: transparent !important;
+  color: var(--text-muted, #5d646d) !important;
+}

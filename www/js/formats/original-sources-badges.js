@@ -16,6 +16,7 @@
  */
 
 import { formatReference } from '../core/canon.js';
+import { verseTagIconSvg, verseTagCountHtml } from './verse-tag-icons.js';
 import {
   isMaculaReady,
   getMaculaChapterMarkers
@@ -741,7 +742,6 @@ export function buildVerseOriginalSourcePillsHtml(chapterSummary, verseNum) {
   if (!entries.length) return '';
 
   const pillsHtml = entries.map((entry) => {
-    const label = entry.count > 0 ? `${entry.label} ${entry.count}` : entry.label;
     const resNames = entry.resources
       .map((r) => `${r.sourceLabel || r.sourceId}: ${r.label}`)
       .join(' • ');
@@ -752,7 +752,9 @@ export function buildVerseOriginalSourcePillsHtml(chapterSummary, verseNum) {
         `data-orig-src-pill="1" ` +
         `data-orig-function-id="${escapeHtml(entry.functionId)}" ` +
         `data-orig-verse="${Number(verseNum)}" ` +
-        `title="${escapeHtml(title)}">${escapeHtml(label)}</button>`
+        `data-tag-label="${escapeHtml(entry.label)}" data-tag-count="${entry.count > 0 ? entry.count : ''}" ` +
+        `title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">` +
+        `${verseTagIconSvg(entry.functionId)}${verseTagCountHtml(entry.count)}</button>`
     );
   }).join('');
 

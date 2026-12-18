@@ -1,7 +1,7 @@
 /**
  * Menu de ações por versículo (botão ⋮ discreto ao final de cada versículo na área da Bíblia).
  * Visual editorial leve (sem botão × — tocar fora fecha imediatamente, sem escurecer o texto).
- * Contém as 9 opções:
+ * Contém as opções:
  * 1. Ler (inicia leitura em voz alta offline a partir deste versículo, sem ler os números)
  * 2. Copiar
  * 3. Copiar intervalo (versículos antes e/ou depois)
@@ -10,7 +10,10 @@
  * 6. Adicionar a nota (envia direto para a nota aberta ou oferece as opções de notas)
  * 7. Editar texto (edição local reversível sem alterar o arquivo original)
  * 8. Comentário (exibe todos os comentários instalados que cobrem esta passagem)
- * 9. Referências (mostra todas as referências disponíveis deste versículo)
+ * 9. Seção Etiquetas (D3, 18/12/2026): nomes das etiquetas do versículo
+ *    na fonte do menu, sem bolinha colorida, contagem à direita; tocar
+ *    abre o mesmo destino do ícone no fim do versículo. Sem item solto
+ *    Referências (duplicaria a etiqueta) e Ler sem subtítulo.
  */
 
 import { store } from '../core/store.js';
@@ -137,7 +140,7 @@ export function ensureVerseActionsMenuStyles() {
       position: fixed;
       z-index: 1565;
       width: min(296px, calc(100vw - 24px));
-      max-height: min(76dvh, 520px);
+      max-height: min(86dvh, 680px);
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -197,6 +200,25 @@ export function ensureVerseActionsMenuStyles() {
       font-size: 11.6px;
       font-weight: 400;
       color: var(--text-muted);
+    }
+    .vam-tags-head {
+      padding: 10px 18px 3px;
+      margin-top: 5px;
+      border-top: 1px solid var(--border);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+    }
+    .vam-item.vam-tag-item {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .vam-tag-count {
+      color: var(--text-muted);
+      flex-shrink: 0;
     }
     .vam-open-note-bar {
       display: flex;
@@ -1290,6 +1312,30 @@ function buildChapterSpeechFromVerse(startVerse, fallbackVerseText, chapterVerse
 // MENU PRINCIPAL ⋮ DO VERSÍCULO (DISCRETO, SEM × — TOCAR FORA FECHA)
 // ============================================================================
 
+/**
+ * Coleta as etiquetas visíveis de um versículo a partir dos botões de
+ * ícone já renderizados (data-tag-label/data-tag-count). Etiqueta
+ * oculta nas preferências (display:none) não entra — ícone e item de
+ * menu somem juntos. Tocar no item clica no próprio botão, então o
+ * destino é exatamente o mesmo do ícone.
+ */
+export function collectVerseTags(verseItemEl) {
+  if (!verseItemEl || typeof verseItemEl.querySelectorAll !== 'function') return [];
+  const tags = [];
+  verseItemEl.querySelectorAll('[data-tag-label]').forEach((btn) => {
+    const style = typeof window !== 'undefined' && window.getComputedStyle
+      ? window.getComputedStyle(btn)
+      : null;
+    if (style && (style.display === 'none' || style.visibility === 'hidden')) return;
+    const label = String(btn.getAttribute('data-tag-label') || '').trim();
+    if (!label) return;
+    const countRaw = btn.getAttribute('data-tag-count');
+    const count = countRaw === null || countRaw === '' ? null : Number(countRaw);
+    tags.push({ label, count: Number.isFinite(count) ? count : null, button: btn });
+  });
+  return tags;
+}
+
 export async function openVerseActionsMenu({
   anchorEl = null,
   book = 1,
@@ -1303,7 +1349,9 @@ export async function openVerseActionsMenu({
   onNotesChanged = () => {},
   onOpenCommentary = () => {},
   onOpenReferences = () => {},
-  onOpenSources = () => {}
+  onOpenSources = () => {},
+  verseTags = [],
+  onOpenVerseTag = null
 } = {}) {
   closeVerseActionsMenu();
   ensureVerseActionsMenuStyles();
@@ -1324,7 +1372,8 @@ export async function openVerseActionsMenu({
   const vw = window.innerWidth || 360;
   const vh = window.innerHeight || 640;
   const panelW = Math.min(296, vw - 24);
-  const estH = openNote ? 464 : 424;
+  const tagList = Array.isArray(verseTags) ? verseTags.filter((t) => t && t.label) : [];
+  const estH = (openNote ? 424 : 384) + (tagList.length ? 34 + tagList.length * 39 : 0);
 
   let left = Math.round((vw - panelW) / 2);
   let top = Math.max(58, Math.round((vh - estH) / 2));
@@ -1350,7 +1399,6 @@ export async function openVerseActionsMenu({
     <div class="vam-list">
       <button type="button" class="vam-item" data-vam-act="read">
         <span>Ler</span>
-        <span class="vam-item-sub">Ouvir a partir deste versículo</span>
       </button>
       <button type="button" class="vam-item" data-vam-act="copy">
         <span>Copiar</span>
@@ -1374,9 +1422,15 @@ export async function openVerseActionsMenu({
       <button type="button" class="vam-item" data-vam-act="commentary">
         <span>Comentário</span>
       </button>
-      <button type="button" class="vam-item" data-vam-act="references">
-        <span>Referências</span>
-      </button>
+      ${tagList.length ? `
+        <div class="vam-tags-head">ETIQUETAS</div>
+        ${tagList.map((tag, idx) => `
+          <button type="button" class="vam-item vam-tag-item" data-vam-tag-idx="${idx}">
+            <span>${escapeHtml(tag.label)}</span>
+            ${tag.count !== null && tag.count !== undefined ? `<span class="vam-tag-count">${escapeHtml(String(tag.count))}</span>` : ''}
+          </button>
+        `).join('')}
+      ` : ''}
     </div>
     ${openNote ? `
       <div class="vam-open-note-bar">
@@ -1422,6 +1476,16 @@ export async function openVerseActionsMenu({
   });
 
   panel.addEventListener('click', async (ev) => {
+    const tagBtn = ev.target.closest('[data-vam-tag-idx]');
+    if (tagBtn) {
+      const tag = tagList[Number(tagBtn.getAttribute('data-vam-tag-idx'))];
+      close();
+      if (tag) {
+        if (typeof onOpenVerseTag === 'function') onOpenVerseTag(tag);
+        else if (tag.button && typeof tag.button.click === 'function') tag.button.click();
+      }
+      return;
+    }
     const btn = ev.target.closest('[data-vam-act]');
     if (!btn) return;
     const act = btn.getAttribute('data-vam-act');
