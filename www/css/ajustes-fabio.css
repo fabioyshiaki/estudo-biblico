@@ -1288,47 +1288,47 @@ html[data-theme] body .verse-item.is-jump-target button.sn-chip {
    sem ícone. Não mexe em display das famílias cobertas pelas
    regras de ocultar, que continuam vencendo. Especificidade maior
    que as regras pastel/D/realce acima, no fim do arquivo. */
-html[data-theme][class] body .verse-speaker-tag { --etiqueta-cor: #d92323; }
-html[data-theme][class] body button.v-companion-btn { --etiqueta-cor: #3a4452; }
-html[data-theme][class] body button.v-companion-btn--animals { --etiqueta-cor: #3a4452; }
-html[data-theme][class] body button.v-companion-btn--plants { --etiqueta-cor: #a3c614; }
-html[data-theme][class] body button.v-companion-btn--objects { --etiqueta-cor: #7b4a21; }
-html[data-theme][class] body button.verse-measure-btn { --etiqueta-cor: #00a8cc; }
-html[data-theme][class] body button.verse-xref-btn { --etiqueta-cor: #ee6c00; }
-html[data-theme][class] body button.v-map-pin-btn { --etiqueta-cor: #ff6f61; }
-html[data-theme][class] body button.verse-people-btn { --etiqueta-cor: #f27d9d; }
-html[data-theme][class] body button.verse-event-btn { --etiqueta-cor: #0097a7; }
-html[data-theme][class] body button.verse-note-btn { --etiqueta-cor: #111111; }
-html[data-theme][class] body button.v-orig-pill { --etiqueta-cor: #5b6770; }
-html[data-theme][class] body button.v-orig-pill[data-orig-source-id="clear_bible"] { --etiqueta-cor: #1e9e3a; }
-html[data-theme][class] body button.v-orig-pill[data-orig-source-id="centerblc_lxx"] { --etiqueta-cor: #7b2cbf; }
-html[data-theme][class] body button.v-orig-pill[data-orig-source-id="stepbible_data"] { --etiqueta-cor: #8f5e00; }
-html[data-theme][class] body button.v-orig-pill[data-orig-source-id="etcbc_peshitta"] { --etiqueta-cor: #c2189b; }
-html[data-theme][class] body button.v-orig-pill[data-orig-source-id="bibcrit"] { --etiqueta-cor: #b08d57; }
-html[data-theme][class] body button.v-orig-pill[data-orig-source-id="etcbc_bhsa"] { --etiqueta-cor: #1457d9; }
-html[data-theme][class] body button.v-orig-pill[data-orig-source-id="openscriptures_hebrew_lexicon"] { --etiqueta-cor: #f2c500; }
-html[data-theme][class] body button.v-orig-pill[data-orig-source-id="chjensen_semantic_roles"] { --etiqueta-cor: #4b2e83; }
-html[data-theme][class] body button.v-orig-pill[data-orig-source-id="opentext_nt"] { --etiqueta-cor: #9b7ede; }
-html[data-theme][class] body button.v-orig-pill[data-orig-source-id="centerblc_n1904"] { --etiqueta-cor: #8e2434; }
-html[data-theme][class] body button.v-orig-pill[data-orig-source-id="biblical_sacrifices"] { --etiqueta-cor: #b87333; }
-html[data-theme][class] body button.v-orig-pill[data-orig-source-id="nuberea_unified_grammar"] { --etiqueta-cor: #5b6770; }
-html[data-theme][class] body .verse-item button.sn-chip { --etiqueta-cor: #111111; }
-html[data-theme][class] body .verse-item button.sn-chip--chapter { --etiqueta-cor: #ff6f61; }
-html[data-theme][class] body .verse-item button.sn-chip--commentary { --etiqueta-cor: #b08d57; }
-html[data-theme][class] body .verse-item button.sn-chip--reference { --etiqueta-cor: #00a8cc; }
-html[data-theme][class] body .verse-item button.sn-chip--sermon { --etiqueta-cor: #8e2434; }
-html[data-theme][class] body .verse-item button.sn-chip--note { --etiqueta-cor: #111111; }
+html[data-theme] body .verse-speaker-tag { --etiqueta-cor: #d92323; }
+html[data-theme] body button.v-companion-btn { --etiqueta-cor: #3a4452; }
+html[data-theme] body button.v-companion-btn--animals { --etiqueta-cor: #3a4452; }
+html[data-theme] body button.v-companion-btn--plants { --etiqueta-cor: #a3c614; }
+html[data-theme] body button.v-companion-btn--objects { --etiqueta-cor: #7b4a21; }
+html[data-theme] body button.verse-measure-btn { --etiqueta-cor: #00a8cc; }
+html[data-theme] body button.verse-xref-btn { --etiqueta-cor: #ee6c00; }
+html[data-theme] body button.v-map-pin-btn { --etiqueta-cor: #ff6f61; }
+html[data-theme] body button.verse-people-btn { --etiqueta-cor: #f27d9d; }
+html[data-theme] body button.verse-event-btn { --etiqueta-cor: #0097a7; }
+html[data-theme] body button.verse-note-btn { --etiqueta-cor: #111111; }
+html[data-theme] body button.v-orig-pill { --etiqueta-cor: #5b6770; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="clear_bible"] { --etiqueta-cor: #1e9e3a; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="centerblc_lxx"] { --etiqueta-cor: #7b2cbf; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="stepbible_data"] { --etiqueta-cor: #8f5e00; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="etcbc_peshitta"] { --etiqueta-cor: #c2189b; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="bibcrit"] { --etiqueta-cor: #b08d57; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="etcbc_bhsa"] { --etiqueta-cor: #1457d9; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="openscriptures_hebrew_lexicon"] { --etiqueta-cor: #f2c500; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="chjensen_semantic_roles"] { --etiqueta-cor: #4b2e83; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="opentext_nt"] { --etiqueta-cor: #9b7ede; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="centerblc_n1904"] { --etiqueta-cor: #8e2434; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="biblical_sacrifices"] { --etiqueta-cor: #b87333; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="nuberea_unified_grammar"] { --etiqueta-cor: #5b6770; }
+html[data-theme] body .verse-item button.sn-chip { --etiqueta-cor: #111111; }
+html[data-theme] body .verse-item button.sn-chip--chapter { --etiqueta-cor: #ff6f61; }
+html[data-theme] body .verse-item button.sn-chip--commentary { --etiqueta-cor: #b08d57; }
+html[data-theme] body .verse-item button.sn-chip--reference { --etiqueta-cor: #00a8cc; }
+html[data-theme] body .verse-item button.sn-chip--sermon { --etiqueta-cor: #8e2434; }
+html[data-theme] body .verse-item button.sn-chip--note { --etiqueta-cor: #111111; }
 
-html[data-theme][class] body .verse-speaker-tag[class],
-html[data-theme][class] body button[class].v-companion-btn,
-html[data-theme][class] body button[class].verse-measure-btn,
-html[data-theme][class] body button[class].verse-xref-btn,
-html[data-theme][class] body button[class].v-map-pin-btn,
-html[data-theme][class] body button[class].verse-people-btn,
-html[data-theme][class] body button[class].verse-event-btn,
-html[data-theme][class] body button[class].verse-note-btn,
-html[data-theme][class] body button[class].v-orig-pill,
-html[data-theme][class] body .verse-item button[class].sn-chip {
+html[data-theme] body .verse-speaker-tag[class],
+html[data-theme] body button[class].v-companion-btn,
+html[data-theme] body button[class].verse-measure-btn,
+html[data-theme] body button[class].verse-xref-btn,
+html[data-theme] body button[class].v-map-pin-btn,
+html[data-theme] body button[class].verse-people-btn,
+html[data-theme] body button[class].verse-event-btn,
+html[data-theme] body button[class].verse-note-btn,
+html[data-theme] body button[class].v-orig-pill,
+html[data-theme] body .verse-item button[class].sn-chip {
   box-sizing: border-box !important;
   height: calc(var(--etiqueta-fonte, 11px) * 2.1) !important;
   min-height: 0 !important;
@@ -1351,47 +1351,47 @@ html[data-theme][class] body .verse-item button[class].sn-chip {
   vertical-align: middle !important;
   white-space: nowrap !important;
 }
-html[data-theme][class] body .verse-item button[class].sn-chip {
+html[data-theme] body .verse-item button[class].sn-chip {
   display: inline-flex !important;
   align-items: center !important;
   gap: 0.3em !important;
 }
 /* Sem ícone no formato R1 aprovado: ponto, palavra e contagem. */
-html[data-theme][class] body button[class].v-companion-btn svg,
-html[data-theme][class] body button[class].verse-measure-btn svg,
-html[data-theme][class] body button[class].verse-xref-btn svg,
-html[data-theme][class] body button[class].v-map-pin-btn svg,
-html[data-theme][class] body button[class].verse-people-btn svg,
-html[data-theme][class] body button[class].verse-event-btn svg,
-html[data-theme][class] body button[class].verse-note-btn svg,
-html[data-theme][class] body button[class].v-orig-pill svg,
-html[data-theme][class] body .verse-item button[class].sn-chip svg {
+html[data-theme] body button[class].v-companion-btn svg,
+html[data-theme] body button[class].verse-measure-btn svg,
+html[data-theme] body button[class].verse-xref-btn svg,
+html[data-theme] body button[class].v-map-pin-btn svg,
+html[data-theme] body button[class].verse-people-btn svg,
+html[data-theme] body button[class].verse-event-btn svg,
+html[data-theme] body button[class].verse-note-btn svg,
+html[data-theme] body button[class].v-orig-pill svg,
+html[data-theme] body .verse-item button[class].sn-chip svg {
   display: none !important;
 }
 /* Sem realce em nenhuma etiqueta, selecionado ou não (Fabio,
    18/12/2026): neutraliza o realce de 577f896/4516275 e qualquer
    contorno/anel/sombra de selecionada ou alvo de salto — a
    etiqueta do versículo selecionado fica idêntica à dos demais. */
-html[data-theme][class] body .verse-item.is-selected .verse-speaker-tag[class],
-html[data-theme][class] body .verse-item.is-selected button[class].v-companion-btn,
-html[data-theme][class] body .verse-item.is-selected button[class].verse-measure-btn,
-html[data-theme][class] body .verse-item.is-selected button[class].verse-xref-btn,
-html[data-theme][class] body .verse-item.is-selected button[class].v-map-pin-btn,
-html[data-theme][class] body .verse-item.is-selected button[class].verse-people-btn,
-html[data-theme][class] body .verse-item.is-selected button[class].verse-event-btn,
-html[data-theme][class] body .verse-item.is-selected button[class].verse-note-btn,
-html[data-theme][class] body .verse-item.is-selected button[class].v-orig-pill,
-html[data-theme][class] body .verse-item.is-selected button[class].sn-chip,
-html[data-theme][class] body .verse-item.is-jump-target .verse-speaker-tag[class],
-html[data-theme][class] body .verse-item.is-jump-target button[class].v-companion-btn,
-html[data-theme][class] body .verse-item.is-jump-target button[class].verse-measure-btn,
-html[data-theme][class] body .verse-item.is-jump-target button[class].verse-xref-btn,
-html[data-theme][class] body .verse-item.is-jump-target button[class].v-map-pin-btn,
-html[data-theme][class] body .verse-item.is-jump-target button[class].verse-people-btn,
-html[data-theme][class] body .verse-item.is-jump-target button[class].verse-event-btn,
-html[data-theme][class] body .verse-item.is-jump-target button[class].verse-note-btn,
-html[data-theme][class] body .verse-item.is-jump-target button[class].v-orig-pill,
-html[data-theme][class] body .verse-item.is-jump-target button[class].sn-chip {
+html[data-theme] body .verse-item.is-selected .verse-speaker-tag[class],
+html[data-theme] body .verse-item.is-selected button[class].v-companion-btn,
+html[data-theme] body .verse-item.is-selected button[class].verse-measure-btn,
+html[data-theme] body .verse-item.is-selected button[class].verse-xref-btn,
+html[data-theme] body .verse-item.is-selected button[class].v-map-pin-btn,
+html[data-theme] body .verse-item.is-selected button[class].verse-people-btn,
+html[data-theme] body .verse-item.is-selected button[class].verse-event-btn,
+html[data-theme] body .verse-item.is-selected button[class].verse-note-btn,
+html[data-theme] body .verse-item.is-selected button[class].v-orig-pill,
+html[data-theme] body .verse-item.is-selected button[class].sn-chip,
+html[data-theme] body .verse-item.is-jump-target .verse-speaker-tag[class],
+html[data-theme] body .verse-item.is-jump-target button[class].v-companion-btn,
+html[data-theme] body .verse-item.is-jump-target button[class].verse-measure-btn,
+html[data-theme] body .verse-item.is-jump-target button[class].verse-xref-btn,
+html[data-theme] body .verse-item.is-jump-target button[class].v-map-pin-btn,
+html[data-theme] body .verse-item.is-jump-target button[class].verse-people-btn,
+html[data-theme] body .verse-item.is-jump-target button[class].verse-event-btn,
+html[data-theme] body .verse-item.is-jump-target button[class].verse-note-btn,
+html[data-theme] body .verse-item.is-jump-target button[class].v-orig-pill,
+html[data-theme] body .verse-item.is-jump-target button[class].sn-chip {
   border: 0 !important;
   border-color: transparent !important;
   box-shadow: none !important;
