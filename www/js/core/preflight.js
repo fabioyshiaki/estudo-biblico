@@ -111,12 +111,61 @@ function showPreflightReport(problems, onRetry) {
     + `${warnings.length ? ` e ${warnings.length} aviso(s)` : ''} `
     + `ao testar as funções e pré-carregar os recursos:</p>
       <ul>${items}</ul>
+      <p data-gb-copy-status role="status" style="min-height:1.2em;margin:8px 0 0"></p>
       <div class="gb-preflight-actions">
+        <button type="button" data-gb-copy>Copiar</button>
         <button type="button" data-gb-retry>Tentar de novo</button>
         <button type="button" data-gb-close>Fechar</button>
       </div>
     </div>`;
   document.body.appendChild(box);
+  // Copiar a mensagem completa (pedido do Fabio, 18/12/2026) para colar
+  // na conversa: área de transferência nativa do aparelho primeiro (é o
+  // caminho que funciona no WebView do Capacitor), depois
+  // navigator.clipboard e, por último, execCommand.
+  const reportText = [
+    'Verificação de abertura — Go Bible',
+    `${errors.length ? `${errors.length} erro(s)` : 'Nenhum erro'}`
+      + `${warnings.length ? ` e ${warnings.length} aviso(s)` : ''} `
+      + 'ao testar as funções e pré-carregar os recursos:',
+    ...problems.map((p) => `- ${p.name} — ${p.reason}`)
+  ].join('\n');
+  const copyBtn = box.querySelector('[data-gb-copy]');
+  const copyStatus = box.querySelector('[data-gb-copy-status]');
+  copyBtn.addEventListener('click', async () => {
+    let copied = false;
+    try {
+      if (nativeBridge && typeof nativeBridge.writeClipboard === 'function') {
+        const res = await nativeBridge.writeClipboard(reportText);
+        copied = Boolean(res && res.ok);
+      }
+    } catch (err) { /* tenta o próximo caminho */ }
+    if (!copied) {
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          await navigator.clipboard.writeText(reportText);
+          copied = true;
+        }
+      } catch (err) { /* tenta o próximo caminho */ }
+    }
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = reportText;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        ta.remove();
+      } catch (err) { copied = false; }
+    }
+    copyBtn.textContent = copied ? 'Copiado ✓' : 'Copiar';
+    copyStatus.textContent = copied
+      ? 'Mensagem copiada. É só colar na conversa.'
+      : 'Não foi possível copiar automaticamente. O relatório continua aqui para você ler ou fotografar.';
+  });
   box.querySelector('[data-gb-close]').addEventListener('click', () => box.remove());
   box.querySelector('[data-gb-retry]').addEventListener('click', () => {
     box.remove();
