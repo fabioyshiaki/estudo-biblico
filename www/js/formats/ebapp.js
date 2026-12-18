@@ -40,7 +40,8 @@ export const EBAPP_SPECS = Object.freeze({
   'fontes-originais-pt': { fileName: 'FontesOriginais_PT_ARC.ebapp', abbr: 'FontesOrigPT', rotulo: 'o módulo de traduções das fontes do Texto Original (padrão ARC)' },
   'renderizacoes-pt': { fileName: 'RenderizacoesPT.ebapp', abbr: 'RenderPT', rotulo: 'o módulo de renderizações em português por lexema' },
   'alinhamentos-jfa11': { fileName: 'AlinhamentosJFA11.ebapp', abbr: 'AlinhJFA11', rotulo: 'o módulo de alinhamentos SBLGNT → Almeida 1911 (JFA11)' },
-  'consulta-ult-ust': { fileName: 'ConsultaULTUST.ebapp', abbr: 'ConsultaUW', rotulo: 'o módulo de consulta unfoldingWord (ULT/UST/ULB)' }
+  'consulta-ult-ust': { fileName: 'ConsultaULTUST.ebapp', abbr: 'ConsultaUW', rotulo: 'o módulo de consulta unfoldingWord (ULT/UST/ULB)' },
+  'pseudepigrafos-ocp': { fileName: 'PseudepigrafosOCP.ebapp', abbr: 'PseudepOCP', rotulo: 'o módulo dos Pseudoepígrafos (OCP)' }
 });
 
 export function ebappMissingMessage(id) {

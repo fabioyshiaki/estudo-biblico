@@ -132,6 +132,19 @@ export const DATA_PACKAGES_CATALOG = Object.freeze([
     format: 'ebapp',
     ebappId: 'consulta-ult-ust',
     sha256: 'ee9628108503e3fd5c36e53a03785fd51a63e8ad332d4a8bb1ca8e699b1da452'
+  },
+  {
+    id: 'pseudepigrafos-ocp',
+    title: 'Pseudoepígrafos (OCP)',
+    description: 'Edições críticas do Online Critical Pseudepigrapha: 67 obras, 27.116 unidades nos idiomas originais (grego, siríaco, latim, etiópico, aramaico, hebraico), títulos e introduções de 61 obras em português padrão ARC e 10 obras curtas traduzidas; restante no original declarado por obra. Não é texto bíblico nem ARC. Módulo de Aplicações (.ebapp); aparece em Estúdio Visual → Pseudoepígrafos. SHA-256: 3c0b74b28b1293dfa27daa3dcdb06e0849646d41654210d81400077e998f5087',
+    sourceUrl: 'https://pseudepigrapha.org',
+    license: 'CC BY 4.0',
+    credit: 'Ian W. Scott e Ken M. Penner (eds.), The Online Critical Pseudepigrapha',
+    sizeBytes: 5144576,
+    recordCount: 27116,
+    format: 'ebapp',
+    ebappId: 'pseudepigrafos-ocp',
+    sha256: '3c0b74b28b1293dfa27daa3dcdb06e0849646d41654210d81400077e998f5087'
   }
 ]);
 

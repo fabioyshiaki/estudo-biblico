@@ -180,7 +180,7 @@ function loadInitialState() {
     const VALID_VISUAL_TABS = [
       'words', 'macula', 'translations', 'atlas', 'arcs', 'compare', 'xray',
       'cooc', 'numq', 'harmony', 'parables', 'miracles', 'prophecies',
-      'feasts', 'converter', 'semantic', 'sacrifices', 'mandamentos', 'marmorto', 'consulta'
+      'feasts', 'converter', 'semantic', 'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'pseudepigrafos'
     ];
     if (!VALID_VISUAL_TABS.includes(base.visual_studio.tab)) {
       base.visual_studio.tab = 'words';

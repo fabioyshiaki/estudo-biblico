@@ -29,7 +29,8 @@ export const VS_TOOLS = Object.freeze([
   { id: 'sacrifices', label: 'Sacrifícios', hint: 'Tipos, ritos e calculadora' },
   { id: 'mandamentos', label: '613 Mandamentos', hint: 'Conceitos e texto da ARC' },
   { id: 'marmorto', label: 'Mar Morto', hint: 'Rolos, variantes e glosa ARC' },
-  { id: 'consulta', label: 'Consulta e Alinhamentos', hint: 'JFA11 alinhada e ULT/UST de consulta' }
+  { id: 'consulta', label: 'Consulta e Alinhamentos', hint: 'JFA11 alinhada e ULT/UST de consulta' },
+  { id: 'pseudepigrafos', label: 'Pseudoepígrafos', hint: 'Edições críticas OCP, originais e intros pt-BR' }
 ]);
 
 function escapeHtml(str) {

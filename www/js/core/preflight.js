@@ -81,7 +81,8 @@ const EBAPP_KEYS = {
   'fontes-originais-pt': ['manifesto'],
   'renderizacoes-pt': ['manifesto'],
   'alinhamentos-jfa11': ['manifesto'],
-  'consulta-ult-ust': ['manifesto']
+  'consulta-ult-ust': ['manifesto'],
+  'pseudepigrafos-ocp': ['manifesto']
 };
 
 /**
@@ -463,7 +464,9 @@ async function runStartupPreflightOnce(hooks) {
     ['semantic', 'Estúdio Visual · Índice Tópico de Nave'],
     ['sacrifices', 'Estúdio Visual · Sacrifícios'],
     ['mandamentos', 'Estúdio Visual · 613 Mandamentos'],
-    ['marmorto', 'Estúdio Visual · Mar Morto']
+    ['marmorto', 'Estúdio Visual · Mar Morto'],
+    ['consulta', 'Estúdio Visual · Consulta e Alinhamentos'],
+    ['pseudepigrafos', 'Estúdio Visual · Pseudoepígrafos']
   ]) nav(label, () => hooks.openVisualStudio(tab));
   nav('Mapas', () => hooks.openWorkspace('maps'));
   nav('Fotos e Ilustrações', () => hooks.openWorkspace('photos'));
