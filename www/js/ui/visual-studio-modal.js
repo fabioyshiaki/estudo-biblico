@@ -22,6 +22,7 @@ import {
   compareBibleScopes
 } from '../formats/compare-analytics.js';
 import { buildCanonXrayData } from '../formats/canon-xray-analytics.js';
+import { ensureLiteraryDivisionsLoaded } from '../formats/canon-literary-divisions.js';
 import {
   COOCCURRENCE_PRESETS,
   STRONG_PRESETS,
@@ -1582,6 +1583,7 @@ function navigateFromPlugin(pos) {
     const seq = ++xrayRunSeq;
     xrayLoading = true; xrayError = ''; renderXrayResultsOnly();
     try {
+      await ensureLiteraryDivisionsLoaded();
       const data = await buildCanonXrayData({ sortBy: xraySortBy, filterTestament: xrayTestament, filterGenre: xrayGenre });
       if (destroyed || seq !== xrayRunSeq) return;
       xrayLoading = false; currentXrayData = data; renderXrayResultsOnly();

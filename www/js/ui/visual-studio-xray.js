@@ -356,7 +356,7 @@ export function buildXrayBookDetailHtml(bookObj) {
             `;
           }).join('')}
         </div>
-      ` : ''}
+      ` : `<div style="color:var(--text-muted);font-size:13px;">Estrutura literária indisponível: falta o módulo ConteudoVisual.ebapp em EstudoBiblico/Modulos/Aplicacoes/.</div>`}
     </section>
   `;
 }

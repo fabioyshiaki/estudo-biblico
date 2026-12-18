@@ -1,6 +1,6 @@
 /**
- * Estúdio Visual → 613 Mandamentos (módulo externo
- * Mandamentos613_PT_ARC.dct.mybible no tablet; ver
+ * Estúdio Visual → 613 Mandamentos (módulo de Aplicações
+ * Mandamentos613_PT_ARC.ebapp no tablet; ver
  * formats/ponto5-bancos.js) + HTML dos referentes/falas ACAI usado na
  * seção de Frase e Discurso. Aquifer e ACAI são módulos de dicionário
  * comuns: acesso pelo Dicionário, sem tela própria no Estúdio Visual
@@ -214,53 +214,6 @@ function bindSearchInput(root, api, onQuery) {
 }
 
 // ---------------------------------------------------------------------
-// Dicionário Aquifer
-// ---------------------------------------------------------------------
-
-/** Markdown do verbete -> HTML seguro, com passagens/remissivas tocáveis. */
-export function aquiferTextoHtml(texto) {
-  const inline = (raw) => {
-    let html = escapeHtml(raw);
-    html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (todo, label, target) => {
-      const destino = String(target).trim();
-      if (destino.startsWith('verbete:')) {
-        const id = destino.slice('verbete:'.length);
-        return `<button type="button" class="p5-link" data-p5-verbete="${escapeHtml(id)}">${label}</button>`;
-      }
-      const primeiro = destino.split(';')[0];
-      const range = parsePonto5Range(primeiro);
-      if (range) {
-        const parsed = parsePonto5Code(range.start);
-        if (parsed && parsed.book >= 1 && parsed.book <= 66) {
-          return `<button type="button" class="p5-link" data-p5-ref="${parsed.book}.${parsed.chapter}.${parsed.verse || 1}" title="Abrir na Bíblia">${label}</button>`;
-        }
-        return `<span title="Livro deuterocanônico, sem texto na ARC">${label}</span>`;
-      }
-      return label;
-    });
-    html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-    html = html.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
-    return html;
-  };
-
-  const blocks = String(texto || '').split(/\n{2,}/);
-  return blocks.map((block) => {
-    const lines = block.split('\n').filter((l) => l.trim());
-    if (!lines.length) return '';
-    if (lines.length === 1 && /^#{1,6}\s+/.test(lines[0])) {
-      return `<h3>${inline(lines[0].replace(/^#{1,6}\s+/, ''))}</h3>`;
-    }
-    if (lines.every((l) => /^\s*[-•]\s+/.test(l))) {
-      return `<ul>${lines.map((l) => `<li>${inline(l.replace(/^\s*[-•]\s+/, ''))}</li>`).join('')}</ul>`;
-    }
-    if (lines.every((l) => /^\s*\d+[.)]\s+/.test(l))) {
-      return `<ol>${lines.map((l) => `<li>${inline(l.replace(/^\s*\d+[.)]\s+/, ''))}</li>`).join('')}</ol>`;
-    }
-    return `<p>${lines.map((l) => inline(l.replace(/^#{1,6}\s+/, ''))).join('<br>')}</p>`;
-  }).join('');
-}
-
-// ---------------------------------------------------------------------
 
 export const ACAI_TIPO_LABELS = {
   fauna: 'Fauna',
@@ -274,8 +227,8 @@ export const ACAI_TIPO_LABELS = {
 };
 
 /**
- * HTML dos referentes e falas de um versículo (usado na aba ACAI e na
- * seção ACAI de Frase e Discurso). `nomeDe(id)` devolve { nome, tipo,
+ * HTML dos referentes e falas de um versículo (seção ACAI de Frase e
+ * Discurso; entidades completas ficam no Dicionário). `nomeDe(id)` devolve { nome, tipo,
  * complemento } ou null; entidade completa vira botão data-p5-entidade
  * quando `entidadeTocavel` — quem chama liga o clique.
  */

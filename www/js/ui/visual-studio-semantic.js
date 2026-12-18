@@ -427,12 +427,11 @@ export function renderSemanticExplorer(container, {
   }
 
   async function ensurePackage() {
-    // Banco traduzido embutido no aplicativo: lê o arquivo local, sem
-    // download. Falha de leitura vira erro em pt-BR com "Tentar de novo"
-    // (loadAndRender), nunca tela travada nem botão de baixar.
+    // Banco traduzido em módulo de Aplicações no tablet. Sem o módulo,
+    // erro honesto em pt-BR com arquivo/pasta e "Tentar de novo".
     const records = await getDataPackageRecords(PKG_ID);
     if (!records || !records.length) {
-      throw new Error('Não foi possível ler o banco de tópicos traduzido que vem no aplicativo. Toque em "Tentar de novo"; se continuar, reinstale o aplicativo para restaurar o arquivo.');
+      throw new Error('Falta o módulo do Índice Tópico de Nave no tablet. Baixe NaveTopicos_PT_ARC.ebapp na conversa, coloque em /storage/emulated/0/EstudoBiblico/Modulos/Aplicacoes/, atualize as fontes e toque em "Tentar de novo".');
     }
     return records;
   }

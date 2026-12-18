@@ -1,4 +1,5 @@
 import { getBookName } from '../core/canon.js';
+import { loadEbAppJson, clearEbAppCache } from '../formats/ebapp.js';
 import {
   buildAutoLoadSentinelHtml,
   bindAutoLoadSentinel
@@ -202,19 +203,14 @@ async function loadPropheciesDataset() {
   if (loadPromise) return loadPromise;
 
   loadPromise = (async () => {
-    const urls = ['./data/profecias-ptbr.json', 'data/profecias-ptbr.json', './assets/data/profecias-ptbr.json'];
-    for (const url of urls) {
-      try {
-        const res = await fetch(url);
-        if (!res.ok) continue;
-        const json = await res.json();
-        const arr = Array.isArray(json) ? json : (Array.isArray(json && json.profecias) ? json.profecias : null);
-        if (arr && arr.length) {
-          cachedProphecies = normalizeDataset(arr);
-          return cachedProphecies;
-        }
-      } catch (err) { /* tenta próximo caminho */ }
-    }
+    try {
+      const json = await loadEbAppJson('profecias', 'dados');
+      const arr = Array.isArray(json) ? json : (Array.isArray(json && json.profecias) ? json.profecias : null);
+      if (arr && arr.length) {
+        cachedProphecies = normalizeDataset(arr);
+        return cachedProphecies;
+      }
+    } catch (err) { /* módulo não instalado: aviso honesto na tela */ }
     loadPromise = null;
     return null;
   })();
@@ -324,7 +320,7 @@ export function renderPropheciesTab(containerEl, {
       return '<section class="vs-card"><div class="vs-card-title">Explorador de Profecias</div><div style="font-size:13px;color:var(--text-muted);">Carregando base de profecias...</div></section>';
     }
     if (loadFailed || !allData.length) {
-      return '<section class="vs-card"><div class="vs-card-title">Explorador de Profecias</div><div style="font-size:13px;color:var(--text-muted);">Não foi possível ler o banco local de profecias traduzidas (padrão ARC).</div></section>';
+      return '<section class="vs-card"><div class="vs-card-title">Explorador de Profecias</div><div style="font-size:13px;color:var(--text-muted);">Falta o módulo das Profecias no tablet (Profecias_PT_ARC.ebapp em EstudoBiblico/Modulos/Aplicacoes/).</div></section>';
     }
 
     return `
@@ -563,13 +559,13 @@ export function renderPropheciesTab(containerEl, {
         <section class="vs-card">
           <div class="vs-card-title">Base de Profecias indisponível</div>
           <p style="margin:0 0 10px;color:var(--text-muted);line-height:1.5;">
-            Não foi possível ler o banco local de profecias traduzidas (padrão ARC). Verifique se o aplicativo foi atualizado por completo e tente de novo.
+            Falta o módulo das Profecias no tablet. Baixe Profecias_PT_ARC.ebapp na conversa, coloque em /storage/emulated/0/EstudoBiblico/Modulos/Aplicacoes/, atualize as fontes em Configurações e tente de novo.
           </p>
           <button type="button" class="vs-chip-btn" id="vs-prop-retry">Tentar de novo</button>
         </section>
       `;
       containerEl.querySelector('#vs-prop-retry')?.addEventListener('click', () => {
-        cachedProphecies = null; loadPromise = null; loadFailed = false; loading = true; render(); loadData();
+        cachedProphecies = null; loadPromise = null; loadFailed = false; clearEbAppCache('profecias'); loading = true; render(); loadData();
       });
       return;
     }

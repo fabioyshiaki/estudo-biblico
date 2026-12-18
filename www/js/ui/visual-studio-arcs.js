@@ -670,7 +670,7 @@ export function renderArcsTab(containerEl, {
     }
 
     const emptyNotice = (data && data.loadedFilesCount === 0)
-      ? `<section class="vs-card"><div style="font-size:12.5px;color:#b45309;font-weight:700;">Nenhum arquivo de referências cruzadas foi encontrado para a origem selecionada. Verifique se a pasta <code>www/data/xrefs/</code> está presente no APK.</div></section>`
+      ? `<section class="vs-card"><div style="font-size:12.5px;color:#b45309;font-weight:700;">Módulo de Referências Cruzadas não instalado. Baixe ReferenciasCruzadas.ebapp e coloque em EstudoBiblico/Modulos/Aplicacoes/.</div></section>`
       : '';
 
     const chartTitles = {
