@@ -951,7 +951,7 @@ export function createAerialPhotoController({
 
     const rawDesc = String(currentPlate.description || '').trim();
     const descText = rawDesc ||
-      `Fotografia aérea histórica da Palestina (Gustaf Dalman, 1925 · Esquadrão Aéreo Bávaro 304, 1917–1918). ${currentPlate.titleEn || ''}`;
+      `Fotografia aérea histórica da Palestina (Gustaf Dalman, 1925 · Esquadrão Aéreo Bávaro 304, 1917–1918). ${currentPlate.titlePt || ''}`;
 
     const captionHtml = `
       <div class="apv-caption-panel${showCaption ? '' : ' hidden'}" id="apv-caption-panel">

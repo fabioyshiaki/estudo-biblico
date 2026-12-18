@@ -9,6 +9,7 @@ import {
 } from '../formats/analytics-service.js';
 import {
   ensureBiblePlacesLoaded,
+  getBiblePlacesLoadError,
   getDatasetLocationsForBook
 } from '../formats/map-gazetteer.js';
 import { escapeHtml, formatIntBr } from './visual-studio-renderers.js';
@@ -685,7 +686,7 @@ export function renderAtlasTab(containerEl, {
                   <div style="font-size:12.5px;color:var(--text-muted);">${p.mentions > 0 ? `${formatIntBr(p.mentions)} menção(ões)` : 'Citado na região'} • ${escapeHtml(bookList)}${extraBooks}</div>
                 </article>
               `;
-            }).join('') || '<div style="padding:18px;text-align:center;color:var(--text-muted);">Nenhum local geográfico encontrado para este filtro.</div>'}
+            }).join('') || `<div style="padding:18px;text-align:center;color:var(--text-muted);">${escapeHtml(getBiblePlacesLoadError() || 'Nenhum local geográfico encontrado para este filtro.')}</div>`}
           </div>
         </section>
       `}

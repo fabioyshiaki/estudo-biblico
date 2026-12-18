@@ -3,6 +3,7 @@
 // sítios arqueológicos e candidatas alternativas (OpenBible.info + Theographic).
 
 // Lugares OpenBible/Theographic: módulo GeografiaBiblica.ebapp.
+import { loadEbAppJson, ebappMissingMessage } from './ebapp.js';
 
 export const PLACE_FEATURE_TYPES = [
   { code: 'city', label: 'Cidade / Localidade', shortLabel: 'Cidades', icon: '🏛️' },
@@ -735,6 +736,7 @@ function findMatchingCuratedMatch(namePt, nameEn, lat, lng) {
 
 let datasetLoadPromise = null;
 let datasetLoaded = false;
+let datasetLoadError = '';
 let datasetPlaces = [];
 let datasetChapters = {};
 let datasetPlacesByBook = new Map();
@@ -1031,21 +1033,32 @@ function hydrateDatasetPayload(payload) {
 export function ensureBiblePlacesLoaded() {
   if (datasetLoaded) return Promise.resolve(true);
   if (datasetLoadPromise) return datasetLoadPromise;
+  // Módulo ausente/ilegível nunca derruba a tela: resolve false, guarda o
+  // motivo em pt-BR para o recurso afetado avisar e limpa a promessa para
+  // tentar de novo depois que o módulo for instalado.
   datasetLoadPromise = loadEbAppJson('geografia', 'lugares')
-    .catch(() => null)
     .then((payload) => {
-      if (payload) {
-        hydrateDatasetPayload(payload);
-      }
+      hydrateDatasetPayload(payload);
+      datasetLoadError = '';
       return datasetLoaded;
     })
-    .catch(() => false);
+    .catch((err) => {
+      datasetLoadError = (err && err.message) ? err.message : ebappMissingMessage('geografia');
+      return false;
+    })
+    .finally(() => {
+      if (!datasetLoaded) datasetLoadPromise = null;
+    });
 
   return datasetLoadPromise;
 }
 
 export function isBiblePlacesDatasetLoaded() {
   return datasetLoaded;
+}
+
+export function getBiblePlacesLoadError() {
+  return datasetLoaded ? '' : datasetLoadError;
 }
 
 export function getBiblePlacesStats() {

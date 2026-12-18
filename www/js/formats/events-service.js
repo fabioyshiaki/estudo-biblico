@@ -102,10 +102,19 @@ function hydrateEventsPayload(payload) {
       continue;
     }
 
-    const originalTitle = String(tuple[0] || '').trim();
+    // Módulo traduzido (v1.1): [0], participantes [6] e lugares [7] já vêm
+    // em português; [11] guarda os originais em inglês só para busca.
+    // Módulo antigo cai nos mapas em tempo de execução, só como reserva.
+    const originais = (tuple[11] && typeof tuple[11] === 'object') ? tuple[11] : null;
+    const moduloTraduzido = Boolean(originais);
+    const originalTitle = moduloTraduzido
+      ? String(originais.tituloOriginal || tuple[0] || '').trim()
+      : String(tuple[0] || '').trim();
     const pretranslatedTitle = typeof tuple[10] === 'string' ? tuple[10].trim() : '';
     if (pretranslatedTitle) ptCount++;
-    const title = pretranslatedTitle || translateEventTitle(originalTitle) || originalTitle;
+    const title = pretranslatedTitle
+      || (moduloTraduzido ? String(tuple[0] || '').trim() : '')
+      || translateEventTitle(originalTitle) || originalTitle;
 
     const rawYear = tuple[1];
     const startYear = (rawYear !== null && rawYear !== undefined && Number.isFinite(Number(rawYear)))
@@ -125,24 +134,34 @@ function hydrateEventsPayload(payload) {
     const verseCount = toInt(tuple[4], 0);
     const ranges = hydrateRanges(tuple[5]);
 
+    const participantesOriginais = moduloTraduzido && Array.isArray(originais.participantesOriginais)
+      ? originais.participantesOriginais : [];
     const participants = (Array.isArray(tuple[6]) ? tuple[6] : [])
-      .map((en) => {
-        const orig = String(en || '').trim();
-        if (!orig) return null;
+      .map((valor, idx) => {
+        const texto = String(valor || '').trim();
+        if (!texto) return null;
+        if (moduloTraduzido) {
+          return { name: texto, originalName: String(participantesOriginais[idx] || texto).trim() };
+        }
         return {
-          name: translateEventParticipantName(orig) || orig,
-          originalName: orig
+          name: translateEventParticipantName(texto) || texto,
+          originalName: texto
         };
       })
       .filter(Boolean);
 
+    const lugaresOriginais = moduloTraduzido && Array.isArray(originais.lugaresOriginais)
+      ? originais.lugaresOriginais : [];
     const locations = (Array.isArray(tuple[7]) ? tuple[7] : [])
-      .map((en) => {
-        const orig = String(en || '').trim();
-        if (!orig) return null;
+      .map((valor, idx) => {
+        const texto = String(valor || '').trim();
+        if (!texto) return null;
+        if (moduloTraduzido) {
+          return { name: texto, originalName: String(lugaresOriginais[idx] || texto).trim() };
+        }
         return {
-          name: translatePlaceName(orig) || orig,
-          originalName: orig
+          name: translatePlaceName(texto) || texto,
+          originalName: texto
         };
       })
       .filter(Boolean);

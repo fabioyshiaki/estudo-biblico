@@ -502,7 +502,26 @@ function translateDisambiguation(rawDisplayTitle, baseOriginalName) {
   return translateDescriptivePhrase(clean);
 }
 
-function parseAlsoCalledList(rawAlsoCalled, primaryNamePt, primaryOrig) {
+// Desambiguação já em português no módulo traduzido: só extrai o qualificador.
+function extractDisambiguationPt(rawDisplayTitle, baseNamePt) {
+  const clean = String(rawDisplayTitle || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  const base = String(baseNamePt || '').trim();
+  if (!base || clean.toLowerCase() === base.toLowerCase()) return '';
+  const parenM = /^[^(]+\(([^)]+)\)$/.exec(clean);
+  if (parenM && parenM[1]) {
+    const inner = parenM[1].trim();
+    return /^\d+$/.test(inner) ? `#${inner}` : capitalizeFirst(inner);
+  }
+  const commaIdx = clean.indexOf(',');
+  if (commaIdx > 0) return capitalizeFirst(clean.slice(commaIdx + 1).trim());
+  if (clean.toLowerCase().startsWith(`${base.toLowerCase()} `)) {
+    return clean.slice(base.length).trim();
+  }
+  return clean;
+}
+
+function parseAlsoCalledList(rawAlsoCalled, primaryNamePt, primaryOrig, jaTraduzido = false) {
   const clean = String(rawAlsoCalled || '').trim();
   if (!clean) return [];
 
@@ -514,7 +533,7 @@ function parseAlsoCalledList(rawAlsoCalled, primaryNamePt, primaryOrig) {
   const parts = clean.split(/[;,/]+/).map((s) => s.trim()).filter(Boolean);
   const out = [];
   for (const part of parts) {
-    const pt = translatePersonName(part) || part;
+    const pt = jaTraduzido ? part : (translatePersonName(part) || part);
     const normPt = normalizeAscii(pt);
     if (!normPt || seen.has(normPt)) continue;
     seen.add(normPt);
@@ -558,13 +577,18 @@ function hydratePlaceRef(rawPlace, idx) {
   const lon = rawPlace[2] !== null && rawPlace[2] !== undefined && Number.isFinite(Number(rawPlace[2]))
     ? Number(rawPlace[2])
     : null;
-  const featureType = String(rawPlace[3] || '').trim();
-  const ptName = translatePlaceName(origName) || origName;
+  const featureTypeRaw = String(rawPlace[3] || '').trim();
+  // Módulo traduzido (v1.1): [0] já é o nome em português e [4] guarda o
+  // nome original só como alias de busca; módulo antigo traz [0] em inglês
+  // e cai no mapa em tempo de execução, que fica só como reserva.
+  const aliasOriginal = typeof rawPlace[4] === 'string' ? rawPlace[4].trim() : '';
+  const ptName = aliasOriginal ? origName : (translatePlaceName(origName) || origName);
+  const featureType = ({ City: 'Cidade', Region: 'Região', Mountain: 'Monte' })[featureTypeRaw] || featureTypeRaw;
 
   return {
     index: idx,
     name: ptName,
-    originalName: origName,
+    originalName: aliasOriginal || origName,
     lat,
     lon,
     featureType
@@ -678,7 +702,13 @@ function hydratePeoplePayload(payload) {
       continue;
     }
 
-    const originalName = String(tuple[0] || '').trim();
+    // Módulo traduzido (v1.1): [0] é o nome em português (padrão ARC) e
+    // [19] guarda o nome original em inglês só como alias de busca e para
+    // as regras de entidade divina; módulo antigo não tem [19] e usa os
+    // mapas em tempo de execução como reserva.
+    const aliasOriginal = typeof tuple[19] === 'string' ? tuple[19].trim() : '';
+    const moduloTraduzido = Boolean(aliasOriginal);
+    const originalName = aliasOriginal || String(tuple[0] || '').trim();
     const isDivine = isDivineEntity(originalName);
     const isNonMortal = isNonMortalSpirit(originalName);
     if (isDivine) divineIds.add(i + 1);
@@ -687,9 +717,11 @@ function hydratePeoplePayload(payload) {
       ? Boolean(Number(tuple[15]))
       : !/^(?:a|an|the|man|woman|son|daughter|wife|widow|king|queen)\b/i.test(originalName);
 
-    const name = isProperName
-      ? (translatePersonName(originalName) || originalName)
-      : (capitalizeFirst(translateDescriptivePhrase(originalName)) || translatePersonName(originalName) || originalName);
+    const name = moduloTraduzido
+      ? String(tuple[0] || '').trim()
+      : (isProperName
+        ? (translatePersonName(originalName) || originalName)
+        : (capitalizeFirst(translateDescriptivePhrase(originalName)) || translatePersonName(originalName) || originalName));
 
     const gender = String(tuple[1] || '').trim();
 
@@ -732,13 +764,15 @@ function hydratePeoplePayload(payload) {
       .filter((v) => v[0] > 0 && v[1] > 0 && v[2] > 0);
 
     const rawDisplayTitle = typeof tuple[10] === 'string' ? tuple[10].trim() : '';
-    const disambiguation = translateDisambiguation(rawDisplayTitle, originalName);
+    const disambiguation = moduloTraduzido
+      ? extractDisambiguationPt(rawDisplayTitle, name)
+      : translateDisambiguation(rawDisplayTitle, originalName);
 
     const rawAlsoCalled = typeof tuple[11] === 'string' ? tuple[11].trim() : '';
-    const alsoCalled = parseAlsoCalledList(rawAlsoCalled, name, originalName);
+    const alsoCalled = parseAlsoCalledList(rawAlsoCalled, name, originalName, moduloTraduzido);
 
     const rawSurname = typeof tuple[14] === 'string' ? tuple[14].trim() : '';
-    const surname = rawSurname ? translateSurnameOrEpithet(rawSurname) : '';
+    const surname = moduloTraduzido ? rawSurname : (rawSurname ? translateSurnameOrEpithet(rawSurname) : '');
 
     const bookCounts = hydrateBookCounts(Array.isArray(tuple[13]) ? tuple[13] : null, verses);
 
@@ -764,8 +798,8 @@ function hydratePeoplePayload(payload) {
     }
 
     let verseCount = typeof tuple[9] === 'number' ? toInt(tuple[9], -1) : -1;
-    if (verseCount < 0 && typeof tuple[19] === 'number') {
-      verseCount = toInt(tuple[19], -1);
+    if (verseCount < 0 && typeof tuple[20] === 'number') {
+      verseCount = toInt(tuple[20], -1);
     }
     if (verseCount < 0) verseCount = verses.length;
 

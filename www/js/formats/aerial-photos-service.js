@@ -175,7 +175,6 @@ export function getAllAerialPlates({ region = 'all', query = '' } = {}) {
       `prancha ${p.plate}`,
       `plate ${p.plate}`,
       p.titlePt,
-      p.titleEn,
       ...(Array.isArray(p.places) ? p.places : []),
       ...(Array.isArray(p.refs) ? p.refs.map((r) => r.label || '') : []),
       p.description || '',
@@ -218,7 +217,7 @@ export function getAerialPlatesForPlace(placeOrName, { limit = 12 } = {}) {
   for (const plate of allPlates) {
     let score = 0;
     const platePlaces = Array.isArray(plate.places) ? plate.places : [];
-    const titleHay = normalizeAscii(`${plate.titlePt} ${plate.titleEn}`);
+    const titleHay = normalizeAscii(String(plate.titlePt || ''));
 
     for (let i = 0; i < platePlaces.length; i++) {
       const ppNorm = normalizeAscii(stripPlaceQualifier(platePlaces[i]));
@@ -470,7 +469,7 @@ function extractLabelsFromDescriptionRuntime(description) {
   const plain = String(description || '');
   if (!plain) return map;
 
-  const parenRe = /([^.?!;:\n]{4,75}?)\s*\(\s*(?:as far as\s+)?(\d{1,2}(?:\s*[,–-]\s*\d{1,2})*\s*[a-p]{1,2}(?:\s*[–-]\s*\d{0,2}\s*[a-p]{1,2})?)\s*\)/gi;
+  const parenRe = /([^.?!;:\n]{4,75}?)\s*\(\s*(?:as far as\s+|até\s+)?(\d{1,2}(?:\s*[,–-]\s*\d{1,2})*\s*[a-p]{1,2}(?:\s*[–-]\s*\d{0,2}\s*[a-p]{1,2})?)\s*\)/gi;
   let m;
   while ((m = parenRe.exec(plain)) !== null) {
     const rawBefore = String(m[1] || '').trim();
@@ -479,7 +478,7 @@ function extractLabelsFromDescriptionRuntime(description) {
     if (!key || map.has(key)) continue;
 
     const cleaned = rawBefore
-      .replace(/^.*?(?:,\s*|\bof\s+|\bthe\s+|\bto\s+|\bnear\s+|\bat\s+|\bin\s+|\bon\s+|\bby\s+|\band\s+|\bis\s+|\bare\s+)/i, '')
+      .replace(/^.*?(?:,\s*|\bof\s+|\bthe\s+|\bto\s+|\bnear\s+|\bat\s+|\bin\s+|\bon\s+|\bby\s+|\band\s+|\bis\s+|\bare\s+|\bde\s+|\bdo\s+|\bda\s+|\bdos\s+|\bdas\s+|\bem\s+|\bno\s+|\bna\s+|\bperto de\s+|\bjunto a\s+|\be\s+|\bé\s+|\bsão\s+)/i, '')
       .replace(/^[\s,;:"'–-]+|[\s,;:"'–-]+$/g, '')
       .trim();
 
