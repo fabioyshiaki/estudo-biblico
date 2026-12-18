@@ -1404,11 +1404,12 @@ html[data-theme] body .verse-item.is-jump-target button[class].sn-chip {
     transparent !important;
 }
 
-/* Menu principal opção B (Fabio, 18/12/2026): sem caixa ao redor dos
-   ícones existentes — ícone solto colorido, cor bem diferente por
-   item (um verde só, um azul só, critério Q1), sem divisória entre
-   itens, mais respiro. Só o menu principal (.ms-popover-list--menu);
-   desenhos de ícone intactos (ui-icons.js, stroke currentColor). */
+/* Menu principal opção B monocromática (Fabio, 18/12/2026): sem caixa
+   ao redor dos ícones existentes — ícone solto, todos numa cor só
+   seguindo o tema (--text-muted, inclusive o selecionado), sem cor
+   por item ("ficou feio"), sem divisória entre itens, mais respiro.
+   Só o menu principal (.ms-popover-list--menu); desenhos de ícone
+   intactos (ui-icons.js, stroke currentColor). */
 html[data-theme] body .ms-popover-list--menu .ms-dropdown-row {
   min-height: 52px !important;
   margin-bottom: 0 !important;
@@ -1426,12 +1427,12 @@ html[data-theme] body .ms-popover-list--menu .ms-menu-ic {
   border: 0 !important;
   border-radius: 0 !important;
   box-shadow: none !important;
-  color: var(--menu-item-cor, var(--text-muted)) !important;
+  color: var(--text-muted) !important;
 }
 html[data-theme] body .ms-popover-list--menu .ms-menu-ic svg {
   width: 23px !important;
   height: 23px !important;
-  color: var(--menu-item-cor, var(--text-muted)) !important;
+  color: var(--text-muted) !important;
 }
 html[data-theme] body .ms-popover-list--menu .ms-dropdown-row.is-active {
   background: transparent !important;
@@ -1439,27 +1440,13 @@ html[data-theme] body .ms-popover-list--menu .ms-dropdown-row.is-active {
 }
 html[data-theme] body .ms-popover-list--menu .ms-dropdown-row.is-active .ms-dropdown-btn {
   background: var(--accent-soft) !important;
-  box-shadow: inset 3px 0 0 var(--menu-item-cor, var(--accent)) !important;
+  box-shadow: inset 3px 0 0 var(--accent) !important;
 }
 html[data-theme] body .ms-popover-list--menu .ms-dropdown-row.is-active .ms-menu-ic {
   background: transparent !important;
-  color: var(--menu-item-cor, var(--accent)) !important;
+  color: var(--text-muted) !important;
 }
 html[data-theme] body .ms-popover-list--menu .ms-dropdown-row.is-active .ms-dropdown-title {
-  color: var(--menu-item-cor, var(--accent)) !important;
+  color: var(--accent) !important;
   font-weight: 700 !important;
 }
-/* Cor nomeada bem diferente por item do menu principal. */
-html[data-theme] body .ms-popover-list--menu [data-drawer-act="bible"] { --menu-item-cor: #1d4ed8; } /* azul (único) */
-html[data-theme] body .ms-popover-list--menu [data-drawer-act="commentary"] { --menu-item-cor: #ea580c; } /* laranja */
-html[data-theme] body .ms-popover-list--menu [data-drawer-act="dictionary"] { --menu-item-cor: #7c3aed; } /* roxo */
-html[data-theme] body .ms-popover-list--menu [data-drawer-act="library"] { --menu-item-cor: #92400e; } /* marrom */
-html[data-theme] body .ms-popover-list--menu [data-drawer-act="exegesis"] { --menu-item-cor: #0d9488; } /* turquesa */
-html[data-theme] body .ms-popover-list--menu [data-drawer-act="maps"] { --menu-item-cor: #db2777; } /* rosa */
-html[data-theme] body .ms-popover-list--menu [data-drawer-act="timeline"] { --menu-item-cor: #b45309; } /* âmbar */
-html[data-theme] body .ms-popover-list--menu [data-drawer-act="people"] { --menu-item-cor: #dc2626; } /* vermelho */
-html[data-theme] body .ms-popover-list--menu [data-drawer-act="visual-studio"] { --menu-item-cor: #65a30d; } /* verde (único) */
-html[data-theme] body .ms-popover-list--menu [data-drawer-act="gemini-ai"] { --menu-item-cor: #c026d3; } /* magenta */
-html[data-theme] body .ms-popover-list--menu [data-drawer-act="tools"] { --menu-item-cor: #475569; } /* grafite */
-html[data-theme] body .ms-popover-list--menu [data-drawer-act="unified-search"] { --menu-item-cor: #ca8a04; } /* amarelo escuro */
-html[data-theme] body .ms-popover-list--menu [data-drawer-act="settings"] { --menu-item-cor: #4338ca; } /* índigo */
