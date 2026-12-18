@@ -3000,12 +3000,12 @@ async function bootstrap() {
   await syncPermissionAndData();
   await restoreInitialWorkspace();
 
-  // Pré-voo Go Bible (18/12/2026): atrás da tela de abertura, pré-carrega
-  // os recursos e navega/testa todas as áreas; depois restaura a área em
-  // que o Fabio estava e mostra o resumo se houver erros/avisos.
-  {
-    const initialWorkspace = currentWorkspace;
-    const initialLocation = store.getState();
+  // Pré-voo Go Bible (18/12/2026): NÃO bloqueia a abertura. O essencial
+  // (aplicativo montado + área inicial restaurada) já está pronto; a splash
+  // sai e as 67 verificações continuam dentro do aplicativo, com progresso
+  // discreto, pausa ao usar e retomada sem recomeçar ao sair/voltar de
+  // outro aplicativo (prazos em tempo visível, ver preflight.js).
+  const capturePreflightState = () => {
     const memSnapshot = new Map();
     try {
       for (let i = 0; i < window.localStorage.length; i += 1) {
@@ -3014,34 +3014,79 @@ async function bootstrap() {
           memSnapshot.set(key, window.localStorage.getItem(key));
         }
       }
-    } catch (err) { /* sem snapshot: restaura só a área */ }
-    await runStartupPreflight({
-      openWorkspace: (id) => openWorkspaceById(id),
-      openExegesis: (tab) => openExegesisDialog({ initialTab: tab }),
-      openVisualStudio: (tab) => openVisualStudioDialog({ initialTab: tab }),
-      openTools: (tab) => openToolsDialog({ initialTab: tab, restoreMemory: false }),
-      openSettings: (tab) => openSettingsSafe({ initialTab: tab }),
-      closeSettings: () => closeModal(),
-      isSplitPane: () => isInSplitPane(),
-      restore: async () => {
-        try {
-          for (const [key, value] of memSnapshot) {
-            if (value === null) window.localStorage.removeItem(key);
-            else window.localStorage.setItem(key, value);
-          }
-        } catch (err) { /* mantém o estado atual */ }
-        // O pré-voo navega por todas as áreas: a passagem do usuário é
-        // restaurada ao fim, mesmo se alguma tela a tiver mexido.
-        const nowLocation = store.getState();
-        if (Number(nowLocation.book) !== Number(initialLocation.book)
-          || Number(nowLocation.chapter) !== Number(initialLocation.chapter)
-          || Number(nowLocation.verse) !== Number(initialLocation.verse)) {
-          store.setLocation(initialLocation.book, initialLocation.chapter, initialLocation.verse);
-        }
-        openWorkspaceById(initialWorkspace);
+    } catch (err) { /* sem snapshot: restaura só a área/passagem */ }
+    const location = store.getState();
+    return {
+      workspace: currentWorkspace,
+      location: {
+        book: location.book,
+        chapter: location.chapter,
+        verse: location.verse
+      },
+      memSnapshot
+    };
+  };
+  const restorePreflightState = async (state) => {
+    if (!state) return;
+    try {
+      for (const [key, value] of state.memSnapshot || []) {
+        if (value === null) window.localStorage.removeItem(key);
+        else window.localStorage.setItem(key, value);
       }
+    } catch (err) { /* mantém o estado atual */ }
+    // O pré-voo navega por todas as áreas: a passagem do usuário é
+    // restaurada ao pausar e ao fim, mesmo se alguma tela a tiver mexido.
+    const nowLocation = store.getState();
+    if (Number(nowLocation.book) !== Number(state.location.book)
+      || Number(nowLocation.chapter) !== Number(state.location.chapter)
+      || Number(nowLocation.verse) !== Number(state.location.verse)) {
+      store.setLocation(state.location.book, state.location.chapter, state.location.verse);
+    }
+    openWorkspaceById(state.workspace);
+  };
+
+  // Tarefas de fundo rodam só no lado principal; no segundo lado elas
+  // duplicariam trabalho (inbox, filas, verificação de arquivos). Começam
+  // quando o pré-voo termina organização + pré-cargas (onBackgroundReady),
+  // sem esperar as navegações de teste nem competir com elas.
+  let backgroundTasksStarted = false;
+  const startBackgroundTasks = () => {
+    if (backgroundTasksStarted || isInSplitPane()) return;
+    backgroundTasksStarted = true;
+    setupDownloadInboxAutoSync({
+      onSourcesUpdated: handleInboxSourcesUpdated,
+      onPeopleUpdated: handleInboxPeopleUpdated,
+      onMaculaUpdated: handleInboxMaculaUpdated
     });
-  }
+    initEpubPdfQueueAutoResume();
+    initLibraryAiAutopilot();
+    verifyAllFilesOnStartup({ force: true }).catch(() => {});
+    // Atualização pelo GitHub: fora do pré-voo e sem travar o uso (rede
+    // nunca bloqueia a abertura nem vira erro dela).
+    scheduleAppUpdateCheck();
+  };
+
+  const initialPreflightState = capturePreflightState();
+  const preflightPromise = runStartupPreflight({
+    openWorkspace: (id) => openWorkspaceById(id),
+    openExegesis: (tab) => openExegesisDialog({ initialTab: tab }),
+    openVisualStudio: (tab) => openVisualStudioDialog({ initialTab: tab }),
+    openTools: (tab) => openToolsDialog({ initialTab: tab, restoreMemory: false }),
+    openSettings: (tab) => openSettingsSafe({ initialTab: tab }),
+    closeSettings: () => closeModal(),
+    isSplitPane: () => isInSplitPane(),
+    captureState: capturePreflightState,
+    restoreState: restorePreflightState,
+    restore: () => restorePreflightState(initialPreflightState),
+    onBackgroundReady: startBackgroundTasks
+  });
+  // Sem await: bootstrap termina e o aplicativo fica utilizável enquanto o
+  // pré-voo continua. Falha inesperada dele nunca derruba a abertura.
+  preflightPromise
+    .catch((err) => {
+      appLogger.warn('PREFLIGHT', 'verificação de abertura em segundo plano', err);
+    })
+    .finally(() => { startBackgroundTasks(); });
 
   // Fonte configurada no outro lado da tela dividida aparece neste:
   // o store anuncia a mudança e aqui relê fontes/módulos do nativo.
@@ -3058,25 +3103,6 @@ async function bootstrap() {
       }, 250);
     };
   } catch (err) { /* sem BroadcastChannel: vale ao reabrir */ }
-
-  // Tarefas de fundo rodam só no lado principal; no segundo lado elas
-  // duplicariam trabalho (inbox, filas, verificação de arquivos).
-  if (!isInSplitPane()) {
-    setupDownloadInboxAutoSync({
-      onSourcesUpdated: handleInboxSourcesUpdated,
-      onPeopleUpdated: handleInboxPeopleUpdated,
-      onMaculaUpdated: handleInboxMaculaUpdated
-    });
-
-    initEpubPdfQueueAutoResume();
-    initLibraryAiAutopilot();
-
-    verifyAllFilesOnStartup({ force: true }).catch(() => {});
-
-    // Atualização pelo GitHub: depois da abertura/pré-voo, sem travar o
-    // uso e fora do pré-voo (rede nunca bloqueia nem vira erro de abertura).
-    scheduleAppUpdateCheck();
-  }
 
   window.__APP_MAIN_LOADED__ = true;
 }
