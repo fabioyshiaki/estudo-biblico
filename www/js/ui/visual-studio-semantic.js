@@ -955,9 +955,11 @@ export function renderSemanticExplorer(container, {
       .sort((a, b) => (b[1] - a[1]) || (a[0] - b[0]));
     const maxBookCount = booksByWeight.length ? booksByWeight[0][1] : 1;
     const shownBooks = state.detailBooksExpanded ? booksByWeight : booksByWeight.slice(0, 12);
-    const bookRowHtml = ([bookId, count], colIdx) => {
+    const bookRowHtml = ([bookId, count]) => {
       const pct = Math.max(3, Math.round((count / maxBookCount) * 100));
-      const cor = colIdx === 0 ? '#2563eb' : '#0d9488';
+      // Cor única nas duas colunas: a posição na grade não significa
+      // nada, então não pode virar código de cor (Fabio, 18/12/2026).
+      const cor = '#2563eb';
       const active = state.detailBook === bookId;
       return `<button type="button" class="vs-nave-book-row${active ? ' is-active' : ''}" data-nave-book="${bookId}" aria-pressed="${active}">
           <span class="vs-nave-book-head">
@@ -972,7 +974,7 @@ export function renderSemanticExplorer(container, {
       .filter((c) => c.length);
     const booksHtml = bookCols.length
       ? `<div class="vs-nave-books">${bookCols
-        .map((col, colIdx) => `<div class="vs-nave-books-col">${col.map((entry) => bookRowHtml(entry, colIdx)).join('')}</div>`)
+        .map((col) => `<div class="vs-nave-books-col">${col.map((entry) => bookRowHtml(entry)).join('')}</div>`)
         .join('')}</div>`
       : '<p class="vs-nave-muted">Nenhum livro citado neste tópico.</p>';
 
