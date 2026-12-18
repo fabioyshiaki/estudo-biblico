@@ -856,7 +856,10 @@ export function initReaderView(opts = {}) {
       return;
     }
 
-    // 1. Referências cruzadas
+    // 1. Referências: direto para a aplicação Referências da Exegese
+    // (ranking por relevância e conexões), sem tela intermediária
+    // "Abrir painel completo" (Fabio, 18/12/2026). A lista completa
+    // já abre lá, ordenada; nada se perde do caminho antigo.
     const xrefBtn = ev.target.closest('.verse-xref-btn');
     if (xrefBtn) {
       ev.stopPropagation();
@@ -868,42 +871,13 @@ export function initReaderView(opts = {}) {
         const curState = store.getState();
         const activeBible = store.getActiveBible();
         const verseObj = currentVerses.find((v) => v.verse === vNum) || null;
-        const refLabel = formatReference(curState.book, curState.chapter, vNum);
-        const originText = extractPlainVerseText(verseObj);
-        const originBibleLabel = getPreferredBibleLabel(activeBible);
-
-        openVerseLinkOptionsModal({
-          title: `Referências Cruzadas — ${refLabel}`,
-          topActionLabel: `Abrir painel completo (${xrefsList.length})`,
-          onTopAction: () => {
-            callbacks.onOpenVerseXrefs({
-              book: curState.book,
-              chapter: curState.chapter,
-              verse: vNum,
-              xrefsList,
-              originText,
-              originBibleLabel
-            });
-          },
-          items: xrefsList.map((xr) => ({
-            label: xr.fullLabel || xr.label,
-            sub: [xr.testament, xr.votes ? `relevância ${xr.votes}` : ''].filter(Boolean).join(' • '),
-            raw: xr
-          })),
-          onSelect: (chosen) => {
-            const reordered = [
-              chosen.raw,
-              ...xrefsList.filter((x) => x.key !== chosen.raw.key)
-            ];
-            callbacks.onOpenVerseXrefs({
-              book: curState.book,
-              chapter: curState.chapter,
-              verse: vNum,
-              xrefsList: reordered,
-              originText,
-              originBibleLabel
-            });
-          }
+        callbacks.onOpenVerseXrefs({
+          book: curState.book,
+          chapter: curState.chapter,
+          verse: vNum,
+          xrefsList,
+          originText: extractPlainVerseText(verseObj),
+          originBibleLabel: getPreferredBibleLabel(activeBible)
         });
       }
       return;

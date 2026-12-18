@@ -73,6 +73,21 @@
   overflow: hidden;
 }
 
+/* Embutido na Exegese (aplicação Referências, sem popup): ocupa o
+   painel inteiro e a lista rola dentro dele. */
+.xr-embedded-host {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  display: flex;
+}
+
+.xr-modal--embedded {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 /* Cabeçalho superior */
 .xr-header {
   display: flex;

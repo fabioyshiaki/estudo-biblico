@@ -71,17 +71,40 @@ function buildPassagesHtml(resolved) {
   return `${lines}${truncNote}`;
 }
 
-export async function openXrefModal({
+// Referências é aplicação da Exegese (Fabio, 18/12/2026): tocar na
+// etiqueta Referências do versículo abre direto aqui, sem a tela
+// intermediária "Abrir painel completo" e sem popup. O mesmo painel
+// (ranking por relevância, filtros AT/NT/livro = conexões, textos e
+// exploração encadeada) monta embutido na Exegese via mountXrefPanel;
+// openXrefModal fica só para superfícies legadas que ainda chamam o
+// painel solto (réplica desmontada da Exegese).
+export function mountXrefPanel({ containerEl, ...rest } = {}) {
+  if (!containerEl) return null;
+  return createXrefPanel({ ...rest, hostEl: containerEl });
+}
+
+export async function openXrefModal(opts = {}) {
+  ensureXrefStyles();
+  closeXrefModal();
+  const ctrl = createXrefPanel(opts);
+  await ctrl.ready;
+  return ctrl;
+}
+
+function createXrefPanel({
+  hostEl = null,
   book = 1,
   chapter = 1,
   verse = 1,
   xrefsList = null,
   originText = '',
   originBibleLabel = '',
-  onNavigateBible = () => {}
+  onNavigateBible = () => {},
+  onNavigateVerse = null
 } = {}) {
   ensureXrefStyles();
-  closeXrefModal();
+  const isEmbedded = Boolean(hostEl);
+  let destroyed = false;
 
   const state = {
     book: Number(book) || 1,
@@ -100,19 +123,22 @@ export async function openXrefModal({
   };
 
   const overlay = document.createElement('div');
-  overlay.className = 'xr-overlay';
-  overlay.setAttribute('role', 'dialog');
-  overlay.setAttribute('aria-modal', 'true');
+  overlay.className = isEmbedded ? 'xr-embedded-host' : 'xr-overlay';
+  if (!isEmbedded) {
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+  }
   overlay.setAttribute('data-bref-skip', '1');
 
   overlay.innerHTML = `
-    <div class="xr-modal">
+    <div class="xr-modal${isEmbedded ? ' xr-modal--embedded' : ''}">
       <header class="xr-header">
+        ${isEmbedded ? '' : `
         <button type="button" class="xr-icon-btn" id="xr-btn-close" aria-label="Fechar" title="Fechar">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
             <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
           </svg>
-        </button>
+        </button>`}
         <div class="xr-title-wrap">
           <span class="xr-title" id="xr-header-title">Referências Cruzadas</span>
           <span class="xr-subtitle" id="xr-header-sub">Carregando...</span>
@@ -137,8 +163,13 @@ export async function openXrefModal({
     </div>
   `;
 
-  document.body.appendChild(overlay);
-  activeOverlay = overlay;
+  if (isEmbedded) {
+    hostEl.innerHTML = '';
+    hostEl.appendChild(overlay);
+  } else {
+    document.body.appendChild(overlay);
+    activeOverlay = overlay;
+  }
 
   const titleEl = overlay.querySelector('#xr-header-title');
   const subEl = overlay.querySelector('#xr-header-sub');
@@ -151,11 +182,24 @@ export async function openXrefModal({
       closeXrefModal();
     }
   };
-  window.addEventListener('keydown', onKeyDown);
+  if (!isEmbedded) {
+    window.addEventListener('keydown', onKeyDown);
+    activeCleanup = () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }
 
-  activeCleanup = () => {
-    window.removeEventListener('keydown', onKeyDown);
-  };
+  function destroy() {
+    if (destroyed) return;
+    destroyed = true;
+    state.loadSeq += 1;
+    if (!isEmbedded) {
+      window.removeEventListener('keydown', onKeyDown);
+      if (activeOverlay === overlay) activeOverlay = null;
+      activeCleanup = null;
+    }
+    overlay.remove();
+  }
 
   overlay.querySelector('#xr-btn-close')?.addEventListener('click', () => {
     closeXrefModal();
@@ -164,8 +208,8 @@ export async function openXrefModal({
   backFabEl?.addEventListener('click', () => {
     if (state.history.length > 0) {
       const prev = state.history.pop();
-      loadVerseContext(prev.book, prev.chapter, prev.verse, { pushHistory: false });
-    } else {
+      loadVerseContext(prev.book, prev.chapter, prev.verse, { pushHistory: false, notifyVerse: true });
+    } else if (!isEmbedded) {
       closeXrefModal();
     }
   });
@@ -186,6 +230,9 @@ export async function openXrefModal({
     });
     if (backFabEl) {
       backFabEl.title = state.history.length > 0 ? 'Versículo anterior' : 'Fechar';
+      // Embutido na Exegese não há o que fechar: o voltar só aparece
+      // quando há exploração encadeada para desfazer.
+      backFabEl.style.display = (isEmbedded && state.history.length === 0) ? 'none' : '';
     }
   }
 
@@ -433,7 +480,7 @@ export async function openXrefModal({
     const seq = state.loadSeq;
     try {
       const batch = await resolveXrefBatchTexts(missing, { maxVerses: 5 });
-      if (seq !== state.loadSeq || activeOverlay !== overlay) return;
+      if (seq !== state.loadSeq || destroyed) return;
 
       for (const [key, val] of batch.entries()) {
         state.resolvedTexts.set(key, val);
@@ -461,7 +508,7 @@ export async function openXrefModal({
       const c = Number(exploreBtn.getAttribute('data-xr-chap')) || 1;
       const v = Number(exploreBtn.getAttribute('data-xr-verse')) || 1;
       if (b > 0) {
-        loadVerseContext(b, c, v, { pushHistory: true });
+        loadVerseContext(b, c, v, { pushHistory: true, notifyVerse: true });
       }
       return;
     }
@@ -482,8 +529,18 @@ export async function openXrefModal({
     targetBook,
     targetChapter,
     targetVerse,
-    { pushHistory = false, preloadedList = null, preloadedOriginText = '', preloadedBibleLabel = '' } = {}
+    { pushHistory = false, preloadedList = null, preloadedOriginText = '', preloadedBibleLabel = '', notifyVerse = false } = {}
   ) {
+    if (destroyed) return;
+    // Exploração encadeada dentro da Exegese move o versículo
+    // compartilhado: trocar de aplicação depois mantém a passagem.
+    if (notifyVerse && typeof onNavigateVerse === 'function') {
+      onNavigateVerse({
+        book: Number(targetBook) || 1,
+        chapter: Number(targetChapter) || 1,
+        verse: Number(targetVerse) || 1
+      });
+    }
     if (pushHistory && state.book > 0) {
       state.history.push({
         book: state.book,
@@ -510,7 +567,7 @@ export async function openXrefModal({
 
     try {
       await ensureXrefManifestLoaded();
-      if (seq !== state.loadSeq || activeOverlay !== overlay) return;
+      if (seq !== state.loadSeq || destroyed) return;
 
       const tasks = [];
       if (!Array.isArray(preloadedList)) {
@@ -545,7 +602,7 @@ export async function openXrefModal({
       if (tasks.length) {
         await Promise.all(tasks);
       }
-      if (seq !== state.loadSeq || activeOverlay !== overlay) return;
+      if (seq !== state.loadSeq || destroyed) return;
 
       renderTopFixed();
       await renderListAndResolveTexts({ resetScroll: true });
@@ -554,10 +611,32 @@ export async function openXrefModal({
     }
   }
 
-  await loadVerseContext(state.book, state.chapter, state.verse, {
+  const ready = loadVerseContext(state.book, state.chapter, state.verse, {
     pushHistory: false,
     preloadedList: Array.isArray(xrefsList) ? xrefsList : null,
     preloadedOriginText: state.originText,
     preloadedBibleLabel: state.originBibleLabel
   });
+
+  return {
+    ready,
+    destroy,
+    navigateTo(targetBook, targetChapter, targetVerse, opts = {}) {
+      state.history = [];
+      return loadVerseContext(targetBook, targetChapter, targetVerse, {
+        pushHistory: false,
+        preloadedList: Array.isArray(opts.xrefsList) ? opts.xrefsList : null,
+        preloadedOriginText: opts.originText || '',
+        preloadedBibleLabel: opts.originBibleLabel || ''
+      });
+    },
+    refresh() {
+      if (destroyed) return;
+      renderTopFixed();
+      renderListAndResolveTexts({ resetScroll: false });
+    },
+    getTopbarInfo() {
+      return { refLabel: formatReference(state.book, state.chapter, state.verse) };
+    }
+  };
 }

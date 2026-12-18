@@ -1,7 +1,13 @@
 /**
- * Mesa de Trabalho Exegética (Texto Original em três aplicações + Notas + Estudo).
- * - 1ª caixa da barra superior: seleciona entre as aplicações da Exegese (Texto
- *   Original, Frase e Discurso, Variantes e Versões, Notas e Estudo).
+ * Mesa de Trabalho Exegética.
+ * - 1ª caixa da barra superior: seleciona entre as aplicações da Exegese
+ *   (Texto Original, Fontes Originais, Renderizações, Frase e Discurso,
+ *   Variantes e Versões, Referências, Notas e Estudo). Fontes Originais
+ *   (fontes interlineares no original), Renderizações (como traduções em
+ *   português renderizam o lexema) e Referências (ranking/conexões do
+ *   versículo) são aplicações próprias desde 18/12/2026 (pedido do
+ *   Fabio), fora do Texto Original e sem popup, compartilhando
+ *   versículo/palavra com as demais.
  * - Bíblia, Comentário, Dicionário e Biblioteca NÃO têm cópia/réplica aqui (pedido
  *   do Fabio, 17/12/2026): os recursos originais fora da Exegese ficam intactos.
  */
@@ -38,6 +44,7 @@ import {
   mountExegesisNotesPanel
 } from './exegesis-notes-panel.js';
 import { mountMaculaVersePanel } from './macula-verse-panel.js';
+import { mountXrefPanel } from './xref-modal.js';
 import { mountExegesisNotesApp } from './exegesis-notes-app.js';
 import { mountExegesisStudyEditor } from './exegesis-study-editor.js';
 import { openLocationPickerModal } from './nav-modal.js';
@@ -59,10 +66,28 @@ function openDictionaryResource(detail = {}) {
 
 const EXEGESIS_LOCAL_MEM_KEY = 'estudo_biblico_exegesis_mem_v3';
 const LOCAL_SIMPLE_NOTES_KEY = 'estudo_biblico_exegesis_simple_notes_v1';
-const VALID_RESOURCES = new Set(['macula', 'frase-discurso', 'variantes-versoes', 'notes', 'study']);
-// Design 1 (16/12/2026): Texto Original dividido em três aplicações.
-const MAC_APP_BY_RESOURCE = { macula: 'palavra', 'frase-discurso': 'frase', 'variantes-versoes': 'variantes' };
-const MAC_RESOURCE_BY_APP = { palavra: 'macula', frase: 'frase-discurso', variantes: 'variantes-versoes' };
+const VALID_RESOURCES = new Set([
+  'macula', 'fontes-originais', 'renderizacoes',
+  'frase-discurso', 'variantes-versoes', 'referencias', 'notes', 'study'
+]);
+// Design 1 (16/12/2026): Texto Original dividido em aplicações;
+// 18/12/2026: Fontes Originais e Renderizações saem de dentro do
+// Texto Original e viram aplicações próprias (mesmo painel, mesmo
+// estado de versículo/palavra, dado nenhum duplicado).
+const MAC_APP_BY_RESOURCE = {
+  macula: 'palavra',
+  'fontes-originais': 'fontes-originais',
+  renderizacoes: 'renderizacoes',
+  'frase-discurso': 'frase',
+  'variantes-versoes': 'variantes'
+};
+const MAC_RESOURCE_BY_APP = {
+  palavra: 'macula',
+  'fontes-originais': 'fontes-originais',
+  renderizacoes: 'renderizacoes',
+  frase: 'frase-discurso',
+  variantes: 'variantes-versoes'
+};
 function isMacAppResource(resId) { return Object.prototype.hasOwnProperty.call(MAC_APP_BY_RESOURCE, resId); }
 
 const SHORT_BOOK_ABBR = [
@@ -79,8 +104,11 @@ const SHORT_BOOK_ABBR = [
 
 const RESOURCE_TABS = Object.freeze([
   { id: 'macula', label: 'Texto Original' },
+  { id: 'fontes-originais', label: 'Fontes Originais' },
+  { id: 'renderizacoes', label: 'Renderizações' },
   { id: 'frase-discurso', label: 'Frase e Discurso' },
   { id: 'variantes-versoes', label: 'Variantes e Versões' },
+  { id: 'referencias', label: 'Referências' },
   { id: 'notes', label: 'Notas' },
   { id: 'study', label: 'Estudo' }
 ]);
@@ -319,7 +347,17 @@ export function closeExegesisModal() {
 export function openExegesisModal({
   initialTab = '',
   docked = false,
-  restoreMemory = false
+  restoreMemory = false,
+  // Abertura direta numa passagem (ex.: etiqueta Referências do
+  // leitor): aplicação e versículo pedidos vencem a memória salva.
+  book = 0,
+  chapter = 0,
+  verse = 0,
+  xrefsPayload = null,
+  // Pré-voo de abertura visita as aplicações só para verificar:
+  // não grava memória nenhuma, para não trocar a aplicação/passagem
+  // que o Fabio deixou salva.
+  transient = false
 } = {}) {
   closeExegesisModal();
   ensureExegesisStyles();
@@ -332,14 +370,18 @@ export function openExegesisModal({
 
   const exgState = {
     // Estado salvo de cópia removida (bible/commentary/dictionary/library) cai no Texto Original.
-    activeResource: VALID_RESOURCES.has(savedMem && savedMem.activeResource)
-      ? savedMem.activeResource
-      : 'macula',
+    // Aplicação pedida na abertura (initialTab) vence a salva — antes
+    // ela era ignorada e toda abertura caía na memória/Texto Original.
+    activeResource: VALID_RESOURCES.has(initialTab)
+      ? initialTab
+      : (VALID_RESOURCES.has(savedMem && savedMem.activeResource)
+        ? savedMem.activeResource
+        : 'macula'),
     catalogTab: 'bibles', // legado inerte: catálogo das cópias removido
     notesDrawerOpen: false,
-    book: Number(savedMem && savedMem.book) || Number(globalSt.book) || 1,
-    chapter: Number(savedMem && savedMem.chapter) || Number(globalSt.chapter) || 1,
-    verse: Number(savedMem && savedMem.verse) || Number(globalSt.verse) || 1,
+    book: Number(book) || Number(savedMem && savedMem.book) || Number(globalSt.book) || 1,
+    chapter: Number(chapter) || Number(savedMem && savedMem.chapter) || Number(globalSt.chapter) || 1,
+    verse: Number(verse) || Number(savedMem && savedMem.verse) || Number(globalSt.verse) || 1,
     biblePath: (savedMem && savedMem.biblePath) || (globalBible ? globalBible.path : ''),
     commentaryPath: (savedMem && savedMem.commentaryPath) || (globalCmt ? globalCmt.path : ''),
     dictPath: (savedMem && savedMem.dictPath) || (globalDict ? globalDict.path : ''),
@@ -355,6 +397,12 @@ export function openExegesisModal({
   let destroyed = false;
   let primaryCtrl = null;
   const macSharedState = { selectedTokenIdx: 0 };
+  // Lista de referências trazida pelo leitor (evita reler o módulo);
+  // só vale para a passagem dela — trocou o versículo, o painel lê
+  // do serviço de referências como sempre.
+  const pendingXrefs = (xrefsPayload && Array.isArray(xrefsPayload.xrefsList))
+    ? xrefsPayload
+    : null;
   let notesDrawerCtrl = null;
   let markupCtrl = null;
   let verseNotesPopup = null;
@@ -365,6 +413,7 @@ export function openExegesisModal({
   const toast = (msg) => eventBus.emit(EVENTS.TOAST, msg);
 
   function saveMem() {
+    if (transient) return;
     persistExegesisState({
       activeResource: exgState.activeResource,
       catalogTab: exgState.catalogTab,
@@ -476,7 +525,7 @@ export function openExegesisModal({
     const info = (primaryCtrl && typeof primaryCtrl.getTopbarInfo === 'function')
       ? primaryCtrl.getTopbarInfo()
       : {};
-    if (isMacAppResource(exgState.activeResource)) {
+    if (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias') {
       return formatCompactRef(exgState.book, exgState.chapter, exgState.verse);
     }
     if (exgState.activeResource === 'notes') {
@@ -508,7 +557,7 @@ export function openExegesisModal({
       onPrimaryClick: togglePrimaryDropdown,
       showPrevNext: false,
       secondaryLabel: getSecondaryBoxLabel(),
-      secondaryTitle: isMacAppResource(exgState.activeResource)
+      secondaryTitle: (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias')
         ? 'Escolher Livro, Capítulo e Versículo'
         : `Opções de ${resLbl}`,
       secondaryActive: activeDropdown === 'secondary',
@@ -556,8 +605,11 @@ export function openExegesisModal({
     const refShort = formatCompactRef(exgState.book, exgState.chapter, exgState.verse);
     const hints = {
       macula: refShort,
+      'fontes-originais': refShort,
+      renderizacoes: refShort,
       'frase-discurso': refShort,
       'variantes-versoes': refShort,
+      referencias: refShort,
       notes: 'Bloco de Notas',
       study: 'Editor Completo'
     };
@@ -600,7 +652,7 @@ export function openExegesisModal({
 
     const anchorEl = document.getElementById('btn-ws-top-secondary');
 
-    if (isMacAppResource(exgState.activeResource)) {
+    if (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias') {
       closeDropdowns();
       openNativeLocationPicker();
       return;
@@ -970,7 +1022,10 @@ export function openExegesisModal({
       exgState.book = Number(anchor.book);
       exgState.chapter = Number(anchor.chapter) || 1;
       exgState.verse = Number(anchor.verse) || 1;
-      if (!isMacAppResource(exgState.activeResource)) exgState.activeResource = 'macula';
+      if (!isMacAppResource(exgState.activeResource)
+        && exgState.activeResource !== 'referencias') {
+        exgState.activeResource = 'macula';
+      }
       saveMem();
       mountPrimaryApp();
       syncUnifiedTopbar();
@@ -1022,6 +1077,34 @@ export function openExegesisModal({
         },
         onOpenInboxSetup: () => {
           window.dispatchEvent(new CustomEvent('app:open-download-inbox', { detail: {} }));
+        }
+      });
+      return;
+    }
+
+    if (resId === 'referencias') {
+      const payloadMatches = pendingXrefs
+        && Number(pendingXrefs.book) === exgState.book
+        && Number(pendingXrefs.chapter) === exgState.chapter
+        && Number(pendingXrefs.verse) === exgState.verse;
+      primaryCtrl = mountXrefPanel({
+        containerEl: primaryPaneEl,
+        book: exgState.book,
+        chapter: exgState.chapter,
+        verse: exgState.verse,
+        xrefsList: payloadMatches ? pendingXrefs.xrefsList : null,
+        originText: payloadMatches ? (pendingXrefs.originText || '') : '',
+        originBibleLabel: payloadMatches ? (pendingXrefs.originBibleLabel || '') : '',
+        // Abrir na Bíblia pela regra do painel, sem popup.
+        onNavigateBible: (parsed) => openBibleResource(parsed),
+        // Exploração encadeada move o versículo compartilhado.
+        onNavigateVerse: (parsed) => {
+          if (!parsed || !parsed.book) return;
+          exgState.book = Number(parsed.book) || exgState.book;
+          exgState.chapter = Number(parsed.chapter) || 1;
+          exgState.verse = Number(parsed.verse) || 1;
+          saveMem();
+          syncUnifiedTopbar();
         }
       });
       return;

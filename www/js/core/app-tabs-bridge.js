@@ -17,8 +17,17 @@ import {
   registerOrActivateTab,
   removeTab,
   updateTabMeta,
-  getOpenTabs
+  getOpenTabs,
+  snapshotOpenTabIds,
+  pruneTabsToSnapshot
 } from '../ui/app-tabs-manager.js';
+
+// Abertura limpa: o pré-voo visita todas as áreas atrás da imagem de
+// abertura e cada visita registra uma aba; ao fim, podam-se as abas que
+// ele criou, preservando a área restaurada e tarefas fixas (ver
+// app-tabs-manager.js). IDs são únicos no mapa, então não há duplicata
+// nem pilha antiga restaurada — a contagem era só o inventário do pré-voo.
+export { snapshotOpenTabIds, pruneTabsToSnapshot };
 import {
   getResourceOpenTarget,
   sendResourceToOtherPane
@@ -28,7 +37,9 @@ import { closeMaculaVersePanel } from '../ui/macula-verse-panel.js';
 import { closeAiQuickAssistant } from '../ui/ai-quick-assistant.js';
 import { closeLibraryAiOrganizerModal } from '../ui/library-ai-organizer.js';
 
-const MODAL_ROOT_PANEL_IDS = ['panel:settings', 'panel:xrefs', 'panel:shebanq'];
+// Referências não é mais painel solto: é aplicação da Exegese
+// (18/12/2026), então não tem aba própria para limpar aqui.
+const MODAL_ROOT_PANEL_IDS = ['panel:settings', 'panel:shebanq'];
 
 let bridgeHandlers = {
   getCurrentWorkspace: () => 'bible',

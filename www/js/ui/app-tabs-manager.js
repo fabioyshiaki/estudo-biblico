@@ -507,6 +507,37 @@ export function getActiveTabId() {
   return activeTabId;
 }
 
+// Abertura limpa (Fabio, 18/12/2026: o aplicativo abria com 13 abas).
+// Causa provada: as abas vivem só em memória (tabsMap, sem persistência)
+// e cada área visitada registra a sua em markActiveWorkspace ->
+// syncWorkspaceTab. O pré-voo de abertura navega de verdade por 13 áreas
+// (Bíblia, Comentários, Dicionário, Biblioteca, Exegese, Estúdio Visual,
+// Mapas, Fotos, Linha do Tempo, Personagens, IA, Ferramentas e Pesquisa)
+// atrás da imagem de abertura, e a restauração só reabria a área inicial
+// sem desfazer as abas criadas no caminho — sobravam as 13. A correção é
+// fotografar as abas antes do pré-voo e podar, ao fim dele, as que ele
+// criou: a aba atual (área restaurada) e abas fixas de tarefa em segundo
+// plano ficam; nenhuma tela é fechada aqui (invokeOnClose desligado),
+// porque quem fecha/restaura as telas é o próprio pré-voo.
+export function snapshotOpenTabIds() {
+  return Array.from(tabsMap.keys());
+}
+
+export function pruneTabsToSnapshot(keepIds = []) {
+  const keep = new Set((Array.isArray(keepIds) ? keepIds : []).map((id) => String(id || '')));
+  let removed = 0;
+  for (const [id, tab] of Array.from(tabsMap.entries())) {
+    if (keep.has(id) || id === activeTabId || tab.pinned) continue;
+    if (removeTab(id, { invokeOnClose: false, activatePrevious: false })) removed += 1;
+  }
+  if (removed > 0) {
+    updateTopbarBadge();
+    notifyListeners();
+    if (overviewEl) renderTabsOverviewContent();
+  }
+  return removed;
+}
+
 export function registerOrActivateTab({
   id,
   kind = 'workspace',

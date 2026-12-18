@@ -88,21 +88,29 @@ import {
 } from '../formats/renderizacoes-pt-service.js';
 
 // Design 1 aprovado por Fabio em 16/12/2026 ("design 1, pode
-// aplicar"): o Texto Original é dividido em TRÊS aplicações dentro
-// da Exegese, coluna única com seções recolhíveis — Texto Original
-// (palavra), Frase e Discurso e Variantes e Versões. Versículo e
-// palavra selecionada são compartilhados entre as três (sharedState
-// da Exegese). Dentro de cada aplicação ficam só as seções daquela
-// tarefa e o seletor de fonte que ela precisa; sem fileiras
-// função→subfunção→fonte. Atalhos discretos para as outras duas
-// aplicações ficam no rodapé, junto de Explicar na IA/Copiar dados.
-// "Traduzir e IA" NÃO é aba: Traduzir PT-BR e Fontes instaladas
-// vivem no menu ⋮ das três aplicações na Exegese. Sacrifícios fica
-// no Estúdio Visual; Gramática Unificada registrada em Fontes
-// instaladas, sem dados apagados. Mesmo recurso da mesma fonte só
-// um; fontes/conteúdos diferentes mantidos e etiquetados.
+// aplicar"): o Texto Original é dividido em aplicações dentro da
+// Exegese, coluna única com seções recolhíveis. Em 18/12/2026 o
+// Fabio pediu organização melhor: Fontes Originais (as fontes
+// interlineares no original — Septuaginta, STEPBible, Peshitta,
+// BHSA, OpenText e Nestle 1904, antes pílulas dentro do Interlinear)
+// e Renderizações (como traduções em português renderizam o lexema,
+// antes seção do Texto Original) viram aplicações independentes,
+// fora do Texto Original, reaproveitando os mesmos painéis e dados
+// (nada duplicado). Versículo e palavra selecionada são
+// compartilhados entre todas (sharedState da Exegese). Dentro de
+// cada aplicação ficam só as seções daquela tarefa e o seletor de
+// fonte que ela precisa; sem fileiras função→subfunção→fonte.
+// Atalhos discretos para as outras aplicações ficam no rodapé, junto
+// de Explicar na IA/Copiar dados. "Traduzir e IA" NÃO é aba:
+// Traduzir PT-BR e Fontes instaladas vivem no menu ⋮ das aplicações
+// na Exegese. Sacrifícios fica no Estúdio Visual; Gramática
+// Unificada registrada em Fontes instaladas, sem dados apagados.
+// Mesmo recurso da mesma fonte só um; fontes/conteúdos diferentes
+// mantidos e etiquetados.
 const MAC_APPS = [
   { id: 'palavra', label: 'Texto Original — Palavra', shortLabel: 'Texto Original' },
+  { id: 'fontes-originais', label: 'Fontes Originais', shortLabel: 'Fontes Originais' },
+  { id: 'renderizacoes', label: 'Renderizações', shortLabel: 'Renderizações' },
   { id: 'frase', label: 'Frase e Discurso', shortLabel: 'Frase e Discurso' },
   { id: 'variantes', label: 'Variantes e Versões', shortLabel: 'Variantes e Versões' }
 ];
@@ -118,14 +126,10 @@ const MAC_FUNCTIONS = MAC_APPS;
 // recensão preservado.
 const MAC_HIERARCHY = {
   palavra: [
+    // Interlinear do Texto Original é o Clear-Bible; as demais
+    // fontes no original moram na aplicação Fontes Originais.
     { id: 'interlinear', label: 'Interlinear', sources: [
-      { sourceId: 'clear_bible', clearMode: 'palavra' },
-      { sourceId: 'centerblc_lxx', subTab: '' },
-      { sourceId: 'stepbible_data', subTab: 'interlinear' },
-      { sourceId: 'etcbc_peshitta', subTab: '' },
-      { sourceId: 'etcbc_bhsa', subTab: 'interlinear' },
-      { sourceId: 'opentext_nt', subTab: 'interlinear' },
-      { sourceId: 'centerblc_n1904', subTab: 'interlinear' }
+      { sourceId: 'clear_bible', clearMode: 'palavra' }
     ] },
     { id: 'dicionario', label: 'Significado e campos semânticos', sources: [
       { sourceId: 'clear_bible', clearMode: 'significado' }
@@ -138,10 +142,36 @@ const MAC_HIERARCHY = {
     ] },
     { id: 'pesquisa-bdb', label: 'Pesquisa BDB e Strong', sources: [
       { sourceId: 'openscriptures_hebrew_lexicon', subTab: 'search' }
+    ] }
+  ],
+  // Fontes Originais: uma seção por fonte interlinear no original,
+  // abrindo o painel inseparável dela (interlinear + inspetor +
+  // ocorrências) sem repetir painel nem dado. Seção de fonte não
+  // instalada não aparece na lista (sondagem de disponibilidade).
+  'fontes-originais': [
+    { id: 'fonte-lxx', label: 'Septuaginta (CenterBLC)', sources: [
+      { sourceId: 'centerblc_lxx', subTab: '' }
     ] },
-    // Ponto 12, item 1: renderizações em português por lexema
-    // (bcv-commons/lexeme-alignments CC0, 9 edições agrupadas).
-    // Rótulo é "traduções em português", nunca ARC.
+    { id: 'fonte-stepbible', label: 'STEPBible (Tyndale House)', sources: [
+      { sourceId: 'stepbible_data', subTab: 'interlinear' }
+    ] },
+    { id: 'fonte-peshitta', label: 'Peshitta (ETCBC)', sources: [
+      { sourceId: 'etcbc_peshitta', subTab: '' }
+    ] },
+    { id: 'fonte-bhsa', label: 'BHSA — Bíblia Hebraica (ETCBC)', sources: [
+      { sourceId: 'etcbc_bhsa', subTab: 'interlinear' }
+    ] },
+    { id: 'fonte-opentext', label: 'OpenText (grego)', sources: [
+      { sourceId: 'opentext_nt', subTab: 'interlinear' }
+    ] },
+    { id: 'fonte-n1904', label: 'Nestle 1904 (CenterBLC)', sources: [
+      { sourceId: 'centerblc_n1904', subTab: 'interlinear' }
+    ] }
+  ],
+  // Renderizações: ponto 12, item 1 — renderizações em português
+  // por lexema (bcv-commons/lexeme-alignments CC0, 9 edições
+  // agrupadas). Rótulo é "traduções em português", nunca ARC.
+  renderizacoes: [
     { id: 'renderizacoes-pt', label: 'Como traduções em português renderizam', sources: [
       { sourceId: RENDER_PT_SOURCE_ID, clearMode: 'renderizacoes-pt' }
     ] }
@@ -214,6 +244,16 @@ const MAC_LEGACY_FUNCTION_APP = {
   frase: 'frase', quem: 'frase', variantes: 'variantes'
 };
 
+// Fonte interlinear no original -> seção dela em Fontes Originais.
+const MAC_FONTES_SOURCE_SECTION = {
+  centerblc_lxx: 'fonte-lxx',
+  stepbible_data: 'fonte-stepbible',
+  etcbc_peshitta: 'fonte-peshitta',
+  etcbc_bhsa: 'fonte-bhsa',
+  opentext_nt: 'fonte-opentext',
+  centerblc_n1904: 'fonte-n1904'
+};
+
 function macSubFunctionsFor(fnId, isNT, book = 0) {
   return (MAC_HIERARCHY[fnId] || []).filter((sf) => (!sf.ntOnly || isNT)
     && (!sf.revelationOnly || Number(book) === 66));
@@ -229,6 +269,20 @@ function macEntryFor({ sourceId = '', tab = '', subTab = '', focusSection = '', 
   // Entrada antiga "Traduzir e IA": não é mais função; cai em Palavra
   // por palavra e o painel abre a gaveta/fontes pelo menu ⋮.
   if (functionId === 'traduzir') return { functionId: 'palavra', subFunctionId: 'interlinear' };
+  // Renderizações saiu do Texto Original: entrada antiga (seção
+  // salva, menu ou fonte) cai na aplicação própria.
+  if (subFunctionId === 'renderizacoes-pt' || sourceId === RENDER_PT_SOURCE_ID) {
+    return { functionId: 'renderizacoes', subFunctionId: 'renderizacoes-pt' };
+  }
+  // Interlinear de fonte no original mora em Fontes Originais —
+  // exceto os destinos próprios dessas fontes (crítica, recensões,
+  // sinopse, nomes, orações), que continuam nas aplicações deles.
+  const fontesSection = MAC_FONTES_SOURCE_SECTION[sourceId];
+  if (fontesSection
+    && (subFunctionId === 'interlinear'
+      || (!subFunctionId && (!functionId || functionId === 'palavra') && !subTab))) {
+    return { functionId: 'fontes-originais', subFunctionId: fontesSection };
+  }
   functionId = MAC_LEGACY_FUNCTION_APP[functionId] || functionId;
   if (functionId && MAC_HIERARCHY[functionId]) {
     const subs = macSubFunctionsFor(functionId, isNT, book);
@@ -245,7 +299,6 @@ function macEntryFor({ sourceId = '', tab = '', subTab = '', focusSection = '', 
       ? { functionId: 'frase', subFunctionId: 'retorica-apocalipse' }
       : { functionId: 'frase', subFunctionId: 'arvore' };
   }
-  if (sourceId === RENDER_PT_SOURCE_ID) return { functionId: 'palavra', subFunctionId: 'renderizacoes-pt' };
   if (sourceId === 'bibcrit') return { functionId: 'variantes', subFunctionId: 'critica' };
   if (sourceId === 'openscriptures_hebrew_lexicon') {
     return subTab === 'search'
@@ -1817,6 +1870,13 @@ export function openMaculaVersePanel({
       avail.dicionario = true;
       avail.buscar = true;
       avail['pesquisa-bdb'] = Boolean(findExternalDbById('openscriptures_hebrew_lexicon'));
+    } else if (activeFunction === 'fontes-originais') {
+      // Só aparece a fonte instalada para este livro.
+      for (const sf of MAC_HIERARCHY['fontes-originais']) {
+        avail[sf.id] = Boolean(findExternalDbById(sf.sources[0].sourceId));
+      }
+    } else if (activeFunction === 'renderizacoes') {
+      // Módulo ausente aparece como aviso ao abrir, não some.
       avail['renderizacoes-pt'] = true;
     } else if (activeFunction === 'frase') {
       avail.arvore = hasClear && len(bundle.tokens) > 0;
@@ -1945,6 +2005,8 @@ export function openMaculaVersePanel({
   function isSourceAvailable(sourceId) {
     if (sourceId === 'clear_bible') return Boolean(bundle && bundle.available);
     if (sourceId === RETORICA_SOURCE_ID) return b === 66;
+    // Módulo .ebapp lido sob demanda; ausência vira aviso na seção.
+    if (sourceId === RENDER_PT_SOURCE_ID) return true;
     return Boolean(findExternalDbById(sourceId));
   }
 
@@ -1960,6 +2022,11 @@ export function openMaculaVersePanel({
     if (cleanId === RETORICA_SOURCE_ID) {
       if (b !== 66) return;
       activeSourceId = RETORICA_SOURCE_ID;
+      render();
+      return;
+    }
+    if (cleanId === RENDER_PT_SOURCE_ID) {
+      activeSourceId = RENDER_PT_SOURCE_ID;
       render();
       return;
     }
@@ -2112,9 +2179,13 @@ export function openMaculaVersePanel({
       const sf0 = currentSubFunction();
       const first0 = sf0 && sf0.sources.find((e) => isSourceAvailable(e.sourceId));
       if (first0) activeSourceId = first0.sourceId;
+      // Nenhuma fonte da seção instalada: fica na primeira dela
+      // (a sondagem troca para a primeira visível ou recolhe a
+      // seção com o aviso), nunca pinta outra aplicação por baixo.
+      else if (sf0 && sf0.sources.length) activeSourceId = sf0.sources[0].sourceId;
     }
 
-    if (activeSourceId !== 'clear_bible' && activeSourceId !== RETORICA_SOURCE_ID) {
+    if (activeSourceId !== 'clear_bible' && activeSourceId !== RETORICA_SOURCE_ID && activeSourceId !== RENDER_PT_SOURCE_ID) {
       const targetExt = findExternalDbById(activeSourceId);
       if (targetExt) {
         const entry0 = subFunctionSourceEntry(activeSourceId);
@@ -2130,7 +2201,7 @@ export function openMaculaVersePanel({
         return;
       }
       activeSourceId = 'clear_bible';
-    } else if (activeSourceId !== RETORICA_SOURCE_ID && (!bundle || !bundle.available) && externalDbs.some((d) => !MAC_EXCLUDED_SOURCE_IDS.has(d.projectId))) {
+    } else if (activeSourceId !== RETORICA_SOURCE_ID && activeSourceId !== RENDER_PT_SOURCE_ID && (!bundle || !bundle.available) && externalDbs.some((d) => !MAC_EXCLUDED_SOURCE_IDS.has(d.projectId))) {
       activeSourceId = externalDbs.find((d) => !MAC_EXCLUDED_SOURCE_IDS.has(d.projectId)).projectId;
       const entry1 = subFunctionSourceEntry(activeSourceId);
       const initSub = pendingInitialSubTab || (entry1 ? (entry1.subTab || '') : '');
@@ -3199,7 +3270,7 @@ export function openMaculaVersePanel({
   function buildAppShortcutsHtml() {
     const others = MAC_APPS.filter((a) => a.id !== activeFunction);
     return `
-      <div class="mac-app-shortcuts" aria-label="Outras aplicações do Texto Original">
+      <div class="mac-app-shortcuts" aria-label="Outras aplicações da Exegese">
         ${others.map((a) => `<button type="button" class="mac-app-shortcut" data-mac-function="${a.id}">${escapeHtml(a.label)} ›</button>`).join('')}
       </div>
     `;
@@ -3209,7 +3280,8 @@ export function openMaculaVersePanel({
     const sf = currentSubFunction();
     if (!sf || !sf.sources.length) return '';
     const entries = sf.sources
-      .filter((e) => (e.sourceId === 'clear_bible' || e.sourceId === RETORICA_SOURCE_ID)
+      .filter((e) => (e.sourceId === 'clear_bible' || e.sourceId === RETORICA_SOURCE_ID
+        || e.sourceId === RENDER_PT_SOURCE_ID)
         ? true : findExternalDbById(e.sourceId));
     if (!entries.length) return '';
     const pills = entries.map((e) => {
@@ -3222,6 +3294,10 @@ export function openMaculaVersePanel({
       if (e.sourceId === RETORICA_SOURCE_ID) {
         const tip = 'Análise retórica computacional do Apocalipse — Agnieszka B. Ziemińska (2026), dados CC BY 4.0, módulo RetoricaApocalipse.ebapp';
         return `<button type="button" class="mac-src-pill${isAct ? ' is-active' : ''}" style="--src-col:var(--accent, #274c77);" data-mac-fn-source="${RETORICA_SOURCE_ID}" title="${escapeHtml(tip)}"><span>Ziemińska 2026</span><span class="mac-src-pill-tag">CC BY 4.0</span></button>`;
+      }
+      if (e.sourceId === RENDER_PT_SOURCE_ID) {
+        const tip = 'Renderizações em português por lexema — bcv-commons/lexeme-alignments (CC0), 9 edições agrupadas, módulo RenderizacoesPT.ebapp; não é a ARC';
+        return `<button type="button" class="mac-src-pill${isAct ? ' is-active' : ''}" style="--src-col:var(--accent, #274c77);" data-mac-fn-source="${RENDER_PT_SOURCE_ID}" title="${escapeHtml(tip)}"><span>Traduções em português</span><span class="mac-src-pill-tag">CC0</span></button>`;
       }
       const db = findExternalDbById(e.sourceId);
       const col = (db && db.accentColor) || '#0284c7';
@@ -3460,7 +3536,12 @@ export function openMaculaVersePanel({
     const hasClearBible = Boolean(bundle && bundle.available);
     // ACAI (módulo externo) conta como conteúdo de Frase e Discurso mesmo sem
     // macula_bible.db instalado (banco local traduzido, padrão ARC).
-    const hasAnyDb = hasClearBible || externalDbs.length > 0 || activeFunction === 'frase';
+    // Fontes Originais e Renderizações também têm tela própria sem
+    // ele (fonte instalada / módulo .ebapp sob demanda).
+    const hasAnyDb = hasClearBible || externalDbs.length > 0
+      || activeFunction === 'frase'
+      || activeFunction === 'fontes-originais'
+      || activeFunction === 'renderizacoes';
     const refTitle = isExternalActive ? extCtrl.getActiveRefLabel() : formatReference(b, c, v);
 
     const headerSub = isExternalActive
@@ -3489,8 +3570,11 @@ export function openMaculaVersePanel({
     ` : '';
 
     if (sectionClosed && overflowView !== 'fontes') {
+      const emptyMsg = activeFunction === 'fontes-originais'
+        ? 'Nenhuma fonte original instalada para este livro. Instale uma das fontes (Septuaginta, STEPBible, Peshitta, BHSA, OpenText ou Nestle 1904) e ela aparece aqui, na seção própria dela.'
+        : 'Nenhum recurso desta aplicação tem conteúdo nesta passagem.';
       bodyHtml = sacrificesRedirectHtml + (!visibleSubFunctions().length && hasAnyDb
-        ? '<div class="mac-card" style="color:var(--text-muted);">Nenhum recurso desta aplicação tem conteúdo nesta passagem.</div>'
+        ? `<div class="mac-card" style="color:var(--text-muted);">${emptyMsg}</div>`
         : '');
     } else if (loading) {
       bodyHtml = '<div class="mac-card" style="text-align:center;padding:24px;">Consultando base do Texto Original off-line...</div>';
@@ -3709,7 +3793,7 @@ export function openMaculaVersePanel({
 
     // Botões de rodapé (IA com Grounding e Copiar Dados) sensíveis à Fonte/Autor ativo
     backdrop.querySelector('#mac-btn-copy-grounding')?.addEventListener('click', async () => {
-      const txt = (activeSourceId !== 'clear_bible' && activeSourceId !== RETORICA_SOURCE_ID)
+      const txt = (activeSourceId !== 'clear_bible' && activeSourceId !== RETORICA_SOURCE_ID && activeSourceId !== RENDER_PT_SOURCE_ID)
         ? await extCtrl.buildAiGrounding()
         : await buildMaculaAiGroundingText(b, c, v, { edition: activeEdition });
       if (!txt) return;
@@ -3718,7 +3802,7 @@ export function openMaculaVersePanel({
     });
 
     backdrop.querySelector('#mac-btn-send-ai')?.addEventListener('click', async () => {
-      const isExt = activeSourceId !== 'clear_bible' && activeSourceId !== RETORICA_SOURCE_ID;
+      const isExt = activeSourceId !== 'clear_bible' && activeSourceId !== RETORICA_SOURCE_ID && activeSourceId !== RENDER_PT_SOURCE_ID;
       const grounding = isExt
         ? await extCtrl.buildAiGrounding()
         : await buildMaculaAiGroundingText(b, c, v, { edition: activeEdition });
@@ -3814,7 +3898,7 @@ export function openMaculaVersePanel({
       }
     });
 
-    if (activeSourceId !== 'clear_bible' && activeSourceId !== RETORICA_SOURCE_ID) {
+    if (activeSourceId !== 'clear_bible' && activeSourceId !== RETORICA_SOURCE_ID && activeSourceId !== RENDER_PT_SOURCE_ID) {
       extCtrl.bindEvents(backdrop);
       return;
     }
@@ -4032,7 +4116,7 @@ export function openMaculaVersePanel({
         extCtrl.state.viewChapter = nc;
         extCtrl.state.viewVerse = nv;
       }
-      if (activeSourceId !== 'clear_bible' && activeSourceId !== RETORICA_SOURCE_ID && extCtrl && typeof extCtrl.reloadCurrent === 'function') {
+      if (activeSourceId !== 'clear_bible' && activeSourceId !== RETORICA_SOURCE_ID && activeSourceId !== RENDER_PT_SOURCE_ID && extCtrl && typeof extCtrl.reloadCurrent === 'function') {
         extCtrl.reloadCurrent({ preserveSelection: false });
       } else {
         loadBundle();
