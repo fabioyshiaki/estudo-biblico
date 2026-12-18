@@ -331,7 +331,9 @@ public class BibleCorePlugin extends Plugin {
                 boolean maculaUpdated = false;
 
                 if (isModuleDestinationKey(destKey)) {
-                    sourcesUpdated = syncWorkspaceModulesSource();
+                    boolean workspaceSynced = syncWorkspaceModulesSource();
+                    boolean applicationsSynced = syncApplicationsSource();
+                    sourcesUpdated = workspaceSynced || applicationsSynced;
                 } else if ("peopleDbDir".equals(destKey)) {
                     peopleUpdated = tryAutoBindPeopleDb(finalPath);
                 } else if ("maculaDbDir".equals(destKey)) {
@@ -2519,7 +2521,9 @@ public class BibleCorePlugin extends Plugin {
         boolean maculaUpdated = false;
 
         if (touchedModules) {
-            sourcesUpdated = syncWorkspaceModulesSource();
+            boolean workspaceSynced = syncWorkspaceModulesSource();
+            boolean applicationsSynced = syncApplicationsSource();
+            sourcesUpdated = workspaceSynced || applicationsSynced;
         }
         if (!movedPeoplePath.isEmpty()) {
             peopleUpdated = tryAutoBindPeopleDb(movedPeoplePath);

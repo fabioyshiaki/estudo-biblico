@@ -51,9 +51,48 @@ function rowField(row, name) {
   return key ? row[key] : '';
 }
 
+const KNOWN_MODULE_FILE_NAMES = new Set([
+  ...Object.values(EBAPP_SPECS).map((spec) => spec.fileName.toLowerCase()),
+  'aquifer_pt_arc.dct.mybible',
+  'acai_pt_arc.dct.mybible',
+  'mandamentos613_pt_arc.dct.mybible'
+]);
+
 function normalizeModuleFileName(name) {
-  // Download repetido da conversa vira "Nome (1).ebapp", "Nome (2).ebapp"...
-  return String(name || '').trim().toLowerCase().replace(/\s*\(\d+\)(?=\.[^.]+$)/, '');
+  // Download repetido gera variante em qualquer posição, e todas são o
+  // mesmo módulo: "Nome (1).ebapp", "Nome(2).ebapp", "Nome (10).ebapp",
+  // "Nome (1) (2).ebapp", "Nome.ebapp (1)", "Nome.ebapp(1)",
+  // "Nome (1).dct.mybible" (extensão composta) e, só para módulo
+  // conhecido, "Nome_1.ebapp" / "Nome-1.ebapp" / "Nome 1.ebapp".
+  let result = String(name || '').trim().toLowerCase();
+  let changed = true;
+  while (changed) {
+    changed = false;
+    const afterExt = result.match(/^(.+\.[a-z0-9]+)\s*\(\d+\)$/);
+    if (afterExt) {
+      result = afterExt[1];
+      changed = true;
+      continue;
+    }
+    const compound = ['.bbl.mybible', '.cmt.mybible', '.dct.mybible', '.bok.mybible',
+      '.map.mybible', '.dev.mybible'].find((ext) => result.endsWith(ext));
+    const dot = result.lastIndexOf('.');
+    const ext = compound || (dot > 0 ? result.slice(dot) : '');
+    if (!ext) break;
+    const stem = result.slice(0, result.length - ext.length);
+    let stripped = stem.replace(/\s*\(\d+\)$/, '');
+    if (stripped === stem) {
+      const candidate = stem.replace(/[_\- ]\d+$/, '');
+      if (candidate !== stem && KNOWN_MODULE_FILE_NAMES.has(candidate + ext)) {
+        stripped = candidate;
+      }
+    }
+    if (stripped !== stem) {
+      result = stripped + ext;
+      changed = true;
+    }
+  }
+  return result;
 }
 
 let lastInboxScanAt = 0;
@@ -93,23 +132,29 @@ export async function findEbAppPath(id) {
   let modules = await listAllModules();
   const pick = (list) => {
     let wrongFormat = null;
+    let best = null;
     for (const m of list) {
       const path = String((m && m.path) || '');
       const file = String((m && m.fileName) || path.split('/').pop() || '');
       const abbr = String((m && (m.abbr || m.abbreviation)) || '');
       const kind = String((m && (m.resourceKind || m.resource_kind)) || '');
       const formatId = String((m && (m.formatId || m.format_id)) || '');
-      const isEbApp = file.toLowerCase().endsWith('.ebapp') || kind === 'application' || formatId === 'eb_app';
+      const isEbApp = normalizeModuleFileName(file).endsWith('.ebapp') || kind === 'application' || formatId === 'eb_app';
       const sameName = normalizeModuleFileName(file) === normalizeModuleFileName(spec.fileName);
       const sameAbbr = abbr.toLowerCase() === spec.abbr.toLowerCase();
-      if (isEbApp && (sameName || sameAbbr) && path) return { hit: m, wrongFormat: null };
+      if (isEbApp && (sameName || sameAbbr) && path) {
+        // Várias cópias registradas (canônica + variantes): a mais recente vence.
+        const modified = Number(m.lastModified || m.last_modified || 0);
+        if (!best || modified > best.modified) best = { hit: m, modified };
+        continue;
+      }
       // Mesmo nome/abreviação mas outro formato (ex.: dicionário antigo
       // Mandamentos613_PT_ARC.dct.mybible): nunca ler como .ebapp.
       if (!isEbApp && (sameAbbr || normalizeModuleFileName(file).startsWith(normalizeModuleFileName(spec.fileName).replace(/\.ebapp$/, '')))) {
         wrongFormat = wrongFormat || file;
       }
     }
-    return { hit: null, wrongFormat };
+    return { hit: best ? best.hit : null, wrongFormat: best ? null : wrongFormat };
   };
   let { hit, wrongFormat } = pick(modules);
   if (!hit) {

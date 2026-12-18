@@ -20,6 +20,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Organizador automático da pasta pública EstudoBiblico/Download (v3 — Bancos por Autor + Lote Nativo).
@@ -132,6 +134,11 @@ public final class DownloadInboxOrganizer {
         // sem tocar em nenhum outro download do usuário.
         organizePublicDownloads(acc);
 
+        // Fase 0b: variantes de download repetido que uma organização anterior
+        // já tenha deixado nas pastas de destino voltam ao nome canônico
+        // (só módulos conhecidos; a cópia mais recente vence).
+        normalizeExistingModuleVariants(acc);
+
         // Fase 1: localizar e limpar pastas dos 4 repositórios Clear-Bible (da mais interna para a mais externa)
         List<File> allDirs = new ArrayList<>();
         collectDirectories(inboxDir, 0, 6, allDirs);
@@ -210,7 +217,9 @@ public final class DownloadInboxOrganizer {
         boolean shouldOverwrite = "maculaDbDir".equals(destinationKey)
                 || destinationKey.startsWith("clear")
                 || AppWorkspaceStorage.isExternalDbDestinationKey(destinationKey);
-        File finalDest = moveFileSafe(src, new File(destDir, src.getName()), shouldOverwrite);
+        String manualCanonical = canonicalModuleName(src.getName());
+        String manualDestName = isModuleFileName(manualCanonical) ? manualCanonical : src.getName();
+        File finalDest = moveFileSafe(src, new File(destDir, manualDestName), shouldOverwrite);
         pruneEmptyDirectories(AppWorkspaceStorage.getDownloadInboxDir(), false);
 
         JSObject ret = new JSObject();
@@ -553,6 +562,10 @@ public final class DownloadInboxOrganizer {
             dirs.add(new File(extRoot, "Download"));
             dirs.add(new File(extRoot, "Downloads"));
         }
+        // Coleta primeiro, ordena da cópia mais antiga para a mais recente:
+        // com várias cópias do mesmo módulo ("Nome.ebapp", "Nome (1).ebapp",
+        // "Nome (2).ebapp"...), a mais recente é a que fica instalada.
+        List<File> candidates = new ArrayList<>();
         for (File dir : dirs) {
             try {
                 if (dir == null || !dir.isDirectory()) continue;
@@ -560,33 +573,201 @@ public final class DownloadInboxOrganizer {
                 if (!seenDirs.add(canon)) continue;
                 // Nunca varrer a própria caixa de entrada por aqui (fase 2 cuida).
                 if (canon.equals(AppWorkspaceStorage.getDownloadInboxDir().getCanonicalPath())) continue;
-                File[] children = dir.listFiles();
-                if (children == null) continue;
-                for (File file : children) {
-                    if (file == null || !file.isFile()) continue;
-                    String low = file.getName().toLowerCase(Locale.ROOT);
-                    if (low.endsWith(".ebapp")) {
-                        routeToFolder(file, "modulesApplications", "Módulo de Aplicação (.ebapp)", true, acc);
-                    } else if (low.endsWith(".dct.mybible")) {
-                        routeToFolder(file, "modulesDictionaries", "Dicionário", true, acc);
-                    } else if (low.endsWith(".bbl.mybible")) {
-                        routeToFolder(file, "modulesBibles", "Bíblia", true, acc);
-                    } else if (low.endsWith(".cmt.mybible")) {
-                        routeToFolder(file, "modulesCommentaries", "Comentário", true, acc);
-                    } else if (low.endsWith(".bok.mybible")) {
-                        routeToFolder(file, "modulesExegesis", "Módulo de Estudo", true, acc);
-                    }
-                }
+                collectPublicDownloadModules(dir, 0, candidates);
             } catch (Exception ignored) {
                 // Sem permissão de leitura do Downloads: segue sem derrubar nada.
             }
         }
+        candidates.sort(Comparator.comparingLong(File::lastModified));
+        for (File file : candidates) {
+            try {
+                if (!file.isFile()) continue;
+                // O nome efetivo ignora o sufixo de download repetido em
+                // qualquer posição: "Nome (1).ebapp", "Nome.ebapp (1)",
+                // "Nome(2).dct.mybible", "Nome_1.ebapp" (módulo conhecido).
+                String low = canonicalModuleName(file.getName()).toLowerCase(Locale.ROOT);
+                if (low.endsWith(".ebapp")) {
+                    routeToFolder(file, "modulesApplications", "Módulo de Aplicação (.ebapp)", true, acc);
+                } else if (low.endsWith(".dct.mybible")) {
+                    routeToFolder(file, "modulesDictionaries", "Dicionário", true, acc);
+                } else if (low.endsWith(".bbl.mybible")) {
+                    routeToFolder(file, "modulesBibles", "Bíblia", true, acc);
+                } else if (low.endsWith(".cmt.mybible")) {
+                    routeToFolder(file, "modulesCommentaries", "Comentário", true, acc);
+                } else if (low.endsWith(".bok.mybible")) {
+                    routeToFolder(file, "modulesExegesis", "Módulo de Estudo", true, acc);
+                }
+            } catch (Exception ignored) {
+                // Um arquivo travado/ilegível não impede os demais de organizar.
+            }
+        }
     }
 
-    /** "Nome (1).ebapp" (download repetido) volta ao nome canônico "Nome.ebapp". */
+    /**
+     * Coleta módulos conhecidos no Downloads público e nas subpastas imediatas
+     * (vários aplicativos baixam para Download/<aplicativo>/). Só extensões de
+     * módulo entram na lista — nenhum outro download é tocado.
+     */
+    private static void collectPublicDownloadModules(File dir, int depth, List<File> out) {
+        File[] children = dir.listFiles();
+        if (children == null) return;
+        for (File child : children) {
+            if (child == null || child.getName().startsWith(".")) continue;
+            if (child.isFile()) {
+                // No Downloads público só os formatos entregues/conhecidos:
+                // nenhum outro download (mesmo com extensão parecida) é tocado.
+                String low = canonicalModuleName(child.getName()).toLowerCase(Locale.ROOT);
+                if (low.endsWith(".ebapp") || low.endsWith(".bbl.mybible")
+                        || low.endsWith(".cmt.mybible") || low.endsWith(".dct.mybible")
+                        || low.endsWith(".bok.mybible")) {
+                    out.add(child);
+                }
+            } else if (child.isDirectory() && depth < 2) {
+                collectPublicDownloadModules(child, depth + 1, out);
+            }
+        }
+    }
+
+    /**
+     * Variantes de download repetido de módulo conhecido já paradas nas pastas
+     * de destino (ex.: organização anterior deixou "Nome (2).ebapp" em
+     * Modulos/Aplicacoes) voltam ao nome canônico, cópia mais recente vencendo.
+     */
+    private static void normalizeExistingModuleVariants(ScanAccumulator acc) {
+        String[][] dests = {
+                {"modulesApplications", "Módulo de Aplicação (.ebapp)"},
+                {"modulesDictionaries", "Dicionário"},
+                {"modulesBibles", "Bíblia"},
+                {"modulesCommentaries", "Comentário"},
+                {"modulesExegesis", "Módulo de Estudo"}
+        };
+        for (String[] dest : dests) {
+            try {
+                File dir = AppWorkspaceStorage.getSubfolder(dest[0]);
+                if (dir == null || !dir.isDirectory()) continue;
+                File[] children = dir.listFiles();
+                if (children == null) continue;
+                List<File> variants = new ArrayList<>();
+                for (File child : children) {
+                    if (child == null || !child.isFile()) continue;
+                    String canonical = canonicalModuleName(child.getName());
+                    if (!canonical.equals(child.getName())
+                            && KNOWN_MODULE_NAMES.contains(canonical.toLowerCase(Locale.ROOT))) {
+                        variants.add(child);
+                    }
+                }
+                variants.sort(Comparator.comparingLong(File::lastModified));
+                for (File variant : variants) {
+                    try {
+                        if (variant.isFile()) {
+                            routeToFolder(variant, dest[0], dest[1], true, acc);
+                        }
+                    } catch (Exception ignored) {
+                        // Variante ilegível não impede as demais.
+                    }
+                }
+            } catch (Exception ignored) {
+                // Pasta inacessível: segue sem derrubar a organização.
+            }
+        }
+    }
+
+    /** Módulos entregues ao Fabio: nome canônico (minúsculas) para reconhecer variantes. */
+    private static final Set<String> KNOWN_MODULE_NAMES = new HashSet<>(java.util.Arrays.asList(
+            "mandamentos613_pt_arc.ebapp",
+            "navetopicos_pt_arc.ebapp",
+            "profecias_pt_arc.ebapp",
+            "pessoastheographic.ebapp",
+            "eventostheographic.ebapp",
+            "geografiabiblica.ebapp",
+            "fotosaereasdalman.ebapp",
+            "referenciascruzadas.ebapp",
+            "deuterocanonicospt.ebapp",
+            "epigrafespt.ebapp",
+            "conteudovisual.ebapp",
+            "introducoeslivros.ebapp",
+            "aquifer_pt_arc.dct.mybible",
+            "acai_pt_arc.dct.mybible",
+            "mandamentos613_pt_arc.dct.mybible"
+    ));
+
+    private static final String[] COMPOUND_MODULE_EXTENSIONS = {
+            ".bbl.mybible", ".cmt.mybible", ".dct.mybible", ".bok.mybible",
+            ".map.mybible", ".dev.mybible", ".commentaries.sqlite3", ".dictionary.sqlite3"
+    };
+
+    private static final Pattern DUPLICATE_SUFFIX_AFTER_EXTENSION =
+            Pattern.compile("^(.+\\.[A-Za-z0-9]+)\\s*\\(\\d+\\)$");
+
+    /**
+     * Nome canônico de um módulo baixado mais de uma vez. O Android e os
+     * aplicativos de download geram variantes em posições diferentes, e todas
+     * têm de voltar ao mesmo nome, senão o registro/casamento não encontra:
+     * "Nome (1).ebapp", "Nome(2).ebapp", "Nome (10).ebapp",
+     * "Nome (1) (2).ebapp", "Nome.ebapp (1)", "Nome.ebapp(1)",
+     * "Nome (1).dct.mybible" (extensão composta) e, só para módulo conhecido,
+     * "Nome_1.ebapp" / "Nome-1.ebapp" / "Nome 1.ebapp".
+     */
     private static String canonicalModuleName(String name) {
         if (name == null) return "";
-        return name.replaceFirst("\\s*\\(\\d+\\)(?=\\.[^.]+$)", "");
+        String result = name.trim();
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            // Sufixo depois da extensão: "Nome.ebapp (1)" — sem isto o arquivo
+            // nem termina em .ebapp e era ignorado por completo.
+            Matcher afterExt = DUPLICATE_SUFFIX_AFTER_EXTENSION.matcher(result);
+            if (afterExt.matches()) {
+                result = afterExt.group(1);
+                changed = true;
+                continue;
+            }
+            String low = result.toLowerCase(Locale.ROOT);
+            String ext = "";
+            for (String compound : COMPOUND_MODULE_EXTENSIONS) {
+                if (low.endsWith(compound)) {
+                    ext = result.substring(result.length() - compound.length());
+                    break;
+                }
+            }
+            if (ext.isEmpty()) {
+                int dot = result.lastIndexOf('.');
+                if (dot > 0) ext = result.substring(dot);
+            }
+            if (ext.isEmpty()) break;
+            String stem = result.substring(0, result.length() - ext.length());
+            String stripped = stem.replaceFirst("\\s*\\(\\d+\\)$", "");
+            if (stripped.equals(stem)) {
+                String candidate = stem.replaceFirst("[_\\- ]\\d+$", "");
+                if (!candidate.equals(stem)
+                        && KNOWN_MODULE_NAMES.contains((candidate + ext).toLowerCase(Locale.ROOT))) {
+                    stripped = candidate;
+                }
+            }
+            if (!stripped.equals(stem)) {
+                result = stripped + ext;
+                changed = true;
+            }
+        }
+        return result;
+    }
+
+    /** O nome (já canônico) é de um módulo conhecido pela extensão? */
+    private static boolean isModuleFileName(String canonicalName) {
+        if (canonicalName == null) return false;
+        String low = canonicalName.toLowerCase(Locale.ROOT);
+        return low.endsWith(".ebapp")
+                || low.endsWith(".mybible")
+                || low.endsWith(".twm")
+                || low.endsWith(".ont") || low.endsWith(".nt") || low.endsWith(".ot")
+                || low.endsWith(".ontx") || low.endsWith(".ntx") || low.endsWith(".otx")
+                || low.endsWith(".bblx") || low.endsWith(".bbli")
+                || low.endsWith(".cmtx") || low.endsWith(".cmti")
+                || low.endsWith(".dctx") || low.endsWith(".dcti")
+                || low.endsWith(".refx") || low.endsWith(".topx") || low.endsWith(".notx")
+                || low.endsWith(".mbtiles")
+                || low.endsWith(".commentaries.sqlite3")
+                || low.endsWith(".dictionary.sqlite3");
     }
 
     private static void classifyAndRouteFile(
@@ -596,7 +777,9 @@ public final class DownloadInboxOrganizer {
             ScanAccumulator acc
     ) {
         String name = file.getName();
-        String low = name.toLowerCase(Locale.ROOT);
+        // Detecção pelo nome canônico: variante de download repetido
+        // ("Nome.ebapp (1)", "Nome (2).dct.mybible") é o mesmo módulo.
+        String low = canonicalModuleName(name).toLowerCase(Locale.ROOT);
 
         // 1. Arquivos individuais do ecossistema Clear-Bible soltos na pasta Download
         if (tryRouteLooseClearBibleFile(file, low, acc)) {
@@ -614,7 +797,7 @@ public final class DownloadInboxOrganizer {
                 || low.endsWith(".ont") || low.endsWith(".nt") || low.endsWith(".ot")
                 || low.endsWith(".ontx") || low.endsWith(".ntx") || low.endsWith(".otx")
                 || low.endsWith(".bblx") || low.endsWith(".bbli")) {
-            routeToFolder(file, "modulesBibles", "Bíblia", false, acc);
+            routeToFolder(file, "modulesBibles", "Bíblia", true, acc);
             return;
         }
 
@@ -623,7 +806,7 @@ public final class DownloadInboxOrganizer {
                 || low.endsWith(".cmt.twm")
                 || low.endsWith(".cmtx") || low.endsWith(".cmti")
                 || low.endsWith(".commentaries.sqlite3")) {
-            routeToFolder(file, "modulesCommentaries", "Comentário", false, acc);
+            routeToFolder(file, "modulesCommentaries", "Comentário", true, acc);
             return;
         }
 
@@ -632,7 +815,7 @@ public final class DownloadInboxOrganizer {
                 || low.endsWith(".dct.twm")
                 || low.endsWith(".dctx") || low.endsWith(".dcti")
                 || low.endsWith(".dictionary.sqlite3")) {
-            routeToFolder(file, "modulesDictionaries", "Dicionário", false, acc);
+            routeToFolder(file, "modulesDictionaries", "Dicionário", true, acc);
             return;
         }
 
@@ -654,7 +837,7 @@ public final class DownloadInboxOrganizer {
                 || low.endsWith(".kml")
                 || low.endsWith(".kmz")
                 || low.endsWith(".gpx")) {
-            routeToFolder(file, "modulesMaps", "Mapa / Geografia", false, acc);
+            routeToFolder(file, "modulesMaps", "Mapa / Geografia", true, acc);
             return;
         }
 
@@ -665,7 +848,7 @@ public final class DownloadInboxOrganizer {
                 || low.endsWith(".refx")
                 || low.endsWith(".topx")
                 || low.endsWith(".notx")) {
-            routeToFolder(file, "modulesExegesis", "Módulo de Estudo", false, acc);
+            routeToFolder(file, "modulesExegesis", "Módulo de Estudo", true, acc);
             return;
         }
 
@@ -850,15 +1033,15 @@ public final class DownloadInboxOrganizer {
         // 4. Módulos MySword / MyBible / SQLite
         if (tables.contains("bible")
                 || (tables.contains("verses") && (tables.contains("books") || tables.contains("books_all") || tables.contains("info")))) {
-            routeToFolder(file, "modulesBibles", "Bíblia (SQLite)", false, acc);
+            routeToFolder(file, "modulesBibles", "Bíblia (SQLite)", true, acc);
             return true;
         }
         if (tables.contains("commentary") || tables.contains("commentaries")) {
-            routeToFolder(file, "modulesCommentaries", "Comentário (SQLite)", false, acc);
+            routeToFolder(file, "modulesCommentaries", "Comentário (SQLite)", true, acc);
             return true;
         }
         if (tables.contains("dictionary")) {
-            routeToFolder(file, "modulesDictionaries", "Dicionário (SQLite)", false, acc);
+            routeToFolder(file, "modulesDictionaries", "Dicionário (SQLite)", true, acc);
             return true;
         }
         if (tables.contains("cross_references")) {
@@ -866,21 +1049,21 @@ public final class DownloadInboxOrganizer {
             return true;
         }
         if (tables.contains("stories") || tables.contains("subheadings")) {
-            routeToFolder(file, "modulesExegesis", "Módulo Auxiliar (SQLite)", false, acc);
+            routeToFolder(file, "modulesExegesis", "Módulo Auxiliar (SQLite)", true, acc);
             return true;
         }
         if (tables.contains("topics") && tables.contains("content")) {
             if (low.contains("cmt")) {
-                routeToFolder(file, "modulesCommentaries", "Comentário (theWord)", false, acc);
+                routeToFolder(file, "modulesCommentaries", "Comentário (theWord)", true, acc);
             } else if (low.contains("dct") || low.contains("lex") || low.contains("strong")) {
-                routeToFolder(file, "modulesDictionaries", "Dicionário (theWord)", false, acc);
+                routeToFolder(file, "modulesDictionaries", "Dicionário (theWord)", true, acc);
             } else {
-                routeToFolder(file, "modulesExegesis", "Módulo (theWord)", false, acc);
+                routeToFolder(file, "modulesExegesis", "Módulo (theWord)", true, acc);
             }
             return true;
         }
         if (tables.contains("tiles") && tables.contains("metadata")) {
-            routeToFolder(file, "modulesMaps", "Mapa MBTiles", false, acc);
+            routeToFolder(file, "modulesMaps", "Mapa MBTiles", true, acc);
             return true;
         }
 
@@ -922,8 +1105,22 @@ public final class DownloadInboxOrganizer {
         if (!destDir.exists()) {
             destDir.mkdirs();
         }
-        File dst = moveFileSafe(src, new File(destDir, canonicalModuleName(src.getName())), overwrite);
-        acc.recordMoved(dst.getName(), src.getAbsolutePath(), dst.getAbsolutePath(), destKey, category);
+        // Só módulo volta ao nome canônico; livro/arquivo comum mantém o nome
+        // que o usuário deu ("Livro (1).pdf" continua "Livro (1).pdf").
+        String canonical = canonicalModuleName(src.getName());
+        String destName = isModuleFileName(canonical) ? canonical : src.getName();
+        File dst = new File(destDir, destName);
+        if (overwrite && isModuleFileName(canonical) && dst.isFile()
+                && !dst.getAbsolutePath().equals(src.getAbsolutePath())
+                && dst.lastModified() > src.lastModified()) {
+            // Já existe cópia mais recente instalada: esta é duplicata antiga
+            // do download repetido — consome sem regredir o módulo instalado.
+            src.delete();
+            acc.recordMoved(dst.getName(), src.getAbsolutePath(), dst.getAbsolutePath(), destKey, category);
+            return;
+        }
+        File moved = moveFileSafe(src, dst, overwrite);
+        acc.recordMoved(moved.getName(), src.getAbsolutePath(), moved.getAbsolutePath(), destKey, category);
     }
 
     // =========================================================================
