@@ -113,12 +113,31 @@ function syncCurrentVersionInHistory() {
   return updated;
 }
 
+// Ruído conhecido de terceiros que não é defeito do aplicativo e não deve
+// poluir o relatório do Fabio: a Maps JavaScript API avisa a cada abertura
+// que `google.maps.Marker` está depreciado em favor de
+// `AdvancedMarkerElement`. Migrar exige um `mapId` próprio criado no
+// projeto Google Cloud dele (o `DEMO_MAP_ID` do Google é só para teste,
+// não para produção) — sem esse mapId, o marcador clássico continua
+// funcionando (ícone, rótulo, clique e janela de informação). Enquanto não
+// houver mapId configurado, só este aviso exato é descartado do relatório;
+// qualquer outro aviso/erro do Google Maps continua registrado.
+function isKnownThirdPartyNoise(message) {
+  return /^As of February 21st, 2024, google\.maps\.Marker is deprecated\./
+    .test(String(message || '').trim());
+}
+
 function loadFromStorage() {
   try {
     const raw = window.localStorage.getItem(LOG_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.slice(-MAX_LOGS) : [];
+    if (!Array.isArray(parsed)) return [];
+    // Limpa também os avisos já gravados por versões anteriores, para o
+    // próximo relatório não repetir o ruído antigo.
+    return parsed
+      .filter((entry) => !(entry && isKnownThirdPartyNoise(entry.message)))
+      .slice(-MAX_LOGS);
   } catch (err) {
     return [];
   }
@@ -188,6 +207,7 @@ function formatEntryVersionLabel(version) {
 }
 
 function pushEntry(level, scope, message, detail = '') {
+  if (isKnownThirdPartyNoise(message)) return null;
   const entry = {
     id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     ts: Date.now(),

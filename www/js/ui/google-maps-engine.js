@@ -26,8 +26,13 @@
  * - Sem chave, sem internet, serviço desativado ou franquia esgotada:
  *   nada lança exceção; os métodos assíncronos devolvem `{ ok: false, code, reason }`.
  *
- * Rótulo dos pinos: `google.maps.Marker` clássico (sem `mapId`, que o
- * AdvancedMarker exigiria) com `label` do nome. Para realçar o texto sobre
+ * Rótulo dos pinos: `google.maps.Marker` clássico com `label` do nome.
+ * O `AdvancedMarkerElement` exigiria um `mapId` próprio criado no projeto
+ * Google Cloud do Fabio (o `DEMO_MAP_ID` do Google é só para teste, não
+ * para produção); sem mapId configurado, não forçar a migração — o
+ * marcador clássico segue funcionando e o aviso de depreciação que a API
+ * emite a cada abertura é descartado do relatório de logs
+ * (`isKnownThirdPartyNoise` em `core/logger.js`). Para realçar o texto sobre
  * satélite/atlas, o chamador pode estilizar `.gmaps-engine-pin-label`
  * (ex.: `text-shadow` branco). Com mais de 12 pinos, só o focado mantém
  * rótulo permanente (mesma regra de densidade do mapa Leaflet atual);
