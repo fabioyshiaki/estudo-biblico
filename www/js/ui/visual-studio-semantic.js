@@ -18,7 +18,7 @@
  * a pedido do Fabio em 16/12/2026; não reintroduzir sem ele pedir.)
  */
 
-import { getBookName, getBookAbbr } from '../core/canon.js';
+import { getBookName, getBookAbbr, clampReference } from '../core/canon.js';
 import { store } from '../core/store.js';
 import { getAdapterForModule } from '../formats/format-registry.js';
 import { normalizeWordKey } from '../formats/analytics-service.js';
@@ -401,14 +401,18 @@ let cachedIndex = null;
 let cachedIndexRecords = null;
 
 export function renderSemanticExplorer(container, {
-  book = 40,
-  chapter = 1,
-  verse = 1,
+  book: rawBook = 40,
+  chapter: rawChapter = 1,
+  verse: rawVerse = 1,
   docked = false,
   registerTopControls = null,
   syncTopControls = null
 } = {}) {
   if (!container) return () => {};
+  // Referência do cartão sempre válida (Malaquias 1:18 não existe: o
+  // capítulo tem 14 versículos na ARC). Livro/capítulo/versículo são
+  // limitados ao cânon antes de qualquer uso — título, tópicos e texto.
+  const { book, chapter, verse } = clampReference(rawBook, rawChapter, rawVerse);
   ensureVisualStudioStyles();
   ensureNaveStyles();
 
@@ -665,10 +669,14 @@ export function renderSemanticExplorer(container, {
   // Texto exato da ARC do versículo atual, lido do módulo ARC registrado
   // (nunca de outra tradução rotulada como ARC). Sem módulo ARC, aviso
   // honesto em pt-BR no cartão.
-  let arcVerseText = null; // null = ainda não tentou; '' = não achou
+  // Estado do texto ARC: casos distintos, mensagens distintas. A frase
+  // "não encontrado nos módulos registrados" só vale quando de fato não
+  // há módulo ARC registrado — nunca para referência inválida (já
+  // limitada acima) nem para versículo sem texto no módulo.
+  let arcVerse = null; // null = ainda não tentou; {status, text}
   async function loadArcVerseText() {
-    if (arcVerseText !== null) return arcVerseText;
-    arcVerseText = '';
+    if (arcVerse !== null) return arcVerse;
+    arcVerse = { status: 'error', text: '' };
     try {
       const bibles = store.getBibles ? store.getBibles() : [];
       const arc = bibles.find((m) => {
@@ -676,20 +684,34 @@ export function renderSemanticExplorer(container, {
         const name = String(m.name || m.title || '');
         return abbr === 'ARC' || /Almeida Revista e Corrigida/i.test(name);
       });
-      if (!arc) return arcVerseText;
+      if (!arc) { arcVerse = { status: 'no-module', text: '' }; return arcVerse; }
       const adapter = getAdapterForModule(arc);
-      if (!adapter || typeof adapter.getChapterVerses !== 'function') return arcVerseText;
+      if (!adapter || typeof adapter.getChapterVerses !== 'function') {
+        arcVerse = { status: 'error', text: '' }; return arcVerse;
+      }
       const verses = await adapter.getChapterVerses(arc.path, book, chapter, { showStrongs: false, showMorph: false });
       const found = (Array.isArray(verses) ? verses : []).find((v) => Number(v.verse) === Number(verse));
-      if (found) {
-        arcVerseText = String(found.html || found.text || '')
-          .replace(/<[^>]*>/g, '').replace(/&nbsp;/gi, ' ')
-          .replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
-          .replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'")
-          .replace(/\s+/g, ' ').trim();
-      }
-    } catch (err) { /* aviso honesto no cartão */ }
-    return arcVerseText;
+      if (!found) { arcVerse = { status: 'no-verse', text: '' }; return arcVerse; }
+      const text = String(found.html || found.text || '')
+        .replace(/<[^>]*>/g, '').replace(/&nbsp;/gi, ' ')
+        .replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
+        .replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'")
+        .replace(/\s+/g, ' ').trim();
+      arcVerse = text ? { status: 'ok', text } : { status: 'no-text', text: '' };
+    } catch (err) { arcVerse = { status: 'error', text: '' }; }
+    return arcVerse;
+  }
+
+  function arcVerseMessage(result) {
+    if (!result) return 'Carregando o texto da ARC…';
+    if (result.status === 'ok') return `“${result.text}” (ARC)`;
+    if (result.status === 'no-module') {
+      return 'Texto da ARC não encontrado nos módulos registrados neste aparelho.';
+    }
+    if (result.status === 'no-verse' || result.status === 'no-text') {
+      return 'Este versículo não tem texto no módulo ARC registrado neste aparelho.';
+    }
+    return 'Não foi possível ler o texto da ARC agora.';
   }
 
   function renderHome() {
@@ -744,11 +766,7 @@ export function renderSemanticExplorer(container, {
           <span class="vs-card-title">Comece pelo versículo — ${escapeHtml(getBookName(book))} ${chapter}:${verse}</span>
           <span style="color:var(--text-muted);">toque num tópico</span>
         </div>
-        <div class="vs-nave-verse-text" data-nave-verse-text>${arcVerseText
-          ? `“${escapeHtml(arcVerseText)}” (ARC)`
-          : arcVerseText === null
-            ? 'Carregando o texto da ARC…'
-            : 'Texto da ARC não encontrado nos módulos registrados neste aparelho.'}</div>
+        <div class="vs-nave-verse-text" data-nave-verse-text>${escapeHtml(arcVerseMessage(arcVerse))}</div>
         <div>${verseTopicIds.length
           ? verseTopicsHtml(verseTopicIds)
           : '<span class="vs-nave-muted">Nenhum tópico de Nave aponta para este versículo.</span>'}</div>
@@ -787,13 +805,11 @@ export function renderSemanticExplorer(container, {
 
     // Texto ARC assíncrono: preenche só a linha do versículo, sem
     // redesenhar a tela (preserva rolagem/foco da busca).
-    if (arcVerseText === null) {
-      loadArcVerseText().then((text) => {
+    if (arcVerse === null) {
+      loadArcVerseText().then((result) => {
         if (destroyed) return;
         const el = container.querySelector('[data-nave-verse-text]');
-        if (el) el.textContent = text
-          ? `“${text}” (ARC)`
-          : 'Texto da ARC não encontrado nos módulos registrados neste aparelho.';
+        if (el) el.textContent = arcVerseMessage(result);
       });
     }
     container.querySelector('[data-nave-book-pill]')?.addEventListener('click', () => {

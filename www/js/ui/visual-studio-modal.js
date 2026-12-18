@@ -2101,10 +2101,16 @@ function navigateFromPlugin(pos) {
   function renderBodyInner() {
 
     if (activeHubTab === 'semantic') {
+      // Livro/capítulo vêm da memória do Estúdio Visual; o versículo só
+      // pode vir do leitor se for do mesmo livro/capítulo — misturar as
+      // fontes criava referência inexistente (Malaquias 1:18, 18/12/2026).
+      const naveVerse = (selectedBook === Number(curState.book)
+        && selectedChapter === Number(curState.chapter))
+        ? (Number(curState.verse) || 1) : 1;
       activePluginCleanup = renderSemanticExplorer(bodyEl, {
         book: selectedBook,
         chapter: selectedChapter,
-        verse: Number(curState.verse) || 1,
+        verse: naveVerse,
         ...createPluginTopControlsBridge('semantic')
       }) || null;
       applyPendingScrollIfAny();

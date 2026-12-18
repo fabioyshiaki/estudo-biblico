@@ -3004,6 +3004,7 @@ async function bootstrap() {
   // que o Fabio estava e mostra o resumo se houver erros/avisos.
   {
     const initialWorkspace = currentWorkspace;
+    const initialLocation = store.getState();
     const memSnapshot = new Map();
     try {
       for (let i = 0; i < window.localStorage.length; i += 1) {
@@ -3028,6 +3029,14 @@ async function bootstrap() {
             else window.localStorage.setItem(key, value);
           }
         } catch (err) { /* mantém o estado atual */ }
+        // O pré-voo navega por todas as áreas: a passagem do usuário é
+        // restaurada ao fim, mesmo se alguma tela a tiver mexido.
+        const nowLocation = store.getState();
+        if (Number(nowLocation.book) !== Number(initialLocation.book)
+          || Number(nowLocation.chapter) !== Number(initialLocation.chapter)
+          || Number(nowLocation.verse) !== Number(initialLocation.verse)) {
+          store.setLocation(initialLocation.book, initialLocation.chapter, initialLocation.verse);
+        }
         openWorkspaceById(initialWorkspace);
       }
     });
