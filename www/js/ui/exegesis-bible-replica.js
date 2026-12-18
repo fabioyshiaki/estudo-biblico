@@ -835,13 +835,13 @@ export function mountExegesisBibleReplica({
         return;
       }
 
-      // Etiquetas de Texto Original
+      // Etiquetas de função
       const origSrcPill = ev.target.closest('[data-orig-src-pill]');
       if (origSrcPill) {
         ev.stopPropagation();
         const vNum = Number(origSrcPill.getAttribute('data-orig-verse')) || 1;
-        const sourceId = origSrcPill.getAttribute('data-orig-source-id') || 'clear_bible';
-        const sourceEntry = chapterOrigSummary ? chapterOrigSummary.getSourceEntryForVerse(vNum, sourceId) : null;
+        const functionId = origSrcPill.getAttribute('data-orig-function-id') || 'palavra';
+        const sourceEntry = chapterOrigSummary ? chapterOrigSummary.getFunctionEntryForVerse(vNum, functionId) : null;
         if (sourceEntry) {
           openOriginalSourceResourcePicker({
             book: state.book,
@@ -863,7 +863,7 @@ export function mountExegesisBibleReplica({
                 return;
               }
               openMaculaInExegesis(vNum, {
-                initialSourceId: chosen.sourceId || sourceId || 'clear_bible',
+                initialSourceId: chosen.sourceId || 'clear_bible',
                 initialTab: chosen.tab || 'interlinear',
                 initialFunction: chosen.functionId || '',
               initialSubFunction: chosen.subFunctionId || '',
@@ -873,12 +873,12 @@ export function mountExegesisBibleReplica({
               });
             }
           });
-        } else if (sourceId === 'biblical_sacrifices') {
+        } else if (functionId === 'biblical_sacrifices') {
           window.dispatchEvent(new CustomEvent('app:open-visual-studio', {
             detail: { initialTab: 'sacrifices', initialBook: state.book, initialChapter: state.chapter, initialVerse: vNum, initialSacrificesSection: 'verse' }
           }));
         } else {
-          openMaculaInExegesis(vNum, { initialSourceId: sourceId });
+          openMaculaInExegesis(vNum, { initialFunction: functionId });
         }
         return;
       }

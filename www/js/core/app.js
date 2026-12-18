@@ -493,7 +493,7 @@ function applyVisualPrefs(prefs) {
 
   const origFilters = prefs.originalBadgeFilters || {};
   for (const key of Object.keys(DEFAULT_ORIGINAL_BADGE_FILTERS)) {
-    root.classList.toggle(`hide-orig-src-${key}`, origFilters[key] === false);
+    root.classList.toggle(`hide-orig-function-${key}`, origFilters[key] === false);
   }
 }
 

@@ -689,17 +689,17 @@ export function initReaderView(opts = {}) {
       return;
     }
 
-    // Etiqueta unificada por fonte no versículo
+    // Etiqueta de função no versículo
     const origSrcPill = ev.target.closest('[data-orig-src-pill]');
     if (origSrcPill) {
       ev.stopPropagation();
       closeWordActionPopover();
       closeVerseActionsMenu();
       const vNum = Number(origSrcPill.getAttribute('data-orig-verse')) || 1;
-      const sourceId = origSrcPill.getAttribute('data-orig-source-id') || 'clear_bible';
+      const functionId = origSrcPill.getAttribute('data-orig-function-id') || 'palavra';
       const curState = store.getState();
       const sourceEntry = currentOrigSourcesSummary
-        ? currentOrigSourcesSummary.getSourceEntryForVerse(vNum, sourceId)
+        ? currentOrigSourcesSummary.getFunctionEntryForVerse(vNum, functionId)
         : null;
       if (sourceEntry) {
         openOriginalSourceResourcePicker({
@@ -722,7 +722,7 @@ export function initReaderView(opts = {}) {
               return;
             }
             openMaculaForVerse(curState.book, curState.chapter, vNum, {
-              initialSourceId: chosen.sourceId || sourceId || 'clear_bible',
+              initialSourceId: chosen.sourceId || 'clear_bible',
               initialTab: chosen.tab || 'interlinear',
               initialFunction: chosen.functionId || '',
               initialSubFunction: chosen.subFunctionId || '',
@@ -732,12 +732,12 @@ export function initReaderView(opts = {}) {
             });
           }
         });
-      } else if (sourceId === 'biblical_sacrifices') {
+      } else if (functionId === 'biblical_sacrifices') {
         window.dispatchEvent(new CustomEvent('app:open-visual-studio', {
           detail: { initialTab: 'sacrifices', initialBook: curState.book, initialChapter: curState.chapter, initialVerse: vNum, initialSacrificesSection: 'verse' }
         }));
       } else {
-        openMaculaForVerse(curState.book, curState.chapter, vNum, { initialSourceId: sourceId });
+        openMaculaForVerse(curState.book, curState.chapter, vNum, { initialFunction: functionId });
       }
       return;
     }

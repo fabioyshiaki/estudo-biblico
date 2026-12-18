@@ -1450,3 +1450,21 @@ html[data-theme] body .ms-popover-list--menu .ms-dropdown-row.is-active .ms-drop
   color: var(--accent) !important;
   font-weight: 700 !important;
 }
+
+/* Etiquetas por função, não por fonte (Fabio, 18/12/2026): no fim do
+   versículo só Texto Original, Frase e Discurso, Variantes e Versões
+   (só com variante/colação) e Sacrifícios. Clear-Bible, Septuaginta,
+   STEPBible, Peshitta, BibCrit, BHSA, OpenText, BDB Raízes, Papéis
+   Cognitivos e Nestle 1904 vivem dentro do menu da função, nomeadas.
+   Formato R1 e sem realce continuam valendo; cores nomeadas bem
+   diferentes, um verde só e um azul só. Ocultar por função vence. */
+html[data-theme] body button.v-orig-pill[data-orig-function-id="palavra"] { --etiqueta-cor: #1e9e3a; }
+html[data-theme] body button.v-orig-pill[data-orig-function-id="frase"] { --etiqueta-cor: #7b2cbf; }
+html[data-theme] body button.v-orig-pill[data-orig-function-id="variantes"] { --etiqueta-cor: #1457d9; }
+html[data-theme] body button.v-orig-pill[data-orig-function-id="biblical_sacrifices"] { --etiqueta-cor: #b87333; }
+html[data-theme].hide-orig-function-palavra body button.v-orig-pill[data-orig-function-id="palavra"],
+html[data-theme].hide-orig-function-frase body button.v-orig-pill[data-orig-function-id="frase"],
+html[data-theme].hide-orig-function-variantes body button.v-orig-pill[data-orig-function-id="variantes"],
+html[data-theme].hide-orig-function-biblical_sacrifices body button.v-orig-pill[data-orig-function-id="biblical_sacrifices"] {
+  display: none !important;
+}

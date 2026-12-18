@@ -55,17 +55,10 @@ const CONTEXT_BADGE_OPTIONS = Object.freeze([
 ]);
 
 const ORIGINAL_BADGE_OPTIONS = Object.freeze([
-  { key: 'clear_bible', label: 'Clear-Bible (AT/NT)' },
-  { key: 'centerblc_lxx', label: 'Septuaginta (LXX)' },
-  { key: 'stepbible_data', label: 'STEPBible (Tyndale)' },
-  { key: 'etcbc_peshitta', label: 'Peshitta (Siríaco)' },
-  { key: 'bibcrit', label: 'BibCrit (Crítica)' },
-  { key: 'etcbc_bhsa', label: 'BHSA (Discurso AT)' },
-  { key: 'opentext_nt', label: 'OpenText (SFL NT)' },
-  { key: 'openscriptures_hebrew_lexicon', label: 'BDB Raízes (AT)' },
-  { key: 'chjensen_semantic_roles', label: 'Papéis Cognitivos (AT)' },
-  { key: 'centerblc_n1904', label: 'Nestle 1904 (TF)' },
-  { key: 'biblical_sacrifices', label: 'Sacrifícios (Estúdio Visual)' }
+  { key: 'palavra', label: 'Texto Original' },
+  { key: 'frase', label: 'Frase e Discurso' },
+  { key: 'variantes', label: 'Variantes e Versões' },
+  { key: 'biblical_sacrifices', label: 'Sacrifícios' }
 ]);
 
 // Fornecedores dinâmicos de secções exclusivas no menu dos três pontos por área
@@ -1707,7 +1700,7 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
 
             <div class="ms-ov-row">
               <button type="button" class="ms-ov-expand-btn" id="ov-open-orig-badges">
-                <span>Etiquetas Texto Original</span>
+                <span>Etiquetas de função</span>
                 <span class="ms-ov-label-muted">(${origActiveCount}/${ORIGINAL_BADGE_OPTIONS.length}) ${origBadgesOpen ? '▾' : '▸'}</span>
               </button>
               <button type="button" class="ms-ov-pill ms-ov-pill--soft${prefs.showOriginalBadges !== false ? ' is-active' : ''}" data-ov-toggle="showOriginalBadges" data-ov-def="1">

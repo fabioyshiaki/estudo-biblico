@@ -94,19 +94,50 @@ export const DEFAULT_VERSE_BADGE_FILTERS = Object.freeze({
 });
 
 export const DEFAULT_ORIGINAL_BADGE_FILTERS = Object.freeze({
-  clear_bible: true,
-  centerblc_lxx: true,
-  stepbible_data: true,
-  etcbc_peshitta: true,
-  bibcrit: true,
-  etcbc_bhsa: true,
-  opentext_nt: true,
-  openscriptures_hebrew_lexicon: true,
-  chjensen_semantic_roles: true,
-  centerblc_n1904: true,
-  nuberea_unified_grammar: true,
+  palavra: true,
+  frase: true,
+  variantes: true,
   biblical_sacrifices: true
 });
+
+// Migração das preferências antigas por fonte (18/12/2026): a função só
+// nasce oculta se TODAS as fontes que a alimentavam estavam ocultas.
+// Ocultar uma fonte isolada não esconde a função inteira, e nenhuma
+// etiqueta de fonte ressuscita — só as quatro funções são gravadas.
+const ORIGINAL_BADGE_FUNCTION_SOURCES = Object.freeze({
+  palavra: [
+    'clear_bible', 'centerblc_lxx', 'stepbible_data', 'etcbc_peshitta',
+    'etcbc_bhsa', 'opentext_nt', 'openscriptures_hebrew_lexicon',
+    'centerblc_n1904'
+  ],
+  frase: [
+    'clear_bible', 'stepbible_data', 'etcbc_bhsa', 'opentext_nt',
+    'chjensen_semantic_roles', 'centerblc_n1904'
+  ],
+  variantes: [
+    'clear_bible', 'centerblc_lxx', 'stepbible_data', 'bibcrit',
+    'centerblc_n1904'
+  ],
+  biblical_sacrifices: ['biblical_sacrifices']
+});
+
+function normalizeOriginalBadgeFilters(baseFilters, incomingFilters) {
+  const base = baseFilters && typeof baseFilters === 'object' ? baseFilters : {};
+  const incoming = incomingFilters && typeof incomingFilters === 'object' ? incomingFilters : {};
+  const normalized = {};
+  for (const [functionId, sourceIds] of Object.entries(ORIGINAL_BADGE_FUNCTION_SOURCES)) {
+    if (typeof incoming[functionId] === 'boolean') {
+      normalized[functionId] = incoming[functionId];
+    } else if (sourceIds.some((sourceId) => typeof incoming[sourceId] === 'boolean')) {
+      normalized[functionId] = !sourceIds.every((sourceId) => incoming[sourceId] === false);
+    } else if (typeof base[functionId] === 'boolean') {
+      normalized[functionId] = base[functionId];
+    } else {
+      normalized[functionId] = true;
+    }
+  }
+  return normalized;
+}
 
 export const DEFAULT_AREA_CONFIG = Object.freeze({
   bible: { moduleDisplay: 'abbr' },
@@ -199,11 +230,10 @@ function mergePrefs(basePrefs, incoming = {}) {
       ...(basePrefs.verseBadgeFilters || {}),
       ...(src.verseBadgeFilters && typeof src.verseBadgeFilters === 'object' ? src.verseBadgeFilters : {})
     },
-    originalBadgeFilters: {
-      ...DEFAULT_ORIGINAL_BADGE_FILTERS,
-      ...(basePrefs.originalBadgeFilters || {}),
-      ...(src.originalBadgeFilters && typeof src.originalBadgeFilters === 'object' ? src.originalBadgeFilters : {})
-    },
+    originalBadgeFilters: normalizeOriginalBadgeFilters(
+      basePrefs.originalBadgeFilters,
+      src.originalBadgeFilters
+    ),
     areaConfig: {
       bible: {
         ...DEFAULT_AREA_CONFIG.bible,

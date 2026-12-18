@@ -204,6 +204,7 @@ export async function getBibCritChapterSummary(book, chapter) {
         sub: 'Comparação textual entre testemunhas e análises (BibCrit)',
         accentColor: '#c2410c',
         sourceId: 'bibcrit',
+        variantCount: slot.collationCount,
         tab: 'interlinear',
         subTab: '',
         focusSection: ''

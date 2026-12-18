@@ -1,15 +1,18 @@
 /**
- * Motor Unificado de Etiquetas por Fonte / Projeto no Versículo + Menu de Recursos Disponíveis.
- * Reutilizável no Leitor Bíblico (`reader-view.js`) e na Mesa Exegética (`exegesis-replica-readers.js`).
+ * Motor Unificado de Etiquetas por Função no Versículo + Menu de Recursos Disponíveis.
+ * Reutilizável no Leitor Bíblico (`reader-view.js`) e na réplica da Exegese.
  *
- * Arquitetura:
- * - Exibe NO MÁXIMO 1 etiqueta limpa por projeto/autor instalado que possua dados no versículo
- *   (ex.: `Clear-Bible`, `Septuaginta`, `STEPBible`, `Peshitta`, `BibCrit`, `BHSA`, `OpenText`, `Sacrifícios`).
- * - Padrão visual unificado: fundo colorido sólido, letra branca e sem borda.
- * - Ao tocar na etiqueta de uma fonte, abre um menu listando apenas os recursos realmente
- *   disponíveis daquela fonte naquele versículo, entrando direto na aba/sub-aba/seção escolhida.
- * - Suporta registro modular de provedores de resumo por capítulo (`registerExternalSourceSummaryProvider`)
- *   para acoplar novos bancos sem alterar o Leitor nem a Mesa Exegética.
+ * Arquitetura (Fabio, 18/12/2026 — funções, não fontes):
+ * - No fim do versículo aparecem no máximo Texto Original, Frase e Discurso,
+ *   Variantes e Versões (só com variante/colação) e Sacrifícios.
+ * - Clear-Bible, Septuaginta, STEPBible, Peshitta, BibCrit, BHSA, OpenText,
+ *   BDB Raízes, Papéis Cognitivos e Nestle 1904 NÃO são etiquetas; continuam
+ *   dentro do menu da função correspondente, nomeadas recurso a recurso.
+ * - Ao tocar numa função, o menu lista função → subfunção → fonte e entra
+ *   direto na aplicação/seção escolhida, sem perder nenhum destino antigo.
+ * - Suporta registro modular de provedores de resumo por capítulo
+ *   (`registerExternalSourceSummaryProvider`) para acoplar novos bancos sem
+ *   alterar o Leitor nem a Exegese.
  */
 
 import { formatReference } from '../core/canon.js';
@@ -52,6 +55,28 @@ const FUNCTION_LABELS = Object.freeze({
   variantes: 'Variantes e Versões'
 });
 
+// Etiquetas visíveis no versículo: função, nunca nome de fonte/projeto.
+const FUNCTION_BADGES = Object.freeze([
+  { functionId: 'palavra', label: 'Texto Original', fullName: 'Texto Original', badgeColor: '#1e9e3a' },
+  { functionId: 'frase', label: 'Frase e Discurso', fullName: 'Frase e Discurso', badgeColor: '#7b2cbf' },
+  { functionId: 'variantes', label: 'Variantes e Versões', fullName: 'Variantes e Versões', badgeColor: '#1457d9' },
+  { functionId: 'biblical_sacrifices', label: 'Sacrifícios', fullName: 'Sacrifícios', badgeColor: '#b87333' }
+]);
+
+const SOURCE_LABELS_BY_ID = Object.freeze({
+  clear_bible: 'Clear-Bible',
+  centerblc_lxx: 'Septuaginta',
+  stepbible_data: 'STEPBible',
+  etcbc_peshitta: 'Peshitta',
+  bibcrit: 'BibCrit',
+  etcbc_bhsa: 'BHSA',
+  opentext_nt: 'OpenText',
+  openscriptures_hebrew_lexicon: 'BDB Raízes',
+  chjensen_semantic_roles: 'Papéis Cognitivos',
+  centerblc_n1904: 'Nestle 1904',
+  biblical_sacrifices: 'Sacrifícios'
+});
+
 function functionIdForResource(res) {
   if (!res) return 'palavra';
   if (res.functionId) return res.functionId;
@@ -59,6 +84,7 @@ function functionIdForResource(res) {
   if (res.focusSection === 'conditionals') return 'frase';
   if (res.focusSection === 'criticism') return 'variantes';
   if (res.sourceId === 'bibcrit') return 'variantes';
+  if (res.sourceId === 'centerblc_n1904' && /sinal crítico|variante/i.test(res.label || '')) return 'variantes';
   if (res.sourceId === 'openscriptures_hebrew_lexicon') return 'palavra';
   if (res.sourceId === 'chjensen_semantic_roles') {
     return 'frase';
@@ -101,6 +127,7 @@ function subFunctionIdForResource(res) {
   if (res.focusSection === 'conditionals') return 'condicionais';
   if (res.focusSection === 'criticism') return 'critica';
   if (res.sourceId === 'bibcrit') return 'critica';
+  if (res.sourceId === 'centerblc_n1904' && /sinal crítico|variante/i.test(res.label || '')) return 'critica';
   if (res.sourceId === 'openscriptures_hebrew_lexicon') return res.subTab === 'search' ? 'pesquisa-bdb' : 'raizes';
   if (res.sourceId === 'chjensen_semantic_roles') {
     if (res.subTab === 'collo') return 'colostrucoes';
@@ -119,16 +146,20 @@ function subFunctionIdForResource(res) {
   return 'interlinear';
 }
 
-function annotateResources(resources) {
+function annotateResources(resources, sourceMeta = {}) {
   return (Array.isArray(resources) ? resources : []).map((res) => {
     const functionId = functionIdForResource(res);
     const subFunctionId = subFunctionIdForResource(res);
+    const labelCount = String(res.label || '').match(/\((\d+)\)\s*$/);
     return {
       ...res,
       functionId,
       functionLabel: FUNCTION_LABELS[functionId] || '',
       subFunctionId,
       subFunctionLabel: SUBFUNCTION_LABELS[subFunctionId] || '',
+      sourceLabel: res.sourceLabel || sourceMeta.label || SOURCE_LABELS_BY_ID[res.sourceId] || sourceMeta.fullName || res.sourceId || '',
+      sourceFullName: res.sourceFullName || sourceMeta.fullName || sourceMeta.label || SOURCE_LABELS_BY_ID[res.sourceId] || '',
+      variantCount: Number(res.variantCount) || (functionId === 'variantes' && labelCount ? Number(labelCount[1]) : 0),
       destination: res.sourceId === 'biblical_sacrifices' ? 'visual_studio_sacrifices' : 'texto_original'
     };
   });
@@ -408,6 +439,7 @@ function buildClearBibleResourcesForVerse(maculaMarkers, verseNum) {
       sub: `${diffKind} — diferenças destacadas palavra por palavra`,
       accentColor: '#c2410c',
       sourceId: 'clear_bible',
+      variantCount: 1,
       tab: 'discourse',
       subTab: '',
       focusSection: 'criticism'
@@ -447,6 +479,7 @@ function buildStepBibleResourcesForVerse(stepSummary, verseNum) {
         : 'Colação multi-tradição (NA28 / TR / SBLGNT / WH / Treg)',
       accentColor: '#c2410c',
       sourceId: 'stepbible_data',
+      variantCount: slot.variantCount,
       tab: 'interlinear',
       subTab: 'criticism',
       focusSection: ''
@@ -555,7 +588,7 @@ export async function loadOriginalSourcesChapterSummary(book, chapter) {
     const list = [];
 
     if (hasMacula) {
-      const clearRes = annotateResources(buildClearBibleResourcesForVerse(maculaMarkers, vn));
+      const clearRes = annotateResources(buildClearBibleResourcesForVerse(maculaMarkers, vn), { label: 'Clear-Bible', fullName: `Clear-Bible (${b >= 40 ? 'NT Grego' : 'AT Hebraico/Aramaico'})` });
       if (clearRes.length) {
         list.push({
           sourceId: 'clear_bible',
@@ -603,12 +636,29 @@ export async function loadOriginalSourcesChapterSummary(book, chapter) {
         }];
       }
 
-      resources = annotateResources(resources);
+      const pillLabel =
+        PILL_LABELS_BY_PROJECT_ID[db.projectId] ||
+        db.shortLabel ||
+        db.authorShort;
+      // Recensões múltiplas da Septuaginta também são Variantes e Versões;
+      // o recurso original continua em Texto Original, sem perder destino.
+      if (db.projectId === 'centerblc_lxx' && resources.length > 1) {
+        resources = [
+          ...resources,
+          ...resources.map((res) => ({
+            ...res,
+            id: `${res.id}_variantes`,
+            functionId: 'variantes',
+            subFunctionId: 'recensoes',
+            variantCount: 1
+          }))
+        ];
+      }
+      resources = annotateResources(resources, {
+        label: SOURCE_LABELS_BY_ID[db.projectId] || pillLabel,
+        fullName: db.displayName || pillLabel
+      });
       if (resources.length) {
-        const pillLabel =
-          PILL_LABELS_BY_PROJECT_ID[db.projectId] ||
-          db.shortLabel ||
-          db.authorShort;
         list.push({
           sourceId: db.projectId,
           label: pillLabel,
@@ -623,6 +673,44 @@ export async function loadOriginalSourcesChapterSummary(book, chapter) {
     return list;
   }
 
+  function getFunctionEntriesForVerse(verseNum) {
+    const sources = getSourcesForVerse(verseNum);
+    return FUNCTION_BADGES.map((badge) => {
+      const resources = [];
+      for (const source of sources) {
+        for (const res of source.resources || []) {
+          const belongs = badge.functionId === 'biblical_sacrifices'
+            ? res.sourceId === 'biblical_sacrifices'
+            : res.sourceId !== 'biblical_sacrifices' && res.functionId === badge.functionId;
+          if (belongs) resources.push(res);
+        }
+      }
+      if (!resources.length) return null;
+      if (badge.functionId !== 'biblical_sacrifices') {
+        resources.sort((a, b) =>
+          String(a.subFunctionLabel || '').localeCompare(String(b.subFunctionLabel || ''), 'pt-BR') ||
+          String(a.sourceLabel || '').localeCompare(String(b.sourceLabel || ''), 'pt-BR') ||
+          String(a.label || '').localeCompare(String(b.label || ''), 'pt-BR'));
+      }
+      const count = badge.functionId === 'variantes'
+        ? resources.reduce((sum, res) => sum + (Number(res.variantCount) || 1), 0)
+        : 0;
+      return {
+        ...badge,
+        sourceId: badge.functionId,
+        functionId: badge.functionId,
+        authorShort: badge.label,
+        count,
+        resources
+      };
+    }).filter(Boolean);
+  }
+
+  function getFunctionEntryForVerse(verseNum, functionId) {
+    return getFunctionEntriesForVerse(verseNum)
+      .find((entry) => entry.functionId === functionId) || null;
+  }
+
   function getSourceEntryForVerse(verseNum, sourceId) {
     return getSourcesForVerse(verseNum).find((s) => s.sourceId === sourceId) || null;
   }
@@ -634,28 +722,37 @@ export async function loadOriginalSourcesChapterSummary(book, chapter) {
     maculaMarkers: hasMacula ? maculaMarkers : null,
     externalDbs: extList,
     getSourcesForVerse,
+    getFunctionEntriesForVerse,
+    getFunctionEntryForVerse,
     getSourceEntryForVerse
   };
 }
 
 /**
- * Monta o HTML das etiquetas unificadas no fim de um versículo (1 pílula por fonte disponível).
+ * Monta o HTML das etiquetas de função no fim de um versículo.
+ * No máximo Texto Original, Frase e Discurso, Variantes e Versões
+ * (só com variante/colação, com contagem) e Sacrifícios.
  */
 export function buildVerseOriginalSourcePillsHtml(chapterSummary, verseNum) {
   if (!chapterSummary || !chapterSummary.hasAnySource) return '';
-  const sources = chapterSummary.getSourcesForVerse(verseNum);
-  if (!sources.length) return '';
+  const entries = typeof chapterSummary.getFunctionEntriesForVerse === 'function'
+    ? chapterSummary.getFunctionEntriesForVerse(verseNum)
+    : [];
+  if (!entries.length) return '';
 
-  const pillsHtml = sources.map((src) => {
-    const resNames = src.resources.map((r) => r.label).join(' • ');
-    const title = `${src.fullName}: ${resNames} (toque para escolher o recurso)`;
+  const pillsHtml = entries.map((entry) => {
+    const label = entry.count > 0 ? `${entry.label} ${entry.count}` : entry.label;
+    const resNames = entry.resources
+      .map((r) => `${r.sourceLabel || r.sourceId}: ${r.label}`)
+      .join(' • ');
+    const title = `${entry.fullName}: ${resNames} (toque para escolher o recurso)`;
     return (
       `<button type="button" class="v-orig-pill" ` +
-        `style="--osrc-bg:${escapeHtml(src.badgeColor)};" ` +
+        `style="--osrc-bg:${escapeHtml(entry.badgeColor)};" ` +
         `data-orig-src-pill="1" ` +
-        `data-orig-source-id="${escapeHtml(src.sourceId)}" ` +
+        `data-orig-function-id="${escapeHtml(entry.functionId)}" ` +
         `data-orig-verse="${Number(verseNum)}" ` +
-        `title="${escapeHtml(title)}">${escapeHtml(src.label)}</button>`
+        `title="${escapeHtml(title)}">${escapeHtml(label)}</button>`
     );
   }).join('');
 
@@ -671,7 +768,8 @@ export function closeOriginalSourceResourcePicker() {
 }
 
 /**
- * Abre o modal limpo listando todos os recursos disponíveis da fonte clicada naquele versículo.
+ * Abre o menu limpo listando todos os recursos da função clicada naquele
+ * versículo, agrupados por subfunção e nomeando a fonte de cada recurso.
  */
 export function openOriginalSourceResourcePicker({
   book = 1,
@@ -703,7 +801,7 @@ export function openOriginalSourceResourcePicker({
       <div class="osrc-head">
         <div style="min-width:0;">
           <h3 class="osrc-title">${escapeHtml(sourceEntry.fullName)} — ${escapeHtml(refPt)}</h3>
-          <div class="osrc-sub">${sourceEntry.resources.length} recurso(s) neste versículo, por função • escolha para abrir</div>
+          <div class="osrc-sub">${sourceEntry.resources.length} recurso(s) neste versículo • função → subfunção → fonte</div>
         </div>
         <button type="button" class="osrc-close" id="osrc-btn-close" aria-label="Fechar">&times;</button>
       </div>
@@ -714,8 +812,9 @@ export function openOriginalSourceResourcePicker({
               <span class="osrc-item-title">${escapeHtml(res.label)}</span>
               <span class="osrc-item-sub">${escapeHtml([
                 res.destination === 'visual_studio_sacrifices'
-                  ? 'Abre no Estúdio Visual → Sacrifícios'
-                  : (res.functionLabel ? `Texto Original → ${res.functionLabel}${res.subFunctionLabel ? ` → ${res.subFunctionLabel}` : ''}` : ''),
+                  ? 'Estúdio Visual → Sacrifícios'
+                  : [res.functionLabel, res.subFunctionLabel, res.sourceLabel || res.sourceId]
+                    .filter(Boolean).join(' → '),
                 res.sub || ''
               ].filter(Boolean).join(' • '))}</span>
             </span>
