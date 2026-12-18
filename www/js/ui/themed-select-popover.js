@@ -1,3 +1,5 @@
+import { claimMenu, markMenuPanelNested, registerMenuCloser } from './menu-coordinator.js';
+
 const STYLE_ID = 'themed-select-popover-styles';
 const BACKDROP_ID = 'themed-select-backdrop';
 
@@ -248,6 +250,9 @@ export function closeThemedSelectPopover({ restoreFocus = false } = {}) {
   }
 }
 
+registerMenuCloser('themed-select', () => closeThemedSelectPopover(),
+  () => (activeState ? activeState.backdropEl : null));
+
 function selectOptionAndClose(selectEl, optionEl) {
   if (!selectEl || !optionEl || optionEl.disabled) {
     closeThemedSelectPopover();
@@ -310,6 +315,7 @@ export function openThemedSelectPopover(selectEl) {
   }
 
   closeThemedSelectPopover();
+  claimMenu('themed-select', selectEl);
   ensureStyles();
 
   const backdropEl = document.createElement('div');
@@ -422,6 +428,7 @@ export function openThemedSelectPopover(selectEl) {
   });
 
   backdropEl.appendChild(menuEl);
+  markMenuPanelNested(menuEl, selectEl);
   document.body.appendChild(backdropEl);
   selectEl.classList.add('is-themed-select-open');
 

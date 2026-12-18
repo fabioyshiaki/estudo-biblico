@@ -34,6 +34,7 @@ import {
 } from '../formats/epigraphs-service.js';
 import { isWikipediaModule } from '../formats/wikipedia-service.js';
 import { renderUiIcon } from './ui-icons.js';
+import { claimMenu, registerMenuCloser } from './menu-coordinator.js';
 import {
   isInSplitPane,
   isSplitActive,
@@ -531,7 +532,13 @@ export function closeShellPopover() {
   }
 }
 
+// Menu único: o menu principal/módulos/folha ⋮ fecham qualquer menu
+// das áreas (e são fechados quando outro menu abre).
+registerMenuCloser('shell', closeShellPopover, () =>
+  document.querySelector('.ms-popover-panel, .ms-bottom-sheet'));
+
 function createAnchoredPopover({ anchorEl, align = 'left', width = 300, maxHeightRatio = 0.84 }) {
+  claimMenu('shell', anchorEl);
   closeShellPopover();
 
   const backdrop = document.createElement('div');
@@ -1289,6 +1296,7 @@ export async function openModuleDropdown({
 }
 
 export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}) {
+  claimMenu('shell');
   closeShellPopover();
   ensureGlobalTypographyStyles();
 

@@ -5,6 +5,7 @@
  */
 
 import { renderUiIcon } from './ui-icons.js';
+import { claimMenu, registerMenuCloser } from './menu-coordinator.js';
 
 let activeHelpCleanup = null;
 
@@ -426,11 +427,15 @@ export function closeFeatureHelpPopup() {
   }
 }
 
+registerMenuCloser('feature-help', closeFeatureHelpPopup,
+  () => document.querySelector('.fhp-backdrop'));
+
 export function openFeatureHelpPopup(featureKey) {
   const entry = FEATURE_HELP_CATALOG[featureKey];
   if (!entry || typeof document === 'undefined') return false;
 
   closeFeatureHelpPopup();
+  claimMenu('feature-help');
   ensureFeatureHelpStyles();
 
   const backdrop = document.createElement('div');

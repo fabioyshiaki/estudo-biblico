@@ -20,6 +20,7 @@ import {
   getWorkspaceTopbarAnchorTop
 } from '../core/workspace-topbar-bridge.js';
 import { renderUiIcon } from './ui-icons.js';
+import { registerMenuCloser } from './menu-coordinator.js';
 import {
   createToolsFileExplorer,
   ensureFileExplorerStyles
@@ -454,6 +455,8 @@ function closeTopbarMenu() {
   if (menuHostEl) menuHostEl.innerHTML = '';
   syncToolsTopbar();
 }
+
+registerMenuCloser('tools', closeTopbarMenu, () => menuHostEl);
 
 function getActiveToolMeta() {
   return TOOL_TABS.find((t) => t.id === activeTab) || TOOL_TABS[0];

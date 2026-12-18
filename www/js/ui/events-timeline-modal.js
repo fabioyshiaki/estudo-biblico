@@ -1,6 +1,7 @@
 import { formatReference } from '../core/canon.js';
 import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
 import { appLogger } from '../core/logger.js';
+import { registerMenuCloser } from './menu-coordinator.js';
 import {
   getWorkspaceState,
   patchWorkspaceState
@@ -514,6 +515,8 @@ export async function openEventsTimelineModal({
     if (menuHostEl) menuHostEl.innerHTML = '';
     syncUnifiedTopbar();
   }
+
+  registerMenuCloser('timeline', closeTopMenus, () => menuHostEl, { pruneWhenDisconnected: true });
 
   function getBox1PositionStyle() {
     const topPx = getWorkspaceTopbarAnchorTop();

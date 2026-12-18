@@ -50,6 +50,7 @@ import {
   setSavedActivePhotoModulePath
 } from '../formats/map-service.js';
 import { renderUiIcon } from './ui-icons.js';
+import { registerMenuCloser } from './menu-coordinator.js';
 
 const GALLERY_PAGE_SIZE = 120;
 
@@ -249,6 +250,8 @@ export function openPhotoViewerModal({
     closeMapPhotosDropdown(getTopMenuHost());
     syncUnifiedTopbar();
   }
+
+  registerMenuCloser('photos', closeTopDropdowns, () => getTopMenuHost(), { pruneWhenDisconnected: true });
 
   function readAerialPlateIdSafe() {
     try {

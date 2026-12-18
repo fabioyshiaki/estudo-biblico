@@ -30,6 +30,7 @@ import {
 } from '../ai/gemini-ui-renderer.js';
 import { escapeHtml, ensureVisualStudioStyles } from './visual-studio-renderers.js';
 import { closeFeatureHelpPopup } from './feature-help-popover.js';
+import { registerMenuCloser } from './menu-coordinator.js';
 import { mountGeminiNotebookView } from './gemini-notebook-view.js';
 import {
   MOTOR_BUTTONS,
@@ -598,6 +599,8 @@ export function openGeminiStudioModal({
     closeGeminiDropdown(menuHostEl);
     syncUnifiedTopbar();
   }
+
+  registerMenuCloser('gemini-ai', closeTopMenus, () => menuHostEl, { pruneWhenDisconnected: true });
 
   function getSecondaryBoxLabel() {
     const cfg = getGeminiConfig();

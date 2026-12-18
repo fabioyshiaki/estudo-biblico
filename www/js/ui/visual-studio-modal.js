@@ -1,6 +1,7 @@
 import { store } from '../core/store.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { getBookName } from '../core/canon.js';
+import { registerMenuCloser } from './menu-coordinator.js';
 import {
   getWorkspaceState,
   patchWorkspaceState
@@ -524,6 +525,8 @@ export function openVisualStudioModal({
     closeVisualStudioDropdown(menuHostEl);
     syncUnifiedTopbar();
   }
+
+  registerMenuCloser('visual-studio', closeTopMenus, () => menuHostEl, { pruneWhenDisconnected: true });
 
   function createPluginTopControlsBridge(tabId) {
     return {

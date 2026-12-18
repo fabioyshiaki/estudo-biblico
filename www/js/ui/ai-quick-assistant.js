@@ -35,6 +35,7 @@ import {
 } from '../ai/gemini-maintenance-agent.js';
 import { formatAiBlueprintReport } from '../core/app-ai-blueprint.js';
 import { renderUiIcon } from './ui-icons.js';
+import { claimMenu, registerMenuCloser } from './menu-coordinator.js';
 
 let activeAssistantClose = null;
 let floatBarEl = null;
@@ -1043,6 +1044,9 @@ export function closeAiQuickAssistant() {
   }
 }
 
+registerMenuCloser('ai-quick', closeAiQuickAssistant,
+  () => document.getElementById('ai-quick-overlay'));
+
 export function openAiQuickAssistant({
   workspaceHint = '',
   initialTab = '',
@@ -1051,6 +1055,7 @@ export function openAiQuickAssistant({
   onToast = null
 } = {}) {
   closeAiQuickAssistant();
+  claimMenu('ai-quick');
   ensureGeminiUiStyles();
   ensureAiQuickAssistantStyles();
 

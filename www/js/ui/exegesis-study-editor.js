@@ -6,6 +6,7 @@
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
+import { registerMenuCloser } from './menu-coordinator.js';
 import { openResourceInsertDialog } from './exegesis-resource-insert-dialog.js';
 import {
   openVoiceDictationDialog,
@@ -110,6 +111,15 @@ export function mountExegesisStudyEditor({
     if (activePopoverEl) { activePopoverEl.remove(); activePopoverEl = null; }
     if (activeCtxMenuEl) { activeCtxMenuEl.classList.remove('is-open'); }
   }
+
+  registerMenuCloser('exegesis-study', () => {
+    closePopovers();
+    if (fileMenuOpen || ribbonSubmenuOpen) {
+      fileMenuOpen = false;
+      ribbonSubmenuOpen = false;
+      refreshRibbonOnly();
+    }
+  }, () => activePopoverEl || containerEl, { pruneWhenDisconnected: true });
 
   function persistNow(createSnapshot = false) {
     if (saveTimer) { window.clearTimeout(saveTimer); saveTimer = null; }

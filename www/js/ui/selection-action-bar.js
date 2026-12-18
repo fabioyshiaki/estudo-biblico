@@ -9,6 +9,7 @@
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
+import { registerMenuCloser } from './menu-coordinator.js';
 
 let initialized = false;
 let barEl = null;
@@ -238,6 +239,8 @@ export function hideSelectionActionBar() {
     submenuEl.innerHTML = '';
   }
 }
+
+registerMenuCloser('selection-bar', hideSelectionActionBar, () => submenuEl);
 
 function getSelectionRectAndInfo() {
   const activeEl = document.activeElement;

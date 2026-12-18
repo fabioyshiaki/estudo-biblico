@@ -48,6 +48,7 @@ import { mountXrefPanel } from './xref-modal.js';
 import { mountExegesisNotesApp } from './exegesis-notes-app.js';
 import { mountExegesisStudyEditor } from './exegesis-study-editor.js';
 import { openLocationPickerModal } from './nav-modal.js';
+import { registerMenuCloser } from './menu-coordinator.js';
 import {
   registerOverflowAreaProvider,
   unregisterOverflowAreaProvider
@@ -489,6 +490,10 @@ export function openExegesisModal({
     if (menuHostEl) menuHostEl.innerHTML = '';
     syncUnifiedTopbar();
   }
+
+  // Menu único no aplicativo inteiro: abrir outro menu fecha este
+  // (e abrir este fecha os outros), sem estado fantasma.
+  registerMenuCloser('exegesis', closeDropdowns, () => menuHostEl, { pruneWhenDisconnected: true });
 
   function resolveCurrentBibleMod() {
     const list = store.getBibles();

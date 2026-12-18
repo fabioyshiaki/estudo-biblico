@@ -8,6 +8,7 @@
  */
 
 import { renderUiIcon } from './ui-icons.js';
+import { claimMenu, registerMenuCloser } from './menu-coordinator.js';
 
 const MAX_NAV_HISTORY = 40;
 const tabsMap = new Map(); // id -> TabEntry
@@ -705,6 +706,8 @@ export function closeTabsOverview() {
   tabsBtnEl?.classList.remove('is-open');
 }
 
+registerMenuCloser('app-tabs', closeTabsOverview, () => overviewEl);
+
 function getKindBadgeLabel(kind) {
   if (kind === 'popup') return 'Janela Popup';
   if (kind === 'panel') return 'Painel / Config.';
@@ -835,6 +838,7 @@ function renderTabsOverviewContent() {
 export function openTabsOverview() {
   ensureAppTabsStyles();
   closeTabsOverview();
+  claimMenu('app-tabs');
   if (!tabsMap.size) return;
 
   overviewEl = document.createElement('div');

@@ -1,5 +1,6 @@
 import { getBookName, formatReference } from '../core/canon.js';
 import { appLogger } from '../core/logger.js';
+import { registerMenuCloser } from './menu-coordinator.js';
 import {
   buildAutoLoadSentinelHtml,
   bindAutoLoadSentinel
@@ -463,6 +464,8 @@ export async function openPeopleTreeModal({
     closePeopleDropdown(menuHostEl);
     syncUnifiedTopbar();
   }
+
+  registerMenuCloser('people', closeTopMenus, () => menuHostEl, { pruneWhenDisconnected: true });
 
   function getPrimaryBoxLabel() {
     if (state.viewMode === 'family') return 'Árvore';

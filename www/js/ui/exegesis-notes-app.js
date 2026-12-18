@@ -23,6 +23,7 @@ import {
   openYouTubeStudyVideosDialog
 } from './google-cloud-tools-ui.js';
 import { analyzeEntitiesWithCloudNl } from '../ai/google-cloud-services.js';
+import { registerMenuCloser } from './menu-coordinator.js';
 
 const LOCAL_NOTES_KEY = 'estudo_biblico_exegesis_simple_notes_v1';
 
@@ -420,6 +421,12 @@ export function mountExegesisNotesApp({
   let searchQuery = '';
   let sidebarOpen = false;
   let openMenu = null; // 'insert' | 'more' | null
+
+  registerMenuCloser('exegesis-notes', () => {
+    openMenu = null;
+    containerEl.querySelector('#ena-menu')?.remove();
+    containerEl.querySelector('#ena-menu-backdrop')?.remove();
+  }, () => containerEl, { pruneWhenDisconnected: true });
   let tagsEditing = false;
   let saveTimer = null;
   let savedRange = null;

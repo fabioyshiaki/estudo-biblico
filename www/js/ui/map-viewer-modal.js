@@ -6,6 +6,7 @@ import { renderLocationInfoCard } from './map-place-card.js';
 import { createGoogleMapsEngine, isGoogleMapsAvailable } from './google-maps-engine.js';
 import { registerAndroidBackInterceptor } from './app-tabs-manager.js';
 import { renderUiIcon } from './ui-icons.js';
+import { claimMenu, registerMenuCloser } from './menu-coordinator.js';
 import {
   ensureRichMapPlaceStyles,
   closeMapPhotosDropdown,
@@ -408,6 +409,18 @@ export function openMapViewerModal({
     closeMapPhotosDropdown(getTopMenuHost());
     syncUnifiedTopbar();
   }
+
+  registerMenuCloser('maps', () => {
+    if (showLayersPopover) {
+      showLayersPopover = false;
+      renderLayersPopover();
+    }
+    if (activeTopMenu) closeTopDropdowns();
+  }, () => {
+    const host = getTopMenuHost();
+    if (host && host.querySelector('[class*="-menu-panel"]')) return host;
+    return document.getElementById('map-layers-popover');
+  }, { pruneWhenDisconnected: true });
 
   function persistMapState(extra = {}) {
     let lat = savedLat;
@@ -1534,6 +1547,7 @@ function renderShell() {
     document.getElementById('map-layers-btn')?.addEventListener('click', () => {
       closeTopDropdowns();
       showLayersPopover = !showLayersPopover;
+      if (showLayersPopover) claimMenu('maps');
       renderLayersPopover();
     });
 

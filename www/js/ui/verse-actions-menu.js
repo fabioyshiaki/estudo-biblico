@@ -45,6 +45,7 @@ import {
   saveExegesisNote
 } from '../formats/verse-user-data.js';
 import { openModalShell, closeModal } from './nav-modal.js';
+import { claimMenu, registerMenuCloser } from './menu-coordinator.js';
 
 let activeMenuCleanup = null;
 
@@ -334,6 +335,9 @@ export function closeVerseActionsMenu() {
     fn();
   }
 }
+
+registerMenuCloser('verse-actions', closeVerseActionsMenu,
+  () => document.querySelector('.vam-panel'));
 
 // ============================================================================
 // SUBMODAL: COPIAR INTERVALO (VERSÍCULOS ANTES E/OU DEPOIS)
@@ -1354,6 +1358,7 @@ export async function openVerseActionsMenu({
   onOpenVerseTag = null
 } = {}) {
   closeVerseActionsMenu();
+  claimMenu('verse-actions', anchorEl);
   ensureVerseActionsMenuStyles();
 
   const refLabel = formatReference(book, chapter, verse);

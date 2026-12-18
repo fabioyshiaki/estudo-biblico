@@ -57,6 +57,7 @@ import {
   updateUnifiedSearchFiltersSlot
 } from './unified-search-topbar.js';
 import { renderUiIcon } from './ui-icons.js';
+import { registerMenuCloser } from './menu-coordinator.js';
 
 const RENDER_CHUNK = 80;
 
@@ -290,6 +291,18 @@ export function openUnifiedSearchModal({
     closeUnifiedSearchDropdown(getTopMenuHost());
     syncUnifiedTopbar();
   }
+
+  registerMenuCloser('search', () => {
+    if (historyOpen) {
+      historyOpen = false;
+      renderHistoryDropdown();
+    }
+    if (activeTopMenu) closeTopMenus();
+  }, () => {
+    const host = getTopMenuHost();
+    if (host && host.querySelector('[class*="-menu-panel"]')) return host;
+    return document.getElementById('ms-history-dropdown');
+  }, { pruneWhenDisconnected: true });
 
   let keyHandler = null;
   let outsideClickHandler = null;

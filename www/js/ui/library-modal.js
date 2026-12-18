@@ -48,6 +48,7 @@ import {
   updateTabMeta
 } from './app-tabs-manager.js';
 import { renderUiIcon } from './ui-icons.js';
+import { registerMenuCloser } from './menu-coordinator.js';
 import { getPdfReviewedBadge } from '../formats/library-pdf-ocr-service.js';
 
 const PAGE_SIZE = 80;
@@ -642,6 +643,8 @@ export async function openLibraryModal({
     if (menuHostEl) menuHostEl.innerHTML = '';
     syncTopChrome();
   }
+
+  registerMenuCloser('library', closeMenus, () => menuHostEl, { pruneWhenDisconnected: true });
 
   function closeDialog() {
     if (dialogHostEl) dialogHostEl.innerHTML = '';

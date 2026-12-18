@@ -1,4 +1,5 @@
 import { formatReference } from '../core/canon.js';
+import { claimMenu, registerMenuCloser } from './menu-coordinator.js';
 
 const WORD_CORE_RE = /[\p{L}\p{N}\p{M}]/u;
 const WORD_JOINER_RE = /[-'’‘ʼ·\u00B7]/;
@@ -76,6 +77,8 @@ export function closeWordActionPopover() {
     activePopoverEl = null;
   }
 }
+
+registerMenuCloser('word-action', closeWordActionPopover, () => activePopoverEl);
 
 /**
  * Remove sinais vocálicos/cantilação em hebraico, acentos politônicos em grego
@@ -337,6 +340,7 @@ export function openWordActionPopover({
 } = {}) {
   ensureWordActionStyles();
   closeWordActionPopover();
+  if (wordInfo && wordInfo.word) claimMenu('word-action');
 
   if (!wordInfo || !wordInfo.word) return;
 

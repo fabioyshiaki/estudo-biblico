@@ -13,6 +13,7 @@
  */
 
 import { formatReference } from '../core/canon.js';
+import { registerMenuCloser } from './menu-coordinator.js';
 import {
   getWorkspaceState,
   patchWorkspaceState
@@ -1134,6 +1135,8 @@ function mountSacrificesView({
     }
     syncUnifiedTopbar();
   }
+
+  registerMenuCloser('sacrifices', closeTopMenus, () => menuHostEl, { pruneWhenDisconnected: true });
 
   async function ensureLazyContextLoaded() {
     if (!atlas || !atlas.available) return;
