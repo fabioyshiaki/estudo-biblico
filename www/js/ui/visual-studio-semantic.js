@@ -406,7 +406,8 @@ export function renderSemanticExplorer(container, {
   verse: rawVerse = 1,
   docked = false,
   registerTopControls = null,
-  syncTopControls = null
+  syncTopControls = null,
+  closeTopControls = null
 } = {}) {
   if (!container) return () => {};
   // Referência do cartão sempre válida (Malaquias 1:18 não existe: o
@@ -447,7 +448,12 @@ export function renderSemanticExplorer(container, {
     state.visibleCount = PAGE_SIZE;
   }
 
+  // Controles do Nave só no menu da 2ª caixa (Fabio, 18/12/2026: na tela
+  // repetiam o menu). Busca, modos, Limpar, favoritos e recentes vivem
+  // aqui; a tela fica com faixa, cartão do versículo e grade.
   function buildControlsHtml() {
+    const favIds = index ? favorites.filter((id) => index.byId.has(id)) : [];
+    const recentIds = index ? recents.filter((id) => index.byId.has(id)) : [];
     return `
       <section class="vs-card">
         <div class="vs-card-head">
@@ -463,6 +469,12 @@ export function renderSemanticExplorer(container, {
             <button type="button" class="vs-chip-btn${state.sort === s.id ? ' is-active' : ''}" data-nave-sort="${s.id}">${escapeHtml(s.label)}</button>
           `).join('')}
         </div>
+        ${favIds.length ? `
+          <div class="vs-card-head"><span class="vs-card-title">Favoritos (${formatIntBr(favIds.length)})</span></div>
+          <div>${topicChipsHtml(favIds, 'data-nave-menu-topic')}</div>` : ''}
+        ${recentIds.length ? `
+          <div class="vs-card-head"><span class="vs-card-title">Recentes</span></div>
+          <div>${topicChipsHtml(recentIds, 'data-nave-menu-topic')}</div>` : ''}
       </section>`;
   }
 
@@ -506,6 +518,12 @@ export function renderSemanticExplorer(container, {
         state.history = [];
         notifyTopControls(true);
         renderHome();
+      });
+    });
+    scopeRoot.querySelectorAll('[data-nave-menu-topic]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (typeof closeTopControls === 'function') closeTopControls();
+        openTopic(btn.getAttribute('data-nave-menu-topic'));
       });
     });
     scopeRoot.querySelector('[data-nave-clear]')?.addEventListener('click', () => {
@@ -631,11 +649,11 @@ export function renderSemanticExplorer(container, {
       </article>`;
   }
 
-  function topicChipsHtml(ids) {
+  function topicChipsHtml(ids, attr = 'data-nave-topic') {
     return ids
       .map((id) => index.byId.get(id))
       .filter(Boolean)
-      .map((t) => `<button type="button" class="vs-chip-btn vs-nave-topic-chip" data-nave-topic="${escapeHtml(t.id)}">${escapeHtml(t.name)} (${formatIntBr(t.refCount)})</button>`)
+      .map((t) => `<button type="button" class="vs-chip-btn vs-nave-topic-chip" ${attr}="${escapeHtml(t.id)}">${escapeHtml(t.name)} (${formatIntBr(t.refCount)})</button>`)
       .join(' ');
   }
 
@@ -728,9 +746,11 @@ export function renderSemanticExplorer(container, {
         .filter((r) => (topicBookCounts(index, r).get(book) || 0) > 0).length;
     }
     const bookTopicCount = bookTopicCountCache;
+    // Sem a barra de duas caixas (não acoplado), não há menu da 2ª caixa:
+    // controles/recentes voltam para a tela só nesse caso, como nas
+    // outras abas do Estúdio Visual. Acoplado, ficam só no menu.
     const favIds = favorites.filter((id) => index.byId.has(id));
     const recentIds = recents.filter((id) => index.byId.has(id));
-
     let lastLetter = '';
     const rowsHtml = visible.map((topic) => {
       let head = '';
@@ -772,7 +792,7 @@ export function renderSemanticExplorer(container, {
           : '<span class="vs-nave-muted">Nenhum tópico de Nave aponta para este versículo.</span>'}</div>
         ${verseTopicIds.length ? `<div class="vs-nave-muted">${formatIntBr(verseTopicIds.length)} tópico(s) neste versículo · ordenados por peso</div>` : ''}
       </section>
-      ${favIds.length || recentIds.length ? `
+      ${!docked && (favIds.length || recentIds.length) ? `
         <section class="vs-card">
           ${favIds.length ? `
             <div class="vs-card-head"><span class="vs-card-title">Favoritos (${formatIntBr(favIds.length)})</span></div>
@@ -781,7 +801,7 @@ export function renderSemanticExplorer(container, {
             <div class="vs-card-head"><span class="vs-card-title">Recentes</span></div>
             <div>${topicChipsHtml(recentIds)}</div>` : ''}
         </section>` : ''}
-      ${buildControlsHtml()}
+      ${!docked ? buildControlsHtml() : ''}
       <section class="vs-card">
         <div class="vs-card-head">
           <span class="vs-card-title">${gridTitle}</span>
@@ -827,7 +847,7 @@ export function renderSemanticExplorer(container, {
         renderHome();
       });
     });
-    bindControls(container);
+    if (!docked) bindControls(container);
     bindTopicButtons(container);
     const loadMore = () => {
       if (destroyed || state.view !== 'home') return;
@@ -1129,6 +1149,7 @@ export function renderSemanticExplorer(container, {
       }
       if (state.view === 'topic' && index.byId.has(state.topicId)) renderTopic();
       else renderHome();
+      notifyTopControls(true);
     } catch (err) {
       if (destroyed) return;
       container.innerHTML = `
