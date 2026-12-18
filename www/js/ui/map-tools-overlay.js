@@ -13,6 +13,7 @@ import {
   computeDistanceKm,
   formatBiblicalDistanceInfo
 } from '../formats/geo-layers-service.js';
+import { estradasNaCaixa } from '../formats/fontes-novas-service.js';
 
 const ALL_WATER_CATEGORIES_ON = {
   rivers: true,
@@ -287,13 +288,22 @@ export function ensureMapToolsStyles() {
 export function createMapToolsController({
   getLeafletMap = () => null,
   getMainAreaEl = () => null,
-  onStateChanged = () => {}
+  isGoogleActive = () => false,
+  onStateChanged = () => {},
+  onRoadsStateChanged = null
 } = {}) {
   ensureMapToolsStyles();
 
   const savedPrefs = getSavedGeoLayersPrefs();
 
   let waterLayer = null;
+  let roadsLayer = null;
+  let roadsRenderer = null;
+  let roadsBoundMap = null;
+  let roadsReloadTimer = null;
+  let roadsSeq = 0;
+  let roadsBoundsKey = '';
+  let roadsStatus = { loading: false, count: 0, truncated: false, error: '' };
   let radiusLayer = null;
   let candidatesLayer = null;
   let rulerLayer = null;
@@ -310,6 +320,7 @@ export function createMapToolsController({
     ...ALL_WATER_CATEGORIES_ON,
     ...(savedPrefs.waterCategories || {})
   };
+  let roadsVisible = Boolean(savedPrefs.showRomanRoads);
   let destroyed = false;
 
   function hasAnyWaterCategoryEnabled() {
@@ -492,6 +503,179 @@ export function createMapToolsController({
       count: counts[cat.id] || 0,
       enabled: Boolean(waterVisible && waterCategories[cat.id])
     }));
+  }
+
+  // ==========================================================================
+  // 1b. ESTRADAS ROMANAS (Itiner-e, CC BY 4.0) — só motor Leaflet, como as
+  // outras camadas históricas. Desenha os segmentos da caixa visível do
+  // módulo externo e recarrega (com espera curta) ao mover/ampliar o mapa.
+  // Limites honestos: no máximo ROMAN_ROADS_LIMIT segmentos e
+  // ROMAN_ROADS_MAX_POINTS pontos por desenho; atingido o limite, a legenda
+  // no menu de camadas declara o corte (aproxime o mapa para ver o resto).
+  // A consulta do módulo não ordena: num corte, o subconjunto é o que a
+  // consulta devolve, sem prioridade por certeza.
+  // ==========================================================================
+
+  const ROMAN_ROADS_LIMIT = 800;
+  const ROMAN_ROADS_MAX_POINTS = 60000;
+
+  function romanRoadStyle(certezaPt, tipoPt) {
+    const principal = /principal/i.test(String(tipoPt || ''));
+    if (certezaPt === 'certa') {
+      return { color: '#92400e', weight: principal ? 3.2 : 2.2, opacity: 0.95, lineCap: 'round', lineJoin: 'round' };
+    }
+    if (certezaPt === 'hipotética') {
+      return { color: '#6b7280', weight: principal ? 2.2 : 1.6, opacity: 0.8, dashArray: '2, 6', lineCap: 'round', lineJoin: 'round' };
+    }
+    // conjecturada (a maioria dos segmentos da fonte)
+    return { color: '#d97706', weight: principal ? 2.6 : 1.9, opacity: 0.82, dashArray: '7, 5', lineCap: 'round', lineJoin: 'round' };
+  }
+
+  function countGeometryPoints(coords) {
+    if (!Array.isArray(coords) || !coords.length) return 0;
+    if (typeof coords[0] === 'number') return 1;
+    let total = 0;
+    for (const part of coords) total += countGeometryPoints(part);
+    return total;
+  }
+
+  async function renderRomanRoadsOnMap({ force = false } = {}) {
+    const map = getLeafletMap();
+    if (!roadsVisible) {
+      roadsLayer = clearLayerGroup(roadsLayer);
+      roadsBoundsKey = '';
+      roadsStatus = { loading: false, count: 0, truncated: false, error: '' };
+      return;
+    }
+    if (!map || !window.L || typeof map.getBounds !== 'function') return;
+    const bounds = map.getBounds();
+    const minLon = bounds.getWest();
+    const maxLon = bounds.getEast();
+    const minLat = bounds.getSouth();
+    const maxLat = bounds.getNorth();
+    const key = [minLon, minLat, maxLon, maxLat].map((n) => Number(n).toFixed(3)).join('|');
+    if (!force && key === roadsBoundsKey && roadsLayer) return;
+    roadsBoundsKey = key;
+    const seq = ++roadsSeq;
+    roadsStatus = { ...roadsStatus, loading: true, error: '' };
+    (onRoadsStateChanged || onStateChanged)();
+    let rows;
+    try {
+      rows = await estradasNaCaixa(minLon, minLat, maxLon, maxLat, ROMAN_ROADS_LIMIT);
+    } catch (err) {
+      if (destroyed || seq !== roadsSeq) return;
+      const detalhe = err && err.message ? err.message : '';
+      roadsStatus = {
+        loading: false,
+        count: 0,
+        truncated: false,
+        error: /falta o módulo|EstradasELugaresAntigos\.ebapp/i.test(detalhe)
+          ? 'Falta o módulo EstradasELugaresAntigos.ebapp no tablet.'
+          : 'Não foi possível consultar as estradas romanas agora.'
+      };
+      roadsLayer = clearLayerGroup(roadsLayer);
+      roadsBoundsKey = '';
+      eventBus.emit(EVENTS.TOAST, roadsStatus.error);
+      (onRoadsStateChanged || onStateChanged)();
+      return;
+    }
+    if (destroyed || seq !== roadsSeq || !roadsVisible) return;
+    const features = [];
+    let points = 0;
+    let truncated = Array.isArray(rows) && rows.length >= ROMAN_ROADS_LIMIT;
+    for (const row of (Array.isArray(rows) ? rows : [])) {
+      let geometry = null;
+      try { geometry = JSON.parse(row.geometriaJson || ''); } catch (err) { geometry = null; }
+      if (!geometry || (geometry.type !== 'LineString' && geometry.type !== 'MultiLineString')) continue;
+      const rowPoints = countGeometryPoints(geometry.coordinates);
+      if (points + rowPoints > ROMAN_ROADS_MAX_POINTS) { truncated = true; break; }
+      points += rowPoints;
+      features.push({
+        type: 'Feature',
+        geometry,
+        properties: {
+          nome: row.nome || 'Estrada romana',
+          tipoPt: row.tipoPt || '',
+          certezaPt: row.certezaPt || 'conjecturada',
+          comprimentoKm: Number(row.comprimentoKm) || 0
+        }
+      });
+    }
+    roadsLayer = clearLayerGroup(roadsLayer);
+    if (features.length) {
+      if (!roadsRenderer && window.L.canvas) roadsRenderer = window.L.canvas({ padding: 0.5 });
+      roadsLayer = window.L.geoJSON(
+        { type: 'FeatureCollection', features },
+        {
+          ...(roadsRenderer ? { renderer: roadsRenderer } : {}),
+          style: (feature) => romanRoadStyle(
+            feature && feature.properties ? feature.properties.certezaPt : '',
+            feature && feature.properties ? feature.properties.tipoPt : ''
+          ),
+          onEachFeature: (feature, layer) => {
+            const props = (feature && feature.properties) || {};
+            const km = props.comprimentoKm > 0
+              ? ` · ${props.comprimentoKm.toFixed(1).replace('.', ',')} km no segmento`
+              : '';
+            // Só dica ao passar/tocar: nenhum popup novo nesta camada.
+            layer.bindTooltip(
+              `${escapeHtml(props.nome)} — ${escapeHtml(props.tipoPt || 'estrada romana')}, ` +
+              `traçado ${escapeHtml(props.certezaPt)}${escapeHtml(km)} (Itiner-e, CC BY 4.0)`,
+              { sticky: true, direction: 'top' }
+            );
+            layer.on('click', (ev) => {
+              if (rulerActive && ev && ev.latlng) handleMapClick(ev.latlng);
+            });
+          }
+        }
+      ).addTo(map);
+    }
+    roadsStatus = { loading: false, count: features.length, truncated, error: '' };
+    (onRoadsStateChanged || onStateChanged)();
+  }
+
+  function scheduleRomanRoadsReload() {
+    if (!roadsVisible || destroyed) return;
+    if (roadsReloadTimer !== null) window.clearTimeout(roadsReloadTimer);
+    roadsReloadTimer = window.setTimeout(() => {
+      roadsReloadTimer = null;
+      renderRomanRoadsOnMap();
+    }, 350);
+  }
+
+  function ensureRomanRoadsMoveBinding() {
+    const map = getLeafletMap();
+    if (!map || typeof map.on !== 'function' || roadsBoundMap === map) return;
+    if (roadsBoundMap && typeof roadsBoundMap.off === 'function') {
+      roadsBoundMap.off('moveend zoomend', scheduleRomanRoadsReload);
+    }
+    roadsBoundMap = map;
+    map.on('moveend zoomend', scheduleRomanRoadsReload);
+  }
+
+  async function toggleRomanRoads() {
+    roadsVisible = !roadsVisible;
+    saveGeoLayersPrefs({ showRomanRoads: roadsVisible });
+    if (roadsVisible && isGoogleActive()) {
+      eventBus.emit(EVENTS.TOAST,
+        'Estradas romanas funcionam nas camadas OpenStreetMap/Esri/DARE (Leaflet); ' +
+        'a camada fica ligada e aparece ao voltar a uma delas.');
+    }
+    ensureRomanRoadsMoveBinding();
+    await renderRomanRoadsOnMap({ force: true });
+    if (roadsVisible && !isGoogleActive() && !roadsStatus.error) {
+      eventBus.emit(EVENTS.TOAST,
+        `Camada de estradas romanas ativada (${roadsStatus.count} segmento(s) na área visível).`);
+    }
+    (onRoadsStateChanged || onStateChanged)();
+  }
+
+  function isRomanRoadsVisible() {
+    return roadsVisible;
+  }
+
+  function getRomanRoadsStatus() {
+    return { ...roadsStatus, limit: ROMAN_ROADS_LIMIT };
   }
 
   // ==========================================================================
@@ -881,6 +1065,8 @@ export function createMapToolsController({
   }
 
   function syncAllLayers() {
+    ensureRomanRoadsMoveBinding();
+    renderRomanRoadsOnMap();
     renderWaterBodiesOnMap();
     renderRadiusOnMap();
     renderCandidatesOnMap();
@@ -898,6 +1084,14 @@ export function createMapToolsController({
 
   function destroy() {
     destroyed = true;
+    roadsSeq += 1;
+    if (roadsReloadTimer !== null) window.clearTimeout(roadsReloadTimer);
+    roadsReloadTimer = null;
+    if (roadsBoundMap && typeof roadsBoundMap.off === 'function') {
+      roadsBoundMap.off('moveend zoomend', scheduleRomanRoadsReload);
+    }
+    roadsBoundMap = null;
+    roadsLayer = clearLayerGroup(roadsLayer);
     waterLayer = clearLayerGroup(waterLayer);
     radiusLayer = clearLayerGroup(radiusLayer);
     candidatesLayer = clearLayerGroup(candidatesLayer);
@@ -931,6 +1125,9 @@ export function createMapToolsController({
     setAllWaterCategories,
     getWaterCategories,
     getWaterCategoriesMeta,
+    isRomanRoadsVisible,
+    toggleRomanRoads,
+    getRomanRoadsStatus,
     destroy
   };
 }

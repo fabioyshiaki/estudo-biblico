@@ -30,7 +30,12 @@ export const VS_TOOLS = Object.freeze([
   { id: 'mandamentos', label: '613 Mandamentos', hint: 'Conceitos e texto da ARC' },
   { id: 'marmorto', label: 'Mar Morto', hint: 'Rolos, variantes e glosa ARC' },
   { id: 'consulta', label: 'Consulta e Alinhamentos', hint: 'JFA11 alinhada e ULT/UST de consulta' },
-  { id: 'sankey', label: 'Sankey de Seções', hint: 'Perícopes em 20 traduções' }
+  { id: 'sankey', label: 'Sankey de Seções', hint: 'Perícopes em 20 traduções' },
+  { id: 'epigrafia', label: 'Epigrafia Antiga', hint: 'Inscrições IIP e EDH' },
+  { id: 'moedas-fotos', label: 'Moedas, Fotos e Museus', hint: 'Moedas, Matson e objetos CC0' },
+  { id: 'estradas', label: 'Estradas e Lugares Antigos', hint: 'Itiner-e e Pleiades' },
+  { id: 'christian-pure', label: 'Christian Pure', hint: 'Conjuntos com rótulo de modelo' },
+  { id: 'lexicos-ubs', label: 'Léxicos da Natureza (UBS)', hint: 'Fauna, flora e realia' }
 ]);
 
 function escapeHtml(str) {

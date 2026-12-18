@@ -41,6 +41,7 @@ import {
   buildGoogleMapsStreetViewImageUrl
 } from '../ai/google-cloud-services.js';
 import { openYouTubeStudyVideosDialog } from './google-cloud-tools-ui.js';
+import { epigrafiaDoLugar, fotosHistoricasBusca } from '../formats/fontes-novas-service.js';
 
 const INITIAL_EVENTS_PREVIEW = 6;
 const INITIAL_PEOPLE_PREVIEW = 10;
@@ -1273,6 +1274,214 @@ async function hydrateOccupationSection(slotEl, place, seq) {
   slotEl.innerHTML = occupationSectionHtml(getOccupationForPlace(place.datasetIndex));
 }
 
+// ---------------------------------------------------------------------------
+// Epigrafia e fotos históricas do lugar (fontes novas, 18/12/2026): módulos
+// externos consultados pelo nome do lugar. As bases gravam o nome antigo/
+// moderno em inglês (Jerusalem, Corinth), por isso a busca tenta primeiro o
+// nome em inglês da ficha e só depois o nome em português e o sítio moderno.
+// Sem módulo ou sem registros, a seção some ou mostra aviso discreto —
+// nunca erro cru nem ficha quebrada. Rolagem infinita por sentinela.
+// ---------------------------------------------------------------------------
+
+const EPIGRAFIA_INITIAL = 10;
+const EPIGRAFIA_STEP = 20;
+const EPIGRAFIA_MAX = 210;
+const FOTOS_HIST_PAGE = 12;
+
+function placeSearchNames(place) {
+  const raw = [place.nameEn, place.name, cleanXmlPlaceLabel(place.modernName || '')];
+  const seen = new Set();
+  const names = [];
+  for (const candidate of raw) {
+    const name = String(candidate || '').trim();
+    const key = normalizeAscii(name);
+    if (!name || seen.has(key)) continue;
+    seen.add(key);
+    names.push(name);
+  }
+  return names;
+}
+
+function epigrafiaItemHtml(item) {
+  const locais = [item.local_antigo, item.local_moderno].filter(Boolean).join(' · ');
+  const meta = [locais, item.data_rotulo_pt, item.lingua_pt].filter(Boolean).join(' · ');
+  const fonteRotulo = item.fonte === 'IIP'
+    ? 'IIP (Inscriptions of Israel/Palestine)'
+    : item.fonte === 'EDH' ? 'EDH (Epigraphic Database Heidelberg)' : (item.fonte || 'fonte não informada');
+  return `
+    <div style="border-top:1px solid var(--border);padding:8px 0;">
+      <div style="font-weight:700;">${escapeHtml(fonteRotulo)} ${escapeHtml(item.id || '')}</div>
+      ${meta ? `<div style="color:var(--map-muted);font-size:11.5px;">${escapeHtml(meta)}</div>` : ''}
+      ${item.texto ? `<div style="white-space:pre-wrap;line-height:1.4;margin-top:3px;">${escapeHtml(item.texto)}</div>` : ''}
+      <div style="color:var(--map-muted);font-size:11.5px;margin-top:3px;">
+        Licença deste item: ${escapeHtml(item.licenca || 'não informada na fonte')}
+        ${item.url ? ` · <a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">registro na fonte &#8599;</a>` : ''}
+      </div>
+    </div>`;
+}
+
+async function hydrateEpigrafiaSection(slotEl, cardEl, place, seq) {
+  if (!slotEl) return;
+  const names = placeSearchNames(place);
+  let limit = EPIGRAFIA_INITIAL;
+  let usedName = '';
+  let items = [];
+  try {
+    for (const name of names) {
+      items = await epigrafiaDoLugar(name, limit);
+      if (seq !== cardRenderSeq || !slotEl.isConnected) return;
+      if (Array.isArray(items) && items.length) { usedName = name; break; }
+    }
+  } catch (err) {
+    if (seq !== cardRenderSeq || !slotEl.isConnected) return;
+    const detalhe = err && err.message ? err.message : '';
+    slotEl.innerHTML = `
+      <div class="map-place-section">
+        <span class="map-place-sec-label">Epigrafia do lugar</span>
+        <div class="map-aliases-text">${/falta o módulo|EpigrafiaAntiga\.ebapp/i.test(detalhe)
+          ? 'Indisponível: falta o módulo EpigrafiaAntiga.ebapp no tablet.'
+          : 'Não foi possível consultar a epigrafia agora.'}</div>
+      </div>`;
+    return;
+  }
+  if (!items.length) { slotEl.innerHTML = ''; return; }
+
+  const render = () => {
+    const mayHaveMore = items.length >= limit && limit < EPIGRAFIA_MAX;
+    const capped = items.length >= limit && limit >= EPIGRAFIA_MAX;
+    slotEl.innerHTML = `
+      <div class="map-place-section">
+        <span class="map-place-sec-label">Epigrafia do lugar (primeiras ${items.length}${mayHaveMore || capped ? ', há mais' : ''})</span>
+        <div class="map-aliases-text">
+          Inscrições antigas ligadas a “${escapeHtml(usedName)}” (busca pelo nome na base).
+          IIP: CC BY-NC 4.0 (uso não comercial); EDH: CC BY-SA 4.0 — licença declarada em cada item.
+          Texto na língua original da inscrição, como gravado na fonte.
+        </div>
+        ${items.map(epigrafiaItemHtml).join('')}
+        ${mayHaveMore
+          ? buildAutoLoadSentinelHtml({ id: 'mpc-epigrafia-more', text: 'Carregando mais inscrições…' })
+          : capped
+            ? `<div class="map-aliases-text">Limite desta ficha: ${EPIGRAFIA_MAX} inscrições. A base pode ter mais para este lugar.</div>`
+            : ''}
+      </div>`;
+    bindAutoLoadSentinel(slotEl, '#mpc-epigrafia-more', async () => {
+      if (seq !== cardRenderSeq) return;
+      const prevScroll = cardEl ? cardEl.scrollTop : 0;
+      limit = Math.min(EPIGRAFIA_MAX, limit + EPIGRAFIA_STEP);
+      try {
+        const more = await epigrafiaDoLugar(usedName, limit);
+        if (seq !== cardRenderSeq || !slotEl.isConnected) return;
+        if (Array.isArray(more) && more.length > items.length) items = more;
+        else limit = EPIGRAFIA_MAX;
+      } catch (err) {
+        limit = EPIGRAFIA_MAX;
+      }
+      render();
+      if (cardEl) cardEl.scrollTop = prevScroll;
+    }, { root: cardEl || undefined });
+  };
+  render();
+}
+
+function fotoHistoricaItemHtml(item) {
+  const meta = [item.lugar_pt, item.data, item.criador].filter(Boolean).join(' · ');
+  const thumb = item.miniatura_url || item.imagem_url || '';
+  const link = item.item_url || item.imagem_url || '';
+  return `
+    <div style="border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--bg-app);">
+      ${thumb ? `<img data-mpc-foto-thumb="${escapeHtml(thumb)}" alt="${escapeHtml(item.titulo || 'Foto histórica')}"
+        loading="lazy" style="width:100%;height:110px;object-fit:cover;display:block;background:var(--bg-surface,#eee);"
+        onerror="this.style.display='none'" />` : ''}
+      <div style="padding:6px 8px;font-size:11.5px;line-height:1.35;">
+        <div style="font-weight:600;">${escapeHtml(item.titulo || 'Foto histórica')}</div>
+        ${meta ? `<div style="color:var(--map-muted);">${escapeHtml(meta)}</div>` : ''}
+        <div style="color:var(--map-muted);">Direitos: ${escapeHtml(item.direitos || 'não informados na fonte')}</div>
+        ${link ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer">registro na Library of Congress &#8599;</a>` : ''}
+      </div>
+    </div>`;
+}
+
+function hydrateFotoThumbs(slotEl, cardEl) {
+  const imgs = Array.from(slotEl.querySelectorAll('img[data-mpc-foto-thumb]'));
+  const load = (img) => {
+    if (!img.getAttribute('src')) img.src = img.getAttribute('data-mpc-foto-thumb') || '';
+  };
+  if (typeof IntersectionObserver === 'undefined') { imgs.forEach(load); return; }
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) { load(entry.target); observer.unobserve(entry.target); }
+    }
+  }, { root: cardEl || null, rootMargin: '220px 0px' });
+  imgs.forEach((img) => observer.observe(img));
+}
+
+async function hydrateFotosHistoricasSection(slotEl, cardEl, place, seq) {
+  if (!slotEl) return;
+  const names = placeSearchNames(place);
+  let usedName = '';
+  let total = 0;
+  let items = [];
+  try {
+    for (const name of names) {
+      const page = await fotosHistoricasBusca(name, FOTOS_HIST_PAGE, 0);
+      if (seq !== cardRenderSeq || !slotEl.isConnected) return;
+      if (page && page.total > 0) {
+        usedName = name;
+        total = Number(page.total) || 0;
+        items = Array.isArray(page.items) ? page.items : [];
+        break;
+      }
+    }
+  } catch (err) {
+    if (seq !== cardRenderSeq || !slotEl.isConnected) return;
+    const detalhe = err && err.message ? err.message : '';
+    slotEl.innerHTML = `
+      <div class="map-place-section">
+        <span class="map-place-sec-label">Fotos históricas do lugar</span>
+        <div class="map-aliases-text">${/falta o módulo|MoedasFotosMuseus\.ebapp/i.test(detalhe)
+          ? 'Indisponível: falta o módulo MoedasFotosMuseus.ebapp no tablet.'
+          : 'Não foi possível consultar as fotos históricas agora.'}</div>
+      </div>`;
+    return;
+  }
+  if (!total || !items.length) { slotEl.innerHTML = ''; return; }
+
+  const render = () => {
+    slotEl.innerHTML = `
+      <div class="map-place-section">
+        <span class="map-place-sec-label">Fotos históricas do lugar (${items.length} de ${total})</span>
+        <div class="map-aliases-text">
+          Fotografias Matson (Library of Congress) encontradas por “${escapeHtml(usedName)}”;
+          título original da foto, em inglês, como catalogado. Miniaturas carregam sob demanda (online);
+          direitos declarados em cada foto.
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;">
+          ${items.map(fotoHistoricaItemHtml).join('')}
+        </div>
+        ${items.length < total
+          ? buildAutoLoadSentinelHtml({ id: 'mpc-fotos-hist-more', text: `Carregando mais fotos (${total - items.length} restantes)…` })
+          : ''}
+      </div>`;
+    hydrateFotoThumbs(slotEl, cardEl);
+    bindAutoLoadSentinel(slotEl, '#mpc-fotos-hist-more', async () => {
+      if (seq !== cardRenderSeq) return;
+      const prevScroll = cardEl ? cardEl.scrollTop : 0;
+      try {
+        const page = await fotosHistoricasBusca(usedName, FOTOS_HIST_PAGE, items.length);
+        if (seq !== cardRenderSeq || !slotEl.isConnected) return;
+        const more = page && Array.isArray(page.items) ? page.items : [];
+        if (!more.length) total = items.length;
+        else items = items.concat(more);
+      } catch (err) {
+        total = items.length;
+      }
+      render();
+      if (cardEl) cardEl.scrollTop = prevScroll;
+    }, { root: cardEl || undefined });
+  };
+  render();
+}
+
 export function renderLocationInfoCard(cardEl, {
   place: rawPlace,
   relations = null,
@@ -1800,6 +2009,8 @@ export function renderLocationInfoCard(cardEl, {
     ${journeysHtml}
     ${aerialHtml}
     ${obPhotosHtml}
+    <div id="mpc-epigrafia-slot"></div>
+    <div id="mpc-fotos-historicas-slot"></div>
     ${googleMapsSectionHtml}
     ${aliasesHtml}
     ${variantsHtml}
@@ -1932,6 +2143,9 @@ export function renderLocationInfoCard(cardEl, {
 
   const occupationSlot = cardEl.querySelector('#mpc-occupation-slot');
   if (occupationSlot) hydrateOccupationSection(occupationSlot, place, seq);
+
+  hydrateEpigrafiaSection(cardEl.querySelector('#mpc-epigrafia-slot'), cardEl, place, seq);
+  hydrateFotosHistoricasSection(cardEl.querySelector('#mpc-fotos-historicas-slot'), cardEl, place, seq);
 
   const obStrip = cardEl.querySelector('#mpc-ob-photos-strip');
   if (obStrip && obPhotos.length) {

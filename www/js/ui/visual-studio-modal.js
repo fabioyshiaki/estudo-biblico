@@ -118,6 +118,10 @@ import { renderMarMortoTab } from './visual-studio-mar-morto.js';
 import { renderConsultaTab } from './visual-studio-consulta.js';
 import { renderSankeyTab } from './visual-studio-sankey.js';
 import {
+  renderEpigrafiaTab, renderMoedasFotosTab, renderEstradasTab,
+  renderChristianPureTab, renderLexicosUbsTab
+} from './visual-studio-fontes-novas.js';
+import {
   registerOverflowAreaProvider,
   unregisterOverflowAreaProvider
 } from './shell-menus.js';
@@ -129,13 +133,15 @@ let activeModalClose = null;
 // da 2ª caixa continua aparecendo pelo onRefresh do plugin (recarrega a base).
 const STATIC_CURATED_TABS = new Set([
   'feasts', 'converter', 'harmony', 'parables', 'miracles', 'prophecies', 'semantic',
-  'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey'
+  'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
+  'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs'
 ]);
 
 const PLUGIN_TABS = new Set([
   'macula', 'arcs', 'translations', 'atlas', 'feasts', 'converter', 'semantic',
   'harmony', 'parables', 'miracles', 'prophecies', 'sacrifices',
-  'mandamentos', 'marmorto', 'consulta', 'sankey'
+  'mandamentos', 'marmorto', 'consulta', 'sankey',
+  'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs'
 ]);
 
 function getPreferredBibleLabel(bible) {
@@ -234,7 +240,8 @@ export function openVisualStudioModal({
   const VALID_TABS = [
     'words', 'macula', 'translations', 'atlas', 'arcs', 'compare', 'xray', 'cooc', 'numq',
     'harmony', 'parables', 'miracles', 'prophecies', 'feasts', 'converter', 'semantic',
-    'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey'
+    'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
+    'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs'
   ];
 
   const savedMem = restoreMemory ? getWorkspaceState('visual_studio') : null;
@@ -412,6 +419,11 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="marmorto" title="${tabHint}">Mar Morto</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="consulta" title="${tabHint}">Consulta e Alinhamentos</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="sankey" title="${tabHint}">Sankey de Seções</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="epigrafia" title="${tabHint}">Epigrafia Antiga</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="moedas-fotos" title="${tabHint}">Moedas, Fotos e Museus</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="estradas" title="${tabHint}">Estradas e Lugares Antigos</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="christian-pure" title="${tabHint}">Christian Pure</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="lexicos-ubs" title="${tabHint}">Léxicos da Natureza (UBS)</button>
     </nav>
 
     <main class="vs-body" id="vs-body"></main>
@@ -1032,7 +1044,12 @@ function navigateFromPlugin(pos) {
       mandamentos: 'Os 613 Mandamentos — conceitos em português, texto da ARC',
       marmorto: 'Manuscritos do Mar Morto — rolos inteiros, variantes alinhadas à ARC e glosa pt-BR',
       consulta: 'Consulta e Alinhamentos — JFA11 alinhada ao SBLGNT e ULT/UST de consulta (ARC é o padrão)',
-      sankey: 'Sankey de Seções — como 20 traduções dividem cada livro em perícopes'
+      sankey: 'Sankey de Seções — como 20 traduções dividem cada livro em perícopes',
+      epigrafia: 'Epigrafia Antiga — inscrições do IIP (CC BY-NC) e do EDH (CC BY-SA), licença por item',
+      'moedas-fotos': 'Moedas, Fotos e Museus — ODbL, Matson sem restrições conhecidas (não é CC0) e museus CC0',
+      estradas: 'Estradas e Lugares Antigos — Itiner-e com certeza por segmento e lugares do Pleiades',
+      'christian-pure': 'Christian Pure — conjuntos com rótulo de modelo/inferência e licença sempre visíveis',
+      'lexicos-ubs': 'Léxicos da Natureza (UBS) — fauna, flora e realia com passagens'
     };
     if (staticTitles[activeHubTab]) {
       subtitleEl.textContent = staticTitles[activeHubTab];
@@ -2274,6 +2291,51 @@ function navigateFromPlugin(pos) {
         initialBook,
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('sankey')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+    }
+
+    if (activeHubTab === 'epigrafia') {
+      activePluginCleanup = renderEpigrafiaTab(bodyEl, {
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('epigrafia')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+    }
+
+    if (activeHubTab === 'moedas-fotos') {
+      activePluginCleanup = renderMoedasFotosTab(bodyEl, {
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('moedas-fotos')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+    }
+
+    if (activeHubTab === 'estradas') {
+      activePluginCleanup = renderEstradasTab(bodyEl, {
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('estradas')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+    }
+
+    if (activeHubTab === 'christian-pure') {
+      activePluginCleanup = renderChristianPureTab(bodyEl, {
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('christian-pure')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+    }
+
+    if (activeHubTab === 'lexicos-ubs') {
+      activePluginCleanup = renderLexicosUbsTab(bodyEl, {
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('lexicos-ubs')
       }) || null;
       applyPendingScrollIfAny();
       return;

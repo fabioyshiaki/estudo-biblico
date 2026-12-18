@@ -8,6 +8,7 @@ import { ensureCompanionStyles } from '../formats/companion-dicts.js';
 import { getCatenaPage, getCatenaManifesto, translateCatenaCitation, getCachedCatenaTranslation } from '../formats/catena-service.js';
 import { ebappMissingMessage } from '../formats/ebapp.js';
 import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
+import { mountUnfoldingWordSection } from './unfoldingword-section.js';
 
 const SHORT_BOOK_ABBR = [
   '',
@@ -531,6 +532,7 @@ export async function renderCommentaryView({
       callbacks.onOpenSources();
     });
     mountCatenaSection(container, book, chapter, verse);
+    mountUnfoldingWordSection(container, book, chapter, verse);
     notifyMeta(null, book, chapter, verse);
     return;
   }
@@ -643,7 +645,10 @@ export async function renderCommentaryView({
     const rootEl = container.querySelector('.cmt-reader');
     if (rootEl) {
       bindCommentaryEvents(rootEl, mod, book, chapter, verse);
-      if (!effectiveShowIntro) mountCatenaSection(rootEl, book, chapter, verse);
+      if (!effectiveShowIntro) {
+        mountCatenaSection(rootEl, book, chapter, verse);
+        mountUnfoldingWordSection(rootEl, book, chapter, verse);
+      }
       centerActiveChipHorizontally(rootEl);
 
       if (entries.some((e) => e.hasImages)) {

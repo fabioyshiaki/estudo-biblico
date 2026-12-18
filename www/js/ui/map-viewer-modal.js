@@ -465,6 +465,13 @@ export function openMapViewerModal({
 
   const toolsCtrl = createMapToolsController({
     getLeafletMap: () => leafletMap,
+    isGoogleActive: () => googleActive,
+    // Estradas recarregam ao mover o mapa: só o menu de camadas (legenda/
+    // contagem) precisa redesenhar, nunca a ficha do lugar aberta.
+    onRoadsStateChanged: () => {
+      if (isClosed) return;
+      if (showLayersPopover) renderLayersPopover();
+    },
     getMainAreaEl: () => document.getElementById('map-main-area'),
     onStateChanged: () => {
       if (isClosed) return;
@@ -2392,6 +2399,27 @@ function renderShell() {
       );
     }).join('');
 
+    const roadsOn = toolsCtrl.isRomanRoadsVisible();
+    const roadsStatus = toolsCtrl.getRomanRoadsStatus();
+    const roadsNoteHtml = roadsOn ? `
+      <div class="map-layer-note">
+        <div><span style="display:inline-block;width:22px;border-top:3px solid #92400e;vertical-align:middle;"></span>
+          Traçado certo</div>
+        <div><span style="display:inline-block;width:22px;border-top:3px dashed #d97706;vertical-align:middle;"></span>
+          Traçado conjecturado (a maioria dos segmentos da fonte)</div>
+        <div><span style="display:inline-block;width:22px;border-top:3px dotted #6b7280;vertical-align:middle;"></span>
+          Traçado hipotético</div>
+        <div>Estradas romanas: Itiner-e (CC BY 4.0), só nas camadas OpenStreetMap/Esri/DARE (Leaflet).
+        ${googleActive ? '<strong>No Google a camada fica ligada, mas só aparece ao voltar a uma camada Leaflet.</strong>' : ''}
+        ${roadsStatus.loading ? 'Carregando segmentos da área visível…'
+          : roadsStatus.error ? `<strong>${escapeHtml(roadsStatus.error)}</strong>`
+          : `${roadsStatus.count} segmento(s) desenhado(s) na área visível${roadsStatus.truncated
+              ? ` — <strong>limite de ${roadsStatus.limit} segmentos atingido: aproxime o mapa para ver o restante da área</strong>`
+              : ''}. Ao mover ou ampliar o mapa, a camada recarrega a nova área.`}
+        </div>
+      </div>
+    ` : '';
+
     const googleExtrasHtml = googleActive ? `
       <div class="map-layers-heading" style="margin-top:6px;">Google Maps</div>
       <button type="button" class="map-layer-opt" id="map-google-streetview"><span>Street View no local focado</span></button>
@@ -2437,6 +2465,11 @@ function renderShell() {
       <div class="map-water-sublist" id="map-water-sublist">
         ${waterSubBtns}
       </div>
+      <button type="button" class="map-layer-opt${roadsOn ? ' is-active' : ''}" id="map-toggle-roman-roads">
+        <span>${roadsOn ? '&#9745;' : '&#9744;'}</span>
+        <span>Estradas romanas (Itiner-e)</span>
+      </button>
+      ${roadsNoteHtml}
     `;
 
     pop.querySelectorAll('[data-base-layer]').forEach((optBtn) => {
@@ -2530,6 +2563,10 @@ function renderShell() {
 
     pop.querySelector('#map-toggle-water-bodies')?.addEventListener('click', () => {
       toolsCtrl.toggleWaterBodies();
+    });
+
+    pop.querySelector('#map-toggle-roman-roads')?.addEventListener('click', () => {
+      toolsCtrl.toggleRomanRoads();
     });
 
     pop.querySelectorAll('[data-water-cat]').forEach((catBtn) => {

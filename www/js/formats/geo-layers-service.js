@@ -471,6 +471,7 @@ export function getSavedGeoLayersPrefs() {
     showRoads: false,
     roadsEra: 'all', // 'all' | 'ot' | 'nt'
     showWaterBodies: false,
+    showRomanRoads: false,
     waterCategories: { ...DEFAULT_WATER_CAT_PREFS },
     showLinkedAreas: false,
     activeJourneyIds: []
@@ -491,6 +492,7 @@ export function getSavedGeoLayersPrefs() {
       showRoads: Boolean(parsed && parsed.showRoads),
       roadsEra: (parsed && (parsed.roadsEra === 'ot' || parsed.roadsEra === 'nt')) ? parsed.roadsEra : 'all',
       showWaterBodies: Boolean(parsed && parsed.showWaterBodies),
+      showRomanRoads: Boolean(parsed && parsed.showRomanRoads),
       waterCategories: normalizeWaterCategoriesMap(parsed && parsed.waterCategories),
       showLinkedAreas: false,
       activeJourneyIds: Array.isArray(parsed && parsed.activeJourneyIds)

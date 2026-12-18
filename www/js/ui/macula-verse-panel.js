@@ -86,6 +86,11 @@ import {
   getRenderizacoesDoStrong,
   buscarLexemasPorPortugues
 } from '../formats/renderizacoes-pt-service.js';
+import {
+  createFontesNovasSections,
+  FONTES_NOVAS_SOURCES,
+  FONTES_NOVAS_SECTIONS
+} from './fontes-novas-sections.js';
 
 // Design 1 aprovado por Fabio em 16/12/2026 ("design 1, pode
 // aplicar"): o Texto Original é dividido em aplicações dentro da
@@ -133,6 +138,12 @@ const MAC_HIERARCHY = {
     ] },
     { id: 'dicionario', label: 'Significado e campos semânticos', sources: [
       { sourceId: 'clear_bible', clearMode: 'significado' }
+    ] },
+    // Fontes novas (18/12/2026): dicionário semântico UBS da
+    // palavra selecionada (módulo .ebapp; português oficial da
+    // UBS, não necessariamente a ARC — declarado na seção).
+    { id: 'ubs-dicionario', label: 'Dicionário semântico UBS', sources: [
+      { sourceId: 'ubs_open_license', clearMode: 'ubs-dicionario' }
     ] },
     { id: 'raizes', label: 'Raízes e derivados (BDB)', sources: [
       { sourceId: 'openscriptures_hebrew_lexicon', subTab: 'verse' }
@@ -229,6 +240,23 @@ const MAC_HIERARCHY = {
       { sourceId: 'stepbible_data', subTab: 'criticism' },
       { sourceId: 'bibcrit', subTab: '' }
     ] },
+    // Fontes novas (18/12/2026), módulos .ebapp lidos sob demanda:
+    // HOTTP só do AT; CNTR só do NT canônico; Orientais nos dois
+    // testamentos; morfologia da LXX de Rahlfs (AT + deuterocanônicos
+    // do módulo) aqui em Variantes, sem duplicar a Septuaginta
+    // CenterBLC de Fontes Originais/recensões (outra fonte).
+    { id: 'ubs-hottp', label: 'HOTTP — crítica textual (UBS)', scope: 'at', sources: [
+      { sourceId: 'ubs_open_license', clearMode: 'ubs-hottp' }
+    ] },
+    { id: 'cntr', label: 'Manuscritos antigos (CNTR)', scope: 'nt-canon', sources: [
+      { sourceId: 'cntr_manuscritos', clearMode: 'cntr' }
+    ] },
+    { id: 'orientais', label: 'Versões Orientais', sources: [
+      { sourceId: 'versoes_orientais', clearMode: 'orientais' }
+    ] },
+    { id: 'lxx-morfologia', label: 'Septuaginta de Rahlfs — morfologia', scope: 'lxx', sources: [
+      { sourceId: 'lxx_morfologia', clearMode: 'lxx-morfologia' }
+    ] },
     { id: 'recensoes', label: 'Recensões da Septuaginta', sources: [
       { sourceId: 'centerblc_lxx', subTab: '' }
     ] },
@@ -254,9 +282,30 @@ const MAC_FONTES_SOURCE_SECTION = {
   centerblc_n1904: 'fonte-n1904'
 };
 
+// Escopo por livro das seções de módulo: 'at' = 1–39 (HOTTP),
+// 'nt-canon' = 40–66 (CNTR), 'lxx' = AT + deuterocanônicos que o
+// módulo LXXMorfologia cobre (67–74 no mapa do serviço).
+function macSectionScopeOk(sf, book = 0) {
+  const b = Number(book) || 0;
+  if (!sf || !sf.scope) return true;
+  if (sf.scope === 'at') return b >= 1 && b <= 39;
+  if (sf.scope === 'nt-canon') return b >= 40 && b <= 66;
+  if (sf.scope === 'lxx') return (b >= 1 && b <= 39) || (b >= 67 && b <= 74);
+  return true;
+}
+
 function macSubFunctionsFor(fnId, isNT, book = 0) {
   return (MAC_HIERARCHY[fnId] || []).filter((sf) => (!sf.ntOnly || isNT)
-    && (!sf.revelationOnly || Number(book) === 66));
+    && (!sf.revelationOnly || Number(book) === 66)
+    && macSectionScopeOk(sf, book));
+}
+
+// Fonte de seção de módulo .ebapp (retórica, renderizações, fontes
+// novas): tela própria, sem painel externo e sem macula_bible.db.
+function isModuleSectionSource(sourceId) {
+  return sourceId === RETORICA_SOURCE_ID
+    || sourceId === RENDER_PT_SOURCE_ID
+    || Boolean(FONTES_NOVAS_SOURCES[sourceId]);
 }
 
 function macFindSubFunction(fnId, subId, isNT, book = 0) {
@@ -273,6 +322,24 @@ function macEntryFor({ sourceId = '', tab = '', subTab = '', focusSection = '', 
   // salva, menu ou fonte) cai na aplicação própria.
   if (subFunctionId === 'renderizacoes-pt' || sourceId === RENDER_PT_SOURCE_ID) {
     return { functionId: 'renderizacoes', subFunctionId: 'renderizacoes-pt' };
+  }
+  // Fontes novas: seção/fonte cai na aplicação dela; fora do escopo
+  // do livro (ex.: CNTR no AT, HOTTP no NT) cai na primeira seção
+  // da aplicação, sem tela morta.
+  const fontesNova = FONTES_NOVAS_SECTIONS[subFunctionId]
+    || Object.entries(FONTES_NOVAS_SECTIONS)
+      .filter(([, info]) => info.sourceId === sourceId)
+      .map(([id, info]) => ({ id, ...info }))
+      .find((info) => !functionId || info.functionId === functionId)
+    || null;
+  if (fontesNova) {
+    const secaoId = fontesNova.id || subFunctionId;
+    const sf = (MAC_HIERARCHY[fontesNova.functionId] || []).find((x) => x.id === secaoId);
+    if (sf && macSectionScopeOk(sf, book)) {
+      return { functionId: fontesNova.functionId, subFunctionId: secaoId };
+    }
+    const primeira = macSubFunctionsFor(fontesNova.functionId, isNT, book)[0];
+    return { functionId: fontesNova.functionId, subFunctionId: primeira ? primeira.id : '' };
   }
   // Interlinear de fonte no original mora em Fontes Originais —
   // exceto os destinos próprios dessas fontes (crítica, recensões,
@@ -1638,6 +1705,13 @@ export function openMaculaVersePanel({
   let acaiState = { loading: false, entidades: null, versiculos: null, error: null };
   let retoricaState = { loading: false, dados: null, error: null };
   let renderPtState = { chave: '', loading: false, rows: null, error: null, busca: '', buscaRows: null, buscaLoading: false };
+  // Seções das fontes novas (UBS/CNTR/Orientais/LXX Rahlfs): estado
+  // próprio em fontes-novas-sections.js, redesenha pelo render().
+  const fontesNovas = createFontesNovasSections({
+    escapeHtml,
+    formatReference,
+    onUpdate: () => { if (!destroyed) render(); }
+  });
   let loading = true;
   let selectedTokenIdx = sharedState && Number.isFinite(Number(sharedState.selectedTokenIdx)) ? Math.max(0, Number(sharedState.selectedTokenIdx)) : 0;
   function syncSharedSelection() { if (sharedState) sharedState.selectedTokenIdx = selectedTokenIdx; }
@@ -1868,6 +1942,9 @@ export function openMaculaVersePanel({
     if (activeFunction === 'palavra') {
       avail.interlinear = true;
       avail.dicionario = true;
+      // Dicionário UBS é módulo externo: a seção existe mesmo sem
+      // macula_bible.db e lê o módulo só ao abrir (como ACAI).
+      avail['ubs-dicionario'] = true;
       avail.buscar = true;
       avail['pesquisa-bdb'] = Boolean(findExternalDbById('openscriptures_hebrew_lexicon'));
     } else if (activeFunction === 'fontes-originais') {
@@ -1898,6 +1975,14 @@ export function openMaculaVersePanel({
     } else if (activeFunction === 'variantes') {
       avail.recensoes = Boolean(findExternalDbById('centerblc_lxx'));
       avail.sinopse = Boolean(findExternalDbById('centerblc_n1904'));
+      // Fontes novas são módulos externos: a seção aparece mesmo
+      // sem macula_bible.db; sem conteúdo na passagem ela diz
+      // "nenhuma..." e sem o módulo mostra o aviso de download.
+      // O escopo por livro (HOTTP/CNTR/LXX) já filtra a lista.
+      avail['ubs-hottp'] = true;
+      avail.cntr = true;
+      avail.orientais = true;
+      avail['lxx-morfologia'] = true;
     }
     return avail;
   }
@@ -2007,6 +2092,7 @@ export function openMaculaVersePanel({
     if (sourceId === RETORICA_SOURCE_ID) return b === 66;
     // Módulo .ebapp lido sob demanda; ausência vira aviso na seção.
     if (sourceId === RENDER_PT_SOURCE_ID) return true;
+    if (FONTES_NOVAS_SOURCES[sourceId]) return true;
     return Boolean(findExternalDbById(sourceId));
   }
 
@@ -2027,6 +2113,11 @@ export function openMaculaVersePanel({
     }
     if (cleanId === RENDER_PT_SOURCE_ID) {
       activeSourceId = RENDER_PT_SOURCE_ID;
+      render();
+      return;
+    }
+    if (FONTES_NOVAS_SOURCES[cleanId]) {
+      activeSourceId = cleanId;
       render();
       return;
     }
@@ -2185,7 +2276,7 @@ export function openMaculaVersePanel({
       else if (sf0 && sf0.sources.length) activeSourceId = sf0.sources[0].sourceId;
     }
 
-    if (activeSourceId !== 'clear_bible' && activeSourceId !== RETORICA_SOURCE_ID && activeSourceId !== RENDER_PT_SOURCE_ID) {
+    if (activeSourceId !== 'clear_bible' && !isModuleSectionSource(activeSourceId)) {
       const targetExt = findExternalDbById(activeSourceId);
       if (targetExt) {
         const entry0 = subFunctionSourceEntry(activeSourceId);
@@ -2201,7 +2292,7 @@ export function openMaculaVersePanel({
         return;
       }
       activeSourceId = 'clear_bible';
-    } else if (activeSourceId !== RETORICA_SOURCE_ID && activeSourceId !== RENDER_PT_SOURCE_ID && (!bundle || !bundle.available) && externalDbs.some((d) => !MAC_EXCLUDED_SOURCE_IDS.has(d.projectId))) {
+    } else if (!isModuleSectionSource(activeSourceId) && (!bundle || !bundle.available) && externalDbs.some((d) => !MAC_EXCLUDED_SOURCE_IDS.has(d.projectId))) {
       activeSourceId = externalDbs.find((d) => !MAC_EXCLUDED_SOURCE_IDS.has(d.projectId)).projectId;
       const entry1 = subFunctionSourceEntry(activeSourceId);
       const initSub = pendingInitialSubTab || (entry1 ? (entry1.subTab || '') : '');
@@ -3280,8 +3371,7 @@ export function openMaculaVersePanel({
     const sf = currentSubFunction();
     if (!sf || !sf.sources.length) return '';
     const entries = sf.sources
-      .filter((e) => (e.sourceId === 'clear_bible' || e.sourceId === RETORICA_SOURCE_ID
-        || e.sourceId === RENDER_PT_SOURCE_ID)
+      .filter((e) => (e.sourceId === 'clear_bible' || isModuleSectionSource(e.sourceId))
         ? true : findExternalDbById(e.sourceId));
     if (!entries.length) return '';
     const pills = entries.map((e) => {
@@ -3298,6 +3388,10 @@ export function openMaculaVersePanel({
       if (e.sourceId === RENDER_PT_SOURCE_ID) {
         const tip = 'Renderizações em português por lexema — bcv-commons/lexeme-alignments (CC0), 9 edições agrupadas, módulo RenderizacoesPT.ebapp; não é a ARC';
         return `<button type="button" class="mac-src-pill${isAct ? ' is-active' : ''}" style="--src-col:var(--accent, #274c77);" data-mac-fn-source="${RENDER_PT_SOURCE_ID}" title="${escapeHtml(tip)}"><span>Traduções em português</span><span class="mac-src-pill-tag">CC0</span></button>`;
+      }
+      const fonteNova = FONTES_NOVAS_SOURCES[e.sourceId];
+      if (fonteNova) {
+        return `<button type="button" class="mac-src-pill${isAct ? ' is-active' : ''}" style="--src-col:var(--accent, #274c77);" data-mac-fn-source="${escapeHtml(e.sourceId)}" title="${escapeHtml(fonteNova.tip)}"><span>${escapeHtml(fonteNova.label)}</span><span class="mac-src-pill-tag">${escapeHtml(fonteNova.tag)}</span></button>`;
       }
       const db = findExternalDbById(e.sourceId);
       const col = (db && db.accentColor) || '#0284c7';
@@ -3520,6 +3614,12 @@ export function openMaculaVersePanel({
     if (mode === 'acai') return buildAcaiSectionHtml();
     if (mode === 'retorica-apocalipse') return buildRetoricaSectionHtml();
     if (mode === 'renderizacoes-pt') return buildRenderizacoesPtSectionHtml();
+    if (FONTES_NOVAS_SECTIONS[mode]) {
+      const tok = bundle && bundle.tokens
+        ? (bundle.tokens[selectedTokenIdx] || bundle.tokens[0] || null)
+        : null;
+      return fontesNovas.build(mode, { book: b, chapter: c, verse: v, token: tok });
+    }
     if (mode === 'critica') {
       return isNT
         ? buildClearBibleCriticismSectionHtml(bundle && bundle.editionDiff)
@@ -3531,28 +3631,36 @@ export function openMaculaVersePanel({
   function render() {
     if (destroyed) return;
     if (!loading) ensureOpenSectionVisible();
-    const isRetoricaActive = activeSourceId === RETORICA_SOURCE_ID || activeSourceId === RENDER_PT_SOURCE_ID;
+    const isRetoricaActive = isModuleSectionSource(activeSourceId);
     const isExternalActive = activeSourceId !== 'clear_bible' && !isRetoricaActive;
     const hasClearBible = Boolean(bundle && bundle.available);
     // ACAI (módulo externo) conta como conteúdo de Frase e Discurso mesmo sem
     // macula_bible.db instalado (banco local traduzido, padrão ARC).
     // Fontes Originais e Renderizações também têm tela própria sem
     // ele (fonte instalada / módulo .ebapp sob demanda).
+    // Palavra e Variantes também têm seção de módulo (UBS/CNTR/
+    // Orientais/LXX): a lista de seções aparece mesmo sem
+    // macula_bible.db, como ACAI/retórica em Frase e Discurso; a
+    // seção Clear-Bible sem a base continua mostrando o aviso dela.
     const hasAnyDb = hasClearBible || externalDbs.length > 0
       || activeFunction === 'frase'
       || activeFunction === 'fontes-originais'
-      || activeFunction === 'renderizacoes';
+      || activeFunction === 'renderizacoes'
+      || activeFunction === 'palavra'
+      || activeFunction === 'variantes';
     const refTitle = isExternalActive ? extCtrl.getActiveRefLabel() : formatReference(b, c, v);
 
     const headerSub = isExternalActive
       ? extCtrl.getHeaderSubtitle()
-      : (activeSourceId === RENDER_PT_SOURCE_ID
+      : (FONTES_NOVAS_SOURCES[activeSourceId]
+        ? FONTES_NOVAS_SOURCES[activeSourceId].subtitle
+        : (activeSourceId === RENDER_PT_SOURCE_ID
         ? 'Traduções em português agrupadas (não é a ARC) • bcv-commons, CC0'
         : (activeSourceId === RETORICA_SOURCE_ID
         ? 'Análise computacional por unidade narrativa (Osborne) • Ziemińska 2026, CC BY 4.0'
         : (hasClearBible
           ? `${bundle.testament === 'OT' ? 'Antigo Testamento (Hebraico/Aramaico • WLC)' : `Novo Testamento (Grego • ${bundle.edition})`} • ${bundle.tokens.length} unidade(s)`
-          : 'Análise do Texto Original (66 livros off-line)')));
+          : 'Análise do Texto Original (66 livros off-line)'))));
 
     const sectionListHtml = hasAnyDb ? buildSectionListHtml() : '';
     const openSectionHeaderHtml = hasAnyDb && overflowView !== 'fontes' ? buildOpenSectionHeaderHtml() : '';
@@ -3582,7 +3690,7 @@ export function openMaculaVersePanel({
       bodyHtml = `${sacrificesRedirectHtml}${buildInstalledSourcesHtml()}`;
     } else if (isExternalActive) {
       bodyHtml = `${sacrificesRedirectHtml}${trHtml}${extCtrl.renderBodyHtml()}`;
-    } else if (!hasClearBible && !(currentSubFunction() && ['acai', 'retorica-apocalipse', 'renderizacoes-pt'].includes(currentSubFunction().id))) {
+    } else if (!hasClearBible && !(currentSubFunction() && (['acai', 'retorica-apocalipse', 'renderizacoes-pt'].includes(currentSubFunction().id) || FONTES_NOVAS_SECTIONS[currentSubFunction().id]))) {
       bodyHtml = `
         <div class="mac-card mac-card--accent">
           <div class="mac-card-title">Base do Texto Original (<code>macula_bible.db</code>) ainda não instalada</div>
@@ -3699,6 +3807,12 @@ export function openMaculaVersePanel({
       renderPtState = { chave: '', loading: false, rows: null, error: null, busca: '', buscaRows: null, buscaLoading: false };
       render();
     });
+    backdrop.querySelectorAll('[data-fn-retry]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        fontesNovas.retry(btn.getAttribute('data-fn-retry') || '');
+        render();
+      });
+    });
     const runRenderPtBusca = () => {
       const input = backdrop.querySelector('#mac-renderpt-busca');
       const termo = input ? String(input.value || '').trim() : '';
@@ -3793,7 +3907,7 @@ export function openMaculaVersePanel({
 
     // Botões de rodapé (IA com Grounding e Copiar Dados) sensíveis à Fonte/Autor ativo
     backdrop.querySelector('#mac-btn-copy-grounding')?.addEventListener('click', async () => {
-      const txt = (activeSourceId !== 'clear_bible' && activeSourceId !== RETORICA_SOURCE_ID && activeSourceId !== RENDER_PT_SOURCE_ID)
+      const txt = (activeSourceId !== 'clear_bible' && !isModuleSectionSource(activeSourceId))
         ? await extCtrl.buildAiGrounding()
         : await buildMaculaAiGroundingText(b, c, v, { edition: activeEdition });
       if (!txt) return;
@@ -3802,7 +3916,7 @@ export function openMaculaVersePanel({
     });
 
     backdrop.querySelector('#mac-btn-send-ai')?.addEventListener('click', async () => {
-      const isExt = activeSourceId !== 'clear_bible' && activeSourceId !== RETORICA_SOURCE_ID && activeSourceId !== RENDER_PT_SOURCE_ID;
+      const isExt = activeSourceId !== 'clear_bible' && !isModuleSectionSource(activeSourceId);
       const grounding = isExt
         ? await extCtrl.buildAiGrounding()
         : await buildMaculaAiGroundingText(b, c, v, { edition: activeEdition });
@@ -3898,7 +4012,7 @@ export function openMaculaVersePanel({
       }
     });
 
-    if (activeSourceId !== 'clear_bible' && activeSourceId !== RETORICA_SOURCE_ID && activeSourceId !== RENDER_PT_SOURCE_ID) {
+    if (activeSourceId !== 'clear_bible' && !isModuleSectionSource(activeSourceId)) {
       extCtrl.bindEvents(backdrop);
       return;
     }
@@ -4103,6 +4217,17 @@ export function openMaculaVersePanel({
         activeSourceId = 'clear_bible';
         if (activeSubFunction === 'retorica-apocalipse') activeSubFunction = 'arvore';
       }
+      // Seção de módulo fora do escopo do novo livro (HOTTP no NT,
+      // CNTR no AT, LXX no NT): volta para a primeira seção da
+      // aplicação, sem pintar a seção errada na passagem nova.
+      if (!macFindSubFunction(activeFunction, activeSubFunction, isNT, b)) {
+        const primeira = macSubFunctionsFor(activeFunction, isNT, b)[0];
+        activeSubFunction = primeira ? primeira.id : '';
+        if (FONTES_NOVAS_SOURCES[activeSourceId]
+          && !(primeira && primeira.sources.some((e) => e.sourceId === activeSourceId))) {
+          activeSourceId = 'clear_bible';
+        }
+      }
       activeEdition = isNT ? 'SBLGNT' : 'WLC';
       selectedTokenIdx = 0;
       highlightedParticipantRef = '';
@@ -4116,7 +4241,7 @@ export function openMaculaVersePanel({
         extCtrl.state.viewChapter = nc;
         extCtrl.state.viewVerse = nv;
       }
-      if (activeSourceId !== 'clear_bible' && activeSourceId !== RETORICA_SOURCE_ID && activeSourceId !== RENDER_PT_SOURCE_ID && extCtrl && typeof extCtrl.reloadCurrent === 'function') {
+      if (activeSourceId !== 'clear_bible' && !isModuleSectionSource(activeSourceId) && extCtrl && typeof extCtrl.reloadCurrent === 'function') {
         extCtrl.reloadCurrent({ preserveSelection: false });
       } else {
         loadBundle();
