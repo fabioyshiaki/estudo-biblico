@@ -5,8 +5,6 @@
  *   coordenada com os lugares do módulo GeografiaBiblica. Proximidade
  *   NÃO é identificação: o cruzamento guarda distância, faixa e
  *   ambiguidade, e a tela declara isso.
- * - InscricoesAntigas.ebapp — 24 inscrições antigas traduzidas pt-BR no
- *   padrão ARC (fonte CC BY-NC 4.0: uso não comercial, com atribuição).
  * Leitura somente leitura via ebapp.js; sem módulo, erro honesto em
  * pt-BR com arquivo e pasta. Nomes originais em inglês ficam só como
  * busca/procedência — exibição é pt-BR.
@@ -199,32 +197,3 @@ export function getOccupationForPlace(datasetIndex) {
   };
 }
 
-// ---------------------------------------------------------------------
-// Inscrições Antigas
-// ---------------------------------------------------------------------
-
-let inscricoesPromise = null;
-
-export function loadInscricoes() {
-  if (inscricoesPromise) return inscricoesPromise;
-  inscricoesPromise = loadEbAppJson('inscricoes-antigas', 'dados')
-    .then((payload) => {
-      const inscricoes = Array.isArray(payload && payload.inscricoes)
-        ? payload.inscricoes : [];
-      for (const insc of inscricoes) {
-        const origem = insc.origemBusca || {};
-        insc._buscaKey = ponto6SearchKey([
-          insc.titulo, insc.sitio, insc.objeto, insc.lingua, insc.data,
-          origem.inscription, origem.site,
-          ...(Array.isArray(insc.referenciasBiblicas)
-            ? insc.referenciasBiblicas.map((r) => r.referencia) : [])
-        ].filter(Boolean).join(' '));
-      }
-      return { meta: (payload && payload.meta) || {}, inscricoes };
-    })
-    .catch((err) => {
-      inscricoesPromise = null;
-      throw err;
-    });
-  return inscricoesPromise;
-}

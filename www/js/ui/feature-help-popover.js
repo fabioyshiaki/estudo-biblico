@@ -355,17 +355,6 @@ export const FEATURE_HELP_CATALOG = Object.freeze({
     ],
     tip: 'Filtre "Negativos" + "Êxodo" para revisar as proibições do Êxodo.'
   },
-  vs_inscricoes: {
-    category: 'Estúdio Visual',
-    title: 'Inscrições Antigas',
-    summary: '24 inscrições da Idade do Ferro (Siloé, Ketef Hinnom, Laquis, Arad, estela de Mesa, Deir Alla) traduzidas em português no padrão ARC, do módulo InscricoesAntigas.ebapp (CC BY-NC 4.0, uso não comercial).',
-    features: [
-      'Tradução corrida, texto diplomático com sinais danificados/restaurados e transliteração.',
-      'Morfologia palavra a palavra e sintaxe nas 17 inscrições em que a fonte a traz.',
-      'Referências da ARC tocáveis, abrindo na Bíblia pela regra do painel.'
-    ],
-    tip: 'Abra a Inscrição de Siloé e toque em 2Rs 20:20 para ver o relato de Ezequias.'
-  },
   vs_feasts: {
     category: 'Estúdio Visual',
     title: 'Calendário & Festas Bíblicas',

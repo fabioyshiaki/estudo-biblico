@@ -349,10 +349,6 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
         desc: 'Sistema Sacrificial Bíblico como aba do Estúdio Visual, no padrão interativo das outras ferramentas: Versículo Atual (prescrições e conexões AT ↔ NT), Tipos & Ritos, Consultor com filtros, Calculadora, Relatos & Períodos e Contexto (Mishná, leis e arqueologia, mandamentos da Torá). Acoplado, as seções e os filtros ficam na 2ª caixa da barra superior; a etiqueta Sacrifícios no versículo abre direto nesta aba.'
       },
       {
-        name: '17. Inscrições Antigas',
-        desc: '24 inscrições da Idade do Ferro (Siloé, Ketef Hinnom, Laquis, Arad, Gezer, Kuntillet Ajrud, estela de Mesa e Deir Alla) do módulo baixável InscricoesAntigas.ebapp: tradução em português no padrão ARC, texto diplomático com sinais danificados e restaurados, transliteração, morfologia palavra a palavra, sintaxe quando a fonte traz e referências da ARC tocáveis. Fonte CC BY-NC 4.0 (uso não comercial, com atribuição). Sem o módulo no tablet, a aba avisa o arquivo e a pasta.'
-      },
-      {
         name: '14. Medidas, Moedas & Horários',
         desc: 'Conversor instantâneo de Comprimento, Área, Pesos, Volumes e Moedas bíblicas para unidades modernas, mais tabela de horas do dia, 3 vigílias hebraicas do AT e 4 vigílias romanas do NT.'
       }

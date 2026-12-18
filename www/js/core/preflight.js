@@ -51,7 +51,7 @@ import { ensureBiblePlacesLoaded } from '../formats/map-gazetteer.js';
 import { ensureAllGeoLayersLoaded } from '../formats/geo-layers-service.js';
 import { ensureAerialPhotosLoaded } from '../formats/aerial-photos-service.js';
 import { ensureXrefManifestLoaded } from '../formats/xref-service.js';
-import { ensureOccupationLoaded, loadInscricoes } from '../formats/ponto6-bancos.js';
+import { ensureOccupationLoaded } from '../formats/ponto6-bancos.js';
 import { getLibrarySummary, getLibraryFacets } from '../formats/library-service.js';
 import { getMaculaStatus } from '../formats/macula-service.js';
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -74,7 +74,6 @@ const EBAPP_KEYS = {
   'conteudo-visual': ['canon', 'converter', 'feasts', 'harmony', 'miracles', 'parables'],
   'introducoes-livros': ['dados'],
   'ocupacao-arqueologica': ['resumo', 'cruzamentos', 'sitios', 'fases'],
-  'inscricoes-antigas': ['dados'],
   'catena-patristica': ['manifesto'],
   'retorica-apocalipse': ['dados', 'manifesto'],
   'bibcrit-pt': ['dados', 'manifesto'],
@@ -411,7 +410,6 @@ async function runStartupPreflightOnce(hooks) {
     { name: 'Fotos Aéreas Históricas', run: async () => { if (!(await ensureAerialPhotosLoaded())) addProblem('warning', 'Fotos Aéreas', ebappMissingMessage('fotos-aereas')); } },
     { name: 'Referências Cruzadas', run: async () => { if (!(await ensureXrefManifestLoaded())) addProblem('warning', 'Referências Cruzadas', ebappMissingMessage('referencias-cruzadas')); } },
     { name: 'Ocupação Arqueológica', run: async () => { if (!(await ensureOccupationLoaded())) addProblem('warning', 'Ocupação Arqueológica', ebappMissingMessage('ocupacao-arqueologica')); } },
-    { name: 'Inscrições Antigas', run: async () => { await loadInscricoes().catch(() => addProblem('warning', 'Inscrições Antigas', ebappMissingMessage('inscricoes-antigas'))); } },
     {
       name: 'Biblioteca (índice e facetas)',
       run: async () => {
@@ -461,7 +459,6 @@ async function runStartupPreflightOnce(hooks) {
     ['semantic', 'Estúdio Visual · Índice Tópico de Nave'],
     ['sacrifices', 'Estúdio Visual · Sacrifícios'],
     ['mandamentos', 'Estúdio Visual · 613 Mandamentos'],
-    ['inscricoes', 'Estúdio Visual · Inscrições Antigas'],
     ['marmorto', 'Estúdio Visual · Mar Morto']
   ]) nav(label, () => hooks.openVisualStudio(tab));
   nav('Mapas', () => hooks.openWorkspace('maps'));
