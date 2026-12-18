@@ -81,6 +81,19 @@ export const DATA_PACKAGES_CATALOG = Object.freeze([
     recordsPath: 'topicos',
     ebappId: 'nave-topicos',
     normalize: normalizeNavePt
+  },
+  {
+    id: 'catena-patristica',
+    title: 'Catena Patrística (inglês — domínio público)',
+    description: 'Citações históricas ligadas a cada versículo: 104.745 citações únicas em inglês (traduções em domínio público da base HistoricalChristianFaith/Commentaries-Database; não é o original grego/latim), 116.082 ligações. Trechos protegidos/fair use ficaram fora e estão listados no manifesto do módulo. Módulo de Aplicações (.ebapp) instalado no tablet; aparece em Comentários como fonte especial paginada, com tradução para português sob demanda citação a citação e citação bíblica pelo texto exato da ARC. SHA-256 do arquivo: 2ae612ac50c356d37f2e396521bf3780199574c38b81ae561aa9e545878f0b98',
+    sourceUrl: 'https://github.com/HistoricalChristianFaith/Commentaries-Database',
+    license: 'Compilação e traduções em domínio público; excluidas por licença listadas no manifesto do módulo',
+    credit: 'HistoricalChristianFaith/Commentaries-Database',
+    sizeBytes: 130416640,
+    recordCount: 104745,
+    format: 'ebapp',
+    ebappId: 'catena-patristica',
+    sha256: '2ae612ac50c356d37f2e396521bf3780199574c38b81ae561aa9e545878f0b98'
   }
 ]);
 

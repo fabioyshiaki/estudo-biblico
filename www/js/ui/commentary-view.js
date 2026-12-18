@@ -5,6 +5,8 @@ import { appLogger } from '../core/logger.js';
 import { myswordCommentaryAdapter } from '../formats/mysword-commentary.js';
 import { resolveDictionaryImageUrl } from '../formats/media-cache.js';
 import { ensureCompanionStyles } from '../formats/companion-dicts.js';
+import { getCatenaPage, getCatenaManifesto, translateCatenaCitation, getCachedCatenaTranslation } from '../formats/catena-service.js';
+import { ebappMissingMessage } from '../formats/ebapp.js';
 
 const SHORT_BOOK_ABBR = [
   '',
@@ -399,6 +401,73 @@ export function initCommentaryView(userCallbacks = {}) {
   ensureCompanionStyles();
 }
 
+
+/** Catena Patrística: fonte especial dentro de Comentários, paginada. */
+async function mountCatenaSection(rootEl, book, chapter, verse) {
+  if (!rootEl) return;
+  const host = document.createElement('section');
+  host.className = 'cmt-entry-card catena-section';
+  host.innerHTML = '<div class="cmt-entry-head"><h2 class="cmt-entry-ref">Catena Patrística</h2></div>'
+    + '<div class="cmt-entry-body"><p style="color:var(--text-muted);">Carregando citações históricas deste versículo…</p></div>';
+  rootEl.appendChild(host);
+  const refPt = formatReference(book, chapter, verse);
+  let offset = 0; let total = 0; const shown = [];
+  async function renderPage() {
+    try {
+      const page = await getCatenaPage(book, chapter, verse, offset);
+      total = page.total; shown.push(...page.items); offset += page.items.length;
+      const manifesto = await getCatenaManifesto().catch(() => null);
+      const cards = [];
+      for (const c of shown) {
+        const cached = await getCachedCatenaTranslation(c).catch(() => '');
+        cards.push(
+          '<article class="catena-card" data-catena-id="' + escapeHtml(c.id) + '" style="border-top:1px solid var(--border);padding:10px 0;">'
+          + '<div style="font-weight:700;">' + escapeHtml(c.autor)
+          + (c.ano ? ' <span style="color:var(--text-muted);font-weight:400;">(' + c.ano + ')</span>' : ' <span style="color:var(--text-muted);font-weight:400;">(ano não informado na fonte)</span>')
+          + '</div>'
+          + '<div style="color:var(--text-muted);font-size:0.92em;">' + escapeHtml(c.obra || 'Obra não informada na fonte')
+          + ' · ' + escapeHtml(refPt) + ' · fonte em inglês · ' + escapeHtml(c.licenca || 'domínio público') + '</div>'
+          + '<p class="catena-text" style="white-space:pre-wrap;">' + escapeHtml(cached || c.textoEn) + '</p>'
+          + '<button type="button" class="secondary-btn" data-catena-translate="' + escapeHtml(c.id) + '">'
+          + (cached ? 'Ver original (inglês)' : 'Traduzir para português') + '</button>'
+          + '</article>');
+      }
+      host.innerHTML = '<div class="cmt-entry-head"><h2 class="cmt-entry-ref">Catena Patrística — ' + escapeHtml(refPt) + '</h2>'
+        + '<span class="cmt-scope-badge cmt-scope-badge--verse">' + total + ' citação(ões)</span></div>'
+        + '<div class="cmt-entry-body">'
+        + '<p style="color:var(--text-muted);">Citações históricas ligadas a este versículo, texto-fonte em inglês (traduções em domínio público; não é o original grego/latim). Tradução para português sob demanda, citação a citação, com a citação bíblica pelo texto exato da ARC.'
+        + (manifesto ? ' Módulo com ' + manifesto.citacoes_no_modulo + ' citações; ' + manifesto.citacoes_fora + ' ficaram fora por licença/procedência e estão listadas no manifesto do módulo.' : '')
+        + '</p>'
+        + (total ? cards.join('') : '<p>Sem citações da catena para este versículo.</p>')
+        + (offset < total ? '<button type="button" class="secondary-btn" data-catena-more="1">Mostrar mais (' + offset + ' de ' + total + ')</button>' : '')
+        + '</div>';
+      host.querySelector('[data-catena-more]')?.addEventListener('click', renderPage);
+      host.querySelectorAll('[data-catena-translate]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const c = shown.find((x) => x.id === btn.getAttribute('data-catena-translate'));
+          const textEl = btn.closest('.catena-card')?.querySelector('.catena-text');
+          if (!c || !textEl) return;
+          if (btn.dataset.showingPt === '1') {
+            textEl.textContent = c.textoEn; btn.dataset.showingPt = ''; btn.textContent = 'Ver tradução salva'; return;
+          }
+          btn.disabled = true; btn.textContent = 'Traduzindo…';
+          try {
+            const res = await translateCatenaCitation(c, refPt);
+            textEl.textContent = res.textPt; btn.dataset.showingPt = '1'; btn.textContent = 'Ver original (inglês)';
+          } catch (err) {
+            callbacks.onToast(err && err.message ? err.message : 'Não foi possível traduzir esta citação.');
+            btn.textContent = 'Traduzir para português';
+          } finally { btn.disabled = false; }
+        });
+      });
+    } catch (err) {
+      host.innerHTML = '<div class="cmt-entry-head"><h2 class="cmt-entry-ref">Catena Patrística</h2></div>'
+        + '<div class="cmt-entry-body"><p>' + escapeHtml(ebappMissingMessage('catena-patristica')) + '</p></div>';
+    }
+  }
+  renderPage();
+}
+
 export function getCommentaryViewState() {
   const st = store.getState();
   return {
@@ -458,6 +527,7 @@ export async function renderCommentaryView({
     container.querySelector('#cmt-btn-open-sources')?.addEventListener('click', () => {
       callbacks.onOpenSources();
     });
+    mountCatenaSection(container, book, chapter, verse);
     notifyMeta(null, book, chapter, verse);
     return;
   }
@@ -570,6 +640,7 @@ export async function renderCommentaryView({
     const rootEl = container.querySelector('.cmt-reader');
     if (rootEl) {
       bindCommentaryEvents(rootEl, mod, book, chapter, verse);
+      if (!effectiveShowIntro) mountCatenaSection(rootEl, book, chapter, verse);
       centerActiveChipHorizontally(rootEl);
 
       if (entries.some((e) => e.hasImages)) {

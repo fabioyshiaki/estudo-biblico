@@ -74,7 +74,8 @@ const EBAPP_KEYS = {
   'conteudo-visual': ['canon', 'converter', 'feasts', 'harmony', 'miracles', 'parables'],
   'introducoes-livros': ['dados'],
   'ocupacao-arqueologica': ['resumo', 'cruzamentos', 'sitios', 'fases'],
-  'inscricoes-antigas': ['dados']
+  'inscricoes-antigas': ['dados'],
+  'catena-patristica': ['manifesto']
 };
 
 /**
