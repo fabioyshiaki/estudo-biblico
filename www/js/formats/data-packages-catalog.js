@@ -106,7 +106,32 @@ export const DATA_PACKAGES_CATALOG = Object.freeze([
     recordCount: 374823,
     format: 'ebapp',
     ebappId: 'renderizacoes-pt',
-    sha256: '908dde45156b35172bb55aa6e6679da180208d68a4f4e2c36c83686113b5c988'
+    sha256: '908dde45156b35172bb55aa6e6679da180208d68a4f4e2c36c83686113b5c988'  },
+  {
+    id: 'alinhamentos-jfa11',
+    title: 'Alinhamentos SBLGNT → Almeida 1911 (JFA11)',
+    description: 'Alinhamento palavra a palavra do grego SBLGNT para a Almeida 1911 (JFA11, domínio público; NÃO é a ARC moderna), só Novo Testamento: 99.258 registros, 7.937 versículos, processo transfer do espanhol RVR09. Módulo de Aplicações (.ebapp) instalado no tablet; aparece em Estúdio Visual → Consulta e Alinhamentos. SHA-256: 83ffc4672aa2f1e5354cb33d83be51a17955b3c4994ef3b14922fcfc62a42a75',
+    sourceUrl: 'https://github.com/Clear-Bible/Alignments',
+    license: 'CC BY 4.0 (alinhamento e SBLGNT); texto JFA11 domínio público',
+    credit: 'BiblioNexus/Clear-Bible Alignments',
+    sizeBytes: 7204864,
+    recordCount: 99258,
+    format: 'ebapp',
+    ebappId: 'alinhamentos-jfa11',
+    sha256: '83ffc4672aa2f1e5354cb33d83be51a17955b3c4994ef3b14922fcfc62a42a75'
+  },
+  {
+    id: 'consulta-ult-ust',
+    title: 'Consulta unfoldingWord (ULT/UST/ULB)',
+    description: 'Textos de consulta unfoldingWord/Door43, nunca citação padrão (a ARC é o padrão): ULB pt-BR v6.9 completa (66 livros, 31.097 versículos), ULT inglês (31.103) e UST inglês (30.976) no original declarado — não existe ULT/UST em pt-BR. Módulo de Aplicações (.ebapp); aparece em Estúdio Visual → Consulta e Alinhamentos. SHA-256: ee9628108503e3fd5c36e53a03785fd51a63e8ad332d4a8bb1ca8e699b1da452',
+    sourceUrl: 'https://www.unfoldingword.org/ult',
+    license: 'CC BY-SA 4.0',
+    credit: 'unfoldingWord/Door43',
+    sizeBytes: 18587648,
+    recordCount: 93176,
+    format: 'ebapp',
+    ebappId: 'consulta-ult-ust',
+    sha256: 'ee9628108503e3fd5c36e53a03785fd51a63e8ad332d4a8bb1ca8e699b1da452'
   }
 ]);
 

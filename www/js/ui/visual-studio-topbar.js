@@ -28,7 +28,8 @@ export const VS_TOOLS = Object.freeze([
   { id: 'semantic', label: 'Tópicos de Nave', hint: 'Índice tópico: passagens por tema' },
   { id: 'sacrifices', label: 'Sacrifícios', hint: 'Tipos, ritos e calculadora' },
   { id: 'mandamentos', label: '613 Mandamentos', hint: 'Conceitos e texto da ARC' },
-  { id: 'marmorto', label: 'Mar Morto', hint: 'Rolos, variantes e glosa ARC' }
+  { id: 'marmorto', label: 'Mar Morto', hint: 'Rolos, variantes e glosa ARC' },
+  { id: 'consulta', label: 'Consulta e Alinhamentos', hint: 'JFA11 alinhada e ULT/UST de consulta' }
 ]);
 
 function escapeHtml(str) {

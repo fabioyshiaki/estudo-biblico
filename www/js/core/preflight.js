@@ -79,7 +79,9 @@ const EBAPP_KEYS = {
   'bibcrit-pt': ['dados', 'manifesto'],
   'mar-morto': ['manifesto', 'indice'],
   'fontes-originais-pt': ['manifesto'],
-  'renderizacoes-pt': ['manifesto']
+  'renderizacoes-pt': ['manifesto'],
+  'alinhamentos-jfa11': ['manifesto'],
+  'consulta-ult-ust': ['manifesto']
 };
 
 /**

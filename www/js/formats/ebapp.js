@@ -38,7 +38,9 @@ export const EBAPP_SPECS = Object.freeze({
   'bibcrit-pt': { fileName: 'BibCrit_PT_ARC.ebapp', abbr: 'BibCritPT', rotulo: 'o módulo do BibCrit em português (padrão ARC)' },
   'mar-morto': { fileName: 'MarMorto.ebapp', abbr: 'MarMortoDSS', rotulo: 'o módulo dos Manuscritos do Mar Morto' },
   'fontes-originais-pt': { fileName: 'FontesOriginais_PT_ARC.ebapp', abbr: 'FontesOrigPT', rotulo: 'o módulo de traduções das fontes do Texto Original (padrão ARC)' },
-  'renderizacoes-pt': { fileName: 'RenderizacoesPT.ebapp', abbr: 'RenderPT', rotulo: 'o módulo de renderizações em português por lexema' }
+  'renderizacoes-pt': { fileName: 'RenderizacoesPT.ebapp', abbr: 'RenderPT', rotulo: 'o módulo de renderizações em português por lexema' },
+  'alinhamentos-jfa11': { fileName: 'AlinhamentosJFA11.ebapp', abbr: 'AlinhJFA11', rotulo: 'o módulo de alinhamentos SBLGNT → Almeida 1911 (JFA11)' },
+  'consulta-ult-ust': { fileName: 'ConsultaULTUST.ebapp', abbr: 'ConsultaUW', rotulo: 'o módulo de consulta unfoldingWord (ULT/UST/ULB)' }
 });
 
 export function ebappMissingMessage(id) {
