@@ -15,6 +15,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -446,6 +447,43 @@ public final class StorageBrowser {
                 } catch (Exception ignored) {
                 }
             }
+        }
+    }
+
+    /**
+     * SHA-256 do conteúdo inteiro do arquivo (leitura em fluxo, somente
+     * leitura), para detectar módulo duplicado com nome diferente sem
+     * apagar arquivo algum. Devolve "" se o arquivo não puder ser lido
+     * por completo — nesse caso nada é considerado duplicado.
+     * Quem chama decide quando vale o custo: a inspeção de registro NÃO
+     * calcula hash (a pasta de Aplicações é reinspecionada a cada
+     * listagem); o registro só pede hash dos candidatos de mesmo
+     * formato+tamanho e guarda o resultado.
+     */
+    public static String contentHashSha256(File file) {
+        if (file == null || !file.isFile() || !file.canRead() || file.length() <= 0) {
+            return "";
+        }
+        long expected = file.length();
+        long readTotal = 0;
+        try (InputStream in = new FileInputStream(file)) {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buffer)) >= 0) {
+                if (n == 0) continue;
+                digest.update(buffer, 0, n);
+                readTotal += n;
+            }
+            if (readTotal != expected) return "";
+            StringBuilder hex = new StringBuilder(64);
+            for (byte b : digest.digest()) {
+                hex.append(Character.forDigit((b >> 4) & 0xF, 16));
+                hex.append(Character.forDigit(b & 0xF, 16));
+            }
+            return hex.toString();
+        } catch (Exception e) {
+            return "";
         }
     }
 

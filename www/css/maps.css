@@ -525,8 +525,14 @@
 }
 
 .map-google-host { z-index: 1; }
+/* Nome permanente de todos os pinos (Google): halo na cor do cartão do
+   tema — claro nos temas claros, escuro no tema escuro — para o texto
+   (cuja cor o motor escolhe pelo tema) ler sobre satélite/atlas. */
 .gmaps-engine-pin-label {
-  text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 1px 2px #fff;
+  text-shadow: 0 0 3px var(--map-card-bg), 0 0 3px var(--map-card-bg),
+    0 0 6px var(--map-card-bg), 0 1px 2px var(--map-card-bg);
+  pointer-events: none;
+  white-space: nowrap;
 }
 
 .map-leaflet-host {
@@ -909,26 +915,40 @@
   box-sizing: border-box;
 }
 
+/* Nome permanente de todos os pinos (Leaflet), seguindo o tema:
+   fundo/borda/texto das variáveis do mapa, discreto para não poluir;
+   o declutter por colisão esconde só o nome que se sobreporia. */
 .map-pin-tooltip {
-  background: rgba(255, 255, 255, 0.94) !important;
-  border: 1px solid rgba(15, 23, 42, 0.22) !important;
+  background: var(--map-float-bg) !important;
+  border: 1px solid var(--map-float-border) !important;
   border-radius: 5px !important;
-  color: #111827 !important;
+  color: var(--map-text) !important;
   font-family: var(--font-ui) !important;
-  font-size: 14px !important;
-  font-weight: 700 !important;
-  padding: 3px 8px !important;
-  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.22) !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  line-height: 1.25 !important;
+  padding: 2px 6px !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.20) !important;
+  pointer-events: none !important;
+  white-space: nowrap;
 }
 
 .map-pin-tooltip::before {
   display: none !important;
 }
 
+.map-pin-tooltip--focused {
+  border-color: var(--map-accent) !important;
+  color: var(--map-accent) !important;
+  font-size: 13.5px !important;
+  font-weight: 700 !important;
+}
+
 .map-pin-tooltip--alternative {
   border-color: rgba(146, 64, 14, 0.45) !important;
-  font-size: 13px !important;
+  font-size: 11.5px !important;
   font-weight: 600 !important;
+  opacity: 0.92;
 }
 
 /* Palco de imagem pura (Mapas em modo Imagem e Galeria de Fotos/Ilustrações) */

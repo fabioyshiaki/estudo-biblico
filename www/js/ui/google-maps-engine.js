@@ -32,11 +32,14 @@
  * para produção); sem mapId configurado, não forçar a migração — o
  * marcador clássico segue funcionando e o aviso de depreciação que a API
  * emite a cada abertura é descartado do relatório de logs
- * (`isKnownThirdPartyNoise` em `core/logger.js`). Para realçar o texto sobre
- * satélite/atlas, o chamador pode estilizar `.gmaps-engine-pin-label`
- * (ex.: `text-shadow` branco). Com mais de 12 pinos, só o focado mantém
- * rótulo permanente (mesma regra de densidade do mapa Leaflet atual);
- * os demais continuam com `title` e clique.
+ * (`isKnownThirdPartyNoise` em `core/logger.js`). Nome visível em todos
+ * os pinos (pedido do Fabio, 18/12/2026 — não só no selecionado):
+ * rótulo permanente com halo do tema (`.gmaps-engine-pin-label`) e
+ * declutter por colisão em pixels na projeção atual — quando dois nomes
+ * se sobreporiam, fica o de maior prioridade (focado > pino do escopo >
+ * todos os lugares > candidato alternativo, via `labelPriority`) e o
+ * outro volta ao aproximar o zoom (recalculado no `idle`). Sem projeção
+ * ainda (primeiro desenho), todos os nomes aparecem e o `idle` ajusta.
  *
  * APIs a ativar no projeto de cada chave usada: Maps JavaScript API (mapa e
  * panorama Street View), Places API, Directions API e Geocoding API.
@@ -81,6 +84,9 @@ const DEFAULT_ZOOM = 7;
 const DEFAULT_MAP_TYPE = 'hybrid';
 const DENSE_PIN_LIMIT = 12;
 const PIN_LABEL_CLASS = 'gmaps-engine-pin-label';
+// Caixa estimada do rótulo (fonte 12px) para o declutter por colisão.
+const PIN_LABEL_CHAR_PX = 6.8;
+const PIN_LABEL_HEIGHT_PX = 18;
 
 // Estado do carregador (módulo): a Maps JS API só pode entrar uma vez por página.
 let loadPromise = null;
@@ -714,7 +720,7 @@ export function createGoogleMapsEngine(options = {}, deps) {
     // Pino alternativo ("Todas as possibilidades"): menor, translúcido e
     // âmbar, para não competir com a localização mais provável.
     if (isAlternative) {
-      return {
+      const altIcon = {
         path: maps.SymbolPath.CIRCLE,
         scale: 4.5,
         fillColor: '#f59e0b',
@@ -723,6 +729,10 @@ export function createGoogleMapsEngine(options = {}, deps) {
         strokeOpacity: 0.85,
         strokeWeight: 1.5
       };
+      if (typeof maps.Point === 'function') {
+        altIcon.labelOrigin = new maps.Point(0, 2.6);
+      }
+      return altIcon;
     }
     const icon = {
       path: maps.SymbolPath.CIRCLE,
@@ -739,23 +749,117 @@ export function createGoogleMapsEngine(options = {}, deps) {
     return icon;
   }
 
+  function pinLabelColors() {
+    const doc = getDocument(deps);
+    const theme = doc && doc.documentElement
+      ? String(doc.documentElement.getAttribute('data-theme') || '')
+      : '';
+    // Texto + halo (CSS .gmaps-engine-pin-label) seguindo o tema, para
+    // ler sobre satélite/atlas nos temas claro e escuro.
+    return theme === 'dark'
+      ? { text: '#f1f5f9', focused: '#fca5a5', alternative: '#fbbf24' }
+      : { text: '#1f2937', focused: '#7f1d1d', alternative: '#92400e' };
+  }
+
+  function pinLabelPriority(entry, isFocused) {
+    if (isFocused) return 100;
+    const declared = Number(entry.pin && entry.pin.labelPriority);
+    if (Number.isFinite(declared)) return declared;
+    return entry.isAlternative ? 0 : 2;
+  }
+
+  /**
+   * Quais rótulos cabem sem se sobrepor na projeção/zoom atuais.
+   * Greedy por prioridade com grade espacial (showAllPins pode passar de
+   * mil pinos). Sem projeção/zoom legível, devolve todos — o `idle`
+   * recalcula assim que o mapa assenta.
+   */
+  function visiblePinLabels() {
+    const named = markers.filter((entry) => entry.name);
+    const visible = new Set();
+    const g = google();
+    let projection = null;
+    let zoom = NaN;
+    try {
+      projection = map && typeof map.getProjection === 'function' ? map.getProjection() : null;
+      zoom = map && typeof map.getZoom === 'function' ? Number(map.getZoom()) : NaN;
+    } catch (err) { projection = null; }
+    if (!g || !projection || typeof projection.fromLatLngToPoint !== 'function'
+      || !Number.isFinite(zoom) || typeof g.maps.LatLng !== 'function') {
+      named.forEach((entry) => visible.add(entry));
+      return visible;
+    }
+    const scale = Math.pow(2, zoom);
+    const ranked = named
+      .map((entry, index) => {
+        const isFocused = !entry.isAlternative
+          && Boolean(pendingFocusedName) && entry.name === pendingFocusedName;
+        return { entry, index, priority: pinLabelPriority(entry, isFocused) };
+      })
+      .sort((a, b) => (b.priority - a.priority) || (a.index - b.index));
+    const cell = 96;
+    const grid = new Map();
+    for (const { entry } of ranked) {
+      let point = null;
+      try {
+        point = projection.fromLatLngToPoint(
+          new g.maps.LatLng(entry.position.lat, entry.position.lng)
+        );
+      } catch (err) { point = null; }
+      if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+        visible.add(entry);
+        continue;
+      }
+      const width = Math.min(190, entry.name.length * PIN_LABEL_CHAR_PX + 10);
+      const box = {
+        left: point.x * scale - width / 2,
+        right: point.x * scale + width / 2,
+        top: point.y * scale + 9,
+        bottom: point.y * scale + 9 + PIN_LABEL_HEIGHT_PX
+      };
+      const cellX = Math.floor(((box.left + box.right) / 2) / cell);
+      const cellY = Math.floor(((box.top + box.bottom) / 2) / cell);
+      let collides = false;
+      for (let dx = -2; dx <= 2 && !collides; dx += 1) {
+        for (let dy = -2; dy <= 2 && !collides; dy += 1) {
+          const placed = grid.get(`${cellX + dx}:${cellY + dy}`) || [];
+          for (const other of placed) {
+            if (box.left < other.right + 2 && box.right > other.left - 2
+              && box.top < other.bottom + 2 && box.bottom > other.top - 2) {
+              collides = true;
+              break;
+            }
+          }
+        }
+      }
+      if (collides) continue;
+      visible.add(entry);
+      const key = `${cellX}:${cellY}`;
+      if (!grid.has(key)) grid.set(key, []);
+      grid.get(key).push(box);
+    }
+    return visible;
+  }
+
   function applyPinStyles() {
     const g = google();
     if (!g) return;
-    // Alternativos não contam para a densidade dos rótulos nem recebem
-    // rótulo permanente: a confiança vai no título/toque.
     const dense = markers.filter((entry) => !entry.isAlternative).length > DENSE_PIN_LIMIT;
+    const visibleLabels = visiblePinLabels();
+    const colors = pinLabelColors();
     for (const entry of markers) {
       const isFocused = !entry.isAlternative
         && Boolean(pendingFocusedName) && entry.name === pendingFocusedName;
-      const showLabel = !entry.isAlternative && Boolean(entry.name) && (!dense || isFocused);
+      const showLabel = Boolean(entry.name) && visibleLabels.has(entry);
       try {
         entry.marker.setIcon(pinIcon(g, isFocused, dense && !isFocused, entry.isAlternative));
         entry.marker.setZIndex(entry.isAlternative ? 320 : (isFocused ? 560 : 500));
         entry.marker.setLabel(showLabel ? {
           text: entry.name,
-          color: isFocused ? '#7f1d1d' : '#1f2937',
-          fontSize: isFocused ? '13px' : '12px',
+          color: entry.isAlternative
+            ? colors.alternative
+            : (isFocused ? colors.focused : colors.text),
+          fontSize: entry.isAlternative ? '11px' : (isFocused ? '13px' : '12px'),
           fontWeight: isFocused ? '700' : '600',
           className: PIN_LABEL_CLASS
         } : null);
@@ -1046,6 +1150,8 @@ export function createGoogleMapsEngine(options = {}, deps) {
         pendingZoom = clampZoom(camera.zoom, pendingZoom);
         pendingMapType = normalizeMapType(camera.mapType, pendingMapType);
       }
+      // Zoom assentou: nomes que colidiam voltam/somem conforme o espaço.
+      applyPinStyles();
       if (typeof opts.onCameraChanged === 'function' && camera) {
         try { opts.onCameraChanged(camera); } catch (err) { /* noop */ }
       }
@@ -1142,10 +1248,13 @@ export function createGoogleMapsEngine(options = {}, deps) {
 
     /**
      * Substitui os pinos. `pins`: [{name, lat, lng, ...}] (objeto original é
-     * devolvido em onPinClick). Pino com `isAlternativeCandidate: true` é
-     * desenhado menor/translúcido, sem rótulo, com `alternativeTitle` no
-     * título. `focusedName`: nome do pino em destaque
-     * (ou o próprio pino). Devolve quantos pinos foram desenhados.
+     * devolvido em onPinClick). Todos ganham nome permanente com
+     * declutter por colisão; `labelPriority` maior mantém o nome quando
+     * dois se sobreporiam (focado sempre vence). Pino com
+     * `isAlternativeCandidate: true` é desenhado menor/translúcido, com
+     * nome menor em âmbar e `alternativeTitle` no título.
+     * `focusedName`: nome do pino em destaque (ou o próprio pino).
+     * Devolve quantos pinos foram desenhados.
      */
     setPins(pins, focusedName) {
       pendingPins = Array.isArray(pins) ? pins.slice() : [];

@@ -71,6 +71,11 @@ export function normalizeRegisteredModule(mod) {
     fileSize: Number(m.fileSize ?? m.sizeBytes) || 0,
     hasStrongs: Boolean(m.hasStrongs),
     isFavorite: Boolean(m.isFavorite),
+    // Mesmo conteúdo registrado com outro nome/caminho: o registro
+    // nativo mostra uma vez só e anota as cópias (nenhum arquivo apagado).
+    duplicatePaths: Array.isArray(m.duplicatePaths)
+      ? m.duplicatePaths.map((p) => clean(p)).filter(Boolean)
+      : [],
     origin: 'aparelho'
   };
 }
@@ -85,6 +90,10 @@ function moduleDetailParts(item) {
   if (item.hasStrongs) parts.push('Com números Strong');
   if (item.isFavorite) parts.push('Favorito');
   if (item.fileName) parts.push(`Arquivo: ${item.fileName}`);
+  const duplicates = Array.isArray(item.duplicatePaths) ? item.duplicatePaths.length : 0;
+  if (duplicates > 0) {
+    parts.push(`Cópias idênticas no aparelho: ${duplicates} (mostrado uma vez só; nenhum arquivo apagado)`);
+  }
   return parts;
 }
 
@@ -146,6 +155,9 @@ export function buildInstalledModulesReport({ generatedAt = new Date(), groups =
       lines.push(`${idx + 1}. **${item.title}**${detail.length ? ` — ${detail.join(' • ')}` : ''}`);
       if (item.description) lines.push(`   - Descrição: ${item.description}`);
       if (item.path) lines.push(`   - Caminho: \`${item.path}\``);
+      if (Array.isArray(item.duplicatePaths) && item.duplicatePaths.length) {
+        lines.push(`   - Cópias idênticas (mesmo conteúdo, mostrado uma vez só; nenhum arquivo apagado): ${item.duplicatePaths.map((p) => `\`${p}\``).join(', ')}`);
+      }
       if (item.extra) lines.push(`   - ${clean(item.extra)}`);
     });
     lines.push('');
@@ -536,6 +548,9 @@ export function createModulesSettingsTab({ modal, isModalOpen, isTabActive }) {
           ${item.description ? `<div class="row-sub">${escapeHtml(item.description)}</div>` : ''}
           ${item.extra ? `<div class="row-sub">${escapeHtml(item.extra)}</div>` : ''}
           ${item.path ? `<div class="row-file">${escapeHtml(item.path)}</div>` : ''}
+          ${Array.isArray(item.duplicatePaths) && item.duplicatePaths.length
+            ? item.duplicatePaths.map((p) => `<div class="row-file">Cópia idêntica: ${escapeHtml(p)}</div>`).join('')
+            : ''}
         </div>
       </div>
     `;

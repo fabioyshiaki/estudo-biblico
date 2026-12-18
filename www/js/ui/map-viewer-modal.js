@@ -371,6 +371,11 @@ export function openMapViewerModal({
   let activePinsLayer = null;
   let altPinsLayer = null;
   let allPinsLayer = null;
+  // Nomes permanentes de todos os pinos Leaflet (não só o selecionado):
+  // registro {marker, name, lat, lng, priority} das três camadas para o
+  // declutter por colisão (refreshPinLabels) esconder só o nome que se
+  // sobreporia a outro de maior prioridade no zoom atual.
+  let pinLabelEntries = [];
   let leafletUnavailable = false;
   let restoredCameraLock = hasSavedCamera;
   // Motor Google Maps (camadas provider:'google'); Leaflet continua sendo o
@@ -2903,15 +2908,24 @@ function renderShell() {
 
   function syncGooglePins(altResult) {
     if (!googleEngine) return;
-    const pins = uiPrefs.showAllPins
-      ? activePins.concat(allPlaces.filter((pl) => !activePins.some((a) => normalizeAscii(a.name) === normalizeAscii(pl.name))))
-      : activePins.slice();
+    // labelPriority alimenta o declutter de nomes do motor Google:
+    // escopo 2 > todos os lugares 1 > candidato alternativo 0
+    // (o focado sempre vence dentro do motor).
+    const pins = activePins.map((pin) => ({ ...pin, labelPriority: 2 }));
+    if (uiPrefs.showAllPins) {
+      for (const pl of allPlaces) {
+        if (!activePins.some((a) => normalizeAscii(a.name) === normalizeAscii(pl.name))) {
+          pins.push({ ...pl, labelPriority: 1 });
+        }
+      }
+    }
     const result = altResult || collectAlternativePins();
     for (const entry of result.entries) {
       pins.push({
         name: entry.place.name,
         lat: Number(entry.candidate.lat),
         lng: Number(entry.candidate.lng),
+        labelPriority: 0,
         isAlternativeCandidate: true,
         alternativeTitle: alternativePinTitle(entry),
         alternativePlace: entry.place,
@@ -3103,6 +3117,84 @@ function renderShell() {
     });
   }
 
+  // Liga o nome permanente ao pino e registra para o declutter.
+  // priority: focado 100 (quem chama), escopo 2, todos os lugares 1,
+  // candidato alternativo 0.
+  function bindPinNameLabel(marker, name, lat, lng, priority, extraClass = '') {
+    const label = String(name || '').trim();
+    if (!label) return;
+    marker.bindTooltip(escapeHtml(label), {
+      permanent: true,
+      direction: 'bottom',
+      offset: [0, 8],
+      className: `map-pin-tooltip${extraClass ? ` ${extraClass}` : ''}`
+    });
+    pinLabelEntries.push({ marker, name: label, lat: Number(lat), lng: Number(lng), priority });
+  }
+
+  function dropPinNameLabels(predicate) {
+    pinLabelEntries = pinLabelEntries.filter((entry) => !predicate(entry));
+  }
+
+  /**
+   * Declutter dos nomes permanentes: greedy por prioridade sobre a
+   * caixa estimada do rótulo em pixels do contêiner (grade espacial,
+   * "todos os lugares" pode passar de mil pinos). Nome escondido volta
+   * ao aproximar o zoom; o pino e o clique nunca somem.
+   */
+  function refreshPinLabels() {
+    if (!leafletMap || !pinLabelEntries.length) return;
+    const ranked = pinLabelEntries
+      .map((entry, index) => ({ entry, index }))
+      .sort((a, b) => (b.entry.priority - a.entry.priority) || (a.index - b.index));
+    const cell = 96;
+    const grid = new Map();
+    for (const { entry } of ranked) {
+      const tooltip = typeof entry.marker.getTooltip === 'function'
+        ? entry.marker.getTooltip()
+        : null;
+      const el = tooltip && typeof tooltip.getElement === 'function'
+        ? tooltip.getElement()
+        : null;
+      if (!el) continue;
+      let point = null;
+      try {
+        point = leafletMap.latLngToContainerPoint([entry.lat, entry.lng]);
+      } catch (err) { point = null; }
+      if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+        el.style.display = '';
+        continue;
+      }
+      const width = Math.min(200, entry.name.length * 7 + 14);
+      const box = {
+        left: point.x - width / 2,
+        right: point.x + width / 2,
+        top: point.y + 9,
+        bottom: point.y + 9 + 20
+      };
+      const cellX = Math.floor(point.x / cell);
+      const cellY = Math.floor(point.y / cell);
+      let collides = false;
+      for (let dx = -2; dx <= 2 && !collides; dx += 1) {
+        for (let dy = -2; dy <= 2 && !collides; dy += 1) {
+          const placed = grid.get(`${cellX + dx}:${cellY + dy}`) || [];
+          for (const other of placed) {
+            if (box.left < other.right + 2 && box.right > other.left - 2
+              && box.top < other.bottom + 2 && box.bottom > other.top - 2) {
+              collides = true;
+              break;
+            }
+          }
+        }
+      }
+      el.style.display = collides ? 'none' : '';
+      if (collides) continue;
+      const key = `${cellX}:${cellY}`;
+      if (!grid.has(key)) grid.set(key, []);
+      grid.get(key).push(box);
+    }
+  }
+
   function renderAlternativePinsOnLeaflet(result) {
     if (!leafletMap || !window.L) return;
     if (altPinsLayer) {
@@ -3110,20 +3202,24 @@ function renderShell() {
     } else {
       altPinsLayer = window.L.layerGroup().addTo(leafletMap);
     }
-    if (!showAllPossibilities || !result) return;
+    dropPinNameLabels((entry) => entry.priority === 0);
+    if (!showAllPossibilities || !result) {
+      refreshPinLabels();
+      return;
+    }
     for (const entry of result.entries) {
       const lat = Number(entry.candidate.lat);
       const lng = Number(entry.candidate.lng);
       const marker = window.L.marker([lat, lng], {
         icon: createAlternativePinIcon(),
         zIndexOffset: 320,
-        opacity: 0.85
+        opacity: 0.85,
+        title: alternativePinTitle(entry)
       });
-      marker.bindTooltip(escapeHtml(alternativePinTitle(entry)), {
-        direction: 'top',
-        offset: [0, -6],
-        className: 'map-pin-tooltip map-pin-tooltip--alternative'
-      });
+      // Nome permanente também no candidato (menor/âmbar, menor
+      // prioridade no declutter); a confiança segue no título/toque.
+      bindPinNameLabel(marker, entry.place && entry.place.name, lat, lng, 0,
+        'map-pin-tooltip--alternative');
       marker.on('click', () => {
         if (toolsCtrl.isRulerActive()) {
           toolsCtrl.handleMapClick({ lat, lng });
@@ -3133,6 +3229,7 @@ function renderShell() {
       });
       marker.addTo(altPinsLayer);
     }
+    refreshPinLabels();
   }
 
   function renderActivePinsOnLeaflet(altResult) {
@@ -3149,6 +3246,7 @@ function renderShell() {
     }
 
     const denseMode = activePins.length > 12;
+    dropPinNameLabels((entry) => entry.priority >= 2);
 
     for (const loc of activePins) {
       if (!Number.isFinite(Number(loc.lat)) || !Number.isFinite(Number(loc.lng))) continue;
@@ -3157,12 +3255,10 @@ function renderShell() {
         icon: createPinIcon(denseMode && !isFocused),
         zIndexOffset: isFocused ? 560 : 500
       });
-      marker.bindTooltip(escapeHtml(loc.name), {
-        permanent: !denseMode || isFocused,
-        direction: 'bottom',
-        offset: [0, 8],
-        className: 'map-pin-tooltip'
-      });
+      // Nome permanente em todos (não só no focado nem só até 12 pinos);
+      // quem colidir com nome de maior prioridade some até aproximar.
+      bindPinNameLabel(marker, loc.name, loc.lat, loc.lng, isFocused ? 100 : 2,
+        isFocused ? 'map-pin-tooltip--focused' : '');
       marker.on('click', () => {
         if (toolsCtrl.isRulerActive()) {
           toolsCtrl.handleMapClick({ lat: loc.lat, lng: loc.lng });
@@ -3191,7 +3287,11 @@ function renderShell() {
       allPinsLayer = window.L.layerGroup().addTo(leafletMap);
     }
 
-    if (!uiPrefs.showAllPins) return;
+    dropPinNameLabels((entry) => entry.priority === 1);
+    if (!uiPrefs.showAllPins) {
+      refreshPinLabels();
+      return;
+    }
 
     const activeNames = new Set(activePins.map((p) => normalizeAscii(p.name)));
     for (const place of allPlaces) {
@@ -3200,11 +3300,9 @@ function renderShell() {
         icon: createPinIcon(true),
         zIndexOffset: 100
       });
-      m.bindTooltip(escapeHtml(place.name), {
-        direction: 'top',
-        offset: [0, -6],
-        className: 'map-pin-tooltip'
-      });
+      // Nome permanente também em "todos os lugares" (prioridade abaixo
+      // do escopo; o declutter mantém só os que cabem no zoom atual).
+      bindPinNameLabel(m, place.name, place.lat, place.lng, 1);
       m.on('click', () => {
         if (toolsCtrl.isRulerActive()) {
           toolsCtrl.handleMapClick({ lat: place.lat, lng: place.lng });
@@ -3218,6 +3316,7 @@ function renderShell() {
       });
       m.addTo(allPinsLayer);
     }
+    refreshPinLabels();
     syncGooglePins();
   }
 
@@ -3537,6 +3636,9 @@ function renderShell() {
       if (!isClosed) {
         restoredCameraLock = false;
         persistMapState();
+        // Zoom mudou o espaço em pixels: nomes escondidos por colisão
+        // voltam (ou somem) conforme cabem agora.
+        refreshPinLabels();
       }
     });
 

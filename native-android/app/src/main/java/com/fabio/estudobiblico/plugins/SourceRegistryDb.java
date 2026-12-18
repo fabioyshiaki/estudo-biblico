@@ -9,18 +9,23 @@ import android.database.sqlite.SQLiteOpenHelper;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
 public class SourceRegistryDb extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "estudo_biblico_registry.db";
-    private static final int DB_VERSION = 1;
+    // v2: content_hash (SHA-256) para mostrar uma vez só o mesmo módulo
+    // registrado com nomes diferentes, sem apagar arquivo algum.
+    private static final int DB_VERSION = 2;
     private volatile Set<String> registeredPathsCache = null;
 
     public SourceRegistryDb(Context context) {
@@ -63,7 +68,8 @@ public class SourceRegistryDb extends SQLiteOpenHelper {
                         + "format_id TEXT NOT NULL DEFAULT 'mysword_bbl', "
                         + "file_size INTEGER NOT NULL DEFAULT 0, "
                         + "last_modified INTEGER NOT NULL DEFAULT 0, "
-                        + "is_favorite INTEGER NOT NULL DEFAULT 0"
+                        + "is_favorite INTEGER NOT NULL DEFAULT 0, "
+                        + "content_hash TEXT NOT NULL DEFAULT ''"
                         + ")"
         );
 
@@ -73,7 +79,22 @@ public class SourceRegistryDb extends SQLiteOpenHelper {
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        // Reservado para migrações futuras sem perda de dados
+        // Migração sem perda de dados: só acrescenta a coluna do hash de
+        // conteúdo (vazia = ainda não calculado; calculado sob demanda
+        // apenas para candidatos a duplicado na listagem).
+        if (oldVersion < 2 && !hasColumn(db, "modules", "content_hash")) {
+            db.execSQL("ALTER TABLE modules ADD COLUMN content_hash TEXT NOT NULL DEFAULT ''");
+        }
+    }
+
+    private static boolean hasColumn(SQLiteDatabase db, String table, String column) {
+        try (Cursor c = db.rawQuery("PRAGMA table_info(" + table + ")", null)) {
+            while (c.moveToNext()) {
+                if (column.equalsIgnoreCase(c.getString(1))) return true;
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
     }
 
     public synchronized long upsertSource(
@@ -115,12 +136,22 @@ public class SourceRegistryDb extends SQLiteOpenHelper {
         db.beginTransaction();
         try {
             Map<String, Integer> prevFavorites = new HashMap<>();
+            Map<String, String> prevHashes = new HashMap<>();
             try (Cursor c = db.rawQuery(
-                    "SELECT path, is_favorite FROM modules WHERE source_id = ?",
+                    "SELECT path, is_favorite, content_hash, file_size, last_modified "
+                            + "FROM modules WHERE source_id = ?",
                     new String[]{String.valueOf(sourceId)}
             )) {
                 while (c.moveToNext()) {
                     prevFavorites.put(c.getString(0), c.getInt(1));
+                    String hash = c.isNull(2) ? "" : c.getString(2);
+                    if (hash != null && !hash.isEmpty()) {
+                        // Hash só continua válido para o mesmo arquivo
+                        // (mesmo tamanho e mesma data); arquivo substituído
+                        // recalcula sob demanda na listagem.
+                        prevHashes.put(c.getString(0),
+                                hash + "|" + c.getLong(3) + "|" + c.getLong(4));
+                    }
                 }
             }
 
@@ -133,6 +164,7 @@ public class SourceRegistryDb extends SQLiteOpenHelper {
                 if (modPath != null && prevFavorites.containsKey(modPath)) {
                     copy.put("is_favorite", prevFavorites.get(modPath));
                 }
+                preserveContentHash(copy, prevHashes);
                 db.insertWithOnConflict("modules", null, copy, SQLiteDatabase.CONFLICT_REPLACE);
             }
             db.setTransactionSuccessful();
@@ -198,21 +230,37 @@ public class SourceRegistryDb extends SQLiteOpenHelper {
         return list;
     }
 
+    /**
+     * Lista os módulos registrados mostrando UMA vez só o mesmo conteúdo
+     * registrado com nomes/caminhos diferentes (pedido do Fabio,
+     * 18/12/2026: ACAIPT/AquiferPT duplicados na tela). Nenhum arquivo é
+     * apagado nem o registro é removido: só a listagem esconde as cópias
+     * idênticas e informa em duplicatePaths onde elas estão.
+     *
+     * Detecção por conteúdo: candidatos são módulos do mesmo formato e
+     * mesmo tamanho; só deles se calcula o SHA-256 (uma vez, guardado em
+     * content_hash e preservado nas sincronizações enquanto tamanho e
+     * data não mudarem). Arquivo ilegível/ausente nunca é escondido.
+     * Caminho preservado: favorito, depois nome sem sufixo de download
+     * repetido ("(1)", "_1"...), depois pasta EstudoBiblico/Modulos,
+     * depois o mais recente.
+     */
     public synchronized JSArray listModules(String resourceKind) {
         SQLiteDatabase db = getReadableDatabase();
-        JSArray result = new JSArray();
+        List<JSObject> rows = new ArrayList<>();
+        String columns = "id, source_id, path, file_name, title, abbr, description, language, "
+                + "has_strongs, resource_kind, format_id, file_size, last_modified, is_favorite, "
+                + "content_hash";
         String sql;
         String[] args;
 
         if (resourceKind != null && !resourceKind.trim().isEmpty()) {
-            sql = "SELECT id, source_id, path, file_name, title, abbr, description, language, "
-                    + "has_strongs, resource_kind, format_id, file_size, last_modified, is_favorite "
-                    + "FROM modules WHERE resource_kind = ? ORDER BY is_favorite DESC, title COLLATE NOCASE ASC";
+            sql = "SELECT " + columns + " FROM modules WHERE resource_kind = ? "
+                    + "ORDER BY is_favorite DESC, title COLLATE NOCASE ASC";
             args = new String[]{resourceKind.trim()};
         } else {
-            sql = "SELECT id, source_id, path, file_name, title, abbr, description, language, "
-                    + "has_strongs, resource_kind, format_id, file_size, last_modified, is_favorite "
-                    + "FROM modules ORDER BY is_favorite DESC, title COLLATE NOCASE ASC";
+            sql = "SELECT " + columns + " FROM modules "
+                    + "ORDER BY is_favorite DESC, title COLLATE NOCASE ASC";
             args = null;
         }
 
@@ -233,10 +281,179 @@ public class SourceRegistryDb extends SQLiteOpenHelper {
                 obj.put("fileSize", c.getLong(11));
                 obj.put("lastModified", c.getLong(12));
                 obj.put("isFavorite", c.getInt(13) == 1);
-                result.put(obj);
+                obj.put("contentHash", c.isNull(14) ? "" : c.getString(14));
+                rows.add(obj);
             }
         }
+        return dedupeIdenticalModules(rows);
+    }
+
+    private JSArray dedupeIdenticalModules(List<JSObject> rows) {
+        // Candidatos: mesmo formato + mesmo tamanho (> 0). Tamanho único
+        // na lista não pode ser cópia de outro módulo listado.
+        Map<String, Integer> candidateCounts = new HashMap<>();
+        for (JSObject row : rows) {
+            String key = candidateKey(row);
+            if (!key.isEmpty()) {
+                candidateCounts.put(key, candidateCounts.containsKey(key)
+                        ? candidateCounts.get(key) + 1 : 1);
+            }
+        }
+
+        Map<String, JSObject> keptByContent = new LinkedHashMap<>();
+        Map<String, List<String>> duplicatePathsByContent = new HashMap<>();
+        List<JSObject> ordered = new ArrayList<>();
+        for (JSObject row : rows) {
+            String candidate = candidateKey(row);
+            String contentKey = "";
+            if (!candidate.isEmpty()
+                    && candidateCounts.containsKey(candidate)
+                    && candidateCounts.get(candidate) > 1) {
+                String hash = row.optString("contentHash", "");
+                if (hash == null || hash.isEmpty()) {
+                    hash = computeAndStoreContentHash(row);
+                    if (!hash.isEmpty()) row.put("contentHash", hash);
+                }
+                if (hash != null && !hash.isEmpty()) {
+                    contentKey = candidate + "|" + hash;
+                }
+            }
+            if (contentKey.isEmpty()) {
+                ordered.add(row);
+                continue;
+            }
+            JSObject kept = keptByContent.get(contentKey);
+            if (kept == null) {
+                keptByContent.put(contentKey, row);
+                ordered.add(row);
+                continue;
+            }
+            // Cópia idêntica: fica o caminho melhor; o outro só é anotado.
+            JSObject winner = preferredDuplicate(kept, row);
+            JSObject loser = winner == kept ? row : kept;
+            if (winner != kept) {
+                ordered.set(ordered.indexOf(kept), winner);
+                keptByContent.put(contentKey, winner);
+            }
+            List<String> dupPaths = duplicatePathsByContent.get(contentKey);
+            if (dupPaths == null) {
+                dupPaths = new ArrayList<>();
+                duplicatePathsByContent.put(contentKey, dupPaths);
+            }
+            String loserPath = loser.optString("path", "");
+            if (loserPath != null && !loserPath.isEmpty() && !dupPaths.contains(loserPath)) {
+                dupPaths.add(loserPath);
+            }
+        }
+
+        JSArray result = new JSArray();
+        for (JSObject row : ordered) {
+            String candidate = candidateKey(row);
+            String hash = row.optString("contentHash", "");
+            List<String> dupPaths = (candidate.isEmpty() || hash == null || hash.isEmpty())
+                    ? null
+                    : duplicatePathsByContent.get(candidate + "|" + hash);
+            if (dupPaths != null && !dupPaths.isEmpty()) {
+                JSArray paths = new JSArray();
+                for (String p : dupPaths) paths.put(p);
+                row.put("duplicatePaths", paths);
+                row.put("duplicateCount", dupPaths.size());
+            }
+            result.put(row);
+        }
         return result;
+    }
+
+    private static String candidateKey(JSObject row) {
+        long size = row.optLong("fileSize", 0);
+        if (size <= 0) return "";
+        String format = row.optString("formatId", "");
+        return (format == null ? "" : format) + "|" + size;
+    }
+
+    private String computeAndStoreContentHash(JSObject row) {
+        String path = row.optString("path", "");
+        if (path == null || path.isEmpty()) return "";
+        File file = new File(path);
+        // Só hasheia se o arquivo em disco ainda é o registrado (mesmo
+        // tamanho e mesma data); senão espera a próxima sincronização.
+        if (!file.isFile()
+                || file.length() != row.optLong("fileSize", -1)
+                || file.lastModified() != row.optLong("lastModified", -1)) {
+            return "";
+        }
+        String hash = StorageBrowser.contentHashSha256(file);
+        if (hash.isEmpty()) return "";
+        try {
+            ContentValues cv = new ContentValues();
+            cv.put("content_hash", hash);
+            getWritableDatabase().update("modules", cv,
+                    "id = ? AND file_size = ? AND last_modified = ?",
+                    new String[]{
+                            String.valueOf(row.optLong("id", -1)),
+                            String.valueOf(row.optLong("fileSize", 0)),
+                            String.valueOf(row.optLong("lastModified", 0))
+                    });
+        } catch (Exception ignored) {
+            // Sem gravar, o hash vale para esta listagem e recalcula na
+            // próxima; nunca derruba a listagem por isso.
+        }
+        return hash;
+    }
+
+    private static JSObject preferredDuplicate(JSObject a, JSObject b) {
+        int scoreA = duplicatePreferenceScore(a);
+        int scoreB = duplicatePreferenceScore(b);
+        if (scoreA != scoreB) return scoreA > scoreB ? a : b;
+        long modifiedA = a.optLong("lastModified", 0);
+        long modifiedB = b.optLong("lastModified", 0);
+        if (modifiedA != modifiedB) return modifiedA > modifiedB ? a : b;
+        String pathA = a.optString("path", "");
+        String pathB = b.optString("path", "");
+        return (pathA == null ? 0 : pathA.length())
+                <= (pathB == null ? 0 : pathB.length()) ? a : b;
+    }
+
+    private static int duplicatePreferenceScore(JSObject row) {
+        int score = 0;
+        if (row.optBoolean("isFavorite", false)) score += 8;
+        String fileName = row.optString("fileName", "");
+        if (fileName != null && !hasRepeatedDownloadSuffix(fileName)) score += 4;
+        String path = row.optString("path", "");
+        if (path != null && path.replace('\\', '/')
+                .toLowerCase(Locale.ROOT).contains("/estudobiblico/modulos/")) {
+            score += 2;
+        }
+        return score;
+    }
+
+    private static boolean hasRepeatedDownloadSuffix(String fileName) {
+        String lower = fileName.toLowerCase(Locale.ROOT).trim();
+        // "Nome (1).ebapp", "Nome(2).dct.mybible", "Nome.ebapp (1)",
+        // "Nome_1.ebapp", "Nome-1.ebapp", "Nome 1.ebapp"
+        return lower.matches(".*\\(\\d+\\)(\\.[a-z0-9]+)+$")
+                || lower.matches(".*(\\.[a-z0-9]+)+\\s*\\(\\d+\\)$")
+                || lower.matches(".*[_\\- ]\\d+(\\.[a-z0-9]+)+$");
+    }
+
+    private static void preserveContentHash(ContentValues copy, Map<String, String> prevHashes) {
+        String existing = copy.getAsString("content_hash");
+        if (existing != null && !existing.isEmpty()) return;
+        String modPath = copy.getAsString("path");
+        if (modPath == null) return;
+        String prev = prevHashes.get(modPath);
+        if (prev == null) return;
+        String[] parts = prev.split("\\|", -1);
+        if (parts.length != 3) return;
+        Long size = copy.getAsLong("file_size");
+        Long modified = copy.getAsLong("last_modified");
+        if (size != null && modified != null
+                && parts[1].equals(String.valueOf(size))
+                && parts[2].equals(String.valueOf(modified))) {
+            copy.put("content_hash", parts[0]);
+        } else {
+            copy.put("content_hash", "");
+        }
     }
 
     public synchronized Map<String, long[]> getModulesStatForSource(long sourceId) {
@@ -262,15 +479,21 @@ public class SourceRegistryDb extends SQLiteOpenHelper {
         db.beginTransaction();
         try {
             Map<String, Integer> prevFavorites = new HashMap<>();
+            Map<String, String> prevHashes = new HashMap<>();
             List<String> existingPaths = new ArrayList<>();
             try (Cursor c = db.rawQuery(
-                    "SELECT path, is_favorite FROM modules WHERE source_id = ?",
+                    "SELECT path, is_favorite, content_hash, file_size, last_modified "
+                            + "FROM modules WHERE source_id = ?",
                     new String[]{String.valueOf(sourceId)}
             )) {
                 while (c.moveToNext()) {
                     String p = c.getString(0);
                     existingPaths.add(p);
                     prevFavorites.put(p, c.getInt(1));
+                    String hash = c.isNull(2) ? "" : c.getString(2);
+                    if (hash != null && !hash.isEmpty()) {
+                        prevHashes.put(p, hash + "|" + c.getLong(3) + "|" + c.getLong(4));
+                    }
                 }
             }
 
@@ -293,6 +516,7 @@ public class SourceRegistryDb extends SQLiteOpenHelper {
                 if (modPath != null && prevFavorites.containsKey(modPath)) {
                     copy.put("is_favorite", prevFavorites.get(modPath));
                 }
+                preserveContentHash(copy, prevHashes);
                 db.insertWithOnConflict("modules", null, copy, SQLiteDatabase.CONFLICT_REPLACE);
             }
             db.setTransactionSuccessful();

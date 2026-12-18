@@ -382,6 +382,9 @@ export function createMapToolsController({
             `<div style="font-weight:700;color:${escapeHtml(catMeta.color)};">${escapeHtml(catMeta.icon)} ${escapeHtml(kindLabel)}</div>` +
             `<div style="font-weight:700;font-size:13.5px;margin:2px 0;">${escapeHtml(title)}</div>` +
             (note ? `<div style="line-height:1.38;margin-top:3px;">${escapeHtml(note)}</div>` : '') +
+            (props.geometrySource
+              ? `<div style="line-height:1.38;margin-top:3px;opacity:0.75;">Traçado detalhado: ${escapeHtml(props.geometrySource)}</div>`
+              : '') +
           '</div>'
         );
 
