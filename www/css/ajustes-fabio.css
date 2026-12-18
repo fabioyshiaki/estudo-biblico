@@ -1263,3 +1263,143 @@ html[data-theme] body .verse-item.is-jump-target button.sn-chip {
   border-color: var(--etiqueta-cor, #2563eb) !important;
   box-shadow: 0 0 0 1px var(--etiqueta-cor, #2563eb) !important;
 }
+
+/* Etiquetas de fim de versículo no formato R1, aprovado por Fabio
+   em imagem em 18/12/2026, com a correção dele: "R1 mas sem realce
+   para nenhuma seja selecionada ou não". Ponto colorido + palavra
+   escrita + contagem, sem caixa, sem contorno e sem barrinha;
+   supersede o formato D e o realce do versículo selecionado
+   (577f896/4516275) para estas etiquetas — selecionado ou não, a
+   etiqueta é exatamente a mesma (o fundo do versículo selecionado
+   em si não muda). Paleta Q1 de cores bem diferentes, um verde só
+   e um azul só, sem família de tons: Animais grafite, Referências
+   laranja, Eventos turquesa, Personagens rosa, Objetos marrom,
+   Falante vermelho, Clear-Bible verde, Septuaginta roxo,
+   STEPBible âmbar, Peshitta magenta, BHSA azul, BDB Raízes
+   amarelo, Papéis Cognitivos índigo. Mesmo critério estendido às
+   demais famílias, cada uma com cor nomeada própria: Plantas
+   lima, Medidas ciano, Locais coral, Notas preto, BibCrit bronze,
+   OpenText lavanda, Nestle 1904 vinho, Sacrifícios cobre,
+   Gramática ardósia, nota de estudo por tipo (capítulo coral,
+   comentário bronze, referência ciano, sermão vinho, nota preto).
+   Mesma altura/proporção de todas, "Tamanho da etiqueta"
+   (--etiqueta-fonte) escalando texto e ponto juntos, padding
+   invisível para o alvo de toque continuar confortável sem caixa,
+   sem ícone. Não mexe em display das famílias cobertas pelas
+   regras de ocultar, que continuam vencendo. Especificidade maior
+   que as regras pastel/D/realce acima, no fim do arquivo. */
+html[data-theme][class] body .verse-speaker-tag { --etiqueta-cor: #d92323; }
+html[data-theme][class] body button.v-companion-btn { --etiqueta-cor: #3a4452; }
+html[data-theme][class] body button.v-companion-btn--animals { --etiqueta-cor: #3a4452; }
+html[data-theme][class] body button.v-companion-btn--plants { --etiqueta-cor: #a3c614; }
+html[data-theme][class] body button.v-companion-btn--objects { --etiqueta-cor: #7b4a21; }
+html[data-theme][class] body button.verse-measure-btn { --etiqueta-cor: #00a8cc; }
+html[data-theme][class] body button.verse-xref-btn { --etiqueta-cor: #ee6c00; }
+html[data-theme][class] body button.v-map-pin-btn { --etiqueta-cor: #ff6f61; }
+html[data-theme][class] body button.verse-people-btn { --etiqueta-cor: #f27d9d; }
+html[data-theme][class] body button.verse-event-btn { --etiqueta-cor: #0097a7; }
+html[data-theme][class] body button.verse-note-btn { --etiqueta-cor: #111111; }
+html[data-theme][class] body button.v-orig-pill { --etiqueta-cor: #5b6770; }
+html[data-theme][class] body button.v-orig-pill[data-orig-source-id="clear_bible"] { --etiqueta-cor: #1e9e3a; }
+html[data-theme][class] body button.v-orig-pill[data-orig-source-id="centerblc_lxx"] { --etiqueta-cor: #7b2cbf; }
+html[data-theme][class] body button.v-orig-pill[data-orig-source-id="stepbible_data"] { --etiqueta-cor: #8f5e00; }
+html[data-theme][class] body button.v-orig-pill[data-orig-source-id="etcbc_peshitta"] { --etiqueta-cor: #c2189b; }
+html[data-theme][class] body button.v-orig-pill[data-orig-source-id="bibcrit"] { --etiqueta-cor: #b08d57; }
+html[data-theme][class] body button.v-orig-pill[data-orig-source-id="etcbc_bhsa"] { --etiqueta-cor: #1457d9; }
+html[data-theme][class] body button.v-orig-pill[data-orig-source-id="openscriptures_hebrew_lexicon"] { --etiqueta-cor: #f2c500; }
+html[data-theme][class] body button.v-orig-pill[data-orig-source-id="chjensen_semantic_roles"] { --etiqueta-cor: #4b2e83; }
+html[data-theme][class] body button.v-orig-pill[data-orig-source-id="opentext_nt"] { --etiqueta-cor: #9b7ede; }
+html[data-theme][class] body button.v-orig-pill[data-orig-source-id="centerblc_n1904"] { --etiqueta-cor: #8e2434; }
+html[data-theme][class] body button.v-orig-pill[data-orig-source-id="biblical_sacrifices"] { --etiqueta-cor: #b87333; }
+html[data-theme][class] body button.v-orig-pill[data-orig-source-id="nuberea_unified_grammar"] { --etiqueta-cor: #5b6770; }
+html[data-theme][class] body .verse-item button.sn-chip { --etiqueta-cor: #111111; }
+html[data-theme][class] body .verse-item button.sn-chip--chapter { --etiqueta-cor: #ff6f61; }
+html[data-theme][class] body .verse-item button.sn-chip--commentary { --etiqueta-cor: #b08d57; }
+html[data-theme][class] body .verse-item button.sn-chip--reference { --etiqueta-cor: #00a8cc; }
+html[data-theme][class] body .verse-item button.sn-chip--sermon { --etiqueta-cor: #8e2434; }
+html[data-theme][class] body .verse-item button.sn-chip--note { --etiqueta-cor: #111111; }
+
+html[data-theme][class] body .verse-speaker-tag[class],
+html[data-theme][class] body button[class].v-companion-btn,
+html[data-theme][class] body button[class].verse-measure-btn,
+html[data-theme][class] body button[class].verse-xref-btn,
+html[data-theme][class] body button[class].v-map-pin-btn,
+html[data-theme][class] body button[class].verse-people-btn,
+html[data-theme][class] body button[class].verse-event-btn,
+html[data-theme][class] body button[class].verse-note-btn,
+html[data-theme][class] body button[class].v-orig-pill,
+html[data-theme][class] body .verse-item button[class].sn-chip {
+  box-sizing: border-box !important;
+  height: calc(var(--etiqueta-fonte, 11px) * 2.1) !important;
+  min-height: 0 !important;
+  margin: 0 1px !important;
+  padding: 0 0.45em 0 calc(0.45em + var(--etiqueta-fonte, 11px) * 1.05) !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background:
+    radial-gradient(circle, var(--etiqueta-cor, #2563eb) 0 48%, transparent 52%)
+      left 0.1em center / calc(var(--etiqueta-fonte, 11px) * 0.85)
+      calc(var(--etiqueta-fonte, 11px) * 0.85) no-repeat,
+    transparent !important;
+  color: var(--text-main, #1f2328) !important;
+  box-shadow: none !important;
+  font-family: inherit !important;
+  font-size: var(--etiqueta-fonte, 11px) !important;
+  font-weight: 700 !important;
+  letter-spacing: 0 !important;
+  line-height: 1 !important;
+  vertical-align: middle !important;
+  white-space: nowrap !important;
+}
+html[data-theme][class] body .verse-item button[class].sn-chip {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 0.3em !important;
+}
+/* Sem ícone no formato R1 aprovado: ponto, palavra e contagem. */
+html[data-theme][class] body button[class].v-companion-btn svg,
+html[data-theme][class] body button[class].verse-measure-btn svg,
+html[data-theme][class] body button[class].verse-xref-btn svg,
+html[data-theme][class] body button[class].v-map-pin-btn svg,
+html[data-theme][class] body button[class].verse-people-btn svg,
+html[data-theme][class] body button[class].verse-event-btn svg,
+html[data-theme][class] body button[class].verse-note-btn svg,
+html[data-theme][class] body button[class].v-orig-pill svg,
+html[data-theme][class] body .verse-item button[class].sn-chip svg {
+  display: none !important;
+}
+/* Sem realce em nenhuma etiqueta, selecionado ou não (Fabio,
+   18/12/2026): neutraliza o realce de 577f896/4516275 e qualquer
+   contorno/anel/sombra de selecionada ou alvo de salto — a
+   etiqueta do versículo selecionado fica idêntica à dos demais. */
+html[data-theme][class] body .verse-item.is-selected .verse-speaker-tag[class],
+html[data-theme][class] body .verse-item.is-selected button[class].v-companion-btn,
+html[data-theme][class] body .verse-item.is-selected button[class].verse-measure-btn,
+html[data-theme][class] body .verse-item.is-selected button[class].verse-xref-btn,
+html[data-theme][class] body .verse-item.is-selected button[class].v-map-pin-btn,
+html[data-theme][class] body .verse-item.is-selected button[class].verse-people-btn,
+html[data-theme][class] body .verse-item.is-selected button[class].verse-event-btn,
+html[data-theme][class] body .verse-item.is-selected button[class].verse-note-btn,
+html[data-theme][class] body .verse-item.is-selected button[class].v-orig-pill,
+html[data-theme][class] body .verse-item.is-selected button[class].sn-chip,
+html[data-theme][class] body .verse-item.is-jump-target .verse-speaker-tag[class],
+html[data-theme][class] body .verse-item.is-jump-target button[class].v-companion-btn,
+html[data-theme][class] body .verse-item.is-jump-target button[class].verse-measure-btn,
+html[data-theme][class] body .verse-item.is-jump-target button[class].verse-xref-btn,
+html[data-theme][class] body .verse-item.is-jump-target button[class].v-map-pin-btn,
+html[data-theme][class] body .verse-item.is-jump-target button[class].verse-people-btn,
+html[data-theme][class] body .verse-item.is-jump-target button[class].verse-event-btn,
+html[data-theme][class] body .verse-item.is-jump-target button[class].verse-note-btn,
+html[data-theme][class] body .verse-item.is-jump-target button[class].v-orig-pill,
+html[data-theme][class] body .verse-item.is-jump-target button[class].sn-chip {
+  border: 0 !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+  opacity: 1 !important;
+  background:
+    radial-gradient(circle, var(--etiqueta-cor, #2563eb) 0 48%, transparent 52%)
+      left 0.1em center / calc(var(--etiqueta-fonte, 11px) * 0.85)
+      calc(var(--etiqueta-fonte, 11px) * 0.85) no-repeat,
+    transparent !important;
+}
