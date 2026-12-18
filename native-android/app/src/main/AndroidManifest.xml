@@ -88,6 +88,14 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- Verificação de abertura: continua em segundo plano se o Fabio
+             sair para outro aplicativo no meio; imagem fica até concluir. -->
+        <service
+            android:name=".plugins.PreflightBackgroundService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

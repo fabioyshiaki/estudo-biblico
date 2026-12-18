@@ -1,33 +1,40 @@
 /**
  * Pré-voo de abertura do Go Bible (pedido do Fabio, 18/12/2026).
  *
- * A splash sai assim que o essencial está montado; o pré-voo continua
- * dentro do aplicativo, com progresso discreto:
- *  1. pré-carrega os recursos (módulos .ebapp, pessoas, eventos, geografia,
- *     fotos aéreas, referências cruzadas, resumo/índice da Biblioteca,
- *     estado do Texto Original e registro de fontes/módulos), nos mesmos
- *     caches que as telas usam — abrir depois não fica em carregamento;
+ * A imagem de abertura fica na tela, com barra e etapa, até a verificação
+ * concluir — correção do Fabio em 18/12/2026: "queria somente que ele
+ * fizesse a verificação, quando eu saísse para outra coisa no tablet, mas
+ * a imagem de fundo ficasse até concluir". Nada de entrar no aplicativo
+ * antes nem de pílula de progresso sobre a tela utilizável.
+ *
+ *  1. organiza os módulos baixados e pré-carrega os recursos (módulos
+ *     .ebapp, pessoas, eventos, geografia, fotos aéreas, referências
+ *     cruzadas, resumo/índice da Biblioteca, estado do Texto Original e
+ *     registro de fontes/módulos), nos mesmos caches que as telas usam;
  *  2. navega de verdade em todas as áreas/aplicações/abas (leitores,
  *     Biblioteca, Exegese nas 5 aplicações, Estúdio Visual nas 18 abas,
- *     Mapas, Fotos, Linha do Tempo, Personagens, IA,
- *     Ferramentas, Pesquisa e Configurações nas 9 abas), testando cada
- *     uma com tempo limite por verificação;
- *  3. restaura a área/passagem em que o Fabio estava; havendo
- *     erros/avisos, mostra o resumo na tela do aplicativo (nunca
- *     SQL/stack cru; detalhe técnico só no log).
+ *     Mapas, Fotos, Linha do Tempo, Personagens, IA, Ferramentas,
+ *     Pesquisa e Configurações nas 9 abas), atrás da imagem, testando
+ *     cada uma com tempo limite por verificação;
+ *  3. restaura a área/passagem em que o Fabio estava; só então a imagem
+ *     sai e, havendo erros/avisos, mostra o resumo (nunca SQL/stack cru;
+ *     detalhe técnico só no log). Tudo certo: silêncio.
  *
- * Segundo plano do Android: fora de foco, a WebView e os timers podem ser
- * suspensos — JavaScript não continua só porque uma promessa ficou
- * pendente. Toda espera/prazo aqui é contado em tempo VISÍVEL
- * (visibilitychange + appStateChange do Capacitor): sair no meio congela
- * o relógio da verificação, voltar retoma do mesmo passo e o tempo fora
- * nunca vira "tempo limite" falso. As navegações de teste só rodam em
- * ociosidade: tocar/usar o aplicativo pausa, restaura onde ele estava e
- * retoma do passo seguinte, sem recomeçar nem duplicar. Foreground
- * Service não é usado: exigiria notificação permanente/WakeLock para uma
- * verificação de abertura e, mesmo mantendo o processo vivo, não faz a
- * WebView oculta executar navegação de interface de forma confiável — o
- * comportamento correto é não bloquear a abertura + retomar.
+ * Segundo plano do Android: durante a verificação roda o serviço em
+ * primeiro plano dedicado (PreflightBackgroundService, via plugin
+ * AiBackground: startPreflightService/updatePreflightService/
+ * stopPreflightService) com WakeLock parcial e notificação discreta, e a
+ * MainActivity retoma os timers da WebView ao sair de foco. Assim,
+ * organização, pré-cargas, consultas e a montagem das telas de teste
+ * (DOM) continuam se o Fabio sair para outro aplicativo no meio; ao
+ * voltar, a imagem continua de onde estava até concluir. Limite honesto:
+ * pintura e requestAnimationFrame da tela oculta só voltam ao reabrir —
+ * por isso a imagem só sai e o relatório só aparece com o aplicativo
+ * visível. Prazos de verificação contam tempo visível, para o tempo fora
+ * nunca virar "tempo limite" falso nem travar para sempre ao voltar.
+ * Sem permissão de notificação, o serviço roda igual e só a notificação
+ * não aparece; se o Android recusar o serviço, a verificação segue atrás
+ * da imagem e o relatório avisa que em segundo plano ela pode pausar.
  *
  * Limites seguros: nada destrutivo, nenhuma nota/estudo criado ou apagado,
  * nenhum OCR/organização pesada, nenhum download; Biblioteca pré-carrega
@@ -51,9 +58,6 @@ import { appLogger } from './logger.js';
 
 const STEP_TIMEOUT_MS = 12000;
 const NAV_SETTLE_MS = 450;
-const IDLE_BEFORE_NAV_MS = 6000;
-const IDLE_RESUME_MS = 8000;
-const IDLE_BEFORE_REPORT_MS = 3000;
 
 const EBAPP_KEYS = {
   mandamentos613: ['dados'],
@@ -192,50 +196,54 @@ export function hideSplash() {
 }
 
 /**
- * Progresso discreto já dentro do aplicativo: pílula pequena embaixo, sem
- * capturar toque — o Fabio usa o aplicativo por cima e tocar pausa as
- * navegações de teste (ver runStartupPreflight).
+ * Serviço em primeiro plano dedicado da verificação: mantém processo,
+ * WakeLock e timers da WebView vivos se o Fabio sair para outro
+ * aplicativo no meio. Sem plugin/serviço (web, segundo lado, recusa do
+ * Android), a verificação segue atrás da imagem do mesmo jeito — só pode
+ * pausar fora de foco, e isso vira aviso honesto no relatório.
  */
-function showBackgroundProgress() {
-  let el = document.getElementById('gb-preflight-progress');
-  if (el) return el;
-  el = document.createElement('div');
-  el.id = 'gb-preflight-progress';
-  el.setAttribute('role', 'status');
-  el.setAttribute('aria-label', 'Verificação de abertura em segundo plano');
-  el.style.cssText = [
-    'position:fixed', 'left:50%', 'transform:translateX(-50%)',
-    'bottom:max(14px,env(safe-area-inset-bottom))', 'z-index:99980',
-    'width:min(430px,calc(100vw - 28px))', 'pointer-events:none',
-    'background:rgba(22,32,48,.88)', 'color:#e8eef7',
-    'border:1px solid rgba(232,196,118,.45)', 'border-radius:999px',
-    'padding:8px 14px 10px', 'box-shadow:0 8px 24px rgba(0,0,0,.28)',
-    'font:12.5px/1.35 system-ui,sans-serif'
-  ].join(';');
-  el.innerHTML = '<div data-gb-progress-text></div>'
-    + '<div style="height:3px;border-radius:2px;margin-top:6px;'
-    + 'background:rgba(232,196,118,.25);overflow:hidden">'
-    + '<div data-gb-progress-bar style="height:100%;width:0;'
-    + 'background:#e8c476;border-radius:2px;transition:width .3s ease"></div></div>';
-  document.body.appendChild(el);
-  return el;
+function getPreflightServicePlugin() {
+  try {
+    const cap = window.Capacitor;
+    const plugin = cap && cap.Plugins && cap.Plugins.AiBackground;
+    if (plugin && typeof plugin.startPreflightService === 'function') return plugin;
+  } catch (err) { /* fora do Android */ }
+  return null;
 }
 
-function setBackgroundProgress(done, total, label) {
-  const el = showBackgroundProgress();
-  const text = el.querySelector('[data-gb-progress-text]');
-  const bar = el.querySelector('[data-gb-progress-bar]');
-  if (text) {
-    text.textContent = label
-      ? `Verificando em segundo plano · ${done}/${total} — ${label}`
-      : `Verificando em segundo plano · ${done}/${total}`;
+async function startPreflightService(total) {
+  const plugin = getPreflightServicePlugin();
+  if (!plugin) return { ok: false, unsupported: true };
+  try {
+    const res = await plugin.startPreflightService({
+      detail: 'Verificando e pré-carregando',
+      done: 0,
+      total
+    });
+    return res && typeof res === 'object' ? res : { ok: true };
+  } catch (err) {
+    return { ok: false, error: err };
   }
-  if (bar) bar.style.width = `${total ? Math.round((done / total) * 100) : 0}%`;
 }
 
-function hideBackgroundProgress() {
-  const el = document.getElementById('gb-preflight-progress');
-  if (el) el.remove();
+function updatePreflightService(done, total, label) {
+  const plugin = getPreflightServicePlugin();
+  if (!plugin || typeof plugin.updatePreflightService !== 'function') return;
+  try {
+    Promise.resolve(plugin.updatePreflightService({
+      detail: label || 'Verificando e pré-carregando',
+      done,
+      total
+    })).catch(() => {});
+  } catch (err) { /* notificação é só exibição */ }
+}
+
+async function stopPreflightService() {
+  const plugin = getPreflightServicePlugin();
+  if (!plugin || typeof plugin.stopPreflightService !== 'function') return;
+  try {
+    await plugin.stopPreflightService();
+  } catch (err) { /* serviço morre com o processo; WakeLock tem teto */ }
 }
 
 function showPreflightReport(problems, onRetry) {
@@ -324,8 +332,7 @@ function showPreflightReport(problems, onRetry) {
 /**
  * hooks: { openWorkspace(id), openExegesis(tab), openVisualStudio(tab),
  *          openTools(tab), openSettings(tab), closeSettings(),
- *          captureState(), restoreState(state), restore(), isSplitPane(),
- *          onBackgroundReady() }
+ *          captureState(), restoreState(state), restore(), isSplitPane() }
  * No segundo lado da divisão não roda (o principal já testou/pré-carregou).
  * Chamada repetida na mesma abertura devolve a mesma promessa: nunca
  * duplica verificações.
@@ -362,41 +369,14 @@ async function runStartupPreflightOnce(hooks) {
   window.addEventListener('error', onError);
   window.addEventListener('unhandledrejection', onRejection);
 
-  // Interação do Fabio pausa só as navegações de teste (pré-carga não toma
-  // a tela). Voltar do segundo plano também conta como "acabou de chegar":
-  // nada de tomar a tela no instante em que ele reabre o aplicativo.
-  let lastInteractionAt = Date.now();
-  let navRunning = false;
-  let navInterrupted = false;
-  const clock = createVisibilityClock(() => {
-    lastInteractionAt = Date.now();
-    if (navRunning) navInterrupted = true;
-  });
-  const onUserInteraction = (ev) => {
-    const target = ev && ev.target;
-    if (target && target.closest
-      && target.closest('.gb-preflight-report, #gb-preflight-progress')) return;
-    lastInteractionAt = Date.now();
-    if (navRunning) navInterrupted = true;
-  };
-  const interactionEvents = ['pointerdown', 'touchstart', 'keydown', 'wheel'];
-  for (const type of interactionEvents) {
-    window.addEventListener(type, onUserInteraction, { capture: true, passive: true });
-  }
-  const waitForIdle = async (idleMs) => {
-    for (;;) {
-      await clock.waitUntilVisible();
-      const idleFor = Date.now() - lastInteractionAt;
-      if (idleFor >= idleMs) return;
-      await clock.waitActive(Math.min(500, idleMs - idleFor));
-    }
-  };
+  // Relógio de visibilidade só para os prazos: o trabalho NÃO espera o
+  // aplicativo ficar visível (o serviço em primeiro plano mantém os
+  // timers vivos fora de foco), mas o tempo fora não conta como prazo —
+  // sair no meio nunca vira "tempo limite" falso ao voltar.
+  const clock = createVisibilityClock();
   const cleanupListeners = () => {
     window.removeEventListener('error', onError);
     window.removeEventListener('unhandledrejection', onRejection);
-    for (const type of interactionEvents) {
-      window.removeEventListener(type, onUserInteraction, { capture: true });
-    }
     clock.dispose();
   };
 
@@ -502,25 +482,35 @@ async function runStartupPreflightOnce(hooks) {
   const tick = (label) => {
     done += 1;
     setSplashProgress(done, total, label);
-    setBackgroundProgress(done, total, label);
+    updatePreflightService(done, total, label);
   };
 
-  // Essencial pronto (bootstrap já montou o aplicativo e restaurou a área
-  // inicial): a splash sai AGORA e o restante continua dentro do
-  // aplicativo. Sair para outro aplicativo nesta fase não prende ninguém
-  // numa tela de carregamento ao voltar.
+  // A imagem de abertura FICA até concluir (pedido do Fabio, 18/12/2026).
+  // O serviço dedicado mantém a verificação rodando se ele sair para
+  // outro aplicativo no meio; sem ele, ela segue atrás da imagem e pode
+  // pausar fora de foco — aviso honesto no relatório, sem travar.
   setSplashProgress(0, total, 'Verificando e pré-carregando');
-  setBackgroundProgress(0, total, 'organizando módulos baixados');
-  hideSplash();
+  let serviceStarted = false;
+  try {
+    const service = await startPreflightService(total);
+    serviceStarted = Boolean(service && service.ok);
+    if (!serviceStarted && nativeBridge.isNative && nativeBridge.isNative()) {
+      addProblem('warning', 'Verificação em segundo plano',
+        'O Android não deixou manter a verificação rodando fora do aplicativo. '
+        + 'Ela continua atrás da imagem de abertura, mas pode pausar se você sair '
+        + 'para outro aplicativo e retomar ao voltar.');
+    }
+  } catch (err) {
+    appLogger.warn('PREFLIGHT', 'serviço da verificação', err);
+  }
 
   try {
-    // Organizar downloads ANTES de testar os módulos, mas já em segundo
-    // plano: baixar da conversa e abrir basta, e nenhuma verificação pode
-    // correr na frente da organização e reportar falta de módulo que está
-    // no Downloads. Prazo em tempo visível: sair no meio não gera timeout.
+    // Organizar downloads ANTES de testar os módulos, atrás da imagem:
+    // baixar da conversa e abrir basta, e nenhuma verificação pode correr
+    // na frente da organização e reportar falta de módulo que está no
+    // Downloads. Prazo em tempo visível: sair no meio não gera timeout.
     if (nativeBridge.isNative && nativeBridge.isNative()) {
       try {
-        await clock.waitUntilVisible();
         const org = await withActiveTimeout(
           clock, nativeBridge.processDownloadInbox(), 60000,
           'organizar módulos baixados');
@@ -544,16 +534,16 @@ async function runStartupPreflightOnce(hooks) {
       }
     }
 
-    // Pré-carga com paralelismo limitado (memória do Legion Y700). Cada
-    // passo só começa com o aplicativo visível e o prazo conta tempo
-    // visível; passo já concluído nunca repete ao sair e voltar.
+    // Pré-carga com paralelismo limitado (memória do Legion Y700). Os
+    // passos rodam também fora de foco (serviço + timers vivos); o prazo
+    // conta tempo visível e passo concluído nunca repete.
     let nextPreload = 0;
     const workers = Array.from({ length: 3 }, async () => {
       while (nextPreload < preloadSteps.length) {
         const step = preloadSteps[nextPreload];
         nextPreload += 1;
-        await clock.waitUntilVisible();
-        setBackgroundProgress(done, total, step.name);
+        setSplashProgress(done, total, step.name);
+        updatePreflightService(done, total, step.name);
         try {
           await withActiveTimeout(clock, step.run(), STEP_TIMEOUT_MS, step.name);
         } catch (err) {
@@ -565,72 +555,48 @@ async function runStartupPreflightOnce(hooks) {
     });
     await Promise.all(workers);
 
-    // Pré-cargas prontas: tarefas de fundo e consulta de atualização podem
-    // começar sem competir com a organização/pré-carga nem travar o uso.
-    if (typeof hooks.onBackgroundReady === 'function') {
-      try { hooks.onBackgroundReady(); } catch (err) { /* fundo é opcional */ }
-    }
+    // Navegação real em cada área, atrás da imagem de abertura: o Fabio
+    // não vê as telas de teste nem precisa esperar ociosidade. A montagem
+    // (DOM) continua fora de foco com os timers vivos; pintura/rAF da tela
+    // oculta só voltam ao reabrir. Ao fim, restaura área/memória/passagem
+    // de antes — ele entra onde estava, nunca numa tela de teste.
+    let capturedState = null;
+    try {
+      capturedState = typeof hooks.captureState === 'function'
+        ? hooks.captureState() : null;
+    } catch (err) { capturedState = null; }
 
-    // Navegação real em cada área, em trechos de ociosidade. Antes de cada
-    // trecho, captura onde o Fabio está; se ele tocar/usar o aplicativo,
-    // pausa depois do passo atual, restaura esse lugar e retoma do passo
-    // seguinte quando ficar ocioso. Índice só anda para a frente: sair
-    // para outro aplicativo ou usar este nunca recomeça nem duplica.
-    let navIndex = 0;
-    lastInteractionAt = Date.now();
-    while (navIndex < navSteps.length) {
-      setBackgroundProgress(done, total,
-        navIndex === 0
-          ? 'aguardando ociosidade para testar as telas'
-          : 'pausada enquanto você usa o aplicativo');
-      await waitForIdle(navIndex === 0 ? IDLE_BEFORE_NAV_MS : IDLE_RESUME_MS);
-
-      let capturedState = null;
+    for (const step of navSteps) {
+      setSplashProgress(done, total, step.name);
+      updatePreflightService(done, total, step.name);
+      const before = captured.length;
       try {
-        capturedState = typeof hooks.captureState === 'function'
-          ? hooks.captureState() : null;
-      } catch (err) { capturedState = null; }
-
-      navInterrupted = false;
-      navRunning = true;
-      while (navIndex < navSteps.length && !navInterrupted) {
-        const step = navSteps[navIndex];
-        await clock.waitUntilVisible();
-        if (navInterrupted) break;
-        setBackgroundProgress(done, total, step.name);
-        const before = captured.length;
-        try {
-          step.open();
-          await clock.waitActive(NAV_SETTLE_MS);
-          const fresh = captured.slice(before);
-          if (fresh.length) {
-            appLogger.warn('PREFLIGHT', step.name, fresh.join(' | '));
-            addProblem('error', step.name, friendlyReason(fresh[0]));
-          }
-        } catch (err) {
-          appLogger.warn('PREFLIGHT', step.name, err);
-          addProblem('error', step.name, friendlyReason(err));
-        }
-        navIndex += 1;
-        tick(step.name);
-      }
-      navRunning = false;
-
-      // Restaura área/memória/passagem de antes do trecho — no fim e
-      // também ao pausar, para o Fabio nunca ficar numa tela de teste.
-      try {
-        if (hooks.closeSettings) hooks.closeSettings();
-        if (capturedState && typeof hooks.restoreState === 'function') {
-          await hooks.restoreState(capturedState);
-        } else if (typeof hooks.restore === 'function') {
-          await hooks.restore();
+        step.open();
+        // Espera real (não em tempo visível): com os timers vivos em
+        // segundo plano, a navegação anda fora de foco também.
+        await new Promise((resolve) => { window.setTimeout(resolve, NAV_SETTLE_MS); });
+        const fresh = captured.slice(before);
+        if (fresh.length) {
+          appLogger.warn('PREFLIGHT', step.name, fresh.join(' | '));
+          addProblem('error', step.name, friendlyReason(fresh[0]));
         }
       } catch (err) {
-        appLogger.warn('PREFLIGHT', 'restaurar área inicial', err);
-        addProblem('error', 'Restaurar área inicial', friendlyReason(err));
+        appLogger.warn('PREFLIGHT', step.name, err);
+        addProblem('error', step.name, friendlyReason(err));
       }
-      // A restauração em si não conta como uso do Fabio.
-      lastInteractionAt = Date.now();
+      tick(step.name);
+    }
+
+    try {
+      if (hooks.closeSettings) hooks.closeSettings();
+      if (capturedState && typeof hooks.restoreState === 'function') {
+        await hooks.restoreState(capturedState);
+      } else if (typeof hooks.restore === 'function') {
+        await hooks.restore();
+      }
+    } catch (err) {
+      appLogger.warn('PREFLIGHT', 'restaurar área inicial', err);
+      addProblem('error', 'Restaurar área inicial', friendlyReason(err));
     }
 
     // Diagnóstico quando algum módulo de Aplicações faltar: pastas
@@ -640,7 +606,6 @@ async function runStartupPreflightOnce(hooks) {
         && nativeBridge.isNative && nativeBridge.isNative()
         && typeof nativeBridge.diagnoseEbAppModules === 'function') {
       try {
-        await clock.waitUntilVisible();
         const diag = await withActiveTimeout(
           clock, nativeBridge.diagnoseEbAppModules(), STEP_TIMEOUT_MS,
           'diagnóstico de módulos');
@@ -662,19 +627,28 @@ async function runStartupPreflightOnce(hooks) {
       }
     }
 
-    hideBackgroundProgress();
+    // Concluiu: a imagem só sai com o aplicativo visível (se ele estiver
+    // em outro aplicativo, ao voltar vê a imagem concluir e entrar).
+    // Relatório logo depois, só havendo erro/aviso; tudo certo, silêncio.
+    // Tentar de novo recarrega e refaz o pré-voo do zero, como antes.
+    setSplashProgress(total, total, 'Verificação concluída');
+    updatePreflightService(total, total, 'Verificação concluída');
+    // Trabalho acabou: serviço/notificação/WakeLock encerram já, mesmo
+    // fora de foco. Só a saída da imagem espera o Fabio voltar.
+    if (serviceStarted) {
+      serviceStarted = false;
+      await stopPreflightService();
+    }
+    await clock.waitUntilVisible();
+    hideSplash();
     if (problems.length) {
-      // Relatório só com o aplicativo visível e um respiro de ociosidade,
-      // para não cair no meio de um toque/digitação. Tentar de novo
-      // recarrega o aplicativo e refaz o pré-voo do zero, como antes.
-      lastInteractionAt = Date.now();
-      await waitForIdle(IDLE_BEFORE_REPORT_MS);
       showPreflightReport(problems, () => { window.location.reload(); });
     }
     return { problems, tested: total };
   } finally {
-    navRunning = false;
-    hideBackgroundProgress();
+    // Serviço e WakeLock só durante a verificação: libera ao concluir,
+    // falhar ou cancelar, sem tocar nas tarefas de IA/auditoria.
+    if (serviceStarted) await stopPreflightService();
     cleanupListeners();
   }
 }

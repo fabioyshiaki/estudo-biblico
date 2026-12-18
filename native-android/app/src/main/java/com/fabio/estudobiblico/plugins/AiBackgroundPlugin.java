@@ -319,6 +319,91 @@ public class AiBackgroundPlugin extends Plugin {
         }
     }
 
+    // =========================================================================
+    // VERIFICAÇÃO DE ABERTURA (SERVIÇO DEDICADO, SEM PEDIR PERMISSÃO)
+    // =========================================================================
+
+    /**
+     * Mantém a verificação de abertura rodando se o Fabio sair para outro
+     * aplicativo no meio (18/12/2026). Serviço dedicado
+     * (PreflightBackgroundService), separado das tarefas de IA. Não pede
+     * POST_NOTIFICATIONS: sem a permissão, o serviço roda e só a
+     * notificação não aparece — pedir permissão só para a abertura seria
+     * desproporcional. Falha ao iniciar volta em pt-BR para o JS degradar
+     * com aviso honesto, sem travar a abertura.
+     */
+    @PluginMethod
+    public void startPreflightService(PluginCall call) {
+        launchPreflightService(call, true);
+    }
+
+    @PluginMethod
+    public void updatePreflightService(PluginCall call) {
+        // Direto na instância: startService em segundo plano pode ser
+        // recusado pelo Android e o progresso pararia fora de foco.
+        boolean updated = PreflightBackgroundService.updateProgress(
+            call.getString("detail", "Verificando e pré-carregando"),
+            call.getInt("done", 0),
+            call.getInt("total", 0));
+        JSObject out = new JSObject();
+        out.put("ok", updated);
+        call.resolve(out);
+    }
+
+    @PluginMethod
+    public void stopPreflightService(PluginCall call) {
+        try {
+            if (PreflightBackgroundService.stopActive()) {
+                JSObject out = new JSObject();
+                out.put("ok", true);
+                call.resolve(out);
+                return;
+            }
+            Context ctx = getContext();
+            Intent intent = new Intent(ctx, PreflightBackgroundService.class);
+            intent.setAction(PreflightBackgroundService.ACTION_STOP);
+            ctx.startService(intent);
+            JSObject out = new JSObject();
+            out.put("ok", true);
+            call.resolve(out);
+        } catch (Exception e) {
+            JSObject out = new JSObject();
+            out.put("ok", false);
+            out.put("error", "Não foi possível encerrar o serviço da verificação de abertura.");
+            call.resolve(out);
+        }
+    }
+
+    private void launchPreflightService(PluginCall call, boolean useForegroundStart) {
+        try {
+            Context ctx = getContext();
+            Intent intent = new Intent(ctx, PreflightBackgroundService.class);
+            intent.setAction(PreflightBackgroundService.ACTION_START_OR_UPDATE);
+            intent.putExtra(
+                PreflightBackgroundService.EXTRA_DETAIL,
+                call.getString("detail", "Verificando e pré-carregando"));
+            intent.putExtra(PreflightBackgroundService.EXTRA_DONE, call.getInt("done", 0));
+            intent.putExtra(PreflightBackgroundService.EXTRA_TOTAL, call.getInt("total", 0));
+
+            if (useForegroundStart && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                ContextCompat.startForegroundService(ctx, intent);
+            } else {
+                ctx.startService(intent);
+            }
+
+            JSObject out = new JSObject();
+            out.put("ok", true);
+            out.put("hasNotificationPermission", hasNotificationPermission());
+            call.resolve(out);
+        } catch (Exception e) {
+            JSObject out = new JSObject();
+            out.put("ok", false);
+            out.put("error",
+                "O Android não deixou manter a verificação de abertura em segundo plano.");
+            call.resolve(out);
+        }
+    }
+
     private boolean hasNotificationPermission() {
         if (Build.VERSION.SDK_INT < 33) return true;
         return ContextCompat.checkSelfPermission(getContext(), "android.permission.POST_NOTIFICATIONS")

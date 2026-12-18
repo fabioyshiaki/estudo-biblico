@@ -3000,11 +3000,12 @@ async function bootstrap() {
   await syncPermissionAndData();
   await restoreInitialWorkspace();
 
-  // Pré-voo Go Bible (18/12/2026): NÃO bloqueia a abertura. O essencial
-  // (aplicativo montado + área inicial restaurada) já está pronto; a splash
-  // sai e as 67 verificações continuam dentro do aplicativo, com progresso
-  // discreto, pausa ao usar e retomada sem recomeçar ao sair/voltar de
-  // outro aplicativo (prazos em tempo visível, ver preflight.js).
+  // Pré-voo Go Bible (18/12/2026): a imagem de abertura FICA até as 67
+  // verificações concluírem (correção do Fabio no mesmo dia — nada de
+  // entrar antes nem de pílula sobre o aplicativo). Se ele sair para
+  // outro aplicativo no meio, o serviço dedicado mantém a verificação
+  // rodando em segundo plano e, ao voltar, a imagem continua até concluir
+  // (ver preflight.js). Por isso o bootstrap aguarda o pré-voo.
   const capturePreflightState = () => {
     const memSnapshot = new Map();
     try {
@@ -3047,8 +3048,7 @@ async function bootstrap() {
 
   // Tarefas de fundo rodam só no lado principal; no segundo lado elas
   // duplicariam trabalho (inbox, filas, verificação de arquivos). Começam
-  // quando o pré-voo termina organização + pré-cargas (onBackgroundReady),
-  // sem esperar as navegações de teste nem competir com elas.
+  // depois do pré-voo, sem competir com a verificação de abertura.
   let backgroundTasksStarted = false;
   const startBackgroundTasks = () => {
     if (backgroundTasksStarted || isInSplitPane()) return;
@@ -3077,16 +3077,18 @@ async function bootstrap() {
     isSplitPane: () => isInSplitPane(),
     captureState: capturePreflightState,
     restoreState: restorePreflightState,
-    restore: () => restorePreflightState(initialPreflightState),
-    onBackgroundReady: startBackgroundTasks
+    restore: () => restorePreflightState(initialPreflightState)
   });
-  // Sem await: bootstrap termina e o aplicativo fica utilizável enquanto o
-  // pré-voo continua. Falha inesperada dele nunca derruba a abertura.
-  preflightPromise
-    .catch((err) => {
-      appLogger.warn('PREFLIGHT', 'verificação de abertura em segundo plano', err);
-    })
-    .finally(() => { startBackgroundTasks(); });
+  // Aguarda atrás da imagem de abertura. Falha inesperada do pré-voo nunca
+  // prende o Fabio na imagem: esconde a splash e segue para o aplicativo.
+  try {
+    await preflightPromise;
+  } catch (err) {
+    appLogger.warn('PREFLIGHT', 'verificação de abertura', err);
+    hideSplash();
+  } finally {
+    startBackgroundTasks();
+  }
 
   // Fonte configurada no outro lado da tela dividida aparece neste:
   // o store anuncia a mudança e aqui relê fontes/módulos do nativo.

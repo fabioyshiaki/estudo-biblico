@@ -16,6 +16,7 @@ import com.fabio.estudobiblico.plugins.BibleCorePlugin;
 import com.fabio.estudobiblico.plugins.GoogleDriveBackupPlugin;
 import com.fabio.estudobiblico.plugins.LibraryReaderPlugin;
 import com.fabio.estudobiblico.plugins.MapReaderPlugin;
+import com.fabio.estudobiblico.plugins.PreflightBackgroundService;
 
 public class MainActivity extends BridgeActivity {
     @Override
@@ -166,7 +167,11 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void keepWebViewTimersAliveIfNeeded() {
-        if (!AiBackgroundService.isTaskActive()) return;
+        // Tarefa de IA/auditoria OU verificação de abertura em andamento:
+        // sem isto, o Android suspende os timers da WebView fora de foco e
+        // o JavaScript para onde estava (defeito relatado em 18/12/2026).
+        if (!AiBackgroundService.isTaskActive()
+                && !PreflightBackgroundService.isActive()) return;
         try {
             if (getBridge() != null) {
                 WebView wv = getBridge().getWebView();
