@@ -95,6 +95,11 @@ import {
   openUserNoteQuickEditor
 } from './verse-actions-menu.js';
 import { enrichChapterWithEpigraphs } from '../formats/epigraphs-service.js';
+import {
+  getSupplementalBooksForBible,
+  getSupplementalChaptersForBook,
+  enrichChapterWithDeuterocanon
+} from '../formats/deuterocanon-service.js';
 
 const RE_HEBREW_CHARS = /[\u0590-\u05FF\uFB1D-\uFB4F]/;
 
@@ -545,33 +550,47 @@ function resolveTappedFsCode(targetEl) {
   return '';
 }
 
+// Deuterocanônicos suplementares (auditoria de módulos órfãos, 18/12/2026):
+// o serviço existia completo, mas ninguém chamava — o módulo
+// DeuterocanonicosPT e as Bíblias católicas instaladas nunca apareciam no
+// leitor. A chave de cache leva a preferência para ligar/desligar ou trocar
+// a fonte não servir lista velha.
+function deuterocanonCacheSuffix() {
+  const prefs = store.getPrefs();
+  return prefs.showDeuterocanon === false ? '::dc=off' : `::dc=${prefs.deuterocanonSource || 'auto'}`;
+}
+
 export async function loadBooksForBible(bible) {
   if (!bible) return [];
-  const cached = store.getCachedBooks(bible.path);
+  const cacheKey = `${bible.path}${deuterocanonCacheSuffix()}`;
+  const cached = store.getCachedBooks(cacheKey);
   if (cached) return cached;
 
   const adapter = getAdapterForModule(bible);
   if (!adapter) return [];
   const rawBooks = await adapter.getAvailableBooks(bible.path);
-  const sorted = sortBooksCanonicalOrder(rawBooks, { integrateDeuterocanon: true });
-  store.setCachedBooks(bible.path, sorted);
+  const supplemental = await getSupplementalBooksForBible(bible, rawBooks).catch(() => []);
+  const sorted = sortBooksCanonicalOrder([...rawBooks, ...supplemental], { integrateDeuterocanon: true });
+  store.setCachedBooks(cacheKey, sorted);
   return sorted;
 }
 
 export async function loadChaptersForBible(bible, bookId) {
   if (!bible) return [];
-  const cached = store.getCachedChapters(bible.path, bookId);
+  const cacheKey = `${bible.path}${deuterocanonCacheSuffix()}`;
+  const cached = store.getCachedChapters(cacheKey, bookId);
   if (cached) return cached;
 
   const adapter = getAdapterForModule(bible);
   if (!adapter) return [];
   const rawChapters = await adapter.getChaptersForBook(bible.path, bookId);
+  const supplemental = await getSupplementalChaptersForBook(bible, bookId, rawChapters).catch(() => []);
   const sorted = Array.from(new Set(
-    (Array.isArray(rawChapters) ? rawChapters : [])
+    [...(Array.isArray(rawChapters) ? rawChapters : []), ...supplemental]
       .map((n) => Number(n))
       .filter((n) => Number.isFinite(n) && n > 0)
   )).sort((a, b) => a - b);
-  store.setCachedChapters(bible.path, bookId, sorted);
+  store.setCachedChapters(cacheKey, bookId, sorted);
   return sorted;
 }
 
@@ -1511,7 +1530,9 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
   }
 
   try {
-    // 1. Lê exclusivamente os livros reais deste módulo (sem injetar deuterocanônicos de outros módulos)
+    // 1. Livros reais deste módulo + deuterocanônicos suplementares da fonte
+    // escolhida (módulo DeuterocanonicosPT ou Bíblia católica instalada),
+    // só quando a preferência "mostrar deuterocanônicos" está ligada.
     const books = await loadBooksForBible(bible);
     if (seq !== renderSeq || store.getActiveMode() !== 'bible') return;
 
@@ -1576,7 +1597,19 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
       .catch(() => []);
     if (seq !== renderSeq || store.getActiveMode() !== 'bible') return;
 
-    const verses = Array.isArray(rawVerses) ? rawVerses.slice() : [];
+    let verses = Array.isArray(rawVerses) ? rawVerses.slice() : [];
+    // Capítulo deuterocanônico que a Bíblia ativa não tem (Tobias, Dn 13–14,
+    // Et 11–16) e acréscimos de Dn 3 / Et 10 vêm da fonte suplementar.
+    if (
+      isDeuterocanonicalChapter(targetBook, targetChapter)
+      || (targetBook === 27 && targetChapter === 3)
+      || (targetBook === 17 && targetChapter === 10)
+    ) {
+      verses = await enrichChapterWithDeuterocanon(
+        bible, targetBook, targetChapter, verses, chapterQueryOpts
+      ).catch(() => verses);
+      if (seq !== renderSeq || store.getActiveMode() !== 'bible') return;
+    }
     const maxV = verses.reduce((acc, v) => Math.max(acc, Number(v && v.verse) || 0), 0);
 
     // Se estava em um versículo deuterocanônico (ex.: Dn 3:50 ou Et 10:8) que não existe neste módulo,
