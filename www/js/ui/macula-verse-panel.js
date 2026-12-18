@@ -81,6 +81,11 @@ import {
   retoricaUnidadeDoVersiculo,
   formatRetoricaPercentual
 } from '../formats/retorica-apocalipse-service.js';
+import {
+  RENDER_PT_SOURCE_ID,
+  getRenderizacoesDoStrong,
+  buscarLexemasPorPortugues
+} from '../formats/renderizacoes-pt-service.js';
 
 // Design 1 aprovado por Fabio em 16/12/2026 ("design 1, pode
 // aplicar"): o Texto Original é dividido em TRÊS aplicações dentro
@@ -133,6 +138,12 @@ const MAC_HIERARCHY = {
     ] },
     { id: 'pesquisa-bdb', label: 'Pesquisa BDB e Strong', sources: [
       { sourceId: 'openscriptures_hebrew_lexicon', subTab: 'search' }
+    ] },
+    // Ponto 12, item 1: renderizações em português por lexema
+    // (bcv-commons/lexeme-alignments CC0, 9 edições agrupadas).
+    // Rótulo é "traduções em português", nunca ARC.
+    { id: 'renderizacoes-pt', label: 'Como traduções em português renderizam', sources: [
+      { sourceId: RENDER_PT_SOURCE_ID, clearMode: 'renderizacoes-pt' }
     ] }
   ],
   frase: [
@@ -234,6 +245,7 @@ function macEntryFor({ sourceId = '', tab = '', subTab = '', focusSection = '', 
       ? { functionId: 'frase', subFunctionId: 'retorica-apocalipse' }
       : { functionId: 'frase', subFunctionId: 'arvore' };
   }
+  if (sourceId === RENDER_PT_SOURCE_ID) return { functionId: 'palavra', subFunctionId: 'renderizacoes-pt' };
   if (sourceId === 'bibcrit') return { functionId: 'variantes', subFunctionId: 'critica' };
   if (sourceId === 'openscriptures_hebrew_lexicon') {
     return subTab === 'search'
@@ -1572,6 +1584,7 @@ export function openMaculaVersePanel({
   let dbStatus = null;
   let acaiState = { loading: false, entidades: null, versiculos: null, error: null };
   let retoricaState = { loading: false, dados: null, error: null };
+  let renderPtState = { chave: '', loading: false, rows: null, error: null, busca: '', buscaRows: null, buscaLoading: false };
   let loading = true;
   let selectedTokenIdx = sharedState && Number.isFinite(Number(sharedState.selectedTokenIdx)) ? Math.max(0, Number(sharedState.selectedTokenIdx)) : 0;
   function syncSharedSelection() { if (sharedState) sharedState.selectedTokenIdx = selectedTokenIdx; }
@@ -1804,6 +1817,7 @@ export function openMaculaVersePanel({
       avail.dicionario = true;
       avail.buscar = true;
       avail['pesquisa-bdb'] = Boolean(findExternalDbById('openscriptures_hebrew_lexicon'));
+      avail['renderizacoes-pt'] = true;
     } else if (activeFunction === 'frase') {
       avail.arvore = hasClear && len(bundle.tokens) > 0;
       avail.condicionais = hasClear
@@ -3358,6 +3372,66 @@ export function openMaculaVersePanel({
     `;
   }
 
+  function buildRenderizacoesPtSectionHtml() {
+    const tok = bundle && bundle.tokens ? (bundle.tokens[selectedTokenIdx] || bundle.tokens[0]) : null;
+    const strong = tok ? String(tok.strong || tok.strongExt || '') : '';
+    const chave = strong.toUpperCase();
+    if (chave && renderPtState.chave !== chave && !renderPtState.loading) {
+      renderPtState = { ...renderPtState, chave, loading: true, rows: null, error: null };
+      getRenderizacoesDoStrong(strong)
+        .then((rows) => { renderPtState = { ...renderPtState, loading: false, rows }; if (!destroyed) render(); })
+        .catch((err) => { renderPtState = { ...renderPtState, loading: false, error: err }; if (!destroyed) render(); });
+    }
+    const linha = (r, reversa) => {
+      const total = Number(r.eflomal || 0) + Number(r.gloss || 0);
+      const metodos = [Number(r.eflomal) ? `estatístico ${r.eflomal}` : '', Number(r.gloss) ? `dicionário ${r.gloss}` : '',
+        Number(r.spanext) ? `extensão ${r.spanext}` : '', Number(r.gapfill) ? `cobertura ${r.gapfill}` : ''].filter(Boolean).join(' · ');
+      return `<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:4px 0;border-bottom:1px solid var(--border, rgba(31,35,40,0.10));">
+        <div style="min-width:0;"><strong>${escapeHtml(reversa ? `${r.strong} · ${r.lexeme}` : r.surface)}</strong>
+        <div style="font-size:11.8px;color:var(--text-muted);">${escapeHtml(metodos)} · ${Number(r.edicoes || 0)} de 9 edições · confiança ${Math.round(Number(r.hi_conf || 0) * 100)}%</div></div>
+        <div style="font-variant-numeric:tabular-nums;">${total}</div></div>`;
+    };
+    let inner = '';
+    if (renderPtState.error) {
+      inner = `<div style="color:var(--text-muted);">${escapeHtml(renderPtState.error.message || 'Não foi possível ler o módulo RenderizacoesPT.ebapp instalado no tablet.')}</div>
+        <div><button type="button" class="mac-btn" id="mac-renderpt-retry">Tentar de novo</button></div>`;
+    } else if (!strong) {
+      inner = '<div style="color:var(--text-muted);">Selecione uma palavra com código Strong para ver como traduções em português a renderizam — ou use a busca reversa abaixo.</div>';
+    } else if (renderPtState.loading || !renderPtState.rows) {
+      inner = '<div style="color:var(--text-muted);">Consultando o módulo de renderizações em português…</div>';
+    } else if (!renderPtState.rows.length) {
+      inner = `<div style="color:var(--text-muted);">Nenhuma renderização em português atestada para ${escapeHtml(strong)} nas 9 edições agrupadas.</div>`;
+    } else {
+      inner = `<div style="font-size:12.4px;color:var(--text-muted);margin-bottom:4px;">${escapeHtml(tok.lemma || '')} · ${escapeHtml(strong)} — formas em português, da mais atestada para a menos:</div>`
+        + renderPtState.rows.map((r) => linha(r, false)).join('');
+    }
+    const buscaHtml = renderPtState.buscaLoading
+      ? '<div style="color:var(--text-muted);margin-top:6px;">Buscando…</div>'
+      : (renderPtState.buscaRows
+        ? (renderPtState.buscaRows.length
+          ? `<div style="font-size:12.4px;color:var(--text-muted);margin:8px 0 4px;">Lexemas renderizados como “${escapeHtml(renderPtState.busca)}”:</div>`
+            + renderPtState.buscaRows.map((r) => linha(r, true)).join('')
+          : `<div style="color:var(--text-muted);margin-top:6px;">Nenhum lexema atestado para “${escapeHtml(renderPtState.busca)}”.</div>`)
+        : '');
+    return `
+      <section class="mac-card" data-mac-section="renderizacoes-pt">
+        <div class="mac-card-title">Como traduções em português renderizam — ${escapeHtml(formatReference(b, c, v))}</div>
+        <div style="color:var(--text-muted);font-size:12.4px;margin-bottom:8px;">
+          9 edições em português agrupadas (bcv-commons/lexeme-alignments, CC0) — <strong>não é a ARC</strong>,
+          que não está confirmada entre elas. Agregado por tipo, sem posição no versículo; contagens somadas
+          entre edições (o mesmo versículo conta em cada uma), separadas por método.
+        </div>
+        ${inner}
+        <div style="margin-top:12px;display:flex;gap:8px;">
+          <input type="text" id="mac-renderpt-busca" placeholder="Busca reversa: palavra em português (ex.: amor)"
+            value="${escapeHtml(renderPtState.busca)}" style="flex:1;min-width:0;padding:8px;border-radius:8px;border:1px solid var(--border, rgba(31,35,40,0.2));background:var(--bg-app);color:var(--text-main);">
+          <button type="button" class="mac-btn" id="mac-renderpt-buscar">Buscar</button>
+        </div>
+        ${buscaHtml}
+      </section>
+    `;
+  }
+
   function buildClearFunctionHtml() {
     const sf = currentSubFunction();
     const mode = sf && sf.sources[0] ? (sf.sources[0].clearMode || '') : '';
@@ -3369,6 +3443,7 @@ export function openMaculaVersePanel({
     if (mode === 'falantes') return buildSpeakersSectionHtml();
     if (mode === 'acai') return buildAcaiSectionHtml();
     if (mode === 'retorica-apocalipse') return buildRetoricaSectionHtml();
+    if (mode === 'renderizacoes-pt') return buildRenderizacoesPtSectionHtml();
     if (mode === 'critica') {
       return isNT
         ? buildClearBibleCriticismSectionHtml(bundle && bundle.editionDiff)
@@ -3380,7 +3455,7 @@ export function openMaculaVersePanel({
   function render() {
     if (destroyed) return;
     if (!loading) ensureOpenSectionVisible();
-    const isRetoricaActive = activeSourceId === RETORICA_SOURCE_ID;
+    const isRetoricaActive = activeSourceId === RETORICA_SOURCE_ID || activeSourceId === RENDER_PT_SOURCE_ID;
     const isExternalActive = activeSourceId !== 'clear_bible' && !isRetoricaActive;
     const hasClearBible = Boolean(bundle && bundle.available);
     // ACAI (módulo externo) conta como conteúdo de Frase e Discurso mesmo sem
@@ -3390,11 +3465,13 @@ export function openMaculaVersePanel({
 
     const headerSub = isExternalActive
       ? extCtrl.getHeaderSubtitle()
-      : (isRetoricaActive
+      : (activeSourceId === RENDER_PT_SOURCE_ID
+        ? 'Traduções em português agrupadas (não é a ARC) • bcv-commons, CC0'
+        : (activeSourceId === RETORICA_SOURCE_ID
         ? 'Análise computacional por unidade narrativa (Osborne) • Ziemińska 2026, CC BY 4.0'
         : (hasClearBible
           ? `${bundle.testament === 'OT' ? 'Antigo Testamento (Hebraico/Aramaico • WLC)' : `Novo Testamento (Grego • ${bundle.edition})`} • ${bundle.tokens.length} unidade(s)`
-          : 'Análise do Texto Original (66 livros off-line)'));
+          : 'Análise do Texto Original (66 livros off-line)')));
 
     const sectionListHtml = hasAnyDb ? buildSectionListHtml() : '';
     const openSectionHeaderHtml = hasAnyDb && overflowView !== 'fontes' ? buildOpenSectionHeaderHtml() : '';
@@ -3421,7 +3498,7 @@ export function openMaculaVersePanel({
       bodyHtml = `${sacrificesRedirectHtml}${buildInstalledSourcesHtml()}`;
     } else if (isExternalActive) {
       bodyHtml = `${sacrificesRedirectHtml}${trHtml}${extCtrl.renderBodyHtml()}`;
-    } else if (!hasClearBible && !(currentSubFunction() && ['acai', 'retorica-apocalipse'].includes(currentSubFunction().id))) {
+    } else if (!hasClearBible && !(currentSubFunction() && ['acai', 'retorica-apocalipse', 'renderizacoes-pt'].includes(currentSubFunction().id))) {
       bodyHtml = `
         <div class="mac-card mac-card--accent">
           <div class="mac-card-title">Base do Texto Original (<code>macula_bible.db</code>) ainda não instalada</div>
@@ -3533,6 +3610,24 @@ export function openMaculaVersePanel({
       clearRetoricaApocalipseCache();
       retoricaState = { loading: false, dados: null, error: null };
       render();
+    });
+    backdrop.querySelector('#mac-renderpt-retry')?.addEventListener('click', () => {
+      renderPtState = { chave: '', loading: false, rows: null, error: null, busca: '', buscaRows: null, buscaLoading: false };
+      render();
+    });
+    const runRenderPtBusca = () => {
+      const input = backdrop.querySelector('#mac-renderpt-busca');
+      const termo = input ? String(input.value || '').trim() : '';
+      if (!termo) return;
+      renderPtState = { ...renderPtState, busca: termo, buscaLoading: true, buscaRows: null };
+      render();
+      buscarLexemasPorPortugues(termo)
+        .then((rows) => { renderPtState = { ...renderPtState, buscaLoading: false, buscaRows: rows }; if (!destroyed) render(); })
+        .catch((err) => { renderPtState = { ...renderPtState, buscaLoading: false, error: err }; if (!destroyed) render(); });
+    };
+    backdrop.querySelector('#mac-renderpt-buscar')?.addEventListener('click', runRenderPtBusca);
+    backdrop.querySelector('#mac-renderpt-busca')?.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') runRenderPtBusca();
     });
     backdrop.querySelector('#mac-fontes-close')?.addEventListener('click', () => {
       overflowView = '';

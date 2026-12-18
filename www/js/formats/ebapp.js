@@ -37,7 +37,8 @@ export const EBAPP_SPECS = Object.freeze({
   'retorica-apocalipse': { fileName: 'RetoricaApocalipse.ebapp', abbr: 'RetoricaAp', rotulo: 'o módulo da Análise Retórica do Apocalipse' },
   'bibcrit-pt': { fileName: 'BibCrit_PT_ARC.ebapp', abbr: 'BibCritPT', rotulo: 'o módulo do BibCrit em português (padrão ARC)' },
   'mar-morto': { fileName: 'MarMorto.ebapp', abbr: 'MarMortoDSS', rotulo: 'o módulo dos Manuscritos do Mar Morto' },
-  'fontes-originais-pt': { fileName: 'FontesOriginais_PT_ARC.ebapp', abbr: 'FontesOrigPT', rotulo: 'o módulo de traduções das fontes do Texto Original (padrão ARC)' }
+  'fontes-originais-pt': { fileName: 'FontesOriginais_PT_ARC.ebapp', abbr: 'FontesOrigPT', rotulo: 'o módulo de traduções das fontes do Texto Original (padrão ARC)' },
+  'renderizacoes-pt': { fileName: 'RenderizacoesPT.ebapp', abbr: 'RenderPT', rotulo: 'o módulo de renderizações em português por lexema' }
 });
 
 export function ebappMissingMessage(id) {

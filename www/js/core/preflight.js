@@ -78,7 +78,8 @@ const EBAPP_KEYS = {
   'retorica-apocalipse': ['dados', 'manifesto'],
   'bibcrit-pt': ['dados', 'manifesto'],
   'mar-morto': ['manifesto', 'indice'],
-  'fontes-originais-pt': ['manifesto']
+  'fontes-originais-pt': ['manifesto'],
+  'renderizacoes-pt': ['manifesto']
 };
 
 /**

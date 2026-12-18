@@ -94,6 +94,19 @@ export const DATA_PACKAGES_CATALOG = Object.freeze([
     format: 'ebapp',
     ebappId: 'catena-patristica',
     sha256: '2ae612ac50c356d37f2e396521bf3780199574c38b81ae561aa9e545878f0b98'
+  },
+  {
+    id: 'renderizacoes-pt',
+    title: 'Renderizações em português por lexema',
+    description: 'Como traduções em português renderizam cada lexema hebraico/grego: 374.823 pares lexema→forma, 14.039 lexemas, 114.904 formas, de 9 edições em português agrupadas (a ARC não está confirmada entre elas — não é a ARC), ancorado no lexema MACULA com Strong derivado, frequência por método, edições e confiança; busca reversa português → lexema. Módulo de Aplicações (.ebapp) instalado no tablet; aparece no Texto Original. SHA-256 do arquivo: 908dde45156b35172bb55aa6e6679da180208d68a4f4e2c36c83686113b5c988',
+    sourceUrl: 'https://huggingface.co/datasets/bcv-commons/lexeme-alignments',
+    license: 'CC0 1.0 (domínio público)',
+    credit: 'bcv-commons/lexeme-alignments, partição portuguesa',
+    sizeBytes: 36503552,
+    recordCount: 374823,
+    format: 'ebapp',
+    ebappId: 'renderizacoes-pt',
+    sha256: '908dde45156b35172bb55aa6e6679da180208d68a4f4e2c36c83686113b5c988'
   }
 ]);
 
