@@ -1139,3 +1139,127 @@ html[data-theme] body .verse-item.is-jump-target button.sn-chip {
   border-color: currentColor !important;
   box-shadow: 0 0 0 1px currentColor !important;
 }
+
+/* Etiquetas de fim de versículo no formato D editorial, aprovado
+   por Fabio em imagem em 18/12/2026 (opção D entre A-F): cantos
+   quase retos, fundo neutro do tema, texto neutro, contorno cinza
+   claro e a cor própria de cada categoria só numa barrinha lateral
+   fina à esquerda, recuada das bordas como no mockup. Supersede o
+   fundo pastel + fonte na cor das regras acima para estas
+   etiquetas. Sem ícone (o mockup não tem): fica palavra escrita e
+   contagem. Mesma altura/proporção de todas e "Tamanho da
+   etiqueta" (--etiqueta-fonte) escalando juntas, como antes.
+   Especificidade (0,3,2)/(0,3,1) + !important, no fim do arquivo,
+   vencendo as regras de cor pastel (0,2,2)/(0,3,2, empate resolvido
+   pela ordem) e a de proporção igual. Não mexe em display das
+   famílias cobertas pelas regras de ocultar, que continuam
+   vencendo; só a nota de estudo do versículo (button.sn-chip
+   dentro de .verse-item, fora da barra de recursos do capítulo)
+   ganha display/altura aqui para entrar na mesma proporção. */
+html[data-theme] body .verse-speaker-tag { --etiqueta-cor: var(--v-spk-col, #2563eb); }
+html[data-theme] body button.v-companion-btn { --etiqueta-cor: #7f5525; }
+html[data-theme] body button.v-companion-btn--animals { --etiqueta-cor: #7f5525; }
+html[data-theme] body button.v-companion-btn--plants { --etiqueta-cor: #3f702c; }
+html[data-theme] body button.v-companion-btn--objects { --etiqueta-cor: #844040; }
+html[data-theme] body button.verse-measure-btn { --etiqueta-cor: #6f3f94; }
+html[data-theme] body button.verse-xref-btn { --etiqueta-cor: #25648f; }
+html[data-theme] body button.v-map-pin-btn { --etiqueta-cor: #3a4c99; }
+html[data-theme] body button.verse-people-btn { --etiqueta-cor: #9c3247; }
+html[data-theme] body button.verse-event-btn { --etiqueta-cor: #8f5f16; }
+html[data-theme] body button.verse-note-btn { --etiqueta-cor: #475e70; }
+html[data-theme] body button.v-orig-pill { --etiqueta-cor: #3d5f4f; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="clear_bible"] { --etiqueta-cor: #256b38; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="centerblc_lxx"] { --etiqueta-cor: #513d85; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="stepbible_data"] { --etiqueta-cor: #17665f; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="etcbc_peshitta"] { --etiqueta-cor: #7a3560; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="bibcrit"] { --etiqueta-cor: #52652a; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="etcbc_bhsa"] { --etiqueta-cor: #75601a; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="openscriptures_hebrew_lexicon"] { --etiqueta-cor: #3d5f4f; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="chjensen_semantic_roles"] { --etiqueta-cor: #424f78; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="opentext_nt"] { --etiqueta-cor: #7a512c; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="centerblc_n1904"] { --etiqueta-cor: #5c3f82; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="biblical_sacrifices"] { --etiqueta-cor: #855421; }
+html[data-theme] body button.v-orig-pill[data-orig-source-id="nuberea_unified_grammar"] { --etiqueta-cor: #25634d; }
+html[data-theme] body .verse-item button.sn-chip { --etiqueta-cor: var(--accent, #2563eb); }
+html[data-theme] body .verse-item button.sn-chip--chapter { --etiqueta-cor: var(--sn-chapter-fg, #2563eb); }
+html[data-theme] body .verse-item button.sn-chip--commentary { --etiqueta-cor: var(--sn-commentary-fg, #2563eb); }
+html[data-theme] body .verse-item button.sn-chip--reference { --etiqueta-cor: var(--sn-reference-fg, #2563eb); }
+html[data-theme] body .verse-item button.sn-chip--sermon { --etiqueta-cor: var(--sn-sermon-fg, #2563eb); }
+html[data-theme] body .verse-item button.sn-chip--note { --etiqueta-cor: var(--accent, #2563eb); }
+
+html[data-theme] body .verse-speaker-tag[class],
+html[data-theme] body button[class].v-companion-btn,
+html[data-theme] body button[class].verse-measure-btn,
+html[data-theme] body button[class].verse-xref-btn,
+html[data-theme] body button[class].v-map-pin-btn,
+html[data-theme] body button[class].verse-people-btn,
+html[data-theme] body button[class].verse-event-btn,
+html[data-theme] body button[class].verse-note-btn,
+html[data-theme] body button[class].v-orig-pill,
+html[data-theme] body .verse-item button[class].sn-chip {
+  box-sizing: border-box !important;
+  height: calc(var(--etiqueta-fonte, 11px) * 1.53 + 2px) !important;
+  min-height: 0 !important;
+  margin: 1px 2px !important;
+  padding: 0 0.64em 0 calc(0.64em + 5px) !important;
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.22)) !important;
+  border-radius: 4px !important;
+  background:
+    linear-gradient(var(--etiqueta-cor, #2563eb), var(--etiqueta-cor, #2563eb))
+      left 0 top 50% / 3px calc(100% - 6px) no-repeat,
+    var(--bg-app, #ffffff) !important;
+  color: var(--text-main, #1f2328) !important;
+  box-shadow: none !important;
+  font-family: inherit !important;
+  font-size: var(--etiqueta-fonte, 11px) !important;
+  font-weight: 700 !important;
+  letter-spacing: 0 !important;
+  line-height: 1 !important;
+  vertical-align: middle !important;
+  white-space: nowrap !important;
+}
+html[data-theme] body .verse-item button[class].sn-chip {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 0.3em !important;
+}
+/* Sem ícone no formato D aprovado: palavra e contagem apenas. */
+html[data-theme] body button[class].v-companion-btn svg,
+html[data-theme] body button[class].verse-measure-btn svg,
+html[data-theme] body button[class].verse-xref-btn svg,
+html[data-theme] body button[class].v-map-pin-btn svg,
+html[data-theme] body button[class].verse-people-btn svg,
+html[data-theme] body button[class].verse-event-btn svg,
+html[data-theme] body button[class].verse-note-btn svg,
+html[data-theme] body button[class].v-orig-pill svg,
+html[data-theme] body .verse-item button[class].sn-chip svg {
+  display: none !important;
+}
+/* Realce do versículo selecionado adaptado ao formato D: o texto
+   agora é neutro, então contorno e anel usam a cor da barrinha de
+   cada etiqueta (--etiqueta-cor), igual para todas as famílias.
+   Mesma especificidade da regra de realce acima, depois dela. */
+html[data-theme] body .verse-item.is-selected .verse-speaker-tag,
+html[data-theme] body .verse-item.is-selected button.v-companion-btn,
+html[data-theme] body .verse-item.is-selected button.verse-measure-btn,
+html[data-theme] body .verse-item.is-selected button.verse-xref-btn,
+html[data-theme] body .verse-item.is-selected button.v-map-pin-btn,
+html[data-theme] body .verse-item.is-selected button.verse-people-btn,
+html[data-theme] body .verse-item.is-selected button.verse-event-btn,
+html[data-theme] body .verse-item.is-selected button.verse-note-btn,
+html[data-theme] body .verse-item.is-selected button.v-orig-pill,
+html[data-theme] body .verse-item.is-selected button.sn-chip,
+html[data-theme] body .verse-item.is-jump-target .verse-speaker-tag,
+html[data-theme] body .verse-item.is-jump-target button.v-companion-btn,
+html[data-theme] body .verse-item.is-jump-target button.verse-measure-btn,
+html[data-theme] body .verse-item.is-jump-target button.verse-xref-btn,
+html[data-theme] body .verse-item.is-jump-target button.v-map-pin-btn,
+html[data-theme] body .verse-item.is-jump-target button.verse-people-btn,
+html[data-theme] body .verse-item.is-jump-target button.verse-event-btn,
+html[data-theme] body .verse-item.is-jump-target button.verse-note-btn,
+html[data-theme] body .verse-item.is-jump-target button.v-orig-pill,
+html[data-theme] body .verse-item.is-jump-target button.sn-chip {
+  opacity: 1 !important;
+  border-color: var(--etiqueta-cor, #2563eb) !important;
+  box-shadow: 0 0 0 1px var(--etiqueta-cor, #2563eb) !important;
+}
