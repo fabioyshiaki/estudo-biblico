@@ -344,6 +344,39 @@ export const FEATURE_HELP_CATALOG = Object.freeze({
     ],
     tip: 'Use o Modo B quando quiser estudar um grande bloco temático (como Profecias Messiânicas) sem se perder em itens soltos.'
   },
+  vs_aquifer: {
+    category: 'Estúdio Visual',
+    title: 'Dicionário Aquifer',
+    summary: '6.130 verbetes do Aquifer Open Bible Dictionary em português (padrão ARC), embutidos no aplicativo (CC BY-SA 4.0).',
+    features: [
+      'Busca por título e texto do verbete, sem acento.',
+      'Passagens e remissivas ("ver também") dentro do texto são tocáveis e abrem na Bíblia pela regra do painel.',
+      'Categorias e fonte/licença visíveis ao fim de cada verbete.'
+    ],
+    tip: 'Busque "aliança" ou "Anjo do Senhor" e siga as remissivas entre verbetes.'
+  },
+  vs_acai: {
+    category: 'Estúdio Visual',
+    title: 'Entidades ACAI',
+    summary: 'Fauna, flora, objetos e costumes, deidades e termos-chave do ACAI em português (padrão ARC, CC BY-SA 4.0), com referentes e falas do versículo atual.',
+    features: [
+      'Busca e filtro por tipo, com descrição, lemas no original e referências tocáveis.',
+      'Referentes pronominais/de sujeito e falas atribuídas do versículo atual (também em Frase e Discurso).',
+      'Pessoas, lugares e grupos só como complemento marcado, sem duplicar as bases atuais.'
+    ],
+    tip: 'Abra em Rm 16:22 para ver o "eu" resolvido para Tércio.'
+  },
+  vs_mandamentos: {
+    category: 'Estúdio Visual',
+    title: 'Os 613 Mandamentos',
+    summary: 'Enumeração tradicional dos 613 mandamentos (248 positivos, 365 negativos), conceitos em português e texto exato da ARC (CC BY 4.0).',
+    features: [
+      'Busca por conceito, categoria, parashá, Mishneh Torah ou texto do versículo.',
+      'Filtro por polaridade (fazer/não fazer) e por livro do Pentateuco.',
+      'Referência tocável abre o versículo na Bíblia pela regra do painel.'
+    ],
+    tip: 'Filtre "Negativos" + "Êxodo" para revisar as proibições do Êxodo.'
+  },
   vs_feasts: {
     category: 'Estúdio Visual',
     title: 'Calendário & Festas Bíblicas',

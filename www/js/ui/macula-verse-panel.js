@@ -71,6 +71,14 @@ import {
   ensureExternalDbsPanelStyles,
   createExternalDbPanelController
 } from './external-dbs-panel-view.js';
+import {
+  loadAcaiEntidades,
+  loadAcaiVersiculos,
+  acaiDadosDoVersiculo,
+  ponto5Code,
+  ponto5RefLabel
+} from '../formats/ponto5-bancos.js';
+import { acaiVersiculoHtml } from './visual-studio-ponto5.js';
 
 // Design 1 aprovado por Fabio em 16/12/2026 ("design 1, pode
 // aplicar"): o Texto Original é dividido em TRÊS aplicações dentro
@@ -142,6 +150,9 @@ const MAC_HIERARCHY = {
     ] },
     { id: 'falantes', label: 'Falantes e citações', sources: [
       { sourceId: 'clear_bible', clearMode: 'falantes' }
+    ] },
+    { id: 'acai', label: 'Referentes e falas (ACAI)', sources: [
+      { sourceId: 'clear_bible', clearMode: 'acai' }
     ] },
     { id: 'papeis', label: 'Papéis semânticos', sources: [
       { sourceId: 'chjensen_semantic_roles', subTab: 'roles' }
@@ -1541,6 +1552,7 @@ export function openMaculaVersePanel({
   let activeEdition = isNT ? 'SBLGNT' : 'WLC';
   let bundle = null;
   let dbStatus = null;
+  let acaiState = { loading: false, entidades: null, versiculos: null, error: null };
   let loading = true;
   let selectedTokenIdx = sharedState && Number.isFinite(Number(sharedState.selectedTokenIdx)) ? Math.max(0, Number(sharedState.selectedTokenIdx)) : 0;
   function syncSharedSelection() { if (sharedState) sharedState.selectedTokenIdx = selectedTokenIdx; }
@@ -1784,6 +1796,9 @@ export function openMaculaVersePanel({
       avail.falantes = hasClear && (len(bundle.speakers) > 0
         || Number((dbStatus && dbStatus.speakersCount) || 0) === 0);
       avail.colostrucoes = Boolean(findExternalDbById('chjensen_semantic_roles'));
+      // ACAI é banco embutido traduzido (padrão ARC): a seção existe
+      // mesmo sem macula_bible.db e lê o banco só ao abrir.
+      avail.acai = true;
     } else if (activeFunction === 'variantes') {
       avail.recensoes = Boolean(findExternalDbById('centerblc_lxx'));
       avail.sinopse = Boolean(findExternalDbById('centerblc_n1904'));
@@ -3318,6 +3333,49 @@ export function openMaculaVersePanel({
     `;
   }
 
+  function ensureAcaiLoaded() {
+    if (acaiState.loading || acaiState.versiculos) return;
+    acaiState.loading = true;
+    acaiState.error = null;
+    Promise.all([loadAcaiEntidades(), loadAcaiVersiculos()])
+      .then(([entidades, versiculos]) => {
+        acaiState = { loading: false, entidades, versiculos, error: null };
+        if (!destroyed) render();
+      })
+      .catch((err) => {
+        acaiState = { loading: false, entidades: null, versiculos: null, error: err };
+        if (!destroyed) render();
+      });
+  }
+
+  function buildAcaiSectionHtml() {
+    ensureAcaiLoaded();
+    const code = ponto5Code(b, c, v);
+    let inner = '';
+    if (acaiState.loading || (!acaiState.versiculos && !acaiState.error)) {
+      inner = '<div style="color:var(--text-muted);">Carregando referentes e falas do ACAI (banco embutido, padrão ARC)…</div>';
+    } else if (acaiState.error) {
+      inner = `<div style="color:var(--text-muted);">${escapeHtml(acaiState.error.message || 'Não foi possível ler o banco ACAI embutido.')}</div>
+        <div><button type="button" class="mac-btn" id="mac-acai-retry">Tentar de novo</button></div>`;
+    } else {
+      const nomeDe = (id) => (acaiState.entidades && acaiState.entidades.byId.get(id)) || null;
+      inner = `<div data-ai-no-translate="1">${acaiVersiculoHtml(
+        acaiDadosDoVersiculo(acaiState.versiculos, code), { nomeDe })}</div>
+        <div style="color:var(--text-muted);font-size:12px;margin-top:8px;">
+          Fonte: ACAI © 2025 Mission Mutual; dados ACAI © 2024 BiblioNexus — CC BY-SA 4.0.
+          Entidades completas (fauna, flora, objetos e costumes, deidades, termos-chave) no
+          Estúdio Visual → Entidades ACAI; pessoas, lugares e grupos só como complemento
+          marcado, sem duplicar as bases atuais. Sem tradução em tempo de execução.
+        </div>`;
+    }
+    return `
+      <section class="mac-card" data-mac-section="acai">
+        <div class="mac-card-title">Referentes e falas (ACAI) — ${escapeHtml(ponto5RefLabel(code))}</div>
+        ${inner}
+      </section>
+    `;
+  }
+
   function buildClearFunctionHtml() {
     const sf = currentSubFunction();
     const mode = sf && sf.sources[0] ? (sf.sources[0].clearMode || '') : '';
@@ -3327,6 +3385,7 @@ export function openMaculaVersePanel({
     if (mode === 'condicionais') return buildConditionalsSectionHtml();
     if (mode === 'participantes') return buildParticipantsTabHtml();
     if (mode === 'falantes') return buildSpeakersSectionHtml();
+    if (mode === 'acai') return buildAcaiSectionHtml();
     if (mode === 'critica') {
       return isNT
         ? buildClearBibleCriticismSectionHtml(bundle && bundle.editionDiff)
@@ -3340,7 +3399,9 @@ export function openMaculaVersePanel({
     if (!loading) ensureOpenSectionVisible();
     const isExternalActive = activeSourceId !== 'clear_bible';
     const hasClearBible = Boolean(bundle && bundle.available);
-    const hasAnyDb = hasClearBible || externalDbs.length > 0;
+    // ACAI embutido conta como conteúdo de Frase e Discurso mesmo sem
+    // macula_bible.db instalado (banco local traduzido, padrão ARC).
+    const hasAnyDb = hasClearBible || externalDbs.length > 0 || activeFunction === 'frase';
     const refTitle = isExternalActive ? extCtrl.getActiveRefLabel() : formatReference(b, c, v);
 
     const headerSub = isExternalActive
@@ -3374,7 +3435,7 @@ export function openMaculaVersePanel({
       bodyHtml = `${sacrificesRedirectHtml}${buildInstalledSourcesHtml()}`;
     } else if (isExternalActive) {
       bodyHtml = `${sacrificesRedirectHtml}${trHtml}${extCtrl.renderBodyHtml()}`;
-    } else if (!hasClearBible) {
+    } else if (!hasClearBible && !(currentSubFunction() && currentSubFunction().id === 'acai')) {
       bodyHtml = `
         <div class="mac-card mac-card--accent">
           <div class="mac-card-title">Base do Texto Original (<code>macula_bible.db</code>) ainda não instalada</div>
@@ -3477,6 +3538,10 @@ export function openMaculaVersePanel({
 
     backdrop.querySelector('#mac-btn-toggle-tr')?.addEventListener('click', () => {
       openTranslation();
+    });
+    backdrop.querySelector('#mac-acai-retry')?.addEventListener('click', () => {
+      acaiState = { loading: false, entidades: null, versiculos: null, error: null };
+      render();
     });
     backdrop.querySelector('#mac-fontes-close')?.addEventListener('click', () => {
       overflowView = '';

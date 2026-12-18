@@ -425,6 +425,39 @@ export async function collectInstalledModules() {
     fileSize: 0
   });
   embeddedItems.push({
+    title: 'Dicionário Aquifer (traduzido — padrão ARC)',
+    abbr: 'aquifer-ptbr',
+    language: 'pt-BR',
+    author: 'Aquifer Open Bible Dictionary © 2026 Mission Mutual; adaptação do Tyndale Open Bible Dictionary © 2023 Tyndale House Publishers (CC BY-SA 4.0)',
+    description: '6.130 verbetes em português no Estúdio Visual → Dicionário Aquifer, embutidos em partes (aquifer-ptbr-parte-01..17.json).',
+    fileName: 'aquifer-ptbr-parte-01..17.json',
+    path: '',
+    formatId: 'json embutido',
+    fileSize: 0
+  });
+  embeddedItems.push({
+    title: 'Entidades, referentes e falas ACAI (traduzido — padrão ARC)',
+    abbr: 'acai-ptbr',
+    language: 'pt-BR',
+    author: 'ACAI © 2025 Mission Mutual; dados ACAI © 2024 BiblioNexus (CC BY-SA 4.0)',
+    description: '1.493 entidades novas (fauna, flora, objetos e costumes, deidades, termos-chave) no Estúdio Visual → Entidades ACAI; referentes e falas por versículo também em Frase e Discurso. Pessoas/lugares/grupos só como complemento, sem duplicar Theographic/OpenBible.',
+    fileName: 'acai-*-parte-*.json',
+    path: '',
+    formatId: 'json embutido',
+    fileSize: 0
+  });
+  embeddedItems.push({
+    title: '613 Mandamentos (traduzido — padrão ARC)',
+    abbr: 'mandamentos-613-ptbr',
+    language: 'pt-BR',
+    author: 'Brady Stephenson, BibleData: Structured Datasets from the Holy Bible, DOI 10.5281/zenodo.19539956 (CC BY 4.0); tradução pt-BR e texto da ARC',
+    description: '613 mandamentos (248 positivos, 365 negativos) no Estúdio Visual → 613 Mandamentos, com texto exato da ARC.',
+    fileName: 'mandamentos-613-ptbr.json',
+    path: '',
+    formatId: 'json embutido',
+    fileSize: 0
+  });
+  embeddedItems.push({
     title: 'Dicionário Wikipédia (consulta on-line)',
     abbr: 'wikipedia',
     language: 'pt',
