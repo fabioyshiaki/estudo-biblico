@@ -39,6 +39,7 @@ import {
   loadUnifiedHistory,
   clearUnifiedHistory
 } from './unified-search-config.js';
+import { claimMenu, registerMenuCloser, markMenuPanelNested } from './menu-coordinator.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -89,13 +90,102 @@ export function createReadingPrioDataTabs({
   let showDriveCreds = false;
   let appFoldersPreview = null;
   let appFoldersPreviewLoaded = false;
+  // Opção A (Fabio, 18/12/2026): Dados & Offline agrupado recolhível,
+  // um grupo aberto por vez; estado preservado em redesenho.
+  let openDataGroup = 'pacotes-instalados';
+  let dataMenuPanel = null;
+  let dataPackagesSection = null;
+
+  function closeDataMenu() {
+    if (dataMenuPanel) { dataMenuPanel.remove(); dataMenuPanel = null; }
+  }
+  registerMenuCloser('settings-data', closeDataMenu, () => dataMenuPanel);
+
+  // Menu ⋮ das ações raras/perigosas: um por vez (coordenador),
+  // toque fora fecha, aninhado na folha (não fecha Configurações).
+  function openDataMenu(anchor, items) {
+    const wasOpen = Boolean(dataMenuPanel);
+    closeDataMenu();
+    if (wasOpen && anchor.dataset.dataMenuOpen === '1') {
+      anchor.dataset.dataMenuOpen = '';
+      return;
+    }
+    claimMenu('settings-data', anchor);
+    const panel = document.createElement('div');
+    panel.className = 'data-menu-panel';
+    panel.setAttribute('role', 'menu');
+    panel.style.cssText = 'position:fixed;z-index:10000;min-width:220px;max-width:min(320px,90vw);'
+      + 'background:var(--bg-app);border:1px solid var(--border);border-radius:12px;'
+      + 'box-shadow:0 12px 32px rgba(0,0,0,.22);padding:6px;';
+    items.forEach((item) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = item.label;
+      btn.disabled = Boolean(item.disabled);
+      btn.style.cssText = 'display:block;width:100%;text-align:left;background:none;border:none;'
+        + 'padding:11px 12px;border-radius:8px;font-size:14.5px;cursor:pointer;'
+        + `color:${item.danger ? '#dc2626' : 'var(--text-main)'};`;
+      btn.addEventListener('click', () => {
+        closeDataMenu();
+        anchor.dataset.dataMenuOpen = '';
+        if (item.action) item.action();
+      });
+      panel.appendChild(btn);
+    });
+    document.body.appendChild(panel);
+    markMenuPanelNested(panel, anchor);
+    const rect = anchor.getBoundingClientRect();
+    const pw = panel.offsetWidth;
+    const ph = panel.offsetHeight;
+    panel.style.left = `${Math.max(8, Math.min(rect.right - pw, window.innerWidth - pw - 8))}px`;
+    panel.style.top = `${rect.bottom + ph + 8 > window.innerHeight
+      ? Math.max(8, rect.top - ph - 6) : rect.bottom + 6}px`;
+    dataMenuPanel = panel;
+    anchor.dataset.dataMenuOpen = '1';
+  }
+
+  function toggleDataGroup(id) {
+    openDataGroup = openDataGroup === id ? '' : id;
+    renderDataTab();
+  }
+
+  function dataGroupHtml(id, title, summary, bodyHtml) {
+    const open = openDataGroup === id;
+    return `
+      <div style="border:1px solid var(--border);border-radius:14px;margin-bottom:10px;overflow:hidden;
+        ${open ? 'background:var(--bg-soft);border-left:4px solid var(--accent);' : 'background:var(--bg-app);'}">
+        <button type="button" data-data-group="${id}" aria-expanded="${open}"
+          style="display:flex;align-items:center;gap:10px;width:100%;background:none;border:none;cursor:pointer;
+          padding:16px 16px;text-align:left;">
+          <span style="flex:1;font-weight:800;letter-spacing:.02em;font-size:14.5px;
+            color:${open ? 'var(--accent)' : 'var(--text-main)'};">${title}</span>
+          <span class="row-sub" data-data-summary="${id}" style="font-size:13.5px;">${escapeHtml(summary)}</span>
+          <span style="color:var(--text-muted);font-size:15px;">${open ? '&#8743;' : '&#8744;'}</span>
+        </button>
+        ${open ? `<div style="padding:0 16px 12px;">${bodyHtml}</div>` : ''}
+      </div>`;
+  }
+
+  function dataDotsBtn(id, label) {
+    return `<button type="button" id="${id}" aria-label="${escapeHtml(label)}"
+      style="border:none;background:none;box-shadow:none;padding:6px 10px;font-size:18px;line-height:1;color:var(--text-muted);">&#8942;</button>`;
+  }
 
   function formatBytes(bytes) {
     const n = Number(bytes) || 0;
     if (n < 1024) return `${n} B`;
-    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-    if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-    return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    const units = ['KB', 'MB', 'GB'];
+    let value = n;
+    let unit = 'B';
+    for (const u of units) {
+      if (value < 1024) break;
+      value /= 1024;
+      unit = u;
+    }
+    const text = value >= 100
+      ? Math.round(value).toLocaleString('pt-BR')
+      : value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return `${text} ${unit}`;
   }
 
   async function ensureAppFoldersPreview(force = false) {
@@ -321,25 +411,13 @@ export function createReadingPrioDataTabs({
   // ==========================================================================
   // ABA 5: DADOS & OFFLINE (Google Drive, Cache Offline, Históricos, Memória)
   // ==========================================================================
-  function renderGoogleDriveCardHtml() {
+  function renderGoogleDriveBodyHtml() {
     if (!driveStatus) {
-      return `
-        <div class="settings-card">
-          <div class="row-title">Backup na Nuvem (Google Drive)</div>
-          <p class="row-sub" style="margin:6px 0 0;">Verificando status do Google Drive...</p>
-        </div>
-      `;
+      return '<p class="row-sub" style="margin:0;">Verificando status do Google Drive...</p>';
     }
 
     if (!driveStatus.supported) {
-      return `
-        <div class="settings-card">
-          <div class="row-title">Backup na Nuvem (Google Drive)</div>
-          <p class="row-sub" style="margin:6px 0 0;">
-            Disponível apenas no aplicativo Android instalado.
-          </p>
-        </div>
-      `;
+      return '<p class="row-sub" style="margin:0;">Backup no Google Drive disponível apenas no aplicativo Android instalado.</p>';
     }
 
     const connected = Boolean(driveStatus.connected);
@@ -348,7 +426,6 @@ export function createReadingPrioDataTabs({
     const needCredForm = !connected || showDriveCreds;
 
     return `
-      <div class="settings-card">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
           <div class="row-title">Backup na Nuvem (Google Drive)</div>
           <span style="font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:6px;border:1px solid var(--border);background:${connected ? 'rgba(21,128,61,0.14)' : 'var(--bg-app)'};color:${connected ? '#15803d' : 'var(--text-muted)'};">
@@ -361,12 +438,6 @@ export function createReadingPrioDataTabs({
         </p>
         <div class="browser-path" style="margin:0 0 9px;">
           <strong>Pastas do aplicativo:</strong> ${escapeHtml(appFoldersPreviewText())}
-        </div>
-
-        <div class="browser-actions" style="margin:0 0 9px;">
-          <button type="button" class="secondary-btn" id="cfg-local-library-backup" ${driveBusy ? 'disabled' : ''}>
-            Backup local da Biblioteca (.eblib)
-          </button>
         </div>
 
         ${lastBkpStr || lastResStr ? `
@@ -388,25 +459,13 @@ export function createReadingPrioDataTabs({
           </div>
         ` : ''}
 
-        ${connected ? `
-          <div class="browser-actions" style="margin:0 0 8px;flex-wrap:wrap;">
+        <div class="browser-actions" style="margin:0 0 8px;flex-wrap:wrap;align-items:center;">
+          ${connected ? `
             <button type="button" class="primary-btn" id="cfg-gd-backup-inc" ${driveBusy ? 'disabled' : ''}>
               Fazer Backup Agora
-            </button>
-            <button type="button" class="secondary-btn" id="cfg-gd-backup-full" ${driveBusy ? 'disabled' : ''}>
-              Forçar Completo
-            </button>
-            <button type="button" class="secondary-btn" id="cfg-gd-restore" ${driveBusy ? 'disabled' : ''}>
-              Restaurar do Drive
-            </button>
-            <button type="button" class="secondary-btn" id="cfg-gd-toggle-creds" ${driveBusy ? 'disabled' : ''}>
-              ${showDriveCreds ? 'Ocultar Client ID' : 'Trocar Client ID'}
-            </button>
-            <button type="button" class="danger-btn" id="cfg-gd-disconnect" ${driveBusy ? 'disabled' : ''}>
-              Desconectar
-            </button>
-          </div>
-        ` : ''}
+            </button>` : ''}
+          ${dataDotsBtn('cfg-backup-menu', 'Mais opções de backup')}
+        </div>
 
         ${needCredForm ? `
           <form id="cfg-gd-login-form" style="display:flex;flex-direction:column;gap:8px;margin-top:6px;">
@@ -439,8 +498,17 @@ export function createReadingPrioDataTabs({
             </div>
           </form>
         ` : ''}
-      </div>
     `;
+  }
+
+  function backupSummary() {
+    if (driveBusy) return driveBusyLabel || 'sincronizando…';
+    if (!driveStatus) return 'verificando…';
+    if (!driveStatus.supported) return 'só no Android';
+    if (!driveStatus.connected) return 'não conectado';
+    return appFoldersPreview
+      ? `Drive · ${formatBytes(appFoldersPreview.totalBytes)}`
+      : 'Drive conectado';
   }
 
   function renderDataTab() {
@@ -468,71 +536,74 @@ export function createReadingPrioDataTabs({
               ${customCount > 0 ? ` • ${customCount} camada(s) importada(s)` : ''}
               ${offlineStatus.cachedMediaCount > 0 ? ` • ${offlineStatus.cachedMediaCount} foto(s) aérea(s) (${escapeHtml(offlineStatus.cachedMediaFormatted)})` : ''}
             </div>
-            <div class="browser-actions" style="margin:0;">
+            <div class="browser-actions" style="margin:0;align-items:center;">
               <button type="button" class="secondary-btn" id="cfg-refresh-offline">Atualizar uso</button>
-              <button type="button" class="danger-btn" id="cfg-clear-offline" ${offlineStatus.totalBytes > 0 && !clearingOffline ? '' : 'disabled'}>
-                ${clearingOffline ? 'Limpando...' : 'Limpar cache offline'}
-              </button>
+              ${dataDotsBtn('cfg-offline-menu', 'Mais opções do armazenamento offline')}
             </div>
           </div>
         `;
       }
     }
 
-    modal.body.innerHTML = `
-      ${renderGoogleDriveCardHtml()}
-
-      <div class="settings-card">
-        <div class="row-title">Armazenamento offline (Mapas e Fotos Aéreas)</div>
-        <p class="row-sub" style="margin: 4px 0 6px;">
-          Reúne pacotes geográficos baixados e pranchas das Fotos Aéreas de 1917–1925 salvas localmente.
-        </p>
-        ${offlineCardHtml}
-      </div>
-
-      <div data-data-packages-section></div>
-
+    const offlineSummary = clearingOffline
+      ? 'limpando…'
+      : offlineStatus
+        ? (offlineStatus.supported ? (offlineStatus.formattedTotal || '0 B') : 'indisponível')
+        : 'verificando…';
+    const historicosBody = `
       <div class="cfg-grid-2">
-        <div class="settings-card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;">
+        <div style="display:flex;flex-direction:column;justify-content:space-between;">
           <div>
             <div class="row-title">Históricos da Pesquisa Unificada</div>
             <p class="row-sub" style="margin: 4px 0 10px;font-variant-numeric:tabular-nums;">
               Termos recentes salvos para sugestão rápida: <strong>${histBible.toLocaleString('pt-BR')}</strong> em Bíblias • <strong>${histCmt.toLocaleString('pt-BR')}</strong> em Comentários • <strong>${histDict.toLocaleString('pt-BR')}</strong> em Dicionários.
             </p>
           </div>
-          <div class="browser-actions" style="margin:0;">
-            <button type="button" class="danger-btn" id="cfg-clear-search-hist" ${totalHist > 0 ? '' : 'disabled'}>
-              Limpar históricos (${totalHist.toLocaleString('pt-BR')})
-            </button>
+          <div class="browser-actions" style="margin:0;align-items:center;">
+            ${dataDotsBtn('cfg-hist-menu', 'Opções dos históricos de pesquisa')}
           </div>
         </div>
-
-        <div class="settings-card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;">
+        <div style="display:flex;flex-direction:column;justify-content:space-between;">
           <div>
             <div class="row-title">Memória de telas e rolagem</div>
             <p class="row-sub" style="margin: 4px 0 10px;">
               Restaura a memória das telas abertas (Exegese, Mapas, Fotos, Linha do Tempo, Personagens, Estúdio Visual, Pesquisa e IA) sem apagar fontes, favoritos nem chaves.
             </p>
           </div>
-          <div class="browser-actions" style="margin:0;">
-            <button type="button" class="secondary-btn" id="cfg-reset-workspace">Restaurar memória</button>
+          <div class="browser-actions" style="margin:0;align-items:center;">
+            ${dataDotsBtn('cfg-memory-menu', 'Opções da memória de telas')}
           </div>
         </div>
-      </div>
+      </div>`;
+
+    modal.body.innerHTML = `
+      ${dataGroupHtml('backup', 'BACKUP', backupSummary(), renderGoogleDriveBodyHtml())}
+      ${dataGroupHtml('armazenamento', 'ARMAZENAMENTO OFFLINE', offlineSummary, `
+        <p class="row-sub" style="margin:0 0 6px;">
+          Mapas e Fotos Aéreas: pacotes geográficos baixados e pranchas das Fotos Aéreas de 1917–1925 salvas localmente.
+        </p>
+        ${offlineCardHtml}`)}
+      <div data-data-packages-section></div>
+      ${dataGroupHtml('historicos', 'HISTÓRICOS E MEMÓRIA', `${totalHist.toLocaleString('pt-BR')} termo(s)`, historicosBody)}
     `;
+
+    modal.body.querySelectorAll('[data-data-group]').forEach((btn) => {
+      btn.addEventListener('click', () => toggleDataGroup(btn.getAttribute('data-data-group')));
+    });
 
     const dataPackagesHost = modal.body.querySelector('[data-data-packages-section]');
     if (dataPackagesHost) {
-      createDataPackagesSection({
-        onToast: (msg) => eventBus.emit(EVENTS.TOAST, msg)
-      }).mount(dataPackagesHost);
+      if (!dataPackagesSection) {
+        dataPackagesSection = createDataPackagesSection({
+          onToast: (msg) => eventBus.emit(EVENTS.TOAST, msg),
+          getOpenGroup: () => openDataGroup,
+          onToggleGroup: (id) => toggleDataGroup(id)
+        });
+      }
+      dataPackagesSection.mount(dataPackagesHost);
     }
 
     // --- Eventos Google Drive ---
-    modal.body.querySelector('#cfg-gd-toggle-creds')?.addEventListener('click', () => {
-      showDriveCreds = !showDriveCreds;
-      renderDataTab();
-    });
 
     modal.body.querySelector('#cfg-gd-login-form')?.addEventListener('submit', async (ev) => {
       ev.preventDefault();
@@ -581,6 +652,8 @@ export function createReadingPrioDataTabs({
             driveBusyLabel = `Pastas do aplicativo: ${percent}% — ${Number(ev.current || 0).toLocaleString('pt-BR')} de ${Number(ev.total || 0).toLocaleString('pt-BR')} arquivo(s) conferido(s).`;
             const labelEl = modal.body.querySelector('[data-drive-busy-label]');
             if (labelEl) labelEl.textContent = driveBusyLabel;
+            const summaryEl = modal.body.querySelector('[data-data-summary="backup"]');
+            if (summaryEl) summaryEl.textContent = driveBusyLabel;
           }
         });
         eventBus.emit(EVENTS.TOAST, `Backup no Google Drive concluído: ${(res && res.summary) || 'OK'}.`);
@@ -595,9 +668,7 @@ export function createReadingPrioDataTabs({
     };
 
     modal.body.querySelector('#cfg-gd-backup-inc')?.addEventListener('click', () => handleDriveBackup(false));
-    modal.body.querySelector('#cfg-gd-backup-full')?.addEventListener('click', () => handleDriveBackup(true));
-
-    modal.body.querySelector('#cfg-gd-restore')?.addEventListener('click', async () => {
+    const handleDriveRestore = async () => {
       if (driveBusy) return;
       if (!window.confirm('Restaurar o backup salvo no Google Drive (Biblioteca, Cadernos, Traduções, Preferências e todos os arquivos das pastas do aplicativo, substituindo os de mesmo caminho)? Backup antigo, sem manifesto das pastas, restaura só os itens antigos.')) {
         return;
@@ -616,6 +687,8 @@ export function createReadingPrioDataTabs({
             driveBusyLabel = `Restaurando pastas do aplicativo: ${percent}% — ${Number(ev.current || 0).toLocaleString('pt-BR')} de ${Number(ev.total || 0).toLocaleString('pt-BR')} arquivo(s).`;
             const labelEl = modal.body.querySelector('[data-drive-busy-label]');
             if (labelEl) labelEl.textContent = driveBusyLabel;
+            const summaryEl = modal.body.querySelector('[data-data-summary="backup"]');
+            if (summaryEl) summaryEl.textContent = driveBusyLabel;
           }
         });
         await ensureDriveStatusLoaded(true);
@@ -641,9 +714,9 @@ export function createReadingPrioDataTabs({
         driveBusyLabel = '';
         if (isModalOpen() && isTabActive('data')) renderDataTab();
       }
-    });
+    };
 
-    modal.body.querySelector('#cfg-gd-disconnect')?.addEventListener('click', async () => {
+    const handleDriveDisconnect = async () => {
       if (driveBusy) return;
       if (!window.confirm('Desconectar a conta Google Drive deste aplicativo? Os arquivos já salvos na nuvem não serão apagados.')) {
         return;
@@ -657,9 +730,9 @@ export function createReadingPrioDataTabs({
         driveError = (err && err.message) || 'Erro ao desconectar.';
       }
       if (isModalOpen() && isTabActive('data')) renderDataTab();
-    });
+    };
 
-    modal.body.querySelector('#cfg-local-library-backup')?.addEventListener('click', () => {
+    const handleLocalLibraryBackup = () => {
       const host = document.createElement('div');
       document.body.appendChild(host);
       openLocalBackupDialog({
@@ -668,6 +741,20 @@ export function createReadingPrioDataTabs({
         onToast: (msg) => eventBus.emit(EVENTS.TOAST, msg),
         onRestored: async () => { host.remove(); }
       });
+    };
+
+    modal.body.querySelector('#cfg-backup-menu')?.addEventListener('click', (ev) => {
+      const connected = Boolean(driveStatus && driveStatus.connected);
+      openDataMenu(ev.currentTarget, [
+        { label: 'Backup local da Biblioteca (.eblib)', disabled: driveBusy, action: handleLocalLibraryBackup },
+        ...(connected ? [
+          { label: 'Forçar backup completo', disabled: driveBusy, action: () => handleDriveBackup(true) },
+          { label: 'Restaurar do Drive', disabled: driveBusy, action: handleDriveRestore },
+          { label: showDriveCreds ? 'Ocultar Client ID' : 'Trocar Client ID', disabled: driveBusy,
+            action: () => { showDriveCreds = !showDriveCreds; renderDataTab(); } },
+          { label: 'Desconectar', danger: true, disabled: driveBusy, action: handleDriveDisconnect }
+        ] : [])
+      ]);
     });
 
     // --- Eventos Offline / Históricos / Memória ---
@@ -675,8 +762,9 @@ export function createReadingPrioDataTabs({
       ensureOfflineStatusLoaded(true);
     });
 
-    modal.body.querySelector('#cfg-clear-offline')?.addEventListener('click', async () => {
+    const handleClearOffline = async () => {
       if (clearingOffline) return;
+      if (!window.confirm(`Limpar o cache offline de mapas e fotos aéreas (${(offlineStatus && offlineStatus.formattedTotal) || '0 B'})? Pacotes e fotos salvos serão apagados do aparelho.`)) return;
       clearingOffline = true;
       renderDataTab();
       try {
@@ -689,31 +777,53 @@ export function createReadingPrioDataTabs({
         clearingOffline = false;
         if (isModalOpen() && isTabActive('data')) renderDataTab();
       }
+    };
+    modal.body.querySelector('#cfg-offline-menu')?.addEventListener('click', (ev) => {
+      openDataMenu(ev.currentTarget, [{
+        label: clearingOffline ? 'Limpando cache offline…' : 'Limpar cache offline',
+        danger: true,
+        disabled: clearingOffline || !(offlineStatus && offlineStatus.totalBytes > 0),
+        action: handleClearOffline
+      }]);
     });
 
-    modal.body.querySelector('#cfg-clear-search-hist')?.addEventListener('click', () => {
-      clearUnifiedHistory('bible');
-      clearUnifiedHistory('commentary');
-      clearUnifiedHistory('dictionary');
-      eventBus.emit(EVENTS.TOAST, 'Históricos de pesquisa limpos.');
-      renderDataTab();
+    modal.body.querySelector('#cfg-hist-menu')?.addEventListener('click', (ev) => {
+      openDataMenu(ev.currentTarget, [{
+        label: `Limpar históricos (${totalHist.toLocaleString('pt-BR')})`,
+        danger: true,
+        disabled: totalHist <= 0,
+        action: () => {
+          if (!window.confirm(`Limpar os ${totalHist.toLocaleString('pt-BR')} termo(s) dos históricos de pesquisa?`)) return;
+          clearUnifiedHistory('bible');
+          clearUnifiedHistory('commentary');
+          clearUnifiedHistory('dictionary');
+          eventBus.emit(EVENTS.TOAST, 'Históricos de pesquisa limpos.');
+          renderDataTab();
+        }
+      }]);
     });
 
-    modal.body.querySelector('#cfg-reset-workspace')?.addEventListener('click', () => {
-      setActiveWorkspace('bible');
-      setWorkspaceScroll('bible', 0);
-      setWorkspaceScroll('commentary', 0);
-      setWorkspaceScroll('dictionary', 0);
-      patchWorkspaceState('maps', { lat: null, lng: null, zoom: null, placeName: '', pinScopeMode: 'verse', viewMode: 'geo', overlayCleared: false, overlayRowid: 0 });
-      patchWorkspaceState('photos', { tab: 'local', query: '', plateId: '', entryRowid: 0 });
-      patchWorkspaceState('timeline', { mode: 'timeline', eventId: 0, era: 'all', query: '', scrollTop: 0 });
-      patchWorkspaceState('people', { mode: 'search', personId: 0, groupIndex: -1, groupCategory: 'all', groupQuery: '', searchQuery: '', selectedGroupIdx: -1, filterGender: '', filterProper: 'all', timelineEra: 'all', scrollTop: 0 });
-      patchWorkspaceState('visual_studio', { tab: 'words', scrollTop: 0, sub: {} });
-      patchWorkspaceState('gemini_ai', { view: 'chat', scrollTop: 0 });
-      patchWorkspaceState('search', { query: '', refineQuery: '', selectedGroupVal: '', scrollTop: 0 });
-      patchWorkspaceState('exegesis', { catalogTab: 'dictionaries' });
-      flushWorkspaceState();
-      eventBus.emit(EVENTS.TOAST, 'Memória de telas restaurada.');
+    modal.body.querySelector('#cfg-memory-menu')?.addEventListener('click', (ev) => {
+      openDataMenu(ev.currentTarget, [{
+        label: 'Restaurar memória de telas',
+        action: () => {
+          if (!window.confirm('Restaurar a memória das telas abertas? Fontes, favoritos e chaves não são apagados.')) return;
+          setActiveWorkspace('bible');
+          setWorkspaceScroll('bible', 0);
+          setWorkspaceScroll('commentary', 0);
+          setWorkspaceScroll('dictionary', 0);
+          patchWorkspaceState('maps', { lat: null, lng: null, zoom: null, placeName: '', pinScopeMode: 'verse', viewMode: 'geo', overlayCleared: false, overlayRowid: 0 });
+          patchWorkspaceState('photos', { tab: 'local', query: '', plateId: '', entryRowid: 0 });
+          patchWorkspaceState('timeline', { mode: 'timeline', eventId: 0, era: 'all', query: '', scrollTop: 0 });
+          patchWorkspaceState('people', { mode: 'search', personId: 0, groupIndex: -1, groupCategory: 'all', groupQuery: '', searchQuery: '', selectedGroupIdx: -1, filterGender: '', filterProper: 'all', timelineEra: 'all', scrollTop: 0 });
+          patchWorkspaceState('visual_studio', { tab: 'words', scrollTop: 0, sub: {} });
+          patchWorkspaceState('gemini_ai', { view: 'chat', scrollTop: 0 });
+          patchWorkspaceState('search', { query: '', refineQuery: '', selectedGroupVal: '', scrollTop: 0 });
+          patchWorkspaceState('exegesis', { catalogTab: 'dictionaries' });
+          flushWorkspaceState();
+          eventBus.emit(EVENTS.TOAST, 'Memória de telas restaurada.');
+        }
+      }]);
     });
   }
 
