@@ -277,9 +277,23 @@ const ARC_VERSES_PER_CHAPTER = Object.freeze([
   '20,29,22,11,14,17,17,13,21,11,19,17,18,20,8,21,18,24,21,15,27,21'
 ].map((row) => Object.freeze(row.split(',').map(Number))));
 
-export function getChapterMaxVerse(bookId, chapter) {
+// Tetos católicos onde a numeração difere da ARC (lote A17a,
+// 19/12/2026): Dn 3 com a inserção deuterocanônica vai até o v. 100
+// (a parte deuterocanônica é 24–90, em especial 31–90), Dn 13
+// (Susana) tem 64 versículos, Dn 14 (Bel e o Dragão) 42 e Et 10
+// com o acréscimo vai até o v. 13. Só valem com { catholic: true }:
+// no contexto protestante o teto continua o da ARC, sem vazar.
+const CATHOLIC_MAX_VERSE = Object.freeze({
+  '27:3': 100,
+  '27:13': 64,
+  '27:14': 42,
+  '17:10': 13
+});
+
+export function getChapterMaxVerse(bookId, chapter, { catholic = false } = {}) {
   const b = Number(bookId); const c = Number(chapter);
   if (!Number.isInteger(b) || !Number.isInteger(c)) return 0;
+  if (catholic && CATHOLIC_MAX_VERSE[`${b}:${c}`]) return CATHOLIC_MAX_VERSE[`${b}:${c}`];
   const row = ARC_VERSES_PER_CHAPTER[b - 1];
   if (!row || c < 1 || c > row.length) return 0;
   return row[c - 1] || 0;
@@ -288,16 +302,21 @@ export function getChapterMaxVerse(bookId, chapter) {
 // Referência sempre válida: livro fora do cânon cai em Mateus 1:1,
 // capítulo limita ao total do livro e versículo ao último do capítulo
 // (ARC). Deuterocanônicos: capítulo limita, versículo só garante >= 1.
-export function clampReference(bookId, chapter, verse) {
+// Com { catholic: true } (Bíblia católica ativa), Dn 13–14, Dn 3:31–90
+// e Et 10:4–16 não são truncados (lote A17a); sem a opção, o limite
+// protestante continua valendo e nada deuterocanônico vaza.
+export function clampReference(bookId, chapter, verse, { catholic = false } = {}) {
   let book = Math.trunc(Number(bookId));
   if (!bookMap.has(book)) book = 40;
   const meta = bookMap.get(book);
   let ch = Math.trunc(Number(chapter));
   if (!Number.isFinite(ch) || ch < 1) ch = 1;
-  if (meta && meta.chapters) ch = Math.min(ch, meta.chapters);
+  const extraChapters = catholic ? getExtraDeuterocanonChapters(book) : [];
+  const maxChapter = Math.max(meta && meta.chapters ? meta.chapters : 1, ...extraChapters);
+  ch = Math.min(ch, maxChapter);
   let vs = Math.trunc(Number(verse));
   if (!Number.isFinite(vs) || vs < 1) vs = 1;
-  const maxVerse = getChapterMaxVerse(book, ch);
+  const maxVerse = getChapterMaxVerse(book, ch, { catholic });
   if (maxVerse > 0) vs = Math.min(vs, maxVerse);
   return { book, chapter: ch, verse: vs };
 }

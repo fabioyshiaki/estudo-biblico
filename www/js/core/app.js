@@ -9,7 +9,7 @@ import {
   DEFAULT_ORIGINAL_BADGE_FILTERS
 } from './store.js';
 import { eventBus, EVENTS } from './events.js';
-import { getBookName, formatReference, isDeuterocanonicalBook } from './canon.js';
+import { getBookName, getBookAbbr, formatReference, isDeuterocanonicalBook } from './canon.js';
 import { appLogger } from './logger.js';
 import { attachHorizontalSwipeNavigation } from './swipe-gestures.js';
 import {
@@ -254,18 +254,6 @@ initGlobalSplitScreen();
 const EXEGESIS_WS_FLAG_KEY = 'estudo_biblico_ws_exegesis_active_v1';
 const EXEGESIS_LOCAL_MEM_KEY = 'estudo_biblico_exegesis_mem_v3';
 
-const SHORT_BOOK_ABBR = [
-  '',
-  'Gn', 'Êx', 'Lv', 'Nm', 'Dt', 'Js', 'Jz', 'Rt', '1Sm', '2Sm',
-  '1Rs', '2Rs', '1Cr', '2Cr', 'Ed', 'Ne', 'Et', 'Jó', 'Sl', 'Pv',
-  'Ec', 'Ct', 'Is', 'Jr', 'Lm', 'Ez', 'Dn', 'Os', 'Jl', 'Am',
-  'Ob', 'Jn', 'Mq', 'Na', 'Hc', 'Sf', 'Ag', 'Zc', 'Ml',
-  'Mt', 'Mc', 'Lc', 'Jo', 'At', 'Rm', '1Co', '2Co', 'Gl', 'Ef',
-  'Fp', 'Cl', '1Ts', '2Ts', '1Tm', '2Tm', 'Tt', 'Fm', 'Hb', 'Tg',
-  '1Pe', '2Pe', '1Jo', '2Jo', '3Jo', 'Jd', 'Ap',
-  'Tb', 'Jt', 'Sb', 'Eclo', 'Br', '1Mc', '2Mc'
-];
-
 const READER_MARGIN_MAP = Object.freeze({
   narrow: '10px',
   medium: '20px',
@@ -288,9 +276,17 @@ const jumpHistory = [];
 function getExegesisActiveSubArea() {
   // Cópias de Bíblia/Comentário/Dicionário/Biblioteca removidas da Exegese
   // (17/12/2026): estado salvo antigo cai no Texto Original.
+  // Todas as 22 aplicações do Estudo (lote A17a, 19/12/2026): antes
+  // só 8 eram reconhecidas e as demais caíam no Texto Original no
+  // subtítulo da aba. Espelha a lista de exegesis-modal.js.
   const valid = new Set([
     'macula', 'fontes-originais', 'renderizacoes',
-    'frase-discurso', 'variantes-versoes', 'referencias', 'notes', 'study'
+    'frase-discurso', 'construcoes-gramaticais', 'conectivos',
+    'sintaxe-pontuacao', 'variantes-impacto', 'historia-leitura',
+    'leitor-manuscrito', 'biografia-palavra', 'perguntas-traducao',
+    'variantes-versoes', 'referencias', 'notes', 'study',
+    'lousa-caneta', 'raizes-jogos', 'tempos-aspecto', 'at-lxx-nt',
+    'perfil-traducao', 'dossie-passagem'
   ]);
   try {
     const wsMem = getWorkspaceState('exegesis');
@@ -331,10 +327,24 @@ function getWorkspaceTabSubtitle(ws) {
       'fontes-originais': 'Fontes Originais',
       renderizacoes: 'Renderizações',
       'frase-discurso': 'Frase e Discurso',
+      'construcoes-gramaticais': 'Construções Gramaticais',
+      conectivos: 'Conectivos',
+      'sintaxe-pontuacao': 'Sintaxe e Pontuação',
+      'variantes-impacto': 'Variantes e Impacto',
+      'historia-leitura': 'História da Leitura',
+      'leitor-manuscrito': 'Leitor de Manuscrito',
+      'biografia-palavra': 'Biografia da Palavra',
+      'perguntas-traducao': 'Perguntas de Tradução',
       'variantes-versoes': 'Variantes e Versões',
       referencias: 'Referências',
       notes: 'Notas',
-      study: 'Editor de Texto'
+      study: 'Editor de Texto',
+      'lousa-caneta': 'Lousa Caneta',
+      'raizes-jogos': 'Raízes e Jogos',
+      'tempos-aspecto': 'Tempos e Aspecto',
+      'at-lxx-nt': 'AT × LXX × NT',
+      'perfil-traducao': 'Perfil da Tradução',
+      'dossie-passagem': 'Dossiê da Passagem'
     };
     return subNames[sub] || 'Estudo';
   }
@@ -433,7 +443,7 @@ function normalizeAscii(str) {
 
 function formatCompactRef(bookId, chapter, verse = 1) {
   const b = Number(bookId) || 1;
-  const abbr = SHORT_BOOK_ABBR[b] || getBookName(b).slice(0, 4);
+  const abbr = getBookAbbr(b);
   const c = Number(chapter) || 1;
   const v = Number(verse) || 1;
   return `${abbr} ${c}:${v}`;
@@ -628,7 +638,7 @@ function openSettingsSafe(opts = {}) {
   registerModalRootPanelTab({
     id: 'panel:settings',
     title: 'Configurações',
-    subtitle: 'Fontes, Leitura, IA e Dados',
+    subtitle: 'Fontes, IA e Dados',
     icon: 'settings',
     onReopen: () => openSettingsSafe(opts)
   });

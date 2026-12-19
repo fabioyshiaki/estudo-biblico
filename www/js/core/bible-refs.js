@@ -28,7 +28,27 @@ const BREF_CSS = `
   --bref-pulse-bg: rgba(153, 78, 12, 0.20);
 }
 
-:root[data-theme="dark"] {
+:root[data-theme="parchment"] {
+  --bref-fg: #1f6b3e;
+  --bref-bg: rgba(31, 107, 62, 0.11);
+  --bref-back-bg: #faf4e8;
+  --bref-back-border: #c5b394;
+  --bref-pulse-bg: rgba(153, 78, 12, 0.20);
+}
+
+:root[data-theme="classic"],
+:root[data-theme="blue"],
+:root[data-theme="green"] {
+  --bref-fg: #157347;
+  --bref-bg: rgba(21, 115, 71, 0.09);
+  --bref-back-bg: #ffffff;
+  --bref-back-border: #cbd5e1;
+  --bref-pulse-bg: rgba(29, 91, 184, 0.16);
+}
+
+/* Temas escuros pela polaridade (lotes A15a/A17a): dark, midnight e
+   oled compartilham o verde legível no escuro. */
+:root[data-theme-mode="dark"] {
   --bref-fg: #5cd48a;
   --bref-bg: rgba(92, 212, 138, 0.13);
   --bref-back-bg: #1b212c;
@@ -441,6 +461,18 @@ function resolveBookId(rawBook, chapter = 1, verse = 1) {
   return id;
 }
 
+// Teto de versículo aceito numa referência escrita: o da ARC ou, onde
+// a numeração católica é maior (Dn 3, Dn 13–14, Et 10), o católico —
+// a referência explícita no texto é conteúdo deuterocanônico presente
+// e vira link (abertura explícita já preservada no leitor); a lista de
+// livros da Bíblia protestante continua só com os 66 (lote A17a).
+function acceptedMaxVerse(book, chapter) {
+  return Math.max(
+    getChapterMaxVerse(book, chapter),
+    getChapterMaxVerse(book, chapter, { catholic: true })
+  );
+}
+
 function parseNumericRef(txt) {
   // Aceita 40.1.1, 40:1:1, 40_1_1, 40-1-1, 40.1, 40.1.0 ou "40 1 1"
   const sepMatch = /^(\d{1,2})\s*[.:_,-]\s*(\d{1,3})(?:\s*[.:_,-]\s*(\d{1,3}))?/.exec(txt);
@@ -448,8 +480,8 @@ function parseNumericRef(txt) {
     const book = Number(sepMatch[1]);
     const chapter = Number(sepMatch[2]);
     const verse = Number(sepMatch[3]) || 1;
-    const maxVerse = getChapterMaxVerse(book, chapter);
-    if (book >= 1 && book <= 66 && chapter >= 1 && chapter <= (MAX_CHAPTERS[book] || 151) && verse <= 200 &&
+    const maxVerse = acceptedMaxVerse(book, chapter);
+    if (book >= 1 && book <= 81 && chapter >= 1 && chapter <= (MAX_CHAPTERS[book] || 151) && verse <= 200 &&
         !(maxVerse > 0 && verse > maxVerse)) {
       return { book, chapter, verse };
     }
@@ -460,7 +492,9 @@ function parseNumericRef(txt) {
     const book = Number(spaceMatch[1]);
     const chapter = Number(spaceMatch[2]);
     const verse = Number(spaceMatch[3]) || 1;
-    if (book >= 1 && book <= 66 && chapter >= 1 && chapter <= (MAX_CHAPTERS[book] || 151) && verse <= 200) {
+    const maxVerse = acceptedMaxVerse(book, chapter);
+    if (book >= 1 && book <= 81 && chapter >= 1 && chapter <= (MAX_CHAPTERS[book] || 151) && verse <= 200 &&
+        !(maxVerse > 0 && verse > maxVerse)) {
       return { book, chapter, verse };
     }
   }
@@ -495,7 +529,7 @@ function parseTextualRef(txt, allowChapterOnly) {
   }
   // Versículo inexistente no capítulo (tabela ARC dos 66) não vira link:
   // fica texto comum, sem abrir passagem que não existe (ex.: Ed 5:34).
-  const maxVerse = getChapterMaxVerse(book, chapter);
+  const maxVerse = acceptedMaxVerse(book, chapter);
   if (maxVerse > 0 && verse > maxVerse) {
     return null;
   }
@@ -595,7 +629,7 @@ export function findBibleReferencesInText(text, { includeChapterOnly = false } =
 
         const cCh = Number(chVs[1]);
         const cVs = Number(chVs[2]);
-        const contMaxVerse = getChapterMaxVerse(parsed.book, cCh);
+        const contMaxVerse = acceptedMaxVerse(parsed.book, cCh);
         if (cCh < 1 || cCh > (MAX_CHAPTERS[parsed.book] || 151) || cVs < 1 || cVs > 200 ||
             (contMaxVerse > 0 && cVs > contMaxVerse)) {
           break;
