@@ -122,6 +122,7 @@ import {
 } from './visual-studio-fundacao.js';
 import { renderSyntaxSearchTab } from './visual-studio-syntax-search.js';
 import { renderRhetoricTab } from './visual-studio-rhetoric.js';
+import { renderArgumentMapTab } from './visual-studio-argument-map.js';
 import {
   renderEpigrafiaTab, renderMoedasFotosTab, renderEstradasTab,
   renderChristianPureTab, renderLexicosUbsTab
@@ -140,7 +141,7 @@ const STATIC_CURATED_TABS = new Set([
   'feasts', 'converter', 'harmony', 'parables', 'miracles', 'prophecies', 'semantic',
   'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
   'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica'
+  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento'
 ]);
 
 const PLUGIN_TABS = new Set([
@@ -148,7 +149,7 @@ const PLUGIN_TABS = new Set([
   'harmony', 'parables', 'miracles', 'prophecies', 'sacrifices',
   'mandamentos', 'marmorto', 'consulta', 'sankey',
   'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica'
+  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento'
 ]);
 
 function getPreferredBibleLabel(bible) {
@@ -251,7 +252,7 @@ export function openVisualStudioModal({
     'harmony', 'parables', 'miracles', 'prophecies', 'feasts', 'converter', 'semantic',
     'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
     'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-    'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica'
+    'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento'
   ];
 
   const savedMem = restoreMemory ? getWorkspaceState('visual_studio') : null;
@@ -450,6 +451,7 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="sentido-citacao" title="${tabHint}">Sentido e Citação</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="busca-construcao" title="${tabHint}">Busca por Construção</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="estrutura-retorica" title="${tabHint}">Estrutura Retórica</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="mapa-argumento" title="${tabHint}">Mapa de Argumento</button>
     </nav>
 
     <main class="vs-body" id="vs-body"></main>
@@ -1086,6 +1088,7 @@ function navigateFromPlugin(pos) {
       'sentido-citacao': 'Sentido e Citação — ideia ou trecho sem referência, com a prova',
       'busca-construcao': 'Busca por Construção — ação, objeto, voz e agente no Texto Original',
       'estrutura-retorica': 'Estrutura Retórica — quiasmo, paralelismo, inclusio e fórmulas com escore',
+      'mapa-argumento': 'Mapa de Argumento — progressão do livro em blocos editáveis e roteiro de ensino',
       epigrafia: 'Epigrafia Antiga — inscrições do IIP (CC BY-NC) e do EDH (CC BY-SA), licença por item',
       'moedas-fotos': 'Moedas e Museus — ODbL e museus CC0',
       estradas: 'Estradas e Lugares Antigos — Itiner-e com certeza por segmento e lugares do Pleiades',
@@ -2403,6 +2406,16 @@ function navigateFromPlugin(pos) {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('estrutura-retorica')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+    }
+
+    if (activeHubTab === 'mapa-argumento') {
+      activePluginCleanup = renderArgumentMapTab(bodyEl, {
+        initialBook, initialChapter, initialVerse,
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('mapa-argumento')
       }) || null;
       applyPendingScrollIfAny();
       return;
