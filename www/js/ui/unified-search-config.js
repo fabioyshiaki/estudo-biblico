@@ -378,157 +378,87 @@ export function buildUnifiedFiltersHtml({ kind, modules, targetVal, opts }) {
     `<option value="${t.id}"${opts.searchType === t.id ? ' selected' : ''}>${escapeHtml(t.label)}</option>`
   )).join('');
 
-  const fields = [];
+  // Exemplo B aprovado pelo Fabio (19/12/2026): lista de linhas,
+  // uma decisão por linha com o valor à direita; raro em Mais opções.
+  const line = (label, controlHtml) => `
+    <label class="ms-filt-b-line">
+      <span class="ms-filt-b-label">${escapeHtml(label)}</span>
+      <span class="ms-filt-b-value">${controlHtml}<span class="ms-filt-b-chev" aria-hidden="true">›</span></span>
+    </label>`;
+  const sel = (id, aria, optionsHtml) =>
+    `<select class="ms-filt-b-select" id="${id}" aria-label="${escapeHtml(aria)}">${optionsHtml}</select>`;
 
-  fields.push(`
-    <label class="ms-field-group ms-field-group--wide">
-      <span class="ms-field-label">${escapeHtml(meta.singular)}</span>
-      <span class="ms-select-wrap">
-        <select class="ms-select" id="ms-sel-module" aria-label="Selecionar ${escapeHtml(meta.singular)}">
-          ${moduleOptionsHtml}
-        </select>
-      </span>
-    </label>
-  `);
-
-  fields.push(`
-    <label class="ms-field-group">
-      <span class="ms-field-label">Onde buscar</span>
-      <span class="ms-select-wrap">
-        <select class="ms-select" id="ms-sel-target" aria-label="Camada de pesquisa">
-          ${targetOptionsHtml}
-        </select>
-      </span>
-    </label>
-  `);
-
-  fields.push(`
-    <label class="ms-field-group">
-      <span class="ms-field-label">Tipo de busca</span>
-      <span class="ms-select-wrap">
-        <select class="ms-select" id="ms-sel-type" aria-label="Tipo de pesquisa">
-          ${typeOptionsHtml}
-        </select>
-      </span>
-    </label>
-  `);
-
+  const buscarEm = [
+    line(meta.singular, sel('ms-sel-module', `Selecionar ${meta.singular}`, moduleOptionsHtml)),
+    line('Onde buscar', sel('ms-sel-target', 'Camada de pesquisa', targetOptionsHtml))
+  ];
   if (meta.supportsScope) {
     const scopeOptionsHtml = Object.values(BIBLE_SCOPE_GROUPS).map((g) => (
       `<option value="${g.id}"${opts.scope === g.id ? ' selected' : ''}>${escapeHtml(g.label)}</option>`
     )).join('');
-
-    fields.push(`
-      <label class="ms-field-group">
-        <span class="ms-field-label">Escopo</span>
-        <span class="ms-select-wrap">
-          <select class="ms-select" id="ms-sel-scope" aria-label="Intervalo de livros">
-            ${scopeOptionsHtml}
-          </select>
-        </span>
-      </label>
-    `);
-
-    fields.push(`
-      <label class="ms-field-group">
-        <span class="ms-field-label">De</span>
-        <span class="ms-select-wrap">
-          <select class="ms-select" id="ms-sel-from" aria-label="Livro inicial">
-            ${buildBookOptionsHtml(opts.fromBook)}
-          </select>
-        </span>
-      </label>
-    `);
-
-    fields.push(`
-      <label class="ms-field-group">
-        <span class="ms-field-label">Até</span>
-        <span class="ms-select-wrap">
-          <select class="ms-select" id="ms-sel-to" aria-label="Livro final">
-            ${buildBookOptionsHtml(opts.toBook)}
-          </select>
-        </span>
-      </label>
-    `);
+    buscarEm.push(line('Escopo', sel('ms-sel-scope', 'Intervalo de livros', scopeOptionsHtml)));
   }
 
+  const refinar = [
+    line('Tipo de busca', sel('ms-sel-type', 'Tipo de pesquisa', typeOptionsHtml))
+  ];
   if (meta.supportsInterval) {
     const intervalOptionsHtml = Object.values(BIBLE_INTERVAL_TYPES).map((it) => (
       `<option value="${it.id}"${opts.intervalType === it.id ? ' selected' : ''}>${escapeHtml(it.label)}</option>`
     )).join('');
-
-    fields.push(`
-      <label class="ms-field-group">
-        <span class="ms-field-label">Agrupar por</span>
-        <span class="ms-select-wrap">
-          <select class="ms-select" id="ms-sel-interval" aria-label="Tipo de intervalo">
-            ${intervalOptionsHtml}
-          </select>
-        </span>
-      </label>
-    `);
+    refinar.push(line('Agrupar por', sel('ms-sel-interval', 'Tipo de intervalo', intervalOptionsHtml)));
   }
-
   if (meta.supportsBlockFilter) {
     const blockOptionsHtml = Object.values(CMT_BLOCK_FILTERS).map((bf) => (
       `<option value="${bf.id}"${opts.blockFilter === bf.id ? ' selected' : ''}>${escapeHtml(bf.label)}</option>`
     )).join('');
-
-    fields.push(`
-      <label class="ms-field-group">
-        <span class="ms-field-label">Tipo de bloco</span>
-        <span class="ms-select-wrap">
-          <select class="ms-select" id="ms-sel-block" aria-label="Tipo de bloco de comentário">
-            ${blockOptionsHtml}
-          </select>
-        </span>
-      </label>
-    `);
+    refinar.push(line('Tipo de bloco', sel('ms-sel-block', 'Tipo de bloco de comentário', blockOptionsHtml)));
   }
-
-  fields.push(`
-    <label class="ms-field-group ms-field-group--compact">
-      <span class="ms-field-label">Limite</span>
-      <input
-        type="number"
-        class="ms-limit-input"
-        id="ms-input-limit"
-        min="1"
-        max="${meta.maxLimit}"
-        inputmode="numeric"
-        value="${escapeHtml(opts.limit)}"
-        aria-label="Limite de resultados"
-      />
-    </label>
-  `);
 
   const showAltCheck = meta.supportsAltWords &&
     (opts.targetField === 'word_alt' || opts.targetField === 'word_body' || opts.targetField === 'raw');
 
+  const maisOpcoes = [];
+  if (meta.supportsScope) {
+    maisOpcoes.push(line('De', sel('ms-sel-from', 'Livro inicial', buildBookOptionsHtml(opts.fromBook))));
+    maisOpcoes.push(line('Até', sel('ms-sel-to', 'Livro final', buildBookOptionsHtml(opts.toBook))));
+  }
+  maisOpcoes.push(`
+    <label class="ms-filt-b-line">
+      <span class="ms-filt-b-label">Limite de resultados</span>
+      <span class="ms-filt-b-value"><input type="number" class="ms-filt-b-limit" id="ms-input-limit"
+        min="1" max="${meta.maxLimit}" inputmode="numeric" value="${escapeHtml(opts.limit)}"
+        aria-label="Limite de resultados" /></span>
+    </label>`);
+  const check = (id, label, checked) => `
+    <label class="ms-filt-b-line ms-filt-b-line--check">
+      <span class="ms-filt-b-label">${escapeHtml(label)}</span>
+      <input type="checkbox" id="${id}" ${checked ? 'checked' : ''} />
+    </label>`;
+  maisOpcoes.push(check('ms-chk-accent', 'Diferenciar acentos', opts.accentSensitive));
+  maisOpcoes.push(check('ms-chk-case', 'Maiúsculas / minúsculas (Aa)', opts.caseSensitive));
+  maisOpcoes.push(check('ms-chk-regex', 'Expressão regular (Regexp)', opts.useRegex));
+  if (showAltCheck) {
+    maisOpcoes.push(check('ms-chk-alt', 'Incluir sinônimos', opts.searchAltWords !== false));
+  }
+
+  const moreSummary = [
+    meta.supportsScope ? `de ${getBookName(opts.fromBook)} até ${getBookName(opts.toBook)}` : '',
+    `limite ${Number(opts.limit || 0).toLocaleString('pt-BR')}`,
+    'diferenciar acentos', 'maiúsculas/minúsculas', 'expressão regular'
+  ].filter(Boolean).join(' · ');
+
   return `
-    <div class="ms-filter-grid">
-      ${fields.join('')}
+    <div class="ms-filt-b">
+      <div class="ms-filt-b-group">Buscar em</div>
+      ${buscarEm.join('')}
+      <div class="ms-filt-b-group">Refinar</div>
+      ${refinar.join('')}
+      <details class="ms-filt-b-more">
+        <summary><strong>Mais opções ›</strong>&nbsp; ${escapeHtml(moreSummary)}</summary>
+        ${maisOpcoes.join('')}
+      </details>
+      <div class="ms-filter-tip">${escapeHtml(meta.tip)}</div>
     </div>
-    <div class="ms-checks-row">
-      <label class="ms-check-label">
-        <input type="checkbox" id="ms-chk-accent" ${opts.accentSensitive ? 'checked' : ''} />
-        <span>Diferenciar acentos</span>
-      </label>
-      <label class="ms-check-label">
-        <input type="checkbox" id="ms-chk-case" ${opts.caseSensitive ? 'checked' : ''} />
-        <span>Maiúsculas / minúsculas (Aa)</span>
-      </label>
-      <label class="ms-check-label">
-        <input type="checkbox" id="ms-chk-regex" ${opts.useRegex ? 'checked' : ''} />
-        <span>Expressão regular (Regexp)</span>
-      </label>
-      ${showAltCheck ? `
-        <label class="ms-check-label">
-          <input type="checkbox" id="ms-chk-alt" ${opts.searchAltWords !== false ? 'checked' : ''} />
-          <span>Incluir sinônimos</span>
-        </label>
-      ` : ''}
-    </div>
-    <div class="ms-filter-tip">${escapeHtml(meta.tip)}</div>
   `;
 }

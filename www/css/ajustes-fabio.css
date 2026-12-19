@@ -1719,3 +1719,69 @@ html[data-theme] body .lib-meta-a-more-grid {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 12px;
 }
 
+
+/* Filtros da Busca Global, exemplo B aprovado pelo Fabio em
+   19/12/2026: lista de linhas, uma decisão por linha com o valor
+   à direita; raro em Mais opções. Cores só dos tokens. */
+html[data-theme] body .ms-filt-b-head {
+  display: flex; justify-content: space-between; align-items: center;
+  gap: 12px; padding: 16px 18px 4px;
+}
+html[data-theme] body .ms-filt-b-title { font-size: 20px; font-weight: 800; }
+html[data-theme] body .ms-filt-b-close {
+  border: 1px solid var(--border); background: var(--bg-surface);
+  color: var(--text-main); border-radius: 999px; padding: 7px 14px;
+  font-size: 14px; cursor: pointer;
+}
+html[data-theme] body .ms-filt-b-group {
+  font-size: 12.5px; font-weight: 700; color: var(--text-muted);
+  letter-spacing: .6px; text-transform: uppercase; margin: 16px 2px 2px;
+}
+html[data-theme] body .ms-filt-b-line {
+  display: flex; justify-content: space-between; align-items: center;
+  gap: 14px; padding: 13px 2px; border-bottom: 1px solid var(--border);
+  font-size: 16px; cursor: pointer;
+}
+html[data-theme] body .ms-filt-b-label { flex: 0 0 auto; }
+html[data-theme] body .ms-filt-b-value {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0;
+  color: var(--accent); font-weight: 700; text-align: right;
+}
+html[data-theme] body .ms-filt-b-select {
+  appearance: none; -webkit-appearance: none; border: 0; background: transparent;
+  color: var(--accent); font: inherit; font-weight: 700; text-align: right;
+  max-width: 300px; text-overflow: ellipsis; cursor: pointer; padding: 2px 0;
+}
+html[data-theme] body .ms-filt-b-chev { color: var(--text-muted); font-size: 18px; font-weight: 400; }
+html[data-theme] body .ms-filt-b-limit {
+  width: 110px; border: 1px solid var(--border); border-radius: 999px;
+  padding: 7px 12px; background: var(--bg-surface); color: var(--text-main);
+  font: inherit; text-align: right;
+}
+html[data-theme] body .ms-filt-b-line--check input { width: 20px; height: 20px; accent-color: var(--accent); }
+html[data-theme] body .ms-filt-b-more {
+  margin-top: 16px; border-top: 1px solid var(--border); padding-top: 14px;
+  font-size: 15px; color: var(--text-muted); line-height: 1.5;
+}
+html[data-theme] body .ms-filt-b-more summary { cursor: pointer; overflow-wrap: anywhere; }
+html[data-theme] body .ms-filt-b-more summary strong { color: var(--accent); }
+html[data-theme] body .ms-filt-b-textrow {
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+  font-size: 14px; color: var(--text-muted); padding: 10px 2px 0;
+}
+html[data-theme] body .ms-filt-b-textrow button {
+  border: 0; background: none; color: var(--accent); font: inherit;
+  font-weight: 600; cursor: pointer; padding: 2px 0;
+}
+html[data-theme] body .ms-filt-b-foot {
+  display: flex; gap: 10px; padding: 14px 18px 18px;
+}
+html[data-theme] body .ms-filt-b-btn {
+  flex: 1; border: 1.5px solid var(--accent); background: var(--accent);
+  color: var(--accent-text, #fff); border-radius: 999px; padding: 12px 20px;
+  font-size: 16px; font-weight: 700; cursor: pointer;
+}
+html[data-theme] body .ms-filt-b-btn--ghost {
+  background: var(--bg-surface); color: var(--accent);
+}
+html[data-theme] body .us-top-panel--filters { width: min(620px, calc(100vw - 16px)); }

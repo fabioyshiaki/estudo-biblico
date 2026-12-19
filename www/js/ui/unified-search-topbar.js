@@ -255,30 +255,22 @@ export function openUnifiedSearchFiltersDropdown({
   hostEl.innerHTML = `
     <div class="us-top-backdrop" id="us-top-bg" data-bref-skip="1" data-ai-no-translate="1"></div>
     <div class="us-top-panel us-top-panel--filters" style="${getBox2PositionStyle()}" data-bref-skip="1" data-ai-no-translate="1">
-      <div class="us-top-sec" style="padding:10px 14px 4px;">Filtros — ${escapeHtml(meta.label)}</div>
+      <div class="ms-filt-b-head">
+        <span class="ms-filt-b-title">Filtros — ${escapeHtml(meta.label)}</span>
+        <button type="button" class="ms-filt-b-close" id="us-act-done">Fechar ✕</button>
+      </div>
       <div class="us-top-scroll" id="us-top-scroll">
         <div id="us-top-filters-slot">${filtersHtml}</div>
-
-        <div class="us-top-sep"></div>
-        <div class="us-top-sec">Opções da Pesquisa</div>
-        <div class="us-top-actions-row">
-          <button type="button" class="ms-aux-chip" id="us-act-reset">Restaurar filtros</button>
-          ${hasResults ? '<button type="button" class="ms-aux-chip" id="us-act-clear-res">Limpar resultados</button>' : ''}
-          <button type="button" class="ms-aux-chip" id="us-act-sources">Fontes (${escapeHtml(meta.pluralLabel)})</button>
-          <button type="button" class="ms-aux-chip" id="us-act-logs">Logs</button>
+        <div class="ms-filt-b-textrow">
+          <button type="button" id="us-act-sources">fontes (${escapeHtml(meta.pluralLabel)})</button>
+          <span aria-hidden="true">·</span>
+          <button type="button" id="us-act-logs">logs</button>
+          ${hasResults ? '<span aria-hidden="true">·</span><button type="button" id="us-act-clear-res">limpar resultados</button>' : ''}
         </div>
       </div>
-
-      <div class="us-top-foot">
-        <div class="us-top-foot-group">
-          ${hasQuery ? `
-            <button type="button" class="ms-run-btn" id="us-act-run" style="min-height:34px;padding:0 12px;">
-              ${renderUiIcon('search', { size: 15 })}
-              <span>Pesquisar</span>
-            </button>
-          ` : ''}
-        </div>
-        <button type="button" class="ms-aux-chip" id="us-act-done">Fechar</button>
+      <div class="ms-filt-b-foot">
+        <button type="button" class="ms-filt-b-btn ms-filt-b-btn--ghost" id="us-act-reset">Restaurar filtros</button>
+        <button type="button" class="ms-filt-b-btn" id="us-act-run">Ver resultados</button>
       </div>
     </div>
   `;
@@ -293,7 +285,7 @@ export function openUnifiedSearchFiltersDropdown({
 
   hostEl.querySelector('#us-act-run')?.addEventListener('click', () => {
     closeAll();
-    onRunSearch();
+    if (hasQuery) onRunSearch();
   });
 
   hostEl.querySelector('#us-act-reset')?.addEventListener('click', () => {
