@@ -80,7 +80,7 @@
 }
 
 .lib-nav-trigger-caret {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-muted, #5a616a);
   flex-shrink: 0;
 }
@@ -331,7 +331,7 @@
 }
 
 .lib-cover-ph-title {
-  font-size: 11.8px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1.28;
   display: -webkit-box;
@@ -341,7 +341,7 @@
 }
 
 .lib-cover-ph-fmt {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -413,7 +413,7 @@
 }
 
 .lib-shelf-submeta {
-  font-size: 11.6px;
+  font-size: 12px;
   line-height: 1.3;
   color: var(--text-muted, #5a616a);
   opacity: 0.9;
@@ -424,7 +424,7 @@
 }
 
 .lib-shelf-genre {
-  font-size: 11.9px;
+  font-size: 12px;
   line-height: 1.32;
   color: var(--text-muted, #5a616a);
   display: flex;
@@ -511,7 +511,7 @@
 }
 
 .lib-shelf-progress-pct {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text-muted, #5a616a);
   flex-shrink: 0;
@@ -683,7 +683,7 @@
 }
 
 .lib-dd-left-badge {
-  font-size: 11.4px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--text-muted, #5a616a);
   flex-shrink: 0;
@@ -736,7 +736,7 @@
 }
 
 .lib-dd-subbar-hint {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-muted, #5a616a);
   white-space: nowrap;
   overflow: hidden;
@@ -840,7 +840,7 @@
 
 .lib-dd-caret {
   width: 14px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--accent, #274c77);
   flex-shrink: 0;
   text-align: center;
@@ -893,7 +893,7 @@
 
 .lib-pop-section {
   padding: 8px 13px 4px;
-  font-size: 11.2px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -1129,7 +1129,7 @@
 }
 
 .lib-ai-stat-label {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.03em;
@@ -1144,7 +1144,7 @@
 }
 
 .lib-ai-stat-sub {
-  font-size: 11.4px;
+  font-size: 12px;
   color: var(--text-muted, #5a616a);
   display: flex;
   align-items: center;
@@ -1208,7 +1208,7 @@
 }
 
 .lib-ai-log-line {
-  font-size: 11.6px;
+  font-size: 12px;
   line-height: 1.35;
   color: var(--text-muted, #5a616a);
   /* Relato de tentativas/exclusão é longo: quebra em vez de cortar. */
@@ -1246,7 +1246,7 @@
 
 .lib-ai-log-details > summary {
   cursor: pointer;
-  font-size: 11.4px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -1342,7 +1342,7 @@
   border-radius: 4px;
   background: var(--bg-app, #f5f1e8);
   border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--text-muted, #5a616a);
 }
@@ -1355,7 +1355,7 @@
 }
 
 .lib-ai-row-note {
-  font-size: 11.4px;
+  font-size: 12px;
   line-height: 1.35;
   color: var(--accent, #274c77);
   opacity: 0.9;
@@ -1385,7 +1385,7 @@
   align-items: center;
   padding: 1px 6px;
   border-radius: 999px;
-  font-size: 10.6px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.02em;
   line-height: 1.35;
@@ -1429,7 +1429,7 @@
   align-items: center;
   padding: 1px 7px;
   border-radius: 999px;
-  font-size: 10.6px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.02em;
   line-height: 1.38;
@@ -1672,7 +1672,7 @@
   border-radius: 999px;
   background: rgba(20, 24, 32, 0.62);
   color: #ffffff;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   pointer-events: none;
   user-select: none;
@@ -2018,7 +2018,7 @@
 }
 
 .lib-sel-bar-sub {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-muted);
 }
 
@@ -2086,7 +2086,7 @@
   border: 1px solid rgba(255, 255, 255, 0.35);
   background: rgba(23, 28, 36, 0.72);
   color: #f4f1ea;
-  font-size: 9.5px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.03em;
   line-height: 1.35;

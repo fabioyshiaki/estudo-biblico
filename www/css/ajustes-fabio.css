@@ -1939,3 +1939,14 @@ html[data-theme] body .modal-sheet.settings-wide-sheet .modal-tab {
   white-space: normal !important;
   text-align: center !important;
 }
+
+/* Rodada 2, proposta 8 (Fabio aprovou em 19/12/2026): piso de
+   legibilidade — nenhuma letra de conteúdo abaixo de 12px (34 regras em
+   Personagens, 21 em Biblioteca, 21 em Linha do Tempo elevadas) e alvo
+   de toque de pelo menos 44px nessas telas densas. Confortável é o
+   padrão; body.gb-compact restaura alvos menores para quem preferir. */
+html[data-theme] body:not(.gb-compact) [class*="pt-"] button,
+html[data-theme] body:not(.gb-compact) [class*="lib-"] button,
+html[data-theme] body:not(.gb-compact) [class*="ev-"] button {
+  min-height: 44px;
+}

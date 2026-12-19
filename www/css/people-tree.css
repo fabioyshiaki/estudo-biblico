@@ -15,7 +15,7 @@
   background: rgba(196, 43, 35, 0.09);
   color: #a12922;
   font-family: var(--font-sans, system-ui, sans-serif);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1;
   cursor: pointer;
@@ -119,7 +119,7 @@
 }
 
 .pt-subtitle {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-muted, #66707d);
   white-space: nowrap;
   overflow: hidden;
@@ -140,7 +140,7 @@
   border: none;
   background: transparent;
   color: var(--text-muted, #5c6570);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   padding: 5px 7px;
   border-radius: 7px;
@@ -160,7 +160,7 @@
 
 @media (max-width: 440px) {
   .pt-mode-btn {
-    font-size: 11px;
+    font-size: 12px;
     padding: 5px 6px;
   }
 }
@@ -249,7 +249,7 @@
 }
 
 .pt-section-label {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -257,7 +257,7 @@
 }
 
 .pt-section-sub {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-muted, #6a7480);
 }
 
@@ -298,7 +298,7 @@
   align-items: center;
   padding: 1px 8px;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   background: var(--bg-main, #ffffff);
   border: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
@@ -336,7 +336,7 @@
   gap: 4px;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
   background: var(--bg-main, #ffffff);
@@ -488,7 +488,7 @@
 }
 
 .pt-bio-label {
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.03em;
@@ -551,7 +551,7 @@
   border: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
   background: var(--bg-main, #ffffff);
   color: var(--text-main, #252c35);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -561,7 +561,7 @@
 }
 
 .pt-group-count {
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text-muted, #6a7480);
 }
@@ -643,12 +643,12 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-muted, #66707d);
 }
 
 .pt-group-card-desc {
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.38;
   color: var(--text-muted, #5c6672);
 }
@@ -703,7 +703,7 @@
 }
 
 .pt-group-event-meta {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-muted, #66707d);
 }
 
@@ -735,7 +735,7 @@
 }
 
 .pt-tree-tier-label {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -860,7 +860,7 @@
   align-items: center;
   padding: 1px 6px;
   border-radius: 5px;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   background: var(--bg-surface, #f2f1ed);
@@ -876,7 +876,7 @@
 }
 
 .pt-person-sub {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-muted, #66707d);
   white-space: nowrap;
   overflow: hidden;
@@ -917,7 +917,7 @@
 }
 
 .pt-homonym-sub {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 400;
   color: var(--text-muted, #66707d);
 }
@@ -1002,7 +1002,7 @@
   align-items: baseline;
   justify-content: flex-end;
   gap: 4px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--text-main, #252c35);
   white-space: nowrap;
@@ -1010,7 +1010,7 @@
 }
 
 .pt-book-dist-pct {
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--text-muted, #6a7480);
 }
@@ -1018,11 +1018,11 @@
 @media (max-width: 480px) {
   .pt-book-dist-name {
     width: 88px;
-    font-size: 11.5px;
+    font-size: 12px;
   }
   .pt-book-dist-count {
     min-width: 68px;
-    font-size: 11px;
+    font-size: 12px;
   }
 }
 
@@ -1053,7 +1053,7 @@
   border: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
   background: var(--bg-main, #ffffff);
   color: var(--text-main, #252c35);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -1138,7 +1138,7 @@
   border: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
   background: var(--bg-main, #ffffff);
   color: var(--text-main, #252c35);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -1159,7 +1159,7 @@
 }
 
 .pt-search-meta {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-muted, #66707d);
   padding: 0 2px;
 }
@@ -1200,7 +1200,7 @@
   border: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
   background: var(--bg-main, #ffffff);
   color: var(--text-main, #252c35);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -1212,7 +1212,7 @@
 }
 
 .pt-tl-summary {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-muted, #66707d);
 }
 
@@ -1231,7 +1231,7 @@
   height: 18px;
   margin-left: 118px;
   border-bottom: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text-muted, #66707d);
 }
@@ -1293,7 +1293,7 @@
 }
 
 .pt-tl-years {
-  font-size: 10.5px;
+  font-size: 12px;
   color: var(--text-muted, #66707d);
   white-space: nowrap;
   overflow: hidden;
@@ -1343,7 +1343,7 @@
   right: 6px;
   top: 50%;
   transform: translateY(-50%);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text-muted, #5c6672);
   pointer-events: none;
@@ -1357,7 +1357,7 @@
     width: 84px;
   }
   .pt-tl-name {
-    font-size: 11.5px;
+    font-size: 12px;
   }
 }
 
@@ -1381,7 +1381,7 @@
 }
 
 .pt-source-foot {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-muted, #76808c);
   text-align: center;
   padding: 4px 0 8px;
@@ -1453,7 +1453,7 @@
 
 .pt-detail-tab-count {
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   padding: 1px 6px;
   border-radius: 999px;
@@ -1479,7 +1479,7 @@
   border: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
   background: transparent;
   color: var(--accent, #274c77);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
