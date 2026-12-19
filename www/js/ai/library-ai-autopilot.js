@@ -34,7 +34,7 @@ import {
 import {
   getSplitInfoForBook,
   getSplitClusterById
-} from './library-split-pdf-offline.js';
+} from '../formats/pdf/library-split-pdf-offline.js';
 import {
   isLibraryReaderAvailable,
   updateLibraryBookMeta

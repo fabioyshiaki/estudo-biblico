@@ -46,11 +46,11 @@ import {
   resumeSplitPdfJob,
   stopSplitPdfJob,
   clearSplitPdfAnalysisCache
-} from '../ai/library-split-pdf-offline.js';
+} from '../formats/pdf/library-split-pdf-offline.js';
 import {
   getPdfOcrAuditJobState,
   subscribePdfOcrAuditJob
-} from '../ai/library-pdf-ocr-audit-engine.js';
+} from '../formats/pdf/library-pdf-ocr-audit-engine.js';
 import {
   getLibraryPrefs,
   updateLibraryPrefs,

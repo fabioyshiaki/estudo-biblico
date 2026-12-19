@@ -27,12 +27,12 @@ import { sanitizeUserMessage } from '../core/user-facing-error.js';
 import {
   classifyPdfAudit,
   mergeOutputAuditIntoSummary
-} from '../ai/library-pdf-layout-classification.js';
+} from '../formats/pdf/library-pdf-layout-classification.js';
 
 import { openLibraryManualFixEditor } from './library-manual-fix-editor.js';
 import {
   invalidateCorrectedBooksCountCache
-} from '../ai/library-pdf-ocr-audit-engine.js';
+} from '../formats/pdf/library-pdf-ocr-audit-engine.js';
 
 // Mensagem do nativo/ponte só vai para a tela saneada (pt-BR intacta,
 // exceção crua vira explicação em pt-BR; detalhe só no console).

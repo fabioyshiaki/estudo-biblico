@@ -37,14 +37,14 @@ import {
   startOfflinePdfAuditScan,
   startSpreadSeparatorForBook,
   startSpreadSeparatorBatch
-} from '../ai/library-pdf-ocr-audit-engine.js';
+} from '../formats/pdf/library-pdf-ocr-audit-engine.js';
 // Namespace para detectar a correção local da etapa 3 sem quebrar a tela se
 // ela ainda não existir nesta versão (erro visível em pt-BR, nunca IA).
-import * as pdfAuditEngine from '../ai/library-pdf-ocr-audit-engine.js';
+import * as pdfAuditEngine from '../formats/pdf/library-pdf-ocr-audit-engine.js';
 import {
   classifyPdfAudit,
   isCorrectedPdfBook
-} from '../ai/library-pdf-layout-classification.js';
+} from '../formats/pdf/library-pdf-layout-classification.js';
 import { sanitizeUserMessage } from '../core/user-facing-error.js';
 
 import {

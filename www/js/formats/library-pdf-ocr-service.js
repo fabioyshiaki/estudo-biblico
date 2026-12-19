@@ -38,7 +38,7 @@ import {
   formatAttemptsSummary,
   formatPreviousDeletionSummary,
   KEPT_PREVIOUS_BETTER_MSG
-} from '../ai/library-pdf-layout-classification.js';
+} from './pdf/library-pdf-layout-classification.js';
 
 // Reexportado: motor/tela já importam daqui; a definição é única na
 // classificação (vínculo ou qualquer sufixo gerado, inclusive OCR Local).
