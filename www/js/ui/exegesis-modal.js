@@ -50,6 +50,7 @@ import { mountExegesisConnectivesView } from './exegesis-connectives-view.js';
 import { mountExegesisSyntaxPunctuationView } from './exegesis-syntax-punctuation-view.js';
 import { mountExegesisVariantsImpactView } from './exegesis-variants-impact-view.js';
 import { mountExegesisReadingHistoryView } from './exegesis-reading-history-view.js';
+import { mountExegesisManuscriptReaderView } from './exegesis-manuscript-reader-view.js';
 import { mountExegesisWordBiographyView } from './exegesis-word-biography-view.js';
 import { mountExegesisTranslationQuestionsView } from './exegesis-translation-questions-view.js';
 import { mountExegesisNotesApp } from './exegesis-notes-app.js';
@@ -76,7 +77,7 @@ const EXEGESIS_LOCAL_MEM_KEY = 'estudo_biblico_exegesis_mem_v3';
 const LOCAL_SIMPLE_NOTES_KEY = 'estudo_biblico_exegesis_simple_notes_v1';
 const VALID_RESOURCES = new Set([
   'macula', 'fontes-originais', 'renderizacoes',
-  'frase-discurso', 'construcoes-gramaticais', 'conectivos', 'sintaxe-pontuacao', 'variantes-impacto', 'historia-leitura', 'biografia-palavra', 'perguntas-traducao',
+  'frase-discurso', 'construcoes-gramaticais', 'conectivos', 'sintaxe-pontuacao', 'variantes-impacto', 'historia-leitura', 'leitor-manuscrito', 'biografia-palavra', 'perguntas-traducao',
   'variantes-versoes', 'referencias', 'notes', 'study'
 ]);
 // Design 1 (16/12/2026): Texto Original dividido em aplicações;
@@ -114,6 +115,7 @@ const RESOURCE_TABS = Object.freeze([
   { id: 'sintaxe-pontuacao', label: 'Sintaxe e Pontuação' },
   { id: 'variantes-impacto', label: 'Variantes e Impacto' },
   { id: 'historia-leitura', label: 'História da Leitura' },
+  { id: 'leitor-manuscrito', label: 'Leitor de Manuscrito' },
   { id: 'biografia-palavra', label: 'Biografia da Palavra' },
   { id: 'perguntas-traducao', label: 'Perguntas de Tradução' },
   { id: 'variantes-versoes', label: 'Variantes e Versões' },
@@ -539,7 +541,7 @@ export function openExegesisModal({
       ? primaryCtrl.getTopbarInfo()
       : {};
     if (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias'
-      || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao')) {
+      || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'leitor-manuscrito' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao')) {
       return formatCompactRef(exgState.book, exgState.chapter, exgState.verse);
     }
     if (exgState.activeResource === 'notes') {
@@ -572,7 +574,7 @@ export function openExegesisModal({
       showPrevNext: false,
       secondaryLabel: getSecondaryBoxLabel(),
       secondaryTitle: (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias'
-        || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao'))
+        || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'leitor-manuscrito' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao'))
         ? 'Escolher Livro, Capítulo e Versículo'
         : `Opções de ${resLbl}`,
       secondaryActive: activeDropdown === 'secondary',
@@ -628,6 +630,7 @@ export function openExegesisModal({
       'sintaxe-pontuacao': refShort,
       'variantes-impacto': refShort,
       'historia-leitura': refShort,
+      'leitor-manuscrito': refShort,
       'biografia-palavra': refShort,
       'perguntas-traducao': refShort,
       'variantes-versoes': refShort,
@@ -675,7 +678,7 @@ export function openExegesisModal({
     const anchorEl = document.getElementById('btn-ws-top-secondary');
 
     if (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias'
-      || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao')) {
+      || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'leitor-manuscrito' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao')) {
       closeDropdowns();
       openNativeLocationPicker();
       return;
@@ -1239,6 +1242,25 @@ export function openExegesisModal({
           saveMem();
           mountPrimaryApp();
           syncUnifiedTopbar();
+        }
+      });
+      return;
+    }
+
+    if (resId === 'leitor-manuscrito') {
+      primaryCtrl = mountExegesisManuscriptReaderView({
+        containerEl: primaryPaneEl,
+        book: exgState.book,
+        chapter: exgState.chapter,
+        verse: exgState.verse,
+        onNavigateVerse: (parsed) => {
+          if (!parsed || !parsed.book) return;
+          exgState.book = Number(parsed.book) || exgState.book;
+          exgState.chapter = Number(parsed.chapter) || 1;
+          exgState.verse = Number(parsed.verse) || 1;
+          saveMem();
+          syncUnifiedTopbar();
+          openBibleResource(parsed);
         }
       });
       return;
