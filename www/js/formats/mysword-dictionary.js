@@ -1095,6 +1095,32 @@ export const myswordDictionaryAdapter = {
       row = res && Array.isArray(res.rows) ? res.rows[0] : null;
     }
 
+    if (!row) {
+      // COLLATE NOCASE só dobra ASCII: 'JERUSALÉM' não casa com o
+      // verbete 'Jerusalém'. Padrão LIKE com '_' nas vogais +
+      // conferência dobrada (sem acento/caixa) no JS.
+      const folded = foldForMatch(rawWord.trim(), {
+        accentSensitive: false,
+        caseSensitive: false
+      });
+      const pattern = Array.from(folded).map((ch) => {
+        if (/[aeiou]/.test(ch)) return '_';
+        if (ch === '%' || ch === '_' || ch === '\\') return `\\${ch}`;
+        return ch;
+      }).join('');
+      if (pattern.replace(/_/g, '').trim()) {
+        res = await nativeBridge.queryModule(
+          modulePath,
+          `SELECT ${selectCols} FROM ${s.qTable} WHERE TRIM(${s.qWord}) LIKE ? ESCAPE '\\' LIMIT 300`,
+          [pattern]
+        );
+        row = ((res && res.rows) || []).find((candidate) => foldForMatch(
+          String(getRowField(candidate, 'word') || '').trim(),
+          { accentSensitive: false, caseSensitive: false }
+        ) === folded) || null;
+      }
+    }
+
     if (!row) return null;
 
     const word = String(getRowField(row, 'word') || '');

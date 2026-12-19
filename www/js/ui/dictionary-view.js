@@ -144,7 +144,7 @@ function emitMetaChange() {
   const isWiki = isWikipediaModule(active);
   const entryWord = currentEntry
     ? currentEntry.word
-    : (isWiki ? 'Pesquisar' : '');
+    : (currentQuery || (isWiki ? 'Pesquisar' : ''));
 
   callbacks.onStateMetaChange({
     activeModule: active || null,
@@ -477,6 +477,53 @@ function mapInternalRow(row, modulePath, fallbackWord = '') {
   };
 }
 
+// UPPER()/COLLATE NOCASE do SQLite só dobram ASCII: UPPER('Jerusalém')
+// vira 'JERUSALéM', que nunca casa com 'JERUSALÉM' buscado. A busca
+// tolerante usa padrão LIKE com '_' nas vogais/acentos e confere o
+// verbete dobrado (sem acento, minúsculo) no JS.
+function foldDictWord(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function dictLikePattern(term) {
+  return Array.from(foldDictWord(term)).map((ch) => {
+    if (/[aeiou]/.test(ch)) return '_';
+    if (ch === '%' || ch === '_' || ch === '\\') return `\\${ch}`;
+    return ch;
+  }).join('');
+}
+
+async function queryInternalFoldedEntries(modulePath, term) {
+  const pattern = dictLikePattern(term);
+  if (!pattern.replace(/_/g, '').trim()) return [];
+  const rows = extractRows(await nativeBridge.queryModule(
+    modulePath,
+    "SELECT word, data FROM dictionary WHERE TRIM(word) LIKE ? ESCAPE '\\' " +
+      'ORDER BY LENGTH(word) ASC, word ASC LIMIT 300',
+    [pattern]
+  ));
+  const folded = foldDictWord(term);
+  return rows
+    .map((row) => ({ row, foldedWord: foldDictWord(row.word || row.WORD) }))
+    .filter((item) => item.foldedWord === folded || item.foldedWord.startsWith(folded))
+    .sort((a, b) => {
+      const rank = (item) => {
+        if (item.foldedWord !== folded) return 2;
+        const word = String(item.row.word || item.row.WORD || '').trim();
+        return word.toLowerCase() === String(term).trim().toLowerCase() ? 0 : 1;
+      };
+      const diff = rank(a) - rank(b);
+      if (diff !== 0) return diff;
+      return a.foldedWord.length - b.foldedWord.length;
+    })
+    .map((item) => item.row);
+}
+
 async function queryInternalExactEntry(modulePath, exactWord) {
   const raw = String(exactWord || '');
   if (!raw.trim()) return null;
@@ -492,6 +539,13 @@ async function queryInternalExactEntry(modulePath, exactWord) {
       'SELECT word, data FROM dictionary WHERE TRIM(word) = ? COLLATE NOCASE LIMIT 1',
       [raw.trim()]
     ));
+  }
+  if (!rows.length) {
+    const foldedRows = await queryInternalFoldedEntries(modulePath, raw.trim());
+    const exact = foldedRows.find(
+      (row) => foldDictWord(row.word || row.WORD) === foldDictWord(raw)
+    );
+    rows = exact ? [exact] : [];
   }
   return rows.length > 0 ? mapInternalRow(rows[0], modulePath, raw.trim()) : null;
 }
@@ -537,7 +591,19 @@ async function queryInternalEntry(modulePath, rawWord, delta = 0) {
     'WHERE UPPER(TRIM(word)) = ? OR UPPER(TRIM(word)) LIKE ? ' +
     'ORDER BY CASE WHEN UPPER(TRIM(word)) = ? THEN 0 ELSE 1 END, LENGTH(word) ASC, UPPER(TRIM(word)) ASC, word ASC LIMIT 1';
   const params = [upperWord, `${upperWord}%`, upperWord];
-  const rows = extractRows(await nativeBridge.queryModule(modulePath, sql, params));
+  let rows = extractRows(await nativeBridge.queryModule(modulePath, sql, params));
+  // Sem acerto exato dobrado, o LIKE acima pode ter trazido prefixo
+  // errado ou nada (acento maiúsculo): tenta a busca tolerante.
+  const foldedClean = foldDictWord(cleanWord);
+  const exactRow = rows.find(
+    (row) => foldDictWord(row.word || row.WORD) === foldedClean
+  );
+  if (!exactRow) {
+    const foldedRows = await queryInternalFoldedEntries(modulePath, cleanWord);
+    if (foldedRows.length) rows = foldedRows;
+  } else {
+    rows = [exactRow];
+  }
   return rows.length > 0 ? mapInternalRow(rows[0], modulePath, cleanWord) : null;
 }
 
@@ -1164,6 +1230,7 @@ export async function openDictionaryEntry(
 
   if (!entry) {
     if (!silentNotFound) {
+      currentEntry = null;
       const searchedAll = Boolean(fallbackAll && !modulePath);
       const targetName = getModuleOriginLabel(targetMod, modulePath || activeModulePath) || 'módulo selecionado';
       const notFoundMsg = searchedAll
