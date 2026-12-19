@@ -232,8 +232,6 @@ export async function openLibraryAiOrganizerModal({
     tab: 'pending',
     batchScope: initialBatch.scope || 'pending',
     overwriteAiSplitParts: true,
-    step1Open: true,
-    step2Open: true,
     personalFilter: String(initialPersonal || ''),
     searchQuery: '',
     batchLimit: Math.max(1, Math.min(100, Number(prefs.aiBatchLimit) || 10)),
@@ -578,36 +576,20 @@ export async function openLibraryAiOrganizerModal({
     const organized = Number(s.organizedCount) || 0;
     const aiCnt = Number(s.aiOrganizedCount) || 0;
     const humanCnt = Number(s.humanOrganizedCount) || 0;
-    const pct = total > 0 ? Math.min(100, Math.round((organized / total) * 100)) : 0;
-    const daily = getDailyUsageSnapshot();
-    const dual = getDualInstanceStatusSnapshot();
-    const sessionTok = (Number(state.batch.sessionTokens) || 0) + state.singleSessionTokens;
-    const instBadge = dual.activePrimary === 'pro'
-      ? `Instância Pro (US$ ${dual.proSpentUsd.toFixed(2)}/${dual.proBudgetUsd.toFixed(2)})`
-      : (dual.activePrimary === 'free'
-          ? (dual.isUsingFailoverToFree ? 'Free Tier (failover)' : 'Instância Free Tier')
-          : 'Sem chave IA');
-
+    const pct = total > 0 ? Math.min(100, (organized / total) * 100) : 0;
     const quota = (getLibraryAiAutopilotState().quota) ||
       { dailyLimit: 500, usedToday: 0 };
-    const quotaPct = quota.dailyLimit > 0
-      ? Math.min(100, Math.round((quota.usedToday / quota.dailyLimit) * 100)) : 0;
     statsEl.innerHTML = `
       <div class="lib-ocr-e1-summary" style="margin:0;">
-        <div class="lib-ocr-e1-summary-title">${formatNumber(organized)} organizados
+        <div class="lib-meta-a-state-title">${formatNumber(organized)} organizados
           <span class="lib-ocr-a-state-rest">· ${formatNumber(pending)} faltam preencher
           · ${formatNumber(total)} livros</span></div>
-        <div class="lib-ocr-a-state-note">IA preencheu ${formatNumber(aiCnt)} ·
+        <div class="lib-meta-a-state-note">IA preencheu ${formatNumber(aiCnt)} ·
           você preencheu ${formatNumber(humanCnt)} · limite de hoje:
           <strong>${formatNumber(quota.usedToday)} de ${formatNumber(quota.dailyLimit)}</strong>
-          usados (${escapeHtml(instBadge)}). Continua de onde parou, sem refazer os
-          ${formatNumber(organized)} já organizados. Campos: autor
-          ${formatNumber(s.withAuthorCount || 0)} · gênero ${formatNumber(s.withGenreCount || 0)}
-          · assunto ${formatNumber(s.withSubjectCount || 0)} · editora
-          ${formatNumber(s.withPublisherCount || 0)} · ano ${formatNumber(s.withYearCount || 0)}.
-          Tokens hoje: ${formatNumber(daily.totalTokens || 0)}${sessionTok > 0 ? ` • lote: ${formatNumber(sessionTok)}` : ''}.</div>
-        <div class="lib-shelf-progress-bar" style="height:5px;">
-          <div class="lib-shelf-progress-fill" style="width:${quotaPct}%;"></div>
+          usados. Continua de onde parou, sem refazer os ${formatNumber(organized)}.</div>
+        <div class="lib-shelf-progress-bar" style="height:8px;">
+          <div class="lib-shelf-progress-fill" style="width:${pct}%;min-width:${organized > 0 ? '8px' : '0'};"></div>
         </div>
       </div>
     `;
@@ -663,123 +645,138 @@ export async function openLibraryAiOrganizerModal({
       ? `${formatNumber(sj.done)}/${formatNumber(sj.target)} (${splitPct}%)${sj.totalPdfsInScope > 0 ? ` • de ${formatNumber(sj.totalPdfsInScope)} PDFs` : ''}`
       : '';
 
+    const ap = state.autopilot || getLibraryAiAutopilotState();
+    const apQuota = ap.quota || { dailyLimit: 500, usedToday: 0, morningCap: 250, dayCap95: 475, usedPct: 0 };
+    const isApOn = Boolean(ap.enabled);
+    const isYielding = ap.phase === 'yielding_external' && ap.yieldRemainingMs > 0;
+    const daily = getDailyUsageSnapshot();
+    const dual = getDualInstanceStatusSnapshot();
+    const sessionTok = (Number(state.batch.sessionTokens) || 0) + state.singleSessionTokens;
+    const instBadge = dual.activePrimary === 'pro'
+      ? `Instância Pro (US$ ${dual.proSpentUsd.toFixed(2)}/${dual.proBudgetUsd.toFixed(2)})`
+      : (dual.activePrimary === 'free'
+          ? (dual.isUsingFailoverToFree ? 'Free Tier (failover)' : 'Instância Free Tier')
+          : 'Sem chave IA');
+    const modelLabel = (FREE_TIER_MODELS.find((m) => m.id === state.modelId) || {}).label || state.modelId;
+
     controlsEl.innerHTML = `
       ${!hasKey ? `
         <div class="lib-ai-alert">
-          Nenhuma chave de API configurada. Você ainda pode rodar o <strong>Passo 1 (Off-line)</strong>, editar manualmente abaixo (etiqueta <strong>Humano</strong>) ou usar a aba <strong>OCR &amp; PDFs Off-line</strong> sem gastar tokens.
+          Nenhuma chave de API configurada. Você ainda pode rodar o <strong>passo 1</strong>, editar manualmente abaixo (etiqueta <strong>Humano</strong>) ou usar a aba <strong>OCR &amp; PDFs Off-line</strong> sem gastar tokens.
         </div>
       ` : ''}
 
-      <!-- PASSO 1: PRÉ-ANÁLISE OFF-LINE DE PDFs DIVIDIDOS EM PARTES (RECOLHÍVEL) -->
-      <div style="display:flex;flex-direction:column;gap:7px;">
-        <button type="button" class="lib-ai-step-head" id="lib-toggle-step1">
-          <span>1 · Agrupar PDFs divididos <span class="lib-ocr-a-badge lib-ocr-a-badge--green">sem IA · 0 tokens</span>${isSplitRunning ? ` • ${splitPct}%` : ''}</span>
-          <span class="lib-ai-step-chevron">${state.step1Open ? '▾' : '▸'}</span>
-        </button>
-
-        ${state.step1Open ? `
-          <div style="font-size:12.1px;color:var(--text-muted);line-height:1.42;">
-            ${splitSummaryLine}
-          </div>
-
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted);cursor:pointer;">
-              <input type="checkbox" id="lib-split-overwrite-ai" ${state.overwriteAiSplitParts ? 'checked' : ''} ${anyRunning ? 'disabled' : ''} />
-              <span>Sobrescrever partes já marcadas como IA (conserta partes erradas)</span>
-            </label>
-
-            <div style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              ${!anyRunning && snap.clustersFound > 0 ? `
-                <button type="button" class="lib-btn lib-btn--sm" id="lib-split-clear-btn" title="Limpa apenas o mapa salvo de PDFs divididos">
-                  Limpar mapa
-                </button>
-              ` : ''}
+      <!-- PASSO 1 (exemplo A): cartao com circulo numerado, so Agrupar agora -->
+      <div class="lib-ocr-a-card">
+        <div class="lib-ocr-a-step">
+          <div class="lib-ocr-a-num">1</div>
+          <div class="lib-ocr-a-step-body">
+            <h3 class="lib-meta-a-title">Agrupar PDFs divididos <span class="lib-ocr-a-badge lib-ocr-a-badge--green">sem IA · 0 tokens</span>${isSplitRunning ? ` <span class="lib-ocr-a-badge lib-ocr-a-badge--blue">${splitPct}%</span>` : ''}</h3>
+            <p class="lib-meta-a-sub">Pré-análise no aparelho: junta as partes do mesmo livro na mesma pasta. Só a parte com capa vai para a IA e as outras herdam os dados. Volumes e tomos são tratados um a um.</p>
+            <div class="lib-ocr-a-actions">
               ${isSplitRunning ? `
-                <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-split-minimize-btn">Continuar em 2º plano</button>
+                <button type="button" class="lib-meta-a-btn" id="lib-split-minimize-btn">Continuar em 2º plano</button>
                 ${isSplitPaused ? `
-                  <button type="button" class="lib-btn lib-btn--primary lib-btn--sm" id="lib-split-resume-btn">Retomar</button>
+                  <button type="button" class="lib-meta-a-btn lib-meta-a-btn--primary" id="lib-split-resume-btn">Retomar</button>
                 ` : `
-                  <button type="button" class="lib-btn lib-btn--sm" id="lib-split-pause-btn">Pausar</button>
+                  <button type="button" class="lib-meta-a-btn" id="lib-split-pause-btn">Pausar</button>
                 `}
-                <button type="button" class="lib-btn lib-btn--danger lib-btn--sm" id="lib-split-stop-btn">Parar</button>
+                <button type="button" class="lib-meta-a-btn lib-meta-a-btn--danger" id="lib-split-stop-btn">Parar</button>
               ` : `
-                <button
-                  type="button"
-                  class="lib-btn lib-btn--soft lib-btn--sm"
-                  id="lib-split-start-btn"
-                  ${(isBatchRunning || totalBooks <= 0) ? 'disabled' : ''}
-                >
-                  ${snap.lastRunAt > 0 ? 'Agrupar de novo' : 'Agrupar agora'}
-                </button>
+                <button type="button" class="lib-meta-a-btn" id="lib-split-start-btn" ${(isBatchRunning || totalBooks <= 0) ? 'disabled' : ''}>Agrupar agora</button>
+                <span class="lib-meta-a-note-inline">não gasta o limite do dia</span>
               `}
             </div>
-          </div>
-
-          ${(isSplitRunning || sj.statusMsg) ? `
-            <div class="lib-ai-progress-box">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.3px;">
-                <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">[Off-line] ${escapeHtml(sj.statusMsg || '')}</strong>
-                ${splitProgressCountLabel ? `<span style="flex-shrink:0;">${splitProgressCountLabel}</span>` : ''}
+            ${(isSplitRunning || sj.statusMsg) ? `
+              <div class="lib-ai-progress-box" style="margin-top:12px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.3px;">
+                  <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">[Off-line] ${escapeHtml(sj.statusMsg || '')}</strong>
+                  ${splitProgressCountLabel ? `<span style="flex-shrink:0;">${splitProgressCountLabel}</span>` : ''}
+                </div>
+                ${sj.target > 0 ? `
+                  <div class="lib-shelf-progress-bar" style="height:5px;margin-top:6px;">
+                    <div class="lib-shelf-progress-fill" style="width:${splitPct}%;"></div>
+                  </div>
+                ` : ''}
+                ${sj.currentTitle ? `<div style="font-size:12px;color:var(--text-muted);margin-top:5px;">Atual: ${escapeHtml(sj.currentTitle)}</div>` : ''}
+                ${sj.recentLogs && sj.recentLogs.length ? `
+                  <div class="lib-ai-log-strip">
+                    ${sj.recentLogs.slice(0, 4).map((lg) => `<div class="lib-ai-log-line${lg.err ? ' is-err' : ''}">${escapeHtml(lg.text)}</div>`).join('')}
+                  </div>
+                ` : ''}
               </div>
-              ${sj.target > 0 ? `
-                <div class="lib-shelf-progress-bar" style="height:5px;margin-top:6px;">
-                  <div class="lib-shelf-progress-fill" style="width:${splitPct}%;"></div>
-                </div>
-              ` : ''}
-              ${sj.currentTitle ? `<div style="font-size:12px;color:var(--text-muted);margin-top:5px;">Atual: ${escapeHtml(sj.currentTitle)}</div>` : ''}
-              ${sj.recentLogs && sj.recentLogs.length ? `
-                <div class="lib-ai-log-strip">
-                  ${sj.recentLogs.slice(0, 4).map((lg) => `<div class="lib-ai-log-line${lg.err ? ' is-err' : ''}">${escapeHtml(lg.text)}</div>`).join('')}
-                </div>
-              ` : ''}
-            </div>
-          ` : ''}
-        ` : ''}
+            ` : ''}
+          </div>
+        </div>
       </div>
 
-      <!-- PASSO 2: METADADOS IA (RECOLHÍVEL) -->
-      <div style="border-top:1px solid var(--border);margin-top:9px;padding-top:9px;">
-        <button type="button" class="lib-ai-step-head" id="lib-toggle-step2" style="margin-bottom:${state.step2Open ? '7px' : '0'};">
-          <span>2 · Preencher os dados com IA <span class="lib-ocr-a-badge lib-ocr-a-badge--amber">gasta o limite do dia</span>${isBatchRunning ? ` • ${batchPct}%` : (state.autopilot && state.autopilot.enabled ? ' • preenchendo sozinho' : '')}</span>
-          <span class="lib-ai-step-chevron">${state.step2Open ? '▾' : '▸'}</span>
-        </button>
+      <!-- PASSO 2 (exemplo A): Quais livros, pilulas, Preencher, sozinho por ultimo -->
+      <div class="lib-ocr-a-card lib-ocr-a-card--blue">
+        <div class="lib-ocr-a-step">
+          <div class="lib-ocr-a-num">2</div>
+          <div class="lib-ocr-a-step-body">
+            <h3 class="lib-meta-a-title">Preencher os dados com IA <span class="lib-ocr-a-badge lib-ocr-a-badge--amber">gasta o limite do dia</span>${isBatchRunning ? ` <span class="lib-ocr-a-badge lib-ocr-a-badge--blue">${batchPct}%</span>` : (isApOn ? ' <span class="lib-ocr-a-badge lib-ocr-a-badge--blue">preenchendo sozinho</span>' : '')}</h3>
+            <p class="lib-meta-a-sub">Autor, gênero, assunto, editora e ano dos livros pendentes. A classificação <strong>Pessoal</strong> nunca é alterada.</p>
 
-        ${state.step2Open ? `
-          ${(() => {
-            const ap = state.autopilot || getLibraryAiAutopilotState();
-            const q = ap.quota || { dailyLimit: 500, usedToday: 0, morningCap: 250, dayCap95: 475, usedPct: 0 };
-            const isApOn = Boolean(ap.enabled);
-            const isYielding = ap.phase === 'yielding_external' && ap.yieldRemainingMs > 0;
-            return `
-              <div class="lib-ai-progress-box" style="margin-bottom:10px;border-color:${isApOn ? 'var(--accent)' : 'var(--border)'};">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-                  <div style="min-width:0;flex:1 1 220px;">
-                    <div style="font-size:12.8px;font-weight:700;color:var(--text-main);">
-                      Preencher sozinho durante o dia <span class="lib-ocr-a-badge ${isApOn ? 'lib-ocr-a-badge--blue' : 'lib-ocr-a-badge--grey'}">${isApOn ? 'ativado' : 'desativado'}</span>
-                    </div>
-                    <div style="font-size:11.9px;color:var(--text-muted);line-height:1.4;margin-top:2px;">
-                      Até ${formatNumber(q.morningCap)} livros até 12:00 e até ${formatNumber(q.dayCap95)} até 23:00, dentro do limite de ${formatNumber(q.dailyLimit)}/dia. Pausa 10 min se outra aplicação usar a mesma IA.
-                    </div>
-                  </div>
-                  <div style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0;">
-                    ${isApOn ? `
-                      <button type="button" class="lib-btn lib-btn--danger lib-btn--sm" id="lib-ai-autopilot-toggle">
-                        Desativar
-                      </button>
-                    ` : `
-                      <button type="button" class="lib-btn lib-btn--primary lib-btn--sm" id="lib-ai-autopilot-toggle" ${(!hasKey || isSplitRunning) ? 'disabled' : ''}>
-                        Ativar
-                      </button>
-                    `}
-                  </div>
+            <div class="lib-meta-a-label">Quais livros</div>
+            <select class="lib-meta-a-select" id="lib-ai-scope-sel" ${anyRunning ? 'disabled' : ''}>
+              <option value="pending"${state.batchScope === 'pending' ? ' selected' : ''}>Somente pendentes (${formatNumber(pendingTotal)})</option>
+              <option value="ai"${state.batchScope === 'ai' ? ' selected' : ''}>Refazer já analisados pela IA (${formatNumber(aiTotal)})</option>
+              <option value="pending_and_ai"${state.batchScope === 'pending_and_ai' ? ' selected' : ''}>Pendentes + Refazer IA (${formatNumber(pendingTotal + aiTotal)})</option>
+              <option value="split_masters"${state.batchScope === 'split_masters' ? ' selected' : ''}>Somente matrizes de PDFs divididos (${formatNumber(splitMastersCount)})</option>
+              <option value="all"${state.batchScope === 'all' ? ' selected' : ''}>Refazer todos os livros (${formatNumber(totalBooks)})</option>
+            </select>
+
+            <div class="lib-meta-a-label">Quantos livros de cada vez</div>
+            <div class="lib-meta-a-pills">
+              ${presets.map((p) => `
+                <button type="button" class="lib-meta-a-pill${state.batchLimit === p ? ' is-active' : ''}" data-ai-preset="${p}" ${anyRunning ? 'disabled' : ''}>${p}</button>
+              `).join('')}
+              <span class="lib-meta-a-note-inline">a escolha fica salva</span>
+            </div>
+
+            <div class="lib-ocr-a-actions" style="margin-top:13px;">
+              ${isBatchRunning ? `
+                <button type="button" class="lib-meta-a-btn" id="lib-ai-minimize-btn" title="Fecha esta janela e mantém a estrela da IA trabalhando no topo">Continuar em 2º plano</button>
+                ${isBatchPaused ? `
+                  <button type="button" class="lib-meta-a-btn lib-meta-a-btn--primary" id="lib-ai-resume-btn">Retomar</button>
+                ` : `
+                  <button type="button" class="lib-meta-a-btn" id="lib-ai-pause-btn">Pausar</button>
+                `}
+                <button type="button" class="lib-meta-a-btn lib-meta-a-btn--danger" id="lib-ai-stop-btn">Parar</button>
+              ` : `
+                <button type="button" class="lib-meta-a-btn lib-meta-a-btn--primary" id="lib-ai-start-btn" ${(!hasKey || isSplitRunning || scopeCount <= 0) ? 'disabled' : ''}>${escapeHtml(buildBatchStartLabel(state.batchScope, state.batchLimit, state.personalFilter))}</button>
+              `}
+            </div>
+
+            ${(isBatchRunning || b.statusMsg) ? `
+              <div class="lib-ai-progress-box" style="margin-top:12px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;">
+                  <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                    ${isBatchRunning ? `[${b.activeInstance === 'pro' ? 'Pro' : 'Free'}] ` : ''}${escapeHtml(b.statusMsg || '')}
+                  </strong>
+                  ${b.target > 0 ? `<span style="flex-shrink:0;">${b.done}/${b.target} (${batchPct}%)</span>` : ''}
                 </div>
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:6px;font-size:11.8px;color:var(--text-muted);font-variant-numeric:tabular-nums;">
-                  <span>Uso hoje (${ap.activeInstance === 'pro' ? 'Pro' : 'Free'}): <strong>${formatNumber(q.usedToday)}/${formatNumber(q.dailyLimit)}</strong> (${q.usedPct}%) • Organizados hoje: <strong>${formatNumber(ap.okToday || 0)}</strong>${(ap.propagatedToday || 0) > 0 ? ` (+${formatNumber(ap.propagatedToday)} partes)` : ''}</span>
-                </div>
+                ${b.target > 0 ? `
+                  <div class="lib-shelf-progress-bar" style="height:5px;margin-top:6px;">
+                    <div class="lib-shelf-progress-fill" style="width:${batchPct}%;"></div>
+                  </div>
+                ` : ''}
+                ${b.currentTitle ? `<div style="font-size:12px;color:var(--text-muted);margin-top:5px;">Atual: ${escapeHtml(b.currentTitle)}</div>` : ''}
+                ${b.recentLogs && b.recentLogs.length ? `
+                  <div class="lib-ai-log-strip">
+                    ${b.recentLogs.slice(0, 4).map((lg) => `<div class="lib-ai-log-line${lg.err ? ' is-err' : ''}">${escapeHtml(lg.text)}</div>`).join('')}
+                  </div>
+                ` : ''}
+              </div>
+            ` : ''}
+
+            <div class="lib-meta-a-row">
+              <div style="flex:1;min-width:0;">
+                <h4 class="lib-meta-a-row-title">Preencher sozinho durante o dia <span class="lib-ocr-a-badge ${isApOn ? 'lib-ocr-a-badge--blue' : 'lib-ocr-a-badge--grey'}">${isApOn ? 'ativado' : 'desativado'}</span></h4>
+                <p class="lib-meta-a-row-sub">Até ${formatNumber(apQuota.morningCap)} livros até 12:00 e até ${formatNumber(apQuota.dayCap95)} até 23:00, dentro do limite de ${formatNumber(apQuota.dailyLimit)}/dia. Pausa 10 min se outra aplicação usar a mesma IA.</p>
                 ${isApOn && ap.statusMsg ? `
-                  <div style="margin-top:6px;font-size:12px;color:${isYielding ? 'var(--accent)' : 'var(--text-main)'};font-weight:${isYielding ? '600' : '500'};">
-                    ${escapeHtml(ap.statusMsg)}
-                  </div>
+                  <p class="lib-meta-a-row-sub" style="color:${isYielding ? 'var(--accent)' : 'var(--text-main)'};font-weight:${isYielding ? '600' : '500'};">${escapeHtml(ap.statusMsg)}</p>
                 ` : ''}
                 ${isApOn && ap.recentLogs && ap.recentLogs.length ? `
                   <div class="lib-ai-log-strip" style="margin-top:6px;">
@@ -787,152 +784,73 @@ export async function openLibraryAiOrganizerModal({
                   </div>
                 ` : ''}
               </div>
-            `;
-          })()}
+              <button type="button" class="lib-meta-a-switch${isApOn ? ' is-on' : ''}" id="lib-ai-autopilot-toggle" role="switch" aria-checked="${isApOn ? 'true' : 'false'}" aria-label="Preencher sozinho durante o dia" ${(!isApOn && (!hasKey || isSplitRunning)) ? 'disabled' : ''}><i></i></button>
+            </div>
+          </div>
+        </div>
+      </div>
 
-          <div class="lib-ai-ctrl-grid">
-            <div class="lib-field">
-              <label class="lib-field-label" for="lib-ai-scope-sel">Quais livros</label>
-              <select class="lib-ai-select" id="lib-ai-scope-sel" ${anyRunning ? 'disabled' : ''}>
-                <option value="pending"${state.batchScope === 'pending' ? ' selected' : ''}>Somente pendentes (${formatNumber(pendingTotal)})</option>
-                <option value="ai"${state.batchScope === 'ai' ? ' selected' : ''}>Refazer já analisados pela IA (${formatNumber(aiTotal)})</option>
-                <option value="pending_and_ai"${state.batchScope === 'pending_and_ai' ? ' selected' : ''}>Pendentes + Refazer IA (${formatNumber(pendingTotal + aiTotal)})</option>
-                <option value="split_masters"${state.batchScope === 'split_masters' ? ' selected' : ''}>Somente matrizes de PDFs divididos (${formatNumber(splitMastersCount)})</option>
-                <option value="all"${state.batchScope === 'all' ? ' selected' : ''}>Refazer todos os livros (${formatNumber(totalBooks)})</option>
+      <!-- MAIS OPCOES (linha de texto do exemplo A; tecnicos aqui dentro) -->
+      <details class="lib-meta-a-more">
+        <summary><strong>Mais opções:</strong> modelo ${escapeHtml(modelLabel)} · ler até a pág. ${state.maxPages} · refazer já organizados · deixar todos pendentes de novo</summary>
+        <div class="lib-meta-a-more-body">
+          <p>${splitSummaryLine}</p>
+          <p>Campos preenchidos: autor ${formatNumber(s.withAuthorCount || 0)} · gênero ${formatNumber(s.withGenreCount || 0)} · assunto ${formatNumber(s.withSubjectCount || 0)} · editora ${formatNumber(s.withPublisherCount || 0)} · ano ${formatNumber(s.withYearCount || 0)}. Tokens hoje: ${formatNumber(daily.totalTokens || 0)}${sessionTok > 0 ? ` • lote: ${formatNumber(sessionTok)}` : ''} (${escapeHtml(instBadge)}). Uso do preenchimento automático hoje (${ap.activeInstance === 'pro' ? 'Pro' : 'Free'}): ${formatNumber(apQuota.usedToday)}/${formatNumber(apQuota.dailyLimit)} (${apQuota.usedPct}%) • Organizados hoje: ${formatNumber(ap.okToday || 0)}${(ap.propagatedToday || 0) > 0 ? ` (+${formatNumber(ap.propagatedToday)} partes)` : ''}.</p>
+          <p>Antes de catalogar, o sistema verifica automaticamente <strong>PDFs divididos artificialmente na mesma pasta</strong>, envia só a parte com capa à IA e herda os dados nas demais partes sem gastar tokens. <strong>Volumes/tomos de fábrica</strong> são tratados individualmente, e o final do livro só é lido como exceção se faltar informação no início. A classificação <strong>Pessoal</strong> nunca é alterada. Refazer já organizados: escolha em “Quais livros” no passo 2.</p>
+          <label class="lib-meta-a-check">
+            <input type="checkbox" id="lib-split-overwrite-ai" ${state.overwriteAiSplitParts ? 'checked' : ''} ${anyRunning ? 'disabled' : ''} />
+            <span>Sobrescrever partes já marcadas como IA (conserta partes erradas)</span>
+          </label>
+          <div class="lib-meta-a-more-grid">
+            <div>
+              <div class="lib-meta-a-label">Modelo IA</div>
+              <select class="lib-meta-a-select" id="lib-ai-model-sel" ${anyRunning ? 'disabled' : ''}>
+                ${FREE_TIER_MODELS.map((m) => `
+                  <option value="${escapeHtml(m.id)}"${state.modelId === m.id ? ' selected' : ''}>${escapeHtml(m.label)}</option>
+                `).join('')}
               </select>
             </div>
-
-            <div class="lib-field">
-              <label class="lib-field-label" for="lib-ai-limit-inp">Quantos livros de cada vez <span style="font-weight:400;">(a escolha fica salva)</span></label>
-              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                <input
-                  type="number"
-                  min="1"
-                  max="100"
-                  class="lib-search-input"
-                  id="lib-ai-limit-inp"
-                  value="${state.batchLimit}"
-                  style="width:74px;min-height:32px;"
-                  ${anyRunning ? 'disabled' : ''}
-                />
-                ${presets.map((p) => `
-                  <button type="button" class="lib-chip${state.batchLimit === p ? ' is-active' : ''}" data-ai-preset="${p}" ${anyRunning ? 'disabled' : ''}>${p}</button>
+            <div>
+              <div class="lib-meta-a-label">Ler até a página</div>
+              <select class="lib-meta-a-select" id="lib-ai-pages-sel" ${anyRunning ? 'disabled' : ''}>
+                ${[2, 3, 4, 5, 6, 7].map((n) => `
+                  <option value="${n}"${state.maxPages === n ? ' selected' : ''}>Até pág. ${n}</option>
                 `).join('')}
-              </div>
+              </select>
             </div>
-
-            <details class="lib-ocr-e1-how" style="grid-column:1/-1;">
-              <summary>Mais opções — modelo, página e refazer</summary>
-            <div class="lib-field">
-              <label class="lib-field-label" for="lib-ai-model-sel">Modelo IA e ler até a página</label>
-              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                <select class="lib-ai-select" id="lib-ai-model-sel" style="flex:1 1 170px;" ${anyRunning ? 'disabled' : ''}>
-                  ${FREE_TIER_MODELS.map((m) => `
-                    <option value="${escapeHtml(m.id)}"${state.modelId === m.id ? ' selected' : ''}>${escapeHtml(m.label)}</option>
-                  `).join('')}
-                </select>
-                <select class="lib-ai-select" id="lib-ai-pages-sel" style="width:128px;" ${anyRunning ? 'disabled' : ''}>
-                  ${[2, 3, 4, 5, 6, 7].map((n) => `
-                    <option value="${n}"${state.maxPages === n ? ' selected' : ''}>Até pág. ${n}</option>
-                  `).join('')}
-                </select>
-              </div>
-            </div>
-            <p style="font-size:12px;color:var(--text-muted);margin:6px 0 0;">
-              Refazer já organizados: escolha em “Quais livros” acima.
-              Deixar todos pendentes de novo: botão ao lado de preencher.
-              A classificação Pessoal nunca é alterada.</p>
-            </details>
-          </div>
-
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px;">
-            <span style="font-size:12.1px;color:var(--text-muted);line-height:1.4;">
-              Antes de catalogar, o sistema verifica automaticamente <strong>PDFs divididos artificialmente na mesma pasta</strong>, envia só a parte com capa à IA e herda os dados nas demais partes sem gastar tokens. <strong>Volumes/tomos de fábrica</strong> são tratados individualmente, e o final do livro só é lido como exceção se faltar informação no início. A classificação <strong>Pessoal</strong> nunca é alterada.
-            </span>
-
-            <div style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;flex-shrink:0;">
-              ${isBatchRunning ? `
-                <button type="button" class="lib-btn lib-btn--soft" id="lib-ai-minimize-btn" title="Fecha esta janela e mantém a estrela da IA trabalhando no topo">
-                  Continuar em 2º plano
-                </button>
-                ${isBatchPaused ? `
-                  <button type="button" class="lib-btn lib-btn--primary" id="lib-ai-resume-btn">Retomar</button>
-                ` : `
-                  <button type="button" class="lib-btn" id="lib-ai-pause-btn">Pausar</button>
-                `}
-                <button type="button" class="lib-btn lib-btn--danger" id="lib-ai-stop-btn">Parar</button>
-              ` : `
-                ${(aiTotal + (Number(s.humanOrganizedCount) || 0)) > 0 ? `
-                  <button
-                    type="button"
-                    class="lib-btn lib-btn--soft"
-                    id="lib-ai-reset-all-pending-btn"
-                    ${isSplitRunning ? 'disabled' : ''}
-                    title="Volta os livros já organizados para a fila de pendentes sem apagar dados nem alterar Pessoal"
-                  >
-                    <span>Deixar todos pendentes de novo</span>
-                  </button>
-                ` : ''}
-                <button
-                  type="button"
-                  class="lib-btn lib-btn--primary"
-                  id="lib-ai-start-btn"
-                  ${(!hasKey || isSplitRunning || scopeCount <= 0) ? 'disabled' : ''}
-                >
-                  ${renderUiIcon('geminiAi', { size: 15 })}
-                  <span>${escapeHtml(buildBatchStartLabel(state.batchScope, state.batchLimit, state.personalFilter))}</span>
-                </button>
-              `}
+            <div>
+              <div class="lib-meta-a-label">Quantos de cada vez (personalizado)</div>
+              <input type="number" min="1" max="100" class="lib-meta-a-select" id="lib-ai-limit-inp" value="${state.batchLimit}" ${anyRunning ? 'disabled' : ''} />
             </div>
           </div>
-
-          ${(isBatchRunning || b.statusMsg) ? `
-            <div class="lib-ai-progress-box">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;">
-                <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                  ${isBatchRunning ? `[${b.activeInstance === 'pro' ? 'Pro' : 'Free'}] ` : ''}${escapeHtml(b.statusMsg || '')}
-                </strong>
-                ${b.target > 0 ? `<span style="flex-shrink:0;">${b.done}/${b.target} (${batchPct}%)</span>` : ''}
-              </div>
-              ${b.target > 0 ? `
-                <div class="lib-shelf-progress-bar" style="height:5px;margin-top:6px;">
-                  <div class="lib-shelf-progress-fill" style="width:${batchPct}%;"></div>
-                </div>
-              ` : ''}
-              ${b.currentTitle ? `<div style="font-size:12px;color:var(--text-muted);margin-top:5px;">Atual: ${escapeHtml(b.currentTitle)}</div>` : ''}
-              ${b.recentLogs && b.recentLogs.length ? `
-                <div class="lib-ai-log-strip">
-                  ${b.recentLogs.slice(0, 4).map((lg) => `<div class="lib-ai-log-line${lg.err ? ' is-err' : ''}">${escapeHtml(lg.text)}</div>`).join('')}
-                </div>
-              ` : ''}
-            </div>
-          ` : ''}
-        ` : ''}
-      </div>
+          <div class="lib-ocr-a-actions" style="margin-top:12px;">
+            ${!anyRunning && snap.lastRunAt > 0 ? `
+              <button type="button" class="lib-meta-a-btn" id="lib-split-again-btn" ${(isBatchRunning || totalBooks <= 0) ? 'disabled' : ''}>Agrupar de novo</button>
+            ` : ''}
+            ${!anyRunning && snap.clustersFound > 0 ? `
+              <button type="button" class="lib-meta-a-btn" id="lib-split-clear-btn" title="Limpa apenas o mapa salvo de PDFs divididos">Limpar mapa</button>
+            ` : ''}
+            ${(aiTotal + (Number(s.humanOrganizedCount) || 0)) > 0 ? `
+              <button type="button" class="lib-meta-a-btn" id="lib-ai-reset-all-pending-btn" ${anyRunning ? 'disabled' : ''} title="Volta os livros já organizados para a fila de pendentes sem apagar dados nem alterar Pessoal">Deixar todos pendentes de novo</button>
+            ` : ''}
+          </div>
+        </div>
+      </details>
     `;
 
-    // Recolher/expandir Passo 1 e Passo 2
-    controlsEl.querySelector('#lib-toggle-step1')?.addEventListener('click', () => {
-      state.step1Open = !state.step1Open;
-      renderControls();
-    });
-    controlsEl.querySelector('#lib-toggle-step2')?.addEventListener('click', () => {
-      state.step2Open = !state.step2Open;
-      renderControls();
-    });
 
     // Eventos Passo 1 — Pré-análise Off-line
     controlsEl.querySelector('#lib-split-overwrite-ai')?.addEventListener('change', (ev) => {
       state.overwriteAiSplitParts = Boolean(ev.target.checked);
     });
 
-    controlsEl.querySelector('#lib-split-start-btn')?.addEventListener('click', () => {
+    controlsEl.querySelectorAll('#lib-split-start-btn, #lib-split-again-btn').forEach((btn) => btn.addEventListener('click', () => {
       startOfflineSplitPdfPreAnalysis({
         personalFilter: state.personalFilter,
         searchQuery: state.searchQuery,
         overwriteAiParts: state.overwriteAiSplitParts
       });
-    });
+    }));
 
     controlsEl.querySelector('#lib-split-clear-btn')?.addEventListener('click', () => {
       clearSplitPdfAnalysisCache();

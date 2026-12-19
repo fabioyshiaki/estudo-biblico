@@ -1634,3 +1634,88 @@ html[data-theme] body .lib-ocr-a-badge--grey {
 }
 /* Metadados IA exemplo A: faixa de estado em largura total. */
 html[data-theme] body #lib-ai-stats { display: block; }
+/* Metadados IA igual ao exemplo A aprovado (dois passos na ordem):
+   faixa de estado, cartao 1 so com Agrupar agora, cartao 2 com
+   Quais livros em linha cheia, pilulas 5/10/20/30/50 numa linha,
+   Preencher logo abaixo e Preencher sozinho por ultimo com
+   interruptor; tecnicos em Mais opcoes (linha de texto). */
+html[data-theme] body .lib-meta-a-state-title {
+  font-size: 20px; font-weight: 800; color: var(--accent);
+}
+html[data-theme] body .lib-meta-a-state-title .lib-ocr-a-state-rest {
+  font-size: 15px; font-weight: 600;
+}
+html[data-theme] body .lib-meta-a-state-note {
+  font-size: 14.5px; color: var(--text-muted); line-height: 1.4; margin: 4px 0 9px;
+}
+html[data-theme] body .lib-meta-a-title { font-size: 20px !important; margin: 3px 0 3px !important; }
+html[data-theme] body .lib-meta-a-sub {
+  font-size: 15px !important; color: var(--text-muted); line-height: 1.4; margin: 0 !important;
+}
+html[data-theme] body .lib-meta-a-label {
+  font-size: 12.5px; font-weight: 700; letter-spacing: .5px;
+  color: var(--text-muted); text-transform: uppercase; margin: 14px 0 8px;
+}
+html[data-theme] body .lib-meta-a-select {
+  width: 100%; border: 1px solid var(--border); border-radius: 999px;
+  padding: 12px 18px; background: var(--bg-surface); color: var(--text-main);
+  font-size: 15.5px; min-height: 46px; box-sizing: border-box;
+}
+html[data-theme] body .lib-meta-a-pills {
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+}
+html[data-theme] body .lib-meta-a-pill {
+  border: 1px solid var(--border); border-radius: 999px; padding: 9px 16px;
+  font-size: 15px; background: var(--bg-surface); color: var(--text-main); cursor: pointer;
+}
+html[data-theme] body .lib-meta-a-pill.is-active {
+  background: var(--accent); color: var(--accent-text, #fff);
+  border-color: var(--accent); font-weight: 700;
+}
+html[data-theme] body .lib-meta-a-btn {
+  border: 1.5px solid var(--accent); color: var(--accent);
+  background: var(--bg-surface); border-radius: 999px; padding: 11px 20px;
+  font-size: 16px; font-weight: 700; cursor: pointer;
+}
+html[data-theme] body .lib-meta-a-btn--primary {
+  background: var(--accent); color: var(--accent-text, #fff);
+}
+html[data-theme] body .lib-meta-a-btn--danger {
+  border-color: var(--danger, #b3261e); color: var(--danger, #b3261e);
+}
+html[data-theme] body .lib-meta-a-btn:disabled { opacity: .45; cursor: default; }
+html[data-theme] body .lib-meta-a-note-inline { font-size: 14px; color: var(--text-muted); }
+html[data-theme] body .lib-meta-a-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 14px;
+  padding: 14px 0 2px; margin-top: 14px; border-top: 1px solid var(--border);
+}
+html[data-theme] body .lib-meta-a-row-title { font-size: 17px; margin: 0 0 2px; }
+html[data-theme] body .lib-meta-a-row-sub {
+  font-size: 14.5px; color: var(--text-muted); line-height: 1.4; margin: 0;
+}
+html[data-theme] body .lib-meta-a-switch {
+  flex: 0 0 52px; width: 52px; height: 30px; border-radius: 99px;
+  background: var(--border); border: 0; position: relative; cursor: pointer; padding: 0;
+}
+html[data-theme] body .lib-meta-a-switch i {
+  position: absolute; left: 3px; top: 3px; width: 24px; height: 24px;
+  border-radius: 50%; background: #fff; transition: left .15s ease;
+}
+html[data-theme] body .lib-meta-a-switch.is-on { background: var(--accent); }
+html[data-theme] body .lib-meta-a-switch.is-on i { left: 25px; }
+html[data-theme] body .lib-meta-a-switch:disabled { opacity: .45; cursor: default; }
+html[data-theme] body .lib-meta-a-more {
+  font-size: 13.5px; color: var(--text-muted); line-height: 1.45;
+  padding: 2px 4px; margin-bottom: 10px;
+}
+html[data-theme] body .lib-meta-a-more summary { cursor: pointer; overflow-wrap: anywhere; }
+html[data-theme] body .lib-meta-a-more summary strong { color: var(--text-main); }
+html[data-theme] body .lib-meta-a-more-body { margin-top: 10px; font-size: 13.5px; }
+html[data-theme] body .lib-meta-a-more-body p { margin: 0 0 8px; line-height: 1.45; }
+html[data-theme] body .lib-meta-a-check {
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer; margin: 2px 0 4px;
+}
+html[data-theme] body .lib-meta-a-more-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 12px;
+}
+
