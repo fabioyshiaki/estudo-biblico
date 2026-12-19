@@ -5,7 +5,7 @@ import { appLogger } from '../core/logger.js';
 import { myswordCommentaryAdapter } from '../formats/mysword-commentary.js';
 import { resolveDictionaryImageUrl } from '../formats/media-cache.js';
 import { ensureCompanionStyles } from '../formats/companion-dicts.js';
-import { getCatenaPage, getCatenaManifesto, translateCatenaCitation, getCachedCatenaTranslation } from '../formats/catena-service.js';
+import { getCatenaPage, getCatenaAuthors, getCatenaManifesto, translateCatenaCitation, getCachedCatenaTranslation } from '../formats/catena-service.js';
 import { ebappMissingMessage } from '../formats/ebapp.js';
 import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
 import { mountUnfoldingWordSection } from './unfoldingword-section.js';
@@ -423,7 +423,7 @@ async function mountCatenaSection(rootEl, book, chapter, verse) {
       for (const c of shown) {
         const cached = await getCachedCatenaTranslation(c).catch(() => '');
         cards.push(
-          '<article class="catena-card" data-catena-id="' + escapeHtml(c.id) + '" style="border-top:1px solid var(--border);padding:10px 0;">'
+           '<article class="catena-card" data-catena-id="' + escapeHtml(c.id) + '" data-catena-author="' + escapeHtml(c.autor) + '" style="border-top:1px solid var(--border);padding:10px 0;">'
           + '<div style="font-weight:700;">' + escapeHtml(c.autor)
           + (c.ano ? ' <span style="color:var(--text-muted);font-weight:400;">(' + c.ano + ')</span>' : ' <span style="color:var(--text-muted);font-weight:400;">(ano não informado na fonte)</span>')
           + '</div>'
@@ -434,15 +434,35 @@ async function mountCatenaSection(rootEl, book, chapter, verse) {
           + (cached ? 'Ver original (inglês)' : 'Traduzir para português') + '</button>'
           + '</article>');
       }
-      host.innerHTML = '<div class="cmt-entry-head"><h2 class="cmt-entry-ref">Catena Patrística — ' + escapeHtml(refPt) + '</h2>'
-        + '<span class="cmt-scope-badge cmt-scope-badge--verse">' + total + ' citação(ões)</span></div>'
+      // Rodada 3, proposta 2: comentário primeiro; catena resumida com
+      // autores tocáveis e procedência atrás de toque, plural certo.
+      const autores = total ? await getCatenaAuthors(book, chapter, verse).catch(() => []) : [];
+      const chips = autores.slice(0, 3).map((a) =>
+        '<button type="button" class="catena-author-chip" data-catena-author-jump="' + escapeHtml(a.autor) + '">' + escapeHtml(a.autor) + '</button>').join('')
+        + (autores.length > 3 ? '<button type="button" class="catena-author-chip" data-catena-more-authors="1">+ ' + (autores.length - 3) + ' autores</button>' : '');
+      const fmtNum = (n) => Number(n || 0).toLocaleString('pt-BR');
+      host.innerHTML = '<div class="cmt-entry-head"><h2 class="cmt-entry-ref">Catena Patrística</h2>'
+        + '<span class="cmt-scope-badge cmt-scope-badge--verse">' + fmtNum(total) + (total === 1 ? ' citação' : ' citações') + '</span></div>'
         + '<div class="cmt-entry-body">'
-        + '<p style="color:var(--text-muted);">Citações históricas ligadas a este versículo, texto-fonte em inglês (traduções em domínio público; não é o original grego/latim). Tradução para português sob demanda, citação a citação, com a citação bíblica pelo texto exato da ARC.'
-        + (manifesto ? ' Módulo com ' + manifesto.citacoes_no_modulo + ' citações; ' + manifesto.citacoes_fora + ' ficaram fora por licença/procedência e estão listadas no manifesto do módulo.' : '')
-        + '</p>'
+        + '<p class="catena-short-note">Texto-fonte em inglês; tradução sob demanda, citação a citação.</p>'
+        + (chips ? '<div class="catena-author-chips">' + chips + '</div>' : '')
+        + '<details class="catena-provenance"><summary>Procedência ▾</summary>'
+        + '<p>Citações históricas ligadas a ' + escapeHtml(refPt) + ', texto-fonte em inglês (traduções em domínio público; não é o original grego/latim). Tradução para português sob demanda, citação a citação, com a citação bíblica pelo texto exato da ARC.'
+        + (manifesto ? ' Módulo com ' + fmtNum(manifesto.citacoes_no_modulo) + ' citações; ' + fmtNum(manifesto.citacoes_fora) + ' ficaram fora por licença/procedência e estão listadas no manifesto do módulo.' : '')
+        + '</p></details>'
         + (total ? cards.join('') : '<p>Sem citações da catena para este versículo.</p>')
         + (offset < total ? buildAutoLoadSentinelHtml({ attrs: 'data-catena-more="1"', text: 'Carregando mais citações (' + offset + ' de ' + total + ')…' }) : '')
         + '</div>';
+      host.querySelectorAll('[data-catena-author-jump]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const alvo = host.querySelector('[data-catena-author="' + CSS.escape(btn.getAttribute('data-catena-author-jump')) + '"]');
+          if (alvo) alvo.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+      });
+      host.querySelector('[data-catena-more-authors]')?.addEventListener('click', () => {
+        const sentinel = host.querySelector('[data-catena-more]');
+        (sentinel || host.lastElementChild)?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      });
       // Rolagem infinita (Fabio, 18/12/2026): sem botão; o sentinela
       // carrega a próxima página ao rolar até perto do fim da lista.
       bindAutoLoadSentinel(host, '[data-catena-more]', renderPage);

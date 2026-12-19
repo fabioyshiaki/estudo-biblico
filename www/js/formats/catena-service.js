@@ -80,6 +80,27 @@ export async function getCatenaPage(book, chapter, verse, offset = 0) {
   return { total, items, offset, pageSize: CATENA_PAGE_SIZE };
 }
 
+/** Autores distintos ligados ao versículo, na ordem das citações. */
+export async function getCatenaAuthors(book, chapter, verse) {
+  const where = `l.livro = CAST(? AS INTEGER) AND l.cap <= CAST(? AS INTEGER) AND l.cap_fim >= CAST(? AS INTEGER)
+    AND NOT (l.cap = CAST(? AS INTEGER) AND l.vers_ini > CAST(? AS INTEGER))
+    AND NOT (l.cap_fim = CAST(? AS INTEGER) AND l.vers_fim < CAST(? AS INTEGER))`;
+  const params = [book, chapter, chapter, chapter, verse, chapter, verse];
+  const rows = await query(
+    `SELECT a.nome AS autor, MIN(COALESCE(c.ano, 9999)) AS ano,
+            COUNT(DISTINCT c.id) AS citacoes
+     FROM CatenaLigacoes l
+     JOIN CatenaCitacoes c ON c.id = l.citacao_id
+     JOIN CatenaAutores a ON a.id = c.autor_id
+     WHERE ${where}
+     GROUP BY a.id
+     ORDER BY ano ASC, a.nome ASC`, params);
+  return rows.map((r) => ({
+    autor: String(r.autor || ''),
+    citacoes: Number(r.citacoes || 0)
+  })).filter((r) => r.autor);
+}
+
 /** Uma citação pelo id (texto completo, fonte/obra/licença) — Rede da Catena. */
 export async function getCatenaCitationById(id) {
   const rows = await query(

@@ -1974,3 +1974,22 @@ html[data-theme] body .book-intro-theme {
 html[data-theme] body .book-intro-theme strong {
   text-transform: none; letter-spacing: 0; font-size: inherit;
 }
+
+
+/* Rodada 3, proposta 2: catena resumida, autores tocáveis, procedência
+   atrás de toque. */
+html[data-theme] body .catena-short-note { color: var(--text-muted); margin: 0 0 8px; }
+html[data-theme] body .catena-author-chips {
+  display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px;
+}
+html[data-theme] body .catena-author-chip {
+  min-height: 44px; padding: 6px 14px; border-radius: 999px;
+  border: 1px solid var(--border); background: transparent;
+  color: var(--text-main); font-size: 13px; cursor: pointer;
+}
+html[data-theme] body .catena-provenance { margin: 0 0 6px; }
+html[data-theme] body .catena-provenance summary {
+  min-height: 44px; display: flex; align-items: center;
+  color: var(--text-muted); font-size: 13px; cursor: pointer; list-style: none;
+}
+html[data-theme] body .catena-provenance p { color: var(--text-muted); margin: 0 0 8px; }
