@@ -80,6 +80,20 @@ export function renderTempleTab(container, opts = {}) {
   function planSvgHtml() {
     const layers = (state.data.camadas || []).filter((l) => state.visible[l.id]);
     const height = state.view.w * 0.82;
+    // Rótulos sem sobreposição: camada selecionada tem prioridade;
+    // rótulo que colidiria com um já posto é omitido (ficha ao tocar).
+    const placedLabels = [];
+    const labelAllowed = (layer, el) => {
+      const cx = el.x + el.w / 2; const cy = el.y + el.h / 2;
+      const clash = placedLabels.some((p) =>
+        Math.abs(p.cx - cx) < 85 && Math.abs(p.cy - cy) < 20);
+      if (clash && layer.id !== state.selectedLayer) return false;
+      placedLabels.push({ cx, cy });
+      return true;
+    };
+    // Pré-passa a camada selecionada para ela reservar os lugares.
+    layers.filter((l) => l.id === state.selectedLayer)
+      .forEach((l) => l.elementos.forEach((el) => labelAllowed(l, el)));
     const layerHtml = layers.map((layer) => `
       <g opacity="${state.opacity[layer.id]}">
         ${layer.elementos.map((el) => {
@@ -90,9 +104,16 @@ export function renderTempleTab(container, opts = {}) {
               fill="${layer.cor}" fill-opacity="${selected ? '0.45' : '0.16'}"
               stroke="${layer.cor}" stroke-width="${selected ? '3' : '1.6'}"
               ${el.reconstruido ? 'stroke-dasharray="7 5"' : ''}></rect>
-            ${el.w >= 60 && el.h >= 24 ? `<text x="${el.x + el.w / 2}" y="${el.y + el.h / 2}"
-              text-anchor="middle" dominant-baseline="middle" font-size="13"
-              fill="var(--text)" style="pointer-events:none;">${esc(el.nome)}</text>` : ''}
+            ${(() => {
+              // Fonte proporcional ao elemento (correção 19/12/2026):
+              // só rotula se o nome couber; senão a ficha ao tocar diz.
+              const font = Math.min(13, (el.w - 10) / Math.max(1, el.nome.length * 0.56));
+              if (el.h < 24 || font < 8.5) return '';
+              if (layer.id !== state.selectedLayer && !labelAllowed(layer, el)) return '';
+              return `<text x="${el.x + el.w / 2}" y="${el.y + el.h / 2}"
+              text-anchor="middle" dominant-baseline="middle" font-size="${font.toFixed(1)}"
+              fill="var(--text)" style="pointer-events:none;">${esc(el.nome)}</text>`;
+            })()}
           </g>`;
         }).join('')}
       </g>`).join('');

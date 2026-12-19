@@ -76,6 +76,37 @@ export function renderHouseTab(container, opts = {}) {
     }).join('');
   }
 
+  // Rótulo proporcional ao cômodo (correção 19/12/2026: fonte fixa
+  // vazava/sobrepunha): quebra o nome em linhas e reduz a fonte até
+  // caber na largura/altura do retângulo, sem sair da planta.
+  function roomLabelHtml(room) {
+    const words = String(room.nome || '').split(/\s+/).filter(Boolean);
+    for (let font = 3.0; font >= 1.7; font -= 0.15) {
+      const maxChars = Math.max(4, Math.floor((room.w - 2.5) / (font * 0.56)));
+      const lines = [];
+      let line = '';
+      for (const word of words) {
+        if (line && (line.length + 1 + word.length) > maxChars) {
+          lines.push(line); line = word;
+        } else {
+          line = line ? `${line} ${word}` : word;
+        }
+      }
+      if (line) lines.push(line);
+      const widest = Math.max(...lines.map((l) => l.length));
+      if (widest * font * 0.56 <= room.w - 2
+          && lines.length * font * 1.22 <= room.h - 1.5) {
+        const cy = room.y + room.h / 2;
+        const startY = cy - ((lines.length - 1) * font * 1.22) / 2;
+        return `<text x="${room.x + room.w / 2}" y="${startY.toFixed(2)}" text-anchor="middle"
+            dominant-baseline="middle" font-size="${font.toFixed(2)}" fill="var(--text)"
+            style="pointer-events:none;">${lines.map((l, i) =>
+              `<tspan x="${room.x + room.w / 2}" dy="${i === 0 ? 0 : (font * 1.22).toFixed(2)}">${esc(l)}</tspan>`).join('')}</text>`;
+      }
+    }
+    return '';
+  }
+
   function planSvgHtml(current) {
     const rooms = current.comodos.map((room) => {
       const selected = state.selectedKind === 'comodo' && state.selectedId === room.id;
@@ -87,13 +118,11 @@ export function renderHouseTab(container, opts = {}) {
             stroke="${selected ? 'var(--accent)' : 'var(--border)'}"
             stroke-width="${selected ? '1.2' : '0.7'}"
             ${room.reconstruido ? 'stroke-dasharray="2.5 1.8"' : ''}></rect>
-          <text x="${room.x + room.w / 2}" y="${room.y + room.h / 2}" text-anchor="middle"
-            dominant-baseline="middle" font-size="3.4" fill="var(--text)"
-            style="pointer-events:none;">${esc(room.nome)}</text>
+          ${roomLabelHtml(room)}
         </g>`;
     }).join('');
     return `
-      <svg viewBox="0 0 100 70" role="img" aria-label="Planta esquemática: ${esc(current.nome)}"
+      <svg viewBox="0 0 100 70" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Planta esquemática: ${esc(current.nome)}"
         style="width:100%;height:auto;display:block;background:var(--surface);border:1px solid var(--border);border-radius:12px;">
         ${rooms}
       </svg>
