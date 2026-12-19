@@ -30,6 +30,7 @@ import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
   renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills
+  , captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
 
 const SCOPE_KEY = 'conectivos';
@@ -448,6 +449,7 @@ export function mountExegesisConnectivesView({
 
   function render() {
     if (destroyed) return;
+    const prevScrollTop = captureEvScroll(containerEl);
     captureOpenGroups();
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:14px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
       <section class="vs-card">
@@ -459,6 +461,7 @@ export function mountExegesisConnectivesView({
       </section>
       ${bodyHtml()}
     </div>`;
+    restoreEvScroll(containerEl, prevScrollTop);
     bindControls();
     bindPassagePills(containerEl, (ref) => {
       if (typeof onNavigateVerse === 'function') onNavigateVerse(ref);

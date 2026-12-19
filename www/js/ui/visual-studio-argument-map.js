@@ -28,7 +28,7 @@ import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
   renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
-  renderEndOfList
+  renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
 
 const SCOPE_KEY = 'mapa-argumento';
@@ -256,6 +256,7 @@ export function renderArgumentMapTab(container, opts = {}) {
 
   function render() {
     if (destroyed) return;
+    const prevScrollTop = captureEvScroll(container);
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
       <section class="vs-card">
         <div class="vs-card-head"><span class="vs-card-title">Mapa de Argumento</span></div>
@@ -266,6 +267,7 @@ export function renderArgumentMapTab(container, opts = {}) {
       </section>
       ${bodyHtml()}
     </div>`;
+    restoreEvScroll(container, prevScrollTop);
     if (!opts.docked) bindControls(container);
     bindBody(container);
     if (typeof opts.syncTopControls === 'function') opts.syncTopControls();

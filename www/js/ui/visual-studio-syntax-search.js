@@ -24,7 +24,7 @@ import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
   renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
-  renderEndOfList
+  renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
 
 const SCOPE_KEY = 'busca-construcao';
@@ -353,6 +353,7 @@ export function renderSyntaxSearchTab(container, opts = {}) {
 
   function render() {
     if (destroyed) return;
+    const prevScrollTop = captureEvScroll(container);
     captureOpenGroups();
     container.innerHTML = `<div class="ev-wrap" style="overflow-y:auto;max-height:100%;box-sizing:border-box;">
       <section class="vs-card">
@@ -364,6 +365,7 @@ export function renderSyntaxSearchTab(container, opts = {}) {
       </section>
       ${bodyHtml()}
     </div>`;
+    restoreEvScroll(container, prevScrollTop);
     if (!opts.docked) bindControls(container);
     bindPassagePills(container, (ref) => {
       if (typeof opts.onNavigateVerse === 'function') opts.onNavigateVerse(ref);

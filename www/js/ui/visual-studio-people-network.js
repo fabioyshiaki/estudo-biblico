@@ -27,7 +27,7 @@ import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
   renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
-  renderEndOfList
+  renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
 
 const SCOPE_KEY = 'rede-pessoas';
@@ -464,6 +464,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
 
   function render() {
     if (destroyed) return;
+    const prevScrollTop = captureEvScroll(container);
     const body = state.mode === 'caminho' ? pathBodyHtml()
       : state.mode === 'homonimos' ? homonymBodyHtml() : personBodyHtml();
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
@@ -476,6 +477,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
       </section>
       ${body}
     </div>`;
+    restoreEvScroll(container, prevScrollTop);
     if (!opts.docked) bindControls(container);
     bindBody(container);
     if (typeof opts.syncTopControls === 'function') opts.syncTopControls();

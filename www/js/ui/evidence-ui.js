@@ -280,6 +280,27 @@ export function bindPassagePills(root, onNavigateVerse) {
 }
 
 /** Marcador honesto de fim de lista (rolagem infinita esgotada). */
+/**
+ * Preservação de rolagem em redesenhos (defeito relatado pelo Fabio
+ * em 19/12/2026 no Mapa de Argumento: rolando para baixo, a tela
+ * voltava ao topo várias vezes). Causa: redesenho assíncrono (texto
+ * do versículo chegando, sentinela carregando mais) substituía o
+ * innerHTML e o novo .ev-wrap nascia com scrollTop 0. Toda tela que
+ * redesenha com innerHTML captura antes e restaura depois.
+ */
+export function captureEvScroll(container) {
+  if (!container || typeof container.querySelector !== 'function') return 0;
+  const wrap = container.querySelector('.ev-wrap');
+  return wrap ? wrap.scrollTop : (container.scrollTop || 0);
+}
+
+export function restoreEvScroll(container, scrollTop) {
+  if (!container || !scrollTop) return;
+  const wrap = container.querySelector('.ev-wrap');
+  if (wrap) wrap.scrollTop = scrollTop;
+  else container.scrollTop = scrollTop;
+}
+
 export function renderEndOfList(label = 'Fim da lista') {
   ensureEvidenceUiStyles();
   return `<div class="ev-end">${escapeEvidenceHtml(label)}</div>`;

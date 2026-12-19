@@ -25,7 +25,7 @@ import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
   renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
-  renderEndOfList
+  renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
 
 const SCOPE_KEY = 'biografia-palavra';
@@ -349,6 +349,7 @@ export function mountExegesisWordBiographyView({
 
   function render() {
     if (destroyed) return;
+    const prevScrollTop = captureEvScroll(containerEl);
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
       <section class="vs-card">
         <div class="vs-card-head"><span class="vs-card-title">Biografia da Palavra</span></div>
@@ -357,6 +358,7 @@ export function mountExegesisWordBiographyView({
       </section>
       ${bodyHtml()}
     </div>`;
+    restoreEvScroll(containerEl, prevScrollTop);
     bind();
   }
 

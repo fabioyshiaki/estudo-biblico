@@ -31,7 +31,7 @@ import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
   renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
-  renderEndOfList
+  renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
 
 const SCOPE_KEY = 'rede-catena';
@@ -543,6 +543,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
 
   function render() {
     if (destroyed) return;
+    const prevScrollTop = captureEvScroll(container);
     const body = state.mode === 'autor' ? authorBodyHtml()
       : state.mode === 'caminho' ? pathBodyHtml() : verseBodyHtml();
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
@@ -556,6 +557,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
       </section>
       ${body}
     </div>`;
+    restoreEvScroll(container, prevScrollTop);
     if (!opts.docked) bindControls(container);
     bindBody(container);
     if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
