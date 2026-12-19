@@ -436,8 +436,10 @@ async function mountCatenaSection(rootEl, book, chapter, verse) {
           + '<div style="font-weight:700;">' + escapeHtml(c.autor)
           + (c.ano ? ' <span style="color:var(--text-muted);font-weight:400;">(' + c.ano + ')</span>' : ' <span style="color:var(--text-muted);font-weight:400;">(ano não informado na fonte)</span>')
           + '</div>'
+          // Rodada 4: procedência curta por citação; a completa fica
+          // em "Procedência" no topo da seção, sem repetir em cada uma.
           + '<div style="color:var(--text-muted);font-size:0.92em;">' + escapeHtml(c.obra || 'Obra não informada na fonte')
-          + ' · ' + escapeHtml(refPt) + ' · fonte em inglês · ' + escapeHtml(c.licenca || 'domínio público') + '</div>'
+          + ' · ' + escapeHtml(refPt) + ' · fonte em inglês · domínio público</div>'
           + '<p class="catena-text" style="white-space:pre-wrap;">' + escapeHtml(cached || c.textoEn) + '</p>'
           + '<button type="button" class="secondary-btn" data-catena-translate="' + escapeHtml(c.id) + '">'
           + (cached ? 'Ver original (inglês)' : 'Traduzir para português') + '</button>'
