@@ -105,8 +105,10 @@ import {
 // compartilhados entre todas (sharedState da Exegese). Dentro de
 // cada aplicação ficam só as seções daquela tarefa e o seletor de
 // fonte que ela precisa; sem fileiras função→subfunção→fonte.
-// Atalhos discretos para as outras aplicações ficam no rodapé, junto
-// de Explicar na IA/Copiar dados. "Traduzir e IA" NÃO é aba:
+// Trocar de aplicação é só pelo menu da primeira caixa do topo da
+// Exegese: sem faixa de atalhos no rodapé (removida a pedido do
+// Fabio em 19/12/2026 — duplicava o menu). No rodapé ficam só
+// Explicar na IA/Copiar dados. "Traduzir e IA" NÃO é aba:
 // Traduzir PT-BR e Fontes instaladas vivem no menu ⋮ das aplicações
 // na Exegese. Sacrifícios fica no Estúdio Visual; Gramática
 // Unificada registrada em Fontes instaladas, sem dados apagados.
@@ -119,7 +121,6 @@ const MAC_APPS = [
   { id: 'frase', label: 'Frase e Discurso', shortLabel: 'Frase e Discurso' },
   { id: 'variantes', label: 'Variantes e Versões', shortLabel: 'Variantes e Versões' }
 ];
-const MAC_FUNCTIONS = MAC_APPS;
 
 // Seções de cada aplicação (cada recurso em uma aplicação só).
 // Painéis inseparáveis (interlinear + inspetor + ocorrências:
@@ -784,23 +785,6 @@ export function ensureMaculaPanelStyles() {
       color: var(--text-muted, #5a616a);
       font-size: 16px;
       flex-shrink: 0;
-    }
-    .mac-app-shortcuts {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-    .mac-app-shortcut {
-      min-height: 36px;
-      padding: 5px 14px;
-      border-radius: 999px;
-      border: 1px solid transparent;
-      background: var(--accent-soft, rgba(39, 76, 119, 0.13));
-      color: var(--accent, #274c77);
-      font-family: inherit;
-      font-size: 13px;
-      font-weight: 700;
-      cursor: pointer;
     }
     .mac-body {
       flex: 1 1 auto;
@@ -1622,8 +1606,7 @@ export function openMaculaVersePanel({
   onNavigateVerse = null,
   onAskAiWithGrounding = null,
   onOpenInboxSetup = null,
-  sharedState = null,         // { selectedTokenIdx } compartilhado entre as três aplicações
-  onSwitchApp = null          // Exegese: trocar de aplicação mantendo versículo/palavra
+  sharedState = null          // { selectedTokenIdx } compartilhado entre as aplicações
 } = {}) {
   const isEmbedded = Boolean(hostEl);
   if (!isEmbedded) {
@@ -2183,27 +2166,6 @@ export function openMaculaVersePanel({
     activeSubFunction = nextSubFunction;
     pendingSectionScroll = true;
     await openCurrentSubFunction();
-  }
-
-  async function selectFunction(nextFunction) {
-    if (!MAC_FUNCTIONS.some((f) => f.id === nextFunction) || destroyed) return;
-    syncSharedSelection();
-    if (typeof onSwitchApp === 'function' && nextFunction !== activeFunction) {
-      onSwitchApp(nextFunction);
-      return;
-    }
-    overflowView = '';
-    sectionClosed = false;
-    activeFunction = nextFunction;
-    pendingSacrificesRedirect = false;
-    // Primeira subfunção da função; a fonte atual é mantida se ela
-    // tiver essa subfunção (openCurrentSubFunction decide).
-    const subs = macSubFunctionsFor(nextFunction, isNT, b);
-    const keep = subs.find((sf) => sf.sources.some((e) => e.sourceId === activeSourceId));
-    activeSubFunction = (keep || subs[0] || {}).id || '';
-    sectionAvail = {};
-    await openCurrentSubFunction();
-    probeSectionAvailability();
   }
 
   // Opções do menu ⋮ do Texto Original (Exegese): abrem sobre a
@@ -3354,15 +3316,6 @@ export function openMaculaVersePanel({
     `;
   }
 
-  function buildAppShortcutsHtml() {
-    const others = MAC_APPS.filter((a) => a.id !== activeFunction);
-    return `
-      <div class="mac-app-shortcuts" aria-label="Outras aplicações da Exegese">
-        ${others.map((a) => `<button type="button" class="mac-app-shortcut" data-mac-function="${a.id}">${escapeHtml(a.label)} ›</button>`).join('')}
-      </div>
-    `;
-  }
-
   function buildSourcePillsHtml(hasClearBible) {
     const sf = currentSubFunction();
     if (!sf || !sf.sources.length) return '';
@@ -3728,7 +3681,6 @@ export function openMaculaVersePanel({
         <div class="mac-body">${openSectionHeaderHtml}${bodyHtml}${overflowView === 'fontes' ? '' : sectionListHtml}</div>
 
         <div class="mac-foot">
-          ${hasAnyDb ? buildAppShortcutsHtml() : ''}
           <div class="mac-btn-row">
             ${canUseAiFoot ? `
               <button type="button" class="mac-btn mac-btn--primary" id="mac-btn-send-ai">Explicar na IA (com Grounding)</button>
@@ -3826,11 +3778,6 @@ export function openMaculaVersePanel({
     backdrop.querySelector('#mac-fontes-close')?.addEventListener('click', () => {
       overflowView = '';
       render();
-    });
-    backdrop.querySelectorAll('[data-mac-function]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        selectFunction(btn.getAttribute('data-mac-function') || 'palavra');
-      });
     });
     backdrop.querySelectorAll('[data-mac-subfunction]').forEach((btn) => {
       btn.addEventListener('click', () => {

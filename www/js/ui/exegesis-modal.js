@@ -82,13 +82,6 @@ const MAC_APP_BY_RESOURCE = {
   'frase-discurso': 'frase',
   'variantes-versoes': 'variantes'
 };
-const MAC_RESOURCE_BY_APP = {
-  palavra: 'macula',
-  'fontes-originais': 'fontes-originais',
-  renderizacoes: 'renderizacoes',
-  frase: 'frase-discurso',
-  variantes: 'variantes-versoes'
-};
 function isMacAppResource(resId) { return Object.prototype.hasOwnProperty.call(MAC_APP_BY_RESOURCE, resId); }
 
 const SHORT_BOOK_ABBR = [
@@ -1056,10 +1049,6 @@ export function openExegesisModal({
         initialTab: 'interlinear',
         initialSourceId: 'clear_bible',
         sharedState: macSharedState,
-        onSwitchApp: (appId) => {
-          const nextRes = MAC_RESOURCE_BY_APP[appId];
-          if (nextRes) selectPrimaryResource(nextRes);
-        },
         onLookupDictionary: (term, opts) => openDictionaryResource({
           term,
           moduleHint: (opts && opts.moduleHint) || '',
