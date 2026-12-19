@@ -644,16 +644,20 @@ export async function lookupExactAcrossDictionaries(dictionaries, rawTerm, optio
   let errorCount = 0;
   let firstError = null;
 
-  for (const mod of ranked) {
-    if (signal && signal.aborted) return null;
+  // Lote A13a: com 158 dicionários, consultar um a um em série é
+  // lento e consultar todos de uma vez inunda a ponte nativa.
+  // Lotes com concorrência limitada (padrão 6) e curto-circuito:
+  // achou verbete num lote, os lotes seguintes nem são consultados.
+  // A prioridade continua a do ranking: dentro do lote vence o
+  // dicionário mais bem colocado, não o que respondeu primeiro.
+  // O signal é conferido antes de cada lote e de cada consulta;
+  // consulta já em voo na ponte termina sozinha e é descartada.
+  const concurrency = Math.max(1, Math.min(Number(options.concurrency) || 6, 8));
+  const eligible = ranked.filter(
+    (mod) => !(isStrongQuery && isNonStrongNumericDictionary(mod)));
 
-    // Em buscas Strong, nunca consulta módulos de outros sistemas numéricos (TWOT, GK, Gesenius, Louw-Nida)
-    if (isStrongQuery && isNonStrongNumericDictionary(mod)) {
-      continue;
-    }
-
+  async function lookupInModule(mod) {
     const strongMod = isStrongDictionaryModule(mod);
-
     for (const candidateTerm of termsToTry) {
       if (signal && signal.aborted) return null;
       try {
@@ -682,6 +686,16 @@ export async function lookupExactAcrossDictionaries(dictionaries, rawTerm, optio
         break;
       }
     }
+    return null;
+  }
+
+  for (let start = 0; start < eligible.length; start += concurrency) {
+    if (signal && signal.aborted) return null;
+    const batch = eligible.slice(start, start + concurrency);
+    const results = await Promise.all(batch.map(lookupInModule));
+    if (signal && signal.aborted) return null;
+    const hit = results.find((r) => r);
+    if (hit) return hit;
   }
 
   if (errorCount > 0) {

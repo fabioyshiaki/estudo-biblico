@@ -10,7 +10,7 @@ import {
 } from '../formats/viewshed-service.js';
 import {
   getSelectedComparisonBiblePath, renderComparisonBibleSelectHtml,
-  bindComparisonBibleSelect, readVersePlainText
+  bindComparisonBibleSelect, createVerseTextLoader
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
@@ -26,9 +26,8 @@ export function renderViewshedView(container, opts = {}) {
   ensureEvidenceUiStyles();
   const state = {
     data: undefined, error: '', mode: 'um-ponto',
-    origem: 'socó', destino: 'azeca',
+    origem: 'soco', destino: 'azeca',
     altura: 10, raio: 20,
-    verseTexts: new Map(),
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY)
   };
   let destroyed = false;
@@ -45,20 +44,29 @@ export function renderViewshedView(container, opts = {}) {
     if (!destroyed) render();
   }
 
-  function place(id) {
-    return state.data.lugares.find((l) => l.id === id) || state.data.lugares[0];
+  // Lote A13a: os ids dos lugares no módulo vêm sem acento
+  // ('soco', 'azeca'); comparar sem acento/caixa evita cair no
+  // primeiro lugar da lista quando um preset traz acento.
+  function normalizePlaceId(value) {
+    return String(value || '').normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   }
 
+  function place(id) {
+    const wanted = normalizePlaceId(id);
+    return state.data.lugares.find((l) => normalizePlaceId(l.id) === wanted)
+      || state.data.lugares[0];
+  }
+
+  // Lote A13a: pedidos de texto coalescidos — 1 redesenho por lote,
+  // não 1 por versículo.
+  const verseLoader = createVerseTextLoader({
+    getPath: () => state.comparisonPath,
+    onBatchReady: () => { if (!destroyed) render(); }
+  });
+
   function verseTextFor(book, chapter, verse) {
-    if (!state.comparisonPath) return null;
-    const key = `${state.comparisonPath}|${book}|${chapter}|${verse}`;
-    if (state.verseTexts.has(key)) return state.verseTexts.get(key);
-    state.verseTexts.set(key, null);
-    readVersePlainText(state.comparisonPath, book, chapter, verse)
-      .then((text) => { state.verseTexts.set(key, text || ''); })
-      .catch(() => { state.verseTexts.set(key, ''); })
-      .finally(() => { if (!destroyed) render(); });
-    return null;
+    return verseLoader.textFor(book, chapter, verse);
   }
 
   function passagesHtml(passagens) {
@@ -67,6 +75,35 @@ export function renderViewshedView(container, opts = {}) {
       return `<div class="ev-verse">${renderPassagePill(b, c, v)}
         ${text === null ? '<span class="ev-muted">carregando…</span>' : text ? esc(text) : '<span class="ev-muted">(sem texto nesta versão)</span>'}</div>`;
     }).join('');
+  }
+
+  // Lote A13a: cálculo de visibilidade memoizado por
+  // (dados, origem, altura, raio) — redesenhar por texto de
+  // versículo ou rolagem não recalcula a grade inteira.
+  let viewshedCache = { key: '', result: null };
+  function viewshedMemo(origem) {
+    const key = `${origem.id}|${state.altura}|${state.raio}`;
+    if (viewshedCache.key === key && viewshedCache.data === state.data) {
+      return viewshedCache.result;
+    }
+    const result = computeViewshed(state.data, origem, {
+      alturaObservadorM: state.altura, raioKm: state.raio
+    });
+    viewshedCache = { key, data: state.data, result };
+    return result;
+  }
+
+  let lineOfSightCache = { key: '', result: null };
+  function lineOfSightMemo(a, b) {
+    const key = `${a.id}|${b.id}|${state.altura}`;
+    if (lineOfSightCache.key === key && lineOfSightCache.data === state.data) {
+      return lineOfSightCache.result;
+    }
+    const result = lineOfSight(state.data, a, b, {
+      alturaA: state.altura, alturaB: 2
+    });
+    lineOfSightCache = { key, data: state.data, result };
+    return result;
   }
 
   function placeSelectHtml(name, selected) {
@@ -85,9 +122,7 @@ export function renderViewshedView(container, opts = {}) {
 
   function onePointHtml() {
     const origem = place(state.origem);
-    const result = computeViewshed(state.data, origem, {
-      alturaObservadorM: state.altura, raioKm: state.raio
-    });
+    const result = viewshedMemo(origem);
     const g = state.data.grade;
     const cells = (list, fill, opacity) => list
       .map((c) => `<rect x="${c.col}" y="${c.row}" width="1.4" height="1.4" fill="${fill}" opacity="${opacity}"></rect>`)
@@ -127,9 +162,7 @@ export function renderViewshedView(container, opts = {}) {
   function twoPointsHtml() {
     const a = place(state.origem);
     const b = place(state.destino);
-    const result = lineOfSight(state.data, a, b, {
-      alturaA: state.altura, alturaB: 2
-    });
+    const result = lineOfSightMemo(a, b);
     const elevs = result.profile.map((p) => p.elev ?? 0);
     const minE = Math.min(...elevs, result.elevA, result.elevB) - 30;
     const maxE = Math.max(...elevs, result.elevA, result.elevB) + 30;
@@ -240,7 +273,7 @@ export function renderViewshedView(container, opts = {}) {
   function bind(root) {
     bindComparisonBibleSelect(root, SCOPE_KEY, (path) => {
       state.comparisonPath = path;
-      state.verseTexts.clear();
+      verseLoader.clear();
       render();
     });
     bindPassagePills(root, (ref) => {
@@ -260,7 +293,7 @@ export function renderViewshedView(container, opts = {}) {
     root.querySelectorAll('[data-vs-preset]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const preset = btn.getAttribute('data-vs-preset');
-        if (preset === 'ela') Object.assign(state, { mode: 'dois-pontos', origem: 'socó', destino: 'azeca' });
+        if (preset === 'ela') Object.assign(state, { mode: 'dois-pontos', origem: 'soco', destino: 'azeca' });
         if (preset === 'ai') Object.assign(state, { mode: 'dois-pontos', origem: 'betel', destino: 'ai' });
         if (preset === 'jerusalem-jerico') Object.assign(state, { mode: 'dois-pontos', origem: 'jerusalem', destino: 'jerico' });
         render();
@@ -276,5 +309,5 @@ export function renderViewshedView(container, opts = {}) {
 
   render();
   load();
-  return () => { destroyed = true; };
+  return () => { destroyed = true; verseLoader.dispose(); };
 }

@@ -15,7 +15,7 @@ import {
 } from '../formats/travel-isochrone-service.js';
 import {
   getSelectedComparisonBiblePath, renderComparisonBibleSelectHtml,
-  bindComparisonBibleSelect, readVersePlainText
+  bindComparisonBibleSelect, createVerseTextLoader
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
@@ -47,7 +47,6 @@ export function renderTravelReachView(container, opts = {}) {
       origem: 'jerusalem', transporte: 'pe', estacao: 'verao',
       tempo: '1d', comparar: '', resultado: null, resultado2: null
     },
-    verseTexts: new Map(),
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY)
   };
   let destroyed = false;
@@ -90,16 +89,15 @@ export function renderTravelReachView(container, opts = {}) {
       : null;
   }
 
+  // Lote A13a: pedidos de texto coalescidos — 1 redesenho por lote,
+  // não 1 por versículo.
+  const verseLoader = createVerseTextLoader({
+    getPath: () => state.comparisonPath,
+    onBatchReady: () => { if (!destroyed) render(); }
+  });
+
   function verseTextFor(book, chapter, verse) {
-    if (!state.comparisonPath) return null;
-    const key = `${state.comparisonPath}|${book}|${chapter}|${verse}`;
-    if (state.verseTexts.has(key)) return state.verseTexts.get(key);
-    state.verseTexts.set(key, null);
-    readVersePlainText(state.comparisonPath, book, chapter, verse)
-      .then((text) => { state.verseTexts.set(key, text || ''); })
-      .catch(() => { state.verseTexts.set(key, ''); })
-      .finally(() => { if (!destroyed) render(); });
-    return null;
+    return verseLoader.textFor(book, chapter, verse);
   }
 
   function passagesHtml(passagens) {
@@ -110,8 +108,14 @@ export function renderTravelReachView(container, opts = {}) {
     }).join('');
   }
 
-  /** Mapa esquemático do terreno (grade SRTM) com rota/faixa por cima. */
-  function terrainSvgHtml(overlayHtml) {
+  // Lote A13a: a grade SRTM (milhares de <rect>) é montada uma vez
+  // por conjunto de dados e reaproveitada em todo redesenho; só a
+  // camada por cima (rota/faixa) muda. A identidade do objeto de
+  // dados é a chave: dados novos = grade nova.
+  let terrainCellsCache = { data: null, cells: '' };
+
+  function terrainCellsHtml() {
+    if (terrainCellsCache.data === state.data) return terrainCellsCache.cells;
     const g = state.data.grade;
     const step = 3;
     let cells = '';
@@ -128,6 +132,14 @@ export function renderTravelReachView(container, opts = {}) {
         cells += `<rect x="${c}" y="${r}" width="${step}" height="${step}" fill="${fill}"></rect>`;
       }
     }
+    terrainCellsCache = { data: state.data, cells };
+    return cells;
+  }
+
+  /** Mapa esquemático do terreno (grade SRTM) com rota/faixa por cima. */
+  function terrainSvgHtml(overlayHtml) {
+    const g = state.data.grade;
+    const cells = terrainCellsHtml();
     return `<svg viewBox="0 0 ${g.colunas} ${g.linhas}" role="img"
       aria-label="Terreno da região bíblica com o resultado do cálculo"
       style="width:100%;height:auto;display:block;border:1px solid var(--border);border-radius:12px;background:#7fb3d5;">
@@ -392,7 +404,7 @@ export function renderTravelReachView(container, opts = {}) {
   function bind(root) {
     bindComparisonBibleSelect(root, SCOPE_KEY, (path) => {
       state.comparisonPath = path;
-      state.verseTexts.clear();
+      verseLoader.clear();
       render();
     });
     bindPassagePills(root, (ref) => {
@@ -460,5 +472,5 @@ export function renderTravelReachView(container, opts = {}) {
 
   render();
   load();
-  return () => { destroyed = true; };
+  return () => { destroyed = true; verseLoader.dispose(); };
 }

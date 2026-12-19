@@ -17,7 +17,10 @@
  * árvore/agrupamento = Modelo.
  */
 import { store } from '../core/store.js';
-import { myswordCommentaryAdapter } from './mysword-commentary.js';
+import {
+  myswordCommentaryAdapter, getCachedCommentariesForPassage,
+  queryNativeCommentariesForPassage
+} from './mysword-commentary.js';
 import { getCatenaPage } from './catena-service.js';
 
 export const GENEALOGY_MAX_WORKS = 40;
@@ -85,10 +88,45 @@ function stripHtml(html) {
 }
 
 function withTimeout(promise, ms) {
-  return Promise.race([
-    Promise.resolve(promise),
-    new Promise((resolve) => { setTimeout(() => resolve(null), ms); })
-  ]);
+  // Lote A13a: limpar o timer quando a promessa vence — sem isso
+  // cada obra lida deixava um timer de 8s vivo à toa.
+  let timer = null;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  return Promise.race([Promise.resolve(promise), timeout])
+    .finally(() => { if (timer !== null) clearTimeout(timer); });
+}
+
+/**
+ * Ordena os comentários pondo primeiro os que realmente comentam o
+ * versículo (presença conhecida em cache ou no índice nativo),
+ * para o teto de obras não gastar a análise com quem não comenta.
+ * Sem presença conhecida, mantém a ordem original. Nunca lança:
+ * falha na consulta de presença só perde a priorização.
+ */
+async function prioritizeCommentariesForPassage(modules, book, chapter, verse) {
+  let presentPaths = new Set();
+  try {
+    const cached = getCachedCommentariesForPassage(modules, book, chapter, verse);
+    if (Array.isArray(cached) && cached.length) {
+      presentPaths = new Set(cached.map((m) => m.module && m.module.path).filter(Boolean));
+    }
+  } catch (err) { presentPaths = new Set(); }
+  if (!presentPaths.size) {
+    try {
+      const res = await withTimeout(
+        queryNativeCommentariesForPassage(modules, book, chapter, verse), 3000);
+      if (res && Array.isArray(res.matches) && res.matches.length) {
+        presentPaths = new Set(
+          res.matches.map((m) => m.module && m.module.path).filter(Boolean));
+      }
+    } catch (err) { presentPaths = new Set(); }
+  }
+  if (!presentPaths.size) return modules;
+  const present = modules.filter((m) => presentPaths.has(m.path));
+  const rest = modules.filter((m) => !presentPaths.has(m.path));
+  return [...present, ...rest];
 }
 
 /**
@@ -149,14 +187,27 @@ export function clusterLineages(works, threshold = GENEALOGY_DEFAULT_THRESHOLD) 
 export async function buildCommentaryGenealogy(book, chapter, verse, {
   threshold = GENEALOGY_DEFAULT_THRESHOLD,
   includeCatena = true,
-  onProgress = null
+  onProgress = null,
+  signal = null,
+  isCancelled = null
 } = {}) {
-  const modules = (store.getCommentaries ? store.getCommentaries() : [])
-    .slice(0, GENEALOGY_MAX_WORKS);
+  // Lote A13a: cancelamento cooperativo (signal ou isCancelled)
+  // conferido entre obras — trocar de versículo/aba não deixa a
+  // varredura dos comentários rodando até o fim à toa. Cancelado
+  // devolve o parcial com cancelled: true declarado, nunca um
+  // resultado vazio disfarçado de completo.
+  const cancelled = () => Boolean(
+    (signal && signal.aborted)
+    || (typeof isCancelled === 'function' && isCancelled()));
+  const allCommentaries = store.getCommentaries ? store.getCommentaries() : [];
+  const prioritized = await prioritizeCommentariesForPassage(
+    allCommentaries, book, chapter, verse);
+  const modules = prioritized.slice(0, GENEALOGY_MAX_WORKS);
   const works = [];
   let withoutText = 0;
   let done = 0;
   for (const mod of modules) {
+    if (cancelled()) break;
     done += 1;
     if (typeof onProgress === 'function') {
       onProgress({ done, total: modules.length, title: mod.abbr || mod.title || '' });
@@ -183,7 +234,7 @@ export async function buildCommentaryGenealogy(book, chapter, verse, {
   }
 
   let catenaTotal = 0;
-  if (includeCatena) {
+  if (includeCatena && !cancelled()) {
     try {
       const page = await getCatenaPage(book, chapter, verse, 0);
       catenaTotal = page.total;
@@ -209,7 +260,8 @@ export async function buildCommentaryGenealogy(book, chapter, verse, {
   return {
     book, chapter, verse, works, lineages, links,
     totalModules: modules.length,
-    capped: (store.getCommentaries ? store.getCommentaries().length : 0) > GENEALOGY_MAX_WORKS,
+    capped: allCommentaries.length > GENEALOGY_MAX_WORKS,
+    cancelled: cancelled(),
     withoutText, catenaTotal, threshold
   };
 }

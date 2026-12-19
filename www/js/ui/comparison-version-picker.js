@@ -291,3 +291,71 @@ export function clearComparisonVerseCache() {
   verseCache.clear();
   chapterCache.clear();
 }
+
+/**
+ * Carregador coalescido de textos de versículo (lote A13a).
+ * Entrada: { getPath: () => caminho da versão escolhida,
+ *            onBatchReady: (lote) => void }.
+ * Saída: { textFor(book, chapter, verse), clear(), dispose() }.
+ * textFor devolve o texto já lido, '' se a versão não tem o
+ * versículo, ou null enquanto carrega. Pedidos feitos no mesmo
+ * quadro são lidos em lote e disparam UM único onBatchReady —
+ * a tela redesenha uma vez, não uma por versículo (tempestade de
+ * render() das telas com muitas passagens). Erro de leitura vira
+ * '' declarado na tela como "(sem texto nesta versão)", nunca
+ * exceção para a tela.
+ */
+export function createVerseTextLoader({ getPath, onBatchReady } = {}) {
+  const cache = new Map(); // path|livro|cap|ver -> texto ('' = sem texto)
+  let pending = new Map(); // chave -> pedido aguardando o lote
+  let scheduled = false;
+  let disposed = false;
+  let generation = 0;
+
+  function flush() {
+    scheduled = false;
+    if (disposed || !pending.size) return;
+    const batch = [...pending.values()];
+    pending = new Map();
+    const gen = generation;
+    Promise.all(batch.map(async (req) => {
+      try {
+        req.text = await readVersePlainText(req.path, req.book, req.chapter, req.verse);
+      } catch (err) {
+        req.text = '';
+      }
+      cache.set(req.key, req.text || '');
+    })).then(() => {
+      if (!disposed && gen === generation && typeof onBatchReady === 'function') {
+        onBatchReady(batch);
+      }
+    });
+  }
+
+  return {
+    textFor(book, chapter, verse) {
+      const path = typeof getPath === 'function' ? String(getPath() || '') : '';
+      if (!path || disposed) return null;
+      const key = `${path}|${book}|${chapter}|${verse}`;
+      if (cache.has(key)) return cache.get(key);
+      if (!pending.has(key)) {
+        pending.set(key, { key, path, book, chapter, verse, text: null });
+      }
+      if (!scheduled) {
+        scheduled = true;
+        if (typeof queueMicrotask === 'function') queueMicrotask(flush);
+        else setTimeout(flush, 0);
+      }
+      return null;
+    },
+    clear() {
+      generation += 1;
+      cache.clear();
+      pending.clear();
+    },
+    dispose() {
+      disposed = true;
+      pending.clear();
+    }
+  };
+}
