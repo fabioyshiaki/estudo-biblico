@@ -56,7 +56,7 @@
 | 14 | **Onda 2 (P1)** | **`A13a`** | Performance & Corridas — Loader coalescido de `verseTextFor`, memoização SRTM/Viewshed e cancelamento em 158 Dics / 226 Coments | `adapters`, `ui` | 5 | `[x]` | `97cdc2f` |
 | 15 | **Onda 2 (P1)** | **`A13b`** | Corridas & Observers — `overlaySeq` Mapas, `timelineSeq` Linha do Tempo, `{ rebuildDropdown: false }` e `createSentinelTracker` | `state`, `ui` | 5 | `[x]` | `35353ea` |
 | 16 | **Onda 2 (P1)** | **`A14a`** | Segurança XSS — Sanitizar `innerHTML` em Dicionários internos, Editor de Texto, colagem, Notas ricas e `map-service.js` | `domain`, `adapters`, `ui` | 5 | `[x]` | `01772ae` |
-| 17 | **Onda 2 (P1)** | **`A14b`** | Cloud Auth, TTS & Tradutor — Retry 401, clock skew, remover side-effect de `getCloudTtsStatusSnapshot` e corrigir retry 429 do Tradutor | `adapters`, `ui` | 4 | `[ ]` | — |
+| 17 | **Onda 2 (P1)** | **`A14b`** | Cloud Auth, TTS & Tradutor — Retry 401, clock skew, remover side-effect de `getCloudTtsStatusSnapshot` e corrigir retry 429 do Tradutor | `adapters`, `ui` | 4 | `[x]` | `145676f` |
 | 18 | **Onda 3 (UX/Contratos)** | **`A15a`** | CSS Temas Escuro/Sépia/Midnight/OLED — polaridade `data-theme-mode="dark"` + corrigir 177 hex claros e duplicatas de `ajustes-fabio.css` | `css`, `state` | 4 | `[ ]` | — |
 | 19 | **Onda 3 (UX/Contratos)** | **`A15b`** | CSS Vazamentos & SVG — remover lista negra `#vs-body svg text !important`, `article div !important`, global `select` e `var(--text)`→`var(--text-main)` | `css`, `ui` | 5 | `[ ]` | — |
 | 20 | **Onda 3 (UX/Contratos)** | **`A16`** | Harpa Cristã (Letra/Cifras/Partitura) — scroll além de 60 itens, tirar varredura de `Download`, cache negativo, zoom fluido e erros limpos | `adapters`, `ui` | 2 | `[ ]` | — |
