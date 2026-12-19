@@ -12,11 +12,11 @@
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import {
-  startNativeBackgroundService,
-  updateNativeBackgroundService,
-  stopNativeBackgroundService,
-  bindNativeBackgroundControlListener
-} from '../ai/ai-background-native.js';
+  startBackgroundTask,
+  pauseBackgroundTask,
+  resumeBackgroundTask,
+  stopBackgroundTask
+} from '../ai/ai-background-controller.js';
 
 export const EPUB_QUEUE_STORAGE_KEY = 'estudo_biblico_epub_pdf_queue_v1';
 const PREFS_KEY = 'estudo_biblico_tools_epub_pdf_prefs_v1';
@@ -40,6 +40,10 @@ let state = {
 
 let loopActive = false;
 let stopRequested = false;
+let bgTask = null;
+// Teto por arquivo: conversão travada vira erro do item e a fila segue,
+// em vez de segurar o lote inteiro para sempre.
+const EPUB_ITEM_TIMEOUT_MS = 30 * 60 * 1000;
 let initialized = false;
 const listeners = new Set();
 
@@ -166,21 +170,20 @@ function getBatchCounts() {
   };
 }
 
-function syncNotification(currentName = '', force = false) {
+function syncNotification(currentName = '') {
+  // Quem fala com a notificação/serviço nativo é o controlador global:
+  // assim esta fila não sequestra os botões Pausar/Parar de outra tarefa
+  // nem derruba o serviço dela ao terminar.
+  if (!bgTask || bgTask.isStopped()) return;
   const counts = getBatchCounts();
-  const taskPayload = {
-    kind: 'epub_pdf_batch',
-    title: 'Conversor EPUB → PDF',
+  bgTask.update({
     currentItem: currentName || '',
     detail: state.paused
       ? `Pausado (${counts.done}/${counts.total} concluídos)`
       : `Convertendo em lote (${counts.done}/${counts.total})`,
     done: counts.done,
-    total: counts.total,
-    status: state.paused ? 'paused' : 'running',
-    instance: 'free'
-  };
-  updateNativeBackgroundService(taskPayload, { force });
+    total: counts.total
+  });
 }
 
 export function getEpubQueueSnapshot() {
@@ -316,38 +319,49 @@ export function clearAllEpubQueue() {
   emitChange();
 }
 
-export function pauseEpubQueue() {
-  if (!state.running) return;
-  state.paused = true;
+function applyPausedLocally(paused) {
+  state.paused = paused;
   persistQueue();
-  syncNotification('', true);
+  syncNotification('');
   emitChange();
+}
+
+export function pauseEpubQueue() {
+  if (!state.running || state.paused) return;
+  // Pausa pelo controlador: o onPause dele aplica o estado local e a
+  // notificação mostra "pausado" sem sequestrar botão de outra tarefa.
+  if (bgTask && !bgTask.isStopped() && pauseBackgroundTask()) return;
+  applyPausedLocally(true);
   eventBus.emit(EVENTS.TOAST, 'Fila EPUB → PDF pausada (o arquivo atual terminará antes de parar).');
 }
 
 export function resumeEpubQueue() {
   loadPersistedQueue();
   if (state.running && state.paused) {
-    state.paused = false;
-    persistQueue();
-    syncNotification('', true);
-    emitChange();
+    if (bgTask && !bgTask.isStopped() && resumeBackgroundTask()) return;
+    applyPausedLocally(false);
     return;
   }
   startEpubQueue();
 }
 
-export function stopEpubQueue() {
+function applyStopLocally() {
   stopRequested = true;
   state.paused = false;
   state.wasRunning = false;
   if (!loopActive) {
     state.running = false;
     state.currentItemId = '';
-    stopNativeBackgroundService();
   }
   persistQueue();
   emitChange();
+}
+
+export function stopEpubQueue() {
+  // Parar pelo controlador encerra só esta tarefa (onStop aplica o
+  // estado local); nunca derruba o serviço de outra tarefa ativa.
+  if (bgTask && !bgTask.isStopped() && stopBackgroundTask()) return;
+  applyStopLocally();
 }
 
 async function waitWhilePaused() {
@@ -365,14 +379,32 @@ export async function startEpubQueue() {
   }
 
   if (loopActive) {
-    if (state.paused) {
-      state.paused = false;
-      persistQueue();
-      syncNotification('', true);
-      emitChange();
-    }
+    if (state.paused) resumeEpubQueue();
     return;
   }
+
+  const initialCounts = getBatchCounts();
+  bgTask = startBackgroundTask({
+    kind: 'epub_pdf_batch',
+    title: 'Conversor EPUB → PDF',
+    instance: 'free',
+    total: initialCounts.total,
+    detail: `Iniciando lote (${initialCounts.pending} pendente(s))`,
+    canPause: true,
+    onPause: () => {
+      applyPausedLocally(true);
+      eventBus.emit(EVENTS.TOAST, 'Fila EPUB → PDF pausada (o arquivo atual terminará antes de parar).');
+    },
+    onResume: () => applyPausedLocally(false),
+    onStop: () => applyStopLocally()
+  });
+  if (bgTask.blocked) {
+    // Outra tarefa está rodando: o controlador já avisou qual é.
+    // A fila fica pendente e nada é iniciado por cima.
+    bgTask = null;
+    return;
+  }
+  bgTask.update({ done: initialCounts.done, total: initialCounts.total });
 
   loopActive = true;
   stopRequested = false;
@@ -382,24 +414,6 @@ export async function startEpubQueue() {
   state.startedBatchAt = Date.now();
   persistQueue();
   emitChange();
-
-  bindNativeBackgroundControlListener({
-    onPause: () => pauseEpubQueue(),
-    onResume: () => resumeEpubQueue(),
-    onStop: () => stopEpubQueue()
-  });
-
-  const initialCounts = getBatchCounts();
-  startNativeBackgroundService({
-    kind: 'epub_pdf_batch',
-    title: 'Conversor EPUB → PDF',
-    currentItem: '',
-    detail: `Iniciando lote (${initialCounts.pending} pendente(s))`,
-    done: initialCounts.done,
-    total: initialCounts.total,
-    status: 'running',
-    instance: 'free'
-  });
 
   try {
     while (!stopRequested) {
@@ -414,7 +428,7 @@ export async function startEpubQueue() {
       next.error = '';
       state.currentItemId = next.id;
       persistQueue();
-      syncNotification(next.fileName, true);
+      syncNotification(next.fileName);
       emitChange();
 
       try {
@@ -427,7 +441,20 @@ export async function startEpubQueue() {
           publisher: (next.overrides && next.overrides.publisher) || ''
         };
 
-        const res = await nativeBridge.epubConvertToPdf(next.path, outDir, payloadOpts);
+        let itemTimer = null;
+        const res = await Promise.race([
+          nativeBridge.epubConvertToPdf(next.path, outDir, payloadOpts),
+          new Promise((_, reject) => {
+            itemTimer = window.setTimeout(() => {
+              const err = new Error(
+                `Tempo limite de ${Math.round(EPUB_ITEM_TIMEOUT_MS / 60000)} min excedido convertendo "${next.fileName}". Item pulado; a fila continua.`);
+              err.code = 'FILE_TIMEOUT';
+              reject(err);
+            }, EPUB_ITEM_TIMEOUT_MS);
+          })
+        ]).finally(() => {
+          if (itemTimer !== null) window.clearTimeout(itemTimer);
+        });
         if (res && res.ok) {
           next.status = 'done';
           next.outputPath = String(res.outputPath || '');
@@ -448,7 +475,7 @@ export async function startEpubQueue() {
 
       state.currentItemId = '';
       persistQueue();
-      syncNotification(next.fileName, true);
+      syncNotification(next.fileName);
       emitChange();
     }
   } finally {
@@ -466,7 +493,12 @@ export async function startEpubQueue() {
     }
     stopRequested = false;
     persistQueue();
-    stopNativeBackgroundService();
+    if (bgTask && !bgTask.isStopped()) {
+      bgTask.finish(
+        `Fila EPUB → PDF: ${finalCounts.done} convertido(s)` +
+        `${finalCounts.errors ? `, ${finalCounts.errors} erro(s)` : ''}.`);
+    }
+    bgTask = null;
     emitChange();
   }
 }

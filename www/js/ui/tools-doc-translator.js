@@ -11,7 +11,7 @@ import { nativeBridge } from '../bridge/native-bridge.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { appLogger } from '../core/logger.js';
 import { renderUiIcon } from './ui-icons.js';
-import { updateTabMeta } from './app-tabs-manager.js';
+import { startBackgroundTask } from '../ai/ai-background-controller.js';
 import { callGeminiGenerateContent } from '../ai/gemini-client.js';
 import {
   FREE_TIER_MODELS,
@@ -728,6 +728,7 @@ export function createToolsDocTranslator({
   let preferredModel = 'auto';
   let running = false;
   let abortController = null;
+  let bgTask = null;
   let activeChunkIndex = -1;
   let liveStatusText = '';
   let lastUsedModel = '';
@@ -1060,12 +1061,45 @@ export function createToolsDocTranslator({
       return;
     }
 
+    // Registra no controlador global: notificação/serviço nativo e
+    // fixação da aba Ferramentas ficam com ele. Se outra tarefa já
+    // estiver rodando, não inicia por cima nem derruba a outra.
+    bgTask = startBackgroundTask({
+      title: 'Tradutor de Documentos',
+      kind: 'doc_translator',
+      instance: lastUsedInstance === 'pro' ? 'pro' : 'free',
+      total: Array.isArray(activeJob.chunks) ? activeJob.chunks.length : 0,
+      detail: 'Traduzindo bloco a bloco, com salvamento a cada bloco.',
+      canPause: true,
+      onPause: () => {
+        liveStatusText = 'Tradução pausada pela notificação. O bloco atual termina e o próximo aguarda.';
+        if (!destroyed) render();
+      },
+      onResume: () => {
+        liveStatusText = 'Tradução retomada.';
+        if (!destroyed) render();
+      },
+      onStop: () => {
+        if (abortController) abortController.abort();
+      }
+    });
+    if (bgTask.blocked) {
+      liveStatusText = `Não iniciou: já há uma tarefa em segundo plano ("${bgTask.blockedByTitle}"). ` +
+        'Pause ou pare essa tarefa antes de traduzir.';
+      bgTask = null;
+      notify(liveStatusText);
+      render();
+      return;
+    }
+
     running = true;
     abortController = new AbortController();
+    const loopSignal = abortController.signal;
     lastFailoverNote = '';
-    updateTabMeta('ws:tools', { pinned: true, pinnedLabel: 'Traduzindo' });
     emitTopbarChange();
     render();
+    let bgOutcome = 'finish';
+    let bgOutcomeMsg = 'Tradução encerrada. Todo progresso anterior foi salvo.';
 
     try {
       const chunks = Array.isArray(activeJob.chunks) ? activeJob.chunks : [];
@@ -1082,22 +1116,37 @@ export function createToolsDocTranslator({
       }
 
       for (let q = 0; q < queue.length; q++) {
-        if (destroyed || abortController.signal.aborted) break;
+        if (destroyed || loopSignal.aborted) break;
+        // Pausa pela notificação segura aqui, entre blocos.
+        await bgTask.waitIfPaused(loopSignal);
+        if (destroyed || loopSignal.aborted) break;
         const idx = queue[q];
         await translateSingleChunkAt(idx);
-        if (destroyed || abortController.signal.aborted) break;
+        bgTask.update({
+          done: Number(activeJob.completedChunks) || 0,
+          total: Number(activeJob.totalChunks) || queue.length,
+          instance: lastUsedInstance === 'pro' ? 'pro' : 'free',
+          modelId: lastUsedModel || '',
+          currentItem: `Bloco ${idx + 1} de ${activeJob.totalChunks || queue.length}`,
+          detail: liveStatusText
+        });
+        if (destroyed || loopSignal.aborted) break;
 
         if (q < queue.length - 1) {
           const delayMs = getBackgroundPacingDelayMs(lastUsedInstance || 'free');
           liveStatusText = `Bloco ${idx + 1} salvo! Pausa segura de ${(delayMs / 1000).toFixed(1).replace('.', ',')}s antes do próximo...`;
           render();
-          await sleepAbortable(delayMs, abortController.signal);
+          await bgTask.sleepWithControls(delayMs, {
+            cooldownReason: `Ritmo seguro: aguardando ${(delayMs / 1000).toFixed(1).replace('.', ',')}s para não estourar o limite da API.`,
+            externalSignal: loopSignal
+          });
         }
       }
 
-      if (!destroyed && !abortController.signal.aborted) {
+      if (!destroyed && !loopSignal.aborted) {
         recomputeActiveJobStats();
         if (activeJob.completedChunks >= activeJob.totalChunks) {
+          bgOutcomeMsg = 'Tradução concluída. Selecione "Remontar" na etapa de exportação.';
           liveStatusText = 'Tradução concluída! Selecione "Remontar" na 2ª caixa da barra superior.';
           notify('Livro traduzido por completo! Escolha "Remontar" na 2ª caixa da barra superior.');
         } else {
@@ -1106,10 +1155,13 @@ export function createToolsDocTranslator({
       }
     } catch (err) {
       if (err && (err.code === 'ABORTED' || err.name === 'AbortError')) {
+        bgOutcomeMsg = 'Tradução pausada com segurança. Todo progresso anterior foi salvo.';
         liveStatusText = 'Tradução pausada com segurança. Todo progresso anterior foi salvo.';
         notify('Tradução pausada. Você pode retomar quando quiser.');
       } else {
         const msg = (err && err.message) || 'Tradução interrompida por erro na IA.';
+        bgOutcome = 'fail';
+        bgOutcomeMsg = msg;
         liveStatusText = msg;
         notify(msg);
       }
@@ -1117,7 +1169,14 @@ export function createToolsDocTranslator({
       running = false;
       activeChunkIndex = -1;
       abortController = null;
-      updateTabMeta('ws:tools', { pinned: false });
+      // Encerra só esta tarefa no controlador; a desfixação da aba
+      // Ferramentas é dele, e só acontece se nenhuma outra tarefa
+      // estiver usando a aba.
+      if (bgTask && !bgTask.isStopped()) {
+        if (bgOutcome === 'fail') bgTask.fail(bgOutcomeMsg);
+        else bgTask.finish(bgOutcomeMsg);
+      }
+      bgTask = null;
       emitTopbarChange();
       if (!destroyed) {
         render();

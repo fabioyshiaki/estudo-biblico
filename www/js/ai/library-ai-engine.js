@@ -1299,17 +1299,32 @@ export async function startLibraryAiBatch({
   onBookProcessed = null
 } = {}) {
   if (batchState.running) return false;
+  // Marca já no toque, antes de montar a fila: segundo toque durante
+  // a preparação não dispara um lote duplicado.
+  batchState.running = true;
+  batchState.paused = false;
+  batchState.statusMsg = 'Preparando a fila de livros...';
+  notifyBatchListeners();
 
   const validScopes = new Set(['pending', 'ai', 'pending_and_ai', 'split_masters', 'all']);
   const safeScope = validScopes.has(scope) ? scope : 'pending';
   const batchSize = Math.max(1, Math.min(100, Number(limit) || 10));
 
-  const queue = await buildBatchQueueForScope({
-    scope: safeScope,
-    batchSize,
-    personalFilter,
-    searchQuery
-  });
+  let queue;
+  try {
+    queue = await buildBatchQueueForScope({
+      scope: safeScope,
+      batchSize,
+      personalFilter,
+      searchQuery
+    });
+  } catch (err) {
+    batchState.running = false;
+    batchState.statusMsg = 'Não foi possível preparar a fila de livros. Tente de novo.';
+    notifyBatchListeners();
+    eventBus.emit(EVENTS.TOAST, batchState.statusMsg);
+    return false;
+  }
 
   if (!queue.length) {
     const emptyMsgs = {
@@ -1319,6 +1334,9 @@ export async function startLibraryAiBatch({
       split_masters: 'Nenhuma matriz de PDF dividido encontrada. Execute primeiro a Pré-análise Off-line.',
       all: 'Nenhum livro encontrado para este filtro.'
     };
+    batchState.running = false;
+    batchState.statusMsg = emptyMsgs[safeScope] || 'Nenhum livro encontrado.';
+    notifyBatchListeners();
     eventBus.emit(EVENTS.TOAST, emptyMsgs[safeScope] || 'Nenhum livro encontrado.');
     return false;
   }
@@ -1379,6 +1397,13 @@ export async function startLibraryAiBatch({
     }
   });
 
+  if (bgTask.blocked) {
+    batchState.running = false;
+    batchState.paused = false;
+    batchState.statusMsg = `Não iniciou: já há uma tarefa em segundo plano ("${bgTask.blockedByTitle}").`;
+    notifyBatchListeners();
+    return false;
+  }
   activeBgTask = bgTask;
   notifyBatchListeners();
 

@@ -128,6 +128,44 @@ function withFileTimeout(promise, timeoutMs, label = 'processamento do PDF') {
   ]);
 }
 
+// Watchdog por livro: sem nenhum progresso por 180s, o livro é marcado
+// com erro e o lote segue (Contrato §4.7). É inatividade, não teto
+// total: livro grande que continua progredindo nunca é cortado.
+const BOOK_WATCHDOG_MS = 180_000;
+
+function withBookWatchdog(label, work) {
+  let timerId = null;
+  let settled = false;
+  let rejectTimeout = null;
+  const touch = () => {
+    if (settled) return;
+    if (timerId !== null) window.clearTimeout(timerId);
+    timerId = window.setTimeout(() => {
+      if (settled) return;
+      const err = new Error(
+        `Tempo limite de ${Math.round(BOOK_WATCHDOG_MS / 1000)}s sem progresso em ${label}. ` +
+        'Livro pulado; o original e a versão anterior foram mantidos.');
+      err.code = 'FILE_TIMEOUT';
+      // Libera o motor nativo para o próximo livro do lote.
+      controlLocalPdfCorrection('stop').catch(() => {});
+      rejectTimeout(err);
+    }, BOOK_WATCHDOG_MS);
+  };
+  const timeoutPromise = new Promise((_, reject) => {
+    rejectTimeout = reject;
+    touch();
+  });
+  return Promise.race([
+    Promise.resolve()
+      .then(() => work(touch))
+      .finally(() => {
+        settled = true;
+        if (timerId !== null) window.clearTimeout(timerId);
+      }),
+    timeoutPromise
+  ]);
+}
+
 const NATIVE_AUDIT_BG_KIND = 'pdf_ocr_audit_native';
 const FETCH_PAGE_SIZE = 600; // teto nativo do queryBooks (reserva paginada)
 
@@ -922,7 +960,13 @@ async function fetchAuditDataset(onPartial = null) {
     for (const a of auditItems) {
       if (a && a.path) auditMap.set(normalizePdfPathKey(a.path), a);
     }
-    const reviewedMap = getPdfReviewedBadgeMap();
+    // Chaves do selo podem vir como /storage/emulated/0/... ou
+    // /sdcard/...; normaliza os dois lados para o selo não sumir.
+    const reviewedMap = {};
+    const rawReviewedMap = getPdfReviewedBadgeMap() || {};
+    for (const key of Object.keys(rawReviewedMap)) {
+      reviewedMap[normalizePdfPathKey(key)] = rawReviewedMap[key];
+    }
 
     const items = new Array(books.length);
     const CHUNK = 3000;
@@ -952,7 +996,7 @@ async function fetchAuditDataset(onPartial = null) {
           audit,
           ...cls,
           isCorrectedBook: isCorrectedPdfBook(book),
-          reviewedApproved: Boolean(reviewedMap[String(book.path || '').toLowerCase()]),
+          reviewedApproved: Boolean(reviewedMap[normalizePdfPathKey(book.path)]),
           failedPages: cls.failedPages,
           auditPageCount: Number(audit && audit.pageCount) ||
             Number(book.totalPages) || 0,
@@ -1196,7 +1240,23 @@ export async function startOfflinePdfAuditScan({
     return false;
   }
 
-  const { items } = await loadPdfBooksWithAudit({ personalFilter, searchQuery, forceRefresh: true });
+  // Marca já no toque: segundo toque durante a preparação não duplica o lote.
+  jobState.running = true;
+  jobState.mode = 'audit';
+  jobState.statusMsg = 'Preparando a lista de PDFs para as etapas 1-3...';
+  notifyJobListeners();
+  let items;
+  try {
+    ({ items } = await loadPdfBooksWithAudit({ personalFilter, searchQuery, forceRefresh: true }));
+  } catch (err) {
+    jobState.running = false;
+    jobState.statusMsg = sanitizeUserMessage(err, {
+      fallback: 'Não foi possível preparar a lista de PDFs. Tente de novo.'
+    });
+    notifyJobListeners();
+    eventBus.emit(EVENTS.TOAST, jobState.statusMsg);
+    return false;
+  }
   let queue;
   let forceFlag = Boolean(forceRefresh);
 
@@ -1212,6 +1272,9 @@ export async function startOfflinePdfAuditScan({
   }
 
   if (!queue.length) {
+    jobState.running = false;
+    jobState.statusMsg = 'Todos os PDFs deste filtro já foram verificados.';
+    notifyJobListeners();
     eventBus.emit(EVENTS.TOAST, 'Todos os PDFs deste filtro já foram verificados. Use "Reverificar todos" se quiser reanalisar.');
     return false;
   }
@@ -1313,6 +1376,12 @@ export async function startOfflinePdfAuditScan({
     }
   });
 
+  if (bgTask.blocked) {
+    jobState.running = false;
+    jobState.statusMsg = `Não iniciou: já há uma tarefa em segundo plano ("${bgTask.blockedByTitle}").`;
+    notifyJobListeners();
+    return false;
+  }
   activeBgTask = bgTask;
   notifyJobListeners();
 
@@ -1580,7 +1649,13 @@ function recordSeparatorResult(book, res, summary) {
   });
 }
 
-async function runSeparatorForBook(book, { rightToLeft = false } = {}) {
+function runSeparatorForBook(book, { rightToLeft = false } = {}) {
+  const title = book.title || book.fileName || 'PDF';
+  return withBookWatchdog(`separar as páginas duplas de "${title}"`,
+    (touch) => runSeparatorForBookInner(book, { rightToLeft, touch }));
+}
+
+async function runSeparatorForBookInner(book, { rightToLeft = false, touch = () => {} } = {}) {
   const res = await splitDoublePagesToNewPdf(book.path, {
     rightToLeft,
     outputDir: getEffectivePdfOutputDir(),
@@ -1593,6 +1668,7 @@ async function runSeparatorForBook(book, { rightToLeft = false } = {}) {
     expectedSpreadSheets: Number(book.spreadPagesCount) || 0,
     expectedRotatedSheets: Number(book.rotatedSpreadPagesCount) || 0,
     onProgress: (data) => {
+      touch();
       const stage = formatAttemptProgress(data,
         'confirmando e separando páginas duplas');
       jobState.currentPage = Number(data && data.page) || 0;
@@ -1633,6 +1709,7 @@ export async function startSpreadSeparatorForBook(book, { rightToLeft = false } 
     resumeMsg: 'Retomando o separador de páginas duplas...',
     stopMsg: 'Separador parado. O arquivo anterior e o original foram mantidos.'
   });
+  if (!bgTask) return false;
   jobState.mode = 'split_spreads_batch';
   jobState.currentTitle = title;
   notifyJobListeners();
@@ -1683,7 +1760,22 @@ export async function startSpreadSeparatorBatch({
   if (jobState.running) return false;
   let queue = Array.isArray(books) && books.length ? books.slice() : [];
   if (!queue.length) {
-    const loaded = await loadPdfBooksWithAudit({ personalFilter, searchQuery, forceRefresh: true });
+    jobState.running = true;
+    jobState.mode = 'split_spreads_batch';
+    jobState.statusMsg = 'Preparando a fila de páginas duplas confirmadas...';
+    notifyJobListeners();
+    let loaded;
+    try {
+      loaded = await loadPdfBooksWithAudit({ personalFilter, searchQuery, forceRefresh: true });
+    } catch (err) {
+      jobState.running = false;
+      jobState.statusMsg = sanitizeUserMessage(err, {
+        fallback: 'Não foi possível preparar a fila de páginas duplas. Tente de novo.'
+      });
+      notifyJobListeners();
+      eventBus.emit(EVENTS.TOAST, jobState.statusMsg);
+      return false;
+    }
     queue = loaded.items.filter((b) => b.separatorOnlyQueue);
     const numericLimit = Number(limit);
     const isContinuous = numericLimit === 0 || limit === 'continuous' || limit === 'all';
@@ -1694,6 +1786,9 @@ export async function startSpreadSeparatorBatch({
     queue = queue.filter((b) => b && b.separatorOnlyQueue);
   }
   if (!queue.length) {
+    jobState.running = false;
+    jobState.statusMsg = 'Nenhum livro só para separar neste filtro.';
+    notifyJobListeners();
     eventBus.emit(EVENTS.TOAST,
       'Nenhum livro só para separar neste filtro. Livro com folha dupla e sem OCR vai para a correção local (etapas 1 a 3), porque separar sozinho geraria PDF sem texto.');
     return false;
@@ -1729,6 +1824,12 @@ export async function startSpreadSeparatorBatch({
       notifyJobListeners();
     }
   });
+  if (bgTask.blocked) {
+    jobState.running = false;
+    jobState.statusMsg = `Não iniciou: já há uma tarefa em segundo plano ("${bgTask.blockedByTitle}").`;
+    notifyJobListeners();
+    return false;
+  }
   activeBgTask = bgTask;
   jobState.running = true;
   jobState.paused = false;
@@ -1930,7 +2031,13 @@ function recordLocalCorrectionResult(book, res, summary) {
   });
 }
 
-async function runLocalCorrectionForBook(book, bgTask, { bookLabel = '', rightToLeft = false } = {}) {
+function runLocalCorrectionForBook(book, bgTask, { bookLabel = '', rightToLeft = false } = {}) {
+  const title = book.title || book.fileName || 'PDF';
+  return withBookWatchdog(`a correção local de "${title}"`,
+    (touch) => runLocalCorrectionForBookInner(book, bgTask, { bookLabel, rightToLeft, touch }));
+}
+
+async function runLocalCorrectionForBookInner(book, bgTask, { bookLabel = '', rightToLeft = false, touch = () => {} } = {}) {
   const title = book.title || book.fileName || 'PDF';
   const res = await correctPdfLocally(book, {
     rightToLeft,
@@ -1944,6 +2051,7 @@ async function runLocalCorrectionForBook(book, bgTask, { bookLabel = '', rightTo
     uncertainSpreadPages: Number(book.uncertainSpreadPagesCount) || 0,
     failedPages: Number(book.failedPages) || 0,
     onProgress: (data) => {
+      touch();
       const page = Number(data && data.page) || 0;
       const totalPages = Number(data && data.totalPages) || 0;
       const stage = formatAttemptProgress(data,
@@ -2023,6 +2131,16 @@ function beginLocalCorrectionJob({
       notifyJobListeners();
     }
   });
+  if (bgTask.blocked) {
+    jobState.running = false;
+    jobState.paused = false;
+    jobState.currentTitle = '';
+    jobState.statusMsg = `Não iniciou: já há uma tarefa em segundo plano ("${bgTask.blockedByTitle}"). ` +
+      'Pause ou pare essa tarefa antes de iniciar outra.';
+    activeBgTask = null;
+    notifyJobListeners();
+    return null;
+  }
   activeBgTask = bgTask;
   notifyJobListeners();
   return bgTask;
@@ -2058,6 +2176,7 @@ export async function startLocalCorrectionForBook(book, { rightToLeft = false } 
     total: 1,
     detail: 'Etapas 1-3 no aparelho: duplas confirmadas + OCR local com camada invisível (sem IA)...'
   });
+  if (!bgTask) return false;
   jobState.currentTitle = title;
   notifyJobListeners();
 
@@ -2117,7 +2236,22 @@ export async function startLocalCorrectionBatch({
 
   let queue = Array.isArray(books) && books.length ? books.slice() : [];
   if (!queue.length) {
-    const loaded = await loadPdfBooksWithAudit({ personalFilter, searchQuery, forceRefresh: true });
+    jobState.running = true;
+    jobState.mode = 'local_correction';
+    jobState.statusMsg = 'Preparando a fila de correção local...';
+    notifyJobListeners();
+    let loaded;
+    try {
+      loaded = await loadPdfBooksWithAudit({ personalFilter, searchQuery, forceRefresh: true });
+    } catch (err) {
+      jobState.running = false;
+      jobState.statusMsg = sanitizeUserMessage(err, {
+        fallback: 'Não foi possível preparar a fila de correção local. Tente de novo.'
+      });
+      notifyJobListeners();
+      eventBus.emit(EVENTS.TOAST, jobState.statusMsg);
+      return false;
+    }
     queue = loaded.items.filter((b) => b.localQueue);
     const numericLimit = Number(limit);
     const isContinuous = numericLimit === 0 || limit === 'continuous' || limit === 'all';
@@ -2127,6 +2261,9 @@ export async function startLocalCorrectionBatch({
   }
 
   if (!queue.length) {
+    jobState.running = false;
+    jobState.statusMsg = 'Nenhum PDF aguardando correção local neste filtro.';
+    notifyJobListeners();
     eventBus.emit(EVENTS.TOAST, 'Nenhum PDF aguardando correção local neste filtro.');
     return false;
   }
@@ -2136,6 +2273,7 @@ export async function startLocalCorrectionBatch({
     total: queue.length,
     detail: `Corrigindo ${queue.length} livro(s) no aparelho: duplas confirmadas + OCR local com camada invisível...`
   });
+  if (!bgTask) return false;
 
   (async () => {
     let created = 0;
@@ -2243,13 +2381,20 @@ export async function startLocalCorrectionBatch({
 // folha/motivo. Reparo que não melhora é descartado pelo nativo.
 // ============================================================================
 
-async function runReviewForBook(book, bgTask, { rightToLeft = false } = {}) {
+function runReviewForBook(book, bgTask, { rightToLeft = false } = {}) {
+  const title = book.title || book.fileName || 'PDF';
+  return withBookWatchdog(`a revisão de "${title}"`,
+    (touch) => runReviewForBookInner(book, bgTask, { rightToLeft, touch }));
+}
+
+async function runReviewForBookInner(book, bgTask, { rightToLeft = false, touch = () => {} } = {}) {
   const title = book.title || book.fileName || 'PDF';
   const res = await reviewCorrectedPdf(book, {
     rightToLeft,
     outputDir: getEffectivePdfOutputDir(),
     categoryPath: book.categoryPath || '',
     onProgress: (data) => {
+      touch();
       const page = Number(data && data.page) || 0;
       const totalPages = Number(data && data.totalPages) || 0;
       const stage = formatAttemptProgress(data,
@@ -2355,6 +2500,7 @@ export async function startReviewCorrectedForBook(book, { rightToLeft = false } 
     resumeMsg: 'Retomando o revisor dos corrigidos...',
     stopMsg: 'Revisor parado. O corrigido anterior foi mantido.'
   });
+  if (!bgTask) return false;
   jobState.mode = 'review_corrected';
   jobState.currentTitle = title;
   notifyJobListeners();
@@ -2405,11 +2551,26 @@ export async function startReviewCorrectedBatch({
   let queue = Array.isArray(books) && books.length
     ? books.filter((b) => isCorrectedPdfBook(b)) : [];
   if (!queue.length) {
+    jobState.running = true;
+    jobState.mode = 'review_corrected';
+    jobState.statusMsg = 'Preparando a fila do revisor dos corrigidos...';
+    notifyJobListeners();
     // Escopo do revisor = classificação Pessoal atual, sem a busca de
     // texto: é a mesma contagem da aba e do botão "Revisar corrigidos".
-    const loaded = await loadPdfBooksWithAudit({
-      personalFilter, searchQuery: '', forceRefresh: true
-    });
+    let loaded;
+    try {
+      loaded = await loadPdfBooksWithAudit({
+        personalFilter, searchQuery: '', forceRefresh: true
+      });
+    } catch (err) {
+      jobState.running = false;
+      jobState.statusMsg = sanitizeUserMessage(err, {
+        fallback: 'Não foi possível preparar a fila do revisor. Tente de novo.'
+      });
+      notifyJobListeners();
+      eventBus.emit(EVENTS.TOAST, jobState.statusMsg);
+      return false;
+    }
     queue = loaded.items.filter((b) => b.isCorrectedBook);
     const numericLimit = Number(limit);
     const isContinuous = numericLimit === 0 || limit === 'continuous' || limit === 'all';
@@ -2418,6 +2579,9 @@ export async function startReviewCorrectedBatch({
     }
   }
   if (!queue.length) {
+    jobState.running = false;
+    jobState.statusMsg = 'Nenhum livro corrigido nesta classificação Pessoal para o revisor conferir.';
+    notifyJobListeners();
     eventBus.emit(EVENTS.TOAST,
       'Nenhum livro corrigido nesta classificação Pessoal para o revisor conferir.');
     return false;
@@ -2430,6 +2594,7 @@ export async function startReviewCorrectedBatch({
     resumeMsg: 'Retomando o revisor dos corrigidos...',
     stopMsg: 'Revisor parado. Os corrigidos anteriores foram mantidos.'
   });
+  if (!bgTask) return false;
   jobState.mode = 'review_corrected';
   notifyJobListeners();
   (async () => {

@@ -695,12 +695,17 @@ function resolveTabIdForBackgroundTask(task) {
   if (
     k === 'library_organizer' ||
     k === 'library_split_pdf_offline' ||
+    k === 'pdf_local_correction' ||
     k.startsWith('pdf_ocr') ||
     k.startsWith('pdf_fix') ||
     k.startsWith('pdf_split')
   ) {
     return 'panel:lib-ai-organizer';
   }
+  // Ferramentas: a aba fica fixada enquanto a tarefa roda; quem desfixa
+  // é este controlador (pausar/terminar), nunca a ferramenta sozinha,
+  // para não derrubar a fixação de outra tarefa ativa.
+  if (k === 'epub_pdf_batch' || k === 'doc_translator') return 'ws:tools';
   return '';
 }
 
@@ -836,11 +841,42 @@ export function startBackgroundTask({
   canPause = true,
   onPause = null,
   onResume = null,
-  onStop = null
+  onStop = null,
+  replaceActive = false
 } = {}) {
   ensureBackgroundIndicatorStyles();
-  if (activeTask) {
+  if (activeTask && replaceActive) {
+    // Substituição só quando o chamador pede explicitamente.
     stopBackgroundTask();
+  } else if (activeTask) {
+    // Nunca matar em silêncio a tarefa que está rodando: avisa qual é
+    // e devolve um controle bloqueado (isStopped/sinal abortado), para
+    // o chamador parar limpo sem derrubar a tarefa ativa.
+    const busyTitle = String(activeTask.title || 'Tarefa em segundo plano');
+    const busyMsg = `Já há uma tarefa em segundo plano: "${busyTitle}". ` +
+      'Pause ou pare essa tarefa antes de iniciar outra.';
+    emitToast(busyMsg);
+    const busyError = () => {
+      const err = new Error(busyMsg);
+      err.code = 'BACKGROUND_TASK_BUSY';
+      err.activeTitle = busyTitle;
+      err.activeKind = String(activeTask.kind || '');
+      return err;
+    };
+    const blockedController = new AbortController();
+    blockedController.abort();
+    return {
+      id: '',
+      blocked: true,
+      blockedByTitle: busyTitle,
+      signal: blockedController.signal,
+      isStopped: () => true,
+      update() {},
+      waitIfPaused: async () => { throw busyError(); },
+      sleepWithControls: async () => { throw busyError(); },
+      finish() {},
+      fail() {}
+    };
   }
 
   const id = `bg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -883,18 +919,27 @@ export function startBackgroundTask({
     };
     checkAborted();
     while (isCurrent() && activeTask.status === 'paused') {
-      await new Promise((resolve, reject) => {
-        const entry = { resolve, reject };
-        pauseResolvers.push(entry);
+      let onExtAbort = null;
+      try {
+        await new Promise((resolve, reject) => {
+          const entry = { resolve, reject };
+          pauseResolvers.push(entry);
 
-        const onExtAbort = () => {
-          pauseResolvers = pauseResolvers.filter((x) => x !== entry);
-          reject(createAbortError());
-        };
-        if (externalSignal) {
-          externalSignal.addEventListener('abort', onExtAbort, { once: true });
+          onExtAbort = () => {
+            pauseResolvers = pauseResolvers.filter((x) => x !== entry);
+            reject(createAbortError());
+          };
+          if (externalSignal) {
+            externalSignal.addEventListener('abort', onExtAbort, { once: true });
+          }
+        });
+      } finally {
+        // Sem isto, cada espera deixava um listener pendurado no sinal
+        // externo do chamador (vazamento em lotes longos).
+        if (externalSignal && onExtAbort) {
+          externalSignal.removeEventListener('abort', onExtAbort);
         }
-      });
+      }
       checkAborted();
     }
     checkAborted();
