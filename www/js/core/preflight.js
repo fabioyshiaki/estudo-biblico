@@ -733,7 +733,7 @@ async function runStartupPreflightOnce(hooks) {
       updatePreflightService(done, total, step.name);
       const before = captured.length;
       try {
-        step.open();
+        await step.open(); // abertura pode carregar a área sob demanda (A23c)
         // Espera real (não em tempo visível): com os timers vivos em
         // segundo plano, a navegação anda fora de foco também.
         await new Promise((resolve) => { window.setTimeout(resolve, NAV_SETTLE_MS); });

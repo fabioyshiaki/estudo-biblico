@@ -49,7 +49,7 @@ ui/  --->  state/  --->  domain/  <---  adapters/
 
 | Área / Funcionalidade | Onde mora hoje (arquivos principais) | Camadas misturadas hoje |
 |---|---|---|
-| **Orquestração, Abas, Topbar, Gestos e Pré-voo** | `www/js/core/app.js`, `store.js`, `events.js`, `app-tabs-bridge.js`, `workspace-state.js`, `workspace-topbar-bridge.js`, `swipe-gestures.js`, `preflight.js`, `bible-refs.js`, `canon.js` | `state` + `domain` + manipulação direta de DOM (`app.js`) |
+| **Orquestração, Abas, Topbar, Gestos e Pré-voo** | `www/js/core/app.js` (orquestrador/bootstrap), `app-navigation.js`, `app-chrome.js`, `app-sources-sync.js`, `app-workspaces.js` (áreas pesadas sob demanda via `import()`), `app-cross-links.js`, `app-shell-bindings.js`, `store.js` + `store-catalog.js`/`store-module-index.js`/`store-split-sync.js`, `events.js`, `app-tabs-bridge.js`, `workspace-state.js`, `workspace-topbar-bridge.js`, `swipe-gestures.js`, `preflight.js`, `bible-refs.js`, `canon.js` | `state` + `domain` + manipulação direta de DOM (`app.js`); fatiamento do lote A23 |
 | **Leitores Principais (Bíblia, Comentário, Dicionário, Busca Global)** | `www/js/ui/reader-view.js`, `commentary-view.js`, `dictionary-view.js`, `bible-search-modal.js`, `nav-modal.js`, `verse-actions-menu.js`, `shell-menus.js`; dados em `www/js/formats/mysword-*.js`, `dictionary-lookup.js`, `format-registry.js` | `ui` + `adapters` (SQL direto em `dictionary-view.js`, `nav-modal.js`, `verse-actions-menu.js`) |
 | **Estudo (antiga Exegese): Texto Original, Notas, Editor de Texto, Lousa, Ferramentas Exegéticas** | `www/js/ui/exegesis-modal.js`, `macula-verse-panel.js`, `exegesis-notes-app.js`, `exegesis-study-editor.js`, `ui/word-editor/`, `exegesis-stylus-canvas.js`, `exegesis-markup-engine.js`, `exegesis-*-view.js`, `pulpit-mode-view.js`; dados em `www/js/formats/macula-service.js`, `exegesis-annotations-store.js`, `verse-user-data.js`, `stylus-canvas-store.js` e serviços temáticos | `ui` + `domain` + `adapters` + estado local |
 | **Estúdio Visual (50 ferramentas analíticas e visuais)** | `www/js/ui/visual-studio-modal.js`, `visual-studio-topbar.js`, `visual-studio-*.js` (~45 telas), `evidence-ui.js`, `comparison-version-picker.js`; serviços em `www/js/formats/*-service.js`, `ebapp.js` | `ui` + `domain` (melhor separado nas telas recentes da Fase 1/2, mas `visual-studio-modal.js` centraliza todo o roteamento) |
@@ -74,7 +74,7 @@ ui/  --->  state/  --->  domain/  <---  adapters/
 2. **Monólitos gigantes de UI e orquestração (`> 2.500 linhas` num único arquivo):**
    - `www/js/ui/macula-verse-panel.js` (`4.243` linhas)
    - `www/js/ui/map-viewer-modal.js` (`3.986` linhas)
-   - `www/js/core/app.js` (`3.306` linhas — mistura estado, roteamento, DOM da Bíblia, gestos e ciclo de vida)
+   - `www/js/core/app.js` (1.143 linhas após o lote A23 — orquestrador/bootstrap; navegação, chrome, sincronização, áreas, ligações e casca em módulos `app-*.js`)
    - `www/js/ui/library-modal.js` (`3.119` linhas)
    - `www/js/ui/visual-studio-modal.js` (`2.915` linhas — hub central de 50 abas)
    - `www/js/formats/macula-service.js` (`2.763` linhas)
