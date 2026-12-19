@@ -16,14 +16,16 @@ import { loadSankeySecoes, clearSankeySecoesCache } from '../formats/sankey-seco
 import { CANON_BOOKS, getBookMeta, getChapterMaxVerse } from '../core/canon.js';
 import { escapeHtml, formatIntBr } from './visual-studio-renderers.js';
 
-// Uma cor só: a opacidade da banda codifica o consenso (quantas das 20
-// traduções têm aquela seção); cor sem significado não entra.
-const FLOW_COLOR = '#2563eb';
-const NODE_COLOR = '#1d4ed8';
+// Paleta de cores bem diferentes (um verde, um azul forte): cada barra tem
+// a sua cor e a banda sai na cor da barra de origem, translúcida — como na
+// referência do OpenBible que o Fabio mandou (18/12/2026). A espessura da
+// banda é o consenso; a cor só identifica a origem do fluxo.
+const PALETTE = ['#4e79a7', '#e15759', '#59a14f', '#f28e2b', '#b07aa1',
+  '#76b7b2', '#d37295', '#9c755f', '#edc948', '#86bcb6', '#ff9da7', '#a0cbe8'];
 const SCALES = {
-  compacto: { pxVerse: 1.15, unit: 7.5, label: 'Compacto' },
-  normal: { pxVerse: 1.6, unit: 9.5, label: 'Normal' },
-  amplo: { pxVerse: 2.3, unit: 12.5, label: 'Amplo' }
+  compacto: { pxVerse: 1.6, unit: 9, label: 'Compacto' },
+  normal: { pxVerse: 2.2, unit: 11, label: 'Normal' },
+  amplo: { pxVerse: 3.4, unit: 14, label: 'Amplo' }
 };
 
 function ensureStyles() {
@@ -44,8 +46,7 @@ function ensureStyles() {
     .sk-node { cursor: pointer; }
     .sk-axis { font-size: 10px; fill: var(--text-muted, #626d7a);
       font-family: var(--font-ui, system-ui, sans-serif); }
-    .sk-label { font-size: 11px; font-weight: 600; fill: var(--text-main, #1f242b);
-      paint-order: stroke; stroke: var(--bg-app, #f7f5f0); stroke-width: 3px;
+    .sk-label { font-size: 10.5px; font-weight: 600; fill: #1f242b;
       pointer-events: none; font-family: var(--font-ui, system-ui, sans-serif); }
     .sk-detail-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
       padding: 7px 2px; border-top: 1px solid var(--border, rgba(0,0,0,.09)); }
@@ -74,7 +75,7 @@ function ensureStyles() {
  *  - a barra do nó tem a altura do consenso naquele versículo.
  * Nenhum código do SankeyMATIC/d3 foi copiado; algoritmo próprio.
  */
-export function buildSankeyLayout(bookData, { minCount = 1, pxVerse = 1.6, unit: baseUnit = 9.5 } = {}) {
+export function buildSankeyLayout(bookData, { minCount = 1, pxVerse = 2.2, unit = 11 } = {}) {
   const bookId = bookData.id || 1;
   const chapters = getBookMeta(bookId)?.chapters || 0;
   const cum = [0];
@@ -106,67 +107,116 @@ export function buildSankeyLayout(bookData, { minCount = 1, pxVerse = 1.6, unit:
     };
   });
   const nodeList = [...nodes.values()].sort((a, b) => a.vi - b.vi);
-  nodeList.forEach((n) => { n.value = n.isEnd ? n.inSum : n.outSum; });
-  const nodeW = 10;
-  const left = 44;
-  const top = 46;
+  nodeList.forEach((n, i) => {
+    n.value = Math.max(n.inSum, n.outSum);
+    n.color = PALETTE[i % PALETTE.length];
+    n.h = Math.max(3, n.value * unit);
+  });
+  const nodeW = 7;
+  const left = 52;
+  const top = 44;
   nodeList.forEach((n) => { n.x = left + n.vi * pxVerse; });
   // Nós vizinhos nunca colam: separação mínima empurrando para a direita,
-  // sem inverter a ordem.
+  // sem inverter a ordem dos versículos.
   for (let i = 1; i < nodeList.length; i += 1) {
-    if (nodeList[i].x < nodeList[i - 1].x + 30) nodeList[i].x = nodeList[i - 1].x + 30;
+    if (nodeList[i].x < nodeList[i - 1].x + 26) nodeList[i].x = nodeList[i - 1].x + 26;
   }
-  const width = Math.max(720, (nodeList.at(-1)?.x || left) + nodeW + 84);
+  const width = Math.max(720, (nodeList.at(-1)?.x || left) + nodeW + 70);
+  flows.forEach((f) => { f.h = Math.max(1.5, f.count * unit); });
 
-  const predecessors = new Map();
+  const outgoing = new Map(nodeList.map((n) => [n.key, []]));
+  const incoming = new Map(nodeList.map((n) => [n.key, []]));
   flows.forEach((f) => {
-    if (!predecessors.has(f.to.key)) predecessors.set(f.to.key, []);
-    predecessors.get(f.to.key).push(f);
+    outgoing.get(f.from.key).push(f);
+    incoming.get(f.to.key).push(f);
   });
-  const ordered = [...flows].sort((a, b) => a.from.x - b.from.x || b.count - a.count);
-  let unit = baseUnit;
-  let ymax = top;
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const gap = unit >= 9 ? 3 : 2;
-    const placed = [];
-    let fits = true;
-    for (const f of ordered) {
-      f.h = Math.max(2, f.count * unit);
-      const x0 = f.from.x;
-      const x1 = f.to.x;
-      const overlap = placed.filter((p) => p.from.x < x1 - 2 && x0 < p.to.x - 2);
-      const preds = predecessors.get(f.from.key) || [];
-      const pref = preds.length
-        ? preds.reduce((sum, p) => sum + p.y * p.count, 0)
-          / preds.reduce((sum, p) => sum + p.count, 0)
-        : top;
-      const candidates = new Set([top, pref]);
-      overlap.forEach((p) => {
-        candidates.add(p.y + p.h + gap);
-        candidates.add(p.y - gap - f.h);
-      });
-      let best = null;
-      candidates.forEach((y) => {
-        if (y < top) return;
-        if (overlap.some((p) => y < p.y + p.h + gap && p.y < y + f.h + gap)) return;
-        const cost = Math.abs(y - pref) * 2 + y * 0.15;
-        if (!best || cost < best.cost) best = { cost, y };
-      });
-      if (!best) { fits = false; break; }
-      f.y = best.y;
-      placed.push(f);
-    }
-    ymax = flows.reduce((m, f) => Math.max(m, f.y + f.h), top);
-    if (fits && ymax <= top + 430) break;
-    unit *= 0.78;
-  }
+
+  // Segmentos: dentro de cada barra, os fluxos que saem (e os que chegam)
+  // empilham na ordem vertical do outro extremo — é isso que faz a banda
+  // afunilar e se dividir sem cruzar, como no diagrama de referência.
+  const computeSegments = () => {
+    nodeList.forEach((n) => {
+      let sy = 0;
+      [...outgoing.get(n.key)]
+        .sort((a, b) => (a.to.y + a.to.h / 2) - (b.to.y + b.to.h / 2))
+        .forEach((f) => { f.sy = sy; sy += f.h; });
+      let ty = 0;
+      [...incoming.get(n.key)]
+        .sort((a, b) => (a.from.y + a.from.h / 2) - (b.from.y + b.from.h / 2))
+        .forEach((f) => { f.ty = ty; ty += f.h; });
+    });
+  };
+
+  // Posição inicial alinhada aos segmentos: fluxo longo fica no topo da
+  // barra e divisão curta desce por baixo (como na referência: 1:3, 1:6,
+  // 1:9... em cadeia abaixo da banda principal de 1:1 para 2:4).
+  nodeList.forEach((n) => { n.y = top; });
+  const initialSegments = () => {
+    nodeList.forEach((n) => {
+      let sy = 0;
+      [...outgoing.get(n.key)]
+        .sort((a, b) => (b.to.x - b.from.x) - (a.to.x - a.from.x) || b.count - a.count)
+        .forEach((f) => { f.sy = sy; sy += f.h; });
+      let ty = 0;
+      [...incoming.get(n.key)]
+        .sort((a, b) => (a.to.x - a.from.x) - (b.to.x - b.from.x) || b.count - a.count)
+        .forEach((f) => { f.ty = ty; ty += f.h; });
+    });
+  };
+  initialSegments();
   nodeList.forEach((n) => {
-    const out = flows.filter((f) => f.from === n);
-    const incoming = flows.filter((f) => f.to === n);
-    const anchor = out.length ? out : incoming;
-    n.y = anchor.length ? Math.min(...anchor.map((f) => f.y)) : top;
-    n.h = Math.max(4, n.value * unit);
+    const inc = incoming.get(n.key);
+    if (!inc.length) { n.y = top; return; }
+    const total = inc.reduce((sum, f) => sum + f.count, 0) || 1;
+    const desired = inc.reduce(
+      (sum, f) => sum + f.count * (f.from.y + f.sy - f.ty), 0) / total;
+    n.y = Math.max(top, desired);
   });
+
+  // Relaxamento (comportamento do d3-sankey/SankeyMATIC, algoritmo
+  // próprio): cada barra é puxada para alinhar os segmentos que chegam e
+  // que saem; barras próximas no x não se sobrepõem no y.
+  const resolveCollisions = () => {
+    for (let i = 0; i < nodeList.length; i += 1) {
+      const a = nodeList[i];
+      for (let j = i + 1; j < nodeList.length; j += 1) {
+        const b = nodeList[j];
+        if (b.x - a.x >= 36) break;
+        const overlap = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) + 2;
+        if (overlap <= 0) continue;
+        const upper = a.y <= b.y ? a : b;
+        const lower = upper === a ? b : a;
+        const upMove = Math.min(overlap / 2, Math.max(0, upper.y - top));
+        upper.y -= upMove;
+        lower.y += overlap - upMove;
+      }
+    }
+  };
+  for (let iter = 0; iter < 28; iter += 1) {
+    computeSegments();
+    const alpha = 0.32 * Math.pow(0.94, iter);
+    nodeList.forEach((n) => {
+      const desires = [];
+      const inc = incoming.get(n.key);
+      if (inc.length) {
+        const total = inc.reduce((sum, f) => sum + f.count, 0) || 1;
+        desires.push(inc.reduce(
+          (sum, f) => sum + f.count * (f.from.y + f.sy + f.h / 2 - (f.ty + f.h / 2)), 0) / total);
+      }
+      const out = outgoing.get(n.key);
+      if (out.length) {
+        const total = out.reduce((sum, f) => sum + f.count, 0) || 1;
+        desires.push(out.reduce(
+          (sum, f) => sum + f.count * (f.to.y + f.ty + f.h / 2 - (f.sy + f.h / 2)), 0) / total);
+      }
+      if (!desires.length) return;
+      const desired = desires.reduce((a, b) => a + b, 0) / desires.length;
+      n.y = Math.max(top, n.y + (desired - n.y) * alpha);
+    });
+    resolveCollisions();
+  }
+  computeSegments();
+  const ymax = nodeList.reduce((m, n) => Math.max(m, n.y + n.h), top);
   // Régua de capítulos: x do primeiro versículo de cada capítulo,
   // acompanhando o empurrão dos nós para não desencontrar do diagrama.
   const chapterTicks = [];
@@ -324,32 +374,34 @@ export function renderSankeyTab(container, opts = {}) {
 
     const flowPaths = layout.flows.map((f) => {
       const x0 = f.from.x + layout.nodeW;
-      const x1 = Math.max(x0 + 8, f.to.x);
-      const d = `M ${x0} ${f.y} L ${x1} ${f.y} L ${x1} ${f.y + f.h} L ${x0} ${f.y + f.h} Z`;
-      const opacity = flowActive(f)
-        ? (hasSelection ? 0.9 : 0.16 + (f.count / 20) * 0.62)
-        : 0.05;
+      const x1 = Math.max(x0 + 10, f.to.x);
+      const mx = (x0 + x1) / 2;
+      const sy = f.from.y + (f.sy || 0);
+      const ty = f.to.y + (f.ty || 0);
+      const d = `M ${x0} ${sy} C ${mx} ${sy}, ${mx} ${ty}, ${x1} ${ty}`
+        + ` L ${x1} ${ty + f.h} C ${mx} ${ty + f.h}, ${mx} ${sy + f.h}, ${x0} ${sy + f.h} Z`;
+      const opacity = flowActive(f) ? (hasSelection ? 0.72 : 0.42) : 0.05;
       const title = `${refLabel(f.startCap, f.startVer, true)}–${refLabel(f.endCap, f.endVer)}`
         + ` → ${f.to.isEnd ? 'fim' : refLabel(f.nextCap, f.nextVer, true)}: ${f.count} de 20 traduções`;
-      return `<path class="sk-flow" data-sk-flow="${f.id}" d="${d}" fill="${FLOW_COLOR}" opacity="${opacity.toFixed(2)}" stroke="var(--bg-app, #f7f5f0)" stroke-width="0.7"><title>${escapeHtml(title)}</title></path>`;
+      return `<path class="sk-flow" data-sk-flow="${f.id}" d="${d}" fill="${f.from.color}" opacity="${opacity}"><title>${escapeHtml(title)}</title></path>`;
     }).join('');
-    let lastLabelX = -999;
-    let labelRow = 0;
     const nodeRects = layout.nodes.map((n) => {
-      const showLabel = n.isEnd || n.value >= 3 || n.key === state.selectedNode
-        || layout.nodes.length <= 40;
+      const showLabel = n.isEnd || n.value >= 2 || n.key === state.selectedNode
+        || layout.nodes.length <= 60;
       let label = '';
       if (showLabel) {
-        labelRow = n.x - lastLabelX < 46 ? labelRow + 1 : 0;
-        lastLabelX = n.x;
-        const ly = Math.max(30, n.y - 6 - (labelRow % 3) * 13);
-        label = `<text class="sk-label" x="${n.x + layout.nodeW + 3}" y="${ly}">${escapeHtml(n.isEnd ? 'fim' : refLabel(n.cap, n.ver))}</text>`;
+        const text = n.isEnd ? 'fim' : refLabel(n.cap, n.ver);
+        const w = text.length * 6.4 + 8;
+        const cx = n.x + layout.nodeW / 2;
+        const cy = n.y + n.h / 2;
+        label = `<g pointer-events="none"><rect x="${(cx - w / 2).toFixed(1)}" y="${(cy - 8).toFixed(1)}" width="${w.toFixed(1)}" height="16" rx="4" fill="#ffffff" opacity="0.82"/>`
+          + `<text class="sk-label" x="${cx}" y="${(cy + 3.5).toFixed(1)}" text-anchor="middle">${escapeHtml(text)}</text></g>`;
       }
       const title = n.isEnd
         ? `Fim de ${bookMeta().name}: ${n.inSum} de 20 traduções`
         : `${nodeLabel(n)}: título de seção em ${n.outSum} de 20 traduções`;
       return `<g class="sk-node" data-sk-node="${escapeHtml(n.key)}" opacity="${nodeActive(n) ? 1 : 0.25}">`
-        + `<rect x="${n.x}" y="${n.y}" width="${layout.nodeW}" height="${n.h}" rx="2" fill="${NODE_COLOR}"><title>${escapeHtml(title)}</title></rect>`
+        + `<rect x="${n.x}" y="${n.y}" width="${layout.nodeW}" height="${n.h}" rx="1.5" fill="${n.color}"><title>${escapeHtml(title)}</title></rect>`
         + `${label}</g>`;
     }).join('');
     const tickStep = layout.chapterTicks.length > 40 ? 5 : layout.chapterTicks.length > 20 ? 2 : 1;
