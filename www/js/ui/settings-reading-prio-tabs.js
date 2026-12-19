@@ -156,113 +156,20 @@ export function createReadingPrioDataTabs({
   // ABA 1: LEITURA
   // ==========================================================================
   function renderReadingTab() {
+    // Texto (tema, fonte, espaçamento, justificado e informações nas
+    // palavras) mora só no menu ⋮ do leitor — pedido do Fabio em
+    // 18/12/2026: "pode tirar texto da configuração geral, pois ela já
+    // está no menu dos três pontos". As preferências salvas continuam
+    // as mesmas; aqui fica só o que não é texto do ⋮.
     const prefs = store.getPrefs();
     const sortBy = prefs.bibleSortBy === 'title' ? 'title' : 'abbr';
-    const curLineHeight = Number(prefs.lineHeight) || 1.72;
-    const showLemma = prefs.showLemma !== false;
-    const showTranslit = prefs.showTranslit !== false;
-    const showGloss = prefs.showGloss !== false;
-    const showLexCodes = prefs.showLexCodes !== false;
-    const showFootnotes = prefs.showFootnotes !== false;
     const showBookIntro = prefs.showBookIntro !== false;
     const showVerseBadges = prefs.showVerseBadges !== false;
 
-    const themes = [
-      { id: 'paper', label: 'Papel' },
-      { id: 'light', label: 'Claro' },
-      { id: 'sepia', label: 'Sépia' },
-      { id: 'dark', label: 'Noturno' }
-    ];
-
-    const lineHeights = [
-      { val: 1.55, label: 'Compacto' },
-      { val: 1.72, label: 'Confortável' },
-      { val: 1.95, label: 'Amplo' }
-    ];
-
-    const isLhSelected = (v) => Math.abs(curLineHeight - v) < 0.08;
-
     modal.body.innerHTML = `
       <div class="settings-card">
-        <div class="row-title" style="margin-bottom:8px;">Tema de leitura</div>
-        <div class="theme-grid">
-          ${themes.map((t) => `
-            <button type="button" class="theme-chip ${prefs.theme === t.id ? 'active' : ''}" data-set-theme="${t.id}">
-              ${t.label}
-            </button>
-          `).join('')}
-        </div>
-      </div>
-
-      <div class="settings-card">
-        <div class="section-label">Tipografia e proporção</div>
-        <div class="setting-row">
-          <span>Tamanho da fonte</span>
-          <div class="cfg-font-stepper">
-            <button type="button" class="secondary-btn" id="btn-font-dec" style="min-width:38px;">A-</button>
-            <span class="cfg-font-val">${prefs.fontSize}px</span>
-            <button type="button" class="secondary-btn" id="btn-font-inc" style="min-width:38px;">A+</button>
-          </div>
-        </div>
-        <div class="setting-row">
-          <span>Família da fonte</span>
-          <div class="cfg-segmented">
-            <button type="button" class="cfg-seg-btn${prefs.fontFamily === 'serif' ? ' is-active' : ''}" data-set-font="serif">Serifa</button>
-            <button type="button" class="cfg-seg-btn${prefs.fontFamily === 'sans' ? ' is-active' : ''}" data-set-font="sans">Sem serifa</button>
-          </div>
-        </div>
-        <div class="setting-row">
-          <span>Espaçamento entre linhas</span>
-          <div class="cfg-segmented">
-            ${lineHeights.map((lh) => `
-              <button type="button" class="cfg-seg-btn${isLhSelected(lh.val) ? ' is-active' : ''}" data-set-lh="${lh.val}">
-                ${lh.label}
-              </button>
-            `).join('')}
-          </div>
-        </div>
-        <div class="setting-row">
-          <label for="chk-justify" style="cursor:pointer;">Texto justificado</label>
-          <input type="checkbox" class="cfg-switch" id="chk-justify" ${prefs.justifyText ? 'checked' : ''} />
-        </div>
-      </div>
-
-      <div class="settings-card">
-        <div class="section-label" style="margin-bottom:8px;">Informações nas palavras (empilhadas abaixo)</div>
-        <div class="cfg-grid-2">
-          <div class="cfg-switch-row">
-            <label for="chk-strongs">Códigos Strong</label>
-            <input type="checkbox" class="cfg-switch" id="chk-strongs" ${prefs.showStrongs ? 'checked' : ''} />
-          </div>
-          <div class="cfg-switch-row">
-            <label for="chk-morph">Morfologia</label>
-            <input type="checkbox" class="cfg-switch" id="chk-morph" ${prefs.showMorph ? 'checked' : ''} />
-          </div>
-          <div class="cfg-switch-row">
-            <label for="chk-lemma">Lema / Raiz</label>
-            <input type="checkbox" class="cfg-switch" id="chk-lemma" ${showLemma ? 'checked' : ''} />
-          </div>
-          <div class="cfg-switch-row">
-            <label for="chk-translit">Transliteração / Fonética</label>
-            <input type="checkbox" class="cfg-switch" id="chk-translit" ${showTranslit ? 'checked' : ''} />
-          </div>
-          <div class="cfg-switch-row">
-            <label for="chk-gloss">Tradução / Glosa</label>
-            <input type="checkbox" class="cfg-switch" id="chk-gloss" ${showGloss ? 'checked' : ''} />
-          </div>
-          <div class="cfg-switch-row">
-            <label for="chk-lex-codes">Códigos léxicos (LN, BDB, TWOT, GK)</label>
-            <input type="checkbox" class="cfg-switch" id="chk-lex-codes" ${showLexCodes ? 'checked' : ''} />
-          </div>
-          <div class="cfg-switch-row">
-            <label for="chk-footnotes">Notas de rodapé</label>
-            <input type="checkbox" class="cfg-switch" id="chk-footnotes" ${showFootnotes ? 'checked' : ''} />
-          </div>
-        </div>
-      </div>
-
-      <div class="settings-card">
         <div class="section-label">Estudo e exibição do texto</div>
+        <p class="row-sub" style="margin:4px 0 8px;">Tema, tamanho e família da fonte, espaçamento, texto justificado e informações nas palavras ficam no menu ⋮ do leitor.</p>
         <div class="setting-row">
           <span>Organizar módulos por</span>
           <div class="cfg-segmented">
@@ -281,75 +188,11 @@ export function createReadingPrioDataTabs({
       </div>
     `;
 
-    modal.body.querySelectorAll('[data-set-theme]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        store.updatePrefs({ theme: btn.dataset.setTheme });
-        renderReadingTab();
-      });
-    });
-
     modal.body.querySelectorAll('[data-set-bible-sort]').forEach((btn) => {
       btn.addEventListener('click', () => {
         store.updatePrefs({ bibleSortBy: btn.dataset.setBibleSort });
         renderReadingTab();
       });
-    });
-
-    modal.body.querySelector('#btn-font-dec')?.addEventListener('click', () => {
-      store.updatePrefs({ fontSize: Math.max(14, prefs.fontSize - 1) });
-      renderReadingTab();
-    });
-
-    modal.body.querySelector('#btn-font-inc')?.addEventListener('click', () => {
-      store.updatePrefs({ fontSize: Math.min(32, prefs.fontSize + 1) });
-      renderReadingTab();
-    });
-
-    modal.body.querySelectorAll('[data-set-font]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        store.updatePrefs({ fontFamily: btn.dataset.setFont });
-        renderReadingTab();
-      });
-    });
-
-    modal.body.querySelectorAll('[data-set-lh]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const nextLh = Number(btn.dataset.setLh) || 1.72;
-        store.updatePrefs({ lineHeight: nextLh });
-        renderReadingTab();
-      });
-    });
-
-    modal.body.querySelector('#chk-justify')?.addEventListener('change', (ev) => {
-      store.updatePrefs({ justifyText: Boolean(ev.target.checked) });
-    });
-
-    modal.body.querySelector('#chk-strongs')?.addEventListener('change', (ev) => {
-      store.updatePrefs({ showStrongs: Boolean(ev.target.checked) });
-    });
-
-    modal.body.querySelector('#chk-morph')?.addEventListener('change', (ev) => {
-      store.updatePrefs({ showMorph: Boolean(ev.target.checked) });
-    });
-
-    modal.body.querySelector('#chk-lemma')?.addEventListener('change', (ev) => {
-      store.updatePrefs({ showLemma: Boolean(ev.target.checked) });
-    });
-
-    modal.body.querySelector('#chk-translit')?.addEventListener('change', (ev) => {
-      store.updatePrefs({ showTranslit: Boolean(ev.target.checked) });
-    });
-
-    modal.body.querySelector('#chk-gloss')?.addEventListener('change', (ev) => {
-      store.updatePrefs({ showGloss: Boolean(ev.target.checked) });
-    });
-
-    modal.body.querySelector('#chk-lex-codes')?.addEventListener('change', (ev) => {
-      store.updatePrefs({ showLexCodes: Boolean(ev.target.checked) });
-    });
-
-    modal.body.querySelector('#chk-footnotes')?.addEventListener('change', (ev) => {
-      store.updatePrefs({ showFootnotes: Boolean(ev.target.checked) });
     });
 
     modal.body.querySelector('#chk-book-intro')?.addEventListener('change', (ev) => {
