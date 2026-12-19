@@ -1433,6 +1433,9 @@ export async function openVerseActionsMenu({
       <button type="button" class="vam-item" data-vam-act="perguntas-traducao">
         <span>Perguntas de tradução</span>
       </button>
+      <button type="button" class="vam-item" data-vam-act="at-lxx-nt">
+        <span>AT × LXX × NT</span>
+      </button>
       <button type="button" class="vam-item" data-vam-act="rede-catena">
         <span>Rede da Catena</span>
       </button>
@@ -1582,7 +1585,7 @@ export async function openVerseActionsMenu({
           initialBook: book, initialChapter: chapter, initialVerse: verse
         }
       }));
-    } else if (act === 'variantes-impacto' || act === 'perguntas-traducao') {
+    } else if (act === 'variantes-impacto' || act === 'perguntas-traducao' || act === 'at-lxx-nt') {
       window.dispatchEvent(new CustomEvent('app:open-exegesis', {
         detail: { initialTab: act, book, chapter, verse }
       }));

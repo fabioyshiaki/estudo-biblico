@@ -491,7 +491,8 @@ async function runStartupPreflightOnce(hooks) {
     ['study', 'Exegese · Estudo'],
     ['lousa-caneta', 'Exegese · Lousa Caneta'],
     ['raizes-jogos', 'Exegese · Raízes e Jogos'],
-    ['tempos-aspecto', 'Exegese · Tempos e Aspecto']
+    ['tempos-aspecto', 'Exegese · Tempos e Aspecto'],
+    ['at-lxx-nt', 'Exegese · AT × LXX × NT']
   ]) nav(label, () => hooks.openExegesis(tab));
   for (const [tab, label] of [
     ['words', 'Estúdio Visual · Palavras e Nuvem'],
