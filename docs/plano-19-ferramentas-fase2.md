@@ -31,7 +31,7 @@
 | 2 | **Lote 9** | `N29` | **Audiolivro Contínuo + Temporizador de Sono + Destaque** | Player TTS (`tts-player-bar.js`) + Bíblia + Biblioteca | `tts-service.js`, `cloud-tts-client.js` | `[x]` | `dc6dfdf` |
 | 3 | **Lote 9** | `N28` | **Lousa Livre para Caneta Stylus** | Exegese → `Lousa Caneta` (+ botão inserir no Estudo) | `exegesis-markup-engine.js`, IndexedDB | `[x]` | `7a6ec80` |
 | 4 | **Lote 10** | `N2` | **Hapax e Vocabulário Exclusivo** | Estúdio Visual → `Hapax e Exclusivos` | `macula_bible.db`, `LXXMorfologia`, LSJ | `[x]` | `57c75de` |
-| 5 | **Lote 10** | `N3` | **Raízes e Jogos de Palavras (*Paronomásia*)** | Exegese → `Raízes e Jogos` | `macula_bible.db` + motor de N2 | `[ ]` | — |
+| 5 | **Lote 10** | `N3` | **Raízes e Jogos de Palavras (*Paronomásia*)** | Exegese → `Raízes e Jogos` | `macula_bible.db` + motor de N2 | `[x]` | `362cbdf` |
 | 6 | **Lote 10** | `N5` | **Tempos Verbais e Aspecto** | Exegese → `Tempos e Aspecto` | `macula_bible.db` (morfologia) | `[ ]` | — |
 | 7 | **Lote 10** | `N1` | **Hebraico × Septuaginta × NT** | Exegese → `AT × LXX × NT` (+ ⋮ do versículo) | `macula_bible.db`, `LXXMorfologia`, Xrefs | `[ ]` | — |
 | 8 | **Lote 10** | `N6` | **Alusões e Ecos Lexicais** | Estúdio Visual → `Ecos Lexicais` (+ ⋮ do versículo) | `macula_bible.db`, `LXXMorfologia` | `[ ]` | — |
