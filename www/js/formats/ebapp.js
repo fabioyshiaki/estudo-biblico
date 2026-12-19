@@ -50,7 +50,8 @@ export const EBAPP_SPECS = Object.freeze({
   'moedas-fotos-museus': { fileName: 'MoedasFotosMuseus.ebapp', abbr: 'MoedasFotos', rotulo: 'o módulo de moedas, fotos históricas e objetos de museus' },
   'lxx-morfologia': { fileName: 'LXXMorfologia.ebapp', abbr: 'LXXMorph', rotulo: 'o módulo de morfologia da Septuaginta de Rahlfs (lxx-morph)' },
   'christian-pure': { fileName: 'ChristianPure.ebapp', abbr: 'ChristianPure', rotulo: 'o módulo Christian Pure (céu de Jerusalém, Páscoa, eventos naturais, autoria, frases, cópias do NT e monte Sinai)' },
-  'sankey-secoes': { fileName: 'SankeySecoes.ebapp', abbr: 'SankeySecoes', rotulo: 'o módulo do Sankey de Seções (perícopes)' }
+  'sankey-secoes': { fileName: 'SankeySecoes.ebapp', abbr: 'SankeySecoes', rotulo: 'o módulo do Sankey de Seções (perícopes)' },
+  'pericopes-pt': { fileName: 'PericopesPT.ebapp', abbr: 'PericopesPT', rotulo: 'o módulo de períopes traduzidas (BSB + UST + Clássicas PT)' }
 });
 
 export function ebappMissingMessage(id) {

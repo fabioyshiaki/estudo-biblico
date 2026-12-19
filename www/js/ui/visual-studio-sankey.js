@@ -13,6 +13,7 @@
 
 import { mountEbAppGate } from '../formats/ebapp.js';
 import { loadSankeySecoes, clearSankeySecoesCache } from '../formats/sankey-secoes-service.js';
+import { loadPericopesPt, clearPericopesPtCache, pericopesAtVerse } from '../formats/pericopes-pt-service.js';
 import { CANON_BOOKS, getBookMeta, getChapterMaxVerse } from '../core/canon.js';
 import { escapeHtml, formatIntBr } from './visual-studio-renderers.js';
 
@@ -38,10 +39,21 @@ function ensureStyles() {
     .sk-field { display: flex; flex-direction: column; gap: 4px; }
     .sk-field span { font-size: 11.5px; font-weight: 700; color: var(--text-muted, #626d7a);
       text-transform: uppercase; letter-spacing: .04em; }
-    .sk-scroll { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch;
+    .sk-scroll { overflow: hidden; touch-action: none; position: relative;
       border: 1px solid var(--border, rgba(0,0,0,.14)); border-radius: 10px;
-      background: var(--bg-app, #f7f5f0); }
-    .sk-scroll svg { display: block; }
+      background: var(--bg-app, #f7f5f0); cursor: grab; }
+    .sk-scroll:active { cursor: grabbing; }
+    .sk-scroll svg { display: block; transform-origin: 0 0; }
+    .sk-zoom { position: absolute; right: 8px; top: 8px; z-index: 3; display: flex; gap: 4px; }
+    .sk-zoom button { width: 34px; height: 34px; border-radius: 999px; font-size: 16px;
+      border: 1px solid var(--border, rgba(0,0,0,.18)); background: var(--bg-card, #fff);
+      color: var(--text, #1f242b); cursor: pointer; }
+    .sk-fontes { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .sk-fonte { display: inline-flex; gap: 5px; align-items: center; padding: 5px 10px;
+      border-radius: 999px; border: 1px solid var(--border, rgba(0,0,0,.18));
+      font-size: 12px; cursor: pointer; }
+    .sk-fonte.on { background: var(--accent-soft, #e3ecf7); border-color: var(--accent, #4e79a7);
+      color: var(--accent, #33506e); font-weight: 700; }
     .sk-flow { cursor: pointer; }
     .sk-node { cursor: pointer; }
     .sk-axis { font-size: 10px; fill: var(--text-muted, #626d7a);
@@ -75,7 +87,7 @@ function ensureStyles() {
  *  - a barra do nó tem a altura do consenso naquele versículo.
  * Nenhum código do SankeyMATIC/d3 foi copiado; algoritmo próprio.
  */
-export function buildSankeyLayout(bookData, { minCount = 1, pxVerse = 2.2, unit = 11 } = {}) {
+export function buildSankeyLayout(bookData, { minCount = 1, pxVerse = 2.2, unit = 11, totalVotes = 20 } = {}) {
   const bookId = bookData.id || 1;
   const chapters = getBookMeta(bookId)?.chapters || 0;
   const cum = [0];
@@ -83,7 +95,7 @@ export function buildSankeyLayout(bookData, { minCount = 1, pxVerse = 2.2, unit 
   const totalVerses = cum[chapters] || 1;
   const verseIndex = (cap, ver) => (cum[Math.min(cap, chapters) - 1] || 0) + ver - 1;
 
-  const rows = (bookData.fluxos || []).filter((r) => r[6] >= minCount);
+  const rows = (bookData.fluxos || []).filter((r) => r[7] || r[6] >= minCount);
   const nodes = new Map();
   const nodeFor = (cap, ver, isEnd) => {
     const key = isEnd ? 'fim' : `${cap}:${ver}`;
@@ -103,7 +115,7 @@ export function buildSankeyLayout(bookData, { minCount = 1, pxVerse = 2.2, unit 
     return {
       id: i, from, to, count: r[6],
       startCap: r[0], startVer: r[1], endCap: r[2], endVer: r[3],
-      nextCap: r[4], nextVer: r[5], y: 0, h: 0
+      nextCap: r[4], nextVer: r[5], fonte: r[7] || 'consenso', y: 0, h: 0
     };
   });
   const nodeList = [...nodes.values()].sort((a, b) => a.vi - b.vi);
@@ -147,74 +159,17 @@ export function buildSankeyLayout(bookData, { minCount = 1, pxVerse = 2.2, unit 
     });
   };
 
-  // Posição inicial alinhada aos segmentos: fluxo longo fica no topo da
-  // barra e divisão curta desce por baixo (como na referência: 1:3, 1:6,
-  // 1:9... em cadeia abaixo da banda principal de 1:1 para 2:4).
-  nodeList.forEach((n) => { n.y = top; });
-  const initialSegments = () => {
-    nodeList.forEach((n) => {
-      let sy = 0;
-      [...outgoing.get(n.key)]
-        .sort((a, b) => (b.to.x - b.from.x) - (a.to.x - a.from.x) || b.count - a.count)
-        .forEach((f) => { f.sy = sy; sy += f.h; });
-      let ty = 0;
-      [...incoming.get(n.key)]
-        .sort((a, b) => (a.to.x - a.from.x) - (b.to.x - b.from.x) || b.count - a.count)
-        .forEach((f) => { f.ty = ty; ty += f.h; });
-    });
-  };
-  initialSegments();
+  // Faixa horizontal compacta, como no original do OpenBible (captura do
+  // Fabio em Mateus, 18/12/2026): barra principal alinhada no TOPO da
+  // faixa, com altura = consenso; só a divisão menor (1-2 traduções)
+  // desce por baixo da faixa, em cadeia. Sem relaxamento: era ele que
+  // espalhava as barras na vertical e fazia as bandas virarem
+  // montanhas e vales no aplicativo.
+  const bandH = totalVotes * unit;
+  const minorBelow = totalVotes * 0.12;
   nodeList.forEach((n) => {
-    const inc = incoming.get(n.key);
-    if (!inc.length) { n.y = top; return; }
-    const total = inc.reduce((sum, f) => sum + f.count, 0) || 1;
-    const desired = inc.reduce(
-      (sum, f) => sum + f.count * (f.from.y + f.sy - f.ty), 0) / total;
-    n.y = Math.max(top, desired);
+    n.y = n.value > minorBelow ? top : top + bandH + 16;
   });
-
-  // Relaxamento (comportamento do d3-sankey/SankeyMATIC, algoritmo
-  // próprio): cada barra é puxada para alinhar os segmentos que chegam e
-  // que saem; barras próximas no x não se sobrepõem no y.
-  const resolveCollisions = () => {
-    for (let i = 0; i < nodeList.length; i += 1) {
-      const a = nodeList[i];
-      for (let j = i + 1; j < nodeList.length; j += 1) {
-        const b = nodeList[j];
-        if (b.x - a.x >= 36) break;
-        const overlap = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) + 2;
-        if (overlap <= 0) continue;
-        const upper = a.y <= b.y ? a : b;
-        const lower = upper === a ? b : a;
-        const upMove = Math.min(overlap / 2, Math.max(0, upper.y - top));
-        upper.y -= upMove;
-        lower.y += overlap - upMove;
-      }
-    }
-  };
-  for (let iter = 0; iter < 28; iter += 1) {
-    computeSegments();
-    const alpha = 0.32 * Math.pow(0.94, iter);
-    nodeList.forEach((n) => {
-      const desires = [];
-      const inc = incoming.get(n.key);
-      if (inc.length) {
-        const total = inc.reduce((sum, f) => sum + f.count, 0) || 1;
-        desires.push(inc.reduce(
-          (sum, f) => sum + f.count * (f.from.y + f.sy + f.h / 2 - (f.ty + f.h / 2)), 0) / total);
-      }
-      const out = outgoing.get(n.key);
-      if (out.length) {
-        const total = out.reduce((sum, f) => sum + f.count, 0) || 1;
-        desires.push(out.reduce(
-          (sum, f) => sum + f.count * (f.to.y + f.ty + f.h / 2 - (f.sy + f.h / 2)), 0) / total);
-      }
-      if (!desires.length) return;
-      const desired = desires.reduce((a, b) => a + b, 0) / desires.length;
-      n.y = Math.max(top, n.y + (desired - n.y) * alpha);
-    });
-    resolveCollisions();
-  }
   computeSegments();
   const ymax = nodeList.reduce((m, n) => Math.max(m, n.y + n.h), top);
   // Régua de capítulos: x do primeiro versículo de cada capítulo,
@@ -246,14 +201,26 @@ export function renderSankeyTab(container, opts = {}) {
     syncTopControls = null,
     onNavigateVerse = null
   } = opts || {};
+  const FONTES_KEY = 'go_bible_sankey_fontes_v1';
+  const loadFontes = () => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(FONTES_KEY) || 'null');
+      if (Array.isArray(raw) && raw.length) return raw;
+    } catch (err) { /* padrão abaixo */ }
+    return ['consenso', 'bsb'];
+  };
   const state = {
     bookId: initialBook >= 1 && initialBook <= 66 ? initialBook : 1,
     minCount: 1,
     scale: 'normal',
     selectedNode: '',
-    selectedFlow: -1
+    selectedFlow: -1,
+    fontes: loadFontes(),
+    view: { k: 1, x: 0, y: 0 }
   };
   let data = null;
+  let pericopes = null;
+  let pericopesMissing = false;
   let destroyed = false;
 
   const bookMeta = () => getBookMeta(state.bookId);
@@ -271,7 +238,19 @@ export function renderSankeyTab(container, opts = {}) {
     const scaleOptions = Object.entries(SCALES)
       .map(([id, s]) => `<option value="${id}"${id === state.scale ? ' selected' : ''}>${s.label}</option>`)
       .join('');
-    return `<div class="sk-controls">
+    const fonteDefs = [
+      ['consenso', 'Consenso OpenBible', '20 traduções'],
+      ['bsb', 'BSB traduzida', pericopes ? `${formatIntBr((pericopes.fontes || []).find((f) => f.id === 'bsb')?.total || 0)} títulos` : 'módulo de períopes'],
+      ['ust', 'UST traduzida', pericopes ? `${formatIntBr((pericopes.fontes || []).find((f) => f.id === 'ust')?.total || 0)} títulos` : 'módulo de períopes'],
+      ['classicas', 'Perícopes Clássicas PT', pericopes ? `${formatIntBr((pericopes.fontes || []).find((f) => f.id === 'classicas')?.total || 0)} títulos` : 'módulo de períopes']
+    ];
+    const fontesHtml = fonteDefs.map(([id, rotulo, contagem]) => {
+      const on = state.fontes.includes(id);
+      return `<button type="button" class="sk-fonte${on ? ' on' : ''}" data-sk-fonte="${id}" aria-pressed="${on}">${on ? '✓ ' : ''}${rotulo} <span style="opacity:.75">· ${contagem}</span></button>`;
+    }).join('');
+    return `<div class="sk-field" style="margin-bottom:10px;"><span>Fontes de períopes no gráfico</span>
+      <div class="sk-fontes">${fontesHtml}</div></div>
+    <div class="sk-controls">
       <label class="sk-field"><span>Livro</span>
         <select class="vs-select" data-sk-book="1">${bookOptions}</select></label>
       <label class="sk-field"><span>Mínimo de traduções por seção</span>
@@ -282,6 +261,20 @@ export function renderSankeyTab(container, opts = {}) {
   }
 
   function bindControls(root) {
+    root.querySelectorAll('[data-sk-fonte]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const id = el.getAttribute('data-sk-fonte');
+        const next = state.fontes.includes(id)
+          ? state.fontes.filter((f) => f !== id) : [...state.fontes, id];
+        if (!next.length) return;
+        state.fontes = next;
+        try { localStorage.setItem(FONTES_KEY, JSON.stringify(next)); } catch (err) { /* sem salvar */ }
+        state.selectedNode = '';
+        state.selectedFlow = -1;
+        render();
+        notifyTop();
+      });
+    });
     root.querySelector('[data-sk-book]')?.addEventListener('change', (ev) => {
       state.bookId = Number(ev.target.value) || 1;
       state.selectedNode = '';
@@ -307,6 +300,16 @@ export function renderSankeyTab(container, opts = {}) {
     if (docked && typeof syncTopControls === 'function') syncTopControls({ rebuildDropdown: true });
   }
 
+  function titulosHtml(cap, ver) {
+    if (!pericopes) return '';
+    const fontes = state.fontes.filter((f) => f !== 'consenso');
+    const rows = pericopesAtVerse(pericopes, state.bookId, cap, ver, fontes);
+    if (!rows.length) return '';
+    const rotulos = { bsb: 'BSB traduzida', ust: 'UST traduzida', classicas: 'Perícopes Clássicas PT' };
+    return rows.map((r) => `<div class="sk-detail-row"><span>“<strong>${escapeHtml(r.titulo)}</strong>”
+      <span class="sk-muted">— ${rotulos[r.fonteId] || r.fonteId}${r.tituloOriginal && r.tituloOriginal !== r.titulo ? ` · original: ${escapeHtml(r.tituloOriginal)}` : ''}${r.paralelas ? ` · paralelas: ${escapeHtml(r.paralelas)}` : ''}</span></span></div>`).join('');
+  }
+
   function detailHtml(layout) {
     const openBtn = (cap, ver, label) => (onNavigateVerse
       ? `<button type="button" class="vs-chip-btn" data-sk-open="${cap}:${ver}">${label}</button>` : '');
@@ -318,8 +321,11 @@ export function renderSankeyTab(container, opts = {}) {
           : `a seção seguinte começa em ${refLabel(f.nextCap, f.nextVer, true)}`;
         return `<section class="vs-card"><div class="vs-card-head">
           <span class="vs-card-title">Seção ${refLabel(f.startCap, f.startVer, true)}–${refLabel(f.endCap, f.endVer)}</span></div>
-          <p class="sk-muted"><strong>${f.count} de 20 traduções</strong> têm exatamente esta seção
+          <p class="sk-muted">${f.fonte === 'consenso'
+            ? `<strong>${f.count} de 20 traduções</strong> têm exatamente esta seção`
+            : `Seção da fonte <strong>${{ bsb: 'BSB traduzida', ust: 'UST traduzida', classicas: 'Perícopes Clássicas PT' }[f.fonte] || f.fonte}</strong>`}
           (título em ${refLabel(f.startCap, f.startVer, true)}, fim em ${refLabel(f.endCap, f.endVer)}); ${nextTxt}.</p>
+          ${titulosHtml(f.startCap, f.startVer)}
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             ${openBtn(f.startCap, f.startVer, `Abrir ${refLabel(f.startCap, f.startVer, true)} na Bíblia`)}
             ${openBtn(f.endCap, f.endVer, `Abrir ${refLabel(f.endCap, f.endVer, true)} na Bíblia`)}
@@ -347,7 +353,7 @@ export function renderSankeyTab(container, opts = {}) {
           </div>`).join('');
         return `<section class="vs-card"><div class="vs-card-head">
           <span class="vs-card-title">${escapeHtml(title)}</span></div>
-          ${n.isEnd ? '' : `<div style="margin:4px 0 8px;">${openBtn(n.cap, n.ver, `Abrir ${nodeLabel(n)} na Bíblia`)}</div>`}
+          ${n.isEnd ? '' : `<div style="margin:4px 0 8px;">${openBtn(n.cap, n.ver, `Abrir ${nodeLabel(n)} na Bíblia`)}</div>${titulosHtml(n.cap, n.ver)}`}
           ${outRows}${inRows}</section>`;
       }
     }
@@ -356,13 +362,33 @@ export function renderSankeyTab(container, opts = {}) {
 
   function render() {
     if (!data || destroyed) return;
-    const bookData = (data.livros || []).find((b) => b.id === state.bookId)
+    const consensoBook = (data.livros || []).find((b) => b.id === state.bookId)
       || { id: state.bookId, fluxos: [] };
     const scale = SCALES[state.scale] || SCALES.normal;
-    const layout = buildSankeyLayout(bookData, {
-      minCount: state.minCount, pxVerse: scale.pxVerse, unit: scale.unit
+    const fluxos = [];
+    let totalVotes = 0;
+    if (state.fontes.includes('consenso')) {
+      totalVotes += 20;
+      (consensoBook.fluxos || []).forEach((r) => fluxos.push(r));
+    }
+    const periBook = pericopes && pericopes.livros
+      ? pericopes.livros[String(state.bookId)] : null;
+    state.fontes.filter((f) => f !== 'consenso').forEach((fonteId) => {
+      const rows = (periBook && periBook[fonteId]) || [];
+      if (!rows.length) return;
+      totalVotes += 1;
+      rows.forEach((r, i) => {
+        const next = rows[i + 1];
+        fluxos.push([r[0], r[1], r[2], r[3],
+          next ? next[0] : r[2], next ? next[1] : r[3], 1, fonteId]);
+      });
     });
-    const prevScroll = container.querySelector('[data-sk-scroll]')?.scrollLeft || 0;
+    if (!totalVotes) { totalVotes = 20; (consensoBook.fluxos || []).forEach((r) => fluxos.push(r)); }
+    const bookData = { id: state.bookId, fluxos };
+    const layout = buildSankeyLayout(bookData, {
+      minCount: state.minCount, pxVerse: scale.pxVerse,
+      unit: scale.unit * 20 / totalVotes, totalVotes
+    });
     const hasSelection = Boolean(state.selectedNode) || state.selectedFlow >= 0;
     const flowActive = (f) => !hasSelection
       || f.id === state.selectedFlow
@@ -390,7 +416,7 @@ export function renderSankeyTab(container, opts = {}) {
         || layout.nodes.length <= 60;
       let label = '';
       if (showLabel) {
-        const text = n.isEnd ? 'fim' : refLabel(n.cap, n.ver);
+        const text = n.isEnd ? 'fim' : refLabel(n.cap, n.ver, n === layout.nodes[0]);
         const w = text.length * 6.4 + 8;
         const cx = n.x + layout.nodeW / 2;
         const cy = n.y + n.h / 2;
@@ -417,11 +443,18 @@ export function renderSankeyTab(container, opts = {}) {
         <p class="sk-muted">Como 20 traduções inglesas dividem ${escapeHtml(bookMeta().name)} em seções (perícopes):
         a <strong>altura de cada barra</strong> é quantas traduções têm título de seção naquele versículo, e cada
         <strong>banda</strong> mostra onde a seção termina e onde começa a seguinte. Barras altas = consenso;
-        muitas bandas finas = divergência. ${formatIntBr(layout.flows.length)} seções distintas neste recorte
-        (${formatIntBr((bookData.fluxos || []).length)} no livro inteiro), ${formatIntBr(layout.nodes.length)} versículos com título.</p>
+        muitas bandas finas = divergência. ${formatIntBr(layout.flows.length)} seções neste recorte,
+        ${formatIntBr(layout.nodes.length)} versículos com título. Dê zoom com pinça ou nos botões e arraste para mover; toque numa barra ou banda para o detalhe.</p>
+        ${pericopesMissing && state.fontes.some((f) => f !== 'consenso')
+          ? '<p class="sk-muted"><strong>Falta o módulo de períopes traduzidas</strong> (PericopesPT.ebapp) no tablet: baixe o arquivo na conversa, mova para EstudoBiblico/Download e abra o aplicativo. Sem ele, o gráfico usa só o consenso OpenBible.</p>' : ''}
         ${docked ? '' : controlsHtml()}
-        <div class="sk-scroll" data-sk-scroll="1" style="margin-top:10px;">
-          <svg width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}"
+        <div class="sk-scroll" data-sk-scroll="1" style="margin-top:10px;height:${layout.height}px;">
+          <div class="sk-zoom">
+            <button type="button" data-sk-zoom-in="1" aria-label="Aproximar">+</button>
+            <button type="button" data-sk-zoom-out="1" aria-label="Afastar">−</button>
+            <button type="button" data-sk-zoom-reset="1" aria-label="Voltar ao tamanho normal">⟲</button>
+          </div>
+          <svg data-sk-svg="1" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}"
             role="img" aria-label="Diagrama de Sankey das seções de ${escapeHtml(bookMeta().name)}">
             ${chapterAxis}${flowPaths}${nodeRects}
           </svg>
@@ -434,11 +467,75 @@ export function renderSankeyTab(container, opts = {}) {
       <section class="vs-card"><div class="vs-card-title">Fonte e licença</div>
         <p class="sk-credit">Dados: OpenBible.info, “Bible Section (Pericopes) Sankey Diagrams”
         (openbible.info/labs/bible-section-sankeys), sob Creative Commons Attribution (CC BY);
-        reorganização compacta e rótulos em português para o Go Bible. Desenho com algoritmo próprio, inspirado no comportamento do SankeyMATIC (código aberto, licença ISC), sem código copiado. Módulo SankeySecoes.ebapp.</p>
+        reorganização compacta e rótulos em português para o Go Bible. Desenho com algoritmo próprio, inspirado no comportamento do SankeyMATIC (código aberto, licença ISC), sem código copiado. Módulo SankeySecoes.ebapp.
+        Títulos de perícope: BSB (Berean Standard Bible, domínio público) e UST (unfoldingWord, CC BY-SA 4.0) traduzidos para pt-BR no padrão ARC/contexto bíblico, mais as Perícopes Clássicas PT — módulo PericopesPT.ebapp; no gráfico, o consenso vale 20 votos e cada outra fonte vale 1.</p>
       </section>`;
 
     const scrollEl = container.querySelector('[data-sk-scroll]');
-    if (scrollEl && prevScroll) scrollEl.scrollLeft = prevScroll;
+    const svgEl = container.querySelector('[data-sk-svg]');
+    const applyView = () => {
+      if (svgEl) svgEl.style.transform = `translate(${state.view.x}px, ${state.view.y}px) scale(${state.view.k})`;
+    };
+    const clampView = () => {
+      const w = scrollEl ? scrollEl.clientWidth : 720;
+      state.view.k = Math.min(6, Math.max(0.35, state.view.k));
+      state.view.x = Math.min(40, Math.max(w - layout.width * state.view.k - 40, state.view.x));
+      state.view.y = Math.min(40, Math.max(layout.height - layout.height * state.view.k - 40, state.view.y));
+    };
+    clampView(); applyView();
+    const zoomBy = (factor) => {
+      const cx = (scrollEl ? scrollEl.clientWidth : 720) / 2;
+      const cy = layout.height / 2;
+      const k2 = Math.min(6, Math.max(0.35, state.view.k * factor));
+      state.view.x = cx - (cx - state.view.x) * (k2 / state.view.k);
+      state.view.y = cy - (cy - state.view.y) * (k2 / state.view.k);
+      state.view.k = k2;
+      clampView(); applyView();
+    };
+    container.querySelector('[data-sk-zoom-in]')?.addEventListener('click', () => zoomBy(1.35));
+    container.querySelector('[data-sk-zoom-out]')?.addEventListener('click', () => zoomBy(1 / 1.35));
+    container.querySelector('[data-sk-zoom-reset]')?.addEventListener('click', () => {
+      state.view = { k: 1, x: 0, y: 0 }; applyView();
+    });
+    if (scrollEl) {
+      const pointers = new Map();
+      let moved = false;
+      let pinchDist = 0;
+      scrollEl.addEventListener('pointerdown', (ev) => {
+        pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        moved = false;
+        if (pointers.size === 2) {
+          const [a, b] = [...pointers.values()];
+          pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+        }
+      });
+      scrollEl.addEventListener('pointermove', (ev) => {
+        const prev = pointers.get(ev.pointerId);
+        if (!prev) return;
+        const dx = ev.clientX - prev.x;
+        const dy = ev.clientY - prev.y;
+        pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        if (pointers.size === 2) {
+          const [a, b] = [...pointers.values()];
+          const dist = Math.hypot(a.x - b.x, a.y - b.y);
+          if (pinchDist > 0 && dist > 0) zoomBy(dist / pinchDist);
+          pinchDist = dist;
+          moved = true;
+        } else if (Math.abs(dx) + Math.abs(dy) > 0) {
+          if (Math.abs(dx) > 3 || Math.abs(dy) > 3) moved = true;
+          if (moved) {
+            state.view.x += dx; state.view.y += dy;
+            clampView(); applyView();
+          }
+        }
+      });
+      const endPointer = (ev) => { pointers.delete(ev.pointerId); pinchDist = 0; };
+      scrollEl.addEventListener('pointerup', endPointer);
+      scrollEl.addEventListener('pointercancel', endPointer);
+      scrollEl.addEventListener('click', (ev) => {
+        if (moved) { ev.stopPropagation(); ev.preventDefault(); moved = false; }
+      }, true);
+    }
     if (!docked) bindControls(container);
     container.querySelectorAll('[data-sk-node]').forEach((el) => {
       el.addEventListener('click', () => {
@@ -474,15 +571,23 @@ export function renderSankeyTab(container, opts = {}) {
       bind: (slotEl) => bindControls(slotEl),
       onRefresh: () => {
         clearSankeySecoesCache();
+        clearPericopesPtCache();
         data = null;
-        loadSankeySecoes().then((loaded) => { data = loaded; render(); notifyTop(); })
+        Promise.all([loadSankeySecoes(),
+          loadPericopesPt().then((p) => { pericopes = p; pericopesMissing = false; })
+            .catch(() => { pericopes = null; pericopesMissing = true; })])
+          .then(([loaded]) => { data = loaded; render(); notifyTop(); })
           .catch(() => render());
       }
     });
   }
 
   const cleanupGate = mountEbAppGate(container, 'sankey-secoes',
-    async () => { data = await loadSankeySecoes(); },
+    async () => {
+      data = await loadSankeySecoes();
+      try { pericopes = await loadPericopesPt(); pericopesMissing = false; }
+      catch (err) { pericopes = null; pericopesMissing = true; }
+    },
     () => { render(); notifyTop(); return () => {}; });
   return () => {
     destroyed = true;

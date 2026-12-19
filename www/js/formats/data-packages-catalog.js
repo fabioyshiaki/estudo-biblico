@@ -262,6 +262,19 @@ export const DATA_PACKAGES_CATALOG = Object.freeze([
     format: 'ebapp',
     ebappId: 'sankey-secoes',
     sha256: '8d38bcb4123a6ea4169eb4b6fbccc448a51319939710d8e3d1314596ad107cf6'
+  },
+  {
+    id: 'pericopes-pt',
+    title: 'Perícopes traduzidas (BSB + UST + Clássicas PT)',
+    description: 'Banco de períopes: 3.086 títulos da BSB (domínio público) e 100 da UST (CC BY-SA 4.0) traduzidos para pt-BR no padrão ARC/contexto bíblico, mais 194 Perícopes Clássicas em português, com início/fim de seção, título original e referências paralelas. Aparece no Sankey de Seções (seletor de fontes) e nos títulos de seção do leitor. Módulo de Aplicações (.ebapp). SHA-256: 129b00076ea1bcb14f5ac981fe7fa9d12017e60a58c2dfaeeffecc17ebee553a',
+    sourceUrl: 'https://ebible.org/engbsb/',
+    license: 'Domínio público (BSB); CC BY-SA 4.0 (UST)',
+    credit: 'Berean Standard Bible; unfoldingWord; Go Bible (tradução)',
+    sizeBytes: 299008,
+    recordCount: 3380,
+    format: 'ebapp',
+    ebappId: 'pericopes-pt',
+    sha256: '129b00076ea1bcb14f5ac981fe7fa9d12017e60a58c2dfaeeffecc17ebee553a'
   }
 ]);
 

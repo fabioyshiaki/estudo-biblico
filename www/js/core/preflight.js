@@ -91,7 +91,8 @@ const EBAPP_KEYS = {
   'moedas-fotos-museus': ['dados'],
   'lxx-morfologia': ['manifesto'],
   'christian-pure': ['manifesto'],
-  'sankey-secoes': ['manifesto']
+  'sankey-secoes': ['manifesto'],
+  'pericopes-pt': ['manifesto']
 };
 
 /**

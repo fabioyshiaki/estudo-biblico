@@ -265,6 +265,29 @@ export async function ensureBuiltinEpigraphsLoaded() {
       const sources = Array.isArray(json && json.sources)
         ? json.sources.filter((s) => s && s.id && s.entries && typeof s.entries === 'object')
         : [];
+      // Banco de períopes traduzidas (PericopesPT.ebapp): entra como fonte
+      // de títulos de seção do leitor, sem duplicar as Clássicas PT.
+      try {
+        const peri = await loadEbAppJson('pericopes-pt', 'dados');
+        const entries = {};
+        Object.entries((peri && peri.livros) || {}).forEach(([bookId, fontes]) => {
+          ((fontes && fontes.bsb) || []).forEach((row) => {
+            entries[bookId] = entries[bookId] || {};
+            entries[bookId][row[0]] = entries[bookId][row[0]] || {};
+            entries[bookId][row[0]][row[1]] = [row[4]];
+          });
+        });
+        if (Object.keys(entries).length) {
+          sources.push({
+            id: 'pericopes_bsb_pt',
+            label: 'Perícopes BSB traduzidas (PT-BR • 66 livros)',
+            shortLabel: 'Perícopes BSB PT',
+            translated: true,
+            count: 3086,
+            entries
+          });
+        }
+      } catch (err) { /* sem o módulo, segue só com as epígrafes */ }
       builtinCache = {
         version: Number(json && json.version) || 1,
         generatedAt: (json && json.generatedAt) || '',
