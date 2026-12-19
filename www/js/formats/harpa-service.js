@@ -341,7 +341,41 @@ export function sanitizeHarpaNotas(raw) {
  * com a chave do Fabio — só quando ele toca no botão, declarado na
  * tela. Resultado válido fica em cache: tocar de novo é offline.
  */
-export async function readHarpaScoreWithAi(numero, titulo, imagens) {
+async function shrinkScoreImage(dataUrl) {
+  // Imagem do módulo pode ser grande; enviar inteira deixa a leitura
+  // lenta a ponto de parecer travada (relato do Fabio, 19/12/2026:
+  // ficou em "Lendo a partitura..." e não leu). Reduz para no máximo
+  // 1600px de largura em JPEG antes de enviar; se algo falhar, usa a
+  // original.
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = dataUrl;
+    });
+    const maxW = 1600;
+    if (!img.naturalWidth || img.naturalWidth <= maxW) {
+      const m = /^data:(image\/[a-z+]+);base64,(.+)$/.exec(dataUrl);
+      return m ? { mimeType: m[1], data: m[2] } : null;
+    }
+    const scale = maxW / img.naturalWidth;
+    const canvas = document.createElement('canvas');
+    canvas.width = maxW;
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    const out = canvas.toDataURL('image/jpeg', 0.85);
+    const m = /^data:(image\/[a-z+]+);base64,(.+)$/.exec(out);
+    return m ? { mimeType: m[1], data: m[2] } : null;
+  } catch (err) {
+    const m = /^data:(image\/[a-z+]+);base64,(.+)$/.exec(String(dataUrl || ''));
+    return m ? { mimeType: m[1], data: m[2] } : null;
+  }
+}
+
+export async function readHarpaScoreWithAi(numero, titulo, imagens, { onStage = null, signal = null } = {}) {
+  const stage = (txt) => { if (typeof onStage === 'function') onStage(txt); };
+  stage('Preparando a imagem da partitura…');
   const { callGeminiGenerateContent } = await import('../ai/gemini-client.js');
   const parts = [{
     text:
@@ -362,21 +396,48 @@ export async function readHarpaScoreWithAi(numero, titulo, imagens) {
       'impressa (semínima = N); sem indicação, estime pelo caráter.'
   }];
   for (const img of imagens || []) {
-    const dataUrl = String((img && img.dados) || '');
-    const match = /^data:(image\/[a-z+]+);base64,(.+)$/.exec(dataUrl);
-    if (match) parts.push({ inlineData: { mimeType: match[1], data: match[2] } });
+    const shrunk = await shrinkScoreImage(String((img && img.dados) || ''));
+    if (shrunk) parts.push({ inlineData: shrunk });
   }
   if (parts.length < 2) {
     throw new Error('Não há imagem de partitura deste hino para ler.');
   }
-  const res = await callGeminiGenerateContent({
-    modelId: 'gemini-3.8-flash',
-    contents: [{ role: 'user', parts }],
-    thinkingLevel: 'MEDIUM',
-    maxOutputTokens: 16384,
-    taskKind: 'interactive',
-    callerSource: 'harpa-crista-omr'
-  });
+  const totalKb = Math.round(parts.slice(1).reduce((acc, p) => acc + p.inlineData.data.length, 0) * 3 / 4 / 1024);
+  stage(`Enviando ${parts.length - 1} imagem(ns) (${totalKb} KB) para a leitura por IA…`);
+
+  // Tempo limite de verdade: sem ele, uma chamada pendurada deixava o
+  // botão em "Lendo a partitura…" para sempre.
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort('timeout'), 120000);
+  const onOuterAbort = () => controller.abort('cancelado');
+  if (signal) {
+    if (signal.aborted) controller.abort('cancelado');
+    else signal.addEventListener('abort', onOuterAbort, { once: true });
+  }
+  let res;
+  try {
+    res = await callGeminiGenerateContent({
+      modelId: 'gemini-3.8-flash',
+      contents: [{ role: 'user', parts }],
+      thinkingLevel: 'MEDIUM',
+      maxOutputTokens: 16384,
+      taskKind: 'interactive',
+      callerSource: 'harpa-crista-omr',
+      signal: controller.signal
+    });
+  } catch (err) {
+    if (controller.signal.aborted) {
+      const reason = String(controller.signal.reason || '');
+      throw new Error(reason === 'timeout'
+        ? 'A leitura passou de 2 minutos e foi interrompida. Confira a internet e tente de novo — se repetir, copie o erro e me mande.'
+        : 'Leitura cancelada.');
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timeout);
+    if (signal) signal.removeEventListener('abort', onOuterAbort);
+  }
+  stage('Organizando as notas lidas…');
   const text = String((res && res.text) || '');
   const jsonMatch = text.match(/\{[\s\S]*\}/);
   if (!jsonMatch) {

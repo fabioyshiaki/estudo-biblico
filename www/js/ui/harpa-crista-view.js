@@ -549,15 +549,39 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
         const btn = ev.currentTarget;
         const msg = zone.querySelector('[data-harpa-player-msg]');
         btn.disabled = true;
-        btn.textContent = 'Lendo a partitura…';
+        const controller = new AbortController();
+        let stageText = 'Lendo a partitura…';
+        const startedAt = Date.now();
+        const tick = () => {
+          const sec = Math.round((Date.now() - startedAt) / 1000);
+          btn.textContent = `${stageText} (${sec}s)`;
+        };
+        tick();
+        const timer = window.setInterval(tick, 1000);
+        if (msg) {
+          msg.innerHTML = '<button type="button" class="harpa-btn" data-harpa-read-cancel="1">Cancelar leitura</button>';
+          msg.querySelector('[data-harpa-read-cancel]')?.addEventListener('click', () => controller.abort());
+        }
         try {
-          const entry = await readHarpaScoreWithAi(hymn.n, hymn.titulo, imagens);
+          const entry = await readHarpaScoreWithAi(hymn.n, hymn.titulo, imagens, {
+            signal: controller.signal,
+            onStage: (txt) => { stageText = txt; tick(); }
+          });
+          window.clearInterval(timer);
           renderPlayer(zone, hymn, imagens, entry);
           startPlaying(zone, hymn, entry);
         } catch (err) {
+          window.clearInterval(timer);
           btn.disabled = false;
           btn.textContent = 'Ler partitura com IA e tocar';
-          if (msg) msg.textContent = err && err.message ? err.message : 'A leitura falhou. Tente de novo.';
+          const detail = `Hino ${hymn.n} · ${stageText} · ${err && err.message ? err.message : err}${err && err.status ? ` · HTTP ${err.status}` : ''}${err && err.code ? ` · ${err.code}` : ''}`;
+          if (msg) {
+            msg.innerHTML = `${esc(err && err.message ? err.message : 'A leitura falhou. Tente de novo.')} <button type="button" class="harpa-btn" data-harpa-copy-err="1">Copiar erro</button>`;
+            msg.querySelector('[data-harpa-copy-err]')?.addEventListener('click', async (e2) => {
+              try { await navigator.clipboard.writeText(detail); e2.currentTarget.textContent = 'Erro copiado'; }
+              catch (e3) { e2.currentTarget.textContent = detail; }
+            });
+          }
         }
       });
       return;
