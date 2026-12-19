@@ -70,7 +70,7 @@ Todas as novas aplicações devem parecer **parte nativa do Go Bible**, replican
 | 9 | **Lote 3** | `9` | **Biografia da Palavra** (controlada por ocorrências) | Exegese (+ Texto Original → palavra) | Não | `[x]` | `3483a6d` |
 | 10 | **Lote 3** | `23` | **Perguntas de Tradução** (evidência primeiro + Estudo) | Exegese (+ ⋮ do versículo) | Não | `[x]` | `ef0ed34` |
 | 11 | **Lote 4** | `24` | **Rede da Catena** (patrística × versículo × século) | Estúdio Visual (+ ⋮ do versículo) | Não | `[x]` | `5c8539f` |
-| 12 | **Lote 4** | `32` | **Rede de Pessoas** (pessoas, eventos e caminhos) | Pessoas e Genealogia (+ Estúdio Visual) | Não | `[ ]` | — |
+| 12 | **Lote 4** | `32` | **Rede de Pessoas** (pessoas, eventos e caminhos) | Pessoas e Genealogia (+ Estúdio Visual) | Não | `[x]` | `e4746fd` |
 | 13 | **Lote 4** | `27` | **Genealogia dos Comentários** (reutilização/linhagens) | Estúdio Visual (+ ⋮ do versículo) | Opcional (`GenealogiaComentarios`) | `[ ]` | — |
 | 14 | **Lote 5** | `45` | **Agricultura e Calendário** (roda do ano produtivo) | Estúdio Visual | Sim (`ClimaAgricola`) | `[ ]` | — |
 | 15 | **Lote 5** | `43` | **Demografia Estimada** (faixas por período) | Estúdio Visual (+ ficha do lugar em Mapas) | Não (reusa `OcupacaoArqueologica`) | `[ ]` | — |
