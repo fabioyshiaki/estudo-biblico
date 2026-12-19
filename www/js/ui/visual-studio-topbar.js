@@ -39,7 +39,8 @@ export const VS_TOOLS = Object.freeze([
   { id: 'grafo', label: 'Grafo de Conhecimento', hint: 'Ligações com evidência' },
   { id: 'concordancia-biblioteca', label: 'Concordância da Biblioteca', hint: 'Onde o versículo aparece' },
   { id: 'sentido-citacao', label: 'Sentido e Citação', hint: 'Sentido ou eco sem referência' },
-  { id: 'busca-construcao', label: 'Busca por Construção', hint: 'Ação + objeto + voz + agente' }
+  { id: 'busca-construcao', label: 'Busca por Construção', hint: 'Ação + objeto + voz + agente' },
+  { id: 'estrutura-retorica', label: 'Estrutura Retórica', hint: 'Quiasmo, paralelismo e inclusio' }
 ]);
 
 function escapeHtml(str) {

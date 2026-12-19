@@ -121,6 +121,7 @@ import {
   renderGrafoTab, renderConcordanciaBibliotecaTab, renderSentidoCitacaoTab
 } from './visual-studio-fundacao.js';
 import { renderSyntaxSearchTab } from './visual-studio-syntax-search.js';
+import { renderRhetoricTab } from './visual-studio-rhetoric.js';
 import {
   renderEpigrafiaTab, renderMoedasFotosTab, renderEstradasTab,
   renderChristianPureTab, renderLexicosUbsTab
@@ -139,7 +140,7 @@ const STATIC_CURATED_TABS = new Set([
   'feasts', 'converter', 'harmony', 'parables', 'miracles', 'prophecies', 'semantic',
   'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
   'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao'
+  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica'
 ]);
 
 const PLUGIN_TABS = new Set([
@@ -147,7 +148,7 @@ const PLUGIN_TABS = new Set([
   'harmony', 'parables', 'miracles', 'prophecies', 'sacrifices',
   'mandamentos', 'marmorto', 'consulta', 'sankey',
   'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao'
+  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica'
 ]);
 
 function getPreferredBibleLabel(bible) {
@@ -250,7 +251,7 @@ export function openVisualStudioModal({
     'harmony', 'parables', 'miracles', 'prophecies', 'feasts', 'converter', 'semantic',
     'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
     'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-    'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao'
+    'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica'
   ];
 
   const savedMem = restoreMemory ? getWorkspaceState('visual_studio') : null;
@@ -448,6 +449,7 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="concordancia-biblioteca" title="${tabHint}">Concordância da Biblioteca</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="sentido-citacao" title="${tabHint}">Sentido e Citação</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="busca-construcao" title="${tabHint}">Busca por Construção</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="estrutura-retorica" title="${tabHint}">Estrutura Retórica</button>
     </nav>
 
     <main class="vs-body" id="vs-body"></main>
@@ -1083,6 +1085,7 @@ function navigateFromPlugin(pos) {
       'concordancia-biblioteca': 'Concordância da Biblioteca — onde o versículo aparece nos seus livros',
       'sentido-citacao': 'Sentido e Citação — ideia ou trecho sem referência, com a prova',
       'busca-construcao': 'Busca por Construção — ação, objeto, voz e agente no Texto Original',
+      'estrutura-retorica': 'Estrutura Retórica — quiasmo, paralelismo, inclusio e fórmulas com escore',
       epigrafia: 'Epigrafia Antiga — inscrições do IIP (CC BY-NC) e do EDH (CC BY-SA), licença por item',
       'moedas-fotos': 'Moedas e Museus — ODbL e museus CC0',
       estradas: 'Estradas e Lugares Antigos — Itiner-e com certeza por segmento e lugares do Pleiades',
@@ -2390,6 +2393,16 @@ function navigateFromPlugin(pos) {
         initialBook, initialChapter, initialVerse, initialMode: fundacaoMode,
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge(activeHubTab)
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+    }
+
+    if (activeHubTab === 'estrutura-retorica') {
+      activePluginCleanup = renderRhetoricTab(bodyEl, {
+        initialBook, initialChapter, initialVerse,
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('estrutura-retorica')
       }) || null;
       applyPendingScrollIfAny();
       return;

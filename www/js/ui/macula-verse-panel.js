@@ -1609,6 +1609,7 @@ export function openMaculaVersePanel({
   onOpenConstructions = null, // inspetor -> Construções Gramaticais (Item 17)
   onOpenConnectives = null,   // Frase e Discurso -> Laboratório de Conectivos (Item 18)
   onOpenSyntaxPunctuation = null, // Frase e Discurso -> Sintaxe e Pontuação (Item 12)
+  onOpenRhetoric = null,      // Frase e Discurso -> Estúdio Visual · Estrutura Retórica (Item 20)
   sharedState = null          // { selectedTokenIdx, selectedToken } compartilhado entre as aplicações
 } = {}) {
   const isEmbedded = Boolean(hostEl);
@@ -3686,6 +3687,7 @@ export function openMaculaVersePanel({
             ` : ''}
             ${activeFunction === 'frase' && typeof onOpenConnectives === 'function' ? '<button type="button" class="mac-btn" id="mac-btn-connectives">Analisar conectivos</button>' : ''}
             ${activeFunction === 'frase' && typeof onOpenSyntaxPunctuation === 'function' ? '<button type="button" class="mac-btn" id="mac-btn-syntax-punctuation">Pontuação e variantes</button>' : ''}
+            ${activeFunction === 'frase' && typeof onOpenRhetoric === 'function' ? '<button type="button" class="mac-btn" id="mac-btn-rhetoric">Estrutura retórica</button>' : ''}
             ${activeSourceId === 'clear_bible' && isNT && hasClearBible ? `
               <button type="button" class="mac-btn${activeEdition === 'SBLGNT' ? ' mac-btn--primary' : ''}" data-mac-ed="SBLGNT">SBLGNT</button>
               <button type="button" class="mac-btn${activeEdition === 'N1904' ? ' mac-btn--primary' : ''}" data-mac-ed="N1904">N1904</button>
@@ -4123,6 +4125,9 @@ export function openMaculaVersePanel({
     });
     backdrop.querySelector('#mac-btn-syntax-punctuation')?.addEventListener('click', () => {
       if (typeof onOpenSyntaxPunctuation === 'function') onOpenSyntaxPunctuation();
+    });
+    backdrop.querySelector('#mac-btn-rhetoric')?.addEventListener('click', () => {
+      if (typeof onOpenRhetoric === 'function') onOpenRhetoric();
     });
     backdrop.querySelector('#mac-btn-constructions')?.addEventListener('click', () => {
       if (!curTok || typeof onOpenConstructions !== 'function') return;

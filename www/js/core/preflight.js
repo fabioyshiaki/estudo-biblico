@@ -498,7 +498,8 @@ async function runStartupPreflightOnce(hooks) {
     ['grafo', 'Estúdio Visual · Grafo de Conhecimento'],
     ['concordancia-biblioteca', 'Estúdio Visual · Concordância da Biblioteca'],
     ['sentido-citacao', 'Estúdio Visual · Sentido e Citação'],
-    ['busca-construcao', 'Estúdio Visual · Busca por Construção']
+    ['busca-construcao', 'Estúdio Visual · Busca por Construção'],
+    ['estrutura-retorica', 'Estúdio Visual · Estrutura Retórica']
   ]) nav(label, () => hooks.openVisualStudio(tab));
   nav('Mapas', () => hooks.openWorkspace('maps'));
   nav('Fotos e Ilustrações', () => hooks.openWorkspace('photos'));

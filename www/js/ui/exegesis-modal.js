@@ -1104,6 +1104,16 @@ export function openExegesisModal({
           saveMem();
           mountPrimaryApp();
           syncUnifiedTopbar();
+        },
+        onOpenRhetoric: () => {
+          window.dispatchEvent(new CustomEvent('app:open-visual-studio', {
+            detail: {
+              initialTab: 'estrutura-retorica',
+              initialBook: exgState.book,
+              initialChapter: exgState.chapter,
+              initialVerse: exgState.verse
+            }
+          }));
         }
       });
       return;
