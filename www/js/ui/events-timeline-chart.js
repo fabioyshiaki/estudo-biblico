@@ -497,7 +497,7 @@ export function renderEventDetailBarsHtml(ctx, { zoom = 1, collapsed = false } =
           <button type="button" class="ev-bars-tool-btn" data-ev-chart-act="zoom-out" title="Diminuir escala">&minus;</button>
           <button type="button" class="ev-bars-tool-btn" data-ev-chart-act="zoom-reset" title="Escala padrão">${Math.round(safeZoom * 100)}%</button>
           <button type="button" class="ev-bars-tool-btn" data-ev-chart-act="zoom-in" title="Aumentar escala">+</button>
-          <button type="button" class="ev-bars-tool-btn" data-ev-chart-act="toggle-collapse">${collapsed ? 'Mostrar' : 'Ocultar'}</button>
+          <button type="button" class="ev-bars-tool-btn" data-ev-chart-act="toggle-collapse">${collapsed ? 'Ver gráfico cronológico ▾' : 'Ocultar gráfico ▴'}</button>
         </span>
       </div>
       <div class="ev-bars-xscroll" data-ev-bars-xscroll="1">
@@ -575,7 +575,7 @@ export function renderTimelineEventsBarsHtml(items, { activeEventId = 0, zoom = 
           <button type="button" class="ev-bars-tool-btn" data-ev-chart-act="zoom-out" title="Diminuir escala">&minus;</button>
           <button type="button" class="ev-bars-tool-btn" data-ev-chart-act="zoom-reset" title="Escala padrão">${Math.round(safeZoom * 100)}%</button>
           <button type="button" class="ev-bars-tool-btn" data-ev-chart-act="zoom-in" title="Aumentar escala">+</button>
-          <button type="button" class="ev-bars-tool-btn" data-ev-chart-act="toggle-collapse">${collapsed ? 'Mostrar' : 'Ocultar'}</button>
+          <button type="button" class="ev-bars-tool-btn" data-ev-chart-act="toggle-collapse">${collapsed ? 'Ver gráfico cronológico ▾' : 'Ocultar gráfico ▴'}</button>
         </span>
       </div>
       <div class="ev-bars-xscroll" data-ev-bars-xscroll="1">

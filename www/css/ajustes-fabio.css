@@ -2044,3 +2044,17 @@ html[data-theme] body .pt-filter-group .pt-filter-chip { min-height: 44px; }
 html[data-theme] body .pt-person-homonym {
   display: block; font-size: 12.5px; color: var(--text-muted);
 }
+
+
+/* Rodada 3, proposta 6: lista primeiro, gráfico recolhido atrás de
+   botão e eras em pílula como o resto do aplicativo. */
+html[data-theme] body .ev-macro-era-btn,
+html[data-theme] body .ev-era-chip {
+  border-radius: 999px !important; min-height: 44px;
+}
+html[data-theme] body .ev-bars-box.is-collapsed .ev-bars-tool-btn:not([data-ev-chart-act="toggle-collapse"]) {
+  display: none;
+}
+html[data-theme] body .ev-bars-tool-btn[data-ev-chart-act="toggle-collapse"] {
+  min-height: 44px; border-radius: 999px; padding: 6px 14px;
+}

@@ -388,7 +388,7 @@ export async function openEventsTimelineModal({
     quickFilter: (savedMem && typeof savedMem.quickFilter === 'string') ? savedMem.quickFilter : 'all',
     sortOrder: (savedMem && savedMem.sortOrder === 'desc') ? 'desc' : 'asc',
     chartZoom: 1,
-    chartCollapsed: Boolean(savedMem && savedMem.chartCollapsed),
+    chartCollapsed: savedMem && typeof savedMem.chartCollapsedV2 === 'boolean' ? savedMem.chartCollapsedV2 : true, // rodada 3/6: lista primeiro
     timelineItems: [],
     timelineMacroWindow: null,
     rangesLimit: 18,
@@ -406,6 +406,7 @@ export async function openEventsTimelineModal({
       quickFilter: state.quickFilter,
       sortOrder: state.sortOrder,
       chartCollapsed: state.chartCollapsed,
+      chartCollapsedV2: state.chartCollapsed,
       ...extra
     });
   }
