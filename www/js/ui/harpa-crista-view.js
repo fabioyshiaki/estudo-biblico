@@ -29,6 +29,7 @@ import {
   searchHarpaHinos,
   findHarpaCifrada,
   loadHarpaCifra,
+  loadHarpaCifraNumeros,
   readHarpaScoreBySystems,
   resolveHarpaScore
 } from '../formats/harpa-service.js';
@@ -129,7 +130,10 @@ function ensureHarpaStyles() {
     .harpa-row-main{flex:1;min-width:0}
     .harpa-row-title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .harpa-row-first{color:var(--text-muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .harpa-badge{font-size:11px;color:var(--text-muted);border:1px solid var(--border);border-radius:999px;padding:2px 8px;white-space:nowrap}
+    .harpa-badges{display:flex;flex-direction:column;gap:4px;align-items:flex-end;flex-shrink:0}
+    .harpa-about{margin:0 2px 10px}
+    .harpa-about>summary{min-height:44px;display:flex;align-items:center;color:var(--text-muted);font-size:13px;cursor:pointer;list-style:none}
+    .harpa-badge{font-size:12px;color:var(--text-muted);border:1px solid var(--border);border-radius:999px;padding:2px 8px;white-space:nowrap}
     .harpa-card{background:var(--bg-surface);border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:12px}
     .harpa-card-title{font-weight:700;margin-bottom:8px}
     .harpa-muted{color:var(--text-muted);font-size:14px;line-height:1.55}
@@ -220,6 +224,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
   let player = null;
   let indice = null;
   let resultados = [];
+  let cifraNumeros = null;
   let shown = 0;
   let observer = null;
 
@@ -277,6 +282,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
     try {
       await ensureIndice();
       resultados = await searchHarpaHinos(viewState.query);
+      cifraNumeros = await loadHarpaCifraNumeros().catch(() => null);
     } catch (err) {
       if (!destroyed && mySeq === seq) showError(err, renderList);
       return;
@@ -291,7 +297,9 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
           value="${esc(viewState.query)}" aria-label="Buscar hino">
       </div>
       <div class="harpa-count" id="harpa-count"></div>
-      ${semPartitura.length ? `<p class="harpa-muted">Letra completa dos hinos 1–640. O PDF de partituras enviado traz ${Number(cobertura.hinosComPartitura) || 0} hinos com partitura (os demais aparecem marcados “sem partitura no arquivo”); a lista exata está no manifesto do módulo.</p>` : ''}
+      <details class="harpa-about"><summary>Sobre os arquivos ▾</summary>
+        <p class="harpa-muted">Letra completa dos hinos 1–640.${semPartitura.length ? ` O PDF de partituras enviado traz ${Number(cobertura.hinosComPartitura) || 0} hinos com partitura; os demais aparecem marcados “sem partitura no arquivo”.` : ''} As cifras vêm do arquivo ${esc(HARPA_CIFRADA_FILE)} no tablet${cifraNumeros ? `, com ${cifraNumeros.size} ${cifraNumeros.size === 1 ? 'hino' : 'hinos'}` : ' (arquivo ainda não encontrado)'}.</p>
+      </details>
       <div id="harpa-list"></div>
       <div id="harpa-sentinel"></div>`;
     const input = wrapEl.querySelector('#harpa-q');
@@ -328,7 +336,11 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
           <span class="harpa-row-title">${esc(h.titulo)}</span><br>
           <span class="harpa-row-first">${esc(h.primeiraLinha || '')}</span>
         </span>
-        ${h.temPartitura ? '' : '<span class="harpa-badge">sem partitura no arquivo</span>'}
+        <span class="harpa-badges">
+          <span class="harpa-badge">Letra</span>
+          ${cifraNumeros && cifraNumeros.has(h.n) ? '<span class="harpa-badge">Cifras</span>' : ''}
+          ${h.temPartitura ? '<span class="harpa-badge">Partitura</span>' : '<span class="harpa-badge">sem partitura no arquivo</span>'}
+        </span>
       </button>`).join(''));
     listEl.querySelectorAll('[data-harpa-hymn]').forEach((btn) => {
       if (btn.dataset.bound) return;
@@ -338,7 +350,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
     if (countEl) {
       countEl.textContent = resultados.length === 640
         ? '640 hinos'
-        : `${resultados.length} hino(s) encontrado(s)`;
+        : resultados.length === 1 ? '1 hino encontrado' : `${resultados.length} hinos encontrados`;
     }
     if (observer) observer.disconnect();
     if (shown < resultados.length) {

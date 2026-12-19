@@ -271,6 +271,26 @@ async function ensureCifradaAuthorized(path) {
   cifradaRegisteredPath = path;
 }
 
+let cifraNumerosCache = null;
+
+/** Números de hino presentes no arquivo de cifras (para o selo da lista). */
+export async function loadHarpaCifraNumeros() {
+  if (cifraNumerosCache) return cifraNumerosCache;
+  const path = await findHarpaCifradaPath();
+  if (!path) return null;
+  await ensureCifradaAuthorized(path);
+  const res = await nativeBridge.queryModule(path, 'SELECT id, title FROM journal', []);
+  const rows = res && Array.isArray(res.rows) ? res.rows : [];
+  const numeros = new Set();
+  for (const row of rows) {
+    const raw = String(rowField(row, 'title') || rowField(row, 'id') || '');
+    const m = raw.match(/^\s*(\d{1,3})\b/);
+    if (m) numeros.add(Number(m[1]));
+  }
+  cifraNumerosCache = numeros;
+  return numeros;
+}
+
 export async function loadHarpaCifra(numero) {
   const n = Number(numero) || 0;
   const path = await findHarpaCifradaPath();
