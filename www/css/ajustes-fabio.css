@@ -1785,3 +1785,10 @@ html[data-theme] body .ms-filt-b-btn--ghost {
   background: var(--bg-surface); color: var(--accent);
 }
 html[data-theme] body .us-top-panel--filters { width: min(620px, calc(100vw - 16px)); }
+
+/* auditoria-frontend-p4 (19/12/2026): faixa de abas que rola mostra
+   desvanecimento na borda direita, para não cortar sem dizer que rola. */
+html[data-theme] body .modal-tabs {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}

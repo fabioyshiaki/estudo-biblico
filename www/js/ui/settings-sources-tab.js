@@ -488,20 +488,24 @@ export function createSourcesSettingsTab({
         ${menuAttrs ? dotsBtn(menuAttrs) : ''}
       </div>`;
 
+    // Proposta 4 da auditoria de frontend (Fabio aprovou em 19/12/2026):
+    // lista de linhas no espírito do exemplo B dos filtros — uma decisão
+    // por linha, nome em caixa de frase, contagem à direita, sem caixa
+    // grande igual para cada grupo. Grupos continuam recolhíveis, um
+    // aberto por vez, nascendo fechados.
     const groupHtml = (id, title, countLabel, bodyHtml) => {
       const open = openGroup === id;
       return `
-      <div style="border:1px solid var(--border);border-radius:14px;margin-bottom:10px;overflow:hidden;
-        ${open ? 'background:var(--bg-soft);border-left:4px solid var(--accent);' : 'background:var(--bg-app);'}">
+      <div style="border-bottom:1px solid var(--border);">
         <button type="button" data-src-group="${id}" aria-expanded="${open}"
           style="display:flex;align-items:center;gap:10px;width:100%;background:none;border:none;cursor:pointer;
-          padding:16px 16px;text-align:left;">
-          <span style="flex:1;font-weight:800;letter-spacing:.02em;font-size:14.5px;
+          padding:14px 2px;text-align:left;">
+          <span style="flex:1;font-weight:700;font-size:15px;
             color:${open ? 'var(--accent)' : 'var(--text-main)'};">${title}</span>
           <span class="row-sub" style="font-size:13.5px;">${countLabel}</span>
           <span style="color:var(--text-muted);font-size:15px;">${open ? '&#8743;' : '&#8744;'}</span>
         </button>
-        ${open ? `<div style="padding:0 16px 8px;">${bodyHtml}</div>` : ''}
+        ${open ? `<div style="padding:0 2px 10px;">${bodyHtml}</div>` : ''}
       </div>`;
     };
 
@@ -512,7 +516,7 @@ export function createSourcesSettingsTab({
           `${x.sourceMode === 'folder' ? (x.recursive ? 'Pasta (+ subpastas)' : 'Pasta única') : 'Arquivo único'} • ${esc(x.path)}`,
           fmt(x.moduleCount), `data-src-menu-source="${x.id}" data-src-name="${esc(x.label)}"`)).join('')
       : '<p class="row-sub" style="padding:4px 0 10px;">Nenhum módulo registrado. Use + Adicionar fonte.</p>';
-    parts.push(groupHtml('modulos', 'MÓDULOS DO APLICATIVO', fmt(modTotal), modBody));
+    parts.push(groupHtml('modulos', 'Módulos do aplicativo', fmt(modTotal), modBody));
 
     // Biblioteca
     let libTotal = 0;
@@ -537,7 +541,7 @@ export function createSourcesSettingsTab({
             'Os arquivos continuam preservados no tablet e não voltam automaticamente.',
             fmt(excludedCount), 'data-src-menu-excluded="1"') : '');
     }
-    parts.push(groupHtml('biblioteca', 'BIBLIOTECA', `${fmt(libTotal)} livros`, libBody));
+    parts.push(groupHtml('biblioteca', 'Biblioteca', `${fmt(libTotal)} livros`, libBody));
 
     // MySword
     const myTotal = myswordSources.reduce((a, x) => a + (Number(x.moduleCount) || 0), 0);
@@ -547,7 +551,7 @@ export function createSourcesSettingsTab({
           esc(x.path), fmt(x.moduleCount),
           `data-src-menu-source="${x.id}" data-src-name="${esc(x.label)}"`)).join('')
       : '<p class="row-sub" style="padding:4px 0 10px;">Nenhuma fonte MySword. Use + Adicionar fonte.</p>';
-    parts.push(groupHtml('mysword', 'MYSWORD', fmt(myTotal), myBody));
+    parts.push(groupHtml('mysword', 'MySword', fmt(myTotal), myBody));
 
     // Pessoas e Genealogia
     const peopleBody = peopleDbPath
@@ -555,7 +559,7 @@ export function createSourcesSettingsTab({
           `Marca pessoas no final dos versículos e exibe árvore genealógica • ${esc(peopleDbPath)}`,
           '', `data-src-menu-people="1" data-src-name="${esc(shortFileName(peopleDbPath))}"`)
       : '<p class="row-sub" style="padding:4px 0 10px;">Nenhum banco de pessoas. Use + Adicionar fonte.</p>';
-    parts.push(groupHtml('pessoas', 'PESSOAS E GENEALOGIA', peopleDbPath ? '1 arquivo' : '0', peopleBody));
+    parts.push(groupHtml('pessoas', 'Pessoas e genealogia', peopleDbPath ? '1 arquivo' : '0', peopleBody));
 
     // Mapas e Fotos
     const mapBody = isMapReaderAvailable() ? `
@@ -568,7 +572,7 @@ export function createSourcesSettingsTab({
         <button type="submit" class="secondary-btn">Salvar</button>
       </form>`
       : '<p class="row-sub" style="padding:4px 0 10px;">Mapas não disponíveis neste aparelho.</p>';
-    parts.push(groupHtml('mapas', 'MAPAS E FOTOS', mapDirPath ? '1 pasta' : '0', mapBody));
+    parts.push(groupHtml('mapas', 'Mapas e fotos', mapDirPath ? '1 pasta' : '0', mapBody));
 
     // Pasta Download do aplicativo
     const dlBody = `
@@ -578,7 +582,7 @@ export function createSourcesSettingsTab({
         <button type="button" class="primary-btn" id="cfg-btn-check-inbox">Verificar pasta</button>
         <button type="button" class="secondary-btn" id="cfg-btn-open-workspace">Abrir pasta</button>
       </div>`;
-    parts.push(groupHtml('download', 'PASTA DOWNLOAD DO APLICATIVO', 'EstudoBiblico/Download', dlBody));
+    parts.push(groupHtml('download', 'Pasta de download', 'EstudoBiblico/Download', dlBody));
 
     modal.body.innerHTML = parts.join('');
     bindEvents();
