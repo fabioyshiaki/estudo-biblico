@@ -40,8 +40,37 @@ const NOTAS_CACHE_KEY = 'gobible_harpa_notas_v1';
 
 let indiceCache = null;
 let buscaCache = null;
+// Caches com teto LRU (lote A16, 19/12/2026): partitura é imagem
+// grande em data URL — sem teto, abrir muitos hinos acumulava tudo
+// na WebView. O despejado é relido do módulo quando pedido de novo.
 const letraCache = new Map();
 const partituraCache = new Map();
+const LETRA_CACHE_MAX = 60;
+const PARTITURA_CACHE_MAX = 15;
+
+function lruGet(cache, key) {
+  if (!cache.has(key)) return undefined;
+  const value = cache.get(key);
+  cache.delete(key);
+  cache.set(key, value);
+  return value;
+}
+
+function lruSet(cache, key, value, max) {
+  if (cache.has(key)) cache.delete(key);
+  cache.set(key, value);
+  while (cache.size > max) cache.delete(cache.keys().next().value);
+}
+
+/** Limpa os caches da Harpa (botão "Tentar de novo" da tela). */
+export function clearHarpaServiceCaches() {
+  indiceCache = null;
+  buscaCache = null;
+  letraCache.clear();
+  partituraCache.clear();
+  cifradaDiagCache = null;
+  cifradaDiagAt = 0;
+}
 
 export function harpaMissingMessage() {
   return ebappMissingMessage(HARPA_EBAPP_ID);
@@ -65,18 +94,20 @@ export async function loadHarpaIndice() {
 
 export async function loadHarpaLetra(numero) {
   const n = Number(numero) || 0;
-  if (letraCache.has(n)) return letraCache.get(n);
+  const cachedLetra = lruGet(letraCache, n);
+  if (cachedLetra !== undefined) return cachedLetra;
   const data = await loadEbAppJson(HARPA_EBAPP_ID, `letra-${pad3(n)}`);
-  letraCache.set(n, data);
+  lruSet(letraCache, n, data, LETRA_CACHE_MAX);
   return data;
 }
 
 /** Imagens da partitura do hino (1 ou mais partes), em data URL. */
 export async function loadHarpaPartitura(numero) {
   const n = Number(numero) || 0;
-  if (partituraCache.has(n)) return partituraCache.get(n);
+  const cachedPartitura = lruGet(partituraCache, n);
+  if (cachedPartitura !== undefined) return cachedPartitura;
   const data = await loadEbAppJson(HARPA_EBAPP_ID, `partitura-${pad3(n)}`);
-  partituraCache.set(n, data);
+  lruSet(partituraCache, n, data, PARTITURA_CACHE_MAX);
   return data;
 }
 
@@ -141,6 +172,11 @@ export function isHarpaCifradaFileName(name) {
 }
 
 let cifradaDiagCache = null;
+let cifradaDiagAt = 0;
+// Resultado negativo também fica em cache por um tempo (lote A16):
+// sem isto, cada abertura da aba Cifras repetia a varredura inteira
+// das pastas. "Procurar de novo" passa force=true e ignora o cache.
+const CIFRADA_NEGATIVE_TTL_MS = 60000;
 
 /**
  * Acha o arquivo de cifras onde o aplicativo já acessa (Fabio relatou
@@ -153,7 +189,10 @@ let cifradaDiagCache = null;
  * e que arquivos de Harpa viu, em vez de só "não encontrado".
  */
 export async function findHarpaCifrada(force = false) {
-  if (!force && cifradaDiagCache && cifradaDiagCache.path) return cifradaDiagCache;
+  if (!force && cifradaDiagCache
+    && (cifradaDiagCache.path || Date.now() - cifradaDiagAt < CIFRADA_NEGATIVE_TTL_MS)) {
+    return cifradaDiagCache;
+  }
   const diag = { path: '', searched: [], candidates: [] };
   if (!nativeBridge.isNative || !nativeBridge.isNative()) return diag;
 
@@ -171,17 +210,16 @@ export async function findHarpaCifrada(force = false) {
     return false;
   };
 
-  // 1) Módulos registrados, todos os tipos (o .bok pode estar como
-  //    livro/comentário/misto, não só no registro geral).
-  for (const kind of [null, 'book', 'commentary', 'dictionary', 'bible', 'mixed']) {
-    try {
-      const res = await nativeBridge.listModules(kind || undefined);
-      const modules = res && Array.isArray(res.modules) ? res.modules : [];
-      for (const m of modules) {
-        if (consider(m && (m.path || m.filePath))) { cifradaDiagCache = diag; return diag; }
-      }
-    } catch (err) { /* tipo inexistente: segue */ }
-  }
+  // 1) Módulos registrados, todos os tipos numa chamada só (lote
+  //    A16: eram 6 chamadas, uma por tipo; listModules() sem tipo
+  //    devolve o registro inteiro, inclusive o .bok como livro).
+  try {
+    const res = await nativeBridge.listModules();
+    const modules = res && Array.isArray(res.modules) ? res.modules : [];
+    for (const m of modules) {
+      if (consider(m && (m.path || m.filePath))) { cifradaDiagCache = diag; cifradaDiagAt = Date.now(); return diag; }
+    }
+  } catch (err) { /* sem registro listável: segue para as pastas */ }
   diag.searched.push('módulos registrados no aplicativo');
 
   // 2) Pastas das fontes registradas + pastas conhecidas.
@@ -192,7 +230,7 @@ export async function findHarpaCifrada(force = false) {
     for (const src of sources) {
       const sp = String((src && (src.path || src.folderPath)) || '').trim();
       if (!sp) continue;
-      if (consider(sp)) { cifradaDiagCache = diag; return diag; }
+      if (consider(sp)) { cifradaDiagCache = diag; cifradaDiagAt = Date.now(); return diag; }
       folders.add(/\.[a-z0-9]+$/i.test(sp) ? sp.replace(/\/[^/]+$/, '') : sp);
     }
   } catch (err) { /* sem fontes listáveis */ }
@@ -207,7 +245,10 @@ export async function findHarpaCifrada(force = false) {
     }
   } catch (err) { /* só o armazenamento interno */ }
   for (const root of roots) {
-    for (const sub of ['mysword/books', 'MySword/books', 'mysword', 'EstudoBiblico/Download', 'EstudoBiblico/Modulos', 'Download']) {
+    // Sem a pasta Download do Android (regra do Fabio): módulo novo
+    // só entra por EstudoBiblico/Download; cifras continuam achadas
+    // em mysword/books e nas fontes registradas.
+    for (const sub of ['mysword/books', 'MySword/books', 'mysword', 'EstudoBiblico/Download', 'EstudoBiblico/Modulos']) {
       folders.add(`${root}/${sub}`);
     }
   }
@@ -221,6 +262,7 @@ export async function findHarpaCifrada(force = false) {
         if (e && e.isDirectory) continue;
         if (consider(e && (e.path || (folder + '/' + (e.name || ''))))) {
           cifradaDiagCache = diag;
+          cifradaDiagAt = Date.now();
           return diag;
         }
       }
@@ -228,6 +270,7 @@ export async function findHarpaCifrada(force = false) {
   }
 
   cifradaDiagCache = diag;
+  cifradaDiagAt = Date.now();
   return diag;
 }
 

@@ -37,8 +37,10 @@ import {
   searchHarpaHinos,
   findHarpaCifrada,
   loadHarpaCifra,
-  loadHarpaCifraNumeros
+  loadHarpaCifraNumeros,
+  clearHarpaServiceCaches
 } from '../formats/harpa-service.js';
+import { userErrorMessage } from '../core/user-facing-error.js';
 import { resolveDictionaryImageUrl } from '../formats/media-cache.js';
 
 const BATCH = 60;
@@ -179,6 +181,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
   let cifraNumeros = null;
   let shown = 0;
   let observer = null;
+  let searchDebounce = null;
 
   function voltarParaLista() {
     closeAbaMenu(false);
@@ -267,14 +270,21 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
   document.addEventListener('keydown', onHarpaKeydown, true);
 
   function showError(err, retry) {
+    // Título pelo tipo do erro (lote A16): "Módulo não instalado" só
+    // quando é mesmo falta do módulo; o resto é falha de leitura.
+    const raw = String((err && err.message) || '');
+    const titulo = /falta .* no tablet|não instalado/i.test(raw)
+      ? 'Módulo não instalado'
+      : 'Não foi possível carregar';
     wrapEl.innerHTML = `
       <section class="harpa-card">
-        <div class="harpa-card-title">Módulo não instalado</div>
-        <p class="harpa-muted">${esc(err && err.message ? err.message : 'Não foi possível carregar a Harpa Cristã.')}</p>
+        <div class="harpa-card-title">${titulo}</div>
+        <p class="harpa-muted">${esc(userErrorMessage(err, 'Não foi possível carregar a Harpa Cristã.'))}</p>
         <button type="button" class="harpa-btn" data-harpa-retry="1">Tentar de novo</button>
       </section>`;
     wrapEl.querySelector('[data-harpa-retry]')?.addEventListener('click', () => {
       clearEbAppCache(HARPA_EBAPP_ID);
+      clearHarpaServiceCaches();
       indice = null;
       retry();
     });
@@ -316,22 +326,33 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
       <div id="harpa-list"></div>
       <div id="harpa-sentinel"></div>`;
     const input = wrapEl.querySelector('#harpa-q');
-    let debounce = null;
     input.addEventListener('input', () => {
-      window.clearTimeout(debounce);
-      debounce = window.setTimeout(async () => {
+      window.clearTimeout(searchDebounce);
+      searchDebounce = window.setTimeout(async () => {
+        if (destroyed || mySeq !== seq) return;
         viewState.query = input.value;
         viewState.scrollTop = 0;
         persistState();
-        resultados = await searchHarpaHinos(viewState.query).catch(() => []);
+        const encontrados = await searchHarpaHinos(viewState.query).catch(() => []);
+        if (destroyed || mySeq !== seq) return;
+        resultados = encontrados;
         shown = 0;
         const listEl = wrapEl.querySelector('#harpa-list');
         if (listEl) listEl.innerHTML = '';
         appendBatch();
+        bodyEl.scrollTop = 0;
       }, 220);
     });
     appendBatch();
-    bodyEl.scrollTop = viewState.scrollTop || 0;
+    // Rolagem salva além dos primeiros 60 hinos (lote A16): carrega
+    // lotes até a lista cobrir a posição, senão o scrollTop era
+    // cortado no fim do primeiro lote e a posição se perdia.
+    const alvoScroll = viewState.scrollTop || 0;
+    while (shown < resultados.length
+      && bodyEl.scrollHeight < alvoScroll + bodyEl.clientHeight) {
+      appendBatch();
+    }
+    bodyEl.scrollTop = alvoScroll;
     syncTopbar();
   }
 
@@ -383,9 +404,13 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
 
   function openHymn(numero) {
     closeAbaMenu(false);
+    window.clearTimeout(searchDebounce);
     const n = Math.max(1, Math.min(640, Number(numero) || 1));
+    // A rolagem da lista NÃO zera ao abrir o hino (lote A16): voltar
+    // para "Todos os hinos" retorna à mesma posição, mesmo além dos
+    // primeiros 60. Quem zera é uma busca nova.
+    if (!viewState.numero) viewState.scrollTop = bodyEl.scrollTop;
     viewState.numero = n;
-    viewState.scrollTop = 0;
     persistState();
     renderHymn();
   }
@@ -479,8 +504,8 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
           ${diagCifra.journal ? `<p class="harpa-muted">No arquivo, este hino está como “${esc(diagCifra.journal.title)}”.</p>` : ''}
           ${vizinhos ? `<p class="harpa-muted">Hinos vizinhos que o arquivo traz:<br>${vizinhos}</p>` : ''}
           ${cifra && cifra.error ? `<p class="harpa-muted">Motivo: ${esc(cifra.error)}</p>` : ''}
-          <p class="harpa-muted">Se a cifra deste hino existe em outro arquivo, me mande uma captura
-          desta tela que eu ajusto a busca pelo formato dele.</p>
+          <p class="harpa-muted">Se a cifra deste hino existe em outro arquivo de cifras,
+          coloque esse arquivo na pasta ${esc(HARPA_CIFRADA_FOLDER)} e abra a aba Cifras de novo.</p>
         </section>`;
       return;
     }
@@ -593,10 +618,18 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
       tx = Math.min(0, Math.max(w - w * scale, tx));
       if (scale === 1) tx = 0;
     };
-    const apply = () => {
+    // Zoom fluido (lote A16): pointermove só agenda um quadro; a
+    // largura (que refaz o layout) muda no máximo uma vez por
+    // quadro, e o deslocamento lateral vai por transform.
+    let applyRaf = 0;
+    const applyNow = () => {
+      applyRaf = 0;
       clamp();
       inner.style.width = `${scale * 100}%`;
       inner.style.transform = `translateX(${tx}px)`;
+    };
+    const apply = () => {
+      if (!applyRaf) applyRaf = window.requestAnimationFrame(applyNow);
     };
     tabBody.querySelectorAll('[data-harpa-zoom]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -610,6 +643,9 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
     let lastDist = 0;
     vp.addEventListener('pointerdown', (ev) => {
       pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (pointers.size === 1 && scale > 1) {
+        try { vp.setPointerCapture(ev.pointerId); } catch (err) { /* segue */ }
+      }
       if (pointers.size === 2) {
         const [a, b] = Array.from(pointers.values());
         lastDist = Math.hypot(a.x - b.x, a.y - b.y);
@@ -651,6 +687,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
 
   activeClose = () => {
     destroyed = true;
+    window.clearTimeout(searchDebounce);
     closeAbaMenu(false);
     document.removeEventListener('keydown', onHarpaKeydown, true);
     if (observer) observer.disconnect();
