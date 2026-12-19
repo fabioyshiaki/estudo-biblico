@@ -4,6 +4,7 @@ import { createMapRoutesController } from './map-routes-panel.js';
 import { createMapToolsController } from './map-tools-overlay.js';
 import { renderTravelReachView } from './map-travel-reach-view.js';
 import { renderWaterSurvivalView } from './map-water-survival-view.js';
+import { renderViewshedView } from './map-viewshed-view.js';
 import { renderLocationInfoCard } from './map-place-card.js';
 import { createGoogleMapsEngine, isGoogleMapsAvailable } from './google-maps-engine.js';
 import { registerAndroidBackInterceptor } from './app-tabs-manager.js';
@@ -1896,6 +1897,16 @@ function renderShell() {
     if (openDrawer === 'agua-sobrevivencia') {
       if (typeof drawer.__waterCleanup === 'function') drawer.__waterCleanup();
       drawer.__waterCleanup = renderWaterSurvivalView(drawer, {
+        onNavigateVerse: (ref) => {
+          window.dispatchEvent(new CustomEvent('app:open-bible', { detail: ref }));
+        }
+      });
+      return;
+    }
+
+    if (openDrawer === 'campo-visao') {
+      if (typeof drawer.__viewshedCleanup === 'function') drawer.__viewshedCleanup();
+      drawer.__viewshedCleanup = renderViewshedView(drawer, {
         onNavigateVerse: (ref) => {
           window.dispatchEvent(new CustomEvent('app:open-bible', { detail: ref }));
         }

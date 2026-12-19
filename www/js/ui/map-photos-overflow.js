@@ -466,6 +466,10 @@ export function renderMapsOverflowSection(hostEl, opts = {}, { close, rerender }
           <span class="ms-ov-label">Água e Sobrevivência</span>
           <span class="ms-ov-label-muted">${openDrawer === 'agua-sobrevivencia' ? 'Aberto' : 'Fontes, túneis e cerco'}</span>
         </button>
+        <button type="button" class="ms-ov-row" style="width:100%;border-left:0;border-right:0;border-top:0;background:transparent;cursor:pointer;text-align:left;" data-mov-drawer="campo-visao">
+          <span class="ms-ov-label">Campo de Visão</span>
+          <span class="ms-ov-label-muted">${openDrawer === 'campo-visao' ? 'Aberto' : 'Linha de visão'}</span>
+        </button>
         <button type="button" class="ms-ov-row" style="width:100%;border-left:0;border-right:0;border-top:0;background:transparent;cursor:pointer;text-align:left;" data-mov-drawer="folder">
           <span class="ms-ov-label">Pasta dos módulos de mapa</span>
           <span class="ms-ov-label-muted">${escapeHtml(folderHint || 'Configurar')}</span>
