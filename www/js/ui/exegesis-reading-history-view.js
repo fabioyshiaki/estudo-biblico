@@ -56,13 +56,32 @@ export function mountExegesisReadingHistoryView({
     if (!destroyed) render();
   }
 
+  function updateDownloadProgress() {
+    const boxes = containerEl.querySelectorAll('[data-rh-progress]');
+    if (!boxes.length || !state.download) return false;
+    const { done, total } = state.download;
+    boxes.forEach((box) => {
+      const text = box.querySelector('[data-rh-progress-text]');
+      if (text) {
+        text.textContent = box.hasAttribute('data-rh-progress-inline')
+          ? `${done} de ${total}.`
+          : `${done} de ${total} — depois ficam guardados no aparelho para uso offline.`;
+      }
+      const bar = box.querySelector('[data-rh-progress-bar]');
+      if (bar) bar.style.width = `${total ? Math.round((done / total) * 100) : 0}%`;
+    });
+    return true;
+  }
+
   async function downloadFolios() {
     const folios = state.data.folios || [];
     state.download = { done: 0, total: folios.length };
     render();
     const { prontos, falhas } = await ensureFoliosDownloaded(folios, (done, total) => {
       state.download = { done, total };
-      if (!destroyed) render();
+      // EE-3: só o marcador de progresso muda durante o download;
+      // a tela inteira só redesenha quando ele termina.
+      if (!destroyed && !updateDownloadProgress()) render();
     });
     state.folioUrls = prontos;
     state.folioFalhas = falhas;
@@ -106,8 +125,8 @@ export function mountExegesisReadingHistoryView({
       </figure>`;
     }
     if (state.download) {
-      return `<p class="ev-muted">Baixando fólios licenciados…
-        ${state.download.done} de ${state.download.total}.</p>`;
+      return `<p class="ev-muted" data-rh-progress data-rh-progress-inline>Baixando fólios licenciados…
+        <span data-rh-progress-text>${state.download.done} de ${state.download.total}.</span></p>`;
     }
     return `<div class="ev-status is-empty"><div class="ev-status-title">Fólio ainda não baixado</div>
       <div class="ev-status-msg">Sem internet e sem cache deste fólio no aparelho.
@@ -176,11 +195,11 @@ export function mountExegesisReadingHistoryView({
     const caso = state.data.casoMarcos;
     const folioMarcos = (state.data.folios || []).find((f) => f.id === 'vaticano-mc16');
     return `
-      ${state.download ? `<section class="ev-card">
+      ${state.download ? `<section class="ev-card" data-rh-progress>
         <div class="ev-title">Baixando fólios em domínio público…</div>
-        <p class="ev-muted" style="margin:0;">${state.download.done} de ${state.download.total}
+        <p class="ev-muted" style="margin:0;" data-rh-progress-text>${state.download.done} de ${state.download.total}
           — depois ficam guardados no aparelho para uso offline.</p>
-        <div class="ev-bar-track"><div class="ev-bar-fill"
+        <div class="ev-bar-track"><div class="ev-bar-fill" data-rh-progress-bar
           style="width:${state.download.total ? Math.round((state.download.done / state.download.total) * 100) : 0}%;"></div></div>
       </section>` : ''}
       ${timelineHtml()}
@@ -235,10 +254,9 @@ export function mountExegesisReadingHistoryView({
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(containerEl);
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-              <p class="ev-intro">A biografia material da leitura: suporte, tempo, espaço, correções e sinais físicos.</p>
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">A biografia material da leitura:
-          suporte, tempo, espaço, correções e sinais físicos.
-          ${renderEvidenceBadge('Fato')} ${renderEvidenceBadge('Inferência')}</p></details>
+              <p class="ev-intro">As testemunhas como objetos: suporte, escribas, correções e sinais de uso.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Como usar: percorra a linha do tempo, abra a ficha física de cada testemunha e compare duas lado a lado.
+          ${renderEvidenceBadge('Fato')} dado material observável · ${renderEvidenceBadge('Inferência')} debate e interpretação.</p></details>
         ${renderComparisonBibleSelectHtml(SCOPE_KEY, { label: 'Versão das passagens' })}
       
       ${bodyHtml()}

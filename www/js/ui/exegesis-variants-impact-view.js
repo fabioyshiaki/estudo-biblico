@@ -82,6 +82,7 @@ export function mountExegesisVariantsImpactView({
 
   async function run() {
     const seq = ++runSeq;
+    let renderedFinal = false;
     state.busy = true;
     state.error = '';
     state.errorDetail = '';
@@ -95,7 +96,13 @@ export function mountExegesisVariantsImpactView({
       state.visible = PAGE_SIZE;
       const focus = result.items.find((item) => item.verse === state.verse);
       state.selectedId = focus ? focus.id : '';
-      if (focus) loadDetail(focus);
+      // EE-3: busy desliga antes do detalhe, e o render do
+      // loadDetail é o único final (sem flash de duplo render).
+      state.busy = false;
+      if (focus) {
+        loadDetail(focus);
+        renderedFinal = true;
+      }
     } catch (err) {
       if (destroyed || seq !== runSeq) return;
       state.result = null;
@@ -104,7 +111,7 @@ export function mountExegesisVariantsImpactView({
     } finally {
       if (!destroyed && seq === runSeq) {
         state.busy = false;
-        render();
+        if (!renderedFinal) render();
       }
     }
   }
@@ -356,8 +363,8 @@ export function mountExegesisVariantsImpactView({
     const prevScrollTop = captureEvScroll(containerEl);
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
               ${controlsHtml()}
-        <p class="ev-intro">A famosa que pouco altera separada da pequena que muda a frase, com a fórmula à vista.</p>
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">A famosa que pouco altera separada da pequena que muda a frase, com a fórmula à vista.</p></details>
+        <p class="ev-intro">Variantes do capítulo ordenadas pelo impacto real na leitura.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Como usar: filtre pelo tipo de impacto e abra uma variante para ver evidência, fórmula do ranking e comentários. A famosa que pouco altera fica separada da pequena que muda a frase.</p></details>
       
       ${bodyHtml()}
     </div>`;

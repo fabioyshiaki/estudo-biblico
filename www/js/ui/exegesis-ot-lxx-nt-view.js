@@ -43,18 +43,33 @@ export function mountExegesisOtLxxNtView({
 } = {}) {
   if (!containerEl) return { destroy() {}, refresh() {}, navigateTo() {} };
   ensureEvidenceUiStyles();
+  const incomingKey = `${Number(book) || 58}:${Number(chapter) || 1}:${Number(verse) || 1}`;
+  const restorePreserved = Boolean(preserved.pairs && preserved.targetKey === incomingKey);
   const state = {
     book: Number(book) || 58,
     chapter: Number(chapter) || 1,
     verse: Number(verse) || 1,
     busy: false, error: '', errorDetail: '',
-    pairs: preserved.pairs || null, xrefAvailable: true, activePairId: preserved.activePairId || '', detail: preserved.detail || null,
+    pairs: restorePreserved ? preserved.pairs : null,
+    xrefAvailable: restorePreserved ? preserved.xrefAvailable !== false : true,
+    activePairId: restorePreserved ? (preserved.activePairId || '') : '',
+    detail: restorePreserved ? (preserved.detail || null) : null,
     verseTexts: new Map(), verseLoading: new Set(),
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY),
     comparisonLabel: getComparisonBibleLabel(SCOPE_KEY)
   };
   let destroyed = false;
   let runSeq = 0;
+  let firstRender = true;
+
+  function preserve() {
+    Object.assign(preserved, {
+      targetKey: `${state.book}:${state.chapter}:${state.verse}`,
+      pairs: state.pairs, xrefAvailable: state.xrefAvailable,
+      activePairId: state.activePairId, detail: state.detail,
+      scrollTop: captureEvScroll(containerEl)
+    });
+  }
 
   async function runSearch() {
     if (state.busy) return;
@@ -78,6 +93,7 @@ export function mountExegesisOtLxxNtView({
         state.detail = await loadOtLxxNtPair(active);
         if (destroyed || seq !== runSeq) return;
       }
+      preserved.targetKey = `${state.book}:${state.chapter}:${state.verse}`;
     } catch (err) {
       if (destroyed || seq !== runSeq) return;
       state.pairs = null;
@@ -102,6 +118,7 @@ export function mountExegesisOtLxxNtView({
       const detail = await loadOtLxxNtPair(pair);
       if (destroyed || seq !== runSeq) return;
       state.detail = detail;
+      preserve();
     } catch (err) {
       if (destroyed || seq !== runSeq) return;
       state.error = 'Não foi possível carregar este par agora. Tente de novo.';
@@ -277,7 +294,9 @@ export function mountExegesisOtLxxNtView({
 
   function render() {
     if (destroyed) return;
-    const prevScrollTop = captureEvScroll(containerEl);
+    const prevScrollTop = firstRender && restorePreserved && preserved.scrollTop > 0
+      ? preserved.scrollTop : captureEvScroll(containerEl);
+    firstRender = false;
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:14px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
               ${controlsHtml()}
       
@@ -316,10 +335,10 @@ export function mountExegesisOtLxxNtView({
   }
 
   render();
-  runSearch();
+  if (!restorePreserved) runSearch();
 
   return {
-    destroy() { Object.assign(preserved, { pairs: state.pairs, activePairId: state.activePairId, detail: state.detail }); destroyed = true; runSeq += 1; },
+    destroy() { preserve(); destroyed = true; runSeq += 1; },
     refresh() { runSearch(); },
     getTopbarInfo() { return {}; },
     navigateTo(nextBook, nextChapter, nextVerse = 1) {

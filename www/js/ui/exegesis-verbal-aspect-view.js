@@ -47,22 +47,41 @@ export function mountExegesisVerbalAspectView({
 } = {}) {
   if (!containerEl) return { destroy() {}, refresh() {}, navigateTo() {} };
   ensureEvidenceUiStyles();
+  // EE-3: voltar ao mesmo capítulo restaura análise, categorias
+  // ocultas e verbo selecionado, sem rodar a análise de novo.
+  const restorePreserved = Boolean(preserved.result
+    && preserved.book === (Number(book) || 41)
+    && preserved.chapter === (Number(chapter) || 1));
   const state = {
     book: Number(book) || 41,
     chapter: Number(chapter) || 1,
     verse: Number(verse) || 1,
-    startVerse: 0,
-    endVerse: 0,
-    busy: false, error: '', errorDetail: '', result: preserved.result || null,
-    visible: PAGE_SIZE,
-    hiddenCategories: new Set(preserved.hiddenCategories || []),
-    selectedVerb: preserved.selectedVerb || null,
+    startVerse: restorePreserved ? (preserved.startVerse || 0) : 0,
+    endVerse: restorePreserved ? (preserved.endVerse || 0) : 0,
+    busy: false, error: '', errorDetail: '',
+    result: restorePreserved ? preserved.result : null,
+    visible: restorePreserved ? (preserved.visible || PAGE_SIZE) : PAGE_SIZE,
+    hiddenCategories: new Set(restorePreserved ? (preserved.hiddenCategories || []) : []),
+    selectedVerb: restorePreserved ? (preserved.selectedVerb || null) : null,
     chapterTexts: new Map(),
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY),
     comparisonLabel: getComparisonBibleLabel(SCOPE_KEY)
   };
   let destroyed = false;
   let runSeq = 0;
+  let firstRender = true;
+
+  function preserve() {
+    Object.assign(preserved, {
+      targetKey: `${state.book}:${state.chapter}:${state.startVerse}:${state.endVerse}`,
+      book: state.book, chapter: state.chapter,
+      startVerse: state.startVerse, endVerse: state.endVerse,
+      result: state.result, visible: state.visible,
+      hiddenCategories: [...state.hiddenCategories],
+      selectedVerb: state.selectedVerb,
+      scrollTop: captureEvScroll(containerEl)
+    });
+  }
 
   async function loadChapterTexts() {
     if (!state.comparisonPath) { state.chapterTexts = new Map(); return; }
@@ -91,6 +110,9 @@ export function mountExegesisVerbalAspectView({
       });
       if (destroyed || seq !== runSeq) return;
       state.result = result;
+      preserved.targetKey = `${state.book}:${state.chapter}:${state.startVerse}:${state.endVerse}`;
+      preserved.book = state.book;
+      preserved.chapter = state.chapter;
       loadChapterTexts();
     } catch (err) {
       if (destroyed || seq !== runSeq) return;
@@ -275,7 +297,9 @@ export function mountExegesisVerbalAspectView({
 
   function render() {
     if (destroyed) return;
-    const prevScrollTop = captureEvScroll(containerEl);
+    const prevScrollTop = firstRender && restorePreserved && preserved.scrollTop > 0
+      ? preserved.scrollTop : captureEvScroll(containerEl);
+    firstRender = false;
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:14px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
               ${controlsHtml()}
       
@@ -313,6 +337,7 @@ export function mountExegesisVerbalAspectView({
         const id = btn.getAttribute('data-va-cat');
         if (state.hiddenCategories.has(id)) state.hiddenCategories.delete(id);
         else state.hiddenCategories.add(id);
+        preserve();
         render();
       });
     });
@@ -322,11 +347,25 @@ export function mountExegesisVerbalAspectView({
         const verb = state.result
           && state.result.verses.flatMap((v) => v.verbs).find((v) => v.id === id);
         state.selectedVerb = verb || null;
+        preserve();
         render();
       });
     });
     containerEl.querySelector('[data-va-open-original]')?.addEventListener('click', () => {
-      if (typeof onOpenResource === 'function') onOpenResource('macula');
+      if (typeof onOpenResource !== 'function') return;
+      const verb = state.selectedVerb;
+      if (verb) {
+        onOpenResource('macula', {
+          book: verb.book, chapter: verb.chapter, verse: verb.verse,
+          token: {
+            strong: verb.strong || '',
+            lemma: verb.lemma || '',
+            surface: verb.surface || ''
+          }
+        });
+      } else {
+        onOpenResource('macula');
+      }
     });
     bindComparisonBibleSelect(containerEl, SCOPE_KEY, (path) => {
       state.comparisonPath = path;
@@ -347,10 +386,11 @@ export function mountExegesisVerbalAspectView({
   }
 
   render();
-  runSearch();
+  if (restorePreserved) loadChapterTexts();
+  else runSearch();
 
   return {
-    destroy() { Object.assign(preserved, { result: state.result, hiddenCategories: [...state.hiddenCategories], selectedVerb: state.selectedVerb }); destroyed = true; runSeq += 1; },
+    destroy() { preserve(); destroyed = true; runSeq += 1; },
     refresh() { runSearch(); },
     getTopbarInfo() { return {}; },
     navigateTo(nextBook, nextChapter, nextVerse = 1) {

@@ -22,8 +22,10 @@ import {
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
+import { preservedViewState } from './preserved-view-state.js';
 
 const SCOPE_KEY = 'leitor-manuscrito';
+const preserved = preservedViewState('manuscript-reader');
 const LAYERS = [
   ['imagem', 'Imagem limpa'],
   ['diplomatica', 'Transcrição diplomática'],
@@ -41,7 +43,7 @@ export function mountExegesisManuscriptReaderView({
     book: Number(book) || 43, chapter: Number(chapter) || 18,
     verse: Number(verse) || 31,
     data: undefined, error: '',
-    folioId: 'p52-recto', layer: 'diplomatica',
+    folioId: preserved.folioId || 'p52-recto', layer: 'diplomatica',
     zoom: 1, training: false, revealed: 0,
     folioUrls: new Map(), download: null,
     cntr: undefined, verseTexts: new Map(),
@@ -57,14 +59,51 @@ export function mountExegesisManuscriptReaderView({
     render();
     try {
       state.data = await loadManuscriptData();
+      selectInitialFolio();
       render();
-      await downloadFolios();
-      loadCntr();
+      // EE-3: a transcrição CNTR local não espera a rede baixar as
+      // imagens dos fólios; os dois correm em paralelo.
+      await Promise.allSettled([downloadFolios(), loadCntr()]);
     } catch (err) {
       state.error = err && err.message ? err.message : String(err);
       state.data = null;
     }
     if (!destroyed) render();
+  }
+
+  // Fólio inicial combinando com a passagem atual: mesmo
+  // versículo, senão mesmo capítulo, senão mesmo livro, senão o
+  // último fólio usado (preserved) ou o P52.
+  function selectInitialFolio() {
+    const folios = (state.data && state.data.folios) || [];
+    if (!folios.length) return;
+    const covers = (f, level) => Array.isArray(f.passagem)
+      && Number(f.passagem[0]) === state.book
+      && (level < 2 || Number(f.passagem[1]) === state.chapter)
+      && (level < 3 || Number(f.passagem[2]) === state.verse);
+    const match = folios.find((f) => covers(f, 3))
+      || folios.find((f) => covers(f, 2))
+      || folios.find((f) => covers(f, 1));
+    if (match) state.folioId = match.id;
+    else if (!folios.some((f) => f.id === state.folioId)) state.folioId = 'p52-recto';
+    preserved.folioId = state.folioId;
+  }
+
+  function updateDownloadProgress() {
+    const boxes = containerEl.querySelectorAll('[data-mr-progress]');
+    if (!boxes.length || !state.download) return false;
+    const { done, total } = state.download;
+    boxes.forEach((box) => {
+      const text = box.querySelector('[data-mr-progress-text]');
+      if (text) {
+        text.textContent = box.hasAttribute('data-mr-progress-inline')
+          ? `${done} de ${total}.`
+          : `${done} de ${total} — depois ficam guardados no aparelho para uso offline.`;
+      }
+      const bar = box.querySelector('[data-mr-progress-bar]');
+      if (bar) bar.style.width = `${total ? Math.round((done / total) * 100) : 0}%`;
+    });
+    return true;
   }
 
   async function downloadFolios() {
@@ -73,7 +112,9 @@ export function mountExegesisManuscriptReaderView({
     render();
     const { prontos } = await ensureFoliosDownloaded(folios, (done, total) => {
       state.download = { done, total };
-      if (!destroyed) render();
+      // Só o marcador de progresso muda; reconstruir a tela a cada
+      // imagem fazia a transcrição piscar no tablet.
+      if (!destroyed && !updateDownloadProgress()) render();
     });
     state.folioUrls = prontos;
     state.download = null;
@@ -124,8 +165,8 @@ export function mountExegesisManuscriptReaderView({
         ${esc(folio.credito)} · guardado no aparelho para uso offline.</p>`;
     }
     if (state.download) {
-      return `<p class="ev-muted">Baixando fólios licenciados…
-        ${state.download.done} de ${state.download.total}.</p>`;
+      return `<p class="ev-muted" data-mr-progress data-mr-progress-inline>Baixando fólios licenciados…
+        <span data-mr-progress-text>${state.download.done} de ${state.download.total}.</span></p>`;
     }
     return `<div class="ev-status is-empty"><div class="ev-status-title">Fólio ainda não baixado</div>
       <div class="ev-status-msg">Sem internet e sem cache deste fólio no aparelho.
@@ -202,11 +243,11 @@ export function mountExegesisManuscriptReaderView({
     }
     const folio = currentFolio();
     return `
-      ${state.download ? `<section class="ev-card">
+      ${state.download ? `<section class="ev-card" data-mr-progress>
         <div class="ev-title">Baixando fólios em domínio público…</div>
-        <p class="ev-muted" style="margin:0;">${state.download.done} de ${state.download.total}
+        <p class="ev-muted" style="margin:0;" data-mr-progress-text>${state.download.done} de ${state.download.total}
           — depois ficam guardados no aparelho para uso offline.</p>
-        <div class="ev-bar-track"><div class="ev-bar-fill"
+        <div class="ev-bar-track"><div class="ev-bar-fill" data-mr-progress-bar
           style="width:${state.download.total ? Math.round((state.download.done / state.download.total) * 100) : 0}%;"></div></div>
       </section>` : ''}
       <section class="ev-card">
@@ -261,11 +302,10 @@ export function mountExegesisManuscriptReaderView({
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(containerEl);
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-              <p class="ev-intro">Leia o fólio com zoom, camada a camada; treine escondendo a transcrição.</p>
+              <p class="ev-intro">O fólio original ao lado da transcrição, camada a camada.</p>
         <p class="ev-muted" style="margin:0;">Passagem atual: ${renderPassagePill(state.book, state.chapter, state.verse)}</p>
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Leia o fólio com zoom, camada a camada;
-          treine escondendo a transcrição.
-          ${renderEvidenceBadge('Fato')} ${renderEvidenceBadge('Inferência')}</p></details>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Como usar: escolha a testemunha, alterne entre imagem limpa, transcrição diplomática, texto expandido e tradução, e use o modo treino para ler linha a linha antes de revelar.
+          ${renderEvidenceBadge('Fato')} letra visível no fólio · ${renderEvidenceBadge('Inferência')} letra reconstruída.</p></details>
         ${renderComparisonBibleSelectHtml(SCOPE_KEY, { label: 'Versão da camada de tradução' })}
       
       ${bodyHtml()}
@@ -286,6 +326,7 @@ export function mountExegesisManuscriptReaderView({
     const folioSel = root.querySelector('[data-mr-folio]');
     if (folioSel) folioSel.addEventListener('change', () => {
       state.folioId = folioSel.value;
+      preserved.folioId = state.folioId;
       state.revealed = 0;
       state.cntr = undefined;
       render();
@@ -328,7 +369,7 @@ export function mountExegesisManuscriptReaderView({
   render();
   load();
   return {
-    destroy() { destroyed = true; cntrSeq += 1; },
+    destroy() { preserved.folioId = state.folioId; destroyed = true; cntrSeq += 1; },
     // Entrada: passagem escolhida na 2.ª caixa do Estudo.
     // Saída: passagem atual atualizada; se algum fólio cobre a
     // passagem, ele é selecionado e a transcrição CNTR recarrega
