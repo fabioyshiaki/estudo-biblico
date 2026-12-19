@@ -3,6 +3,8 @@ name: Build Android APK
 on:
   push:
     branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
   workflow_dispatch:
 
 concurrency:
@@ -25,6 +27,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
 
       - name: 2.5. Validar sintaxe de todos os arquivos JS e MJS
         run: |
@@ -36,6 +40,56 @@ jobs:
           if [ -d "scripts" ]; then
             find scripts -name "*.mjs" -print0 | xargs -0 -r -n 1 node --check
           fi
+
+      - name: 2.6. Validar imports ESM, JSONs e scripts Python
+        run: |
+          node << 'EOF'
+          const { readdirSync, readFileSync, existsSync, statSync } = require("fs");
+          const { join, dirname, resolve } = require("path");
+          let bad = [];
+          function check(f) {
+            const src = readFileSync(f, "utf8");
+            const re = /(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)|import\s+['"]([^'"]+)['"]/g;
+            let m;
+            while ((m = re.exec(src))) {
+              const spec = m[1] || m[2] || m[3];
+              if (!spec.startsWith(".")) continue;
+              const base = resolve(dirname(f), spec);
+              const cands = [base, base + ".js", base + ".mjs", base + ".json", join(base, "index.js")];
+              if (!cands.some((c) => existsSync(c) && statSync(c).isFile())) bad.push(f + " -> " + spec);
+            }
+          }
+          function walk(d) {
+            for (const e of readdirSync(d, { withFileTypes: true })) {
+              const p = join(d, e.name);
+              if (e.isDirectory()) walk(p);
+              else if (/\.(js|mjs)$/.test(e.name)) check(p);
+            }
+          }
+          walk("www/js");
+          walk("scripts");
+          if (bad.length) {
+            console.error("Imports ESM quebrados:\n" + bad.join("\n"));
+            process.exit(1);
+          }
+          console.log("Imports ESM OK (0 quebrados).");
+          EOF
+          python3 - << 'EOF'
+          import glob, json, sys
+          bad = []
+          for f in glob.glob("www/**/*.json", recursive=True) + ["package.json", "capacitor.config.json"]:
+              try:
+                  json.load(open(f, encoding="utf-8"))
+              except Exception as e:
+                  bad.append(f + ": " + str(e))
+          if bad:
+              print("JSONs invalidos:")
+              print("\n".join(bad))
+              sys.exit(1)
+          print("JSONs OK.")
+          EOF
+          python3 -m py_compile scripts/*.py
+          echo "Scripts Python OK (py_compile)."
 
       # Dados de recurso NÃO são mais gerados/embutidos no APK (regra de
       # leveza, 18/12/2026): viraram módulos de Aplicações (.ebapp) que o
@@ -142,18 +196,10 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: 3.5. Cache do Gradle (acelera builds e evita erro 429 do Maven)
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-v3-${{ hashFiles('package-lock.json', '.github/workflows/build-android-apk.yml') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-v3-
-
+      - name: 3.5. Configurar Gradle (cache e aceleração do build)
+        uses: gradle/actions/setup-gradle@v4
       - name: 4. Instalar dependências do Capacitor
-        run: npm install
+        run: npm ci
 
       - name: 5. Gerar projeto Android (se ainda não existir)
         run: |
@@ -177,8 +223,11 @@ jobs:
             printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 --decode > "$HOME/.android/debug.keystore"
             echo "ANDROID_USER_HOME=$HOME/.android" >> "$GITHUB_ENV"
             keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey
+          elif [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "::warning::Sem acesso ao secret de assinatura em pull_request; APK de conferência com chave temporária, sem publicar Release."
           else
-            echo "::warning::Secret ANDROID_DEBUG_KEYSTORE_B64 não configurado. O APK será assinado com uma chave temporária."
+            echo "::error::Secret ANDROID_DEBUG_KEYSTORE_B64 ausente. Parando antes de compilar/publicar: APK com assinatura temporária não instala por cima do aplicativo do tablet."
+            exit 1
           fi
 
       - name: 7.6. Atualizar versionCode e versionName automaticamente
@@ -242,6 +291,11 @@ jobs:
             console.log("Dependências nativas já presentes.");
           }
 
+          if (!content.includes('abiFilters "arm64-v8a"')) {
+            throw new Error("Injeção de abiFilters arm64-v8a falhou em " + file);
+          }
+          console.log("abiFilters arm64-v8a confirmado em " + file);
+
           fs.writeFileSync(file, content, "utf8");
           EOF
 
@@ -258,7 +312,10 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 5
 
+      # Release alimenta a atualização dentro do aplicativo; em pull_request
+      # não publica (sem acesso a secrets nem escrita no repositório).
       - name: 10. Publicar APK como Release (atualização pelo aplicativo)
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
