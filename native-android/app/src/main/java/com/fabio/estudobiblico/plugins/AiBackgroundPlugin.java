@@ -269,7 +269,19 @@ public class AiBackgroundPlugin extends Plugin {
 
     @PluginMethod
     public void updateService(PluginCall call) {
-        launchOrUpdateService(call, false);
+        // Atualização de progresso nunca usa startService comum: em
+        // segundo plano ele é recusado (Android 8+). Se o serviço já
+        // está em primeiro plano, startForegroundService entrega a
+        // atualização e o onStartCommand renova o startForeground;
+        // se não há tarefa ativa, atualizar é operação vazia.
+        if (!AiBackgroundService.isTaskActive()) {
+            JSObject out = new JSObject();
+            out.put("ok", false);
+            out.put("error", "Nenhuma tarefa em segundo plano para atualizar.");
+            call.resolve(out);
+            return;
+        }
+        launchOrUpdateService(call, true);
     }
 
     @PluginMethod
@@ -278,7 +290,12 @@ public class AiBackgroundPlugin extends Plugin {
             Context ctx = getContext();
             Intent intent = new Intent(ctx, AiBackgroundService.class);
             intent.setAction(AiBackgroundService.ACTION_STOP_SERVICE);
-            ctx.startService(intent);
+            // stopService, nunca startService: com a tela apagada o
+            // startService lança IllegalStateException (Android 8+) e
+            // o serviço continuaria rodando. Parar pelo stopService
+            // destrói o serviço (onDestroy libera WakeLock/notificação
+            // e para a auditoria nativa, se houver).
+            ctx.stopService(intent);
             JSObject out = new JSObject();
             out.put("ok", true);
             call.resolve(out);
@@ -314,7 +331,8 @@ public class AiBackgroundPlugin extends Plugin {
         } catch (Exception e) {
             JSObject out = new JSObject();
             out.put("ok", false);
-            out.put("error", e.getMessage());
+            out.put("error",
+                "O Android não deixou atualizar a tarefa em segundo plano agora.");
             call.resolve(out);
         }
     }
@@ -362,7 +380,8 @@ public class AiBackgroundPlugin extends Plugin {
             Context ctx = getContext();
             Intent intent = new Intent(ctx, PreflightBackgroundService.class);
             intent.setAction(PreflightBackgroundService.ACTION_STOP);
-            ctx.startService(intent);
+            // stopService: seguro em segundo plano (startService não é).
+            ctx.stopService(intent);
             JSObject out = new JSObject();
             out.put("ok", true);
             call.resolve(out);

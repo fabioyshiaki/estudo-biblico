@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
+import android.util.Log;
 
 import androidx.core.app.NotificationCompat;
 
@@ -55,8 +56,12 @@ public class PreflightBackgroundService extends Service {
     private static final long WAKELOCK_TIMEOUT_MS = 15L * 60L * 1000L;
     private static final long NOTIF_THROTTLE_MS = 700L;
 
-    private static volatile boolean sActive = false;
-    private static volatile PreflightBackgroundService sInstance = null;
+    // Estado compartilhado entre a thread principal (ciclo de vida) e
+    // a thread do plugin (updateProgress/stopActive): tudo sob este
+    // lock, inclusive wakeLock e foregroundStarted.
+    private static final Object STATE_LOCK = new Object();
+    private static boolean sActive = false;
+    private static PreflightBackgroundService sInstance = null;
 
     private PowerManager.WakeLock wakeLock;
     private boolean foregroundStarted = false;
@@ -66,7 +71,9 @@ public class PreflightBackgroundService extends Service {
     private int lastTotal = 0;
 
     public static boolean isActive() {
-        return sActive;
+        synchronized (STATE_LOCK) {
+            return sActive;
+        }
     }
 
     /**
@@ -75,19 +82,24 @@ public class PreflightBackgroundService extends Service {
      * progresso da notificação ficaria parado justamente fora de foco.
      */
     public static boolean updateProgress(String detail, int done, int total) {
-        PreflightBackgroundService inst = sInstance;
-        if (inst == null || !sActive) return false;
-        if (detail != null && !detail.trim().isEmpty()) {
-            inst.lastDetail = detail.trim();
+        synchronized (STATE_LOCK) {
+            PreflightBackgroundService inst = sInstance;
+            if (inst == null || !sActive) return false;
+            if (detail != null && !detail.trim().isEmpty()) {
+                inst.lastDetail = detail.trim();
+            }
+            inst.lastDone = Math.max(0, done);
+            inst.lastTotal = Math.max(0, total);
+            inst.postNotificationLocked(false);
+            return true;
         }
-        inst.lastDone = Math.max(0, done);
-        inst.lastTotal = Math.max(0, total);
-        inst.postNotification(false);
-        return true;
     }
 
     public static boolean stopActive() {
-        PreflightBackgroundService inst = sInstance;
+        PreflightBackgroundService inst;
+        synchronized (STATE_LOCK) {
+            inst = sInstance;
+        }
         if (inst == null) return false;
         inst.shutdownSelf();
         return true;
@@ -96,7 +108,9 @@ public class PreflightBackgroundService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        sInstance = this;
+        synchronized (STATE_LOCK) {
+            sInstance = this;
+        }
         ensureNotificationChannel();
     }
 
@@ -108,27 +122,30 @@ public class PreflightBackgroundService extends Service {
             return START_NOT_STICKY;
         }
 
-        if (intent != null) {
-            String detail = intent.getStringExtra(EXTRA_DETAIL);
-            if (detail != null && !detail.trim().isEmpty()) {
-                lastDetail = detail.trim();
+        synchronized (STATE_LOCK) {
+            if (intent != null) {
+                String detail = intent.getStringExtra(EXTRA_DETAIL);
+                if (detail != null && !detail.trim().isEmpty()) {
+                    lastDetail = detail.trim();
+                }
+                lastDone = Math.max(0, intent.getIntExtra(EXTRA_DONE, lastDone));
+                lastTotal = Math.max(0, intent.getIntExtra(EXTRA_TOTAL, lastTotal));
             }
-            lastDone = Math.max(0, intent.getIntExtra(EXTRA_DONE, lastDone));
-            lastTotal = Math.max(0, intent.getIntExtra(EXTRA_TOTAL, lastTotal));
+            sActive = true;
+            acquireWakeLockLocked();
+            postNotificationLocked(!foregroundStarted);
         }
-
-        sActive = true;
-        acquireWakeLock();
-        postNotification(!foregroundStarted);
         return START_NOT_STICKY;
     }
 
     @Override
     public void onDestroy() {
-        if (sInstance == this) sInstance = null;
-        sActive = false;
-        foregroundStarted = false;
-        releaseWakeLock();
+        synchronized (STATE_LOCK) {
+            if (sInstance == this) sInstance = null;
+            sActive = false;
+            foregroundStarted = false;
+            releaseWakeLockLocked();
+        }
         super.onDestroy();
     }
 
@@ -138,17 +155,19 @@ public class PreflightBackgroundService extends Service {
     }
 
     private void shutdownSelf() {
-        sActive = false;
-        releaseWakeLock();
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                stopForeground(STOP_FOREGROUND_REMOVE);
-            } else {
-                stopForeground(true);
+        synchronized (STATE_LOCK) {
+            sActive = false;
+            releaseWakeLockLocked();
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    stopForeground(STOP_FOREGROUND_REMOVE);
+                } else {
+                    stopForeground(true);
+                }
+            } catch (Exception ignored) {
             }
-        } catch (Exception ignored) {
+            foregroundStarted = false;
         }
-        foregroundStarted = false;
         stopSelf();
     }
 
@@ -200,36 +219,57 @@ public class PreflightBackgroundService extends Service {
         return builder.build();
     }
 
-    private void postNotification(boolean force) {
+    // Chamado sempre com STATE_LOCK segurado.
+    private void postNotificationLocked(boolean force) {
         long now = System.currentTimeMillis();
         if (!force && foregroundStarted && (now - lastNotifPostedAt) < NOTIF_THROTTLE_MS) {
             return;
         }
         lastNotifPostedAt = now;
-        try {
-            Notification notification = buildNotification();
-            if (!foregroundStarted) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    startForeground(
-                        NOTIFICATION_ID,
-                        notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-                } else {
-                    startForeground(NOTIFICATION_ID, notification);
-                }
-                foregroundStarted = true;
-            } else {
+        Notification notification = buildNotification();
+        if (foregroundStarted) {
+            try {
                 NotificationManager nm =
                     (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
                 if (nm != null) nm.notify(NOTIFICATION_ID, notification);
+            } catch (Exception ignored) {
+                // Sem permissão de notificação: só a notificação some.
             }
-        } catch (Exception ignored) {
-            // Sem permissão de notificação ou restrição do sistema: o
-            // serviço continua; só a notificação não aparece.
+            return;
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            } else {
+                startForeground(NOTIFICATION_ID, notification);
+            }
+            foregroundStarted = true;
+        } catch (Exception firstFailure) {
+            // Não silenciar: sem startForeground a tempo, o Android
+            // mata o processo (RemoteServiceException). Tenta a forma
+            // simples; se também falhar, encerra o serviço de forma
+            // limpa em vez de deixar o sistema derrubar o aplicativo.
+            // A verificação em si continua na WebView.
+            try {
+                startForeground(NOTIFICATION_ID, notification);
+                foregroundStarted = true;
+            } catch (Exception secondFailure) {
+                Log.e("GoBiblePreflight",
+                    "startForeground recusado; encerrando serviço da verificação",
+                    secondFailure);
+                sActive = false;
+                foregroundStarted = false;
+                releaseWakeLockLocked();
+                stopSelf();
+            }
         }
     }
 
-    private void acquireWakeLock() {
+    // Chamado sempre com STATE_LOCK segurado.
+    private void acquireWakeLockLocked() {
         try {
             if (wakeLock != null && wakeLock.isHeld()) return;
             PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
@@ -242,7 +282,8 @@ public class PreflightBackgroundService extends Service {
         }
     }
 
-    private void releaseWakeLock() {
+    // Chamado sempre com STATE_LOCK segurado.
+    private void releaseWakeLockLocked() {
         try {
             if (wakeLock != null && wakeLock.isHeld()) {
                 wakeLock.release();

@@ -51,6 +51,25 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
     }
 
     @Override
+    public void onConfigure(SQLiteDatabase db) {
+        super.onConfigure(db);
+        // WAL: Biblioteca lendo e Auditoria em 2º plano escrevendo ao
+        // mesmo tempo sem um bloquear o outro (fim do SQLITE_BUSY).
+        db.enableWriteAheadLogging();
+    }
+
+    @Override
+    public void onOpen(SQLiteDatabase db) {
+        super.onOpen(db);
+        // Se mesmo assim houver contenção, espera até 5s em vez de
+        // falhar na hora com "database is locked".
+        try {
+            db.execSQL("PRAGMA busy_timeout = 5000");
+        } catch (Exception ignored) {
+        }
+    }
+
+    @Override
     public void onCreate(SQLiteDatabase db) {
         createTables(db);
         createIndexes(db);

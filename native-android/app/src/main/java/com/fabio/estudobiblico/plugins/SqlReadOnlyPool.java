@@ -85,7 +85,7 @@ public class SqlReadOnlyPool {
         }
         SQLiteDatabase toClose = null;
         synchronized (poolLock) {
-            PoolEntry entry = pool.remove(dbPath);
+            PoolEntry entry = pool.remove(canonicalKey(dbPath));
             if (entry != null) {
                 if (entry.activeReaders <= 0) {
                     toClose = entry.db;
@@ -114,51 +114,74 @@ public class SqlReadOnlyPool {
         }
     }
 
+    // /sdcard/... e /storage/emulated/0/... são o mesmo arquivo: a
+    // chave canônica evita abrir duas conexões para o mesmo módulo.
+    private static String canonicalKey(String dbPath) {
+        String clean = dbPath == null ? "" : dbPath.trim();
+        try {
+            return new File(clean).getCanonicalPath();
+        } catch (Exception e) {
+            return new File(clean).getAbsolutePath();
+        }
+    }
+
     private PoolEntry acquireEntry(String dbPath) {
         if (dbPath == null || dbPath.trim().isEmpty()) {
             throw new IllegalArgumentException("Caminho do módulo vazio.");
         }
+        final String key = canonicalKey(dbPath);
 
-        SQLiteDatabase evictedDb = null;
-        PoolEntry result;
         synchronized (poolLock) {
-            PoolEntry existing = pool.get(dbPath);
+            PoolEntry existing = pool.get(key);
             if (existing != null && !existing.pendingClose && existing.db.isOpen()) {
                 existing.activeReaders++;
                 return existing;
             }
-            if (existing != null) {
-                pool.remove(dbPath);
-                if (existing.activeReaders <= 0) {
-                    evictedDb = existing.db;
-                } else {
-                    existing.pendingClose = true;
-                }
-            }
-
-            File file = new File(dbPath);
-            if (!file.exists() || !file.isFile()) {
-                throw new IllegalArgumentException("Arquivo não encontrado: " + dbPath);
-            }
-            if (!file.canRead()) {
-                throw new SecurityException("Sem permissão de leitura para: " + dbPath);
-            }
-
-            SQLiteDatabase extraEvict = evictOneIfNeededLocked();
-            if (extraEvict != null) {
-                if (evictedDb != null) {
-                    safeClose(evictedDb);
-                }
-                evictedDb = extraEvict;
-            }
-
-            SQLiteDatabase opened = SQLiteDatabase.openDatabase(dbPath, null, OPEN_FLAGS);
-            result = new PoolEntry(opened);
-            result.activeReaders = 1;
-            pool.put(dbPath, result);
         }
 
-        safeClose(evictedDb);
+        // Checagem de arquivo e abertura FORA do lock: I/O em cartão SD
+        // não pode travar todos os outros leitores do pool.
+        File file = new File(key);
+        if (!file.exists() || !file.isFile()) {
+            throw new IllegalArgumentException("Arquivo não encontrado: " + dbPath);
+        }
+        if (!file.canRead()) {
+            throw new SecurityException("Sem permissão de leitura para: " + dbPath);
+        }
+        SQLiteDatabase opened = SQLiteDatabase.openDatabase(key, null, OPEN_FLAGS);
+
+        java.util.List<SQLiteDatabase> toClose = new java.util.ArrayList<>();
+        PoolEntry result;
+        synchronized (poolLock) {
+            PoolEntry existing = pool.get(key);
+            if (existing != null && !existing.pendingClose && existing.db.isOpen()) {
+                // Outra thread abriu o mesmo módulo enquanto esta abria:
+                // usa a conexão dela e fecha a duplicada fora do lock.
+                existing.activeReaders++;
+                toClose.add(opened);
+                result = existing;
+            } else {
+                if (existing != null) {
+                    pool.remove(key);
+                    if (existing.activeReaders <= 0) {
+                        toClose.add(existing.db);
+                    } else {
+                        existing.pendingClose = true;
+                    }
+                }
+                SQLiteDatabase evictedDb = evictOneIfNeededLocked();
+                if (evictedDb != null) {
+                    toClose.add(evictedDb);
+                }
+                result = new PoolEntry(opened);
+                result.activeReaders = 1;
+                pool.put(key, result);
+            }
+        }
+
+        for (SQLiteDatabase db : toClose) {
+            safeClose(db);
+        }
         return result;
     }
 

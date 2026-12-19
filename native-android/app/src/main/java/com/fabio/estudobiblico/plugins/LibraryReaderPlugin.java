@@ -76,7 +76,10 @@ public class LibraryReaderPlugin extends Plugin {
         });
     }
 
-    private void initExecutors() {
+    // Chamado de várias threads de plugin ao mesmo tempo: sem o
+    // synchronized, duas chamadas criavam pools duplicados e um deles
+    // vazava sem nunca ser encerrado.
+    private synchronized void initExecutors() {
         if (dbExecutor == null || dbExecutor.isShutdown()) {
             dbExecutor = Executors.newFixedThreadPool(
                 3,
@@ -135,6 +138,34 @@ public class LibraryReaderPlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        // Primeiro para os pools e espera as tarefas saírem (teto de
+        // 2s no total): fechar motor/banco com tarefa ainda rodando
+        // dentro dele gerava erro e vazamento de descritor.
+        ExecutorService[] pools = {
+            pdfRenderExecutor, coverExecutor, dbExecutor,
+            heavyExecutor, pdfHeavyExecutor
+        };
+        for (ExecutorService pool : pools) {
+            shutdownExecutor(pool);
+        }
+        long deadline = System.currentTimeMillis() + 2000L;
+        for (ExecutorService pool : pools) {
+            if (pool == null) continue;
+            long waitMs = deadline - System.currentTimeMillis();
+            if (waitMs <= 0) break;
+            try {
+                pool.awaitTermination(waitMs, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            } catch (Exception ignored) {
+            }
+        }
+        pdfRenderExecutor = null;
+        coverExecutor = null;
+        dbExecutor = null;
+        heavyExecutor = null;
+        pdfHeavyExecutor = null;
         if (engine != null) {
             engine.closeActivePdf();
         }
@@ -144,16 +175,6 @@ public class LibraryReaderPlugin extends Plugin {
         if (pdfGeoEngine != null) {
             pdfGeoEngine.close();
         }
-        shutdownExecutor(pdfRenderExecutor);
-        pdfRenderExecutor = null;
-        shutdownExecutor(coverExecutor);
-        coverExecutor = null;
-        shutdownExecutor(dbExecutor);
-        dbExecutor = null;
-        shutdownExecutor(heavyExecutor);
-        heavyExecutor = null;
-        shutdownExecutor(pdfHeavyExecutor);
-        pdfHeavyExecutor = null;
         if (pdfTextCacheDb != null) {
             try { pdfTextCacheDb.close(); } catch (Exception ignored) {}
         }
