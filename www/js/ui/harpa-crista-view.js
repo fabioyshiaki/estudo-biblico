@@ -114,6 +114,8 @@ function ensureHarpaStyles() {
     .harpa-letra .coro-label{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin-bottom:4px}
     .harpa-cifra{font-size:16px;line-height:1.6;overflow-x:auto}
     .harpa-cifra img{max-width:100%;height:auto}
+    .harpa-cifra-full{margin:0 -16px}
+    .harpa-cifra-full .harpa-score-viewport{border-left:none;border-right:none;border-radius:0}
     .harpa-score-viewport{overflow:hidden;border:1px solid var(--border);border-radius:12px;background:#fff;touch-action:pan-y}
     .harpa-score-inner{transform-origin:0 0}
     .harpa-score-inner img{display:block;width:100%;height:auto}
@@ -415,25 +417,50 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
       <section class="harpa-card harpa-cifra">${cifra.html}</section>`;
     // Imagem do hino cifrado guardada dentro do .bok: resolve pelo
     // mesmo caminho das imagens de dicionário/comentário.
+    // Fabio, 19/12/2026 (hino 3): havendo imagem, mostrar somente a
+    // imagem, cheia na largura da tela, sem o texto da letra acima;
+    // texto só quando não há imagem (cifra em texto de verdade).
     const imgs = Array.from(tabBody.querySelectorAll('img[data-dct-img-src]'));
+    const resolvidas = [];
+    const falhas = [];
     for (const img of imgs) {
       const rawSrc = img.getAttribute('data-dct-img-src') || '';
       try {
         const res = await resolveDictionaryImageUrl(cifra.modulePath, rawSrc, {});
         const url = typeof res === 'string' ? res : (res && res.url) || '';
-        if (url) img.src = url;
+        if (url) resolvidas.push(url);
         else {
           const motivo = (res && res.error) ? ` Motivo: ${res.error}.` : '';
-          img.replaceWith(document.createTextNode(
-            `Imagem da cifra não carregada (${rawSrc}): procurei na tabela data do arquivo pelo nome e pelas variantes do número.${motivo}`
-          ));
+          falhas.push(`Imagem da cifra não carregada (${rawSrc}): procurei na tabela data do arquivo pelo nome e pelas variantes do número.${motivo}`);
         }
       } catch (err) {
-        img.replaceWith(document.createTextNode(
-          `Imagem da cifra não carregada (${rawSrc}). Motivo: ${err && err.message ? err.message : 'erro ao ler a tabela data'}.`
-        ));
+        falhas.push(`Imagem da cifra não carregada (${rawSrc}). Motivo: ${err && err.message ? err.message : 'erro ao ler a tabela data'}.`);
       }
       if (destroyed || mySeq !== seq) return;
+    }
+    if (resolvidas.length) {
+      tabBody.innerHTML = `
+        <div class="harpa-score-tools">
+          <button type="button" class="harpa-btn" data-harpa-zoom="-1" aria-label="Diminuir zoom">−</button>
+          <button type="button" class="harpa-btn" data-harpa-zoom="1" aria-label="Aumentar zoom">+</button>
+          <button type="button" class="harpa-btn" data-harpa-zoom="0">Ajustar à largura</button>
+          <span class="harpa-muted">Role a página normalmente · pinça para ampliar</span>
+        </div>
+        <div class="harpa-cifra-full">
+          <div class="harpa-score-viewport" id="harpa-score-vp">
+            <div class="harpa-score-inner" id="harpa-score-inner">
+              ${resolvidas.map((url, i) => `<img src="${esc(url)}" alt="Cifra do hino ${hymn.n}${resolvidas.length > 1 ? `, parte ${i + 1} de ${resolvidas.length}` : ''}">`).join('')}
+            </div>
+          </div>
+        </div>
+        ${falhas.length ? `<p class="harpa-muted">${falhas.map((f) => esc(f)).join('<br>')}</p>` : ''}`;
+      setupScoreZoom(tabBody);
+    } else if (falhas.length) {
+      tabBody.innerHTML = `
+        <section class="harpa-card">
+          <div class="harpa-card-title">Imagem da cifra não carregada</div>
+          <p class="harpa-muted">${falhas.map((f) => esc(f)).join('<br>')}</p>
+        </section>`;
     }
   }
 
