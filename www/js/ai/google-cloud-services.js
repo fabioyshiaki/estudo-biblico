@@ -29,7 +29,7 @@ import { fetchGoogleMapsRestJson } from './google-maps-rest.js';
 function arrayBufferToBase64(buffer) {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   let binary = '';
-  const chunk = 0x8000;
+  const chunk = 0x2000; // pedaço pequeno: spread grande estoura a pilha da WebView
   for (let i = 0; i < bytes.length; i += chunk) {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
   }

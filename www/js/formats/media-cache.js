@@ -154,7 +154,10 @@ function hexToUint8Array(hexStr) {
 }
 
 function uint8ToBase64(bytes) {
-  const chunkSize = 0x8000;
+  // Pedaço pequeno de propósito: apply/spread com 0x8000 argumentos
+  // estoura a pilha da WebView do Android em imagem grande
+  // ("Maximum call stack size exceeded", cifra 5.jpg da Harpa).
+  const chunkSize = 0x2000;
   const parts = [];
   for (let i = 0; i < bytes.length; i += chunkSize) {
     const slice = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
