@@ -1433,6 +1433,9 @@ export async function openVerseActionsMenu({
       <button type="button" class="vam-item" data-vam-act="perguntas-traducao">
         <span>Perguntas de tradução</span>
       </button>
+      <button type="button" class="vam-item" data-vam-act="rede-catena">
+        <span>Rede da Catena</span>
+      </button>
       <button type="button" class="vam-item" data-vam-act="grafo">
         <span>Ver no grafo</span>
       </button>
@@ -1553,6 +1556,13 @@ export async function openVerseActionsMenu({
       openCommentariesForVerseModal({
         book, chapter, verse, refLabel, onOpenCommentary, onOpenSources
       });
+    } else if (act === 'rede-catena') {
+      window.dispatchEvent(new CustomEvent('app:open-visual-studio', {
+        detail: {
+          initialTab: 'rede-catena',
+          initialBook: book, initialChapter: chapter, initialVerse: verse
+        }
+      }));
     } else if (act === 'grafo' || act === 'biblioteca' || act === 'sentido' || act === 'citacao') {
       window.dispatchEvent(new CustomEvent('app:open-visual-studio', {
         detail: {

@@ -41,7 +41,8 @@ export const VS_TOOLS = Object.freeze([
   { id: 'sentido-citacao', label: 'Sentido e Citação', hint: 'Sentido ou eco sem referência' },
   { id: 'busca-construcao', label: 'Busca por Construção', hint: 'Ação + objeto + voz + agente' },
   { id: 'estrutura-retorica', label: 'Estrutura Retórica', hint: 'Quiasmo, paralelismo e inclusio' },
-  { id: 'mapa-argumento', label: 'Mapa de Argumento', hint: 'Progressão do livro e roteiro' }
+  { id: 'mapa-argumento', label: 'Mapa de Argumento', hint: 'Progressão do livro e roteiro' },
+  { id: 'rede-catena', label: 'Rede da Catena', hint: 'Patrística × versículo × século' },
 ]);
 
 function escapeHtml(str) {

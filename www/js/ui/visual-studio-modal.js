@@ -123,6 +123,7 @@ import {
 import { renderSyntaxSearchTab } from './visual-studio-syntax-search.js';
 import { renderRhetoricTab } from './visual-studio-rhetoric.js';
 import { renderArgumentMapTab } from './visual-studio-argument-map.js';
+import { renderCatenaNetworkTab } from './visual-studio-catena-network.js';
 import {
   renderEpigrafiaTab, renderMoedasFotosTab, renderEstradasTab,
   renderChristianPureTab, renderLexicosUbsTab
@@ -141,7 +142,7 @@ const STATIC_CURATED_TABS = new Set([
   'feasts', 'converter', 'harmony', 'parables', 'miracles', 'prophecies', 'semantic',
   'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
   'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento'
+  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena'
 ]);
 
 const PLUGIN_TABS = new Set([
@@ -149,7 +150,7 @@ const PLUGIN_TABS = new Set([
   'harmony', 'parables', 'miracles', 'prophecies', 'sacrifices',
   'mandamentos', 'marmorto', 'consulta', 'sankey',
   'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento'
+  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena'
 ]);
 
 function getPreferredBibleLabel(bible) {
@@ -252,7 +253,7 @@ export function openVisualStudioModal({
     'harmony', 'parables', 'miracles', 'prophecies', 'feasts', 'converter', 'semantic',
     'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
     'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-    'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento'
+    'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena'
   ];
 
   const savedMem = restoreMemory ? getWorkspaceState('visual_studio') : null;
@@ -452,6 +453,7 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="busca-construcao" title="${tabHint}">Busca por Construção</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="estrutura-retorica" title="${tabHint}">Estrutura Retórica</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="mapa-argumento" title="${tabHint}">Mapa de Argumento</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="rede-catena" title="${tabHint}">Rede da Catena</button>
     </nav>
 
     <main class="vs-body" id="vs-body"></main>
@@ -1089,6 +1091,7 @@ function navigateFromPlugin(pos) {
       'busca-construcao': 'Busca por Construção — ação, objeto, voz e agente no Texto Original',
       'estrutura-retorica': 'Estrutura Retórica — quiasmo, paralelismo, inclusio e fórmulas com escore',
       'mapa-argumento': 'Mapa de Argumento — progressão do livro em blocos editáveis e roteiro de ensino',
+      'rede-catena': 'Rede da Catena — autores, séculos e passagens associadas',
       epigrafia: 'Epigrafia Antiga — inscrições do IIP (CC BY-NC) e do EDH (CC BY-SA), licença por item',
       'moedas-fotos': 'Moedas e Museus — ODbL e museus CC0',
       estradas: 'Estradas e Lugares Antigos — Itiner-e com certeza por segmento e lugares do Pleiades',
@@ -2416,6 +2419,16 @@ function navigateFromPlugin(pos) {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('mapa-argumento')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+    }
+
+    if (activeHubTab === 'rede-catena') {
+      activePluginCleanup = renderCatenaNetworkTab(bodyEl, {
+        initialBook, initialChapter, initialVerse,
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('rede-catena')
       }) || null;
       applyPendingScrollIfAny();
       return;

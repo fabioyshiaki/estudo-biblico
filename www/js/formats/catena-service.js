@@ -80,6 +80,29 @@ export async function getCatenaPage(book, chapter, verse, offset = 0) {
   return { total, items, offset, pageSize: CATENA_PAGE_SIZE };
 }
 
+/** Uma citação pelo id (texto completo, fonte/obra/licença) — Rede da Catena. */
+export async function getCatenaCitationById(id) {
+  const rows = await query(
+    `SELECT c.id, a.nome AS autor, a.categoria, c.ano, o.titulo AS obra, c.url,
+            c.texto_gz, c.licenca_codigo
+     FROM CatenaCitacoes c
+     JOIN CatenaAutores a ON a.id = c.autor_id
+     JOIN CatenaObras o ON o.id = c.obra_id
+     WHERE c.id = CAST(? AS INTEGER) LIMIT 1`, [id]);
+  if (!rows.length) return null;
+  const r = rows[0];
+  const licRows = await query("SELECT chave, valor FROM CatenaMeta WHERE chave LIKE 'licenca_%'");
+  const licencas = {};
+  licRows.forEach((row) => { licencas[String(row.chave).replace('licenca_', '')] = String(row.valor || ''); });
+  return {
+    id: String(r.id), autor: String(r.autor || ''), categoria: String(r.categoria || ''),
+    ano: r.ano === null || r.ano === undefined ? null : Number(r.ano),
+    obra: String(r.obra || ''), url: String(r.url || ''),
+    textoEn: await gunzipBase64(r.texto_gz),
+    licenca: licencas[String(r.licenca_codigo)] || ''
+  };
+}
+
 export function catenaCacheKey(citacao) {
   return `catena:${citacao.id}`;
 }

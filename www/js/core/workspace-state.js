@@ -183,7 +183,9 @@ function loadInitialState() {
       'cooc', 'numq', 'harmony', 'parables', 'miracles', 'prophecies',
       'feasts', 'converter', 'semantic', 'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
       'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-      'grafo', 'concordancia-biblioteca', 'sentido-citacao'
+      'grafo', 'concordancia-biblioteca', 'sentido-citacao',
+      'busca-construcao', 'estrutura-retorica', 'mapa-argumento',
+      'rede-catena'
     ];
     // Busca por Sentido e Citação Disfarçada viraram uma tela só
     // (Sentido e Citação, 19/12/2026): estado salvo antigo cai nela.
