@@ -395,29 +395,49 @@ Todas as novas aplicações devem parecer **parte nativa do Go Bible**, replican
 
 ---
 
-### LOTE 8 — Dependentes de Fonte de Imagens Licenciadas / Metadados Físicos
+### LOTE 8 — Imagens de Manuscritos via Download Automático + Cache Offline *(DESBLOQUEADO em 19/12/2026)*
+
+> **Decisão do Fabio (19/12/2026):** *"as fotos o aplicativo pode baixar, não deixa embutido, mas baixa automaticamente; a depender da quantidade pode baixar tudo"*.
+> **Regras obrigatórias deste lote:**
+> 1. **Zero imagens embutidas no APK ou no repositório** (nem dentro de `.ebapp` no repo).
+> 2. **Fonte obrigatoriamente licenciada** para exibição dentro do app (domínio público / CC verificado, ex.: Wikimedia Commons PD para P52 John Rylands, P46, P66, fragmentos verificados; British Library / Codex Sinaiticus CC-BY-NC se permitir carregamento direto dentro do app com atribuição). Se uma testemunha não tiver URL de imagem real licenciada que carregue dentro do app, **não incluir foto falsa nem link externo** — exibir apenas os metadados físicos documentados no Item 11.
+> 3. **Serviço compartilhado de cache offline (`www/js/formats/manuscript-image-cache.js`):**
+>    - Armazena as imagens baixadas localmente no aparelho (IndexedDB `gobible_manuscript_images_v1` como `Blob` ou pasta de cache do aplicativo em `EstudoBiblico/Cache/Manuscritos/`), com índice de `id`, `url`, `mimeType`, `bytes`, `license`, `attribution`, `downloadedAt`.
+>    - **Download automático:** ao abrir a tela pela primeira vez com internet disponível, baixa automaticamente o fólio aberto (e, se o catálogo licenciado tiver quantidade enxuta — ex.: ≤ 40 fólios ou ≤ 60 MB no total — oferece e pode disparar o download automático completo em segundo plano sem travar a UI, com barra discreta de progresso, botão **Pausar** e opção **Limpar cache**).
+>    - **Uso offline garantido:** uma vez baixada, a imagem abre instantaneamente sem internet; se o usuário estiver offline e o fólio ainda não tiver sido baixado, exibe estado vazio honesto em pt-BR (*"Conecte-se à internet uma vez para baixar este fólio para o cache offline"*).
+>    - Renderização sempre **dentro do aplicativo** (`<img>`/`<canvas>` com zoom/arrastar) + rodapé permanente de **fonte e licença**.
 
 #### Item 11 — História Física da Leitura
 - **Onde abre:** Nova aplicação individual na **Exegese** → `"História da Leitura"` (menu da 1.ª caixa + botão `"História desta leitura"` em **Variantes e Versões**).
-- **Dados / Módulo:** Criar `MetadadosManuscritos.ebapp` com metadados documentados das testemunhas principais (material: papiro/pergaminho, datação estimada, escribas/correções documentadas, local provável de produção/descoberta, sinais físicos como coluna em branco/margem/rasura — fonte e licença declaradas). Integra com `CNTRManuscritos`, `BibCrit_PT_ARC`, `Mapas`, `Linha do Tempo` e `CatenaPatristica`.
+- **Dados / Módulo:** Criar `MetadadosManuscritos.ebapp` (somente texto/JSON/SQLite leve, sem imagens embutidas) com metadados documentados das testemunhas principais (material: papiro/pergaminho, datação estimada, escribas/correções documentadas, local provável de produção/descoberta, sinais físicos como coluna em branco/margem/rasura e, quando houver, referência de imagem licenciada para o `manuscript-image-cache.js`). Integra com `CNTRManuscritos`, `BibCrit_PT_ARC`, `Mapas`, `Linha do Tempo` e `CatenaPatristica`.
 - **Tela a criar:** `www/js/ui/exegesis-reading-history-view.js`
   - Linha do tempo das testemunhas + mapa dos lugares + ficha física por testemunha + comparação de duas leituras rivais na mesma linha do tempo + botão `"Salvar em Estudo"`.
-  - **Parte de imagem:** só exibir imagem do fólio se carregar dentro do app com licença válida (mesma regra do Item 10); caso contrário, exibir os sinais físicos documentados sem link quebrado.
+  - **Parte de imagem:** usa `manuscript-image-cache.js` para baixar automaticamente e exibir o fólio licenciado dentro do app com cache offline; testemunhas sem imagem licenciada exibem a ficha física documentada sem link quebrado.
   - Selos: `Fato` (datas/suportes/sinais documentados — ex.: coluna em branco do Vaticano após `Mc 16:8`), `Inferência` (significado/interpretação e rotas de transmissão).
-- **Critério de aceite:** Em `Mc 16:8–20`, mostra a coluna em branco do Vaticano como dado (`Fato`) e apresenta o debate sobre o significado sem impor conclusão.
+- **Critério de aceite:** Em `Mc 16:8–20`, mostra a coluna em branco do Vaticano como dado (`Fato`), baixa/exibe em cache offline os fólios licenciados disponíveis dentro do app e apresenta o debate sem impor conclusão.
 
-#### Item 10 — Leitor de Manuscrito *(BLOQUEADO até resolver fonte de imagens licenciadas)*
-- **Bloqueio explícito (regra *"lista de links não é foto"*):** O módulo `CNTRManuscritos` atual não traz imagens porque o site não as licencia em CC. **Não implementar nem prometer esta tela** até confirmar uma fonte de imagens em domínio público/CC (ex.: Biblioteca Britânica / Codex Sinaiticus CC-BY-NC ou acervos PD verificados como P52 John Rylands / Wikimedia Commons PD com carregamento real dentro do app ou pacote offline `.ebapp`).
-- **Especificação pronta para quando desbloquear:**
-  - **Onde abre:** Nova aplicação individual na **Exegese** → `"Leitor de Manuscrito"` (acessível também via **Variantes e Versões → testemunha → "Ler o manuscrito"**).
-  - **Tela:** Fólio com zoom/arrastar ao lado da transcrição linha a linha; toque sincronizado palavra↔imagem; 4 camadas em pílulas `.is-active` (`Imagem limpa`, `Transcrição diplomática`, `Texto expandido + nomina sacra`, `Tradução na versão escolhida`); **modo treino** que esconde a transcrição linha a linha; letras danificadas/reconstruídas marcadas com incerteza (`Inferência`) separadas do visível (`Fato`).
-  - **Exemplo de aceite:** `P52` (`Jo 18:31-33, 37-38`) distinguindo claramente o que está visível no fragmento (`Fato`) do que é reconstrução (`Inferência`).
+#### Item 10 — Leitor de Manuscrito
+- **Onde abre:** Nova aplicação individual na **Exegese** → `"Leitor de Manuscrito"` (acessível também via **Variantes e Versões → testemunha → "Ler o manuscrito"**).
+- **Dados / Imagens:** Reusa `manuscript-image-cache.js` (download automático + cache offline local, zero imagem embutida no APK/repo; se o catálogo de fólios licenciados for compacto, baixa tudo automaticamente em segundo plano com progresso e indicação de espaço usado) + metadados de alinhamento linha-a-linha/transcrição em JSON/SQLite leve (`MetadadosManuscritos.ebapp`).
+- **Tela a criar:** `www/js/ui/exegesis-manuscript-reader-view.js`
+  - Fólio real renderizado dentro do app com zoom/arrastar (pinça e botões `+`/`-`/reset) ao lado da transcrição linha a linha (em retrato, imagem no topo e transcrição abaixo);
+  - Toque sincronizado palavra↔linha na imagem;
+  - 4 camadas em pílulas `.is-active`: `Imagem limpa`, `Transcrição diplomática`, `Texto expandido + nomina sacra`, `Tradução na versão escolhida` (`comparison-version-picker.js`);
+  - **Modo treino:** esconde a transcrição linha a linha para o leitor decifrar no fólio e revelar ao tocar;
+  - Letras danificadas/reconstruídas marcadas com selo `Inferência` separadas do visível no fragmento (`Fato`);
+  - Selo discreto de status do cache (`Em cache offline` / `Baixando...`) e rodapé permanente de fonte e licença.
+- **Critério de aceite:** `P52` (`Jo 18:31-33, 37-38`) baixa automaticamente e exibe a imagem real do papiro dentro do app (e continua abrindo offline depois), distinguindo claramente o que está visível no fragmento (`Fato`) do que é reconstrução (`Inferência`), com as 4 camadas e o modo treino funcionando.
 
 ---
 
 ## 5. Perguntas / Decisões Pendentes para o Fabio (Levar no Chat)
 
 1. **Lote 7 — Modo Púlpito (Item 62):** Como o layout do Modo Púlpito é uma tela de apresentação nova, quando chegar a vez do Lote 7 o Zé deve gerar **3–4 exemplos em imagem** para você aprovar antes de codificar.
-2. **Lote 8 — Imagens de Manuscritos (Item 10 e fotos no Item 11):** Como a regra proíbe links externos sem imagem no app, você prefere:
-   - **(A)** Fazer o **Item 11 (História Física da Leitura)** sem fotos de fólio por enquanto (com linha do tempo, mapa, ficha física e sinais documentados) e deixar o **Item 10** pausado até montarmos um pacote offline de fólios em domínio público (ex.: P52, Sinaítico, Vaticano); ou
-   - **(B)** Já autorizar o Zé a montar um módulo `.ebapp` com fólios selecionados em domínio público/Wikimedia Commons para ambos (10 e 11) carregarem fotos reais offline dentro do aplicativo?
+2. ~~**Lote 8 — Imagens de Manuscritos (Item 10 e fotos no Item 11):**~~ **DECIDIDO pelo Fabio em 19/12/2026** — download automático pelo aplicativo + cache offline (podendo baixar o conjunto completo quando a quantidade for pequena), nada embutido no APK/repositório, fonte licenciada com renderização dentro do app. Especificação completa acima.
+
+---
+
+## 6. Continuação Obrigatória após o Lote 8 — Fase 2 (Lotes 9 a 14)
+
+Assim que a fila acima (Lotes 1 a 8) for concluída — pulando apenas o Lote 7 caso ainda aguarde aprovação visual do Fabio —, **siga automaticamente para a Fase 2** especificada em **[`docs/plano-19-ferramentas-fase2.md`](plano-19-ferramentas-fase2.md)** (**Lotes 9 a 14**, 19 novas aplicações e funcionalidades escolhidas pelo Fabio em 19/12/2026, todas 100% offline sem novo `.ebapp` obrigatório, executadas 1 item por vez na mesma disciplina de commits).
+
