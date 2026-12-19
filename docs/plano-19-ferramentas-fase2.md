@@ -32,7 +32,7 @@
 | 3 | **Lote 9** | `N28` | **Lousa Livre para Caneta Stylus** | Exegese → `Lousa Caneta` (+ botão inserir no Estudo) | `exegesis-markup-engine.js`, IndexedDB | `[x]` | `7a6ec80` |
 | 4 | **Lote 10** | `N2` | **Hapax e Vocabulário Exclusivo** | Estúdio Visual → `Hapax e Exclusivos` | `macula_bible.db`, `LXXMorfologia`, LSJ | `[x]` | `57c75de` |
 | 5 | **Lote 10** | `N3` | **Raízes e Jogos de Palavras (*Paronomásia*)** | Exegese → `Raízes e Jogos` | `macula_bible.db` + motor de N2 | `[x]` | `362cbdf` |
-| 6 | **Lote 10** | `N5` | **Tempos Verbais e Aspecto** | Exegese → `Tempos e Aspecto` | `macula_bible.db` (morfologia) | `[ ]` | — |
+| 6 | **Lote 10** | `N5` | **Tempos Verbais e Aspecto** | Exegese → `Tempos e Aspecto` | `macula_bible.db` (morfologia) | `[x]` | `236681b` |
 | 7 | **Lote 10** | `N1` | **Hebraico × Septuaginta × NT** | Exegese → `AT × LXX × NT` (+ ⋮ do versículo) | `macula_bible.db`, `LXXMorfologia`, Xrefs | `[ ]` | — |
 | 8 | **Lote 10** | `N6` | **Alusões e Ecos Lexicais** | Estúdio Visual → `Ecos Lexicais` (+ ⋮ do versículo) | `macula_bible.db`, `LXXMorfologia` | `[ ]` | — |
 | 9 | **Lote 11** | `N7` | **Radar de Divergência entre Bíblias** | Estúdio Visual → `Radar de Divergência` | 234 Bíblias + `comparison-version-picker` | `[ ]` | — |
