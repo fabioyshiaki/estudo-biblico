@@ -113,10 +113,7 @@ export function renderTempleTab(container, opts = {}) {
           <text x="${state.view.x + state.view.w - 44}" y="${state.view.y + 26}"
             font-size="16" fill="var(--text)">N ↑</text>
         </g>
-      </svg>
-      <p class="ev-muted" style="margin:6px 0 0;">Mesma escala em todas as camadas (grade em côvados,
-        centro comum). Contorno <strong>tracejado</strong> = reconstruído. Arraste para mover;
-        botões +/− para zoom. Toque num elemento para a ficha.</p>`;
+      </svg>`;
   }
 
   // Exemplo D aprovado pelo Fabio (19/12/2026): painel de camadas
@@ -133,7 +130,7 @@ export function renderTempleTab(container, opts = {}) {
     const shortName = (layer) => layer.nome
       .replace('Templo de ', '').replace('Visão de ', '');
     return `
-      <div style="position:absolute;left:12px;right:12px;bottom:58px;
+      <div style="position:absolute;left:12px;right:12px;bottom:12px;
         background:var(--bg-surface);opacity:.97;border:1px solid var(--border);
         border-radius:14px;padding:11px 13px;box-shadow:0 4px 16px rgba(0,0,0,.18);">
         <button type="button" class="ev-chip" data-temple-panel="hide"
@@ -207,6 +204,9 @@ export function renderTempleTab(container, opts = {}) {
           ${planSvgHtml()}
           ${overlayPanelHtml()}
         </div>
+        <p class="ev-muted" style="margin:10px 0 2px;">Mesma escala em todas as camadas (grade em côvados,
+          centro comum). Contorno <strong>tracejado</strong> = reconstruído. Arraste para mover;
+          botões +/− para zoom. Toque num elemento para a ficha.</p>
       </section>
       ${detailHtml()}
       <div data-accordion-group="templo" style="display:flex;flex-direction:column;gap:9px;">
