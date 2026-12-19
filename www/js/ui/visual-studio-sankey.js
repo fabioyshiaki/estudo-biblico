@@ -13,19 +13,17 @@
 
 import { mountEbAppGate } from '../formats/ebapp.js';
 import { loadSankeySecoes, clearSankeySecoesCache } from '../formats/sankey-secoes-service.js';
-import { CANON_BOOKS, getBookMeta } from '../core/canon.js';
+import { CANON_BOOKS, getBookMeta, getChapterMaxVerse } from '../core/canon.js';
 import { escapeHtml, formatIntBr } from './visual-studio-renderers.js';
 
-// Paleta de bandas por capítulo de início (cores bem diferentes, sem
-// família de tons); a cor só agrupa visualmente, não codifica dado novo.
-const PALETTE = [
-  '#4e79a7', '#f28e2c', '#e15759', '#59a14f', '#b07aa1', '#edc949',
-  '#76b7b2', '#ff9da7', '#9c755f', '#bab0ac', '#1e9e3a', '#7b2cbf'
-];
+// Uma cor só: a opacidade da banda codifica o consenso (quantas das 20
+// traduções têm aquela seção); cor sem significado não entra.
+const FLOW_COLOR = '#2563eb';
+const NODE_COLOR = '#1d4ed8';
 const SCALES = {
-  compacto: { colW: 46, height: 440, label: 'Compacto' },
-  normal: { colW: 64, height: 560, label: 'Normal' },
-  amplo: { colW: 90, height: 720, label: 'Amplo' }
+  compacto: { pxVerse: 1.15, unit: 7.5, label: 'Compacto' },
+  normal: { pxVerse: 1.6, unit: 9.5, label: 'Normal' },
+  amplo: { pxVerse: 2.3, unit: 12.5, label: 'Amplo' }
 };
 
 function ensureStyles() {
@@ -44,7 +42,9 @@ function ensureStyles() {
     .sk-scroll svg { display: block; }
     .sk-flow { cursor: pointer; }
     .sk-node { cursor: pointer; }
-    .sk-label { font-size: 10.5px; fill: var(--text-main, #1f242b);
+    .sk-axis { font-size: 10px; fill: var(--text-muted, #626d7a);
+      font-family: var(--font-ui, system-ui, sans-serif); }
+    .sk-label { font-size: 11px; font-weight: 600; fill: var(--text-main, #1f242b);
       paint-order: stroke; stroke: var(--bg-app, #f7f5f0); stroke-width: 3px;
       pointer-events: none; font-family: var(--font-ui, system-ui, sans-serif); }
     .sk-detail-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
@@ -57,11 +57,31 @@ function ensureStyles() {
 /**
  * Monta nós/fluxos de um livro a partir das linhas compactas do módulo:
  * [inícioCap, inícioVer, fimCap, fimVer, próximoCap, próximoVer, traduções].
- * Nó = versículo onde uma seção começa (ou "fim" do livro); valor do nó =
- * traduções com título ali (soma das bandas que saem; no "fim", das que
- * chegam). Coluna = maior caminho desde o início, como no SankeyMATIC.
+ *
+ * Desenho refeito em 18/12/2026 depois que o Fabio achou o anterior
+ * confuso. O layout clássico de colunas por profundidade (o do
+ * SankeyMATIC, código aberto ISC sobre o d3-sankey, também ISC) embaralha
+ * a ordem dos versículos neste dado, porque a profundidade de um nó não é
+ * a posição dele no livro. Aqui vale o comportamento, não o código:
+ *  - x = posição do versículo no livro (ordem sempre crescente, rótulos
+ *    em ordem de leitura, com régua de capítulos no topo);
+ *  - cada banda é uma faixa horizontal cuja espessura é o número de
+ *    traduções; as faixas são empilhadas sem sobreposição (intervalos
+ *    que se cruzam no tempo ocupam alturas diferentes), preferindo a
+ *    altura da faixa anterior da mesma cadeia para não pular;
+ *  - relaxamento: se o empilhamento passar da altura alvo, a unidade
+ *    encolhe e o empilhamento refaz, como o relaxamento do d3-sankey;
+ *  - a barra do nó tem a altura do consenso naquele versículo.
+ * Nenhum código do SankeyMATIC/d3 foi copiado; algoritmo próprio.
  */
-export function buildSankeyLayout(bookData, { minCount = 1, colW = 64, height = 560 } = {}) {
+export function buildSankeyLayout(bookData, { minCount = 1, pxVerse = 1.6, unit: baseUnit = 9.5 } = {}) {
+  const bookId = bookData.id || 1;
+  const chapters = getBookMeta(bookId)?.chapters || 0;
+  const cum = [0];
+  for (let c = 1; c <= chapters; c += 1) cum.push(cum[c - 1] + (getChapterMaxVerse(bookId, c) || 30));
+  const totalVerses = cum[chapters] || 1;
+  const verseIndex = (cap, ver) => (cum[Math.min(cap, chapters) - 1] || 0) + ver - 1;
+
   const rows = (bookData.fluxos || []).filter((r) => r[6] >= minCount);
   const nodes = new Map();
   const nodeFor = (cap, ver, isEnd) => {
@@ -69,7 +89,7 @@ export function buildSankeyLayout(bookData, { minCount = 1, colW = 64, height = 
     if (!nodes.has(key)) {
       nodes.set(key, {
         key, cap, ver, isEnd: Boolean(isEnd), inSum: 0, outSum: 0,
-        depth: 0, x: 0, y: 0, h: 0, inCursor: 0, outCursor: 0
+        vi: isEnd ? totalVerses : verseIndex(cap, ver), x: 0, y: 0, h: 0
       });
     }
     return nodes.get(key);
@@ -82,77 +102,87 @@ export function buildSankeyLayout(bookData, { minCount = 1, colW = 64, height = 
     return {
       id: i, from, to, count: r[6],
       startCap: r[0], startVer: r[1], endCap: r[2], endVer: r[3],
-      nextCap: r[4], nextVer: r[5], y0: 0, y1: 0, h: 0
+      nextCap: r[4], nextVer: r[5], y: 0, h: 0
     };
   });
-  const nodeList = [...nodes.values()];
-  nodeList.forEach((n) => { n.value = Math.max(n.inSum, n.outSum, 1); });
-  const verseOrder = (n) => (n.isEnd ? Number.MAX_SAFE_INTEGER : n.cap * 1000 + n.ver);
-  nodeList.sort((a, b) => verseOrder(a) - verseOrder(b));
-  // Profundidade = maior caminho (fluxos sempre avançam no livro).
-  for (const n of nodeList) {
-    for (const f of flows) {
-      if (f.from === n && f.to.depth < n.depth + 1) f.to.depth = n.depth + 1;
-    }
+  const nodeList = [...nodes.values()].sort((a, b) => a.vi - b.vi);
+  nodeList.forEach((n) => { n.value = n.isEnd ? n.inSum : n.outSum; });
+  const nodeW = 10;
+  const left = 44;
+  const top = 46;
+  nodeList.forEach((n) => { n.x = left + n.vi * pxVerse; });
+  // Nós vizinhos nunca colam: separação mínima empurrando para a direita,
+  // sem inverter a ordem.
+  for (let i = 1; i < nodeList.length; i += 1) {
+    if (nodeList[i].x < nodeList[i - 1].x + 30) nodeList[i].x = nodeList[i - 1].x + 30;
   }
-  const maxDepth = nodeList.reduce((m, n) => Math.max(m, n.depth), 0);
-  const columns = Array.from({ length: maxDepth + 1 }, () => []);
-  nodeList.forEach((n) => columns[n.depth].push(n));
+  const width = Math.max(720, (nodeList.at(-1)?.x || left) + nodeW + 84);
 
-  const gap = 14;
-  const maxColTotal = columns.reduce((m, col) => Math.max(m,
-    col.reduce((s, n) => s + n.value, 0) + gap * Math.max(0, col.length - 1)), 1);
-  const unit = Math.max(2, (height - 48) / maxColTotal);
-  const center = (n) => n.y + n.h / 2;
-  const stack = (col) => {
-    const total = col.reduce((s, n) => s + Math.max(3, n.value * unit), 0)
-      + gap * Math.max(0, col.length - 1);
-    let y = Math.max(24, (height - total) / 2);
-    col.forEach((n) => {
-      n.h = Math.max(3, n.value * unit);
-      n.y = y;
-      y += n.h + gap;
-    });
-  };
-  columns.forEach(stack);
-  // Relaxamento baricêntrico: ordena cada coluna pela média dos vizinhos
-  // para reduzir cruzamentos, como fazem os layouts Sankey clássicos.
-  const neighbors = new Map(nodeList.map((n) => [n, []]));
+  const predecessors = new Map();
   flows.forEach((f) => {
-    neighbors.get(f.from).push({ node: f.to, w: f.count });
-    neighbors.get(f.to).push({ node: f.from, w: f.count });
+    if (!predecessors.has(f.to.key)) predecessors.set(f.to.key, []);
+    predecessors.get(f.to.key).push(f);
   });
-  for (let pass = 0; pass < 6; pass += 1) {
-    const cols = pass % 2 ? [...columns].reverse() : columns;
-    cols.forEach((col) => {
-      col.sort((a, b) => {
-        const bary = (n) => {
-          const list = neighbors.get(n);
-          if (!list.length) return center(n);
-          const w = list.reduce((s, e) => s + e.w, 0);
-          return list.reduce((s, e) => s + center(e.node) * e.w, 0) / w;
-        };
-        return bary(a) - bary(b) || verseOrder(a) - verseOrder(b);
+  const ordered = [...flows].sort((a, b) => a.from.x - b.from.x || b.count - a.count);
+  let unit = baseUnit;
+  let ymax = top;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const gap = unit >= 9 ? 3 : 2;
+    const placed = [];
+    let fits = true;
+    for (const f of ordered) {
+      f.h = Math.max(2, f.count * unit);
+      const x0 = f.from.x;
+      const x1 = f.to.x;
+      const overlap = placed.filter((p) => p.from.x < x1 - 2 && x0 < p.to.x - 2);
+      const preds = predecessors.get(f.from.key) || [];
+      const pref = preds.length
+        ? preds.reduce((sum, p) => sum + p.y * p.count, 0)
+          / preds.reduce((sum, p) => sum + p.count, 0)
+        : top;
+      const candidates = new Set([top, pref]);
+      overlap.forEach((p) => {
+        candidates.add(p.y + p.h + gap);
+        candidates.add(p.y - gap - f.h);
       });
-      stack(col);
-    });
+      let best = null;
+      candidates.forEach((y) => {
+        if (y < top) return;
+        if (overlap.some((p) => y < p.y + p.h + gap && p.y < y + f.h + gap)) return;
+        const cost = Math.abs(y - pref) * 2 + y * 0.15;
+        if (!best || cost < best.cost) best = { cost, y };
+      });
+      if (!best) { fits = false; break; }
+      f.y = best.y;
+      placed.push(f);
+    }
+    ymax = flows.reduce((m, f) => Math.max(m, f.y + f.h), top);
+    if (fits && ymax <= top + 430) break;
+    unit *= 0.78;
   }
-  const nodeW = 12;
-  nodeList.forEach((n) => { n.x = 56 + n.depth * colW; n.inCursor = n.y; n.outCursor = n.y; });
-  // Bandas empilhadas nas bordas dos nós, ordenadas pelo destino/origem.
-  [...flows].sort((a, b) => center(a.to) - center(b.to)).forEach((f) => {
-    f.h = Math.max(1.5, f.count * unit);
-    f.y0 = f.from.outCursor;
-    f.from.outCursor += f.h;
+  nodeList.forEach((n) => {
+    const out = flows.filter((f) => f.from === n);
+    const incoming = flows.filter((f) => f.to === n);
+    const anchor = out.length ? out : incoming;
+    n.y = anchor.length ? Math.min(...anchor.map((f) => f.y)) : top;
+    n.h = Math.max(4, n.value * unit);
   });
-  [...flows].sort((a, b) => center(a.from) - center(b.from)).forEach((f) => {
-    f.y1 = f.to.inCursor;
-    f.to.inCursor += f.h;
-  });
+  // Régua de capítulos: x do primeiro versículo de cada capítulo,
+  // acompanhando o empurrão dos nós para não desencontrar do diagrama.
+  const chapterTicks = [];
+  for (let c = 1; c <= chapters; c += 1) {
+    const vi = cum[c - 1];
+    const after = nodeList.find((n) => n.vi >= vi);
+    const before = [...nodeList].reverse().find((n) => n.vi < vi);
+    let x = left + vi * pxVerse;
+    if (after && before && after.vi > before.vi) {
+      x = before.x + ((vi - before.vi) / (after.vi - before.vi)) * (after.x - before.x);
+    } else if (after) x = after.x;
+    chapterTicks.push({ cap: c, x });
+  }
   return {
-    nodes: nodeList, flows, nodeW,
-    width: 56 + maxDepth * colW + nodeW + 92,
-    height, unit
+    nodes: nodeList, flows, nodeW, width,
+    height: Math.max(240, ymax + 34), unit, chapterTicks
   };
 }
 
@@ -280,8 +310,9 @@ export function renderSankeyTab(container, opts = {}) {
       || { id: state.bookId, fluxos: [] };
     const scale = SCALES[state.scale] || SCALES.normal;
     const layout = buildSankeyLayout(bookData, {
-      minCount: state.minCount, colW: scale.colW, height: scale.height
+      minCount: state.minCount, pxVerse: scale.pxVerse, unit: scale.unit
     });
+    const prevScroll = container.querySelector('[data-sk-scroll]')?.scrollLeft || 0;
     const hasSelection = Boolean(state.selectedNode) || state.selectedFlow >= 0;
     const flowActive = (f) => !hasSelection
       || f.id === state.selectedFlow
@@ -293,30 +324,40 @@ export function renderSankeyTab(container, opts = {}) {
 
     const flowPaths = layout.flows.map((f) => {
       const x0 = f.from.x + layout.nodeW;
-      const x1 = f.to.x;
-      const mx = Math.max(18, (x1 - x0) / 2);
-      const d = `M ${x0} ${f.y0} C ${x0 + mx} ${f.y0}, ${x1 - mx} ${f.y1}, ${x1} ${f.y1}`
-        + ` L ${x1} ${f.y1 + f.h} C ${x1 - mx} ${f.y1 + f.h}, ${x0 + mx} ${f.y0 + f.h}, ${x0} ${f.y0 + f.h} Z`;
-      const color = PALETTE[(f.startCap - 1) % PALETTE.length];
-      const opacity = flowActive(f) ? (hasSelection ? 0.85 : 0.45) : 0.07;
+      const x1 = Math.max(x0 + 8, f.to.x);
+      const d = `M ${x0} ${f.y} L ${x1} ${f.y} L ${x1} ${f.y + f.h} L ${x0} ${f.y + f.h} Z`;
+      const opacity = flowActive(f)
+        ? (hasSelection ? 0.9 : 0.16 + (f.count / 20) * 0.62)
+        : 0.05;
       const title = `${refLabel(f.startCap, f.startVer, true)}–${refLabel(f.endCap, f.endVer)}`
         + ` → ${f.to.isEnd ? 'fim' : refLabel(f.nextCap, f.nextVer, true)}: ${f.count} de 20 traduções`;
-      return `<path class="sk-flow" data-sk-flow="${f.id}" d="${d}" fill="${color}" opacity="${opacity}"><title>${escapeHtml(title)}</title></path>`;
+      return `<path class="sk-flow" data-sk-flow="${f.id}" d="${d}" fill="${FLOW_COLOR}" opacity="${opacity.toFixed(2)}" stroke="var(--bg-app, #f7f5f0)" stroke-width="0.7"><title>${escapeHtml(title)}</title></path>`;
     }).join('');
+    let lastLabelX = -999;
+    let labelRow = 0;
     const nodeRects = layout.nodes.map((n) => {
-      const color = n.isEnd ? '#626d7a' : PALETTE[(n.cap - 1) % PALETTE.length];
       const showLabel = n.isEnd || n.value >= 3 || n.key === state.selectedNode
         || layout.nodes.length <= 40;
-      const label = showLabel
-        ? `<text class="sk-label" x="${n.x + layout.nodeW + 4}" y="${n.y + n.h / 2}" dy="0.35em">${escapeHtml(n.isEnd ? 'fim' : refLabel(n.cap, n.ver))}</text>`
-        : '';
+      let label = '';
+      if (showLabel) {
+        labelRow = n.x - lastLabelX < 46 ? labelRow + 1 : 0;
+        lastLabelX = n.x;
+        const ly = Math.max(30, n.y - 6 - (labelRow % 3) * 13);
+        label = `<text class="sk-label" x="${n.x + layout.nodeW + 3}" y="${ly}">${escapeHtml(n.isEnd ? 'fim' : refLabel(n.cap, n.ver))}</text>`;
+      }
       const title = n.isEnd
         ? `Fim de ${bookMeta().name}: ${n.inSum} de 20 traduções`
         : `${nodeLabel(n)}: título de seção em ${n.outSum} de 20 traduções`;
       return `<g class="sk-node" data-sk-node="${escapeHtml(n.key)}" opacity="${nodeActive(n) ? 1 : 0.25}">`
-        + `<rect x="${n.x}" y="${n.y}" width="${layout.nodeW}" height="${n.h}" rx="2" fill="${color}"><title>${escapeHtml(title)}</title></rect>`
+        + `<rect x="${n.x}" y="${n.y}" width="${layout.nodeW}" height="${n.h}" rx="2" fill="${NODE_COLOR}"><title>${escapeHtml(title)}</title></rect>`
         + `${label}</g>`;
     }).join('');
+    const tickStep = layout.chapterTicks.length > 40 ? 5 : layout.chapterTicks.length > 20 ? 2 : 1;
+    const chapterAxis = layout.chapterTicks
+      .filter((t) => (t.cap - 1) % tickStep === 0)
+      .map((t) => `<line x1="${t.x}" y1="34" x2="${t.x}" y2="${layout.height - 18}" stroke="var(--border, rgba(0,0,0,.14))" stroke-dasharray="2 5"/>`
+        + `<text class="sk-axis" x="${t.x + 3}" y="24">cap. ${t.cap}</text>`)
+      .join('');
 
     container.innerHTML = `
       <section class="vs-card">
@@ -330,7 +371,7 @@ export function renderSankeyTab(container, opts = {}) {
         <div class="sk-scroll" data-sk-scroll="1" style="margin-top:10px;">
           <svg width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}"
             role="img" aria-label="Diagrama de Sankey das seções de ${escapeHtml(bookMeta().name)}">
-            ${flowPaths}${nodeRects}
+            ${chapterAxis}${flowPaths}${nodeRects}
           </svg>
         </div>
         <p class="sk-muted" style="margin-top:8px;">Rótulos em português no padrão ARC; as divisões são das
@@ -341,9 +382,11 @@ export function renderSankeyTab(container, opts = {}) {
       <section class="vs-card"><div class="vs-card-title">Fonte e licença</div>
         <p class="sk-credit">Dados: OpenBible.info, “Bible Section (Pericopes) Sankey Diagrams”
         (openbible.info/labs/bible-section-sankeys), sob Creative Commons Attribution (CC BY);
-        reorganização compacta e rótulos em português para o Go Bible. Módulo SankeySecoes.ebapp.</p>
+        reorganização compacta e rótulos em português para o Go Bible. Desenho com algoritmo próprio, inspirado no comportamento do SankeyMATIC (código aberto, licença ISC), sem código copiado. Módulo SankeySecoes.ebapp.</p>
       </section>`;
 
+    const scrollEl = container.querySelector('[data-sk-scroll]');
+    if (scrollEl && prevScroll) scrollEl.scrollLeft = prevScroll;
     if (!docked) bindControls(container);
     container.querySelectorAll('[data-sk-node]').forEach((el) => {
       el.addEventListener('click', () => {
