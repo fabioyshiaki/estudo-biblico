@@ -164,8 +164,11 @@ export function createSystemManualTabs({
   }
 
   let manualQuery = '';
-  let manualCategory = 'Todas';
-  const manualExpanded = new Set(['topbar_menu', 'bible_reader']);
+  let manualSearchOpen = false;
+  // Manual opção B (Fabio, 19/12/2026): estado primeiro, grupos por
+  // categoria nascendo fechados (§4.23), um aberto por vez no toque.
+  const openManualCats = new Set();
+  const manualExpanded = new Set();
 
   // ==========================================================================
   // ABA 6: SISTEMA (Bancos Embutidos, Versão e Logs de Diagnóstico)
@@ -517,176 +520,159 @@ export function createSystemManualTabs({
   // ABA 7: MANUAL COMPLETO (Offline • Blueprint Técnico Oculto fica em app-ai-blueprint.js)
   // ==========================================================================
   function renderManualTab() {
-    const totalTopicsAll = APP_MANUAL_SECTIONS.reduce((acc, s) => acc + (s.items ? s.items.length : 0), 0);
+    const totalTopicsAll = APP_MANUAL_SECTIONS.reduce((acc, sec) => acc + (sec.items ? sec.items.length : 0), 0);
+    const catSummaries = {
+      'Navegação': 'Barra superior e menu principal',
+      'Leitura': 'Bíblias, comentários, dicionários, biblioteca',
+      'Ferramentas': 'Estúdio Visual, pesquisa',
+      'Inteligência Artificial': 'Chat, Notebook, segundo plano',
+      'Sistema': 'Configurações, todas as abas'
+    };
+    const categories = MANUAL_CATEGORIES.filter((c) => c !== 'Todas');
 
-    modal.body.innerHTML = `
-      <div class="settings-card">
-        <div class="row-title">Manual Completo do Aplicativo</div>
-        <p class="row-sub" style="margin: 4px 0 10px;">
-          Guia ponto a ponto de todas as funcionalidades (${APP_MANUAL_SECTIONS.length} seções • ${totalTopicsAll} tópicos • consulta 100% offline).
-        </p>
-
-        <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;">
-          <input
-            type="search"
-            id="cfg-manual-search"
-            class="map-text-input"
-            value="${escapeHtml(manualQuery)}"
-            placeholder="Buscar recurso, aba, botão ou dúvida (ex.: Strong, tradução, mapa, Payne)..."
-            autocomplete="off"
-            spellcheck="false"
-            style="flex:1;min-width:0;"
-          />
-          <button type="button" class="secondary-btn${manualQuery ? '' : ' hidden'}" id="cfg-manual-clear">Limpar</button>
-        </div>
-
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;" id="cfg-manual-cats">
-          ${MANUAL_CATEGORIES.map((cat) => `
-            <button type="button" class="${manualCategory === cat ? 'primary-btn' : 'secondary-btn'}" data-manual-cat="${escapeHtml(cat)}">
-              ${escapeHtml(cat)}
-            </button>
-          `).join('')}
-        </div>
-
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-          <span class="row-sub" id="cfg-manual-meta"></span>
-          <div style="display:inline-flex;gap:6px;">
-            <button type="button" class="secondary-btn" id="cfg-manual-expand-all">Expandir tudo</button>
-            <button type="button" class="secondary-btn" id="cfg-manual-collapse-all">Recolher tudo</button>
-          </div>
-        </div>
-      </div>
-
-      <div id="cfg-manual-list"></div>
-    `;
-
-    const searchInput = modal.body.querySelector('#cfg-manual-search');
-    const clearBtn = modal.body.querySelector('#cfg-manual-clear');
-    const metaEl = modal.body.querySelector('#cfg-manual-meta');
-    const catsWrap = modal.body.querySelector('#cfg-manual-cats');
-    const listBox = modal.body.querySelector('#cfg-manual-list');
-
-    function syncCatButtons() {
-      catsWrap?.querySelectorAll('[data-manual-cat]').forEach((btn) => {
-        const isAct = btn.getAttribute('data-manual-cat') === manualCategory;
-        btn.className = isAct ? 'primary-btn' : 'secondary-btn';
-      });
+    function sectionHtml(sec, forceOpen) {
+      const isOpen = forceOpen || manualExpanded.has(sec.id);
+      return `
+        <div style="border-top:1px solid var(--border);padding:10px 0 2px;">
+          <button type="button" data-manual-toggle="${escapeHtml(sec.id)}" aria-expanded="${isOpen}"
+            style="width:100%;display:flex;align-items:flex-start;justify-content:space-between;gap:10px;border:0;background:transparent;padding:0;text-align:left;cursor:pointer;color:var(--text-main);">
+            <span style="display:flex;flex-direction:column;gap:3px;min-width:0;flex:1;">
+              <span class="row-title" style="font-size:14.5px;">${escapeHtml(sec.title)}
+                <span style="font-size:12px;color:var(--text-muted);font-weight:600;">(${sec.items.length})</span>
+              </span>
+              <span class="row-sub">${escapeHtml(sec.summary)}</span>
+            </span>
+            <span style="color:var(--text-muted);font-size:15px;flex-shrink:0;">${isOpen ? '&#8743;' : '&#8744;'}</span>
+          </button>
+          ${isOpen ? `
+            <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px;">
+              ${sec.items.map((item) => `
+                <div style="padding:10px 12px;border-radius:var(--v3-radius-ctrl, 8px);border:1px solid var(--border);background:var(--bg-app);">
+                  <div style="font-size:14px;font-weight:700;color:var(--accent);margin-bottom:4px;">${escapeHtml(item.name)}</div>
+                  <div style="font-size:13.8px;line-height:1.52;color:var(--text-main);">${escapeHtml(item.desc)}</div>
+                </div>`).join('')}
+            </div>` : ''}
+        </div>`;
     }
 
-    function renderManualListOnly() {
+    function listHtml() {
       const hasQuery = Boolean(manualQuery.trim());
-      clearBtn?.classList.toggle('hidden', !manualQuery.length);
-
-      let matched = searchManualSections(manualQuery);
-      if (manualCategory !== 'Todas') {
-        matched = matched.filter((sec) => sec.category === manualCategory);
-      }
-
-      const shownTopics = matched.reduce((acc, s) => acc + (s.items ? s.items.length : 0), 0);
-      if (metaEl) {
-        metaEl.textContent = hasQuery || manualCategory !== 'Todas'
-          ? `Exibindo ${matched.length} seção(ões) • ${shownTopics} tópico(s) encontrado(s)`
-          : `${matched.length} seções • ${shownTopics} tópicos detalhados`;
-      }
-
-      if (!listBox) return;
-      if (!matched.length) {
-        listBox.innerHTML = `
-          <div class="settings-card">
-            <p class="row-sub" style="margin:0;">Nenhum tópico encontrado para "${escapeHtml(manualQuery.trim())}" nesta categoria.</p>
-          </div>
-        `;
-        return;
-      }
-
-      listBox.innerHTML = matched.map((sec) => {
-        const isOpen = hasQuery || manualExpanded.has(sec.id);
+      if (hasQuery) {
+        const matched = searchManualSections(manualQuery);
+        const shownTopics = matched.reduce((acc, sec) => acc + (sec.items ? sec.items.length : 0), 0);
+        if (!matched.length) {
+          return `<div class="settings-card"><p class="row-sub" style="margin:0;">Nenhum tópico encontrado para "${escapeHtml(manualQuery.trim())}".</p></div>`;
+        }
         return `
-          <div class="settings-card" style="padding:13px 15px;">
-            <button
-              type="button"
-              data-manual-toggle="${escapeHtml(sec.id)}"
-              style="width:100%;display:flex;align-items:flex-start;justify-content:space-between;gap:10px;border:0;background:transparent;padding:0;text-align:left;cursor:pointer;color:var(--text-main);"
-            >
-              <span style="display:flex;flex-direction:column;gap:4px;min-width:0;flex:1;">
-                <span style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
-                  <span class="row-title">${escapeHtml(sec.title)}</span>
-                  <span style="display:inline-flex;align-items:center;padding:2px 7px;border-radius:var(--v3-radius-tag, 6px);background:var(--accent-soft);color:var(--accent);border:1px solid var(--border);font-size:11.5px;font-weight:600;">
-                    ${escapeHtml(sec.category)}
-                  </span>
-                  <span style="font-size:12px;color:var(--text-muted);font-weight:600;">
-                    (${sec.items.length})
-                  </span>
-                </span>
-                <span class="row-sub">${escapeHtml(sec.summary)}</span>
+          <p class="row-sub" style="margin:0 0 10px;">Exibindo ${matched.length} seção(ões) \u2022 ${shownTopics} tópico(s) encontrado(s)</p>
+          ${matched.map((sec) => `
+            <div class="settings-card" style="padding:13px 15px;">
+              <span style="display:inline-flex;align-items:center;padding:2px 7px;border-radius:var(--v3-radius-tag, 6px);background:var(--accent-soft);color:var(--accent);border:1px solid var(--border);font-size:11.5px;font-weight:600;">${escapeHtml(sec.category)}</span>
+              ${sectionHtml(sec, true)}
+            </div>`).join('')}`;
+      }
+      return categories.map((cat) => {
+        const secs = APP_MANUAL_SECTIONS.filter((sec) => sec.category === cat);
+        if (!secs.length) return '';
+        const topics = secs.reduce((acc, sec) => acc + sec.items.length, 0);
+        const open = openManualCats.has(cat);
+        const summary = `${catSummaries[cat] || ''} \u00b7 ${topics.toLocaleString('pt-BR')} tópicos`;
+        return `
+          <div style="border:1px solid var(--border);border-radius:14px;margin-bottom:10px;overflow:hidden;
+            ${open ? 'background:var(--bg-soft);border-left:4px solid var(--accent);' : 'background:var(--bg-app);'}">
+            <button type="button" data-manual-cat-group="${escapeHtml(cat)}" aria-expanded="${open}"
+              style="display:flex;align-items:center;gap:10px;width:100%;background:none;border:none;cursor:pointer;padding:14px 16px;text-align:left;">
+              <span style="flex:1;min-width:0;">
+                <span style="display:block;font-weight:800;letter-spacing:.02em;font-size:14.5px;text-transform:uppercase;
+                  color:${open ? 'var(--accent)' : 'var(--text-main)'};">${escapeHtml(cat)}</span>
+                <span class="row-sub" style="display:block;margin-top:2px;font-size:13.5px;">${escapeHtml(summary)}</span>
               </span>
-              <span style="font-size:16px;color:var(--text-muted);line-height:1.2;flex-shrink:0;padding-top:2px;" aria-hidden="true">
-                ${isOpen ? '&#9662;' : '&#9656;'}
-              </span>
+              <span style="color:var(--text-muted);font-size:15px;">${open ? '&#8743;' : '&#8744;'}</span>
             </button>
-
-            ${isOpen ? `
-              <div style="margin-top:11px;padding-top:11px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px;">
-                ${sec.items.map((item) => `
-                  <div style="padding:10px 12px;border-radius:var(--v3-radius-ctrl, 8px);border:1px solid var(--border);background:var(--bg-app);">
-                    <div style="font-size:14px;font-weight:700;color:var(--accent);margin-bottom:4px;">
-                      ${escapeHtml(item.name)}
-                    </div>
-                    <div style="font-size:13.8px;line-height:1.52;color:var(--text-main);">
-                      ${escapeHtml(item.desc)}
-                    </div>
-                  </div>
-                `).join('')}
-              </div>
-            ` : ''}
-          </div>
-        `;
+            ${open ? `<div style="padding:0 16px 14px;">${secs.map((sec) => sectionHtml(sec, false)).join('')}</div>` : ''}
+          </div>`;
       }).join('');
     }
 
+    modal.body.innerHTML = `
+      <div class="settings-card" style="background:var(--accent-soft);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <div style="flex:1;min-width:200px;">
+            <div class="row-title" style="color:var(--accent);">${APP_MANUAL_SECTIONS.length} seções \u00b7 ${totalTopicsAll} tópicos</div>
+            <div class="row-sub" style="margin-top:3px;">Consulta 100% offline. Buscar recurso, aba, botão ou dúvida.</div>
+          </div>
+          <button type="button" class="primary-btn" id="cfg-manual-search-toggle">Buscar</button>
+        </div>
+        ${manualSearchOpen ? `
+        <div style="display:flex;gap:8px;align-items:center;margin-top:12px;">
+          <input type="search" id="cfg-manual-search" class="map-text-input"
+            value="${escapeHtml(manualQuery)}"
+            placeholder="Buscar recurso, aba, botão ou dúvida (ex.: Strong, tradução, mapa, Payne)..."
+            autocomplete="off" spellcheck="false" style="flex:1;min-width:0;" />
+          <button type="button" class="secondary-btn${manualQuery ? '' : ' hidden'}" id="cfg-manual-clear">Limpar</button>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:10px;">
+          <button type="button" class="secondary-btn" id="cfg-manual-expand-all">Expandir tudo</button>
+          <button type="button" class="secondary-btn" id="cfg-manual-collapse-all">Recolher tudo</button>
+        </div>` : ''}
+      </div>
+      <div id="cfg-manual-list">${listHtml()}</div>
+    `;
+
+    const searchInput = modal.body.querySelector('#cfg-manual-search');
+    if (manualSearchOpen && searchInput && document.activeElement !== searchInput && manualQuery) {
+      // Mantém o foco/cursor ao redesenhar durante a digitação.
+      searchInput.focus();
+      searchInput.setSelectionRange(manualQuery.length, manualQuery.length);
+    }
+
+    modal.body.querySelector('#cfg-manual-search-toggle')?.addEventListener('click', () => {
+      manualSearchOpen = !manualSearchOpen;
+      if (!manualSearchOpen) manualQuery = '';
+      renderManualTab();
+      if (manualSearchOpen) modal.body.querySelector('#cfg-manual-search')?.focus();
+    });
+
     searchInput?.addEventListener('input', () => {
       manualQuery = searchInput.value || '';
-      renderManualListOnly();
+      renderManualTab();
     });
 
-    clearBtn?.addEventListener('click', () => {
+    modal.body.querySelector('#cfg-manual-clear')?.addEventListener('click', () => {
       manualQuery = '';
-      if (searchInput) {
-        searchInput.value = '';
-        searchInput.focus();
-      }
-      renderManualListOnly();
-    });
-
-    catsWrap?.addEventListener('click', (ev) => {
-      const btn = ev.target.closest('[data-manual-cat]');
-      if (!btn) return;
-      manualCategory = btn.getAttribute('data-manual-cat') || 'Todas';
-      syncCatButtons();
-      renderManualListOnly();
+      renderManualTab();
+      modal.body.querySelector('#cfg-manual-search')?.focus();
     });
 
     modal.body.querySelector('#cfg-manual-expand-all')?.addEventListener('click', () => {
+      for (const cat of categories) openManualCats.add(cat);
       for (const sec of APP_MANUAL_SECTIONS) manualExpanded.add(sec.id);
-      renderManualListOnly();
+      renderManualTab();
     });
 
     modal.body.querySelector('#cfg-manual-collapse-all')?.addEventListener('click', () => {
+      openManualCats.clear();
       manualExpanded.clear();
-      renderManualListOnly();
+      renderManualTab();
     });
 
-    listBox?.addEventListener('click', (ev) => {
+    modal.body.querySelector('#cfg-manual-list')?.addEventListener('click', (ev) => {
+      const catBtn = ev.target.closest('[data-manual-cat-group]');
+      if (catBtn) {
+        const cat = catBtn.getAttribute('data-manual-cat-group');
+        if (openManualCats.has(cat)) openManualCats.delete(cat);
+        else { openManualCats.clear(); openManualCats.add(cat); }
+        renderManualTab();
+        return;
+      }
       const toggleBtn = ev.target.closest('[data-manual-toggle]');
       if (!toggleBtn) return;
       const sid = toggleBtn.getAttribute('data-manual-toggle');
       if (!sid) return;
       if (manualExpanded.has(sid)) manualExpanded.delete(sid);
       else manualExpanded.add(sid);
-      renderManualListOnly();
+      renderManualTab();
     });
-
-    renderManualListOnly();
   }
 
   return {
