@@ -35,6 +35,7 @@ export function renderTempleTab(container, opts = {}) {
     opacity: { salomao: 0.85, zorobabel: 0.85, herodes: 0.55, plataforma: 0.4, ezequiel: 0.9 },
     cubitCm: 45,
     selectedLayer: 'salomao', selectedElement: 'casa',
+    panelOpen: true, opacityLayer: 'herodes',
     view: { x: -380, y: -380, w: 760 },
     verseTexts: new Map(),
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY)
@@ -118,6 +119,44 @@ export function renderTempleTab(container, opts = {}) {
         botões +/− para zoom. Toque num elemento para a ficha.</p>`;
   }
 
+  // Exemplo D aprovado pelo Fabio (19/12/2026): painel de camadas
+  // sobre a planta, com opção de ocultar; pílulas marcam/desmarcam
+  // e selecionam a camada do controle de transparência.
+  function overlayPanelHtml() {
+    const layers = state.data.camadas || [];
+    if (!state.panelOpen) {
+      return `<button type="button" class="ev-chip" data-temple-panel="show"
+        style="position:absolute;right:12px;bottom:12px;background:var(--bg-surface);">
+        Camadas ▸</button>`;
+    }
+    const opacityLayer = layers.find((l) => l.id === state.opacityLayer) || layers[0];
+    const shortName = (layer) => layer.nome
+      .replace('Templo de ', '').replace('Visão de ', '');
+    return `
+      <div style="position:absolute;left:12px;right:12px;bottom:58px;
+        background:var(--bg-surface);opacity:.97;border:1px solid var(--border);
+        border-radius:14px;padding:11px 13px;box-shadow:0 4px 16px rgba(0,0,0,.18);">
+        <button type="button" class="ev-chip" data-temple-panel="hide"
+          style="float:right;">Ocultar ▾</button>
+        <div class="ev-row" style="padding-right:96px;">
+          ${layers.map((layer) => `
+            <button type="button" class="ev-chip${state.visible[layer.id] ? ' is-active' : ''}"
+              data-temple-pill="${esc(layer.id)}"
+              title="${esc(layer.nome)} (${esc(layer.periodo)})${layer.separada ? ' · separada' : ''}">
+              ${state.visible[layer.id] ? '✓ ' : ''}<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${layer.cor};vertical-align:-1px;"></span>
+              ${esc(shortName(layer))} ${Math.round(state.opacity[layer.id] * 100)}%
+            </button>`).join('')}
+        </div>
+        ${opacityLayer ? `
+        <label class="ev-field" style="margin-top:9px;">
+          <span>Transparência — ${esc(shortName(opacityLayer))}: ${Math.round(state.opacity[opacityLayer.id] * 100)}%</span>
+          <input class="ev-input" type="range" min="10" max="100" step="5"
+            data-temple-opacity="${esc(opacityLayer.id)}"
+            value="${Math.round(state.opacity[opacityLayer.id] * 100)}">
+        </label>` : ''}
+      </div>`;
+  }
+
   function detailHtml() {
     const layer = (state.data.camadas || []).find((l) => l.id === state.selectedLayer);
     if (!layer) return '';
@@ -164,29 +203,21 @@ export function renderTempleTab(container, opts = {}) {
           <button type="button" class="ev-btn" data-temple-zoom="reset">Ver tudo</button>
           <button type="button" class="ev-btn" data-temple-maps>Posição no terreno (Mapas)</button>
         </div>
-        ${planSvgHtml()}
+        <div style="position:relative;">
+          ${planSvgHtml()}
+          ${overlayPanelHtml()}
+        </div>
       </section>
       ${detailHtml()}
-      <section class="ev-card">
-        <div class="ev-card-head"><span class="ev-title">Camadas e transparência</span></div>
-        ${layers.map((layer) => `
-          <div style="margin-bottom:10px;">
-            <label style="display:flex;align-items:center;gap:8px;">
-              <input type="checkbox" data-temple-layer="${esc(layer.id)}" ${state.visible[layer.id] ? 'checked' : ''}>
-              <span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:${layer.cor};"></span>
-              <strong>${esc(layer.nome)}</strong>
-              <span class="ev-muted">${esc(layer.periodo)}${layer.separada ? ' · separada' : ''}</span>
-            </label>
-            <p class="ev-muted" style="margin:2px 0 2px 26px;">${esc(layer.nota)}</p>
-            <label class="ev-field" style="margin-left:26px;">
-              <span>Transparência: ${Math.round(state.opacity[layer.id] * 100)}%</span>
-              <input class="ev-input" type="range" min="10" max="100" step="5"
-                data-temple-opacity="${esc(layer.id)}" value="${Math.round(state.opacity[layer.id] * 100)}">
-            </label>
-          </div>`).join('')}
-        ${ezequielOn ? '<p class="ev-note">Ezequiel ligado sozinho, de propósito: Ez 40–48 é visão medida, não uma fase de construção do monte.</p>' : ''}
-      </section>
       <div data-accordion-group="templo" style="display:flex;flex-direction:column;gap:9px;">
+        ${renderCollapsibleGroup({
+          title: 'Sobre cada camada',
+          summary: `${layers.length} camadas`,
+          bodyHtml: layers.map((layer) => `<p class="ev-muted" style="margin:0;">
+            <span style="display:inline-block;width:12px;height:12px;border-radius:4px;background:${layer.cor};vertical-align:-2px;"></span>
+            <strong>${esc(layer.nome)}</strong> (${esc(layer.periodo)}${layer.separada ? ' · separada' : ''}):
+            ${esc(layer.nota)}</p>`).join('')
+        })}
         ${renderCollapsibleGroup({
           title: 'O côvado e a conversão para metros',
           summary: `${state.cubitCm} cm`,
@@ -261,6 +292,30 @@ export function renderTempleTab(container, opts = {}) {
   function bindBody(root) {
     bindPassagePills(root, (ref) => {
       if (typeof opts.onNavigateVerse === 'function') opts.onNavigateVerse(ref);
+    });
+    root.querySelectorAll('[data-temple-panel]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.panelOpen = btn.getAttribute('data-temple-panel') === 'show';
+        render();
+      });
+    });
+    root.querySelectorAll('[data-temple-pill]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-temple-pill');
+        state.opacityLayer = id;
+        const layer = (state.data.camadas || []).find((l) => l.id === id);
+        if (!state.visible[id] && layer && layer.separada) {
+          Object.keys(state.visible).forEach((key) => { state.visible[key] = key === id; });
+          state.selectedLayer = id;
+          state.selectedElement = layer.elementos[0].id;
+        } else if (!state.visible[id]) {
+          state.visible[id] = true;
+          state.visible.ezequiel = false;
+        } else {
+          state.visible[id] = false;
+        }
+        render();
+      });
     });
     root.querySelectorAll('[data-temple-layer]').forEach((input) => {
       input.addEventListener('change', () => {
