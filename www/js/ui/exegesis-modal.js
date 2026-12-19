@@ -60,6 +60,7 @@ import { mountExegesisWordplayView } from './exegesis-wordplay-view.js';
 import { mountExegesisVerbalAspectView } from './exegesis-verbal-aspect-view.js';
 import { mountExegesisOtLxxNtView } from './exegesis-ot-lxx-nt-view.js';
 import { mountExegesisTranslatorProfileView } from './exegesis-translator-profile-view.js';
+import { mountExegesisPassageDossierView } from './exegesis-passage-dossier-view.js';
 import { openLocationPickerModal } from './nav-modal.js';
 import { registerMenuCloser } from './menu-coordinator.js';
 import {
@@ -83,7 +84,7 @@ const LOCAL_SIMPLE_NOTES_KEY = 'estudo_biblico_exegesis_simple_notes_v1';
 const VALID_RESOURCES = new Set([
   'macula', 'fontes-originais', 'renderizacoes',
   'frase-discurso', 'construcoes-gramaticais', 'conectivos', 'sintaxe-pontuacao', 'variantes-impacto', 'historia-leitura', 'leitor-manuscrito', 'biografia-palavra', 'perguntas-traducao',
-  'variantes-versoes', 'referencias', 'notes', 'study', 'lousa-caneta', 'raizes-jogos', 'tempos-aspecto', 'at-lxx-nt', 'perfil-traducao'
+  'variantes-versoes', 'referencias', 'notes', 'study', 'lousa-caneta', 'raizes-jogos', 'tempos-aspecto', 'at-lxx-nt', 'perfil-traducao', 'dossie-passagem'
 ]);
 // Design 1 (16/12/2026): Texto Original dividido em aplicações;
 // 18/12/2026: Fontes Originais e Renderizações saem de dentro do
@@ -131,7 +132,8 @@ const RESOURCE_TABS = Object.freeze([
   { id: 'raizes-jogos', label: 'Raízes e Jogos' },
   { id: 'tempos-aspecto', label: 'Tempos e Aspecto' },
   { id: 'at-lxx-nt', label: 'AT × LXX × NT' },
-  { id: 'perfil-traducao', label: 'Perfil da Tradução' }
+  { id: 'perfil-traducao', label: 'Perfil da Tradução' },
+  { id: 'dossie-passagem', label: 'Dossiê da Passagem' }
 ]);
 
 let activeExegesisClose = null;
@@ -551,7 +553,7 @@ export function openExegesisModal({
       ? primaryCtrl.getTopbarInfo()
       : {};
     if (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias'
-      || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'leitor-manuscrito' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao' || exgState.activeResource === 'lousa-caneta' || exgState.activeResource === 'raizes-jogos' || exgState.activeResource === 'tempos-aspecto' || exgState.activeResource === 'at-lxx-nt' || exgState.activeResource === 'perfil-traducao')) {
+      || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'leitor-manuscrito' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao' || exgState.activeResource === 'lousa-caneta' || exgState.activeResource === 'raizes-jogos' || exgState.activeResource === 'tempos-aspecto' || exgState.activeResource === 'at-lxx-nt' || exgState.activeResource === 'perfil-traducao' || exgState.activeResource === 'dossie-passagem')) {
       return formatCompactRef(exgState.book, exgState.chapter, exgState.verse);
     }
     if (exgState.activeResource === 'notes') {
@@ -584,7 +586,7 @@ export function openExegesisModal({
       showPrevNext: false,
       secondaryLabel: getSecondaryBoxLabel(),
       secondaryTitle: (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias'
-        || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'leitor-manuscrito' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao' || exgState.activeResource === 'lousa-caneta' || exgState.activeResource === 'raizes-jogos' || exgState.activeResource === 'tempos-aspecto' || exgState.activeResource === 'at-lxx-nt' || exgState.activeResource === 'perfil-traducao'))
+        || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'leitor-manuscrito' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao' || exgState.activeResource === 'lousa-caneta' || exgState.activeResource === 'raizes-jogos' || exgState.activeResource === 'tempos-aspecto' || exgState.activeResource === 'at-lxx-nt' || exgState.activeResource === 'perfil-traducao' || exgState.activeResource === 'dossie-passagem'))
         ? 'Escolher Livro, Capítulo e Versículo'
         : `Opções de ${resLbl}`,
       secondaryActive: activeDropdown === 'secondary',
@@ -651,7 +653,8 @@ export function openExegesisModal({
       'raizes-jogos': refShort,
       'tempos-aspecto': refShort,
       'at-lxx-nt': refShort,
-      'perfil-traducao': refShort
+      'perfil-traducao': refShort,
+      'dossie-passagem': refShort
     };
 
     // O menu da 1ª caixa abre direto na lista de aplicações em todas
@@ -693,7 +696,7 @@ export function openExegesisModal({
     const anchorEl = document.getElementById('btn-ws-top-secondary');
 
     if (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias'
-      || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'leitor-manuscrito' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao' || exgState.activeResource === 'lousa-caneta' || exgState.activeResource === 'raizes-jogos' || exgState.activeResource === 'tempos-aspecto' || exgState.activeResource === 'at-lxx-nt' || exgState.activeResource === 'perfil-traducao')) {
+      || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'leitor-manuscrito' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao' || exgState.activeResource === 'lousa-caneta' || exgState.activeResource === 'raizes-jogos' || exgState.activeResource === 'tempos-aspecto' || exgState.activeResource === 'at-lxx-nt' || exgState.activeResource === 'perfil-traducao' || exgState.activeResource === 'dossie-passagem')) {
       closeDropdowns();
       openNativeLocationPicker();
       return;
@@ -1418,6 +1421,34 @@ export function openExegesisModal({
           mountPrimaryApp();
           syncUnifiedTopbar();
         }
+      });
+      return;
+    }
+
+    if (resId === 'dossie-passagem') {
+      primaryCtrl = mountExegesisPassageDossierView({
+        containerEl: primaryPaneEl,
+        book: exgState.book,
+        chapter: exgState.chapter,
+        verse: exgState.verse,
+        onNavigateVerse: (parsed) => {
+          if (!parsed || !parsed.book) return;
+          exgState.book = Number(parsed.book) || exgState.book;
+          exgState.chapter = Number(parsed.chapter) || 1;
+          exgState.verse = Number(parsed.verse) || 1;
+          saveMem();
+          syncUnifiedTopbar();
+          openBibleResource(parsed);
+        },
+        onOpenResource: (resource, studyId) => {
+          if (!VALID_RESOURCES.has(resource)) return;
+          if (studyId) exgState.activeStudyId = studyId;
+          exgState.activeResource = resource;
+          saveMem();
+          mountPrimaryApp();
+          syncUnifiedTopbar();
+        },
+        onToast: toast
       });
       return;
     }
