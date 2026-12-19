@@ -111,30 +111,40 @@ const SHORT_BOOK_ABBR = [
   'Tb', 'Jt', 'Sb', 'Eclo', 'Br', '1Mc', '2Mc'
 ];
 
+// EE-4: metadado único das 22 aplicações. usesPassageBox = a 2.ª
+// caixa escolhe Livro/Capítulo/Versículo (20 aplicações; Notas e
+// Editor de Texto têm opções próprias na 2.ª caixa). hintKind
+// 'ref' = selo do menu da 1.ª caixa mostra a referência atual;
+// 'custom' = texto fixo em customHint.
 const RESOURCE_TABS = Object.freeze([
-  { id: 'macula', label: 'Texto Original' },
-  { id: 'fontes-originais', label: 'Fontes Originais' },
-  { id: 'renderizacoes', label: 'Renderizações' },
-  { id: 'frase-discurso', label: 'Frase e Discurso' },
-  { id: 'construcoes-gramaticais', label: 'Construções Gramaticais' },
-  { id: 'conectivos', label: 'Conectivos' },
-  { id: 'sintaxe-pontuacao', label: 'Sintaxe e Pontuação' },
-  { id: 'variantes-impacto', label: 'Variantes e Impacto' },
-  { id: 'historia-leitura', label: 'História da Leitura' },
-  { id: 'leitor-manuscrito', label: 'Leitor de Manuscrito' },
-  { id: 'biografia-palavra', label: 'Biografia da Palavra' },
-  { id: 'perguntas-traducao', label: 'Perguntas de Tradução' },
-  { id: 'variantes-versoes', label: 'Variantes e Versões' },
-  { id: 'referencias', label: 'Referências' },
-  { id: 'notes', label: 'Notas' },
-  { id: 'study', label: 'Editor de Texto' },
-  { id: 'lousa-caneta', label: 'Lousa Caneta' },
-  { id: 'raizes-jogos', label: 'Raízes e Jogos' },
-  { id: 'tempos-aspecto', label: 'Tempos e Aspecto' },
-  { id: 'at-lxx-nt', label: 'AT × LXX × NT' },
-  { id: 'perfil-traducao', label: 'Perfil da Tradução' },
-  { id: 'dossie-passagem', label: 'Dossiê da Passagem' }
+  { id: 'macula', label: 'Texto Original', usesPassageBox: true, hintKind: 'ref' },
+  { id: 'fontes-originais', label: 'Fontes Originais', usesPassageBox: true, hintKind: 'ref' },
+  { id: 'renderizacoes', label: 'Renderizações', usesPassageBox: true, hintKind: 'ref' },
+  { id: 'frase-discurso', label: 'Frase e Discurso', usesPassageBox: true, hintKind: 'ref' },
+  { id: 'construcoes-gramaticais', label: 'Construções Gramaticais', usesPassageBox: true, hintKind: 'ref' },
+  { id: 'conectivos', label: 'Conectivos', usesPassageBox: true, hintKind: 'ref' },
+  { id: 'sintaxe-pontuacao', label: 'Sintaxe e Pontuação', usesPassageBox: true, hintKind: 'ref' },
+  { id: 'variantes-impacto', label: 'Variantes e Impacto', usesPassageBox: true, hintKind: 'ref' },
+  { id: 'historia-leitura', label: 'História da Leitura', usesPassageBox: true, hintKind: 'ref' },
+  { id: 'leitor-manuscrito', label: 'Leitor de Manuscrito', usesPassageBox: true, hintKind: 'ref' },
+  { id: 'biografia-palavra', label: 'Biografia da Palavra', usesPassageBox: true, hintKind: 'ref' },
+  { id: 'perguntas-traducao', label: 'Perguntas de Tradução', usesPassageBox: true, hintKind: 'ref' },
+  { id: 'variantes-versoes', label: 'Variantes e Versões', usesPassageBox: true, hintKind: 'ref' },
+  { id: 'referencias', label: 'Referências', usesPassageBox: true, hintKind: 'ref' },
+  { id: 'notes', label: 'Notas', usesPassageBox: false, hintKind: 'custom', customHint: 'Bloco de Notas' },
+  { id: 'study', label: 'Editor de Texto', usesPassageBox: false, hintKind: 'custom', customHint: 'Editor de Texto' },
+  { id: 'lousa-caneta', label: 'Lousa Caneta', usesPassageBox: true, hintKind: 'custom', customHint: 'Caneta Stylus' },
+  { id: 'raizes-jogos', label: 'Raízes e Jogos', usesPassageBox: true, hintKind: 'ref' },
+  { id: 'tempos-aspecto', label: 'Tempos e Aspecto', usesPassageBox: true, hintKind: 'ref' },
+  { id: 'at-lxx-nt', label: 'AT × LXX × NT', usesPassageBox: true, hintKind: 'ref' },
+  { id: 'perfil-traducao', label: 'Perfil da Tradução', usesPassageBox: true, hintKind: 'ref' },
+  { id: 'dossie-passagem', label: 'Dossiê da Passagem', usesPassageBox: true, hintKind: 'ref' }
 ]);
+
+function usesPassageBox(resId) {
+  const found = RESOURCE_TABS.find((t) => t.id === resId);
+  return Boolean(found && found.usesPassageBox);
+}
 
 let activeExegesisClose = null;
 
@@ -557,8 +567,7 @@ export function openExegesisModal({
     const info = (primaryCtrl && typeof primaryCtrl.getTopbarInfo === 'function')
       ? primaryCtrl.getTopbarInfo()
       : {};
-    if (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias'
-      || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'leitor-manuscrito' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao' || exgState.activeResource === 'lousa-caneta' || exgState.activeResource === 'raizes-jogos' || exgState.activeResource === 'tempos-aspecto' || exgState.activeResource === 'at-lxx-nt' || exgState.activeResource === 'perfil-traducao' || exgState.activeResource === 'dossie-passagem')) {
+    if (usesPassageBox(exgState.activeResource)) {
       return formatCompactRef(exgState.book, exgState.chapter, exgState.verse);
     }
     if (exgState.activeResource === 'notes') {
@@ -590,8 +599,7 @@ export function openExegesisModal({
       onPrimaryClick: togglePrimaryDropdown,
       showPrevNext: false,
       secondaryLabel: getSecondaryBoxLabel(),
-      secondaryTitle: (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias'
-        || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'leitor-manuscrito' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao' || exgState.activeResource === 'lousa-caneta' || exgState.activeResource === 'raizes-jogos' || exgState.activeResource === 'tempos-aspecto' || exgState.activeResource === 'at-lxx-nt' || exgState.activeResource === 'perfil-traducao' || exgState.activeResource === 'dossie-passagem'))
+      secondaryTitle: usesPassageBox(exgState.activeResource)
         ? 'Escolher Livro, Capítulo e Versículo'
         : `Opções de ${resLbl}`,
       secondaryActive: activeDropdown === 'secondary',
@@ -637,30 +645,10 @@ export function openExegesisModal({
       : 10;
 
     const refShort = formatCompactRef(exgState.book, exgState.chapter, exgState.verse);
-    const hints = {
-      macula: refShort,
-      'fontes-originais': refShort,
-      renderizacoes: refShort,
-      'frase-discurso': refShort,
-      'construcoes-gramaticais': refShort,
-      conectivos: refShort,
-      'sintaxe-pontuacao': refShort,
-      'variantes-impacto': refShort,
-      'historia-leitura': refShort,
-      'leitor-manuscrito': refShort,
-      'biografia-palavra': refShort,
-      'perguntas-traducao': refShort,
-      'variantes-versoes': refShort,
-      referencias: refShort,
-      notes: 'Bloco de Notas',
-      study: 'Editor de Texto',
-      'lousa-caneta': 'Caneta Stylus',
-      'raizes-jogos': refShort,
-      'tempos-aspecto': refShort,
-      'at-lxx-nt': refShort,
-      'perfil-traducao': refShort,
-      'dossie-passagem': refShort
-    };
+    const hints = {};
+    RESOURCE_TABS.forEach((t) => {
+      hints[t.id] = t.hintKind === 'custom' ? (t.customHint || '') : refShort;
+    });
 
     // O menu da 1ª caixa abre direto na lista de aplicações em todas
     // elas: versículo muda só pela 2ª caixa nas três do Texto Original
@@ -670,8 +658,8 @@ export function openExegesisModal({
     // aplicações agrupadas (Recentes, Texto e língua, Análise, Escrita),
     // com busca pelo nome. Nenhuma aplicação some; a caixa do topo é a mesma.
     const GROUPS = [
-      ['Texto e língua', ['macula', 'fontes-originais', 'renderizacoes', 'frase-discurso', 'construcoes-gramaticais', 'conectivos', 'sintaxe-pontuacao', 'raizes-jogos', 'tempos-aspecto', 'biografia-palavra']],
-      ['Análise', ['variantes-versoes', 'variantes-impacto', 'historia-leitura', 'leitor-manuscrito', 'perguntas-traducao', 'at-lxx-nt', 'perfil-traducao', 'dossie-passagem', 'referencias']],
+      ['Texto e língua', ['macula', 'fontes-originais', 'renderizacoes', 'biografia-palavra', 'construcoes-gramaticais', 'frase-discurso', 'conectivos', 'sintaxe-pontuacao', 'tempos-aspecto', 'raizes-jogos']],
+      ['Análise', ['variantes-versoes', 'variantes-impacto', 'leitor-manuscrito', 'historia-leitura', 'at-lxx-nt', 'perguntas-traducao', 'perfil-traducao', 'dossie-passagem', 'referencias']],
       ['Escrita', ['notes', 'study', 'lousa-caneta']]
     ];
     let recents = [];
@@ -738,8 +726,7 @@ export function openExegesisModal({
 
     const anchorEl = document.getElementById('btn-ws-top-secondary');
 
-    if (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias'
-      || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'leitor-manuscrito' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao' || exgState.activeResource === 'lousa-caneta' || exgState.activeResource === 'raizes-jogos' || exgState.activeResource === 'tempos-aspecto' || exgState.activeResource === 'at-lxx-nt' || exgState.activeResource === 'perfil-traducao' || exgState.activeResource === 'dossie-passagem')) {
+    if (usesPassageBox(exgState.activeResource)) {
       closeDropdowns();
       openNativeLocationPicker();
       return;
@@ -1127,6 +1114,43 @@ export function openExegesisModal({
     }
   }
 
+  // EE-4: referência clicada numa aplicação de evidência abre na
+  // Bíblia pela regra do painel e move o versículo compartilhado.
+  // (Texto Original e Referências têm comportamento próprio e
+  // continuam com os callbacks deles.)
+  function navigateFromExegesisApp(parsed) {
+    if (!parsed || !parsed.book) return;
+    exgState.book = Number(parsed.book) || exgState.book;
+    exgState.chapter = Number(parsed.chapter) || 1;
+    exgState.verse = Number(parsed.verse) || 1;
+    saveMem();
+    syncUnifiedTopbar();
+    openBibleResource(parsed);
+  }
+
+  // EE-4: abrir aplicação irmã levando passagem e palavra junto.
+  // payload pode ser o studyId (texto, retrocompatível com o
+  // Dossiê e a Lousa) ou { book, chapter, verse, token, studyId }.
+  function openExegesisResource(resource, payload = null) {
+    if (!VALID_RESOURCES.has(resource)) return;
+    if (typeof payload === 'string') {
+      if (payload) exgState.activeStudyId = payload;
+    } else if (payload && typeof payload === 'object') {
+      if (payload.book) exgState.book = Number(payload.book) || exgState.book;
+      if (payload.chapter) exgState.chapter = Number(payload.chapter) || exgState.chapter;
+      if (payload.verse) exgState.verse = Number(payload.verse) || exgState.verse;
+      const token = payload.token;
+      if (token && (token.strong || token.lemma)) {
+        macSharedState.selectedToken = { ...token };
+      }
+      if (payload.studyId) exgState.activeStudyId = payload.studyId;
+    }
+    exgState.activeResource = resource;
+    saveMem();
+    mountPrimaryApp();
+    syncUnifiedTopbar();
+  }
+
   function mountPrimaryApp() {
     if (primaryCtrl) {
       try { primaryCtrl.destroy(); } catch (err) { /* noop */ }
@@ -1169,32 +1193,13 @@ export function openExegesisModal({
         onOpenInboxSetup: () => {
           window.dispatchEvent(new CustomEvent('app:open-download-inbox', { detail: {} }));
         },
-        onOpenConstructions: (word) => {
-          if (word) macSharedState.selectedToken = word;
-          exgState.activeResource = 'construcoes-gramaticais';
-          saveMem();
-          mountPrimaryApp();
-          syncUnifiedTopbar();
-        },
-        onOpenConnectives: () => {
-          exgState.activeResource = 'conectivos';
-          saveMem();
-          mountPrimaryApp();
-          syncUnifiedTopbar();
-        },
-        onOpenSyntaxPunctuation: () => {
-          exgState.activeResource = 'sintaxe-pontuacao';
-          saveMem();
-          mountPrimaryApp();
-          syncUnifiedTopbar();
-        },
-        onOpenWordBiography: (word) => {
-          if (word) macSharedState.selectedToken = word;
-          exgState.activeResource = 'biografia-palavra';
-          saveMem();
-          mountPrimaryApp();
-          syncUnifiedTopbar();
-        },
+        onOpenResource: openExegesisResource,
+        onOpenConstructions: (word) => openExegesisResource(
+          'construcoes-gramaticais', word ? { token: word } : null),
+        onOpenConnectives: () => openExegesisResource('conectivos'),
+        onOpenSyntaxPunctuation: () => openExegesisResource('sintaxe-pontuacao'),
+        onOpenWordBiography: (word) => openExegesisResource(
+          'biografia-palavra', word ? { token: word } : null),
         onOpenRhetoric: () => {
           window.dispatchEvent(new CustomEvent('app:open-visual-studio', {
             detail: {
@@ -1219,15 +1224,8 @@ export function openExegesisModal({
         initialWord: macSharedState.selectedToken,
         // Referência abre na Bíblia pela regra do painel, sem popup,
         // e o versículo compartilhado acompanha.
-        onNavigateVerse: (parsed) => {
-          if (!parsed || !parsed.book) return;
-          exgState.book = Number(parsed.book) || exgState.book;
-          exgState.chapter = Number(parsed.chapter) || 1;
-          exgState.verse = Number(parsed.verse) || 1;
-          saveMem();
-          syncUnifiedTopbar();
-          openBibleResource(parsed);
-        }
+        onNavigateVerse: navigateFromExegesisApp,
+        onOpenResource: openExegesisResource
       });
       return;
     }
@@ -1238,15 +1236,8 @@ export function openExegesisModal({
         book: exgState.book,
         chapter: exgState.chapter,
         verse: exgState.verse,
-        onNavigateVerse: (parsed) => {
-          if (!parsed || !parsed.book) return;
-          exgState.book = Number(parsed.book) || exgState.book;
-          exgState.chapter = Number(parsed.chapter) || 1;
-          exgState.verse = Number(parsed.verse) || 1;
-          saveMem();
-          syncUnifiedTopbar();
-          openBibleResource(parsed);
-        }
+        onNavigateVerse: navigateFromExegesisApp,
+        onOpenResource: openExegesisResource
       });
       return;
     }
@@ -1257,15 +1248,8 @@ export function openExegesisModal({
         book: exgState.book,
         chapter: exgState.chapter,
         verse: exgState.verse,
-        onNavigateVerse: (parsed) => {
-          if (!parsed || !parsed.book) return;
-          exgState.book = Number(parsed.book) || exgState.book;
-          exgState.chapter = Number(parsed.chapter) || 1;
-          exgState.verse = Number(parsed.verse) || 1;
-          saveMem();
-          syncUnifiedTopbar();
-          openBibleResource(parsed);
-        }
+        onNavigateVerse: navigateFromExegesisApp,
+        onOpenResource: openExegesisResource
       });
       return;
     }
@@ -1276,15 +1260,8 @@ export function openExegesisModal({
         book: exgState.book,
         chapter: exgState.chapter,
         verse: exgState.verse,
-        onNavigateVerse: (parsed) => {
-          if (!parsed || !parsed.book) return;
-          exgState.book = Number(parsed.book) || exgState.book;
-          exgState.chapter = Number(parsed.chapter) || 1;
-          exgState.verse = Number(parsed.verse) || 1;
-          saveMem();
-          syncUnifiedTopbar();
-          openBibleResource(parsed);
-        }
+        onNavigateVerse: navigateFromExegesisApp,
+        onOpenResource: openExegesisResource
       });
       return;
     }
@@ -1295,22 +1272,8 @@ export function openExegesisModal({
         book: exgState.book,
         chapter: exgState.chapter,
         verse: exgState.verse,
-        onNavigateVerse: (parsed) => {
-          if (!parsed || !parsed.book) return;
-          exgState.book = Number(parsed.book) || exgState.book;
-          exgState.chapter = Number(parsed.chapter) || 1;
-          exgState.verse = Number(parsed.verse) || 1;
-          saveMem();
-          syncUnifiedTopbar();
-          openBibleResource(parsed);
-        },
-        onOpenResource: (resource) => {
-          if (!VALID_RESOURCES.has(resource)) return;
-          exgState.activeResource = resource;
-          saveMem();
-          mountPrimaryApp();
-          syncUnifiedTopbar();
-        }
+        onNavigateVerse: navigateFromExegesisApp,
+        onOpenResource: openExegesisResource
       });
       return;
     }
@@ -1321,15 +1284,8 @@ export function openExegesisModal({
         book: exgState.book,
         chapter: exgState.chapter,
         verse: exgState.verse,
-        onNavigateVerse: (parsed) => {
-          if (!parsed || !parsed.book) return;
-          exgState.book = Number(parsed.book) || exgState.book;
-          exgState.chapter = Number(parsed.chapter) || 1;
-          exgState.verse = Number(parsed.verse) || 1;
-          saveMem();
-          syncUnifiedTopbar();
-          openBibleResource(parsed);
-        }
+        onNavigateVerse: navigateFromExegesisApp,
+        onOpenResource: openExegesisResource
       });
       return;
     }
@@ -1343,15 +1299,8 @@ export function openExegesisModal({
         book: exgState.book,
         chapter: exgState.chapter,
         verse: exgState.verse,
-        onNavigateVerse: (parsed) => {
-          if (!parsed || !parsed.book) return;
-          exgState.book = Number(parsed.book) || exgState.book;
-          exgState.chapter = Number(parsed.chapter) || 1;
-          exgState.verse = Number(parsed.verse) || 1;
-          saveMem();
-          syncUnifiedTopbar();
-          openBibleResource(parsed);
-        }
+        onNavigateVerse: navigateFromExegesisApp,
+        onOpenResource: openExegesisResource
       });
       return;
     }
@@ -1362,22 +1311,8 @@ export function openExegesisModal({
         book: exgState.book,
         chapter: exgState.chapter,
         verse: exgState.verse,
-        onNavigateVerse: (parsed) => {
-          if (!parsed || !parsed.book) return;
-          exgState.book = Number(parsed.book) || exgState.book;
-          exgState.chapter = Number(parsed.chapter) || 1;
-          exgState.verse = Number(parsed.verse) || 1;
-          saveMem();
-          syncUnifiedTopbar();
-          openBibleResource(parsed);
-        },
-        onOpenResource: (resource) => {
-          if (!VALID_RESOURCES.has(resource)) return;
-          exgState.activeResource = resource;
-          saveMem();
-          mountPrimaryApp();
-          syncUnifiedTopbar();
-        }
+        onNavigateVerse: navigateFromExegesisApp,
+        onOpenResource: openExegesisResource
       });
       return;
     }
@@ -1388,15 +1323,8 @@ export function openExegesisModal({
         book: exgState.book,
         chapter: exgState.chapter,
         verse: exgState.verse,
-        onNavigateVerse: (parsed) => {
-          if (!parsed || !parsed.book) return;
-          exgState.book = Number(parsed.book) || exgState.book;
-          exgState.chapter = Number(parsed.chapter) || 1;
-          exgState.verse = Number(parsed.verse) || 1;
-          saveMem();
-          syncUnifiedTopbar();
-          openBibleResource(parsed);
-        }
+        onNavigateVerse: navigateFromExegesisApp,
+        onOpenResource: openExegesisResource
       });
       return;
     }
@@ -1407,22 +1335,8 @@ export function openExegesisModal({
         book: exgState.book,
         chapter: exgState.chapter,
         verse: exgState.verse,
-        onNavigateVerse: (parsed) => {
-          if (!parsed || !parsed.book) return;
-          exgState.book = Number(parsed.book) || exgState.book;
-          exgState.chapter = Number(parsed.chapter) || 1;
-          exgState.verse = Number(parsed.verse) || 1;
-          saveMem();
-          syncUnifiedTopbar();
-          openBibleResource(parsed);
-        },
-        onOpenResource: (resource) => {
-          if (!VALID_RESOURCES.has(resource)) return;
-          exgState.activeResource = resource;
-          saveMem();
-          mountPrimaryApp();
-          syncUnifiedTopbar();
-        }
+        onNavigateVerse: navigateFromExegesisApp,
+        onOpenResource: openExegesisResource
       });
       return;
     }
@@ -1433,15 +1347,8 @@ export function openExegesisModal({
         book: exgState.book,
         chapter: exgState.chapter,
         verse: exgState.verse,
-        onNavigateVerse: (parsed) => {
-          if (!parsed || !parsed.book) return;
-          exgState.book = Number(parsed.book) || exgState.book;
-          exgState.chapter = Number(parsed.chapter) || 1;
-          exgState.verse = Number(parsed.verse) || 1;
-          saveMem();
-          syncUnifiedTopbar();
-          openBibleResource(parsed);
-        }
+        onNavigateVerse: navigateFromExegesisApp,
+        onOpenResource: openExegesisResource
       });
       return;
     }
@@ -1455,22 +1362,8 @@ export function openExegesisModal({
         book: exgState.book,
         chapter: exgState.chapter,
         verse: exgState.verse,
-        onNavigateVerse: (parsed) => {
-          if (!parsed || !parsed.book) return;
-          exgState.book = Number(parsed.book) || exgState.book;
-          exgState.chapter = Number(parsed.chapter) || 1;
-          exgState.verse = Number(parsed.verse) || 1;
-          saveMem();
-          syncUnifiedTopbar();
-          openBibleResource(parsed);
-        },
-        onOpenResource: (resource) => {
-          if (!VALID_RESOURCES.has(resource)) return;
-          exgState.activeResource = resource;
-          saveMem();
-          mountPrimaryApp();
-          syncUnifiedTopbar();
-        }
+        onNavigateVerse: navigateFromExegesisApp,
+        onOpenResource: openExegesisResource
       });
       return;
     }
@@ -1481,23 +1374,8 @@ export function openExegesisModal({
         book: exgState.book,
         chapter: exgState.chapter,
         verse: exgState.verse,
-        onNavigateVerse: (parsed) => {
-          if (!parsed || !parsed.book) return;
-          exgState.book = Number(parsed.book) || exgState.book;
-          exgState.chapter = Number(parsed.chapter) || 1;
-          exgState.verse = Number(parsed.verse) || 1;
-          saveMem();
-          syncUnifiedTopbar();
-          openBibleResource(parsed);
-        },
-        onOpenResource: (resource, studyId) => {
-          if (!VALID_RESOURCES.has(resource)) return;
-          if (studyId) exgState.activeStudyId = studyId;
-          exgState.activeResource = resource;
-          saveMem();
-          mountPrimaryApp();
-          syncUnifiedTopbar();
-        },
+        onNavigateVerse: navigateFromExegesisApp,
+        onOpenResource: openExegesisResource,
         onToast: toast
       });
       return;
@@ -1569,14 +1447,7 @@ export function openExegesisModal({
         chapter: exgState.chapter,
         verse: exgState.verse,
         activeStudyId: exgState.activeStudyId,
-        onOpenResource: (resource, studyId) => {
-          if (!VALID_RESOURCES.has(resource)) return;
-          if (studyId) exgState.activeStudyId = studyId;
-          exgState.activeResource = resource;
-          saveMem();
-          mountPrimaryApp();
-          syncUnifiedTopbar();
-        },
+        onOpenResource: openExegesisResource,
         onToast: toast
       });
       return;

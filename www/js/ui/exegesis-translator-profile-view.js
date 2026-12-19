@@ -26,8 +26,10 @@ import {
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
+import { preservedViewState } from './preserved-view-state.js';
 
 const STORAGE_KEY = 'gobible_perfil_traducao_v1';
+const preserved = preservedViewState('translator-profile');
 
 const RECIPES = [
   { strong: 'G25', label: 'G25 — agapaō (amar)' },
@@ -74,21 +76,43 @@ export function mountExegesisTranslatorProfileView({
   if (!containerEl) return { destroy() {}, refresh() {}, navigateTo() {} };
   ensureEvidenceUiStyles();
   const all = getComparisonBibleList();
+  // EE-4: análise e escolhas sobrevivem a trocar de aplicação e
+  // voltar; palavra nova vinda do Texto Original começa limpa.
+  const incomingStrong = String(strong || '').trim().toUpperCase();
+  const restorePreserved = Boolean(preserved.result
+    && (!incomingStrong || incomingStrong === preserved.strong));
   const state = {
-    strong: String(strong || '').trim().toUpperCase() || 'G25',
-    lemma: String(lemma || ''),
+    strong: incomingStrong || preserved.strong || 'G25',
+    lemma: String(lemma || (restorePreserved ? preserved.lemma || '' : '')),
     book: Number(book) || 43,
     chapter: Number(chapter) || 1,
     verse: Number(verse) || 1,
     paths: loadPaths(all),
-    scope: 'biblia',
-    sampleSize: 80,
+    scope: preserved.scope || 'biblia',
+    sampleSize: preserved.sampleSize || 80,
     busy: false, progress: null, error: '', errorDetail: '',
-    result: null, stale: false, openGroups: new Set()
+    result: restorePreserved ? preserved.result : null,
+    stale: restorePreserved
+      ? Boolean(preserved.stale)
+        || (preserved.scope === 'livro' && preserved.book !== (Number(book) || 43))
+      : false,
+    openGroups: new Set(restorePreserved ? (preserved.openGroups || []) : [])
   };
   let destroyed = false;
   let runSeq = 0;
   let cancelFlag = false;
+  let firstRender = true;
+
+  function preserve() {
+    Object.assign(preserved, {
+      strong: state.strong, lemma: state.lemma,
+      book: state.book, chapter: state.chapter, verse: state.verse,
+      scope: state.scope, sampleSize: state.sampleSize,
+      result: state.result, stale: state.stale,
+      openGroups: [...state.openGroups],
+      scrollTop: captureEvScroll(containerEl)
+    });
+  }
 
   function savePaths() {
     try {
@@ -185,6 +209,7 @@ export function mountExegesisTranslatorProfileView({
       } else {
         state.result = result;
       }
+      preserve();
     } catch (err) {
       if (destroyed || seq !== runSeq) return;
       state.result = null;
@@ -311,6 +336,7 @@ export function mountExegesisTranslatorProfileView({
         state.strong = btn.getAttribute('data-pt-recipe');
         state.lemma = '';
         state.stale = true;
+        preserve();
         render();
       });
     });
@@ -320,6 +346,7 @@ export function mountExegesisTranslatorProfileView({
         state.strong = strongInput.value.trim().toUpperCase();
         state.lemma = '';
         state.stale = true;
+        preserve();
       });
       strongInput.addEventListener('keydown', (ev) => {
         if (ev.key === 'Enter') {
@@ -337,6 +364,7 @@ export function mountExegesisTranslatorProfileView({
         state.paths = next.filter(Boolean).slice(0, 3);
         savePaths();
         state.stale = true;
+        preserve();
         render();
       });
     });
@@ -344,6 +372,7 @@ export function mountExegesisTranslatorProfileView({
       btn.addEventListener('click', () => {
         state.scope = btn.getAttribute('data-pt-scope');
         state.stale = true;
+        preserve();
         render();
       });
     });
@@ -351,6 +380,7 @@ export function mountExegesisTranslatorProfileView({
       btn.addEventListener('click', () => {
         state.sampleSize = Number(btn.getAttribute('data-pt-sample')) || 80;
         state.stale = true;
+        preserve();
         render();
       });
     });
@@ -362,7 +392,9 @@ export function mountExegesisTranslatorProfileView({
 
   function render() {
     if (destroyed) return;
-    const prevScrollTop = captureEvScroll(containerEl);
+    const prevScrollTop = firstRender && restorePreserved && preserved.scrollTop > 0
+      ? preserved.scrollTop : captureEvScroll(containerEl);
+    firstRender = false;
     containerEl.innerHTML = `<div class="ev-wrap" style="overflow-y:auto;max-height:100%;box-sizing:border-box;padding:12px;">
               ${controlsHtml()}
       
@@ -377,16 +409,22 @@ export function mountExegesisTranslatorProfileView({
       details.addEventListener('toggle', () => {
         if (details.open) state.openGroups.add(details.id);
         else state.openGroups.delete(details.id);
+        preserve();
       });
     });
     containerEl.querySelector('[data-pt-biografia]')?.addEventListener('click', () => {
-      if (typeof onOpenResource === 'function') onOpenResource('biografia-palavra');
+      preserve();
+      if (typeof onOpenResource === 'function') {
+        onOpenResource('biografia-palavra', {
+          token: { strong: state.strong, lemma: state.lemma }
+        });
+      }
     });
   }
 
   render();
   return {
-    destroy() { destroyed = true; runSeq += 1; cancelFlag = true; },
+    destroy() { preserve(); destroyed = true; runSeq += 1; cancelFlag = true; },
     refresh() { render(); },
     getTopbarInfo() { return {}; },
     navigateTo(nextBook, nextChapter, nextVerse = 1) {

@@ -267,6 +267,7 @@ export function openMaculaVersePanel({
   onOpenSyntaxPunctuation = null, // Frase e Discurso -> Sintaxe e Pontuação (Item 12)
   onOpenRhetoric = null,      // Frase e Discurso -> Estúdio Visual · Estrutura Retórica (Item 20)
   onOpenWordBiography = null, // inspetor -> Biografia da Palavra (Item 9)
+  onOpenResource = null,      // EE-4: atalhos para aplicações irmãs do Estudo
   sharedState = null          // { selectedTokenIdx, selectedToken } compartilhado entre as aplicações
 } = {}) {
   const isEmbedded = Boolean(hostEl);
@@ -357,6 +358,9 @@ export function openMaculaVersePanel({
     onUpdate: () => { if (!destroyed) render(); }
   });
   let loading = true;
+  // EE-4: seleção manual do usuário nunca é trocada pela
+  // pré-seleção automática de Renderizações.
+  let manualTokenSelection = false;
   let selectedTokenIdx = sharedState && Number.isFinite(Number(sharedState.selectedTokenIdx)) ? Math.max(0, Number(sharedState.selectedTokenIdx)) : 0;
   function syncSharedSelection() {
     if (!sharedState) return;
@@ -481,6 +485,7 @@ export function openMaculaVersePanel({
     get onOpenSyntaxPunctuation() { return onOpenSyntaxPunctuation; },
     get onOpenRhetoric() { return onOpenRhetoric; },
     get onOpenWordBiography() { return onOpenWordBiography; },
+    get onOpenResource() { return onOpenResource; },
     get sharedState() { return sharedState; },
     syncSharedSelection,
     queueSourceLoad,
@@ -1046,6 +1051,29 @@ export function openMaculaVersePanel({
       );
       pendingInspectTarget = null;
       syncSharedSelection();
+    } else if (activeFunction === 'renderizacoes' && !manualTokenSelection
+      && bundle && Array.isArray(bundle.tokens) && bundle.tokens.length) {
+      // EE-4: entrar direto em Renderizações já destaca a primeira
+      // palavra de conteúdo com Strong (substantivo/verbo/adjetivo),
+      // em vez de esperar seleção manual numa tela vazia. Palavra
+      // compartilhada que pertence ao versículo é respeitada.
+      const shared = sharedState && sharedState.selectedToken;
+      const sharedIdx = shared && (shared.strong || shared.lemma)
+        ? bundle.tokens.findIndex((tok) => (
+          (shared.strong && (tok.strong === shared.strong || tok.strongExt === shared.strong)
+            && (!shared.lemma || tok.lemma === shared.lemma))
+          || (!shared.strong && shared.lemma && tok.lemma === shared.lemma)))
+        : -1;
+      if (sharedIdx >= 0) {
+        selectedTokenIdx = sharedIdx;
+      } else {
+        const contentPos = new Set(['noun', 'n', 'subs', 'verb', 'v', 'adj', 'adjective']);
+        let idx = bundle.tokens.findIndex((tok) => (tok.strong || tok.strongExt)
+          && contentPos.has(String(tok.pos || '').toLowerCase()));
+        if (idx < 0) idx = bundle.tokens.findIndex((tok) => tok.strong || tok.strongExt);
+        selectedTokenIdx = idx >= 0 ? idx : 0;
+      }
+      syncSharedSelection();
     } else {
       selectedTokenIdx = bundle && bundle.tokens && prevIdx < bundle.tokens.length
         ? prevIdx
@@ -1272,6 +1300,7 @@ export function openMaculaVersePanel({
             ` : ''}
             ${activeFunction === 'frase' && typeof onOpenConnectives === 'function' ? '<button type="button" class="mac-btn" id="mac-btn-connectives">Analisar conectivos</button>' : ''}
             ${activeFunction === 'frase' && typeof onOpenSyntaxPunctuation === 'function' ? '<button type="button" class="mac-btn" id="mac-btn-syntax-punctuation">Pontuação e variantes</button>' : ''}
+            ${activeFunction === 'frase' && typeof onOpenResource === 'function' ? '<button type="button" class="mac-btn" id="mac-btn-tempos-aspecto">Tempos e Aspecto</button>' : ''}
             ${activeFunction === 'frase' && typeof onOpenRhetoric === 'function' ? '<button type="button" class="mac-btn" id="mac-btn-rhetoric">Estrutura retórica</button>' : ''}
             ${activeSourceId === 'clear_bible' && isNT && hasClearBible ? `
               <button type="button" class="mac-btn${activeEdition === 'SBLGNT' ? ' mac-btn--primary' : ''}" data-mac-ed="SBLGNT">SBLGNT</button>
@@ -1558,6 +1587,40 @@ export function openMaculaVersePanel({
       }
     });
 
+    backdrop.querySelector('#mac-btn-connectives')?.addEventListener('click', () => {
+      if (typeof onOpenConnectives === 'function') onOpenConnectives();
+    });
+    backdrop.querySelector('#mac-btn-syntax-punctuation')?.addEventListener('click', () => {
+      if (typeof onOpenSyntaxPunctuation === 'function') onOpenSyntaxPunctuation();
+    });
+    backdrop.querySelector('#mac-btn-tempos-aspecto')?.addEventListener('click', () => {
+      if (typeof onOpenResource === 'function') onOpenResource('tempos-aspecto');
+    });
+    backdrop.querySelector('#mac-btn-rhetoric')?.addEventListener('click', () => {
+      if (typeof onOpenRhetoric === 'function') onOpenRhetoric();
+    });
+    // EE-4: palavra tocada num painel externo (Fontes Originais)
+    // vira a palavra compartilhada, para Renderizações/Biografia
+    // abrirem nela.
+    backdrop.querySelectorAll('[data-ext-tok-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!sharedState) return;
+        const idx = Number(btn.getAttribute('data-ext-tok-idx')) || 0;
+        const tok = extCtrl && extCtrl.state && extCtrl.state.bundle
+          && Array.isArray(extCtrl.state.bundle.tokens)
+          ? extCtrl.state.bundle.tokens[idx] : null;
+        if (tok && (tok.strong || tok.strongExt || tok.lemma)) {
+          sharedState.selectedToken = {
+            lemma: tok.lemma || '',
+            strong: tok.strong || tok.strongExt || '',
+            surface: tok.surface || '',
+            translit: tok.translit || '',
+            gloss: tok.glossCombined || tok.glossDisplay || tok.glossEn || ''
+          };
+        }
+      });
+    });
+
     if (activeSourceId !== 'clear_bible' && !isModuleSectionSource(activeSourceId)) {
       extCtrl.bindEvents(backdrop);
       return;
@@ -1643,6 +1706,7 @@ export function openMaculaVersePanel({
           }
         }
         selectedTokenIdx = idx;
+        manualTokenSelection = true;
         syncSharedSelection();
         occState = { label: '', loading: false, items: null, kind: '' };
         render();
@@ -1704,15 +1768,6 @@ export function openMaculaVersePanel({
     });
     backdrop.querySelector('#mac-btn-synonyms')?.addEventListener('click', () => {
       if (curTok && curTok.lemma) loadSynonymsFor(curTok.lemma);
-    });
-    backdrop.querySelector('#mac-btn-connectives')?.addEventListener('click', () => {
-      if (typeof onOpenConnectives === 'function') onOpenConnectives();
-    });
-    backdrop.querySelector('#mac-btn-syntax-punctuation')?.addEventListener('click', () => {
-      if (typeof onOpenSyntaxPunctuation === 'function') onOpenSyntaxPunctuation();
-    });
-    backdrop.querySelector('#mac-btn-rhetoric')?.addEventListener('click', () => {
-      if (typeof onOpenRhetoric === 'function') onOpenRhetoric();
     });
     backdrop.querySelector('#mac-btn-word-biography')?.addEventListener('click', () => {
       if (!curTok || typeof onOpenWordBiography !== 'function') return;
@@ -1806,6 +1861,7 @@ export function openMaculaVersePanel({
       }
       activeEdition = isNT ? 'SBLGNT' : 'WLC';
       selectedTokenIdx = 0;
+      manualTokenSelection = false;
       highlightedParticipantRef = '';
       occState = { label: '', loading: false, items: null, kind: '' };
       synonymState = { lemma: '', loading: false, data: null };
