@@ -39,15 +39,30 @@ const PAGE_STEP = 180;
 const SUB_REF_PAGE = 60;
 // Paleta das Festas (ConteudoVisual.ebapp: meses e datas sagradas),
 // reutilizada nas barras do cartão do versículo e dos cartões da grade.
-const FEAST_COLORS = ['#059669', '#e11d48', '#7c3aed', '#2563eb', '#0284c7',
-  '#10b981', '#0d9488', '#4f46e5', '#0891b2', '#d97706', '#ea580c', '#f59e0b',
-  '#be123c', '#9333ea'];
+// EE-9: tons escurecidos para o eyebrow categórico manter
+// contraste >= 4,5:1 também sobre o fundo sépia.
+const FEAST_COLORS = ['#065f46', '#9f1239', '#7c3aed', '#1d4ed8', '#0369a1',
+  '#166534', '#115e59', '#4f46e5', '#155e75', '#92400e', '#9a3412', '#854d0e',
+  '#be123c', '#7e22ce'];
+// EE-9: mesma paleta categórica em variante clara para os temas
+// escuros (dark/midnight/oled), onde ela vira cor de texto do
+// eyebrow do cartão e precisa de contraste >= 4,5:1.
+const FEAST_COLORS_DARK = ['#34d399', '#fb7185', '#c4b5fd', '#93c5fd', '#38bdf8',
+  '#6ee7b7', '#2dd4bf', '#a5b4fc', '#22d3ee', '#fbbf24', '#fb923c', '#fcd34d',
+  '#fda4af', '#d8b4fe'];
+
+function feastColors() {
+  const dark = typeof document !== 'undefined'
+    && document.documentElement.getAttribute('data-theme-mode') === 'dark';
+  return dark ? FEAST_COLORS_DARK : FEAST_COLORS;
+}
 
 function topicColor(topic) {
   let hash = 0;
   const key = String(topic.id || topic.name || '');
   for (let i = 0; i < key.length; i += 1) hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
-  return FEAST_COLORS[hash % FEAST_COLORS.length];
+  const colors = feastColors();
+  return colors[hash % colors.length];
 }
 
 const SORTS = [
@@ -102,6 +117,8 @@ function ensureNaveStyles() {
   const style = document.createElement('style');
   style.id = 'vs-nave-styles';
   style.textContent = `
+    :root { --nave-teal: #0d9488; }
+    [data-theme-mode="dark"] { --nave-teal: #2dd4bf; }
     .vs-nave-muted { color: var(--text-muted, #626d7a); font-size: 12.5px; }
     .vs-nave-letters { display: flex; gap: 5px; flex-wrap: wrap; }
     .vs-nave-letter { min-width: 34px; justify-content: center; padding: 5px 7px; }
@@ -125,7 +142,7 @@ function ensureNaveStyles() {
       display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
     }
     .vs-nave-row-name { font-weight: 800; font-size: 13.5px; overflow-wrap: anywhere; }
-    .vs-nave-row-meta { font-size: 11.5px; color: var(--text-muted, #626d7a); white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .vs-nave-row-meta { font-size: var(--fs-1, 12px); color: var(--text-muted, #626d7a); white-space: nowrap; font-variant-numeric: tabular-nums; }
     .vs-nave-row-sub { font-size: 12px; color: var(--text-muted, #626d7a); overflow-wrap: anywhere; }
     .vs-nave-track { display: block; height: 6px; border-radius: 999px; background: rgba(128,128,128,.18); overflow: hidden; }
     .vs-nave-fill { display: block; height: 100%; border-radius: 999px; background: var(--accent, #2561a0); }
@@ -134,7 +151,7 @@ function ensureNaveStyles() {
       border: 1px solid var(--border, rgba(0,0,0,.11));
       background: var(--bg-app, #f7f5f0); color: var(--text-muted, #626d7a);
     }
-    .vs-nave-fav.is-fav { color: #d97706; border-color: #d97706; }
+    .vs-nave-fav.is-fav { color: var(--ev-inferencia, #b45309); border-color: var(--ev-inferencia, #b45309); }
     .vs-nave-ref-chip {
       display: inline-block; margin: 2px; padding: 2px 8px; border-radius: 999px;
       border: 1px solid var(--border, rgba(0,0,0,.18)); background: transparent;
@@ -205,17 +222,17 @@ function ensureNaveStyles() {
       border: none; background: none; cursor: pointer; font-size: 19px;
       line-height: 1; padding: 2px; color: var(--text-muted, #626d7a);
     }
-    .vs-nave-card-star.is-fav { color: #d97706; }
+    .vs-nave-card-star.is-fav { color: var(--ev-inferencia, #b45309); }
     .vs-nave-ruler {
       display: flex; flex-direction: column; align-items: center; gap: 1px;
       position: sticky; top: 0; padding-top: 2px;
     }
     .vs-nave-ruler button {
       border: none; background: none; cursor: pointer; width: 22px; height: 19px;
-      border-radius: 999px; font-size: 11px; font-weight: 700;
+      border-radius: 999px; font-size: var(--fs-1, 12px); font-weight: 700;
       color: var(--text-muted, #626d7a); padding: 0; font-family: inherit;
     }
-    .vs-nave-ruler button.is-active { background: var(--accent, #2561a0); color: #ffffff; }
+    .vs-nave-ruler button.is-active { background: var(--accent, #2561a0); color: var(--accent-text, #ffffff); }
     .vs-nave-ruler button:disabled { opacity: .35; cursor: default; }
 
     .vs-nave-detail-title { font-size: 20px; font-weight: 800; overflow-wrap: anywhere; }
@@ -227,7 +244,7 @@ function ensureNaveStyles() {
       border-radius: 8px; display: flex; flex-direction: column; gap: 4px;
     }
     .vs-nave-book-row:active { transform: scale(.995); }
-    .vs-nave-book-row.is-active { background: rgba(37,99,235,.10); outline: 1.5px solid var(--accent, #2561a0); }
+    .vs-nave-book-row.is-active { background: var(--accent-soft, rgba(37,99,235,.10)); outline: 1.5px solid var(--accent, #2561a0); }
     .vs-nave-book-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
     .vs-nave-book-name { font-weight: 700; font-size: 14px; overflow-wrap: anywhere; }
     .vs-nave-book-count { font-weight: 800; font-size: 14px; color: var(--accent, #2561a0); font-variant-numeric: tabular-nums; }
@@ -247,7 +264,7 @@ function ensureNaveStyles() {
     .vs-nave-pair { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
     .vs-nave-pair-arrow { color: var(--text-muted, #626d7a); font-weight: 700; }
     .vs-nave-ref-chip.is-pair-from { border-color: var(--accent, #2561a0); color: var(--accent, #2561a0); font-weight: 700; }
-    .vs-nave-ref-chip.is-pair-to { border-color: #0d9488; color: #0d9488; font-weight: 700; }
+    .vs-nave-ref-chip.is-pair-to { border-color: var(--nave-teal); color: var(--nave-teal); font-weight: 700; }
     .vs-nave-text-btn { border: none; background: none; cursor: pointer; font-family: inherit; color: var(--accent, #2561a0); font-weight: 700; padding: 2px; }
     @media (max-width: 560px) {
       .vs-nave-books, .vs-nave-pairs { grid-template-columns: 1fr; }
@@ -790,7 +807,7 @@ export function renderSemanticExplorer(container, {
         <div class="vs-nave-stats">
           <span>${formatIntBr(index.records.length)} tópicos &nbsp;·&nbsp; ${formatIntBr(index.subtopicCount)} subtópicos &nbsp;·&nbsp; ${formatIntBr(index.refCount)} referências</span>
           <button type="button" class="vs-q-badge" data-nave-book-pill
-            style="background:var(--bg-surface);border:1px solid #0d9488;color:#0d9488;cursor:pointer;font-family:inherit;font-weight:700;">Em ${escapeHtml(getBookName(book))} · ${formatIntBr(bookTopicCount)}</button>
+            style="background:var(--bg-surface);border:1px solid var(--nave-teal);color:var(--nave-teal);cursor:pointer;font-family:inherit;font-weight:700;">Em ${escapeHtml(getBookName(book))} · ${formatIntBr(bookTopicCount)}</button>
         </div>
       </section>
       <section class="vs-card">
@@ -968,7 +985,7 @@ export function renderSemanticExplorer(container, {
       const pct = Math.max(3, Math.round((count / maxBookCount) * 100));
       // Cor única nas duas colunas: a posição na grade não significa
       // nada, então não pode virar código de cor (Fabio, 18/12/2026).
-      const cor = '#2563eb';
+      const cor = 'var(--accent)';
       const active = state.detailBook === bookId;
       return `<button type="button" class="vs-nave-book-row${active ? ' is-active' : ''}" data-nave-book="${bookId}" aria-pressed="${active}">
           <span class="vs-nave-book-head">
@@ -992,7 +1009,7 @@ export function renderSemanticExplorer(container, {
     const subHtml = visibleGroups.map((group, groupIdx) => {
       const groupRefCount = group.items.reduce((acc, item) => acc + item.refs.length, 0);
       const isOpen = state.openSubs.has(groupIdx);
-      const cor = FEAST_COLORS[groupIdx % FEAST_COLORS.length];
+      const cor = feastColors()[groupIdx % FEAST_COLORS.length];
       // Eyebrow/título como no mockup: "NO NOVO TESTAMENTO" sobre
       // "(Romanos) do, e ao, Antigo Testamento"; sem parêntese, a
       // categoria é o título e o eyebrow é genérico.

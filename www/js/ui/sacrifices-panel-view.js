@@ -86,6 +86,19 @@ export function ensureSacrificesPanelStyles() {
   const st = document.createElement('style');
   st.id = 'sacrifices-panel-styles';
   st.textContent = `
+    /* EE-9: cores categóricas como tokens locais; no escuro
+       (dark/midnight/oled via data-theme-mode) variantes claras
+       para texto, mantendo contraste >= 4,5:1 sobre --bg-surface. */
+    :root {
+      --sac-red: #b91c1c;
+      --sac-brown: #92400e;
+      --sac-violet: #6d28d9;
+    }
+    [data-theme-mode="dark"] {
+      --sac-red: #f87171;
+      --sac-brown: #fbbf24;
+      --sac-violet: #c4b5fd;
+    }
     .sac-overlay {
       position: fixed;
       inset: 0;
@@ -136,7 +149,7 @@ export function ensureSacrificesPanelStyles() {
       padding: 11px 13px;
       border-radius: 10px;
       border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-surface, #ffffff);
+      background: var(--bg-card, var(--bg-surface, #ffffff));
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -144,8 +157,8 @@ export function ensureSacrificesPanelStyles() {
       line-height: 1.48;
     }
     .sac-card--accent { border-left: 4px solid var(--sac-col, #b91c1c); }
-    .sac-card--warn { border-left: 4px solid #b45309; background: rgba(180, 83, 9, 0.07); }
-    .sac-card--sec { border-left: 4px solid #7c3aed; background: rgba(124, 58, 237, 0.05); }
+    .sac-card--warn { border-left: 4px solid var(--ev-inferencia, #b45309); background: color-mix(in srgb, var(--ev-inferencia, #b45309) 8%, var(--bg-card, var(--bg-surface))); }
+    .sac-card--sec { border-left: 4px solid var(--ev-modelo, #6d28d9); background: color-mix(in srgb, var(--ev-modelo, #6d28d9) 7%, var(--bg-card, var(--bg-surface))); }
     .sac-head-row {
       display: flex;
       align-items: center;
@@ -154,15 +167,16 @@ export function ensureSacrificesPanelStyles() {
       flex-wrap: wrap;
     }
     .sac-title { font-size: 14.4px; font-weight: 800; color: var(--text-main, #1f2328); }
-    .sac-heb { font-size: 18px; font-weight: 700; direction: rtl; color: #b91c1c; }
+    .sac-heb { font-size: 18px; font-weight: 700; direction: rtl; color: var(--sac-red); }
     .sac-badge {
       display: inline-flex;
       align-items: center;
       padding: 2px 8px;
       border-radius: 999px;
-      background: var(--sac-col, #b91c1c);
-      color: #ffffff;
-      font-size: 10.6px;
+      background: color-mix(in srgb, var(--sac-col, #b91c1c) 16%, var(--bg-card, var(--bg-surface)));
+      border: 1px solid var(--sac-col, #b91c1c);
+      color: var(--text-main);
+      font-size: var(--fs-1, 12px);
       font-weight: 800;
       line-height: 1.4;
       white-space: nowrap;
@@ -190,10 +204,10 @@ export function ensureSacrificesPanelStyles() {
       white-space: nowrap;
     }
     .sac-btn--primary { background: #b91c1c; border-color: #b91c1c; color: #ffffff; }
-    .sac-btn--ai { background: var(--accent, #274c77); border-color: var(--accent, #274c77); color: #ffffff; }
+    .sac-btn--ai { background: var(--accent, #274c77); border-color: var(--accent, #274c77); color: var(--accent-text, #ffffff); }
     .sac-filters-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 8px; }
     .sac-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-    .sac-field label { font-size: 10.8px; font-weight: 800; text-transform: uppercase; color: var(--text-muted, #5a616a); }
+    .sac-field label { font-size: var(--fs-1, 12px); font-weight: 800; text-transform: uppercase; color: var(--text-muted, #5a616a); }
     .sac-select,
     .sac-input {
       min-height: 35px;
@@ -218,7 +232,7 @@ export function ensureSacrificesPanelStyles() {
       flex-direction: column;
       gap: 2px;
     }
-    .sac-kv-k { font-size: 10.2px; font-weight: 800; text-transform: uppercase; color: var(--text-muted, #5a616a); }
+    .sac-kv-k { font-size: var(--fs-1, 12px); font-weight: 800; text-transform: uppercase; color: var(--text-muted, #5a616a); }
     .sac-kv-v { font-size: 12.4px; font-weight: 700; color: var(--text-main, #1f2328); word-break: break-word; }
     .sac-stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 7px; }
     .sac-stat-box {
@@ -233,11 +247,11 @@ export function ensureSacrificesPanelStyles() {
       text-align: center;
     }
     .sac-stat-num { font-size: 20px; font-weight: 900; color: var(--text-main, #1f2328); line-height: 1.15; }
-    .sac-stat-lbl { font-size: 11px; font-weight: 700; color: var(--text-muted, #5a616a); }
+    .sac-stat-lbl { font-size: var(--fs-1, 12px); font-weight: 700; color: var(--text-muted, #5a616a); }
     .sac-table-wrap { overflow-x: auto; border-radius: 8px; border: 1px solid var(--border, rgba(31, 35, 40, 0.14)); }
     .sac-table { width: 100%; border-collapse: collapse; font-size: 12px; background: var(--bg-surface, #ffffff); }
     .sac-table th, .sac-table td { padding: 7px 8px; border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.1)); text-align: left; }
-    .sac-table th { background: var(--bg-app, #f5f1e8); font-size: 10.8px; font-weight: 800; text-transform: uppercase; color: var(--text-muted, #5a616a); white-space: nowrap; }
+    .sac-table th { background: var(--bg-app, #f5f1e8); font-size: var(--fs-1, 12px); font-weight: 800; text-transform: uppercase; color: var(--text-muted, #5a616a); white-space: nowrap; }
     .sac-table td.num, .sac-table th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .sac-mishnah-he { direction: rtl; text-align: right; font-size: 15.5px; line-height: 1.65; padding: 7px 9px; border-radius: 7px; background: var(--bg-app, #f5f1e8); user-select: text; }
     .sac-menu-backdrop { position: fixed; inset: 0; z-index: 1535; background: rgba(12, 16, 22, 0.34); }
@@ -271,7 +285,7 @@ export function ensureSacrificesPanelStyles() {
       justify-content: space-between;
       gap: 8px;
     }
-    .sac-menu-item.is-active { color: #b91c1c; background: rgba(185, 28, 28, 0.1); }
+    .sac-menu-item.is-active { color: var(--sac-red); background: color-mix(in srgb, var(--sac-red) 12%, transparent); }
   `;
   document.head.appendChild(st);
 }
@@ -319,7 +333,7 @@ function renderTypesTabHtml(atlas, state, { hasDict = false, hasAi = false, hide
         <div class="sac-head-row">
           <div>
             <div class="sac-title">${escapeHtml(t.name_pt)}</div>
-            <div style="font-size:11.6px;color:var(--text-muted);">${escapeHtml(t.translit)} • ${escapeHtml(SACRIFICE_CATEGORY_LABELS[t.category] || t.category)}</div>
+            <div style="font-size:12px;color:var(--text-muted);">${escapeHtml(t.translit)} • ${escapeHtml(SACRIFICE_CATEGORY_LABELS[t.category] || t.category)}</div>
           </div>
           <span class="sac-heb">${escapeHtml(t.hebrew_term)}</span>
         </div>
@@ -470,7 +484,7 @@ function renderConsultTabHtml(atlas, state, { hasDict = false, hideInlineControl
                 <span class="sac-kv-v">${escapeHtml([r.parts_offerer !== 'Nenhum' ? `Ofertante: ${r.parts_offerer}` : '', r.parts_outside_camp !== 'Nenhum' ? `Fora do arraial: ${r.parts_outside_camp}` : ''].filter(Boolean).join(' • ') || 'Nenhum')}</span>
               </div>
             </div>
-            ${r.harmonic_note_pt ? `<div style="font-size:11.8px;color:#92400e;font-weight:600;">Nota exegética/harmônica: ${escapeHtml(r.harmonic_note_pt)}</div>` : ''}
+            ${r.harmonic_note_pt ? `<div style="font-size:12px;color:var(--sac-brown);font-weight:600;">Nota exegética/harmônica: ${escapeHtml(r.harmonic_note_pt)}</div>` : ''}
             <div class="sac-btn-row">
               ${hasDict && r.elementStrong ? `<button type="button" class="sac-btn" data-sac-dict="${escapeHtml(r.elementStrong)}">Strong Animal (${escapeHtml(r.elementStrong)})</button>` : ''}
               ${hasDict && r.sacrificeStrong ? `<button type="button" class="sac-btn" data-sac-dict="${escapeHtml(r.sacrificeStrong)}">Strong Oferta (${escapeHtml(r.sacrificeStrong)})</button>` : ''}
@@ -493,7 +507,7 @@ function renderCalculatorTabHtml(state, { hasAi = false, hideInlineControls = fa
 
   return `
     <section class="sac-card sac-card--warn">
-      <div class="sac-title" style="color:#92400e;">Distinção Metodológica — Prescrição Ritual &times; História Efetiva</div>
+      <div class="sac-title" style="color:var(--sac-brown);">Distinção Metodológica — Prescrição Ritual &times; História Efetiva</div>
       <div style="font-size:12.2px;">
         Esta calculadora contabiliza exclusivamente os <strong>sacrifícios públicos obrigatórios prescritos</strong> em
         Números 28–29, Levítico 16/23 e Êxodo 29.
@@ -580,7 +594,7 @@ function renderCalculatorTabHtml(state, { hasAi = false, hideInlineControls = fa
           </tbody>
         </table>
       </div>
-      <div style="font-size:11.8px;color:var(--text-muted);display:flex;flex-direction:column;gap:3px;">
+      <div style="font-size:12px;color:var(--text-muted);display:flex;flex-direction:column;gap:3px;">
         ${calc.assumptions.map((a) => `<div>&bull; ${escapeHtml(a)}</div>`).join('')}
       </div>
     </section>
@@ -613,7 +627,7 @@ function renderHistoryTabHtml(atlas, state, { hideInlineControls = false } = {})
               </div>
               <div style="font-size:12px;"><strong>Centro cultual:</strong> ${escapeHtml(p.central_site)}</div>
               <div style="font-size:12px;color:var(--text-muted);">${escapeHtml(p.key_changes_pt)}</div>
-              <div style="font-size:11.4px;font-weight:700;color:#274c77;">Textos-chave: ${escapeHtml(p.key_refs)}</div>
+              <div style="font-size:12px;font-weight:700;color:var(--accent);">Textos-chave: ${escapeHtml(p.key_refs)}</div>
             </div>
           `;
         }).join('')}
@@ -651,7 +665,7 @@ function renderHistoryTabHtml(atlas, state, { hideInlineControls = false } = {})
           <div class="sac-kv"><span class="sac-kv-k">Quantidades Relatadas</span><span class="sac-kv-v">${escapeHtml(h.stated_quantities_pt)}</span></div>
         </div>
         <div><strong>Finalidade / Significado:</strong> ${escapeHtml(h.purpose_pt)}</div>
-        ${h.notes_pt ? `<div style="font-size:11.8px;color:var(--text-muted);">${escapeHtml(h.notes_pt)}</div>` : ''}
+        ${h.notes_pt ? `<div style="font-size:12px;color:var(--text-muted);">${escapeHtml(h.notes_pt)}</div>` : ''}
       </article>
     `).join('')}
   `;
@@ -666,7 +680,7 @@ function renderContextTabHtml(atlas, state, { hideInlineControls = false } = {})
     innerHtml = `
       ${!hideInlineControls ? `
         <section class="sac-card sac-card--sec">
-          <div class="sac-title" style="color:#6d28d9;">Camada Secundária — Tradição Judaica Posterior (Mishná)</div>
+          <div class="sac-title" style="color:var(--sac-violet);">Camada Secundária — Tradição Judaica Posterior (Mishná)</div>
           <div class="sac-filters-grid">
             <div class="sac-field">
               <label for="sac-mish-trac">Tratado da Mishná</label>
@@ -699,7 +713,7 @@ function renderContextTabHtml(atlas, state, { hideInlineControls = false } = {})
                   </div>
                   ${m.text_he ? `<div class="sac-mishnah-he">${escapeHtml(m.text_he)}</div>` : ''}
                   ${m.text_en ? `<div style="font-size:12.6px;user-select:text;">${escapeHtml(m.text_en)}</div>` : ''}
-                  <div style="font-size:10.8px;color:var(--text-muted);">${escapeHtml(m.version_title)} • Licença: ${escapeHtml(m.license)}</div>
+                  <div style="font-size:12px;color:var(--text-muted);">${escapeHtml(m.version_title)} • Licença: ${escapeHtml(m.license)}</div>
                 </article>
               `).join('')
             : '<div class="sac-card">Nenhum trecho da Mishná encontrado para este filtro.</div>')}
@@ -722,7 +736,7 @@ function renderContextTabHtml(atlas, state, { hideInlineControls = false } = {})
         : `
           <section class="sac-card">
             <div class="sac-title">Mandamentos da Torá — BibleData CC BY 4.0 (${cmds.length} exibidos)</div>
-            <div style="display:flex;flex-direction:column;gap:6px;max-height:360px;overflow-y:auto;">
+            <div style="display:flex;flex-direction:column;gap:6px;">
               ${cmds.map((cm) => `
                 <div style="padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);display:flex;flex-direction:column;gap:4px;">
                   <div class="sac-head-row">
@@ -743,7 +757,7 @@ function renderContextTabHtml(atlas, state, { hideInlineControls = false } = {})
             ${topics.map((tp) => `
               <details style="padding:7px 9px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);">
                 <summary style="font-weight:800;font-size:12.8px;cursor:pointer;">${escapeHtml(tp.subject)} (${tp.refs.length} ref.)</summary>
-                <div style="margin-top:6px;font-size:12px;white-space:pre-wrap;color:var(--text-muted);max-height:180px;overflow-y:auto;">${escapeHtml(tp.entry_text)}</div>
+                <div style="margin-top:6px;font-size:12px;white-space:pre-wrap;color:var(--text-muted);">${escapeHtml(tp.entry_text)}</div>
                 ${tp.refs.length ? `
                   <div class="sac-btn-row" style="margin-top:6px;">
                     ${tp.refs.slice(0, 14).map((rf) => `<button type="button" class="sac-btn" data-sac-jump="${rf.book}:${rf.chapter}:${rf.verse}">${escapeHtml(rf.label)}</button>`).join('')}
@@ -762,19 +776,19 @@ function renderContextTabHtml(atlas, state, { hideInlineControls = false } = {})
             <span class="sac-badge" style="--sac-col:${ar.layer_type === 'zooarchaeology' ? '#0d9488' : '#b45309'};">
               ${ar.layer_type === 'zooarchaeology' ? 'Zooarqueologia' : 'Antigo Oriente Próximo'}
             </span>
-            <span style="font-size:11.6px;font-weight:700;color:var(--text-muted);">${escapeHtml(ar.period_label)}</span>
+            <span style="font-size:12px;font-weight:700;color:var(--text-muted);">${escapeHtml(ar.period_label)}</span>
           </div>
           <div class="sac-title">${escapeHtml(ar.site_or_corpus)}</div>
           <div style="font-size:12.4px;"><strong>Espécies / Motivo:</strong> ${escapeHtml(ar.species_or_motif)}</div>
           <div>${escapeHtml(ar.summary_pt)}</div>
-          <div style="font-size:11.5px;color:#274c77;font-weight:700;">Passagens relacionadas: ${escapeHtml(ar.related_refs)}</div>
+          <div style="font-size:12px;color:var(--accent);font-weight:700;">Passagens relacionadas: ${escapeHtml(ar.related_refs)}</div>
           <div style="font-size:11px;color:var(--text-muted);">Fonte: ${escapeHtml(ar.citation_text)} • Licença: ${escapeHtml(ar.license)}</div>
         </article>
       `).join('')}
       <section class="sac-card">
         <div class="sac-title">Fontes &amp; Licenças Rastreadas neste Banco (${atlas.sources.length})</div>
         ${atlas.sources.map((s) => `
-          <div style="padding:6px 8px;border-radius:7px;background:var(--bg-app);font-size:11.8px;">
+          <div style="padding:6px 8px;border-radius:7px;background:var(--bg-app);font-size:12px;">
             <strong>${escapeHtml(s.name)}</strong> — ${escapeHtml(s.author_org)} • <strong>${escapeHtml(s.license)}</strong>
             <div style="color:var(--text-muted);">${escapeHtml(s.notes_pt)}</div>
           </div>
@@ -804,7 +818,7 @@ function renderVerseBundleHtml(bnd, { hasAi = false, hasDict = false, showOpenFu
       <div class="sac-head-row">
         <div>
           <div class="sac-title">Análise Sacrificial — ${escapeHtml(bnd.refPt)}</div>
-          <div style="font-size:11.6px;color:var(--text-muted);">
+          <div style="font-size:12px;color:var(--text-muted);">
             ${bnd.rules.length} prescrição(ões) • ${bnd.historicalRecords.length} relato(s) • ${bnd.commandments.length} mandamento(s) • ${bnd.mishnah.length} Mishná • ${bnd.crossrefs.length} conexão(ões) AT↔NT
           </div>
         </div>
@@ -842,8 +856,8 @@ function renderVerseBundleHtml(bnd, { hasAi = false, hasDict = false, showOpenFu
               <span class="sac-badge sac-badge--soft">${escapeHtml(r.occasionNamePt)}</span>
             </div>
             <div><strong>${escapeHtml(r.condition_pt)}</strong> — ${escapeHtml(formatQty(r.quantity_num, r.quantity_unit))} de <strong>${escapeHtml(r.elementNamePt)}</strong> (${escapeHtml(r.offererRoleLabelPt)})</div>
-            <div style="font-size:11.8px;color:var(--text-muted);">Altar: ${escapeHtml(r.parts_altar)} • Sacerdote: ${escapeHtml(r.parts_priest)} • Ofertante: ${escapeHtml(r.parts_offerer)}</div>
-            ${r.harmonic_note_pt ? `<div style="font-size:11.6px;color:#92400e;">${escapeHtml(r.harmonic_note_pt)}</div>` : ''}
+            <div style="font-size:12px;color:var(--text-muted);">Altar: ${escapeHtml(r.parts_altar)} • Sacerdote: ${escapeHtml(r.parts_priest)} • Ofertante: ${escapeHtml(r.parts_offerer)}</div>
+            ${r.harmonic_note_pt ? `<div style="font-size:12px;color:var(--sac-brown);">${escapeHtml(r.harmonic_note_pt)}</div>` : ''}
             ${hasDict && (r.elementStrong || r.sacrificeStrong) ? `
               <div class="sac-btn-row">
                 ${r.sacrificeStrong ? `<button type="button" class="sac-btn" data-sac-dict="${escapeHtml(r.sacrificeStrong)}">Strong ${escapeHtml(r.sacrificeStrong)}</button>` : ''}
@@ -877,13 +891,13 @@ function renderVerseBundleHtml(bnd, { hasAi = false, hasDict = false, showOpenFu
     ` : ''}
     ${bnd.mishnah.length ? `
       <section class="sac-card sac-card--sec">
-        <div class="sac-title" style="color:#6d28d9;">4. Tradição Judaica Posterior — Mishná (${bnd.mishnah.length})</div>
+        <div class="sac-title" style="color:var(--sac-violet);">4. Tradição Judaica Posterior — Mishná (${bnd.mishnah.length})</div>
         ${bnd.mishnah.slice(0, 6).map((ms) => `
           <div style="padding:8px 9px;border-radius:7px;background:var(--bg-surface);border:1px solid var(--border);display:flex;flex-direction:column;gap:4px;">
             <strong>${escapeHtml(ms.ref_en)} — ${escapeHtml(ms.topic_pt)}</strong>
             ${ms.text_en ? `<div style="font-size:12.2px;">${escapeHtml(ms.text_en)}</div>` : ''}
             ${ms.text_he ? `<div class="sac-mishnah-he">${escapeHtml(ms.text_he)}</div>` : ''}
-            <div style="font-size:10.6px;color:var(--text-muted);">${escapeHtml(ms.license)}</div>
+            <div style="font-size:12px;color:var(--text-muted);">${escapeHtml(ms.license)}</div>
           </div>
         `).join('')}
       </section>
@@ -892,7 +906,7 @@ function renderVerseBundleHtml(bnd, { hasAi = false, hasDict = false, showOpenFu
       <section class="sac-card">
         <div class="sac-title">5. Referências Cruzadas AT &harr; NT — OpenBible TSK (${bnd.crossrefs.length})</div>
         <div class="sac-btn-row">
-          ${bnd.crossrefs.map((xr) => `<button type="button" class="sac-btn" data-sac-jump="${xr.book}:${xr.chapter}:${xr.verse}" title="${escapeHtml(xr.direction)} (${xr.votes} votos)">${escapeHtml(xr.refPt)} <span style="opacity:0.7;font-size:10.6px;">(${xr.votes})</span></button>`).join('')}
+          ${bnd.crossrefs.map((xr) => `<button type="button" class="sac-btn" data-sac-jump="${xr.book}:${xr.chapter}:${xr.verse}" title="${escapeHtml(xr.direction)} (${xr.votes} votos)">${escapeHtml(xr.refPt)} <span style="opacity:0.7;font-size:12px;">(${xr.votes})</span></button>`).join('')}
         </div>
       </section>
     ` : ''}
@@ -1424,7 +1438,7 @@ function mountSacrificesView({
       return;
     }
     if (errorMsg) {
-      bodyEl.innerHTML = `${inlineControlsHtml}<div class="sac-card"><div class="sac-title" style="color:#b91c1c;">Erro ao abrir Sistema Sacrificial</div><div>${escapeHtml(errorMsg)}</div></div>`;
+      bodyEl.innerHTML = `${inlineControlsHtml}<div class="sac-card"><div class="sac-title" style="color:var(--sac-red);">Erro ao abrir Sistema Sacrificial</div><div>${escapeHtml(errorMsg)}</div></div>`;
       bindInlineControls();
       restoreInlineFocus();
       return;
@@ -1788,7 +1802,7 @@ export function createSacrificesPanelController({
 
   function renderBodyHtml() {
     if (state.loading) return '<div class="mac-card" style="text-align:center;padding:24px;">Consultando Sistema Sacrificial Bíblico off-line...</div>';
-    if (state.error) return `<div class="mac-card"><div class="mac-card-title" style="color:#b91c1c;">Erro ao consultar Sistema Sacrificial</div><div style="color:var(--text-muted);">${escapeHtml(state.error)}</div></div>`;
+    if (state.error) return `<div class="mac-card"><div class="mac-card-title" style="color:var(--sac-red);">Erro ao consultar Sistema Sacrificial</div><div style="color:var(--text-muted);">${escapeHtml(state.error)}</div></div>`;
     if (!state.atlas || !state.atlas.available) return renderMissingDbHtml();
 
     const col = (state.dbInfo && state.dbInfo.accentColor) || '#b91c1c';

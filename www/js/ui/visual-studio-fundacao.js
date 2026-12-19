@@ -89,7 +89,7 @@ function ensureStyles() {
       background:var(--bg-app,#f7f5f0); color:var(--text-main,#1f242b); padding:10px 12px;
       font:inherit; font-size:14px; width:100%; box-sizing:border-box; }
     .fd-area { min-height:92px; resize:vertical; }
-    .fd-btn { border:1px solid var(--accent,#2561a0); background:var(--accent,#2561a0); color:#fff;
+    .fd-btn { border:1px solid var(--accent,#2561a0); background:var(--accent,#2561a0); color:var(--accent-text,#fff);
       border-radius:999px; padding:9px 16px; font:inherit; font-weight:800; cursor:pointer; }
     .fd-btn.ghost { background:transparent; color:var(--accent,#2561a0); }
     .fd-btn.small { padding:5px 11px; font-size:12.5px; }
@@ -105,13 +105,13 @@ function ensureStyles() {
     .fd-track { height:5px; border-radius:999px; background:rgba(128,128,128,.18); overflow:hidden; }
     .fd-fill { height:100%; border-radius:999px; background:var(--accent,#2561a0); }
     .fd-badge { display:inline-block; border:1px solid var(--border,rgba(0,0,0,.2)); border-radius:999px;
-      padding:1px 8px; font-size:11px; font-weight:800; }
-    .fd-badge.fato { color:#047857; border-color:#047857; }
-    .fd-badge.inferencia { color:#b45309; border-color:#b45309; }
-    .fd-badge.modelo { color:#6d28d9; border-color:#6d28d9; }
+      padding:1px 8px; font-size:var(--fs-1,12px); font-weight:800; background:var(--bg-surface); }
+    .fd-badge.fato { color:var(--ev-fato,#047857); border-color:var(--ev-fato,#047857); }
+    .fd-badge.inferencia { color:var(--ev-inferencia,#b45309); border-color:var(--ev-inferencia,#b45309); }
+    .fd-badge.modelo { color:var(--ev-modelo,#6d28d9); border-color:var(--ev-modelo,#6d28d9); }
     .fd-chip { border:1px solid var(--border,rgba(0,0,0,.18)); background:transparent; color:inherit;
       border-radius:999px; padding:4px 10px; font:inherit; font-size:12.5px; cursor:pointer; }
-    .fd-chip.is-active { background:var(--accent,#2561a0); border-color:var(--accent,#2561a0); color:#fff; font-weight:800; }
+    .fd-chip.is-active { background:var(--accent,#2561a0); border-color:var(--accent,#2561a0); color:var(--accent-text,#fff); font-weight:800; }
     .fd-group { border:1px solid var(--border,rgba(0,0,0,.11)); border-radius:10px;
       background:var(--bg-app,#f7f5f0); padding:0; }
     .fd-group > summary { cursor:pointer; padding:11px 12px; font-weight:800; font-size:13px;
@@ -122,7 +122,7 @@ function ensureStyles() {
     .fd-edge { display:flex; gap:8px; align-items:baseline; width:100%; text-align:left; cursor:pointer;
       border:1px solid var(--border,rgba(0,0,0,.11)); border-radius:10px; background:transparent;
       color:var(--text-main,#1f242b); font:inherit; padding:9px 11px; }
-    .fd-edge .rel { font-size:11px; font-weight:800; text-transform:uppercase; color:var(--accent,#2561a0); white-space:nowrap; }
+    .fd-edge .rel { font-size:var(--fs-1,12px); font-weight:800; text-transform:uppercase; color:var(--accent,#2561a0); white-space:nowrap; }
     .fd-graph { width:100%; height:340px; border:1px solid var(--border,rgba(0,0,0,.11));
       border-radius:10px; background:var(--bg-app,#f7f5f0); touch-action:none; }
     .fd-snip { font-size:13px; line-height:1.5; }
@@ -600,7 +600,7 @@ export function renderGrafoTab(container, opts = {}) {
     const circles = nodes.map(({ e, x, y }, i) => `
       <g data-fdg-node="${i}" style="cursor:pointer;">
         <circle cx="${x}" cy="${y}" r="17" fill="var(--accent,#2561a0)" opacity="${e.selo === 'Fato' ? '0.92' : '0.45'}"/>
-        <text x="${x}" y="${y + 30}" text-anchor="middle" font-size="10.5" fill="var(--text-main,#1f242b)">${escapeHtml(e.label.slice(0, 22))}</text>
+        <text x="${x}" y="${y + 30}" text-anchor="middle" font-size="12" fill="var(--text-main,#1f242b)">${escapeHtml(e.label.slice(0, 22))}</text>
       </g>`).join('');
     return `<svg class="fd-graph" viewBox="0 0 800 340" role="img" aria-label="Grafo de ligações de ${escapeHtml(formatReference(state.book, state.chapter, state.verse))}">
       <g transform="translate(${state.view.x} ${state.view.y}) scale(${state.view.k})">${lines}${circles}
@@ -621,7 +621,7 @@ export function renderGrafoTab(container, opts = {}) {
     const groups = GRAPH_SOURCES
       .map(([id, label]) => [id, label, edges.filter((e) => e.source === id)])
       .filter(([, , list]) => list.length);
-    const evidenceHtml = state.evidence ? `<article class="fd-card" style="border-left-color:#b45309;">
+    const evidenceHtml = state.evidence ? `<article class="fd-card" style="border-left-color:var(--ev-inferencia,#b45309);">
       <div class="fd-card-head"><span class="fd-ref">${escapeHtml(state.evidence.label)}</span>${seloBadge(state.evidence.selo)}</div>
       <p class="fd-muted">Relação: <strong>${escapeHtml(state.evidence.rel)}</strong> · fonte: ${escapeHtml(GRAPH_SOURCES.find(([id]) => id === state.evidence.source)?.[1] || state.evidence.source)}</p>
       <p class="fd-snip">${escapeHtml(state.evidence.evidence)}</p>
