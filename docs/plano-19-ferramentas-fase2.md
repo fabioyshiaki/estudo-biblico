@@ -41,7 +41,7 @@
 | 12 | **Lote 11** | `N9` | **Busca Unificada nos Dicionários** | Estúdio Visual → `Todos os Dicionários` (+ barra Dicionário) | 158 Dicionários (`dictionary-lookup.js`) | `[x]` | `c631918` |
 | 13 | **Lote 12** | `N11` | **Dossiê Automático de Passagem** | Exegese → `Dossiê da Passagem` (+ ⋮ do versículo) | Bíblia, Xrefs, Notas, Catena, Biblioteca | `[x]` | `a405383` |
 | 14 | **Lote 12** | `N20` | **Mapa de Calor dos Meus Estudos** | Estúdio Visual → `Mapa dos Meus Estudos` | Notas, Marcações, Estudos, Lousa | `[x]` | `a1e89a1` |
-| 15 | **Lote 12** | `N19` | **Planos de Leitura Flexíveis** | Estúdio Visual → `Planos de Leitura` (+ ⋮ Bíblia) | Bíblia, `EventosTheographic`, TTS | `[ ]` | — |
+| 15 | **Lote 12** | `N19` | **Planos de Leitura Flexíveis** | Estúdio Visual → `Planos de Leitura` (+ ⋮ Bíblia) | Bíblia, `EventosTheographic`, TTS | `[x]` | `da9f381` |
 | 16 | **Lote 13** | `N24` | **Pessoas e Lugares (Onde Passaram)** | Mapas + Pessoas + Estúdio Visual → `Pessoas e Lugares` | `PessoasTheographic`, `Eventos`, `Geografia` | `[ ]` | — |
 | 17 | **Lote 13** | `N21` | **Cronologia Paralela (Reis × Profetas × Impérios)** | Estúdio Visual → `Cronologia Paralela` | `EventosTheographic`, `Pessoas`, `Introducoes` | `[ ]` | — |
 | 18 | **Lote 13** | `N25` | **Realia do Capítulo (Plantas, Animais e Objetos)** | Estúdio Visual → `Realia do Capítulo` (+ ⋮ versículo) | `UBSOpenLicense`, `MoedasFotosMuseus`, Macula | `[ ]` | — |
