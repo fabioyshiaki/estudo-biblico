@@ -39,6 +39,14 @@
  *    abriu não fecha (não estava aberto no início do clique), quem
  *    o clique fechou pelo botão que abre/fecha já saiu do DOM, e
  *    tocar dentro do pai não fecha o pai de menu aninhado.
+ *    Dentro/fora é fotografado no início do clique, nunca depois:
+ *    recolher/expandir uma seção redesenha o corpo da folha por
+ *    innerHTML e o botão tocado sai do DOM — conferir
+ *    panel.contains(alvo) depois do clique concluía, errado, que
+ *    o toque tinha sido fora e fechava a folha inteira (pedido de
+ *    Fabio, 18/12/2026, folha de opções do leitor). Recolher ou
+ *    expandir seção nunca fecha a folha; toque fora de verdade
+ *    continua fechando.
  * 6. Divisão de tela: o segundo lado é um iframe (outro documento).
  *    Abrir menu num lado avisa o outro por postMessage para fechar
  *    os menus dele — nenhum lado fica com menu aberto por cima do
@@ -318,21 +326,26 @@ function entryOwnsPanel(entry, panel) {
     el.nextElementSibling === panel || el.previousElementSibling === panel;
 }
 
-function closePanelsClickedOutside(target, panelsBefore) {
+function closePanelsClickedOutside(target, panelsBefore, targetAncestors) {
   if (closing || !target || target.nodeType !== 1) return;
   const called = new Set();
   for (const panel of panelsBefore) {
     // Fechou pelo próprio clique (botão que abre/fecha, item do
     // menu, fundo): nada a fazer. Menu aberto por este clique não
     // está em panelsBefore, então nunca fecha aqui.
-    if (!panel.isConnected || panel.contains(target)) continue;
+    // O alvo estava dentro deste painel no início do clique: nunca
+    // fecha, mesmo que o clique tenha redesenhado o painel e o
+    // botão tocado já não esteja no DOM (recolher/expandir seção).
+    if (!panel.isConnected || targetAncestors.has(panel) ||
+        panel.contains(target)) continue;
     let matched = false;
     for (const entry of Array.from(closers)) {
       if (called.has(entry) || !entryOwnsPanel(entry, panel)) continue;
       // Pai de menu aninhado: o alvo está dentro do hospedeiro dele
       // (folha/menu que contém a âncora) — só o aninhado fecha.
       const el = safeElement(entry);
-      if (el && el !== panel && el.contains(target) && !panel.contains(el)) continue;
+      if (el && el !== panel && (targetAncestors.has(el) || el.contains(target)) &&
+          !panel.contains(el)) continue;
       matched = true;
       called.add(entry);
       try {
@@ -379,7 +392,16 @@ export function ensureMenuCoordinator() {
       ).filter(panelIsVisible);
       if (!panelsBefore.length) return;
       const target = ev.target;
-      window.setTimeout(() => closePanelsClickedOutside(target, panelsBefore), 0);
+      // Fotografia da ancestralidade do alvo ANTES de qualquer
+      // tratador do clique rodar: recolher/expandir seção redesenha
+      // a folha por innerHTML e destaca o botão tocado do DOM, e
+      // conferir contains() depois fecharia a folha por engano.
+      const targetAncestors = new Set();
+      for (let node = target; node && node.nodeType === 1; node = node.parentElement) {
+        targetAncestors.add(node);
+      }
+      window.setTimeout(
+        () => closePanelsClickedOutside(target, panelsBefore, targetAncestors), 0);
     }, true);
   }
 }
