@@ -25,6 +25,7 @@ import {
   renderPassagePill, bindPassagePills, renderEndOfList,
   captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
+import { preservedViewState } from './preserved-view-state.js';
 
 const SCOPE_KEY = 'ecos-lexicais';
 const PAGE_SIZE = 16;
@@ -58,6 +59,24 @@ export function renderEchoesTab(container, opts = {}) {
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY),
     comparisonLabel: getComparisonBibleLabel(SCOPE_KEY)
   };
+  // EE-7a: origem/filtro/resultado preservados ao sair e voltar na
+  // mesma abertura; passagem nova explícita recarrega.
+  const preserved = preservedViewState('vs-ecos-lexicais');
+  const incomingKey = `${Number(opts.initialBook) || 0}:${Number(opts.initialChapter) || 0}:${Number(opts.initialVerse) || 0}`;
+  const canRestore = Boolean(preserved.snapshot && preserved.incomingKey === incomingKey);
+  if (canRestore) Object.assign(state, preserved.snapshot);
+  state.busy = false;
+  state.comparisonPath = getSelectedComparisonBiblePath(SCOPE_KEY);
+  state.comparisonLabel = getComparisonBibleLabel(SCOPE_KEY);
+  const restoredResult = canRestore && Boolean(state.result);
+  function savePreserved() {
+    preserved.incomingKey = incomingKey;
+    preserved.snapshot = {
+      book: state.book, chapter: state.chapter, verse: state.verse,
+      maxFreq: state.maxFreq, filter: state.filter,
+      result: state.result, visible: state.visible
+    };
+  }
   let destroyed = false;
   const sentinels = createSentinelTracker();
   let runSeq = 0;
@@ -278,7 +297,7 @@ export function renderEchoesTab(container, opts = {}) {
     sentinels.clearAll();
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
-    container.innerHTML = `<div class="ev-wrap" style="overflow-y:auto;max-height:100%;box-sizing:border-box;">
+    container.innerHTML = `<div class="ev-wrap" style="box-sizing:border-box;">
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Alusões e ecos por raridade lexical em ${esc(getBookName(state.book))}: o escore soma a raridade (IDF) de cada lema compartilhado.</p>
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Alusões e ecos por raridade lexical em
@@ -298,6 +317,7 @@ export function renderEchoesTab(container, opts = {}) {
         render();
       }));
     }
+    savePreserved();
     if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
   }
 
@@ -311,6 +331,6 @@ export function renderEchoesTab(container, opts = {}) {
     });
   }
   render();
-  runSearch();
-  return () => { destroyed = true; runSeq += 1; verseLoader.dispose(); sentinels.clearAll(); };
+  if (!restoredResult) runSearch();
+  return () => { savePreserved(); destroyed = true; runSeq += 1; verseLoader.dispose(); sentinels.clearAll(); };
 }

@@ -27,6 +27,7 @@ import {
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
+import { preservedViewState } from './preserved-view-state.js';
 
 const SCOPE_KEY = 'estrutura-retorica';
 const PAIR_COLORS = ['#b45309', '#047857', '#6d28d9', '#b91c1c', '#0e7490', '#a21caf', '#854d0e', '#1d4ed8'];
@@ -58,6 +59,27 @@ export function renderRhetoricTab(container, opts = {}) {
     Object.assign(state, {
       book: 1, chapterStart: 1, verseStart: 1, chapterEnd: 2, verseEnd: 3
     });
+  }
+  // EE-7a: trecho/estrutura selecionada/resultado preservados ao
+  // sair e voltar na mesma abertura; passagem nova recarrega.
+  const preserved = preservedViewState('vs-estrutura-retorica');
+  const incomingKey = `${Number(opts.initialBook) || 0}:${Number(opts.initialChapter) || 0}:${Number(opts.initialVerse) || 0}`;
+  const canRestore = Boolean(preserved.snapshot && preserved.incomingKey === incomingKey);
+  if (canRestore) Object.assign(state, preserved.snapshot);
+  state.busy = false;
+  state.comparisonPath = getSelectedComparisonBiblePath(SCOPE_KEY);
+  state.comparisonLabel = getComparisonBibleLabel(SCOPE_KEY);
+  const restoredResult = canRestore && Boolean(state.result);
+  function savePreserved() {
+    preserved.incomingKey = incomingKey;
+    preserved.snapshot = {
+      book: state.book, chapterStart: state.chapterStart,
+      verseStart: state.verseStart, chapterEnd: state.chapterEnd,
+      verseEnd: state.verseEnd, unitMode: state.unitMode,
+      sourceId: state.sourceId, pericopes: state.pericopes,
+      result: state.result, structureId: state.structureId,
+      selectedUnit: state.selectedUnit, zoom: state.zoom
+    };
   }
   let destroyed = false;
   let runSeq = 0;
@@ -348,7 +370,7 @@ export function renderRhetoricTab(container, opts = {}) {
   function render() {
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
-    container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
+    container.innerHTML = `<div class="ev-wrap" style="padding:12px;box-sizing:border-box;">
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Quiasmo, paralelismo, inclusio e fórmulas refrão em qualquer perícope.</p>
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Quiasmo, paralelismo, inclusio e fórmulas refrão em qualquer perícope.
@@ -468,7 +490,7 @@ export function renderRhetoricTab(container, opts = {}) {
     });
   }
   render();
-  loadPericopes();
-  run();
-  return () => { destroyed = true; runSeq += 1; verseLoader.dispose(); };
+  if (!state.pericopes) loadPericopes();
+  if (!restoredResult) run();
+  return () => { savePreserved(); destroyed = true; runSeq += 1; verseLoader.dispose(); };
 }

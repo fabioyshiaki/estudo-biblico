@@ -26,6 +26,7 @@ import {
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
+import { preservedViewState } from './preserved-view-state.js';
 
 const SCOPE_KEY = 'busca-construcao';
 const PAGE_SIZE = 12;
@@ -91,6 +92,24 @@ export function renderSyntaxSearchTab(container, opts = {}) {
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY),
     comparisonLabel: getComparisonBibleLabel(SCOPE_KEY)
   };
+  // EE-7a: construção/filtros/grupos/resultado preservados ao sair
+  // e voltar na mesma abertura (esta tela não busca sozinha ao abrir).
+  const preserved = preservedViewState('vs-busca-construcao');
+  const incomingKey = `${Number(opts.initialBook) || 0}:${Number(opts.initialChapter) || 0}:${Number(opts.initialVerse) || 0}`;
+  const canRestore = Boolean(preserved.snapshot && preserved.incomingKey === incomingKey);
+  if (canRestore) Object.assign(state, preserved.snapshot);
+  state.busy = false;
+  state.comparisonPath = getSelectedComparisonBiblePath(SCOPE_KEY);
+  state.comparisonLabel = getComparisonBibleLabel(SCOPE_KEY);
+  function savePreserved() {
+    preserved.incomingKey = incomingKey;
+    preserved.snapshot = {
+      verb: state.verb, object: state.object, voice: state.voice,
+      agent: state.agent, objectCase: state.objectCase,
+      scope: state.scope, book: state.book, result: state.result,
+      visibleByGroup: state.visibleByGroup, openGroups: state.openGroups
+    };
+  }
   let destroyed = false;
   const sentinels = createSentinelTracker();
   let runSeq = 0;
@@ -351,7 +370,7 @@ export function renderSyntaxSearchTab(container, opts = {}) {
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
     captureOpenGroups();
-    container.innerHTML = `<div class="ev-wrap" style="overflow-y:auto;max-height:100%;box-sizing:border-box;">
+    container.innerHTML = `<div class="ev-wrap" style="box-sizing:border-box;">
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Ação + objeto + voz + agente, agrupado pela construção real do Texto Original.</p>
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Ação + objeto + voz + agente, agrupado pela construção real do Texto Original.
@@ -370,6 +389,7 @@ export function renderSyntaxSearchTab(container, opts = {}) {
         const key = details.getAttribute('data-ss-details');
         if (details.open) state.openGroups.add(key);
         else state.openGroups.delete(key);
+        savePreserved();
       });
     });
     container.querySelectorAll('[data-ss-group]').forEach((sentinel) => {
@@ -379,6 +399,7 @@ export function renderSyntaxSearchTab(container, opts = {}) {
         render();
       }));
     });
+    savePreserved();
     if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
   }
 
@@ -392,5 +413,5 @@ export function renderSyntaxSearchTab(container, opts = {}) {
     });
   }
   render();
-  return () => { destroyed = true; runSeq += 1; verseLoader.dispose(); sentinels.clearAll(); };
+  return () => { savePreserved(); destroyed = true; runSeq += 1; verseLoader.dispose(); sentinels.clearAll(); };
 }

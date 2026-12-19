@@ -30,6 +30,7 @@ import {
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
+import { preservedViewState } from './preserved-view-state.js';
 
 const SCOPE_KEY = 'mapa-argumento';
 const PAGE_SIZE = 15;
@@ -52,6 +53,23 @@ export function renderArgumentMapTab(container, opts = {}) {
     comparisonLabel: getComparisonBibleLabel(SCOPE_KEY),
     verseTexts: new Map(), verseLoading: new Set()
   };
+  // EE-7a: livro/nível/bloco selecionado/resultado preservados ao
+  // sair e voltar na mesma abertura; livro novo explícito recarrega.
+  const preserved = preservedViewState('vs-mapa-argumento');
+  const incomingKey = `${Number(opts.initialBook) || 0}:${Number(opts.initialChapter) || 0}:${Number(opts.initialVerse) || 0}`;
+  const canRestore = Boolean(preserved.snapshot && preserved.incomingKey === incomingKey);
+  if (canRestore) Object.assign(state, preserved.snapshot);
+  state.busy = false;
+  state.comparisonPath = getSelectedComparisonBiblePath(SCOPE_KEY);
+  state.comparisonLabel = getComparisonBibleLabel(SCOPE_KEY);
+  const restoredResult = canRestore && Boolean(state.result);
+  function savePreserved() {
+    preserved.incomingKey = incomingKey;
+    preserved.snapshot = {
+      book: state.book, level: state.level, result: state.result,
+      selectedId: state.selectedId, visible: state.visible
+    };
+  }
   let destroyed = false;
   const sentinels = createSentinelTracker();
   let runSeq = 0;
@@ -252,7 +270,7 @@ export function renderArgumentMapTab(container, opts = {}) {
     sentinels.clearAll();
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
-    container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
+    container.innerHTML = `<div class="ev-wrap" style="padding:12px;box-sizing:border-box;">
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Progressão do livro em blocos com a evidência de cada um.</p>
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Progressão do livro em blocos com a evidência de cada um.
@@ -363,6 +381,6 @@ export function renderArgumentMapTab(container, opts = {}) {
     });
   }
   render();
-  run();
-  return () => { destroyed = true; runSeq += 1; verseLoader.dispose(); sentinels.clearAll(); };
+  if (!restoredResult) run();
+  return () => { savePreserved(); destroyed = true; runSeq += 1; verseLoader.dispose(); sentinels.clearAll(); };
 }

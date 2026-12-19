@@ -30,6 +30,7 @@ import {
   renderPassagePill, bindPassagePills, renderEndOfList,
   captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
+import { preservedViewState } from './preserved-view-state.js';
 
 const SCOPE_KEY = 'hapax-exclusivos';
 const PAGE_SIZE = 24;
@@ -75,6 +76,24 @@ export function renderHapaxTab(container, opts = {}) {
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY),
     comparisonLabel: getComparisonBibleLabel(SCOPE_KEY)
   };
+  // EE-7a: filtros/resultado sobrevivem a sair e voltar na mesma
+  // abertura; passagem nova explícita (atalho cruzado) recarrega.
+  const preserved = preservedViewState('vs-hapax-exclusivos');
+  const incomingKey = `${Number(opts.initialBook) || 0}:${Number(opts.initialChapter) || 0}`;
+  const canRestore = Boolean(preserved.snapshot && preserved.incomingKey === incomingKey);
+  if (canRestore) Object.assign(state, preserved.snapshot);
+  state.busy = false;
+  state.comparisonPath = getSelectedComparisonBiblePath(SCOPE_KEY);
+  state.comparisonLabel = getComparisonBibleLabel(SCOPE_KEY);
+  const restoredResult = canRestore && Boolean(state.result);
+  function savePreserved() {
+    preserved.incomingKey = incomingKey;
+    preserved.snapshot = {
+      book: state.book, chapter: state.chapter, scope: state.scope,
+      filter: state.filter, authorId: state.authorId,
+      result: state.result, visible: state.visible, enrich: state.enrich
+    };
+  }
   let destroyed = false;
   const sentinels = createSentinelTracker();
   let dictAbort = null;
@@ -363,7 +382,7 @@ export function renderHapaxTab(container, opts = {}) {
     sentinels.clearAll();
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
-    container.innerHTML = `<div class="ev-wrap" style="overflow-y:auto;max-height:100%;box-sizing:border-box;">
+    container.innerHTML = `<div class="ev-wrap" style="box-sizing:border-box;">
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Vocabulário que só aparece aqui:</p>
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Vocabulário que só aparece aqui:
@@ -393,6 +412,7 @@ export function renderHapaxTab(container, opts = {}) {
         render();
       }));
     }
+    savePreserved();
     if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
   }
 
@@ -406,6 +426,6 @@ export function renderHapaxTab(container, opts = {}) {
     });
   }
   render();
-  runSearch();
-  return () => { destroyed = true; runSeq += 1; verseLoader.dispose(); sentinels.clearAll(); if (dictAbort) dictAbort.abort(); };
+  if (!restoredResult) runSearch();
+  return () => { savePreserved(); destroyed = true; runSeq += 1; verseLoader.dispose(); sentinels.clearAll(); if (dictAbort) dictAbort.abort(); };
 }
