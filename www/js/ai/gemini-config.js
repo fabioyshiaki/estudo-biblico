@@ -62,7 +62,7 @@ export const INSTANCE_PRIORITY_MODES = Object.freeze([
   {
     id: 'smart_economy',
     label: 'Economia inteligente (Free leves / Pro pesadas)',
-    desc: 'Aproveita a cota diária da Free Tier para chat leve e traduções, reservando os US$ 10 Pro para tarefas pesadas, Notebook, Batch e áudio.'
+    desc: 'Aproveita a cota diária da Free Tier para chat leve, traduções, lote e segundo plano, reservando os US$ 10 Pro para tarefas pesadas interativas, Notebook e áudio.'
   },
   {
     id: 'pro_only',
@@ -193,10 +193,16 @@ export function getGeminiConfig() {
     merged.routingMode = 'auto';
   }
 
-  // Espelho de compatibilidade para consumidores legados de cfg.apiKey
-  merged.apiKey = (merged.instancePriority === 'free_only')
-    ? (merged.freeApiKey || merged.proApiKey)
-    : (merged.proApiKey || merged.freeApiKey);
+  // Espelho de compatibilidade para consumidores legados de cfg.apiKey.
+  // Nunca expõe a chave Pro quando ela está desligada ou o modo é
+  // somente Free (código legado gastaria créditos sem o usuário ver).
+  if (merged.instancePriority === 'free_only' || !merged.proEnabled) {
+    merged.apiKey = merged.freeApiKey || '';
+  } else if (merged.instancePriority === 'pro_only') {
+    merged.apiKey = merged.proApiKey || '';
+  } else {
+    merged.apiKey = merged.proApiKey || merged.freeApiKey || '';
+  }
 
   return merged;
 }
@@ -239,7 +245,9 @@ export function updateGeminiConfig(partial = {}) {
   next.allowGoogleSearchGrounding = false;
   next.maxToolStepsPerTurn = Math.max(2, Math.min(10, Number(next.maxToolStepsPerTurn) || 6));
   next.maxToolOutputChars = Math.max(4000, Math.min(30000, Number(next.maxToolOutputChars) || 14000));
-  next.apiKey = next.proApiKey || next.freeApiKey || '';
+  next.apiKey = (next.instancePriority === 'free_only' || !next.proEnabled)
+    ? (next.freeApiKey || '')
+    : (next.proApiKey || next.freeApiKey || '');
 
   writeJson(AI_STORAGE_KEY, next);
   return getGeminiConfig();
@@ -268,8 +276,13 @@ export function getModelMeta(modelId) {
 // ============================================================================
 
 export function estimateRequestCostUsd(modelId, usageMetadata = null) {
-  if (!usageMetadata || typeof usageMetadata !== 'object') return 0;
   const price = MODEL_PRICING_USD[modelId] || MODEL_PRICING_USD['gemini-3.8-flash'];
+  if (!usageMetadata || typeof usageMetadata !== 'object') {
+    // Sem usageMetadata a requisição Pro não pode custar "zero" na
+    // trava mensal: estimativa conservadora mínima (2 mil tokens de
+    // entrada + 500 de saída no preço do modelo).
+    return (2000 / 1_000_000) * price.inputPer1M + (500 / 1_000_000) * price.outputPer1M;
+  }
   const totalPrompt = Math.max(0, Number(usageMetadata.promptTokenCount) || 0);
   const cachedTok = Math.min(totalPrompt, Math.max(0, Number(usageMetadata.cachedContentTokenCount) || 0));
   const nonCachedPrompt = Math.max(0, totalPrompt - cachedTok);
@@ -368,25 +381,31 @@ export function isFreeAvailableNow(cfgInput = null) {
 /**
  * Resolve a ordem de tentativa entre Instância Pro e Instância Free.
  * @param {object} opts
- * @param {'interactive'|'light'|'heavy'|'background'|'notebook_rag'|'tts'} opts.taskKind
+ * @param {'interactive'|'light'|'heavy'|'background'|'batch'|'notebook_rag'|'tts'} opts.taskKind
  * @param {''|'pro'|'free'} opts.forceInstance
+ * @param {boolean} opts.allowPausedDiagnostic - somente o teste de
+ *   conectividade pode furar pausa/teto/cooldown da instância forçada.
  */
-export function resolveExecutionInstanceOrder({ taskKind = 'interactive', forceInstance = '' } = {}) {
+export function resolveExecutionInstanceOrder({ taskKind = 'interactive', forceInstance = '', allowPausedDiagnostic = false } = {}) {
   const cfg = getGeminiConfig();
   const proCheck = isProAvailableNow(cfg);
   const freeCheck = isFreeAvailableNow(cfg);
 
   if (forceInstance === 'pro') {
+    // Forçar Pro NÃO fura teto mensal/pausa/desligada (proteção
+    // financeira): só o diagnóstico explícito de conectividade pode.
+    const allowed = Boolean(cfg.proApiKey && cfg.proEnabled && (proCheck.ok || allowPausedDiagnostic));
     return {
-      order: cfg.proApiKey ? ['pro'] : [],
+      order: allowed ? ['pro'] : [],
       proCheck,
       freeCheck,
       usedFailover: false
     };
   }
   if (forceInstance === 'free') {
+    const allowed = Boolean(cfg.freeApiKey && cfg.freeEnabled && (freeCheck.ok || allowPausedDiagnostic));
     return {
-      order: cfg.freeApiKey ? ['free'] : [],
+      order: allowed ? ['free'] : [],
       proCheck,
       freeCheck,
       usedFailover: false
@@ -399,8 +418,11 @@ export function resolveExecutionInstanceOrder({ taskKind = 'interactive', forceI
   } else if (cfg.instancePriority === 'free_only') {
     preferred = ['free'];
   } else if (cfg.instancePriority === 'smart_economy') {
+    // Economia inteligente: lote/segundo plano/leves/interativas comuns
+    // na Free; pesadas interativas, Notebook e áudio na Pro.
     const isHeavy = ['heavy', 'notebook_rag', 'tts'].includes(taskKind);
-    preferred = isHeavy ? ['pro', 'free'] : ['free', 'pro'];
+    const isLightOrBatch = ['light', 'interactive', 'batch', 'background'].includes(taskKind);
+    preferred = isHeavy && !isLightOrBatch ? ['pro', 'free'] : ['free', 'pro'];
   } else {
     // 'pro_first' (padrão)
     preferred = ['pro', 'free'];
@@ -418,7 +440,11 @@ export function resolveExecutionInstanceOrder({ taskKind = 'interactive', forceI
     }
   }
 
-  const order = ready.length ? ready : cooldownFallback;
+  // Cooldown é espera de cota: não tentar a instância em cooldown
+  // (antes o fallback ignorava proCooldownUntil/freeCooldownUntil e
+  // batia na API mesmo assim). Sem nenhuma pronta, ordem vazia e o
+  // chamador mostra o motivo/tempo de espera.
+  const order = ready;
   const usedFailover = Boolean(
     preferred[0] === 'pro' &&
     order[0] === 'free' &&
@@ -431,7 +457,8 @@ export function resolveExecutionInstanceOrder({ taskKind = 'interactive', forceI
     preferredPrimary: preferred[0],
     proCheck,
     freeCheck,
-    usedFailover
+    usedFailover,
+    cooldownInstances: cooldownFallback
   };
 }
 

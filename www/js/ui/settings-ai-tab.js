@@ -92,8 +92,12 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive, switchToT
     }
 
     const prioMode = INSTANCE_PRIORITY_MODES.find((m) => m.id === cfg.instancePriority);
-    const prioShort = cfg.instancePriority === 'smart_economy' ? 'Economia inteligente'
-      : cfg.instancePriority === 'free_first' ? 'Free primeiro' : 'Pro primeiro';
+    const prioShort = {
+      pro_first: 'Pro primeiro',
+      smart_economy: 'Economia inteligente',
+      pro_only: 'Somente Pro',
+      free_only: 'Somente Free'
+    }[cfg.instancePriority] || 'Pro primeiro';
     const ativaShort = status.activePrimary === 'pro' ? 'Pro'
       : status.activePrimary === 'free' ? 'Free Tier' : 'nenhuma';
     const roteamentoSummary = `${prioShort} \u00b7 ativa: ${ativaShort}`;
@@ -340,18 +344,22 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive, switchToT
       render();
     });
 
-    modal.body.querySelector('#cfg-ai-pro-eye')?.addEventListener('click', () => {
+    // Mostrar/Ocultar só alterna a visibilidade: não salva a chave
+    // (salvar é o botão Salvar) nem re-renderiza perdendo o digitado.
+    modal.body.querySelector('#cfg-ai-pro-eye')?.addEventListener('click', (ev) => {
       const inp = modal.body.querySelector('#cfg-ai-pro-key');
-      if (inp) updateGeminiConfig({ proApiKey: inp.value });
+      if (!inp) return;
       showProKeyPlain = !showProKeyPlain;
-      render();
+      inp.type = showProKeyPlain ? 'text' : 'password';
+      ev.currentTarget.textContent = showProKeyPlain ? 'Ocultar' : 'Mostrar';
     });
 
-    modal.body.querySelector('#cfg-ai-free-eye')?.addEventListener('click', () => {
+    modal.body.querySelector('#cfg-ai-free-eye')?.addEventListener('click', (ev) => {
       const inp = modal.body.querySelector('#cfg-ai-free-key');
-      if (inp) updateGeminiConfig({ freeApiKey: inp.value });
+      if (!inp) return;
       showFreeKeyPlain = !showFreeKeyPlain;
-      render();
+      inp.type = showFreeKeyPlain ? 'text' : 'password';
+      ev.currentTarget.textContent = showFreeKeyPlain ? 'Ocultar' : 'Mostrar';
     });
 
     modal.body.querySelector('#cfg-ai-pro-save')?.addEventListener('click', () => {
@@ -396,7 +404,8 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive, switchToT
       render();
       try {
         const res = await testGeminiConnection({ instance: 'pro' });
-        resetMonthlyProPause();
+        // Testar a chave NÃO reabre a pausa mensal/teto: reativar é o
+        // botão explícito "Reativar" (proteção financeira).
         if (!isModalOpen()) return;
         testingInstance = '';
         proTestMsg = `Instância Pro OK (${res.modelId}): resposta "${res.reply}".`;

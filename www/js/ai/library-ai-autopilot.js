@@ -19,7 +19,8 @@ import {
   hasGeminiApiKey,
   getDailyUsageSnapshot,
   resolveExecutionInstanceOrder,
-  getBackgroundPacingDelayMs
+  getBackgroundPacingDelayMs,
+  getPacificDateStamp
 } from './gemini-config.js';
 import {
   startBackgroundTask,
@@ -42,12 +43,6 @@ import {
 const STORAGE_KEY = 'estudo_biblico_library_ai_autopilot_v1';
 const YIELD_EXTERNAL_MS = 10 * 60 * 1000; // 10 minutos exatos
 
-function getLocalDateStamp(d = new Date()) {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
 
 function formatClockTime(ts) {
   try {
@@ -89,7 +84,11 @@ function writePersisted(data) {
 }
 
 const persisted = readPersisted();
-const todayInit = getLocalDateStamp();
+// Contadores de cota seguem o dia da cota do Google (America/Los_Angeles,
+// vira ~05:00 BRT), não a meia-noite local — senão 00:00–05:00 BRT o
+// piloto bloqueava/libera com o dia errado. As janelas 12h/23h de ritmo
+// continuam no horário local do Fabio.
+const todayInit = getPacificDateStamp();
 
 const state = {
   enabled: Boolean(persisted.enabled),
@@ -137,7 +136,7 @@ function persistConfigAndCounters() {
 }
 
 function resetDailyCountersIfNeeded() {
-  const today = getLocalDateStamp();
+  const today = getPacificDateStamp();
   if (state.statsDate !== today) {
     state.statsDate = today;
     state.okToday = 0;
@@ -192,7 +191,7 @@ function getDailyQuotaMetrics(modelId = state.modelId) {
 export function computeAutopilotBudgetPlan(modelId = state.modelId) {
   resetDailyCountersIfNeeded();
   const now = new Date();
-  const today = getLocalDateStamp(now);
+  const today = getPacificDateStamp();
   const hour = now.getHours();
   const minute = now.getMinutes();
   const second = now.getSeconds();
@@ -396,6 +395,8 @@ function interruptibleSleep(ms, bgTask = null) {
       if (settled) return;
       settled = true;
       if (timer) window.clearTimeout(timer);
+      // Remove o listener ao terminar normalmente (não acumula no sinal).
+      if (bgTask && bgTask.signal) bgTask.signal.removeEventListener('abort', done);
       if (wakeResolver === done) wakeResolver = null;
       resolve();
     };
@@ -484,6 +485,14 @@ async function runAutopilotLoop() {
   activeBgTask = bgTask;
   const sessionSiblingsMap = new Map();
   const alreadyPropagatedPartIds = new Set();
+  // Poison-pill: livro que falha 2× nesta sessão sai da fila até o
+  // piloto reiniciar — sem isso 1 PDF ilegível travava o lote inteiro
+  // repetindo o mesmo livro e queimando cota.
+  const sessionFailedBookIds = new Map(); // id -> tentativas
+  const noteBookFailure = (id) => {
+    const key = Number(id) || 0;
+    if (key) sessionFailedBookIds.set(key, (sessionFailedBookIds.get(key) || 0) + 1);
+  };
   notify();
 
   // Se o app foi fechado/desligado no meio de um livro anterior, devolve-o para pendente para refazer
@@ -559,6 +568,10 @@ async function runAutopilotLoop() {
         continue;
       }
 
+      nextQueue = nextQueue.filter(
+        (b) => b && (sessionFailedBookIds.get(Number(b.id)) || 0) < 2
+      );
+
       if (!nextQueue.length) {
         state.phase = 'no_pending';
         state.currentTitle = '';
@@ -579,6 +592,14 @@ async function runAutopilotLoop() {
 
       // Checa novamente se outra aplicação requisitou a IA bem na hora de começar
       if (state.yieldUntil > Date.now()) continue;
+
+      // Mapa de irmãos de PDFs divididos com teto (sessões longas).
+      if (sessionSiblingsMap.size > 300) {
+        for (const key of sessionSiblingsMap.keys()) {
+          sessionSiblingsMap.delete(key);
+          if (sessionSiblingsMap.size <= 200) break;
+        }
+      }
 
       state.currentTitle = book.title || book.fileName || 'Livro';
       state.inFlightBookId = Number(book.id) || 0;
@@ -623,6 +644,7 @@ async function runAutopilotLoop() {
           );
 
           if (!hasCoreData) {
+            noteBookFailure(book.id);
             await updateLibraryBookMeta(book.id, {
               metaSource: '',
               metaAiNote: 'Dados incompletos — devolvido para refazer.'
@@ -635,6 +657,7 @@ async function runAutopilotLoop() {
             persistConfigAndCounters();
             notify();
           } else {
+            sessionFailedBookIds.delete(Number(book.id) || 0);
             resetDailyCountersIfNeeded();
             state.okToday += 1;
             state.propagatedToday += Number(result.propagatedParts) || 0;
@@ -702,6 +725,9 @@ async function runAutopilotLoop() {
         const isFatal = Boolean(
           err && (err.code === 'NO_API_KEY' || err.code === 'PRO_BUDGET_REACHED' || err.status === 400 || err.status === 403)
         );
+        // Falha do livro (não de conta/cota): conta para o teto de
+        // 2 tentativas da sessão. 429 e erro fatal não punem o livro.
+        if (!isFatal) noteBookFailure(book.id);
         if (isFatal) {
           state.statusMsg = `Pausado por erro de conta/chave: ${msg}. Tentando novamente em 15 min.`;
           state.nextRunAt = Date.now() + 15 * 60 * 1000;

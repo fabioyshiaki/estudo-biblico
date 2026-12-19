@@ -44,7 +44,7 @@
 | 2 | **Onda 1 (P0)** | **`A2`** | Boot & Pré-voo: erro fatal acima do splash, preservar `workspace-state` e eliminar espera fixa de 42s | `state`, `ui` | 4 | `[x]` parcial* | `363e7dc` |
 | 3 | **Onda 1 (P0)** | **`A3`** | Estúdio Visual P0: mover `busca-construcao`/`realia-capitulo`, cancelar corridas ao trocar aba e destravar "Quem comenta" | `ui` | 2 | `[x]` | `111dd71` |
 | 4 | **Onda 1 (P0)** | **`A4`** | Editor de Texto P0: consertar 4 integrações quebradas, migração de "Adicionar a estudo", deep-copy e cota `localStorage`→IDB | `adapters`, `ui` | 3 | `[x]` | `c998332` |
-| 5 | **Onda 1 (P0)** | **`A5`** | Notas & Lousa Caneta: eliminar ressurreição de notas, preservar HTML rico e corrigir flush/palma/exclusão da Lousa | `adapters`, `ui` | 4 | `[ ]` | — |
+| 5 | **Onda 1 (P0)** | **`A5`** | Notas & Lousa Caneta: eliminar ressurreição de notas, preservar HTML rico e corrigir flush/palma/exclusão da Lousa | `adapters`, `ui` | 4 | `[x]` | `7ec0133` |
 | 6 | **Onda 1 (P0)** | **`A6`** | Orçamento Pro, Failover IA & Piloto Automático: fechar bypass Pro, matar loop poison-pill e corrigir `smart_economy`/Pacific Time | `adapters`, `state`, `ui` | 4 | `[ ]` | — |
 | 7 | **Onda 1 (P0)** | **`A7`** | Seletor MySword quebrado + OOM Nativo (`MapReader`, `PDDocument`) + Guarda Read-Only no Explorador | `native-android`, `ui` | 5 | `[ ]` | — |
 | 8 | **Onda 1 (P0)** | **`A8`** | Backup Consolidado Google Drive: cobrir dados autorais faltantes, tratar `invalid_grant`/CSRF e usar streaming + lock SQLite | `adapters`, `native-android`, `ui` | 4 | `[ ]` | — |

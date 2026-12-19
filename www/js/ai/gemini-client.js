@@ -49,13 +49,19 @@ function isBillingOrCreditExhausted(status, errorJson) {
   const apiMsg = getRawApiErrorMessage(errorJson);
   if (!apiMsg) return false;
 
+  // Spend Cap/faturamento de verdade primeiro: um 429 que menciona
+  // spend cap É fim de créditos, mesmo citando cota no mesmo texto.
+  if (/spend\s*cap|budget\s*exceeded|payment\s*required|insufficient\s*funds|billing\s*account\s*(?:is\s*)?(?:closed|disabled|delinquent|suspended|not\s*open|not\s*enabled)|enable\s*billing|prepay\s*(?:balance|credit)/i.test(apiMsg)) {
+    return true;
+  }
+
   // Mensagens padrão de 429 do Google dizem "please check your plan and billing details"
   // mesmo quando o motivo é limite por minuto (RPM) ou cota de modelo — não é fim de créditos.
   if (status === 429 && /check your plan and billing details|rate.?limit|quota/i.test(apiMsg)) {
     return false;
   }
 
-  return /spend\s*cap|budget\s*exceeded|payment\s*required|insufficient\s*funds|billing\s*account\s*(?:is\s*)?(?:closed|disabled|delinquent|suspended|not\s*open|not\s*enabled)|enable\s*billing|prepay\s*(?:balance|credit)/i.test(apiMsg);
+  return false;
 }
 
 function formatFriendlyApiError(status, errorJson, modelId, instance) {
@@ -99,15 +105,32 @@ async function executeSingleInstanceCall({
 }) {
   const url = `${API_BASE}/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
+  // Timeout padrão de 90s quando o chamador não passa sinal próprio:
+  // sem isso um fetch pendurado travava a tela/tarefa para sempre.
+  let timeoutController = null;
+  let timeoutTimer = null;
+  let effectiveSignal = signal || null;
+  if (!effectiveSignal && typeof AbortController !== 'undefined') {
+    timeoutController = new AbortController();
+    effectiveSignal = timeoutController.signal;
+    timeoutTimer = setTimeout(() => timeoutController.abort(), 90_000);
+  }
+
   let res;
   try {
     res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-      signal
+      signal: effectiveSignal
     });
   } catch (err) {
+    if (timeoutTimer) clearTimeout(timeoutTimer);
+    if (err && err.name === 'AbortError' && timeoutController && timeoutController.signal.aborted && !signal) {
+      throw new GeminiApiError('A API do Gemini demorou demais para responder (90s). Tente novamente.', {
+        status: 0, code: 'TIMEOUT', instance
+      });
+    }
     if (err && err.name === 'AbortError') {
       throw new GeminiApiError('Solicitação cancelada.', { status: 0, code: 'ABORTED', instance });
     }
@@ -117,6 +140,7 @@ async function executeSingleInstanceCall({
       instance
     });
   }
+  if (timeoutTimer) clearTimeout(timeoutTimer);
 
   const json = await res.json().catch(() => null);
 
@@ -197,10 +221,11 @@ export async function callGeminiGenerateContent({
   taskKind = 'interactive',
   callerSource = '',
   forceInstance = '',
+  allowPausedDiagnostic = false,
   signal = null
 } = {}) {
   const cfg = getGeminiConfig();
-  const resolution = resolveExecutionInstanceOrder({ taskKind, forceInstance });
+  const resolution = resolveExecutionInstanceOrder({ taskKind, forceInstance, allowPausedDiagnostic });
   const order = resolution.order;
 
   if (!order.length) {
@@ -210,9 +235,15 @@ export async function callGeminiGenerateContent({
         { status: 402, code: 'PRO_BUDGET_REACHED', instance: 'pro' }
       );
     }
+    const reason = (forceInstance === 'pro' && resolution.proCheck && resolution.proCheck.reason)
+      || (forceInstance === 'free' && resolution.freeCheck && resolution.freeCheck.reason)
+      || (resolution.cooldownInstances && resolution.cooldownInstances.length
+        ? ((resolution.proCheck && resolution.proCheck.inCooldown && resolution.proCheck.reason)
+          || (resolution.freeCheck && resolution.freeCheck.reason) || '')
+        : '');
     throw new GeminiApiError(
-      'Nenhuma chave da API do Gemini disponível. Configure a Instância Pro e/ou Free Tier em Configurações → IA.',
-      { status: 0, code: 'NO_API_KEY' }
+      reason || 'Nenhuma chave da API do Gemini disponível. Configure a Instância Pro e/ou Free Tier em Configurações → IA.',
+      { status: 0, code: reason ? 'INSTANCE_UNAVAILABLE' : 'NO_API_KEY' }
     );
   }
 
@@ -284,10 +315,13 @@ export async function callGeminiGenerateContent({
         body,
         signal
       });
+      // Failover em qualquer direção fica visível (inclusive Free→Pro,
+      // que consome créditos): nunca migrar em silêncio.
+      const migrated = i > 0 || (inst === 'free' && resolution.usedFailover);
       return {
         ...result,
-        usedFailover: Boolean(inst === 'free' && (resolution.usedFailover || i > 0)),
-        failoverReason: (inst === 'free' && (resolution.usedFailover || i > 0)) ? failoverReason : ''
+        usedFailover: Boolean(migrated),
+        failoverReason: migrated ? failoverReason : ''
       };
     } catch (err) {
       lastErr = err;
@@ -309,12 +343,22 @@ export async function callGeminiGenerateContent({
         const waitSec = Math.max(20, Math.min(60, Number(err.retryAfterSec) || 30));
         failoverReason = `Instância Pro em espera temporária (${waitSec}s). Alternado automaticamente para Free Tier.`;
         markInstancePaused('pro', { cooldownMs: waitSec * 1000 });
+      } else if (inst === 'free' && err && err.status === 429) {
+        const waitSec = Math.max(20, Math.min(120, Number(err.retryAfterSec) || 60));
+        failoverReason = `Instância Free em espera temporária (${waitSec}s). Alternado automaticamente para a Instância Pro (créditos).`;
+        markInstancePaused('free', { cooldownMs: waitSec * 1000 });
       }
 
       const hasNextInstance = i < order.length - 1;
+      const nextInst = hasNextInstance ? order[i + 1] : '';
+      // HTTP 400 (pedido malformado) nunca migra Free→Pro: repetiria o
+      // mesmo erro gastando créditos. Pro→Free em 400 continua (chave/
+      // modelo podem diferir entre projetos).
+      const badRequestToPro = Boolean(err && err.status === 400 && inst === 'free' && nextInst === 'pro');
       const canSwitchInstance = Boolean(
         hasNextInstance &&
         !forceInstance &&
+        !badRequestToPro &&
         err &&
         (
           billingHit ||
@@ -363,6 +407,9 @@ export async function testGeminiConnection(arg = null) {
     maxOutputTokens: 32,
     taskKind: 'light',
     forceInstance,
+    // Único bypass de pausa/teto: diagnóstico de conectividade pedido
+    // pelo usuário na tela de Configurações.
+    allowPausedDiagnostic: true,
     signal
   });
 
