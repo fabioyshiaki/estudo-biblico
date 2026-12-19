@@ -1,4 +1,11 @@
 /**
+ * EXCLUSÃO PENDENTE (lote A22b, 19/12/2026): arquivo órfão confirmado —
+ * 0 importadores ativos (estático, dinâmico e por string) no aplicativo.
+ * A publicação por snapshot não exclui arquivo, então ele fica marcado
+ * aqui e no registro do lote até haver rota de exclusão; não religar
+ * nem importar sem o Fabio pedir. Tradução por IA em tempo de execução descartada em 18/12/2026 (módulo pt-BR no lugar); nenhum painel importa.
+ */
+/**
  * Motor de Tradução em Lote e Sob Demanda (EN/SYR -> PT-BR) — v14 (Grupo A + Grupo B + Grupo D: Sistema Sacrificial Bíblico):
  * - Clear-Bible (`macula_bible.db`: Falantes, Glosas AT/NT e Notas Condicionais NT)
  * - Septuaginta CenterBLC (`centerblc_lxx.db`: Glosas LXX por capítulo)

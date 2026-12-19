@@ -1,4 +1,11 @@
 /**
+ * EXCLUSÃO PENDENTE (lote A22b, 19/12/2026): arquivo órfão confirmado —
+ * 0 importadores ativos (estático, dinâmico e por string) no aplicativo.
+ * A publicação por snapshot não exclui arquivo, então ele fica marcado
+ * aqui e no registro do lote até haver rota de exclusão; não religar
+ * nem importar sem o Fabio pedir. A Mesa Exegética dividida foi substituída pela divisão global; o export é stub inerte e o corpo legado abaixo não roda.
+ */
+/**
  * DESATIVADO em 17/12/2026 (pedido de Fabio): a antiga Mesa Exegética
  * dividida (Bíblia + Dicionário em 2 painéis) foi substituída pela
  * divisão de tela global (global-split-screen.js), que funciona para

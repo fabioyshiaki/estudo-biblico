@@ -1,4 +1,11 @@
 /**
+ * EXCLUSÃO PENDENTE (lote A22b, 19/12/2026): arquivo órfão confirmado —
+ * 0 importadores ativos (estático, dinâmico e por string) no aplicativo.
+ * A publicação por snapshot não exclui arquivo, então ele fica marcado
+ * aqui e no registro do lote até haver rota de exclusão; não religar
+ * nem importar sem o Fabio pedir. Só era importado pela Mesa Exegética órfã acima; sai junto com ela.
+ */
+/**
  * Motor de Inspeção de Palavras (Raio-X do Token), Ponte Linguística AT/NT
  * e consulta de acertos reais em dicionários compatíveis para a Bancada Exegética.
  */

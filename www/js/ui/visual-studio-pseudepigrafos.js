@@ -1,3 +1,10 @@
+/**
+ * EXCLUSÃO PENDENTE (lote A22b, 19/12/2026): arquivo órfão confirmado —
+ * 0 importadores ativos (estático, dinâmico e por string) no aplicativo.
+ * A publicação por snapshot não exclui arquivo, então ele fica marcado
+ * aqui e no registro do lote até haver rota de exclusão; não religar
+ * nem importar sem o Fabio pedir. Aba removida a pedido do Fabio em 18/12/2026; não reintroduzir sem ele pedir.
+ */
 import { mountEbAppGate } from './ebapp-gate.js';
 import { loadPseudepigrafos } from '../formats/pseudepigrafos-service.js';
 import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
