@@ -16,36 +16,36 @@ import { getFileNameFromPath } from '../formats/fs-internal-lookup.js';
 
 const EXEGESIS_LOCAL_MEM_KEY = 'estudo_biblico_exegesis_mem_v3';
 
-export function createAppNavigation({ jumpHistory, onGoBack }) {
-  function getExegesisActiveSubArea() {
-    // Cópias de Bíblia/Comentário/Dicionário/Biblioteca removidas da Exegese
-    // (17/12/2026): estado salvo antigo cai no Texto Original.
-    // Todas as 22 aplicações do Estudo (lote A17a, 19/12/2026): antes
-    // só 8 eram reconhecidas e as demais caíam no Texto Original no
-    // subtítulo da aba. Espelha a lista de exegesis-modal.js.
-    const valid = new Set([
-      'macula', 'fontes-originais', 'renderizacoes',
-      'frase-discurso', 'construcoes-gramaticais', 'conectivos',
-      'sintaxe-pontuacao', 'variantes-impacto', 'historia-leitura',
-      'leitor-manuscrito', 'biografia-palavra', 'perguntas-traducao',
-      'variantes-versoes', 'referencias', 'notes', 'study',
-      'lousa-caneta', 'raizes-jogos', 'tempos-aspecto', 'at-lxx-nt',
-      'perfil-traducao', 'dossie-passagem'
-    ]);
-    try {
-      const wsMem = getWorkspaceState('exegesis');
-      if (wsMem && valid.has(wsMem.activeResource)) return wsMem.activeResource;
-      const raw = window.localStorage.getItem(EXEGESIS_LOCAL_MEM_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && valid.has(parsed.activeResource)) return parsed.activeResource;
-      }
-    } catch (err) {
-      // fallback abaixo
+export function getExegesisActiveSubArea() {
+  // Cópias de Bíblia/Comentário/Dicionário/Biblioteca removidas da Exegese
+  // (17/12/2026): estado salvo antigo cai no Texto Original.
+  // Todas as 22 aplicações do Estudo (lote A17a, 19/12/2026): antes
+  // só 8 eram reconhecidas e as demais caíam no Texto Original no
+  // subtítulo da aba. Espelha a lista de exegesis-modal.js.
+  const valid = new Set([
+    'macula', 'fontes-originais', 'renderizacoes',
+    'frase-discurso', 'construcoes-gramaticais', 'conectivos',
+    'sintaxe-pontuacao', 'variantes-impacto', 'historia-leitura',
+    'leitor-manuscrito', 'biografia-palavra', 'perguntas-traducao',
+    'variantes-versoes', 'referencias', 'notes', 'study',
+    'lousa-caneta', 'raizes-jogos', 'tempos-aspecto', 'at-lxx-nt',
+    'perfil-traducao', 'dossie-passagem'
+  ]);
+  try {
+    const wsMem = getWorkspaceState('exegesis');
+    if (wsMem && valid.has(wsMem.activeResource)) return wsMem.activeResource;
+    const raw = window.localStorage.getItem(EXEGESIS_LOCAL_MEM_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && valid.has(parsed.activeResource)) return parsed.activeResource;
     }
-    return 'macula';
+  } catch (err) {
+    // fallback abaixo
   }
+  return 'macula';
+}
 
+export function createAppNavigation({ jumpHistory, onGoBack }) {
   function getWorkspaceTabSubtitle(ws) {
     const st = store.getState();
     if (ws === 'bible') {

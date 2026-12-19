@@ -309,6 +309,8 @@ const {
   handleInboxPeopleUpdated,
   handleInboxMaculaUpdated,
   syncPermissionAndData,
+  syncPeopleDbFromNative,
+  syncMaculaDbFromNative,
   verifyAllFilesOnStartup
 } = createAppSourcesSync({
   setSuppressSourcesUpdated: (v) => { appState.suppressSourcesUpdated = v; },
@@ -347,6 +349,8 @@ const appCtx = {
   highlightAndScrollToVerse,
   syncDictionariesFromStore,
   syncPermissionAndData,
+  syncPeopleDbFromNative,
+  syncMaculaDbFromNative,
   verifyAllFilesOnStartup,
   handleInboxSourcesUpdated,
   handleInboxPeopleUpdated,

@@ -35,6 +35,7 @@ import { hideSelectionActionBar } from '../ui/selection-action-bar.js';
 import { recordRecentModule, closeShellPopover, openViewsDropdown, openModuleDropdown, openOverflowDropdown } from '../ui/shell-menus.js';
 import { closeVerseActionsMenu } from '../ui/verse-actions-menu.js';
 import { closeWordActionPopover } from '../ui/word-action-popover.js';
+import { getExegesisActiveSubArea } from './app-navigation.js';
 import { refreshWorkspaceTabSubtitle } from './app-tabs-bridge.js';
 import { READER_WORKSPACES } from './app-workspaces.js';
 import { eventBus, EVENTS } from './events.js';
@@ -619,8 +620,8 @@ export function createAppShellBindings(ctx) {
           clearMaculaCache();
           clearSacrificesCache();
           await Promise.all([
-            syncPeopleDbFromNative(true),
-            syncMaculaDbFromNative(true)
+            ctx.syncPeopleDbFromNative(true),
+            ctx.syncMaculaDbFromNative(true)
           ]);
           if (typeof nativeBridge.syncCommentaryIndex === 'function') {
             nativeBridge.syncCommentaryIndex().catch(() => {});

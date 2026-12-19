@@ -200,6 +200,8 @@ export function createAppSourcesSync({ setSuppressSourcesUpdated, setMaculaDbSna
     handleInboxPeopleUpdated,
     handleInboxMaculaUpdated,
     syncPermissionAndData,
+    syncPeopleDbFromNative,
+    syncMaculaDbFromNative,
     verifyAllFilesOnStartup
   };
 }
