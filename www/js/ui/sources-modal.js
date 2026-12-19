@@ -66,6 +66,8 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
     `
   });
   if (!modal || !modal.body) return;
+  // Rodada 2, proposta 7: folha larga, 8 abas visíveis.
+  if (modal.sheet) modal.sheet.classList.add('settings-wide-sheet');
 
   registerModalRootPanelTab({
     id: 'panel:settings',

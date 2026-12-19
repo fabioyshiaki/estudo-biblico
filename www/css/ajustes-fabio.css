@@ -1918,3 +1918,24 @@ html[data-theme] body .ms-filt-b-close { flex-shrink: 0; }
 html[data-theme] body .ms-filter-tip {
   max-width: 100%; overflow-wrap: anywhere;
 }
+
+
+/* Rodada 2, proposta 7 (Fabio aprovou em 19/12/2026): Configurações em
+   folha larga, usando a largura do tablet em pé, com as 8 abas visíveis
+   em duas linhas, sem rolagem escondida. Letras de cada aba intactas. */
+html[data-theme] body .modal-sheet.settings-wide-sheet {
+  width: min(96vw, 880px) !important;
+  max-width: min(96vw, 880px) !important;
+}
+html[data-theme] body .modal-sheet.settings-wide-sheet .modal-tabs {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  overflow: visible !important;
+  gap: 6px !important;
+}
+html[data-theme] body .modal-sheet.settings-wide-sheet .modal-tab {
+  flex: 1 1 22% !important;
+  min-height: 44px !important;
+  white-space: normal !important;
+  text-align: center !important;
+}
