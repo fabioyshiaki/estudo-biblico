@@ -2088,3 +2088,10 @@ html[data-theme] body .ev-macro-era-btn::before {
 html[data-theme] body .ev-macro-era-btn.is-active {
   border-color: var(--accent) !important;
 }
+
+
+/* Rodada 4, item 6: rodapé do mapa sem crédito cortado no meio. */
+html[data-theme] body .map-attrib-text {
+  white-space: normal !important; overflow: visible !important;
+  text-overflow: clip !important; font-size: 12.5px !important;
+}

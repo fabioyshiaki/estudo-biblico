@@ -1702,7 +1702,7 @@ function renderShell() {
     if (stripEl) {
       const place = focusedPin && focusedPin.name ? focusedPin.name : (titleEl ? titleEl.textContent : 'Mapas');
       const ref = markerInfo && markerInfo.book ? formatReference(markerInfo.book, markerInfo.chapter || 1, markerInfo.verse || 1) : '';
-      stripEl.textContent = `${place}${ref ? ` · ${ref}` : ''} · ${activePins.length} local(is) no mapa. Sem rede, o desenho pode não carregar; pinos e fichas continuam.`;
+      stripEl.textContent = `${place}${ref ? ` · ${ref}` : ''} · ${activePins.length} ${activePins.length === 1 ? 'local' : 'locais'} no mapa. Sem rede, o desenho pode não carregar; pinos e fichas continuam.`;
     }
     if (subEl) {
       const parts = [];
