@@ -1993,3 +1993,23 @@ html[data-theme] body .catena-provenance summary {
   color: var(--text-muted); font-size: 13px; cursor: pointer; list-style: none;
 }
 html[data-theme] body .catena-provenance p { color: var(--text-muted); margin: 0 0 8px; }
+
+
+/* Rodada 3, proposta 3: passagens em pílulas e licença em uma linha. */
+html[data-theme] body .dict-entry-passages { margin: 14px 0 6px; }
+html[data-theme] body .dict-entry-passages h2 {
+  font-size: 13px; font-weight: 700; margin: 0 0 8px; color: var(--text-main);
+}
+html[data-theme] body .dict-passage-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+html[data-theme] body .dict-passage-chip {
+  min-height: 44px; padding: 6px 14px; border-radius: 999px;
+  border: 1px solid var(--border); background: transparent;
+  color: var(--text-main); font-size: 13px; cursor: pointer;
+}
+html[data-theme] body .dict-entry-license { margin: 12px 0 0; }
+html[data-theme] body .dict-entry-license summary {
+  min-height: 44px; display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; color: var(--text-muted); font-size: 12.5px; cursor: pointer; list-style: none;
+}
+html[data-theme] body .dict-license-toggle { flex-shrink: 0; }
+html[data-theme] body .dict-entry-license p { color: var(--text-muted); font-size: 12.5px; }

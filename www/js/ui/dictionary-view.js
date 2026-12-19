@@ -773,6 +773,53 @@ async function fetchAdjacentEntryForModule(mod, curWord, delta) {
   return null;
 }
 
+
+// Rodada 3, proposta 3 (Fabio aprovou em 19/12/2026): verbete limpo —
+// título/fonte sem repetição, passagens uma vez só em pílulas tocáveis e
+// licença em uma linha expansível, sem apagar o texto da licença.
+function cleanDictionaryEntryDom(cardEl, word) {
+  const body = cardEl?.querySelector('.dict-entry-body');
+  if (!body) return;
+  const norm = (t) => String(t || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const first = body.firstElementChild;
+  if (first && norm(first.textContent) === norm(word)) first.remove();
+  body.querySelectorAll('p, div').forEach((el) => {
+    const text = (el.textContent || '').trim();
+    if (/^passagens?\s*:/i.test(text) && el.children.length <= 2) {
+      const refs = [...new Set(text.replace(/^passagens?\s*:/i, '')
+        .split(/[;,]/).map((r) => r.trim()).filter(Boolean))];
+      if (!refs.length) return;
+      const section = document.createElement('section');
+      section.className = 'dict-entry-passages';
+      const visible = refs.slice(0, 4);
+      const hidden = refs.slice(4);
+      section.innerHTML = '<h2>Passagens deste verbete</h2><div class="dict-passage-chips">'
+        + visible.map((r) => '<button type="button" class="dict-passage-chip" data-bible-ref="' + escapeHtml(r) + '">' + escapeHtml(r) + '</button>').join('')
+        + hidden.map((r) => '<button type="button" class="dict-passage-chip" data-bible-ref="' + escapeHtml(r) + '" hidden>' + escapeHtml(r) + '</button>').join('')
+        + (hidden.length ? '<button type="button" class="dict-passage-chip dict-passage-more">+ ' + hidden.length + '</button>' : '')
+        + '</div>';
+      section.querySelector('.dict-passage-more')?.addEventListener('click', (ev) => {
+        section.querySelectorAll('[hidden]').forEach((chip) => { chip.hidden = false; });
+        ev.currentTarget.remove();
+      });
+      el.replaceWith(section);
+      return;
+    }
+    if (/(CC BY|licensed under|licenciado sob|licença|©)/i.test(text) && text.length > 40
+        && el.children.length <= 2 && !el.closest('.dict-entry-license')) {
+      const cc = text.match(/CC BY(?:-SA|-NC|-ND)?\s*[0-9.]*/i);
+      const name = text.split(/©|\.\s/)[0].trim().slice(0, 80);
+      const details = document.createElement('details');
+      details.className = 'dict-entry-license';
+      details.innerHTML = '<summary><span>' + escapeHtml(name)
+        + (cc ? ' · ' + escapeHtml(cc[0].toUpperCase()) : '')
+        + '</span><span class="dict-license-toggle">Licença ▾</span></summary>'
+        + '<p>' + escapeHtml(text) + '</p>';
+      el.replaceWith(details);
+    }
+  });
+}
+
 function renderEntry({ resetScroll = true } = {}) {
   clearPendingLoadingTimer();
   const container = document.getElementById('reader-content');
@@ -843,6 +890,7 @@ function renderEntry({ resetScroll = true } = {}) {
   `;
 
   const cardEl = container.querySelector('.dict-entry-card');
+  if (cardEl) cleanDictionaryEntryDom(cardEl, currentEntry.word || '');
   if (cardEl && entryPath && !currentEntry.isSyntheticMorph && !currentEntry.isWikipedia && !isWikipediaModule(entryPath)) {
     hydrateDictionaryImages(cardEl, entryPath, currentEntry, imgSeq);
   }
