@@ -2616,7 +2616,27 @@ function bindStateEvents() {
     }
   });
 
+  // A12: preferência só visual (CSS) não re-renderiza Bíblia/
+  // Comentário/Dicionário via SQLite; só o que muda conteúdo ou
+  // estrutura re-renderiza. Compara com as prefs anteriores.
+  const VISUAL_ONLY_PREF_KEYS = new Set([
+    'theme', 'fontSize', 'fontFamily', 'lineSpacing', 'lineHeight',
+    'justifyText', 'readerMargin', 'verseGap', 'titleFontSize',
+    'epigraphFontSize', 'tagFontSize', 'titleAlign',
+    'showBookIntro', 'showVerseBadges', 'showOriginalBadges',
+    'showUserNotes', 'showJesusWords', 'showLexLn', 'showLexBdb',
+    'showLexTwot', 'showLexGk', 'showLexFreq',
+    'verseBadgeFilters', 'originalBadgeFilters'
+  ]);
+  let lastPrefsSnapshot = null;
   eventBus.on(EVENTS.PREFS_CHANGED, (prefs) => {
+    const changedKeys = lastPrefsSnapshot
+      ? Object.keys(prefs || {}).filter((key) =>
+          JSON.stringify(prefs[key]) !== JSON.stringify(lastPrefsSnapshot[key]))
+      : null;
+    lastPrefsSnapshot = JSON.parse(JSON.stringify(prefs || {}));
+    const visualOnly = changedKeys !== null
+      && changedKeys.every((key) => VISUAL_ONLY_PREF_KEYS.has(key));
     applyVisualPrefs(prefs);
     // Rodada 4 (fonte): o EPUB da Biblioteca segue o mesmo tamanho
     // de leitura do aplicativo inteiro, sem preferência separada.
@@ -2624,6 +2644,7 @@ function bindStateEvents() {
     syncDictionaryModules(store.getDictionaries());
     updateDictionaryChrome(getDictionaryViewState());
     updateCommentaryChrome(getCommentaryViewState());
+    if (visualOnly) return;
 
     const scrollBox = document.getElementById('reader-scroll');
     const keepTop = scrollBox ? scrollBox.scrollTop : null;
@@ -2637,8 +2658,24 @@ function bindStateEvents() {
     }
   });
 
-  eventBus.on(EVENTS.SOURCES_UPDATED, async () => {
+  let lastSourcesShape = '';
+  eventBus.on(EVENTS.SOURCES_UPDATED, async (detail) => {
     if (suppressSourcesUpdated) return;
+
+    // A12: favoritar/desfavoritar muda só a bandeira do módulo;
+    // não invalida os 18 caches de conteúdo nem relê o capítulo.
+    const modulesNow = (detail && Array.isArray(detail.modules))
+      ? detail.modules : store.getState().modules;
+    const shapeNow = (modulesNow || [])
+      .map((m) => `${(m && m.path) || ''}:${(m && m.lastModified) || 0}`)
+      .join('|');
+    const favoriteOnlyChange = lastSourcesShape !== ''
+      && shapeNow === lastSourcesShape;
+    lastSourcesShape = shapeNow;
+    if (favoriteOnlyChange) {
+      await syncDictionariesFromStore();
+      return;
+    }
 
     clearCompanionCache();
     clearMediaIndexCache();
@@ -2843,11 +2880,10 @@ function bindStateEvents() {
       showToast('Fim da leitura contínua (último capítulo).');
       return;
     }
-    // Aguarda o capítulo novo renderizar antes de continuar a leitura.
-    for (let i = 0; i < 30; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      if (document.querySelector('.verse-item[data-verse]')) break;
-    }
+    // Aguarda a renderização real do capítulo novo (a promessa do
+    // renderReader), não a presença de versículo do capítulo
+    // anterior ainda na tela.
+    await renderReader({ resetScroll: true });
     window.dispatchEvent(new CustomEvent('app:tts-chapter-ready'));
   });
 
@@ -2916,7 +2952,13 @@ async function restoreInitialWorkspace() {
     return;
   }
 
-  await renderActiveMode({ resetScroll: false });
+  const DOCKED_WORKSPACES = new Set([
+    'library', 'exegesis', 'maps', 'photos', 'timeline', 'people',
+    'visual_studio', 'sacrifices', 'gemini_ai', 'tools', 'search', 'harpa'
+  ]);
+  if (!DOCKED_WORKSPACES.has(savedWs)) {
+    await renderActiveMode({ resetScroll: false });
+  }
 
   if (savedWs === 'library') openLibraryDialog({ restoreMemory: true });
   else if (savedWs === 'exegesis') openExegesisDialog({ restoreMemory: true });

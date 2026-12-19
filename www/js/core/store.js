@@ -392,6 +392,7 @@ function normalizeModuleIdentityText(value) {
 function dedupeRepeatedModules(modules) {
   const list = Array.isArray(modules) ? modules : [];
   const keptByKey = new Map();
+  const orderedIndexByKey = new Map();
   const ordered = [];
 
   const identityKey = (mod) => {
@@ -442,6 +443,7 @@ function dedupeRepeatedModules(modules) {
     if (!kept) {
       const entry = { ...mod, duplicatePaths: [...(mod.duplicatePaths || [])] };
       keptByKey.set(key, entry);
+      orderedIndexByKey.set(key, ordered.length);
       ordered.push(entry);
       continue;
     }
@@ -461,7 +463,7 @@ function dedupeRepeatedModules(modules) {
       duplicatePaths
     };
     keptByKey.set(key, entry);
-    ordered[ordered.indexOf(kept)] = entry;
+    ordered[orderedIndexByKey.get(key)] = entry;
   }
 
   return ordered;
@@ -595,6 +597,38 @@ function persistNavigationOnly() {
   }
 }
 
+// A12: listas de módulos por área memoizadas por versão de estado.
+// getBibles/getDictionaries/getCommentaries filtram, aplicam
+// personalizações, agrupam repetidos e ordenam centenas de módulos;
+// sem memoização isso rodava a cada chamada (seletores, contagens,
+// chrome). A chave junta a versão da lista de módulos, a das
+// personalizações e as preferências que afetam ordem/favorito.
+let modulesListVersion = 0;
+let moduleOverridesVersion = 0;
+const areaModulesCache = new Map();
+
+function areaModulesCacheKey(area, sortBy) {
+  const prefs = state.prefs || {};
+  return [
+    area, modulesListVersion, moduleOverridesVersion, sortBy,
+    JSON.stringify(prefs.moduleDisplay || {}),
+    prefs.bibleSortBy || '',
+    prefs.wikipediaFavorite ? 1 : 0
+  ].join('|');
+}
+
+function memoizedAreaModules(area, sortBy, build) {
+  const key = areaModulesCacheKey(area, sortBy);
+  const hit = areaModulesCache.get(key);
+  if (hit) return hit.slice();
+  const built = build();
+  for (const oldKey of [...areaModulesCache.keys()]) {
+    if (oldKey.startsWith(`${area}|`)) areaModulesCache.delete(oldKey);
+  }
+  areaModulesCache.set(key, built);
+  return built.slice();
+}
+
 function mergeSharedFresh() {
   const shared = loadPersisted();
   const freshPrefs = (shared.prefs && typeof shared.prefs === 'object')
@@ -625,8 +659,12 @@ function mergeSharedFresh() {
       else mergedOverrides[key] = local;
     }
   }
+  const prevOverridesJson = JSON.stringify(state.moduleOverrides);
   state.prefs = mergePrefs(DEFAULT_PREFS, mergedPrefs);
   state.moduleOverrides = mergedOverrides;
+  if (JSON.stringify(state.moduleOverrides) !== prevOverridesJson) {
+    moduleOverridesVersion++;
+  }
   lastSharedSnapshot = {
     prefs: JSON.parse(JSON.stringify(state.prefs)),
     moduleOverrides: JSON.parse(JSON.stringify(state.moduleOverrides))
@@ -686,6 +724,7 @@ function applyRemoteSharedState(shared) {
   try {
     state.prefs = nextPrefs;
     state.moduleOverrides = nextOverrides;
+    moduleOverridesVersion++;
     lastSharedSnapshot = {
       prefs: JSON.parse(JSON.stringify(nextPrefs)),
       moduleOverrides: JSON.parse(JSON.stringify(nextOverrides))
@@ -792,6 +831,7 @@ export const store = {
     } else {
       state.moduleOverrides[p] = { abbr: cleanAbbr, title: cleanTitle };
     }
+    moduleOverridesVersion++;
     persistSharedPrefs();
     announceSharedStateChanged();
     eventBus.emit(EVENTS.PREFS_CHANGED, this.getPrefs());
@@ -801,6 +841,7 @@ export const store = {
     const p = String(modulePath || '').trim();
     if (!p || !state.moduleOverrides[p]) return;
     delete state.moduleOverrides[p];
+    moduleOverridesVersion++;
     persistSharedPrefs();
     announceSharedStateChanged();
     eventBus.emit(EVENTS.PREFS_CHANGED, this.getPrefs());
@@ -837,6 +878,7 @@ export const store = {
     const prevSignature = sourcesSignature(state.sources, state.modules);
     state.sources = Array.isArray(sources) ? sources : [];
     state.modules = Array.isArray(modules) ? modules : [];
+    modulesListVersion++;
     const nextSignature = sourcesSignature(state.sources, state.modules);
 
     let changed = false;
@@ -919,10 +961,11 @@ export const store = {
 
   getBibles() {
     const sortBy = this.getAreaModuleDisplay('bible');
-    return dedupeRepeatedModules(state.modules
-      .filter((m) => m.resourceKind === 'bible')
-      .map(applyModuleOverride))
-      .sort((a, b) => compareModules(a, b, sortBy));
+    return memoizedAreaModules('bible', sortBy, () =>
+      dedupeRepeatedModules(state.modules
+        .filter((m) => m.resourceKind === 'bible')
+        .map(applyModuleOverride))
+        .sort((a, b) => compareModules(a, b, sortBy)));
   },
 
   getActiveBible() {
@@ -940,6 +983,7 @@ export const store = {
 
   getDictionaries() {
     const sortBy = this.getAreaModuleDisplay('dictionary');
+    return memoizedAreaModules('dictionary', sortBy, () => {
     const localDicts = state.modules
       .filter((m) => m && m.resourceKind === 'dictionary' && !m.isWikipedia && !isBlockedDictionaryModule(m))
       .map(applyModuleOverride);
@@ -951,6 +995,7 @@ export const store = {
 
     return dedupeRepeatedModules([...localDicts, wikiMod])
       .sort((a, b) => compareModules(a, b, sortBy));
+    });
   },
 
   getActiveDictionary() {
@@ -1011,10 +1056,11 @@ export const store = {
 
   getCommentaries() {
     const sortBy = this.getAreaModuleDisplay('commentary');
-    return dedupeRepeatedModules(state.modules
-      .filter((m) => m.resourceKind === 'commentary')
-      .map(applyModuleOverride))
-      .sort((a, b) => compareModules(a, b, sortBy));
+    return memoizedAreaModules('commentary', sortBy, () =>
+      dedupeRepeatedModules(state.modules
+        .filter((m) => m.resourceKind === 'commentary')
+        .map(applyModuleOverride))
+        .sort((a, b) => compareModules(a, b, sortBy)));
   },
 
   getActiveCommentary() {

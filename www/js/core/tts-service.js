@@ -18,6 +18,7 @@ import {
   isCloudTtsVoiceName,
   synthesizeCloudTts
 } from '../ai/cloud-tts-client.js';
+import { userErrorMessage } from './user-facing-error.js';
 
 const TTS_PREFS_KEY = 'estudo_biblico_tts_prefs_v2';
 const LEGACY_TTS_PREFS_KEY = 'estudo_biblico_tts_prefs_v1';
@@ -180,8 +181,19 @@ function putAudioCache(voiceName, text, blob) {
     const oldestKey = audioCache.keys().next().value;
     const oldest = audioCache.get(oldestKey);
     audioCache.delete(oldestKey);
-    if (oldest && oldest.url && (!activeAudio || activeAudio.src !== oldest.url)) {
-      try { URL.revokeObjectURL(oldest.url); } catch (err) { /* noop */ }
+    if (oldest && oldest.url) {
+      if (activeAudio && activeAudio.src === oldest.url) {
+        // Ainda tocando: revoga só quando o áudio terminar/parar,
+        // para não cortar a reprodução em andamento.
+        const playingAudio = activeAudio;
+        const revokeLater = () => {
+          try { URL.revokeObjectURL(oldest.url); } catch (err) { /* noop */ }
+        };
+        playingAudio.addEventListener('ended', revokeLater, { once: true });
+        playingAudio.addEventListener('pause', revokeLater, { once: true });
+      } else {
+        try { URL.revokeObjectURL(oldest.url); } catch (err) { /* noop */ }
+      }
     }
   }
   return url;
@@ -433,7 +445,8 @@ function bindNativeTtsEventsOnce() {
     status = 'paused';
     notify();
     if (info && info.message) {
-      emitTtsToast(info.message);
+      emitTtsToast(userErrorMessage(info.message,
+        'A leitura em voz alta foi interrompida. Toque em reproduzir para continuar.'));
     }
   });
 }
@@ -558,13 +571,15 @@ async function speakChunkLocally(text, token, reasonNotice = '') {
       if (!res || !res.ok) {
         status = 'paused';
         notify();
-        emitTtsToast((res && res.error) || 'Não foi possível reproduzir o áudio no Android.');
+        emitTtsToast(userErrorMessage(res && res.error,
+        'Não foi possível reproduzir o áudio no Android.'));
       }
     } catch (err) {
       if (token !== playbackToken) return;
       status = 'paused';
       notify();
-      emitTtsToast((err && err.message) || 'Erro ao acionar o motor de voz local do Android.');
+      emitTtsToast(userErrorMessage(err,
+        'Erro ao acionar o motor de voz local do Android.'));
     }
     return;
   }
@@ -792,6 +807,9 @@ export async function startTtsReading({
   }
   if (!chunks.length) return false;
 
+  // Invalida qualquer leitura anterior antes do primeiro await:
+  // sem isso, um término tardio da fila velha avançava a nova.
+  playbackToken++;
   await stopTts({ keepQueue: false });
   await loadPortugueseTtsVoices().catch(() => {});
 
@@ -840,6 +858,7 @@ export function resumeTts() {
 
   if (activeEngine === 'cloud' && activeAudio && activeAudioChunkIdx === currentIndex && activeAudio.src) {
     status = 'playing';
+    emitChunkActive();
     try { activeAudio.playbackRate = prefs.rate; } catch (err) { /* noop */ }
     notify();
     activeAudio.play().catch(() => {
@@ -850,6 +869,7 @@ export function resumeTts() {
 
   status = 'playing';
   notify();
+  emitChunkActive();
   speakCurrentChunk();
 }
 
@@ -874,6 +894,7 @@ export function seekTtsToChunk(targetIndex) {
   chunkDuration = 0;
   const shouldPlay = status === 'playing' || status === 'loading';
   notify();
+  emitChunkActive();
   if (shouldPlay) {
     speakCurrentChunk();
   } else {
@@ -924,6 +945,11 @@ export function seekTtsBySeconds(deltaSeconds = 10) {
 export async function stopTts({ keepQueue = false } = {}) {
   playbackToken++;
   status = 'idle';
+  // Parar encerra também o temporizador de sono: sem isso o
+  // intervalo seguia vivo e pausava uma leitura futura.
+  if (sleepTimerInterval) { clearInterval(sleepTimerInterval); sleepTimerInterval = 0; }
+  sleepTimerMode = 'off';
+  sleepTimerEndsAt = 0;
   cancelCloudRequestsAndAudio();
   stopLocalSpeech();
   activeEngine = '';

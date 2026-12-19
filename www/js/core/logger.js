@@ -143,7 +143,9 @@ function loadFromStorage() {
   }
 }
 
-function saveToStorage() {
+let saveTimer = 0;
+
+function saveToStorageNow() {
   try {
     window.localStorage.setItem(LOG_STORAGE_KEY, JSON.stringify(memoryLogs));
   } catch (err) {
@@ -154,6 +156,16 @@ function saveToStorage() {
       // Ignora se localStorage estiver bloqueado ou sem espaço
     }
   }
+}
+
+// A12: rajada de registros grava uma vez só (500ms), em vez de
+// serializar a lista inteira a cada linha de log.
+function saveToStorage() {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = 0;
+    saveToStorageNow();
+  }, 500);
 }
 
 function truncate(str, maxLen = MAX_DETAIL_CHARS) {
@@ -469,7 +481,8 @@ export const appLogger = {
   },
 
   getLogs({ level = 'all', version = 'all' } = {}) {
-    memoryLogs = loadFromStorage();
+    // Direto da memória: reler e reparsear o localStorage a cada
+    // consulta descartava registros ainda no debounce de gravação.
     let list = memoryLogs.slice().reverse();
     if (level === 'error' || level === 'warn' || level === 'info') {
       list = list.filter((item) => item.level === level);
@@ -485,7 +498,6 @@ export const appLogger = {
   },
 
   getLoggedVersions() {
-    memoryLogs = loadFromStorage();
     const seen = new Set();
     const ordered = [];
     let hasLegacy = false;
@@ -507,7 +519,6 @@ export const appLogger = {
   },
 
   getStats() {
-    memoryLogs = loadFromStorage();
     let errors = 0;
     let warns = 0;
     for (const item of memoryLogs) {
@@ -522,6 +533,7 @@ export const appLogger = {
   },
 
   clearLogs() {
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; }
     memoryLogs = [];
     try {
       window.localStorage.removeItem(LOG_STORAGE_KEY);
@@ -538,7 +550,6 @@ export const appLogger = {
       checkById[c.id] = c;
     }
 
-    memoryLogs = loadFromStorage();
     const beforeCount = memoryLogs.length;
     const kept = [];
 
@@ -551,7 +562,7 @@ export const appLogger = {
     const removedCount = Math.max(0, beforeCount - kept.length);
     if (removedCount > 0) {
       memoryLogs = kept;
-      saveToStorage();
+      saveToStorageNow();
     }
 
     const stats = this.getStats();

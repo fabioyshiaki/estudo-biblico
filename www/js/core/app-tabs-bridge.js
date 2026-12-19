@@ -240,8 +240,21 @@ function installDynamicPanelObservers() {
     modalObs.observe(modalRoot, { attributes: true, attributeFilter: ['class'] });
   }
 
-  // 2. Observa painéis anexados ao body e ao #lib-dialog-host
-  const bodyObs = new MutationObserver(syncSubPanels);
+  // 2. Observa painéis anexados ao body e ao #lib-dialog-host.
+  // A12: rajadas de mutação (render de capítulo, listas grandes)
+  // viram uma sincronização por quadro, não uma por mutação.
+  let syncScheduled = false;
+  const scheduleSyncSubPanels = () => {
+    if (syncScheduled) return;
+    syncScheduled = true;
+    const run = () => { syncScheduled = false; syncSubPanels(); };
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(run);
+    } else {
+      setTimeout(run, 16);
+    }
+  };
+  const bodyObs = new MutationObserver(scheduleSyncSubPanels);
   bodyObs.observe(document.body, { childList: true, subtree: true });
 }
 
@@ -478,11 +491,18 @@ function openResourceHere(kind, payload = {}) {
   }
 }
 
+let bridgeInitialized = false;
+
 export function initAppTabsAndResources(handlers = {}) {
   bridgeHandlers = { ...bridgeHandlers, ...(handlers || {}) };
 
   initAppTabsManager();
   installDynamicPanelObservers();
+
+  // A12: inicializar de novo atualiza os handlers, mas não duplica
+  // os ouvintes globais (cada evento abriria a área duas vezes).
+  if (bridgeInitialized) return;
+  bridgeInitialized = true;
 
   // Escuta eventos globais para reativação de abas e abertura das 4 áreas
   // (Bíblia, Comentário, Dicionário, Biblioteca) de qualquer tela, sem popup
