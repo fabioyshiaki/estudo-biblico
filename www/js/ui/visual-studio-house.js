@@ -78,7 +78,12 @@ export function renderHouseTab(container, opts = {}) {
 
   // Rótulo proporcional ao cômodo (correção 19/12/2026: fonte fixa
   // vazava/sobrepunha): quebra o nome em linhas e reduz a fonte até
-  // caber na largura/altura do retângulo, sem sair da planta.
+  // caber na largura/altura do retângulo, sem sair da planta. O
+  // font-size vai também inline com !important porque a regra global
+  // de legibilidade (#vs-body svg text, 13.8px !important em
+  // editorial-overlays.css) vencia o atributo e, num viewBox 100x70,
+  // 13.8 unidades viram rótulo gigante no tablet — era por isso que a
+  // correção anterior não aparecia no aparelho.
   function roomLabelHtml(room) {
     const words = String(room.nome || '').split(/\s+/).filter(Boolean);
     for (let font = 3.0; font >= 1.7; font -= 0.15) {
@@ -100,7 +105,7 @@ export function renderHouseTab(container, opts = {}) {
         const startY = cy - ((lines.length - 1) * font * 1.22) / 2;
         return `<text x="${room.x + room.w / 2}" y="${startY.toFixed(2)}" text-anchor="middle"
             dominant-baseline="middle" font-size="${font.toFixed(2)}" fill="var(--text)"
-            style="pointer-events:none;">${lines.map((l, i) =>
+            style="pointer-events:none;font-size:${font.toFixed(2)}px !important;">${lines.map((l, i) =>
               `<tspan x="${room.x + room.w / 2}" dy="${i === 0 ? 0 : (font * 1.22).toFixed(2)}">${esc(l)}</tspan>`).join('')}</text>`;
       }
     }

@@ -579,8 +579,8 @@ html[data-theme] body .ai-graph-stage {
    6. REFORÇO DE LEGIBILIDADE (HARMONIA, TRADUÇÕES, COMPARAR, LINHA DO TEMPO, FOTOS)
    =========================== */
 
-/* Harmonia — Fluxo Paralelo SVG (amplia texto sem afetar roda de Festas nem grafo radial) */
-html[data-theme] body #vs-body svg:not([aria-label*="Calendário"]):not([aria-label*="radial"]):not([aria-label*="Arcos"]) text {
+/* Harmonia — Fluxo Paralelo SVG (amplia texto sem afetar roda de Festas, grafo radial nem a planta de Casa e Cotidiano, cujo viewBox é 100x70 e 13.8px viraria rótulo gigante) */
+html[data-theme] body #vs-body svg:not([aria-label*="Calendário"]):not([aria-label*="radial"]):not([aria-label*="Arcos"]):not([aria-label*="Planta esquemática"]) text {
   font-size: 13.8px !important;
 }
 
