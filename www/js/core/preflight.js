@@ -494,8 +494,7 @@ async function runStartupPreflightOnce(hooks) {
     ['lexicos-ubs', 'Estúdio Visual · Léxicos da Natureza (UBS)'],
     ['grafo', 'Estúdio Visual · Grafo de Conhecimento'],
     ['concordancia-biblioteca', 'Estúdio Visual · Concordância da Biblioteca'],
-    ['busca-sentido', 'Estúdio Visual · Busca por Sentido'],
-    ['citacao-disfarcada', 'Estúdio Visual · Citação Disfarçada']
+    ['sentido-citacao', 'Estúdio Visual · Sentido e Citação']
   ]) nav(label, () => hooks.openVisualStudio(tab));
   nav('Mapas', () => hooks.openWorkspace('maps'));
   nav('Fotos e Ilustrações', () => hooks.openWorkspace('photos'));

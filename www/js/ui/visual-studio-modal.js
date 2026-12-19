@@ -118,8 +118,7 @@ import { renderMarMortoTab } from './visual-studio-mar-morto.js';
 import { renderConsultaTab } from './visual-studio-consulta.js';
 import { renderSankeyTab } from './visual-studio-sankey.js';
 import {
-  renderGrafoTab, renderConcordanciaBibliotecaTab,
-  renderBuscaSentidoTab, renderCitacaoDisfarcadaTab
+  renderGrafoTab, renderConcordanciaBibliotecaTab, renderSentidoCitacaoTab
 } from './visual-studio-fundacao.js';
 import {
   renderEpigrafiaTab, renderMoedasFotosTab, renderEstradasTab,
@@ -139,7 +138,7 @@ const STATIC_CURATED_TABS = new Set([
   'feasts', 'converter', 'harmony', 'parables', 'miracles', 'prophecies', 'semantic',
   'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
   'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-  'grafo', 'concordancia-biblioteca', 'busca-sentido', 'citacao-disfarcada'
+  'grafo', 'concordancia-biblioteca', 'sentido-citacao'
 ]);
 
 const PLUGIN_TABS = new Set([
@@ -147,7 +146,7 @@ const PLUGIN_TABS = new Set([
   'harmony', 'parables', 'miracles', 'prophecies', 'sacrifices',
   'mandamentos', 'marmorto', 'consulta', 'sankey',
   'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-  'grafo', 'concordancia-biblioteca', 'busca-sentido', 'citacao-disfarcada'
+  'grafo', 'concordancia-biblioteca', 'sentido-citacao'
 ]);
 
 function getPreferredBibleLabel(bible) {
@@ -223,6 +222,8 @@ export function openVisualStudioModal({
   // Seção inicial da aba Sacrifícios: 'types' | 'consult' | 'calculator' |
   // 'history' | 'context' | 'verse' (vazio = última seção usada).
   initialSacrificesSection = '',
+  // Modo inicial da tela unida Sentido e Citação: 'sentido' | 'citacao'.
+  initialFundacaoMode = '',
   docked = false,
   restoreMemory = false,
   onNavigateVerse = null,
@@ -248,15 +249,26 @@ export function openVisualStudioModal({
     'harmony', 'parables', 'miracles', 'prophecies', 'feasts', 'converter', 'semantic',
     'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
     'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-    'grafo', 'concordancia-biblioteca', 'busca-sentido', 'citacao-disfarcada'
+    'grafo', 'concordancia-biblioteca', 'sentido-citacao'
   ];
 
   const savedMem = restoreMemory ? getWorkspaceState('visual_studio') : null;
   const savedSub = (savedMem && savedMem.sub && typeof savedMem.sub === 'object') ? savedMem.sub : {};
 
-  const resolvedTab = VALID_TABS.includes(initialTab)
-    ? initialTab
-    : (savedMem && VALID_TABS.includes(savedMem.tab) ? savedMem.tab : 'words');
+  // Busca por Sentido e Citação Disfarçada viraram uma tela só
+  // (Sentido e Citação, 19/12/2026): rota/estado antigo abre nela,
+  // já no modo correspondente.
+  const legacyFundacaoMode = initialTab === 'citacao-disfarcada' ? 'citacao'
+    : initialTab === 'busca-sentido' ? 'sentido'
+      : (savedMem && savedMem.tab === 'citacao-disfarcada' ? 'citacao'
+        : savedMem && savedMem.tab === 'busca-sentido' ? 'sentido' : '');
+  const fundacaoMode = ['sentido', 'citacao'].includes(initialFundacaoMode)
+    ? initialFundacaoMode : legacyFundacaoMode;
+  const normalizeTab = (tab) => (tab === 'busca-sentido' || tab === 'citacao-disfarcada'
+    ? 'sentido-citacao' : tab);
+  const resolvedTab = VALID_TABS.includes(normalizeTab(initialTab))
+    ? normalizeTab(initialTab)
+    : (savedMem && VALID_TABS.includes(normalizeTab(savedMem.tab)) ? normalizeTab(savedMem.tab) : 'words');
 
   const resolvedScope = ['chapter', 'book', 'group', 'custom'].includes(initialScopeType)
     ? initialScopeType
@@ -433,8 +445,7 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="lexicos-ubs" title="${tabHint}">Léxicos da Natureza (UBS)</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="grafo" title="${tabHint}">Grafo de Conhecimento</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="concordancia-biblioteca" title="${tabHint}">Concordância da Biblioteca</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="busca-sentido" title="${tabHint}">Busca por Sentido</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="citacao-disfarcada" title="${tabHint}">Citação Disfarçada</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="sentido-citacao" title="${tabHint}">Sentido e Citação</button>
     </nav>
 
     <main class="vs-body" id="vs-body"></main>
@@ -1058,8 +1069,7 @@ function navigateFromPlugin(pos) {
       sankey: 'Sankey de Seções — como 20 traduções dividem cada livro em perícopes',
       grafo: 'Grafo de Conhecimento — ligações do versículo com evidência e selo',
       'concordancia-biblioteca': 'Concordância da Biblioteca — onde o versículo aparece nos seus livros',
-      'busca-sentido': 'Busca por Sentido — semântica offline da ARC, com a prova',
-      'citacao-disfarcada': 'Citação Disfarçada — eco bíblico sem referência, com cadeia',
+      'sentido-citacao': 'Sentido e Citação — ideia ou trecho sem referência, com a prova',
       epigrafia: 'Epigrafia Antiga — inscrições do IIP (CC BY-NC) e do EDH (CC BY-SA), licença por item',
       'moedas-fotos': 'Moedas e Museus — ODbL e museus CC0',
       estradas: 'Estradas e Lugares Antigos — Itiner-e com certeza por segmento e lugares do Pleiades',
@@ -2357,15 +2367,14 @@ function navigateFromPlugin(pos) {
     }
 
     if (activeHubTab === 'grafo' || activeHubTab === 'concordancia-biblioteca'
-      || activeHubTab === 'busca-sentido' || activeHubTab === 'citacao-disfarcada') {
+      || activeHubTab === 'sentido-citacao') {
       const renderFundacao = {
         grafo: renderGrafoTab,
         'concordancia-biblioteca': renderConcordanciaBibliotecaTab,
-        'busca-sentido': renderBuscaSentidoTab,
-        'citacao-disfarcada': renderCitacaoDisfarcadaTab
+        'sentido-citacao': renderSentidoCitacaoTab
       }[activeHubTab];
       activePluginCleanup = renderFundacao(bodyEl, {
-        initialBook, initialChapter, initialVerse,
+        initialBook, initialChapter, initialVerse, initialMode: fundacaoMode,
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge(activeHubTab)
       }) || null;

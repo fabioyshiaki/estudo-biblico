@@ -279,7 +279,7 @@ export const DATA_PACKAGES_CATALOG = Object.freeze([
   {
     id: 'fundacao-semantica',
     title: 'Fundação Semântica (índice LSA da ARC)',
-    description: 'Índice semântico offline da ARC: 31.105 versículos, vocabulário de 13.987 radicais, 160 dimensões LSA (TF-IDF + SVD), vetores quantizados. Alimenta Estúdio Visual → Busca por Sentido, Citação Disfarçada e o Grafo de Conhecimento. Proximidade é modelo/inferência com prova visível, nunca fato; citação exibida é o texto exato da ARC. Módulo de Aplicações (.ebapp). SHA-256: a4c7250ad3df88139581fffe8cce6d4b77c7f9b8d5adfb575db2770aef91fb87',
+    description: 'Índice semântico offline da ARC: 31.105 versículos, vocabulário de 13.987 radicais, 160 dimensões LSA (TF-IDF + SVD), vetores quantizados. Alimenta Estúdio Visual → Sentido e Citação (busca por sentido e identificação de citação) e o Grafo de Conhecimento. Proximidade é modelo/inferência com prova visível, nunca fato; citação exibida é o texto exato da ARC. Módulo de Aplicações (.ebapp). SHA-256: a4c7250ad3df88139581fffe8cce6d4b77c7f9b8d5adfb575db2770aef91fb87',
     sourceUrl: '',
     license: 'Texto da ARC do arquivo do usuário; índice gerado localmente',
     credit: 'Go Bible (índice local sobre a ARC)',

@@ -183,8 +183,13 @@ function loadInitialState() {
       'cooc', 'numq', 'harmony', 'parables', 'miracles', 'prophecies',
       'feasts', 'converter', 'semantic', 'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
       'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-      'grafo', 'concordancia-biblioteca', 'busca-sentido', 'citacao-disfarcada'
+      'grafo', 'concordancia-biblioteca', 'sentido-citacao'
     ];
+    // Busca por Sentido e Citação Disfarçada viraram uma tela só
+    // (Sentido e Citação, 19/12/2026): estado salvo antigo cai nela.
+    if (base.visual_studio.tab === 'busca-sentido' || base.visual_studio.tab === 'citacao-disfarcada') {
+      base.visual_studio.tab = 'sentido-citacao';
+    }
     if (!VALID_VISUAL_TABS.includes(base.visual_studio.tab)) {
       base.visual_studio.tab = 'words';
     }

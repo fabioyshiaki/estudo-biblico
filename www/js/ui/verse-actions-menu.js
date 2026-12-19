@@ -1378,7 +1378,7 @@ export async function openVerseActionsMenu({
   const vh = window.innerHeight || 640;
   const panelW = Math.min(296, vw - 24);
   const tagList = Array.isArray(verseTags) ? verseTags.filter((t) => t && t.label) : [];
-  const estH = (openNote ? 424 : 384) + (tagList.length ? 34 + tagList.length * 39 : 0);
+  const estH = (openNote ? 502 : 462) + (tagList.length ? 34 + tagList.length * 39 : 0);
 
   let left = Math.round((vw - panelW) / 2);
   let top = Math.max(58, Math.round((vh - estH) / 2));
@@ -1432,6 +1432,12 @@ export async function openVerseActionsMenu({
       </button>
       <button type="button" class="vam-item" data-vam-act="biblioteca">
         <span>Onde aparece na Biblioteca</span>
+      </button>
+      <button type="button" class="vam-item" data-vam-act="sentido">
+        <span>Buscar por sentido</span>
+      </button>
+      <button type="button" class="vam-item" data-vam-act="citacao">
+        <span>Identificar citação</span>
       </button>
       ${tagList.length ? `
         <div class="vam-tags-head">ETIQUETAS</div>
@@ -1541,10 +1547,12 @@ export async function openVerseActionsMenu({
       openCommentariesForVerseModal({
         book, chapter, verse, refLabel, onOpenCommentary, onOpenSources
       });
-    } else if (act === 'grafo' || act === 'biblioteca') {
+    } else if (act === 'grafo' || act === 'biblioteca' || act === 'sentido' || act === 'citacao') {
       window.dispatchEvent(new CustomEvent('app:open-visual-studio', {
         detail: {
-          initialTab: act === 'grafo' ? 'grafo' : 'concordancia-biblioteca',
+          initialTab: act === 'grafo' ? 'grafo'
+            : act === 'biblioteca' ? 'concordancia-biblioteca' : 'sentido-citacao',
+          initialFundacaoMode: act === 'citacao' ? 'citacao' : act === 'sentido' ? 'sentido' : '',
           initialBook: book, initialChapter: chapter, initialVerse: verse
         }
       }));

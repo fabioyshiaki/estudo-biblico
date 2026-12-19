@@ -1435,6 +1435,7 @@ function openVisualStudioDialog({
   initialChapter = 0,
   initialVerse = 0,
   initialSacrificesSection = '',
+  initialFundacaoMode = '',
   initialGroupId = '',
   restoreMemory = false
 } = {}) {
@@ -1455,6 +1456,7 @@ function openVisualStudioDialog({
     initialChapter: Number(initialChapter) || 0,
     initialVerse: Number(initialVerse) || 0,
     initialSacrificesSection,
+    initialFundacaoMode,
     initialGroupId,
     docked: true,
     restoreMemory: shouldRestore,
@@ -2342,6 +2344,7 @@ function bindShellEvents() {
       initialChapter: Number(detail.initialChapter) || 0,
       initialVerse: Number(detail.initialVerse) || 0,
       initialSacrificesSection: typeof detail.initialSacrificesSection === 'string' ? detail.initialSacrificesSection : '',
+      initialFundacaoMode: typeof detail.initialFundacaoMode === 'string' ? detail.initialFundacaoMode : '',
       restoreMemory: false
     });
   });

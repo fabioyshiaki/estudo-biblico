@@ -38,8 +38,7 @@ export const VS_TOOLS = Object.freeze([
   { id: 'lexicos-ubs', label: 'Léxicos da Natureza (UBS)', hint: 'Fauna, flora e realia' },
   { id: 'grafo', label: 'Grafo de Conhecimento', hint: 'Ligações com evidência' },
   { id: 'concordancia-biblioteca', label: 'Concordância da Biblioteca', hint: 'Onde o versículo aparece' },
-  { id: 'busca-sentido', label: 'Busca por Sentido', hint: 'Semântica offline da ARC' },
-  { id: 'citacao-disfarcada', label: 'Citação Disfarçada', hint: 'Eco bíblico sem referência' }
+  { id: 'sentido-citacao', label: 'Sentido e Citação', hint: 'Sentido ou eco sem referência' }
 ]);
 
 function escapeHtml(str) {

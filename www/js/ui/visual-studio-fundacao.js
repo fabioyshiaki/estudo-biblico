@@ -1,7 +1,7 @@
 /**
  * Estúdio Visual → Fundação (Família 1 das 70 ferramentas, 19/12/2026):
- * Grafo de Conhecimento, Concordância da Biblioteca, Busca por Sentido e
- * Citação Disfarçada. Reaproveita Referências Cruzadas, Pessoas
+ * Grafo de Conhecimento, Concordância da Biblioteca e Sentido e Citação
+ * (Busca por Sentido + Citação Disfarçada unidas, 19/12/2026). Reaproveita Referências Cruzadas, Pessoas
  * (Theographic), Catena, Notas, Nave e a busca de texto da Biblioteca;
  * o índice semântico da ARC vive no módulo FundacaoSemantica.ebapp.
  * Selo em tudo: Fato / Inferência / Modelo, com a prova visível.
@@ -140,47 +140,71 @@ function topControls(opts, label, controlsHtml, bindControls, onRefresh) {
   }
 }
 
-// ---------- 3. Busca semântica multilíngue offline ----------
+// ---------- 3+4. Sentido e Citação (tela unida, pedido do Fabio 19/12/2026) ----------
+// Busca por Sentido e Citação Disfarçada eram parecidas demais para duas
+// abas: mesmo campo, mesmo índice, mesmos cartões. Uma tela só, dois modos:
+// "Identificar citação" (trecho sem referência → candidatas com prova
+// literal + semântica, cadeia, confirmar/descartar) e "Buscar por sentido"
+// (ideia em PT/EN/ES → passagens ordenadas, escopos Bíblia/Comentários/
+// Biblioteca). Texto e resultados de cada modo sobrevivem à troca de modo.
 
-export function renderBuscaSentidoTab(container, opts = {}) {
+export function renderSentidoCitacaoTab(container, opts = {}) {
   if (!container) return () => {};
   ensureStyles();
   const state = {
-    query: '', scope: 'biblia', busy: false, result: null, error: '',
-    visible: 20, extra: null
+    mode: opts.initialMode === 'citacao' ? 'citacao' : 'sentido',
+    text: '', scope: 'biblia', busy: false,
+    sentido: null, extra: null, citacao: null, error: '',
+    visibleSentido: 20, visibleCitacao: 12,
+    chains: {}, confirmed: loadConfirmedCitations()
   };
   let destroyed = false;
+  const isCitacao = () => state.mode === 'citacao';
 
   const controlsHtml = () => `
-    <div class="fd-field"><span>Buscar por sentido (português, inglês ou espanhol)</span>
-      <input class="fd-input" data-fd-query="1" value="${escapeHtml(state.query)}"
-        placeholder="Ex.: Deus consola quem sofre injustamente"></div>
+    <div class="fd-row" style="margin-bottom:8px;">
+      ${[['citacao', 'Identificar citação'], ['sentido', 'Buscar por sentido']]
+        .map(([id, label]) => `<button type="button" class="fd-chip${state.mode === id ? ' is-active' : ''}" data-fd-mode="${id}">${label}</button>`).join('')}
+    </div>
+    <div class="fd-field"><span>${isCitacao()
+      ? 'Trecho sem referência (cole de um livro, comentário ou sermão)'
+      : 'Buscar por sentido (português, inglês ou espanhol)'}</span>
+      <textarea class="fd-area" data-fd-text="1" placeholder="${isCitacao()
+        ? 'Ex.: o amor cobre uma multidão de pecados'
+        : 'Ex.: Deus consola quem sofre injustamente'}">${escapeHtml(state.text)}</textarea></div>
     <div class="fd-row" style="margin-top:8px;">
-      ${[['biblia', 'Bíblia (ARC)'], ['comentarios', 'Comentários'], ['biblioteca', 'Biblioteca']]
+      ${isCitacao() ? '' : [['biblia', 'Bíblia (ARC)'], ['comentarios', 'Comentários'], ['biblioteca', 'Biblioteca']]
         .map(([id, label]) => `<button type="button" class="fd-chip${state.scope === id ? ' is-active' : ''}" data-fd-scope="${id}">${label}</button>`).join('')}
-      <button type="button" class="fd-btn" data-fd-search="1" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Buscando…' : 'Buscar por sentido'}</button>
+      <button type="button" class="fd-btn" data-fd-run="1" ${state.busy ? 'disabled' : ''}>${state.busy
+        ? (isCitacao() ? 'Identificando…' : 'Buscando…')
+        : (isCitacao() ? 'Identificar citação' : 'Buscar por sentido')}</button>
     </div>`;
 
   function bindControls(root) {
-    root.querySelector('[data-fd-query]')?.addEventListener('input', (ev) => { state.query = ev.target.value; });
-    root.querySelector('[data-fd-query]')?.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter') runSearch();
+    root.querySelectorAll('[data-fd-mode]').forEach((btn) => btn.addEventListener('click', () => {
+      state.mode = btn.getAttribute('data-fd-mode'); state.error = ''; render();
+    }));
+    root.querySelector('[data-fd-text]')?.addEventListener('input', (ev) => { state.text = ev.target.value; });
+    root.querySelector('[data-fd-text]')?.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && !ev.shiftKey && !isCitacao()) { ev.preventDefault(); run(); }
     });
     root.querySelectorAll('[data-fd-scope]').forEach((btn) => btn.addEventListener('click', () => {
       state.scope = btn.getAttribute('data-fd-scope'); render();
     }));
-    root.querySelector('[data-fd-search]')?.addEventListener('click', runSearch);
+    root.querySelector('[data-fd-run]')?.addEventListener('click', run);
   }
 
+  function run() { return isCitacao() ? runIdentify() : runSearch(); }
+
   async function runSearch() {
-    const query = state.query.trim();
+    const query = state.text.trim();
     if (query.length < 3 || state.busy) return;
-    state.busy = true; state.error = ''; state.visible = 20; render();
+    state.busy = true; state.error = ''; state.visibleSentido = 20; render();
     try {
-      state.result = await searchSemantic(query, { limit: 80 });
+      state.sentido = await searchSemantic(query, { limit: 80 });
       state.extra = null;
-      if (state.scope !== 'biblia' && state.result.used.length) {
-        const terms = [...new Set(state.result.used.map((u) => u.traduzido || u.termo))].join(' ');
+      if (state.scope !== 'biblia' && state.sentido.used.length) {
+        const terms = [...new Set(state.sentido.used.map((u) => u.traduzido || u.termo))].join(' ');
         if (state.scope === 'comentarios') {
           const mods = (store.getCommentaries ? store.getCommentaries() : []).slice(0, 12);
           const res = await searchAcrossCommentaries(mods, terms, { limit: 40 }).catch(() => null);
@@ -198,93 +222,11 @@ export function renderBuscaSentidoTab(container, opts = {}) {
     }
   }
 
-  function hitCard(hit) {
-    const pct = Math.max(0, Math.min(100, Math.round(hit.score * 100)));
-    const why = hit.why.map((w) => w.literal ? `<strong>${escapeHtml(w.stem)}</strong>` : escapeHtml(w.stem)).join(' · ');
-    return `<article class="fd-card">
-      <div class="fd-card-head"><span class="fd-ref">${escapeHtml(formatReference(hit.book, hit.chapter, hit.verse))}</span>
-        <span class="fd-score">${pct}%</span></div>
-      <div class="fd-track"><div class="fd-fill" style="width:${pct}%"></div></div>
-      <p class="fd-verse">“${escapeHtml(hit.text)}” <span class="fd-muted">(ARC)</span></p>
-      <p class="fd-muted">Por que este resultado? Termos próximos no índice: ${why || '—'} ${seloBadge('Inferência')}</p>
-      <div class="fd-row"><button type="button" class="fd-btn small ghost" data-fd-open="${hit.book}:${hit.chapter}:${hit.verse}">Abrir passagem</button></div>
-    </article>`;
-  }
-
-  function render() {
-    const r = state.result;
-    let body = '';
-    if (state.error) body = `<p class="fd-muted">${escapeHtml(state.error)}</p>`;
-    else if (state.busy) body = '<p class="fd-muted">Comparando o sentido da frase com os 31.105 versículos da ARC, tudo no aparelho…</p>';
-    else if (!r) body = `<p class="fd-muted">Escreva a ideia com as suas palavras — não precisa ser a palavra exata do texto.
-      Exemplos: “Deus consola quem sofre injustamente”, “God comforts those who suffer”, “perdón de los pecados por la fe”.</p>`;
-    else if (!r.used.length) body = `<p class="fd-muted">Nenhum termo da frase está no índice da ARC (${escapeHtml(r.unknown.join(', '))}). Tente outras palavras.</p>`;
-    else {
-      const used = r.used.map((u) => u.traduzido ? `${escapeHtml(u.termo)} → ${escapeHtml(u.traduzido)}` : escapeHtml(u.termo)).join(' · ');
-      body = `<p class="fd-muted">Termos usados: ${used}${r.unknown.length ? ` · fora do índice: ${escapeHtml(r.unknown.join(', '))}` : ''}.
-        Proximidade calculada por modelo local (LSA sobre a ARC) — indica onde olhar, não prova que a passagem “fala disso”. ${seloBadge('Modelo')}</p>
-        <div class="fd-grid">${r.hits.slice(0, state.visible).map(hitCard).join('')}</div>
-        ${state.visible < r.hits.length ? buildAutoLoadSentinelHtml({ id: 'fd-sentido-sentinel' })
-          : `<p class="fd-muted fd-end">Fim da lista — ${r.hits.length} de ${r.hits.length} passagem(ns).</p>`}`;
-      if (state.extra) {
-        const items = state.extra.items.slice(0, 25);
-        body += `<details class="fd-group"><summary><span>${state.extra.kind === 'comentarios' ? 'Comentários' : 'Biblioteca'} pelos termos expandidos</span><span>${items.length}</span></summary>
-          <div class="fd-group-body"><p class="fd-muted">Busca literal pelos termos “${escapeHtml(state.extra.terms)}” nos módulos instalados; o sentido foi calculado na ARC. ${seloBadge('Inferência')}</p>
-          ${items.length ? items.map((it) => `<article class="fd-card"><div class="fd-ref">${escapeHtml(it.title || it.moduleTitle || it.abbr || formatReference(it.book || 1, it.chapter || 1, it.fromVerse || it.verse || 1))}</div>
-            <p class="fd-snip">${escapeHtml(String(it.snippet || it.text || it.data || '').replace(/<[^>]*>/g, ' ').slice(0, 320))}</p></article>`).join('')
-            : '<p class="fd-muted">Nenhum resultado literal com esses termos nos módulos consultados.</p>'}
-          </div></details>`;
-      }
-    }
-    container.innerHTML = `<div class="fd-wrap">
-      <section class="vs-card"><div class="vs-card-head"><span class="vs-card-title">Busca por Sentido</span></div>
-        ${opts.docked ? '' : controlsHtml()}
-        <p class="fd-muted" style="margin-top:8px;">Offline e auditável: índice LSA da ARC no módulo Fundação Semântica; nenhuma resposta é escrita por IA, só passagens ordenadas com a prova.</p>
-      </section>
-      ${body}</div>`;
-    bindControls(container);
-    container.querySelectorAll('[data-fd-open]').forEach((btn) => btn.addEventListener('click', () => {
-      const [book, chapter, verse] = btn.getAttribute('data-fd-open').split(':').map(Number);
-      if (typeof opts.onNavigateVerse === 'function') opts.onNavigateVerse({ book, chapter, verse });
-    }));
-    const sentinel = container.querySelector('#fd-sentido-sentinel');
-    if (sentinel) bindAutoLoadSentinel(container, '#fd-sentido-sentinel', () => { state.visible += 20; render(); });
-    if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
-  }
-
-  topControls(opts, () => 'Busca por Sentido', controlsHtml, bindControls,
-    () => { clearFundacaoSemanticaCache(); state.result = null; render(); });
-  const cleanupGate = mountEbAppGate(container, 'fundacao-semantica',
-    async () => { await loadFundacaoSemantica(); },
-    () => { render(); return () => {}; });
-  return () => { destroyed = true; if (typeof cleanupGate === 'function') cleanupGate(); };
-}
-
-// ---------- 4. Identificador de citação disfarçada ----------
-
-export function renderCitacaoDisfarcadaTab(container, opts = {}) {
-  if (!container) return () => {};
-  ensureStyles();
-  const state = { text: '', busy: false, result: null, error: '', visible: 12, chains: {}, confirmed: loadConfirmedCitations() };
-  let destroyed = false;
-
-  const controlsHtml = () => `
-    <div class="fd-field"><span>Trecho sem referência (cole de um livro, comentário ou sermão)</span>
-      <textarea class="fd-area" data-fd-text="1" placeholder="Ex.: o amor cobre uma multidão de pecados">${escapeHtml(state.text)}</textarea></div>
-    <div class="fd-row" style="margin-top:8px;">
-      <button type="button" class="fd-btn" data-fd-identify="1" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Identificando…' : 'Identificar citação'}</button>
-    </div>`;
-
-  function bindControls(root) {
-    root.querySelector('[data-fd-text]')?.addEventListener('input', (ev) => { state.text = ev.target.value; });
-    root.querySelector('[data-fd-identify]')?.addEventListener('click', runIdentify);
-  }
-
   async function runIdentify() {
     if (state.text.trim().length < 8 || state.busy) return;
-    state.busy = true; state.error = ''; state.visible = 12; render();
+    state.busy = true; state.error = ''; state.visibleCitacao = 12; render();
     try {
-      state.result = await identifyCitation(state.text, { limit: 40 });
+      state.citacao = await identifyCitation(state.text, { limit: 40 });
     } catch (err) {
       state.error = 'Não foi possível identificar agora. Confira o módulo Fundação Semântica e tente de novo.';
     } finally {
@@ -328,7 +270,20 @@ export function renderCitacaoDisfarcadaTab(container, opts = {}) {
     render();
   }
 
-  function hitCard(hit, idx) {
+  function sentidoCard(hit) {
+    const pct = Math.max(0, Math.min(100, Math.round(hit.score * 100)));
+    const why = hit.why.map((w) => w.literal ? `<strong>${escapeHtml(w.stem)}</strong>` : escapeHtml(w.stem)).join(' · ');
+    return `<article class="fd-card">
+      <div class="fd-card-head"><span class="fd-ref">${escapeHtml(formatReference(hit.book, hit.chapter, hit.verse))}</span>
+        <span class="fd-score">${pct}%</span></div>
+      <div class="fd-track"><div class="fd-fill" style="width:${pct}%"></div></div>
+      <p class="fd-verse">“${escapeHtml(hit.text)}” <span class="fd-muted">(ARC)</span></p>
+      <p class="fd-muted">Por que este resultado? Termos próximos no índice: ${why || '—'} ${seloBadge('Inferência')}</p>
+      <div class="fd-row"><button type="button" class="fd-btn small ghost" data-fd-open="${hit.book}:${hit.chapter}:${hit.verse}">Abrir passagem</button></div>
+    </article>`;
+  }
+
+  function citacaoCard(hit, idx) {
     const pct = Math.max(0, Math.min(100, Math.round(hit.score * 100)));
     const key = `${hit.book}:${hit.chapter}:${hit.verse}`;
     const chain = state.chains[key];
@@ -354,52 +309,95 @@ export function renderCitacaoDisfarcadaTab(container, opts = {}) {
       </div>${chainHtml}</article>`;
   }
 
-  function render() {
-    const r = state.result;
+  function sentidoBody() {
+    const r = state.sentido;
+    if (state.error) return `<p class="fd-muted">${escapeHtml(state.error)}</p>`;
+    if (state.busy) return '<p class="fd-muted">Comparando o sentido da frase com os 31.105 versículos da ARC, tudo no aparelho…</p>';
+    if (!r) return `<p class="fd-muted">Escreva a ideia com as suas palavras — não precisa ser a palavra exata do texto.
+      Exemplos: “Deus consola quem sofre injustamente”, “God comforts those who suffer”, “perdón de los pecados por la fe”.</p>`;
+    if (!r.used.length) return `<p class="fd-muted">Nenhum termo da frase está no índice da ARC (${escapeHtml(r.unknown.join(', '))}). Tente outras palavras.</p>`;
+    const used = r.used.map((u) => u.traduzido ? `${escapeHtml(u.termo)} → ${escapeHtml(u.traduzido)}` : escapeHtml(u.termo)).join(' · ');
+    let body = `<p class="fd-muted">Termos usados: ${used}${r.unknown.length ? ` · fora do índice: ${escapeHtml(r.unknown.join(', '))}` : ''}.
+      Proximidade calculada por modelo local (LSA sobre a ARC) — indica onde olhar, não prova que a passagem “fala disso”. ${seloBadge('Modelo')}</p>
+      <div class="fd-grid">${r.hits.slice(0, state.visibleSentido).map(sentidoCard).join('')}</div>
+      ${state.visibleSentido < r.hits.length ? buildAutoLoadSentinelHtml({ id: 'fd-sentido-sentinel' })
+        : `<p class="fd-muted fd-end">Fim da lista — ${r.hits.length} de ${r.hits.length} passagem(ns).</p>`}`;
+    if (state.extra) {
+      const items = state.extra.items.slice(0, 25);
+      body += `<details class="fd-group"><summary><span>${state.extra.kind === 'comentarios' ? 'Comentários' : 'Biblioteca'} pelos termos expandidos</span><span>${items.length}</span></summary>
+        <div class="fd-group-body"><p class="fd-muted">Busca literal pelos termos “${escapeHtml(state.extra.terms)}” nos módulos instalados; o sentido foi calculado na ARC. ${seloBadge('Inferência')}</p>
+        ${items.length ? items.map((it) => `<article class="fd-card"><div class="fd-ref">${escapeHtml(it.title || it.moduleTitle || it.abbr || formatReference(it.book || 1, it.chapter || 1, it.fromVerse || it.verse || 1))}</div>
+          <p class="fd-snip">${escapeHtml(String(it.snippet || it.text || it.data || '').replace(/<[^>]*>/g, ' ').slice(0, 320))}</p></article>`).join('')
+          : '<p class="fd-muted">Nenhum resultado literal com esses termos nos módulos consultados.</p>'}
+        </div></details>`;
+    }
+    return body;
+  }
+
+  function citacaoBody() {
+    const r = state.citacao;
     let body = '';
     if (state.error) body = `<p class="fd-muted">${escapeHtml(state.error)}</p>`;
     else if (state.busy) body = '<p class="fd-muted">Comparando o trecho com os 31.105 versículos da ARC (literal + sentido)…</p>';
     else if (!r) body = '<p class="fd-muted">Cole o trecho e toque em Identificar citação. Candidatas vêm ordenadas por proximidade, com a prova literal e semântica ao lado.</p>';
     else if (!r.hits.length) body = '<p class="fd-muted">Nenhuma candidata acima do limiar. O trecho pode ser paráfrase distante ou não bíblico.</p>';
     else body = `<p class="fd-muted">${r.hits.length} candidata(s). <strong>Fato</strong> só com correspondência literal verificável; o resto é <strong>Inferência</strong> com escore. Confirmar grava nota ligada às duas pontas.</p>
-      <div class="fd-grid">${r.hits.slice(0, state.visible).map(hitCard).join('')}</div>
-      ${state.visible < r.hits.length ? buildAutoLoadSentinelHtml({ id: 'fd-citacao-sentinel' })
+      <div class="fd-grid">${r.hits.slice(0, state.visibleCitacao).map(citacaoCard).join('')}</div>
+      ${state.visibleCitacao < r.hits.length ? buildAutoLoadSentinelHtml({ id: 'fd-citacao-sentinel' })
         : `<p class="fd-muted fd-end">Fim da lista — ${r.hits.length} de ${r.hits.length} candidata(s).</p>`}`;
     const confirmedHtml = state.confirmed.length ? `<details class="fd-group"><summary><span>Citações confirmadas</span><span>${state.confirmed.length}</span></summary>
       <div class="fd-group-body">${state.confirmed.map((c) => `<article class="fd-card">
         <div class="fd-ref">${escapeHtml(c.ref)} ${seloBadge(c.selo)}</div>
         <p class="fd-snip">“${escapeHtml(c.trecho)}”</p></article>`).join('')}</div></details>` : '';
+    return body + confirmedHtml;
+  }
+
+  function render() {
     container.innerHTML = `<div class="fd-wrap">
-      <section class="vs-card"><div class="vs-card-head"><span class="vs-card-title">Citação Disfarçada</span></div>
+      <section class="vs-card"><div class="vs-card-head"><span class="vs-card-title">Sentido e Citação</span></div>
         ${opts.docked ? '' : controlsHtml()}
-        <p class="fd-muted" style="margin-top:8px;">Reconhece citação ou eco bíblico sem referência e reconstrói a cadeia pelas referências cruzadas (OpenBible).</p>
-      </section>${body}${confirmedHtml}</div>`;
+        <p class="fd-muted" style="margin-top:8px;">${isCitacao()
+          ? 'Reconhece citação ou eco bíblico sem referência e reconstrói a cadeia pelas referências cruzadas (OpenBible).'
+          : 'Offline e auditável: índice LSA da ARC no módulo Fundação Semântica; nenhuma resposta é escrita por IA, só passagens ordenadas com a prova.'}</p>
+      </section>
+      ${isCitacao() ? citacaoBody() : sentidoBody()}</div>`;
     bindControls(container);
     container.querySelectorAll('[data-fd-open]').forEach((btn) => btn.addEventListener('click', () => {
       const [book, chapter, verse] = btn.getAttribute('data-fd-open').split(':').map(Number);
       if (typeof opts.onNavigateVerse === 'function') opts.onNavigateVerse({ book, chapter, verse });
     }));
     container.querySelectorAll('[data-fd-chain]').forEach((btn) => btn.addEventListener('click', () => {
-      loadChain(state.result.hits[Number(btn.getAttribute('data-fd-chain'))]);
+      loadChain(state.citacao.hits[Number(btn.getAttribute('data-fd-chain'))]);
     }));
     container.querySelectorAll('[data-fd-confirm]').forEach((btn) => btn.addEventListener('click', () => {
-      confirmHit(state.result.hits[Number(btn.getAttribute('data-fd-confirm'))]);
+      confirmHit(state.citacao.hits[Number(btn.getAttribute('data-fd-confirm'))]);
     }));
     container.querySelectorAll('[data-fd-discard]').forEach((btn) => btn.addEventListener('click', () => {
-      state.result.hits.splice(Number(btn.getAttribute('data-fd-discard')), 1);
+      state.citacao.hits.splice(Number(btn.getAttribute('data-fd-discard')), 1);
       render();
     }));
-    const sentinel = container.querySelector('#fd-citacao-sentinel');
-    if (sentinel) bindAutoLoadSentinel(container, '#fd-citacao-sentinel', () => { state.visible += 12; render(); });
+    const sentinel = container.querySelector('#fd-sentido-sentinel, #fd-citacao-sentinel');
+    if (sentinel) bindAutoLoadSentinel(container, `#${sentinel.id}`, () => {
+      if (isCitacao()) state.visibleCitacao += 12; else state.visibleSentido += 20;
+      render();
+    });
     if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
   }
 
-  topControls(opts, () => 'Citação Disfarçada', controlsHtml, bindControls,
-    () => { clearFundacaoSemanticaCache(); state.result = null; render(); });
+  topControls(opts, () => 'Sentido e Citação', controlsHtml, bindControls,
+    () => { clearFundacaoSemanticaCache(); state.sentido = null; state.citacao = null; render(); });
   const cleanupGate = mountEbAppGate(container, 'fundacao-semantica',
     async () => { await loadFundacaoSemantica(); },
     () => { render(); return () => {}; });
   return () => { destroyed = true; if (typeof cleanupGate === 'function') cleanupGate(); };
+}
+
+// Atalhos antigos: abrem a tela unida já no modo certo.
+export function renderBuscaSentidoTab(container, opts = {}) {
+  return renderSentidoCitacaoTab(container, { ...opts, initialMode: 'sentido' });
+}
+export function renderCitacaoDisfarcadaTab(container, opts = {}) {
+  return renderSentidoCitacaoTab(container, { ...opts, initialMode: 'citacao' });
 }
 
 // ---------- 1. Grafo de conhecimento pessoal vivo ----------
