@@ -90,12 +90,20 @@
     .gb-preflight-report{position:fixed;inset:0;z-index:2147482000;
       background:rgba(10,16,28,.55);display:flex;align-items:center;justify-content:center;padding:20px}
     .gb-preflight-card{background:#fff;color:#162030;max-width:640px;width:100%;
-      max-height:86vh;overflow:auto;border-radius:14px;padding:20px 22px;
+      max-height:86vh;display:flex;flex-direction:column;border-radius:14px;
       font:15px/1.5 system-ui,sans-serif;box-shadow:0 18px 50px rgba(0,0,0,.35)}
+    .gb-preflight-scroll{overflow:auto;padding:20px 22px 8px}
     .gb-preflight-card h2{margin:0 0 8px;font-size:19px}
     .gb-preflight-card ul{margin:10px 0;padding-left:20px}
     .gb-preflight-card li{margin:6px 0;overflow-wrap:anywhere}
-    .gb-preflight-actions{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px}
+    .gb-preflight-group{border:1px solid #d7e0ec;border-radius:10px;padding:10px 12px;margin:10px 0}
+    .gb-preflight-group summary{cursor:pointer;font-weight:700;display:flex;
+      justify-content:space-between;gap:10px;list-style:none}
+    .gb-preflight-group summary::-webkit-details-marker{display:none}
+    .gb-preflight-group p{margin:8px 0 2px;overflow-wrap:anywhere}
+    .gb-preflight-actions{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;
+      padding:12px 22px 18px;border-top:1px solid #e3eaf2;background:#fff;
+      border-radius:0 0 14px 14px}
     .gb-preflight-actions button{border:1px solid #b9c4d6;background:#f2f5fa;color:#162030;
       border-radius:999px;padding:9px 18px;font:inherit;cursor:pointer}
   </style>

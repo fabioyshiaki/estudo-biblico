@@ -286,17 +286,37 @@ function showPreflightReport(problems, onRetry) {
   const esc = (s) => String(s || '')
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-  const items = problems.map((p) => (
+  // Proposta 1 da auditoria de frontend (Fabio aprovou em 19/12/2026):
+  // módulo ausente não repete o parágrafo de instalação por item. A
+  // instrução aparece uma vez, os nomes ficam agrupados e recolhíveis,
+  // e os botões ficam fixos no rodapé do cartão.
+  const isMissingModule = (p) => /EstudoBiblico\/Download/.test(String(p.reason || ''))
+    && /^(Falta |Foi encontrado o arquivo |O arquivo |O módulo )/.test(String(p.reason || ''));
+  const missing = problems.filter(isMissingModule);
+  const others = problems.filter((p) => !isMissingModule(p));
+  const missingNames = missing.map((p) => String(p.name || '').replace(/^Módulo /, ''));
+  const missingHtml = missing.length ? `
+      <p><strong>${missing.length} aviso(s)</strong>: faltam módulos no tablet.</p>
+      <p>Para instalar qualquer um: baixe o arquivo na conversa, mova para
+        <strong>EstudoBiblico/Download</strong> e abra o aplicativo.</p>
+      <details class="gb-preflight-group">
+        <summary>Módulos faltando <span>${missing.length} ▾</span></summary>
+        <p>${missingNames.map(esc).join(' · ')}</p>
+      </details>` : '';
+  const items = others.map((p) => (
     `<li><strong>${esc(p.name)}</strong> — ${esc(p.reason)}</li>`
   )).join('');
   box.innerHTML = `
     <div class="gb-preflight-card">
-      <h2>Verificação de abertura</h2>
-      <p>${errors.length ? `${errors.length} erro(s)` : 'Nenhum erro'}`
+      <div class="gb-preflight-scroll">
+        <h2>Verificação de abertura</h2>
+        <p>${errors.length ? `${errors.length} erro(s)` : 'Nenhum erro'}`
     + `${warnings.length ? ` e ${warnings.length} aviso(s)` : ''} `
     + `ao testar as funções e pré-carregar os recursos:</p>
-      <ul>${items}</ul>
-      <p data-gb-copy-status role="status" style="min-height:1.2em;margin:8px 0 0"></p>
+        ${missingHtml}
+        ${items ? `<ul>${items}</ul>` : ''}
+        <p data-gb-copy-status role="status" style="min-height:1.2em;margin:8px 0 0"></p>
+      </div>
       <div class="gb-preflight-actions">
         <button type="button" data-gb-copy>Copiar</button>
         <button type="button" data-gb-retry>Tentar de novo</button>
@@ -313,7 +333,12 @@ function showPreflightReport(problems, onRetry) {
     `${errors.length ? `${errors.length} erro(s)` : 'Nenhum erro'}`
       + `${warnings.length ? ` e ${warnings.length} aviso(s)` : ''} `
       + 'ao testar as funções e pré-carregar os recursos:',
-    ...problems.map((p) => `- ${p.name} — ${p.reason}`)
+    ...(missing.length ? [
+      `${missing.length} módulo(s) faltando no tablet. Para instalar qualquer um: `
+        + 'baixe o arquivo na conversa, mova para EstudoBiblico/Download e abra o aplicativo.',
+      `Módulos faltando: ${missingNames.join(' · ')}`
+    ] : []),
+    ...others.map((p) => `- ${p.name} — ${p.reason}`)
   ].join('\n');
   const copyBtn = box.querySelector('[data-gb-copy]');
   const copyStatus = box.querySelector('[data-gb-copy-status]');
