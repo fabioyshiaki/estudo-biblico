@@ -236,11 +236,15 @@ button[class*="chip"].mac-tok-chip.is-part-hl:not([class*="danger"]):not([class*
   width: auto !important;
   flex: 0 1 auto;
 }
-/* Campo de busca e seleção acompanham o formato, sem crescer. */
-input[type="search"],
+/* Campo de busca e seleção acompanham o formato, sem crescer.
+   Escopado no lote A15b (19/12/2026): o seletor global vazava para
+   o Editor de Texto (.we-select/.we-field têm raio próprio de 6px
+   em word-editor.css) e para o Tradutor de Ferramentas
+   (.tdt-select); esses voltam ao desenho da própria tela. */
+input[type="search"]:not(.we-field),
 .lib-search-input,
 .nav-loc-search-input,
-select {
+select:not(.we-select):not(.we-field):not(.tdt-select) {
   border-radius: 999px !important;
   box-shadow: none !important;
 }

@@ -146,7 +146,7 @@ function buildParallelsFlowSvgHtml(events, selectedIdx) {
 
   return `
     <div class="vs-harm-flow-stage">
-      <svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:560px;height:auto;display:block;user-select:none;" role="img" aria-label="Visualizador de Paralelos dos Evangelhos">
+      <svg class="vs-svg-texto-legivel" viewBox="0 0 ${W} ${H}" style="width:100%;min-width:560px;height:auto;display:block;user-select:none;" role="img" aria-label="Visualizador de Paralelos dos Evangelhos">
         ${GOSPEL_META.map((g) => `
           <text x="${LANE_X[g.key]}" y="16" text-anchor="middle" font-size="11" font-weight="900" fill="${g.color}">${g.abbr}</text>
           <line x1="${LANE_X[g.key]}" y1="22" x2="${LANE_X[g.key]}" y2="${H - 10}" stroke="${g.color}" stroke-opacity="0.12" stroke-width="1"></line>

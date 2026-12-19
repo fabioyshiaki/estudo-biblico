@@ -579,8 +579,14 @@ html[data-theme] body .ai-graph-stage {
    6. REFORÇO DE LEGIBILIDADE (HARMONIA, TRADUÇÕES, COMPARAR, LINHA DO TEMPO, FOTOS)
    =========================== */
 
-/* Harmonia — Fluxo Paralelo SVG (amplia texto sem afetar roda de Festas, grafo radial nem a planta de Casa e Cotidiano, cujo viewBox é 100x70 e 13.8px viraria rótulo gigante) */
-html[data-theme] body #vs-body svg:not([aria-label*="Calendário"]):not([aria-label*="radial"]):not([aria-label*="Arcos"]):not([aria-label*="Planta esquemática"]) text {
+/* Harmonia — Fluxo Paralelo SVG (lote A15b, 19/12/2026): a regra
+   antiga era uma lista negra por aria-label e atingia qualquer SVG
+   novo do Estúdio Visual (grafos, Sankey, Templo, mapas), forçando
+   13.8px em rótulos desenhados noutra escala. Agora só o SVG que
+   pede explicitamente, com a classe vs-svg-texto-legivel (hoje o
+   fluxo paralelo da Harmonia); os demais voltam ao tamanho que o
+   próprio desenho declarou. */
+html[data-theme] body #vs-body svg.vs-svg-texto-legivel text {
   font-size: 13.8px !important;
 }
 
@@ -598,7 +604,11 @@ html[data-theme] body #vs-body article strong {
   font-size: 15.5px !important;
 }
 
-html[data-theme] body #vs-body article div {
+/* Só o texto corrido sem classe nem tamanho próprio (lote A15b):
+   subtítulo, selo e metadado com classe (fd-ref, badges etc.) ou
+   font-size inline mantêm o tamanho que a tela declarou, em vez de
+   serem esmagados para 14.5px. */
+html[data-theme] body #vs-body article div:not([class]):not([style*="font-size"]) {
   font-size: 14.5px !important;
   line-height: 1.54 !important;
 }
