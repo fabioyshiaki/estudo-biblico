@@ -75,13 +75,6 @@ let imageRenderSeq = 0;
 let loadingTimer = null;
 let readerEventsBound = false;
 
-let selectionBarEl = null;
-let selectionHandlers = {
-  onLookup: null,
-  onLookupAll: null
-};
-let currentSelectedText = '';
-
 function clearPendingLoadingTimer() {
   if (loadingTimer !== null) {
     window.clearTimeout(loadingTimer);
@@ -1990,82 +1983,6 @@ export async function openActiveDictionaryTerms() {
   });
 
   await loadInitialWindow('');
-}
-
-function hideSelectionBar() {
-  currentSelectedText = '';
-  if (selectionBarEl) {
-    selectionBarEl.classList.add('hidden');
-  }
-}
-
-function ensureSelectionBar() {
-  if (selectionBarEl) return selectionBarEl;
-  const bar = document.createElement('div');
-  bar.id = 'selection-lookup-bar';
-  bar.className = 'selection-lookup-bar hidden';
-  bar.setAttribute('data-bref-skip', '1');
-  bar.innerHTML = `
-    <button type="button" class="selection-lookup-btn" id="sel-btn-lookup">Dicionário</button>
-    <button type="button" class="selection-lookup-btn" id="sel-btn-lookup-all">Todos os dic.</button>
-  `;
-  document.body.appendChild(bar);
-
-  bar.querySelector('#sel-btn-lookup')?.addEventListener('click', () => {
-    const term = currentSelectedText;
-    hideSelectionBar();
-    if (term && typeof selectionHandlers.onLookup === 'function') {
-      selectionHandlers.onLookup(term);
-    }
-  });
-
-  bar.querySelector('#sel-btn-lookup-all')?.addEventListener('click', () => {
-    const term = currentSelectedText;
-    hideSelectionBar();
-    if (term && typeof selectionHandlers.onLookupAll === 'function') {
-      selectionHandlers.onLookupAll(term);
-    }
-  });
-
-  selectionBarEl = bar;
-  return bar;
-}
-
-export function initSelectionLookupBar(opts = {}) {
-  selectionHandlers = { ...selectionHandlers, ...opts };
-  const bar = ensureSelectionBar();
-
-  document.addEventListener('selectionchange', () => {
-    const sel = window.getSelection ? window.getSelection() : null;
-    const txt = sel && !sel.isCollapsed ? String(sel.toString() || '').trim() : '';
-    if (!txt || txt.length > 60) {
-      hideSelectionBar();
-      return;
-    }
-
-    const range = sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
-    const commonNode = range ? range.commonAncestorContainer : sel.anchorNode;
-    const commonEl = commonNode && commonNode.nodeType === 1
-      ? commonNode
-      : (commonNode && commonNode.parentElement);
-
-    if (commonEl && commonEl.closest('#exegesis-overlay, [data-no-lookup-bar="1"]')) {
-      hideSelectionBar();
-      return;
-    }
-
-    currentSelectedText = txt;
-    const rect = range ? range.getBoundingClientRect() : null;
-    if (!rect || (!rect.width && !rect.height)) {
-      hideSelectionBar();
-      return;
-    }
-    const top = Math.max(54, Math.round(rect.top - 44));
-    const left = Math.max(8, Math.min(window.innerWidth - 180, Math.round(rect.left)));
-    bar.style.top = `${top}px`;
-    bar.style.left = `${left}px`;
-    bar.classList.remove('hidden');
-  });
 }
 
 function bindReaderEvents() {
