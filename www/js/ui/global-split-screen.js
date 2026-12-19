@@ -52,6 +52,7 @@
 const RATIO_KEY = 'estudo_biblico_split_ratio_v1';
 const STATE_KEY = 'estudo_biblico_split_state_v1';
 const PANE_NAME = 'eb-split-pane';
+const SYNC_LOCK_KEY = 'estudo_biblico_split_sync_lock_v1';
 
 let frameEl = null;
 let dividerEl = null;
@@ -59,7 +60,89 @@ let active = false;
 let swapped = false;
 let ratio = 0.5;
 let frameLoadedOnce = false;
-let paneSplitState = { active: false, swapped: false };
+let paneSplitState = { active: false, swapped: false, syncLocked: false };
+let syncLocked = false;
+let suppressNextSyncUntil = 0;
+
+function loadSyncLock() {
+  try { syncLocked = window.localStorage.getItem(SYNC_LOCK_KEY) === '1'; }
+  catch (err) { syncLocked = false; }
+  return syncLocked;
+}
+
+export function isSplitSyncLocked() {
+  // O armazenamento é compartilhado entre os lados: leitura direta
+  // enxerga o cadeado na hora, mesmo antes da mensagem chegar.
+  try { return window.localStorage.getItem(SYNC_LOCK_KEY) === '1'; }
+  catch (err) { return Boolean(syncLocked || paneSplitState.syncLocked); }
+}
+
+export function setSplitSyncLocked(next) {
+  syncLocked = Boolean(next);
+  try { window.localStorage.setItem(SYNC_LOCK_KEY, syncLocked ? '1' : '0'); }
+  catch (err) { /* preferência opcional; estado vai por mensagem */ }
+  refreshSyncButton();
+  if (!isInsideSplitPane()) publishSplitState();
+  window.dispatchEvent(new CustomEvent('app:split-sync-lock-changed', {
+    detail: { syncLocked }
+  }));
+  return syncLocked;
+}
+
+function refreshSyncButton() {
+  const btn = dividerEl?.querySelector('[data-eb-split-sync]');
+  if (!btn) return;
+  const locked = isSplitSyncLocked();
+  btn.classList.toggle('is-active', locked);
+  btn.setAttribute('aria-pressed', locked ? 'true' : 'false');
+  btn.title = locked
+    ? 'Passagem sincronizada entre os dois lados (toque para destravar)'
+    : 'Sincronizar passagem entre os dois lados';
+  btn.setAttribute('aria-label', btn.title);
+  const shackle = btn.querySelector('[data-eb-lock-shackle]');
+  if (shackle) shackle.setAttribute('d', locked
+    ? 'M8 11V8a4 4 0 0 1 8 0v3'
+    : 'M8 11V8a4 4 0 0 1 7.8-1.2');
+}
+
+/**
+ * N27 — envia a passagem ao outro lado quando o cadeado está ligado.
+ * Anti-loop: quem acabou de receber uma passagem sincronizada fica
+ * 400 ms sem reenviar (suppressNextSyncUntil), então os dois lados
+ * nunca ficam se respondendo.
+ */
+export function broadcastSplitPassage({ book, chapter, verse } = {}) {
+  const b = Number(book) || 0; const c = Number(chapter) || 0;
+  const v = Number(verse) > 0 ? Number(verse) : 1;
+  if (!b || !c) return false;
+  if (!isSplitSyncLocked()) return false;
+  if (!active && !isInsideSplitPane()) return false;
+  if (Date.now() < suppressNextSyncUntil) return false;
+  const message = { type: 'eb-split-sync-passage', book: b, chapter: c, verse: v, ts: Date.now() };
+  try {
+    if (isInsideSplitPane()) {
+      window.parent.postMessage(message, window.location.origin);
+      return true;
+    }
+    if (frameEl && frameEl.contentWindow) {
+      frameEl.contentWindow.postMessage(message, window.location.origin);
+      return true;
+    }
+  } catch (err) { /* outro lado ainda carregando */ }
+  return false;
+}
+
+function receiveSplitPassage(data) {
+  if (!data || typeof data !== 'object') return;
+  const book = Number(data.book) || 0;
+  const chapter = Number(data.chapter) || 0;
+  const verse = Number(data.verse) > 0 ? Number(data.verse) : 1;
+  if (!book || !chapter) return;
+  suppressNextSyncUntil = Date.now() + 400;
+  window.dispatchEvent(new CustomEvent('app:split-sync-passage', {
+    detail: { book, chapter, verse }
+  }));
+}
 
 function isInsideSplitPane() {
   try {
@@ -167,7 +250,7 @@ function publishSplitState() {
   // O segundo lado precisa saber se está em cima/esquerda ou embaixo/
   // direita para a regra de abertura (clique em cima/esquerda abre no
   // outro painel; clique embaixo/direita muda o próprio painel).
-  paneSplitState = { active, swapped };
+  paneSplitState = { active, swapped, syncLocked: isSplitSyncLocked() };
   try {
     window.localStorage.setItem(STATE_KEY, JSON.stringify(paneSplitState));
   } catch (err) { /* estado também vai por postMessage */ }
@@ -184,7 +267,7 @@ function readSplitState() {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
-        paneSplitState = { active: Boolean(parsed.active), swapped: Boolean(parsed.swapped) };
+        paneSplitState = { active: Boolean(parsed.active), swapped: Boolean(parsed.swapped), syncLocked: Boolean(parsed.syncLocked) };
       }
     }
   } catch (err) { /* usa o último estado recebido por mensagem */ }
@@ -272,6 +355,9 @@ function ensureDivider() {
   dividerEl.setAttribute('aria-label', 'Divisor da tela. Arraste para ajustar a proporção.');
   dividerEl.innerHTML = `
     <span class="eb-split-grip" aria-hidden="true"></span>
+    <button type="button" class="eb-split-divider-btn" data-eb-split-sync aria-pressed="false"
+      aria-label="Sincronizar passagem entre os dois lados"
+      title="Sincronizar passagem entre os dois lados"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path data-eb-lock-shackle d="M8 11V8a4 4 0 0 1 7.8-1.2"/><rect x="5" y="11" width="14" height="9" rx="2"/></svg></button>
     <button type="button" class="eb-split-divider-btn" data-eb-split-swap
       aria-label="Trocar os lados" title="Trocar os lados">⇄</button>
     <button type="button" class="eb-split-divider-btn" data-eb-split-close
@@ -279,6 +365,11 @@ function ensureDivider() {
   `;
   document.documentElement.appendChild(dividerEl);
 
+  dividerEl.querySelector('[data-eb-split-sync]').addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    setSplitSyncLocked(!isSplitSyncLocked());
+  });
+  refreshSyncButton();
   dividerEl.querySelector('[data-eb-split-close]').addEventListener('click', (ev) => {
     ev.stopPropagation();
     setSplitActive(false);
@@ -354,7 +445,9 @@ export function initGlobalSplitScreen() {
       if (ev.origin !== window.location.origin) return;
       if (!ev.data || typeof ev.data !== 'object') return;
       if (ev.data.type === 'eb-split-state') {
-        paneSplitState = { active: Boolean(ev.data.active), swapped: Boolean(ev.data.swapped) };
+        paneSplitState = { active: Boolean(ev.data.active), swapped: Boolean(ev.data.swapped), syncLocked: Boolean(ev.data.syncLocked) };
+      } else if (ev.data.type === 'eb-split-sync-passage') {
+        receiveSplitPassage(ev.data);
       } else if (ev.data.type === 'eb-split-open-resource-menu') {
         document.getElementById('btn-main-menu')?.click();
       } else if (ev.data.type === 'eb-open-resource') {
@@ -367,6 +460,7 @@ export function initGlobalSplitScreen() {
   }
 
   loadRatio();
+  loadSyncLock();
   watchOverlays();
 
   let resizeTimer = 0;
@@ -387,6 +481,8 @@ export function initGlobalSplitScreen() {
       window.dispatchEvent(new CustomEvent('app:open-resource-here', {
         detail: { kind: ev.data.kind, payload: ev.data.payload || {} }
       }));
+    } else if (ev.data && ev.data.type === 'eb-split-sync-passage') {
+      receiveSplitPassage(ev.data);
     }
   });
 

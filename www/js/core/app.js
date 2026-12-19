@@ -238,7 +238,7 @@ import {
   sendSelectedTextToNote,
   sendSelectedTextToStudy
 } from '../ui/selection-notes-helper.js';
-import { initGlobalSplitScreen, isInSplitPane } from '../ui/global-split-screen.js';
+import { initGlobalSplitScreen, isInSplitPane, isSplitSyncLocked, broadcastSplitPassage } from '../ui/global-split-screen.js';
 import { runStartupPreflight, hideSplash } from './preflight.js';
 import { scheduleAppUpdateCheck } from './app-update.js';
 
@@ -2702,6 +2702,49 @@ function bindStateEvents() {
       markCommentarySynced(b, c, v);
       setWorkspaceScroll('commentary', 0);
       renderCommentaryView({ resetScroll: true });
+    }
+  });
+
+  // N27 — Cadeado de sincronização da tela dividida: mudança de
+  // passagem neste lado vai ao outro (anti-loop no módulo da divisão);
+  // passagem recebida atualiza a tela ativa sem trocar de aplicação.
+  const broadcastPassageIfLocked = (loc) => {
+    if (!isSplitSyncLocked()) return;
+    broadcastSplitPassage({
+      book: (loc && loc.book) || store.getState().book,
+      chapter: (loc && loc.chapter) || store.getState().chapter,
+      verse: (loc && loc.verse) || store.getState().verse || 1
+    });
+  };
+  eventBus.on(EVENTS.LOCATION_CHANGED, broadcastPassageIfLocked);
+  eventBus.on(EVENTS.VERSE_CHANGED, broadcastPassageIfLocked);
+  window.addEventListener('app:split-sync-lock-changed', (ev) => {
+    // Ligou o cadeado: o outro lado entra já na passagem deste lado.
+    if (ev && ev.detail && ev.detail.syncLocked) broadcastPassageIfLocked(null);
+  });
+  window.addEventListener('app:split-sync-passage', (ev) => {
+    const d = (ev && ev.detail) || {};
+    const book = Number(d.book) || 0;
+    const chapter = Number(d.chapter) || 0;
+    const verse = Number(d.verse) > 0 ? Number(d.verse) : 1;
+    if (!book || !chapter) return;
+    const cur = store.getState();
+    const sameChapter = cur.book === book && cur.chapter === chapter;
+    if (sameChapter && cur.verse === verse) return;
+    // Bíblia/Comentário: setLocation já redesenha pelo ouvinte acima.
+    // Exegese/Estúdio Visual guardam passagem própria: reabrem a mesma
+    // aplicação (memória restaurada) só quando o capítulo muda, para
+    // não destruir rolagem/estado a cada versículo. Mapas e demais
+    // áreas só atualizam a passagem guardada, sem trocar de tela.
+    store.setLocation(book, chapter, verse);
+    if (sameChapter) return;
+    if (currentWorkspace === 'exegesis') {
+      openExegesisDialog({ book, chapter, verse, restoreMemory: true });
+    } else if (currentWorkspace === 'visual_studio') {
+      openVisualStudioDialog({
+        initialBook: book, initialChapter: chapter, initialVerse: verse,
+        restoreMemory: true
+      });
     }
   });
 
