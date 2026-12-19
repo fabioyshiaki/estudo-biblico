@@ -159,3 +159,9 @@
 }
 
 /* FIM modals.css */
+
+/* UX-4: foco de teclado visível, sem anel no toque */
+.search-input:focus-visible {
+  outline: var(--focus-ring, 2px solid var(--accent));
+  outline-offset: 1px;
+}

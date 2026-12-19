@@ -19,7 +19,7 @@
   --bsearch-hit-fg: inherit;
 }
 
-:root[data-theme="dark"] {
+:root[data-theme="dark"], :root[data-theme-mode="dark"] {
   --bsearch-hit-bg: rgba(235, 179, 52, 0.28);
   --bsearch-hit-fg: #fff4cc;
 }
@@ -389,7 +389,7 @@
   border-radius: 6px;
   background: var(--accent);
   color: var(--accent-text);
-  font-size: 11px;
+  font-size: var(--fs-1, 12px);
   font-weight: 700;
   line-height: 1;
 }
@@ -804,7 +804,7 @@
   background: var(--bg-app);
   border: 1px solid var(--border);
   color: var(--text-muted);
-  font-size: 11.8px;
+  font-size: var(--fs-1, 12px);
   font-weight: 600;
 }
 
@@ -884,4 +884,13 @@
   .ms-kind-tab-count {
     display: none;
   }
+}
+
+/* UX-4: foco de teclado visível, sem anel no toque */
+.ms-line-input:focus-visible,
+.ms-select:focus-visible,
+.ms-limit-input:focus-visible {
+  outline: var(--focus-ring, 2px solid var(--accent));
+  outline-offset: 1px;
+  border-color: var(--accent);
 }
