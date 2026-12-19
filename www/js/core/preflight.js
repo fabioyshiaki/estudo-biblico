@@ -527,6 +527,13 @@ async function runStartupPreflightOnce(hooks) {
       }
     },
     {
+      name: 'Harmonia do AT (catálogo de paralelos)',
+      run: async () => {
+        const mod = await import('../formats/ot-harmony-service.js');
+        mod.otHarmonySelfTest();
+      }
+    },
+    {
       name: 'Fontes e módulos registrados',
       run: async () => {
         if (nativeBridge.isNative()) await nativeBridge.listModules();
