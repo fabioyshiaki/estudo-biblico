@@ -47,6 +47,7 @@ export const VS_TOOLS = Object.freeze([
   { id: 'genealogia-comentarios', label: 'Genealogia dos Comentários', hint: 'Reutilização e linhagens' },
   { id: 'agricultura-calendario', label: 'Agricultura e Calendário', hint: 'Roda do ano produtivo' },
   { id: 'demografia-estimada', label: 'Demografia Estimada', hint: 'Faixas por período' },
+  { id: 'dinheiro-poder-compra', label: 'Dinheiro e Poder de Compra', hint: 'Compra da época, nunca em reais' },
 ]);
 
 function escapeHtml(str) {

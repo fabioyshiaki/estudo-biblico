@@ -1339,7 +1339,19 @@ export function openVerseMeasuresModal({
     `;
   }).join('');
 
-  modal.body.innerHTML = `<div class="bm-modal-list">${combinedHtml}${cardsHtml}</div>`;
+  const hasMoney = hits.some((h) => h.category === 'money');
+  const moneyButtonHtml = hasMoney
+    ? '<button type="button" id="bm-open-money" style="display:block;width:100%;padding:10px 14px;margin:0 0 10px;border:1px solid var(--border);border-radius:999px;background:transparent;color:var(--accent);font-weight:700;cursor:pointer;">Poder de compra na época (Dinheiro e Poder de Compra)</button>'
+    : '';
+  modal.body.innerHTML = `<div class="bm-modal-list">${combinedHtml}${moneyButtonHtml}${cardsHtml}</div>`;
+  const moneyBtn = modal.body.querySelector('#bm-open-money');
+  if (moneyBtn) {
+    moneyBtn.addEventListener('click', () => {
+      window.dispatchEvent(new CustomEvent('app:open-visual-studio', {
+        detail: { initialTab: 'dinheiro-poder-compra' }
+      }));
+    });
+  }
 
   modal.body.querySelectorAll('[data-bm-qty-idx]').forEach((inp) => {
     inp.addEventListener('input', () => {
