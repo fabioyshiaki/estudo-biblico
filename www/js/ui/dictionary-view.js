@@ -38,6 +38,7 @@ import { resolveDictionaryImageUrl } from '../formats/media-cache.js';
 import { ensureCompanionStyles } from '../formats/companion-dicts.js';
 import { openModalShell, closeModal } from './nav-modal.js';
 import { appLogger } from '../core/logger.js';
+import { sanitizeHtmlAllowlist } from './word-editor/word-engine.js';
 
 const LOADING_DEBOUNCE_MS = 160;
 const TERMS_PAGE_SIZE = 80;
@@ -463,6 +464,9 @@ function formatFsFallbackHtml(fsCode, sourceModulePath) {
   `;
 }
 
+// HTML de dicionário interno é conteúdo de módulo não confiável:
+// entra cru aqui e é sanitizado por allowlist na renderização
+// (renderEntry), mantendo negrito/itálico/links de referência.
 function mapInternalRow(row, modulePath, fallbackWord = '') {
   if (!row) return null;
   const word = String(row.word || row.WORD || fallbackWord).trim();
@@ -885,7 +889,7 @@ function renderEntry({ resetScroll = true } = {}) {
         <h1 class="dict-entry-word">${escapeHtml(currentEntry.word || '')}</h1>
         ${mappedLine}
       </header>
-      <div class="dict-entry-body"${dirAttr}>${currentEntry.html || ''}</div>
+      <div class="dict-entry-body"${dirAttr}>${sanitizeHtmlAllowlist(currentEntry.html || '')}</div>
     </article>
   `;
 

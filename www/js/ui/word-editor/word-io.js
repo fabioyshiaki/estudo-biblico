@@ -9,6 +9,7 @@ import {
   stripHtmlToPlain,
   triggerFileDownload
 } from '../exegesis-study-export.js';
+import { sanitizeHtmlAllowlist } from './word-engine.js';
 
 export const RICH_STUDIES_KEY = 'estudo_biblico_exegesis_studies_rich_v1';
 // Persistência principal dos estudos ricos (lote A4): IndexedDB
@@ -681,7 +682,11 @@ export async function importDocumentFile(file) {
     const tpl = document.createElement('template');
     tpl.innerHTML = text;
     const body = tpl.content.querySelector('main, body');
-    return { title: baseTitle, html: (body ? body.innerHTML : text) || '<p><br></p>' };
+    // Lote A14a: .html importado é arquivo de fora — sanitizar por
+    // allowlist antes de virar documento (script/on*/javascript:
+    // não entram; formatação legítima fica).
+    const imported = sanitizeHtmlAllowlist(body ? body.innerHTML : text);
+    return { title: baseTitle, html: imported || '<p><br></p>' };
   }
   if (ext === 'md' || ext === 'markdown') {
     return { title: baseTitle, html: markdownToHtml(text) };
@@ -785,7 +790,7 @@ export function printOrExportPdf(doc, { onToast = () => {} } = {}) {
   printRoot.innerHTML = `
     <style>${buildPrintCss(doc)}</style>
     ${cfg.headerText ? `<div class="doc-hf">${escapeHtml(cfg.headerText)}</div>` : ''}
-    <div class="ese-print-content">${doc.html || ''}</div>
+    <div class="ese-print-content">${sanitizeHtmlAllowlist(doc.html || '')}</div>
     ${(doc.footnotes || []).length ? `<div class="doc-ft"><strong>Notas de Rodapé</strong><ol>${doc.footnotes.map((f) => `<li>${escapeHtml(f.text)}</li>`).join('')}</ol></div>` : ''}
     ${cfg.footerText ? `<div class="doc-ft">${escapeHtml(cfg.footerText)}</div>` : ''}
   `;

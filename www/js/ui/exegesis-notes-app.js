@@ -24,6 +24,7 @@ import {
 } from './google-cloud-tools-ui.js';
 import { analyzeEntitiesWithCloudNl } from '../ai/google-cloud-services.js';
 import { registerMenuCloser } from './menu-coordinator.js';
+import { sanitizeHtmlAllowlist } from './word-editor/word-engine.js';
 import { openPulpitMode } from './pulpit-mode-view.js';
 
 const LOCAL_NOTES_KEY = 'estudo_biblico_exegesis_simple_notes_v1';
@@ -715,7 +716,7 @@ export function mountExegesisNotesApp({
                 contenteditable="true"
                 spellcheck="true"
                 data-placeholder="Escreva suas anotações aqui..."
-              >${(cur && cur.html) || ''}</div>
+              >${sanitizeHtmlAllowlist((cur && cur.html) || '')}</div>
             </div>
           </div>
 

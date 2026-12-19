@@ -235,24 +235,29 @@ const chapterNativeCache = new Map();
 export function stripHtmlToPlainText(raw) {
   const input = String(raw || '').trim();
   if (!input) return '';
-  const spaced = input
+  // Lote A14a: sem DOM aqui — innerHTML com HTML de módulo
+  // executava onerror e violava a camada (formats/ é puro).
+  // Caminho único de regex/entidades, mesmo resultado em texto.
+  return input
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
     .replace(/<br\s*\/?>/gi, ' ')
-    .replace(/<\/(?:p|div|li|tr|h[1-6])>/gi, ' ');
-  if (typeof document !== 'undefined') {
-    const tmp = document.createElement('div');
-    tmp.innerHTML = spaced;
-    return (tmp.textContent || tmp.innerText || '')
-      .replace(/\s+/g, ' ')
-      .trim();
-  }
-  return spaced
+    .replace(/<\/(?:p|div|li|tr|h[1-6])>/gi, ' ')
     .replace(/<[^>]*>/g, ' ')
     .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
     .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (m, n) => {
+      const code = Number(n);
+      return code > 0 && code < 0x110000 ? String.fromCodePoint(code) : m;
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (m, n) => {
+      const code = parseInt(n, 16);
+      return code > 0 && code < 0x110000 ? String.fromCodePoint(code) : m;
+    })
+    .replace(/&amp;/gi, '&')
     .replace(/\s+/g, ' ')
     .trim();
 }

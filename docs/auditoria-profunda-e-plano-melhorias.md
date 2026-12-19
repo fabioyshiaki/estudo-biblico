@@ -54,7 +54,7 @@
 | 12 | **Onda 2 (P1)** | **`A11`** | Caches LRU & Escala 24.322 Livros (limitar `ebapp`, `media-cache`, `mysword-commentary`, `previewCache` e migrar mapa dividido p/ IDB) | `adapters`, `ui` | 5 | `[x]` | `06cdb68` |
 | 13 | **Onda 2 (P1)** | **`A12`** | Performance do Núcleo & TTS (memoizar `store.js`, otimizar `PREFS_CHANGED`/favorito/`logger.js`, corrigir `stopTts`/`resumeTts` e N29) | `state`, `ui` | 5 | `[x]` | `78e321c` |
 | 14 | **Onda 2 (P1)** | **`A13a`** | Performance & Corridas — Loader coalescido de `verseTextFor`, memoização SRTM/Viewshed e cancelamento em 158 Dics / 226 Coments | `adapters`, `ui` | 5 | `[x]` | `97cdc2f` |
-| 15 | **Onda 2 (P1)** | **`A13b`** | Corridas & Observers — `overlaySeq` Mapas, `timelineSeq` Linha do Tempo, `{ rebuildDropdown: false }` e `createSentinelTracker` | `state`, `ui` | 5 | `[ ]` | — |
+| 15 | **Onda 2 (P1)** | **`A13b`** | Corridas & Observers — `overlaySeq` Mapas, `timelineSeq` Linha do Tempo, `{ rebuildDropdown: false }` e `createSentinelTracker` | `state`, `ui` | 5 | `[x]` | `35353ea` |
 | 16 | **Onda 2 (P1)** | **`A14a`** | Segurança XSS — Sanitizar `innerHTML` em Dicionários internos, Editor de Texto, colagem, Notas ricas e `map-service.js` | `domain`, `adapters`, `ui` | 5 | `[ ]` | — |
 | 17 | **Onda 2 (P1)** | **`A14b`** | Cloud Auth, TTS & Tradutor — Retry 401, clock skew, remover side-effect de `getCloudTtsStatusSnapshot` e corrigir retry 429 do Tradutor | `adapters`, `ui` | 4 | `[ ]` | — |
 | 18 | **Onda 3 (UX/Contratos)** | **`A15a`** | CSS Temas Escuro/Sépia/Midnight/OLED — polaridade `data-theme-mode="dark"` + corrigir 177 hex claros e duplicatas de `ajustes-fabio.css` | `css`, `state` | 4 | `[ ]` | — |

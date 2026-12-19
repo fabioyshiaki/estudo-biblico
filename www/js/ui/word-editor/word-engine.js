@@ -8,6 +8,114 @@
 
 import { escapeHtml } from '../exegesis-study-export.js';
 
+/* ---------- Sanitizador HTML por allowlist (lote A14a) ---------- */
+// HTML de módulo importado, colagem, arquivo .html e nota salva é
+// conteúdo NÃO confiável: pode trazer <script>, onerror,
+// javascript: etc. Este sanitizador mantém a formatação legítima
+// (negrito, itálico, títulos, listas, tabelas, links de referência
+// com data-*, imagens) e remove o que executa ou embute conteúdo:
+// script/style/svg/math/iframe/object/embed/form e afins somem;
+// atributo on* some; URL javascript:/vbscript:/data:text/html
+// some (data:image continua, é imagem do editor). Tag desconhecida
+// é desembrulhada — o texto de dentro fica, nada de conteúdo some.
+// Entrada: string HTML. Saída: string HTML segura para innerHTML.
+const SANITIZE_DROP_TAGS = new Set([
+  'script', 'style', 'svg', 'math', 'iframe', 'object', 'embed',
+  'form', 'input', 'select', 'textarea', 'link', 'meta', 'base',
+  'title', 'frame', 'frameset', 'applet', 'template', 'noscript',
+  'video', 'audio', 'source', 'track', 'canvas', 'map', 'area'
+]);
+const SANITIZE_KEEP_TAGS = new Set([
+  'p', 'br', 'hr', 'div', 'span', 'section', 'article', 'header',
+  'footer', 'main', 'aside', 'nav', 'h1', 'h2', 'h3', 'h4', 'h5',
+  'h6', 'strong', 'b', 'em', 'i', 'u', 's', 'strike', 'sub', 'sup',
+  'small', 'big', 'mark', 'abbr', 'cite', 'q', 'blockquote', 'pre',
+  'code', 'kbd', 'samp', 'var', 'ul', 'ol', 'li', 'dl', 'dt', 'dd',
+  'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'caption',
+  'colgroup', 'col', 'a', 'img', 'figure', 'figcaption', 'details',
+  'summary', 'button', 'ins', 'del', 'font', 'center', 'address',
+  'time', 'wbr', 'ruby', 'rt', 'rp', 'bdi', 'bdo'
+]);
+const SANITIZE_KEEP_ATTRS = new Set([
+  'class', 'id', 'title', 'lang', 'dir', 'style', 'alt', 'width',
+  'height', 'colspan', 'rowspan', 'scope', 'start', 'type', 'value',
+  'name', 'role', 'target', 'rel', 'align', 'valign', 'color',
+  'face', 'size', 'bgcolor', 'border', 'cellpadding', 'cellspacing',
+  'datetime', 'cite', 'open', 'hidden', 'href', 'src'
+]);
+
+function isSafeSanitizedUrl(value, { allowDataImage = false } = {}) {
+  const raw = String(value || '').trim();
+  if (!raw) return false;
+  // Esquema conferido sem espaços/controles: "java\tscript:" não passa.
+  const compact = raw.replace(/[\u0000-\u0020]+/g, '');
+  const schemeMatch = compact.match(/^([a-z][a-z0-9+.-]*):/i);
+  if (!schemeMatch) return true; // relativo, #fragmento, //host
+  const scheme = schemeMatch[1].toLowerCase();
+  if (scheme === 'http' || scheme === 'https' || scheme === 'mailto'
+    || scheme === 'tel' || scheme === 'blob') return true;
+  if (scheme === 'data') {
+    return allowDataImage && /^data:image\/(png|jpe?g|gif|webp|bmp|avif);/i.test(compact);
+  }
+  return false;
+}
+
+function sanitizeStyleAttribute(value) {
+  return String(value || '')
+    .split(';')
+    .map((decl) => decl.trim())
+    .filter((decl) => decl && !/url\s*\(|expression\s*\(|javascript:|-moz-binding|behavior\s*:/i.test(decl))
+    .join('; ');
+}
+
+export function sanitizeHtmlAllowlist(html) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = String(html || '');
+  const walk = (node) => {
+    for (const child of [...node.childNodes]) {
+      if (child.nodeType === 8) { child.remove(); continue; } // comentário
+      if (child.nodeType !== 1) continue;
+      const tag = child.tagName.toLowerCase();
+      if (SANITIZE_DROP_TAGS.has(tag)) { child.remove(); continue; }
+      walk(child);
+      if (!SANITIZE_KEEP_TAGS.has(tag)) {
+        child.replaceWith(...child.childNodes);
+        continue;
+      }
+      for (const attr of [...child.attributes]) {
+        const name = attr.name.toLowerCase();
+        const keep = SANITIZE_KEEP_ATTRS.has(name)
+          || name.startsWith('data-') || name.startsWith('aria-');
+        if (!keep || name.startsWith('on')) {
+          child.removeAttribute(attr.name);
+          continue;
+        }
+        if (name === 'style') {
+          const cleaned = sanitizeStyleAttribute(attr.value);
+          if (cleaned) child.setAttribute('style', cleaned);
+          else child.removeAttribute('style');
+        }
+      }
+      if (tag === 'a') {
+        const href = child.getAttribute('href');
+        if (href !== null && !isSafeSanitizedUrl(href)) child.removeAttribute('href');
+        if (child.getAttribute('target') === '_blank') {
+          child.setAttribute('rel', 'noopener noreferrer');
+        }
+      }
+      if (tag === 'img') {
+        const src = child.getAttribute('src');
+        if (src !== null && !isSafeSanitizedUrl(src, { allowDataImage: true })) {
+          child.removeAttribute('src');
+        }
+        child.removeAttribute('srcset');
+      }
+    }
+  };
+  walk(tpl.content);
+  return tpl.innerHTML;
+}
+
 export const WORD_FONTS = Object.freeze([
   { id: 'Georgia, "Noto Serif", serif', label: 'Georgia (Serifada)' },
   { id: '"Noto Serif", Georgia, serif', label: 'Noto Serif (Grego/Hebraico)' },
@@ -554,9 +662,11 @@ export function createWordEngine(getEditorEl, { onMutate = () => {}, onToast = (
       tpl.innerHTML = html;
       return `<p>${escapeHtml(tpl.content.textContent || '')}</p>`;
     }
+    // Lote A14a: colagem passa pelo sanitizador por allowlist
+    // (antes só script/style/iframe saíam; onerror e javascript:
+    // colados entravam no documento).
     const tpl = document.createElement('template');
-    tpl.innerHTML = html;
-    tpl.content.querySelectorAll('script, style, meta, link, iframe, object').forEach((n) => n.remove());
+    tpl.innerHTML = sanitizeHtmlAllowlist(html);
     if (mode === 'merge') {
       tpl.content.querySelectorAll('*').forEach((el) => {
         el.removeAttribute('class');
