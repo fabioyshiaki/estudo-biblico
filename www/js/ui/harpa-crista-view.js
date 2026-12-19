@@ -29,11 +29,10 @@ import {
   searchHarpaHinos,
   findHarpaCifrada,
   loadHarpaCifra,
-  readHarpaScoreWithAi,
+  readHarpaScoreBySystems,
   resolveHarpaScore
 } from '../formats/harpa-service.js';
 import {
-  normalizeHarpaScoreV2,
   deleteStoredHarpaScore,
   midiToPtName
 } from '../formats/harpa-score-schema.js';
@@ -606,14 +605,28 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
     loadPlayerPrefs();
     if (!score) {
       zone.innerHTML = `
-        <p class="harpa-muted">O aplicativo lê a partitura abaixo com a IA já configurada
-        (Gemini, com a sua chave — a imagem é enviada para a leitura) e guarda as notas
+        <p class="harpa-muted">O aplicativo recorta cada sistema da partitura abaixo
+        neste aparelho e lê sistema a sistema com a IA já configurada
+        (Gemini, com a sua chave — cada faixa é enviada para a leitura) e guarda as notas
         no aparelho: depois, tocar é offline. A leitura é experimental e pode errar
         nota ou ritmo; confira ouvindo com a imagem na tela.</p>
+        <div class="harpa-player-row" role="group" aria-label="Modo de leitura">
+          <span class="harpa-player-label">Leitura</span>
+          <button type="button" class="harpa-pill${viewState.readMode !== 'completo' ? ' is-active' : ''}" data-harpa-read-mode="rapido">Rápida (melodia + baixo)</button>
+          <button type="button" class="harpa-pill${viewState.readMode === 'completo' ? ' is-active' : ''}" data-harpa-read-mode="completo">Completa (4 vozes)</button>
+        </div>
         <div class="harpa-player-row">
           <button type="button" class="harpa-btn is-primary" data-harpa-read="1">Ler partitura com IA e tocar</button>
         </div>
         <p class="harpa-muted" data-harpa-player-msg></p>`;
+      zone.querySelectorAll('[data-harpa-read-mode]').forEach((pill) => {
+        pill.addEventListener('click', () => {
+          viewState.readMode = pill.dataset.harpaReadMode;
+          zone.querySelectorAll('[data-harpa-read-mode]').forEach((p) => {
+            p.classList.toggle('is-active', p === pill);
+          });
+        });
+      });
       zone.querySelector('[data-harpa-read]')?.addEventListener('click', async (ev) => {
         const btn = ev.currentTarget;
         const msg = zone.querySelector('[data-harpa-player-msg]');
@@ -632,12 +645,13 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
           msg.querySelector('[data-harpa-read-cancel]')?.addEventListener('click', () => controller.abort());
         }
         try {
-          const entry = await readHarpaScoreWithAi(hymn.n, hymn.titulo, imagens, {
+          const newScore = await readHarpaScoreBySystems(hymn.n, hymn.titulo, imagens, {
+            modo: viewState.readMode === 'completo' ? 'completo' : 'rapido',
+            letraBlocos,
             signal: controller.signal,
             onStage: (txt) => { stageText = txt; tick(); }
           });
           window.clearInterval(timer);
-          const newScore = normalizeHarpaScoreV2(entry, hymn.n);
           renderPlayer(zone, hymn, imagens, newScore, letraBlocos);
           if (newScore) startPlaying(zone, hymn, newScore);
         } catch (err) {

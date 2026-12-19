@@ -44,7 +44,7 @@ Ao abrir um hino na Harpa Cristã, `resolveHarpaMusic(numero)` procura as notas 
 |---:|---|---|---|---|---|
 | 1 | **`H1`** | Esquema v2 por Compasso + Cache IndexedDB + Leitura `musica-NNN` + Validador Musical | `harpa-score-schema.js`, `harpa-service.js` | `[x]` | H1 (ver estado-atual) |
 | 2 | **`H2`** | Motor WebAudio Profissional (3 Timbres, Lookahead, Pause/Seek/Vozes/Estrofes) + Player Novo | `harpa-audio-engine.js`, `harpa-crista-view.js` | `[x]` | H2 (ver estado-atual) |
-| 3 | **`H3`** | Fatiador Local de Sistemas (`<canvas>`) + Leitura IA por Sistema com Auto-Reparo + Destaque na Partitura | `harpa-score-slicer.js`, `harpa-service.js`, `harpa-crista-view.js` | `[ ]` | — |
+| 3 | **`H3`** | Fatiador Local de Sistemas (`<canvas>`) + Leitura IA por Sistema com Auto-Reparo + Destaque na Partitura | `harpa-score-slicer.js`, `harpa-service.js`, `harpa-crista-view.js` | `[x]` | — |
 | 4 | **`H4`** | Conferência & Correção Manual Nota a Nota + Exportação MIDI (`.mid`) | `harpa-score-editor.js`, `harpa-crista-view.js` | `[ ]` | — |
 | 5 | **`H5`** | Acompanhamento Offline pelas Cifras + Script Python Gerador (`build-harpa-musica.py`) | `harpa-chord-engine.js`, `harpa-crista-view.js`, `scripts/build-harpa-musica.py` | `[ ]` | — |
 

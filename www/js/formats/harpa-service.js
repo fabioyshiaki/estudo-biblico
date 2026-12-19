@@ -23,7 +23,10 @@ import { nativeBridge } from '../bridge/native-bridge.js';
 import { formatMySwordDictionaryData } from './mysword-dictionary.js';
 import {
   normalizeHarpaScoreV2,
-  getStoredHarpaScore
+  getStoredHarpaScore,
+  saveStoredHarpaScore,
+  validateHarpaScore,
+  beatsPerMeasure
 } from './harpa-score-schema.js';
 
 export const HARPA_EBAPP_ID = 'harpa-crista';
@@ -643,6 +646,288 @@ export function playHarpaNotas(entry, { andamento = 0, transposicao = 0, metrono
       ctx.close().catch(() => {});
     }
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* H3 — Leitura por sistema (fatiador local + IA por faixa)           */
+/* ------------------------------------------------------------------ */
+
+const VOICE_FORMAT_EXAMPLE = '"s":[["G4",1],["A4",1]],"b":[["G2",2]]';
+
+function systemPrompt({ numero, titulo, index, total, header, modo, diagnostico }) {
+  const vozes = modo === 'completo'
+    ? 's = soprano (melodia, hastes para cima na clave de sol), '
+      + 'a = contralto (hastes para baixo na clave de sol), '
+      + 't = tenor (hastes para cima na clave de fá), '
+      + 'b = baixo (hastes para baixo na clave de fá). Inclua as quatro vozes.'
+    : 's = soprano (melodia, hastes para cima na clave de sol) e '
+      + 'b = baixo (hastes para baixo na clave de fá). Inclua só s e b.';
+  const contexto = header
+    ? `Contexto já definido pelo primeiro sistema — compasso ${header.compasso}, `
+      + `tonalidade ${header.tonalidade}, armadura ${header.armadura}, `
+      + `andamento ${header.andamento}. Mantenha esse contexto; `
+      + `o compasso anterior terminou com melodia em ${header.ultimaNota || '—'}. `
+    : 'Este é o primeiro sistema: leia também o cabeçalho (compasso, '
+      + 'tonalidade, armadura e andamento impresso; sem andamento impresso, '
+      + 'estime pelo caráter, entre 60 e 100). ';
+  return (
+    `Transcreva o sistema ${index + 1} de ${total} da partitura do hino `
+    + `${numero} (${titulo}) da Harpa Cristã, na imagem a seguir (um sistema `
+    + 'de hinário: clave de sol + clave de fá). Responda SOMENTE com JSON '
+    + 'válido, sem markdown, neste formato: '
+    + '{"andamento":78,"compasso":"4/4","tonalidade":"Sol maior",'
+    + '"armadura":"1 sustenido","anacruseBatidas":0,"compassos":['
+    + `{"secao":"estrofe",${VOICE_FORMAT_EXAMPLE}}]}. `
+    + 'Regras: cada voz é lista de [nota, duração em semínimas]; nota como '
+    + '"G4", "Bb3", "F#4" (dó central = C4) ou "R" para pausa; duração '
+    + 'aceita 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4 (ponto soma metade); '
+    + `${vozes} `
+    + 'Um objeto por compasso, na ordem; a soma das durações de cada voz '
+    + 'tem de fechar o compasso (exceto anacruse no início e o compasso '
+    + 'final complementar); nota ligada entre compassos: reparta a duração '
+    + 'entre os dois compassos; "secao" é "coro" só nos compassos do coro/'
+    + 'refrão (quando houver marcação), senão "estrofe"; repetições: '
+    + 'transcreva só o que está escrito, sem expandir; se não conseguir '
+    + 'ler uma nota, use pausa "R" com a duração dela em vez de inventar. '
+    + contexto
+    + (diagnostico
+      ? `Atenção: a leitura anterior deste sistema teve problema: ${diagnostico} `
+        + 'Releia com cuidado redobrado, conferindo a soma de cada compasso.'
+      : '')
+  );
+}
+
+async function callSystemAi({ prompt, slice, thinkingLevel, signal }) {
+  const { callGeminiGenerateContent } = await import('../ai/gemini-client.js');
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort('timeout'), 45000);
+  const onOuterAbort = () => controller.abort('cancelado');
+  if (signal) {
+    if (signal.aborted) controller.abort('cancelado');
+    else signal.addEventListener('abort', onOuterAbort, { once: true });
+  }
+  try {
+    const res = await callGeminiGenerateContent({
+      modelId: 'gemini-3.8-flash',
+      contents: [{
+        role: 'user',
+        parts: [
+          { text: prompt },
+          { inlineData: { mimeType: slice.mimeType, data: slice.base64 } }
+        ]
+      }],
+      thinkingLevel,
+      maxOutputTokens: 4096,
+      taskKind: 'interactive',
+      callerSource: 'harpa-crista-omr',
+      signal: controller.signal
+    });
+    const text = String((res && res.text) || '');
+    const jsonMatch = text.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) throw new Error('resposta sem JSON');
+    return JSON.parse(jsonMatch[0]);
+  } catch (err) {
+    if (controller.signal.aborted) {
+      const reason = String(controller.signal.reason || '');
+      const e = new Error(reason === 'timeout'
+        ? 'tempo esgotado neste sistema (45s)'
+        : 'Leitura cancelada.');
+      e.cancelled = reason !== 'timeout';
+      throw e;
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timeout);
+    if (signal) signal.removeEventListener('abort', onOuterAbort);
+  }
+}
+
+/**
+ * H3: fatia a partitura em sistemas localmente e lê sistema a
+ * sistema com a IA (faixa nítida, contexto fixo, progresso real,
+ * cancelar imediato). Falha de um sistema não joga fora os demais.
+ * Salva no IndexedDB (origem 'ia_sistema') e devolve o esquema v2.
+ */
+export async function readHarpaScoreBySystems(numero, titulo, imagens, {
+  modo = 'rapido',
+  letraBlocos = null,
+  cifraAcordes = null,
+  onStage = null,
+  signal = null
+} = {}) {
+  const stage = (txt) => { if (typeof onStage === 'function') onStage(txt); };
+  const startedAt = Date.now();
+  const secs = () => Math.round((Date.now() - startedAt) / 1000);
+  stage('Preparando os sistemas da partitura neste aparelho…');
+  const { sliceScoreImagesIntoSystems } = await import('./harpa-score-slicer.js');
+  const slices = await sliceScoreImagesIntoSystems(imagens);
+  if (!slices.length) {
+    throw new Error('Não há imagem de partitura deste hino para ler.');
+  }
+  if (signal && signal.aborted) throw new Error('Leitura cancelada.');
+  const total = slices.length;
+  stage(`Lendo sistema 1 de ${total} (${secs()}s)…`);
+
+  const first = await callSystemAi({
+    prompt: systemPrompt({ numero, titulo, index: 0, total, header: null, modo }),
+    slice: slices[0],
+    thinkingLevel: 'LOW',
+    signal
+  });
+  const header = {
+    andamento: Math.max(30, Math.min(208, Math.round(Number(first.andamento)) || 78)),
+    compasso: String(first.compasso || '4/4').slice(0, 12),
+    tonalidade: String(first.tonalidade || '').slice(0, 40),
+    armadura: String(first.armadura || '').slice(0, 40),
+    anacruseBatidas: Math.max(0, Number(first.anacruseBatidas) || 0),
+    ultimaNota: ''
+  };
+  const lastNoteOf = (compassos) => {
+    const list = Array.isArray(compassos) ? compassos : [];
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const s = list[i] && Array.isArray(list[i].s) ? list[i].s : [];
+      for (let j = s.length - 1; j >= 0; j -= 1) {
+        if (s[j] && s[j][0] && s[j][0] !== 'R') return String(s[j][0]);
+      }
+    }
+    return '';
+  };
+  header.ultimaNota = lastNoteOf(first.compassos);
+
+  const perSystem = new Array(total).fill(null);
+  perSystem[0] = Array.isArray(first.compassos) ? first.compassos : [];
+  const falhas = [];
+  let done = 1;
+  const queue = slices.map((_, i) => i).slice(1);
+  const worker = async () => {
+    while (queue.length) {
+      if (signal && signal.aborted) throw new Error('Leitura cancelada.');
+      const idx = queue.shift();
+      stage(`Lendo sistema ${idx + 1} de ${total} (${secs()}s)…`);
+      try {
+        const res = await callSystemAi({
+          prompt: systemPrompt({
+            numero, titulo, index: idx, total, header, modo
+          }),
+          slice: slices[idx],
+          thinkingLevel: 'LOW',
+          signal
+        });
+        perSystem[idx] = Array.isArray(res.compassos) ? res.compassos : [];
+      } catch (err) {
+        if (err && err.cancelled) throw err;
+        falhas.push({ sistema: idx + 1, motivo: String((err && err.message) || err) });
+        perSystem[idx] = [];
+      }
+      done += 1;
+      if (done < total) stage(`Lidos ${done} de ${total} sistemas (${secs()}s)…`);
+    }
+  };
+  await Promise.all([worker(), worker()]);
+
+  const assemble = (systemsData) => {
+    const compassos = [];
+    const sistemas = [];
+    systemsData.forEach((list, idx) => {
+      const inicio = compassos.length;
+      (list || []).forEach((c) => compassos.push(c));
+      sistemas.push({
+        imgIndex: slices[idx].imgIndex,
+        y0: slices[idx].y0,
+        y1: slices[idx].y1,
+        compassoInicio: inicio,
+        compassoFim: Math.max(inicio, compassos.length - 1)
+      });
+    });
+    return normalizeHarpaScoreV2({
+      v: 2,
+      numero,
+      andamento: header.andamento,
+      compasso: header.compasso,
+      tonalidade: header.tonalidade,
+      armadura: header.armadura,
+      anacruseBatidas: header.anacruseBatidas,
+      compassos,
+      sistemas,
+      origem: 'ia_sistema',
+      fonte: `leitura por IA (Gemini) sistema a sistema, modo ${modo === 'completo' ? 'completo SATB' : 'rápido melodia+baixo'}`,
+      criadoEm: new Date().toISOString()
+    }, numero);
+  };
+
+  let score = assemble(perSystem);
+  if (!score) {
+    throw new Error(
+      'A leitura por sistema achou notas de menos para tocar com confiança. '
+      + (falhas.length ? `Falhas: ${falhas.map((f) => `sistema ${f.sistema} (${f.motivo})`).join('; ')}. ` : '')
+      + 'Confira a partitura na imagem e tente de novo.'
+    );
+  }
+
+  // Auto-reparo cirúrgico: até 2 sistemas com soma errada, relendo
+  // só aquele sistema em MEDIUM com o diagnóstico; substitui
+  // somente se o total de avisos diminuir.
+  try {
+    const per = beatsPerMeasure(score.compasso);
+    const badSystems = [];
+    score.sistemas.forEach((sys, idx) => {
+      for (let ci = sys.compassoInicio; ci <= sys.compassoFim; ci += 1) {
+        const c = score.compassos[ci];
+        if (!c) continue;
+        const sumS = (c.s || []).reduce((acc, n) => acc + n[1], 0);
+        const isPickup = ci === 0 && score.anacruseBatidas > 0;
+        if (!isPickup && Math.abs(sumS - per) > 0.05) {
+          badSystems.push({
+            idx,
+            diagnostico: `o compasso ${c.n} somou ${sumS.toFixed(2).replace('.', ',')} `
+              + `batidas na melodia em vez de ${String(per).replace('.', ',')}.`
+          });
+          break;
+        }
+      }
+    });
+    let avisosAntes = validateHarpaScore(score, { letraBlocos, cifraAcordes }).avisos.length;
+    for (const bad of badSystems.slice(0, 2)) {
+      if (signal && signal.aborted) break;
+      stage(`Conferindo de novo o sistema ${bad.idx + 1} (${secs()}s)…`);
+      try {
+        const res = await callSystemAi({
+          prompt: systemPrompt({
+            numero, titulo, index: bad.idx, total, header, modo,
+            diagnostico: bad.diagnostico
+          }),
+          slice: slices[bad.idx],
+          thinkingLevel: 'MEDIUM',
+          signal
+        });
+        const trialData = perSystem.slice();
+        trialData[bad.idx] = Array.isArray(res.compassos) ? res.compassos : [];
+        const trial = assemble(trialData);
+        if (trial) {
+          const avisosDepois = validateHarpaScore(trial, { letraBlocos, cifraAcordes }).avisos.length;
+          if (avisosDepois < avisosAntes) {
+            perSystem[bad.idx] = trialData[bad.idx];
+            score = trial;
+            avisosAntes = avisosDepois;
+          }
+        }
+      } catch (err) {
+        if (err && err.cancelled) throw err;
+        /* reparo falhou: mantém a leitura original */
+      }
+    }
+  } catch (err) {
+    if (err && err.cancelled) throw err;
+    /* validação/reparo nunca derruba uma leitura utilizável */
+  }
+
+  score.validacao = validateHarpaScore(score, { letraBlocos, cifraAcordes });
+  if (falhas.length) {
+    score.fonte += `; sistemas sem leitura: ${falhas.map((f) => f.sistema).join(', ')}`;
+  }
+  stage('Guardando as notas neste aparelho…');
+  await saveStoredHarpaScore(score).catch(() => {});
+  return score;
 }
 
 // FIM harpa-service.js
