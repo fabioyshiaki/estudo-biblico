@@ -354,7 +354,7 @@ export function renderSyntaxSearchTab(container, opts = {}) {
   function render() {
     if (destroyed) return;
     captureOpenGroups();
-    container.innerHTML = `<div class="ev-wrap">
+    container.innerHTML = `<div class="ev-wrap" style="overflow-y:auto;max-height:100%;box-sizing:border-box;">
       <section class="vs-card">
         <div class="vs-card-head"><span class="vs-card-title">Busca por Construção</span></div>
         ${opts.docked ? '' : controlsHtml()}

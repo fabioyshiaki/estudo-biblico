@@ -16,7 +16,8 @@ import {
   getSyntaxPunctuation, PUNCTUATION_CASES
 } from '../formats/syntax-punctuation-service.js';
 import {
-  translateSyntaxRolePt, translateSyntaxNodeTypePt
+  translateSyntaxRolePt, translateSyntaxNodeTypePt,
+  getSyntaxDepthColor, SYNTAX_DEPTH_COLORS
 } from '../formats/macula-pt-labels.js';
 import {
   getSelectedComparisonBiblePath, getComparisonBibleLabel,
@@ -32,11 +33,28 @@ import {
 
 const SCOPE_KEY = 'sintaxe-pontuacao';
 
+// Cores das camadas iguais às de Frase e Discurso (mesma paleta
+// SYNTAX_DEPTH_COLORS da aplicação original, sem paleta nova).
+function depthTagHtml(depth) {
+  const pal = getSyntaxDepthColor(depth);
+  return `<span style="display:inline-flex;align-items:center;justify-content:center;padding:0 5px;border-radius:4px;background:${pal.color};color:#ffffff;font-size:9.8px;font-weight:800;line-height:1.5;">N${depth + 1}</span>`;
+}
+
+function depthLegendHtml() {
+  return `<div class="ev-row" style="margin:4px 0 8px;" aria-label="Legenda das camadas">
+    ${SYNTAX_DEPTH_COLORS.map((col, idx) => `
+      <span style="display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;border:1px solid ${col.color};background:${col.bg};color:${col.color};font-size:10.8px;font-weight:800;">
+        N${idx + 1} · ${esc(col.label)}</span>`).join('')}
+  </div>`;
+}
+
 function simplifiedTreeHtml(node, depth = 0) {
   if (!node) return '';
+  const pal = getSyntaxDepthColor(depth);
   const kids = Array.isArray(node.children) ? node.children : [];
-  return `<div style="margin-left:${depth ? 14 : 0}px;padding:5px 0 5px 10px;border-left:3px solid var(--border);">
-    <div style="font-size:13px;line-height:1.45;">${esc(node.label)}</div>
+  return `<div style="margin:5px 0 5px ${depth ? 6 : 0}px;padding:6px 8px 6px 10px;border-left:3.5px solid ${pal.color};background:${pal.bg};border-radius:0 8px 8px 0;">
+    <div style="display:flex;align-items:center;gap:6px;font-size:13px;line-height:1.45;color:${pal.color};font-weight:700;">
+      ${depthTagHtml(depth)}<span>${esc(node.label)}</span></div>
     ${kids.map((kid) => simplifiedTreeHtml(kid, depth + 1)).join('')}
   </div>`;
 }
@@ -55,10 +73,11 @@ function normalizeWord(word) {
 function realTreeHtml(node, highlight, depth = 0) {
   if (!node || typeof node !== 'object' || depth > 14) return '';
   if (node.k === 'w') {
+    const pal = getSyntaxDepthColor(depth);
     const surf = String(node.s || '').trim() || '(implícito)';
     const hit = highlight.has(normalizeWord(surf));
     const role = node.r ? translateSyntaxRolePt(node.r) : '';
-    return `<span style="display:inline-block;margin:2px 3px;padding:2px 7px;border:1px solid var(--border);border-radius:999px;font-size:13px;${hit ? 'background:var(--accent-soft);border-color:var(--accent);font-weight:800;' : ''}">${esc(surf)}${role ? ` <span class="ev-muted">${esc(role)}</span>` : ''}</span>`;
+    return `<span style="display:inline-flex;align-items:baseline;gap:5px;margin:2px 6px 2px 0;padding:3px 8px;border:1px solid var(--border);border-left:2.5px solid ${pal.color};border-radius:6px;background:var(--bg-surface,#ffffff);font-size:13px;${hit ? 'background:var(--accent-soft);border-color:var(--accent);font-weight:800;' : ''}"><strong>${esc(surf)}</strong>${role ? ` <span style="font-size:10.5px;font-weight:800;color:${pal.color};">${esc(role)}</span>` : ''}</span>`;
   }
   const children = Array.isArray(node.ch) ? node.ch : [];
   if (!children.length) return '';
@@ -70,8 +89,13 @@ function realTreeHtml(node, highlight, depth = 0) {
     node.t ? translateSyntaxNodeTypePt(node.t) : '']
     .filter((x, i, arr) => x && arr.indexOf(x) === i).join(' • ')
     || (depth === 0 ? 'Período / oração' : 'Sintagma');
-  return `<div style="margin-left:${depth ? 12 : 0}px;padding:6px 0 6px 10px;border-left:3px solid var(--border);">
-    <div class="ev-cat">N${depth + 1} · ${esc(label)}</div>
+  const pal = getSyntaxDepthColor(depth);
+  const isClause = String(node.c || '').toLowerCase() === 'cl'
+    || String(node.c || '').toLowerCase() === 'clause'
+    || String(node.ru || '').toLowerCase().includes('cl');
+  return `<div style="margin:5px 0 5px ${depth ? 6 : 0}px;padding:6px 8px 6px 10px;border-left:3.5px solid ${pal.color};background:${pal.bg};border-radius:0 8px 8px 0;${isClause ? 'box-shadow:inset 0 0 0 1px rgba(0,0,0,0.05);' : ''}">
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.3px;font-weight:800;text-transform:uppercase;color:${pal.color};margin-bottom:4px;">
+      ${depthTagHtml(depth)}<span>${esc(label)}</span></div>
     <div>${children.map((ch) => realTreeHtml(ch, highlight, depth + 1)).join('')}</div>
   </div>`;
 }
@@ -177,6 +201,7 @@ export function mountExegesisSyntaxPunctuationView({
         <span>${renderEvidenceBadge('Modelo')}</span>
       </div>
       <p class="ev-muted" style="margin:0;">${renderEvidenceBadge('Fato')} Origem: ${esc(option.origin)}</p>
+      ${depthLegendHtml()}
       <div>${treeHtml}</div>
       ${option.segmentPt ? `<div class="ev-verse"><strong>Tradução resultante:</strong> ${esc(option.segmentPt)}</div>` : ''}
       ${option.kind === 'padrao' ? `
@@ -290,7 +315,7 @@ export function mountExegesisSyntaxPunctuationView({
 
   function render() {
     if (destroyed) return;
-    containerEl.innerHTML = `<div class="ev-wrap" style="padding:12px;">
+    containerEl.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
       <section class="vs-card">
         <div class="vs-card-head"><span class="vs-card-title">Sintaxe e Pontuação</span></div>
         ${controlsHtml()}

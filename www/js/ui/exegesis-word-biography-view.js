@@ -349,7 +349,7 @@ export function mountExegesisWordBiographyView({
 
   function render() {
     if (destroyed) return;
-    containerEl.innerHTML = `<div class="ev-wrap" style="padding:12px;">
+    containerEl.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
       <section class="vs-card">
         <div class="vs-card-head"><span class="vs-card-title">Biografia da Palavra</span></div>
         ${controlsHtml()}

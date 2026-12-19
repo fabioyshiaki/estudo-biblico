@@ -256,7 +256,7 @@ export function renderArgumentMapTab(container, opts = {}) {
 
   function render() {
     if (destroyed) return;
-    container.innerHTML = `<div class="ev-wrap" style="padding:12px;">
+    container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
       <section class="vs-card">
         <div class="vs-card-head"><span class="vs-card-title">Mapa de Argumento</span></div>
         ${opts.docked ? '' : controlsHtml()}
