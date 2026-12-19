@@ -2073,3 +2073,18 @@ html[data-theme] body .tfm-card.is-selected .tfm-row-check {
 }
 html[data-theme] body .tfm-row-name { font-size: 13.5px; }
 html[data-theme] body .tfm-row-meta { font-size: 12px; }
+
+
+/* Rodada 4, item 5: pílula de era com ponto na cor da era; a borda
+   esquerda grossa na pílula arredondada parecia cortada. */
+html[data-theme] body .ev-macro-era-btn {
+  border-left: 1px solid var(--border) !important;
+  display: inline-flex; align-items: center; gap: 7px;
+}
+html[data-theme] body .ev-macro-era-btn::before {
+  content: ""; width: 9px; height: 9px; border-radius: 999px; flex: 0 0 auto;
+  background: var(--ev-era-color, var(--accent));
+}
+html[data-theme] body .ev-macro-era-btn.is-active {
+  border-color: var(--accent) !important;
+}
