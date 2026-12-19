@@ -86,8 +86,10 @@ function normalizeModuleIdentityText(value) {
  * não alcançou. Aqui a lista de cada área (Bíblias, Comentários,
  * Dicionários — seletor e contagens saem dela) agrupa:
  *   1. mesmo conteúdo (contentHash igual), ou
- *   2. mesmo módulo (formato + abreviação + título originais +
- *      idioma + Strong iguais),
+ *   2. mesmo módulo (abreviação + título originais iguais, mesmo
+ *      mudando formato/idioma entre versões), ou
+ *   3. mesmo nome-base de arquivo (download repetido "(1)", versão
+ *      nova com o mesmo nome),
  * e mostra um só: o arquivo mais recente (a versão mais nova, pois
  * o registro não expõe a versão do módulo); empatando a data,
  * favorito e nome sem sufixo de download repetido. Favorito e nome
@@ -98,26 +100,38 @@ function normalizeModuleIdentityText(value) {
  */
 export function dedupeRepeatedModules(modules) {
   const list = Array.isArray(modules) ? modules : [];
-  const keptByKey = new Map();
-  const orderedIndexByKey = new Map();
-  const ordered = [];
 
-  const identityKey = (mod) => {
-    if (!mod || !mod.path || mod.path === WIKIPEDIA_DICT_PATH) return '';
+  // Nome-base do arquivo sem extensões, sufixo de download repetido
+  // ("(1)") nem versão: "Aquifer_PT_ARC (1).dct.mybible" e
+  // "Aquifer_PT_ARC.dct.mybible" são o mesmo módulo baixado de novo.
+  const fileBaseKey = (mod) => {
+    const raw = String(mod.fileName || mod.path || '').split(/[\\/]/).pop() || '';
+    const base = raw
+      .replace(/(\.[a-z0-9]+)+$/i, '')
+      .replace(/\s*\(\d+\)\s*$/i, '');
+    const normalized = normalizeModuleIdentityText(base).replace(/\s+/g, '');
+    return normalized.length >= 4 ? normalized : '';
+  };
+
+  // Chaves de identidade: basta UMA em comum para agrupar (união).
+  // Antes era uma chave só, com formato+idioma+Strong: a v1.1 do
+  // AquiferPT (título/idioma ajustados na tradução) não casava com
+  // a v1.0 e o seletor mostrava os dois, contando 166 (Fabio,
+  // 19/12/2026). Agora também agrupam: mesmo nome-base de arquivo,
+  // e mesma abreviação+título mesmo mudando formato ou idioma.
+  const identityKeys = (mod) => {
+    if (!mod || !mod.path || mod.path === WIKIPEDIA_DICT_PATH) return [];
+    const keys = [];
     const hash = String(mod.contentHash || '').trim();
-    if (hash) return `hash|${mod.resourceKind || ''}|${mod.formatId || ''}|${hash}`;
+    if (hash) keys.push(`hash|${mod.resourceKind || ''}|${hash}`);
     const abbr = normalizeModuleIdentityText(mod.originalAbbr || mod.abbr);
     const title = normalizeModuleIdentityText(mod.originalTitle || mod.title);
-    if (!abbr || !title) return '';
-    return [
-      'modulo',
-      mod.resourceKind || '',
-      mod.formatId || '',
-      abbr,
-      title,
-      String(mod.language || '').toLowerCase(),
-      mod.hasStrongs ? 'strong' : ''
-    ].join('|');
+    if (abbr && title) {
+      keys.push(['modulo', mod.resourceKind || '', abbr, title].join('|'));
+    }
+    const base = fileBaseKey(mod);
+    if (base) keys.push(['arquivo', mod.resourceKind || '', base].join('|'));
+    return keys;
   };
 
   const preference = (mod) => {
@@ -140,38 +154,69 @@ export function dedupeRepeatedModules(modules) {
     return String(candidate.path || '').length < String(current.path || '').length;
   };
 
-  for (const mod of list) {
-    const key = identityKey(mod);
-    if (!key) {
+  // União por chave compartilhada (um módulo pode casar com outro
+  // pelo arquivo e com um terceiro pelo título: é um grupo só).
+  const parent = list.map((_, idx) => idx);
+  const find = (idx) => {
+    let root = idx;
+    while (parent[root] !== root) root = parent[root];
+    while (parent[idx] !== root) {
+      const next = parent[idx];
+      parent[idx] = root;
+      idx = next;
+    }
+    return root;
+  };
+  const firstByKey = new Map();
+  list.forEach((mod, idx) => {
+    for (const key of identityKeys(mod)) {
+      const first = firstByKey.get(key);
+      if (first === undefined) {
+        firstByKey.set(key, idx);
+      } else {
+        const rootA = find(first);
+        const rootB = find(idx);
+        if (rootA !== rootB) parent[rootB] = rootA;
+      }
+    }
+  });
+
+  const groups = new Map();
+  list.forEach((mod, idx) => {
+    const root = find(idx);
+    if (!groups.has(root)) groups.set(root, []);
+    groups.get(root).push(mod);
+  });
+
+  const ordered = [];
+  const emittedRoots = new Set();
+  list.forEach((mod, idx) => {
+    const root = find(idx);
+    if (emittedRoots.has(root)) return;
+    emittedRoots.add(root);
+    const group = groups.get(root) || [mod];
+    if (group.length === 1) {
       ordered.push(mod);
-      continue;
+      return;
     }
-    const kept = keptByKey.get(key);
-    if (!kept) {
-      const entry = { ...mod, duplicatePaths: [...(mod.duplicatePaths || [])] };
-      keptByKey.set(key, entry);
-      orderedIndexByKey.set(key, ordered.length);
-      ordered.push(entry);
-      continue;
+    let winner = group[0];
+    for (const candidate of group.slice(1)) {
+      if (isPreferred(candidate, winner)) winner = candidate;
     }
-    const winner = isPreferred(mod, kept) ? mod : kept;
-    const loser = winner === mod ? kept : mod;
-    const duplicatePaths = [
-      ...(kept.duplicatePaths || []),
-      ...(mod.duplicatePaths || []),
-      loser.path
-    ].filter((path, idx, arr) => path && path !== winner.path && arr.indexOf(path) === idx);
-    const entry = {
+    const losers = group.filter((m) => m !== winner);
+    const customSource = losers.find((m) => m.hasCustomLabel);
+    ordered.push({
       ...winner,
-      isFavorite: Boolean(winner.isFavorite || loser.isFavorite),
-      ...(loser.hasCustomLabel && !winner.hasCustomLabel
-        ? { abbr: loser.abbr, title: loser.title, hasCustomLabel: true }
+      isFavorite: Boolean(winner.isFavorite || losers.some((m) => m.isFavorite)),
+      ...(customSource && !winner.hasCustomLabel
+        ? { abbr: customSource.abbr, title: customSource.title, hasCustomLabel: true }
         : {}),
-      duplicatePaths
-    };
-    keptByKey.set(key, entry);
-    ordered[orderedIndexByKey.get(key)] = entry;
-  }
+      duplicatePaths: [...new Set([
+        ...group.flatMap((m) => m.duplicatePaths || []),
+        ...losers.map((m) => m.path)
+      ])].filter((path) => path && path !== winner.path)
+    });
+  });
 
   return ordered;
 }

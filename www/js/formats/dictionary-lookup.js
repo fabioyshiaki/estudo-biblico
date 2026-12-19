@@ -223,12 +223,22 @@ function hydrateNativeTermMatches(targets, rawMatches) {
   if (!list.length || !rows.length) return [];
 
   const byPath = new Map(list.map((m) => [m.path, m]));
+  // Cópia escondida de módulo repetido (duplicatePaths) aponta para
+  // o módulo mostrado: o índice nativo conhece os dois arquivos,
+  // mas a lista mostra um só.
+  for (const mod of list) {
+    for (const dupPath of mod.duplicatePaths || []) {
+      if (!byPath.has(dupPath)) byPath.set(dupPath, mod);
+    }
+  }
   const origOrder = new Map(list.map((m, idx) => [m.path, idx]));
   const hydrated = [];
+  const seenPaths = new Set();
 
   for (const item of rows) {
     const mod = byPath.get(item && item.path);
-    if (!mod) continue;
+    if (!mod || seenPaths.has(mod.path)) continue;
+    seenPaths.add(mod.path);
     hydrated.push({
       module: mod,
       word: String(item.word || '').trim(),
@@ -313,7 +323,7 @@ export async function queryNativeDictionariesWithTerm(dictionaries, rawTerm, opt
     }
 
     const hydrated = hydrateNativeTermMatches(targets, res.matches);
-    const totalCount = Number(res.totalCount) || targets.length;
+    const totalCount = Math.min(Number(res.totalCount) || targets.length, targets.length);
     const indexedCount = res.ready ? totalCount : Math.min(totalCount, Number(res.indexedCount) || 0);
 
     if (res.ready) {

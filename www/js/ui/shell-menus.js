@@ -780,7 +780,7 @@ export async function openModuleDropdown({
       if (openSeq !== dropdownOpenSeq) return;
 
       if (nativeRes && nativeRes.supported) {
-        scanTotal = nativeRes.totalCount || scanTotal;
+        scanTotal = Math.min(nativeRes.totalCount || scanTotal, scanTotal);
         matchedEntries = nativeRes.matches || [];
         if (nativeRes.ready) {
           scanDone = scanTotal;
@@ -807,7 +807,7 @@ export async function openModuleDropdown({
       if (openSeq !== dropdownOpenSeq) return;
 
       if (nativeRes && nativeRes.supported) {
-        scanTotal = nativeRes.totalCount || initialList.length;
+        scanTotal = Math.min(nativeRes.totalCount || initialList.length, initialList.length);
         matchedEntries = nativeRes.matches || [];
         if (nativeRes.ready) {
           scanDone = scanTotal;
@@ -864,10 +864,24 @@ export async function openModuleDropdown({
       ? { verse: 0, range: 1, chapter: 2, multiChapter: 3, bookIntro: 4 }
       : { exact: 0, prefix: 1, title: 2, body: 3 };
 
+    // O índice nativo conhece todos os arquivos, inclusive a cópia
+    // escondida de módulo repetido: ela aponta para o módulo
+    // mostrado (duplicatePaths) e o grupo lista um só, sem contar
+    // duas vezes (AquiferPT no seletor, Fabio 19/12/2026).
+    const representativeByPath = new Map();
+    for (const mod of all) {
+      representativeByPath.set(mod.path, mod);
+      for (const dupPath of mod.duplicatePaths || []) {
+        representativeByPath.set(dupPath, mod);
+      }
+    }
+    const seenPaths = new Set();
     return matchedEntries
       .map((item) => {
-        const fresh = byPath.get(item.module.path);
-        if (!fresh) return null;
+        const fresh = byPath.get(item.module.path)
+          || representativeByPath.get(item.module.path);
+        if (!fresh || seenPaths.has(fresh.path)) return null;
+        seenPaths.add(fresh.path);
         return { ...item, module: fresh };
       })
       .filter(Boolean)
