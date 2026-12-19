@@ -125,11 +125,13 @@ function ensureGeminiModalStyles() {
       gap: 12px;
       -webkit-overflow-scrolling: touch;
     }
-    .ai-shortcuts-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
-      gap: 10px;
-    }
+    /* Rodada 2, proposta 3: lista legível, não grade miúda. */
+    .ai-shortcuts-grid { display: flex; flex-direction: column; }
+    .ai-shortcut-btn { border: 0 !important; border-top: 1px solid var(--border, rgba(31,35,40,.12)) !important;
+      border-radius: 0 !important; background: transparent !important; min-height: 56px; }
+    .ai-shortcuts-more summary { cursor: pointer; min-height: 44px; display: flex;
+      align-items: center; font-weight: 700; color: var(--accent, #274c77); list-style: none; }
+    .ai-shortcuts-more summary::-webkit-details-marker { display: none; }
     .ai-shortcut-btn {
       padding: 12px 14px;
       border-radius: 10px;
@@ -147,8 +149,8 @@ function ensureGeminiModalStyles() {
       border-color: var(--accent, #274c77);
       background: var(--accent-soft, rgba(39, 76, 119, 0.08));
     }
-    .ai-shortcut-title { font-size: 14.5px; font-weight: 700; color: var(--text-main, #1f2328); }
-    .ai-shortcut-sub { font-size: 12.8px; color: var(--text-muted, #5d646d); line-height: 1.45; }
+    .ai-shortcut-title { font-size: 16px; font-weight: 700; color: var(--text-main, #1f2328); }
+    .ai-shortcut-sub { font-size: 13.5px; color: var(--text-muted, #5d646d); line-height: 1.45; }
     .ai-msg {
       padding: 12px 14px;
       border-radius: 11px;
@@ -998,14 +1000,26 @@ export function openGeminiStudioModal({
           <div style="font-size:13.5px;color:var(--text-muted);line-height:1.5;">
             Consulta suas Bíblias, texto original (AT/NT), comentários, dicionários Strong, livros da Biblioteca, genealogias, mapas, fotos aéreas de 1925, cronologia, referências cruzadas e profecias. Escolha um ponto de partida ou digite abaixo:
           </div>
+          <div style="font-weight:700;">Atalhos para esta passagem</div>
           <div class="ai-shortcuts-grid">
-            ${buildQuickPrompts(passage).map((q, idx) => `
+            ${buildQuickPrompts(passage).slice(0, 3).map((q, idx) => `
               <button type="button" class="ai-shortcut-btn" data-ai-shortcut="${idx}">
-                <span class="ai-shortcut-title">${escapeHtml(q.title)}</span>
+                <span class="ai-shortcut-title">${escapeHtml(q.title)} ›</span>
                 <span class="ai-shortcut-sub">${escapeHtml(q.sub)}</span>
               </button>
             `).join('')}
           </div>
+          <details class="ai-shortcuts-more">
+            <summary>Mais atalhos ${buildQuickPrompts(passage).length - 3} ›</summary>
+            <div class="ai-shortcuts-grid">
+            ${buildQuickPrompts(passage).slice(3).map((q, i) => `
+              <button type="button" class="ai-shortcut-btn" data-ai-shortcut="${i + 3}">
+                <span class="ai-shortcut-title">${escapeHtml(q.title)} ›</span>
+                <span class="ai-shortcut-sub">${escapeHtml(q.sub)}</span>
+              </button>
+            `).join('')}
+            </div>
+          </details>
         </section>
       `
       : '';
@@ -1077,7 +1091,7 @@ export function openGeminiStudioModal({
       `
       : '';
 
-    return noKeyBanner + welcomeHtml + msgsHtml + statusHtml + errHtml;
+    return welcomeHtml + noKeyBanner + msgsHtml + statusHtml + errHtml;
   }
 
   function buildSettingsBodyHtml() {
