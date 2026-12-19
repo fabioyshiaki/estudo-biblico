@@ -542,6 +542,7 @@ async function runStartupPreflightOnce(hooks) {
     ['radar-divergencia', 'Estúdio Visual · Radar de Divergência'],
     ['comentarios-paralelos', 'Estúdio Visual · Comentários Paralelos'],
     ['todos-dicionarios', 'Estúdio Visual · Todos os Dicionários'],
+    ['mapa-estudos', 'Estúdio Visual · Mapa dos Meus Estudos'],
   ]) nav(label, () => hooks.openVisualStudio(tab));
   nav('Mapas', () => hooks.openWorkspace('maps'));
   nav('Fotos e Ilustrações', () => hooks.openWorkspace('photos'));

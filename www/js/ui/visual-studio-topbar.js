@@ -55,6 +55,7 @@ export const VS_TOOLS = Object.freeze([
   { id: 'radar-divergencia', label: 'Radar de Divergência', hint: 'Onde as Bíblias mais diferem' },
   { id: 'comentarios-paralelos', label: 'Comentários Paralelos', hint: 'Lado a lado no versículo' },
   { id: 'todos-dicionarios', label: 'Todos os Dicionários', hint: 'Um termo em todos' },
+  { id: 'mapa-estudos', label: 'Mapa dos Meus Estudos', hint: 'Onde você já estudou' },
 ]);
 
 function escapeHtml(str) {
