@@ -172,12 +172,14 @@ function getBox1PositionStyle() {
 function getBox2PositionStyle() {
   const topPx = getWorkspaceTopbarAnchorTop();
   const rect = document.getElementById('btn-ws-top-secondary')?.getBoundingClientRect();
-  const maxPanelW = Math.min(468, window.innerWidth - 16);
-  if (rect && window.innerWidth > 540) {
-    const leftPx = Math.max(8, Math.min(window.innerWidth - maxPanelW - 8, Math.round(rect.left)));
-    return `top:${topPx}px;left:${leftPx}px;`;
-  }
-  return `top:${topPx}px;right:8px;`;
+  // Mesma largura do CSS (.us-top-panel--filters em ajustes-fabio.css):
+  // divergir daqui cortava o painel pela direita (Fabio, 19/12/2026).
+  // Em tela dividida o painel vive no iframe do lado, então innerWidth
+  // já é a largura do lado.
+  const maxPanelW = Math.min(560, window.innerWidth - 16);
+  const wantedLeft = rect ? Math.round(rect.left) : 8;
+  const leftPx = Math.max(8, Math.min(window.innerWidth - maxPanelW - 8, wantedLeft));
+  return `top:${topPx}px;left:${leftPx}px;width:${maxPanelW}px;`;
 }
 
 /**
