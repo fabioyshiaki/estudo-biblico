@@ -1808,7 +1808,7 @@ export async function openEventsTimelineModal({
       bodyEl.innerHTML = `
         <div class="ev-empty-card">
           <h3>Módulo de Eventos não instalado</h3>
-          <p>Falta o módulo de Eventos no tablet. Baixe o arquivo EventosTheographic.ebapp na conversa e abra o aplicativo: ele procura no Downloads, organiza para EstudoBiblico/Modulos/Aplicacoes/ e registra sozinho. Depois volte a esta tela.</p>
+          <p>Falta o módulo de Eventos no tablet. Baixe o arquivo EventosTheographic.ebapp na conversa, mova o arquivo para EstudoBiblico/Download e abra o aplicativo: ele procura só nessa pasta, organiza para EstudoBiblico/Modulos/Aplicacoes/ e registra sozinho. Depois volte a esta tela.</p>
         </div>
       `;
       syncUnifiedTopbar();

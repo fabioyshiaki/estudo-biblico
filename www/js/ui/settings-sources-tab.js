@@ -332,8 +332,8 @@ export function createSourcesSettingsTab({
     parts.push(`
       <div class="settings-card" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
         <div style="min-width:0;flex:1;">
-          <div class="row-title">Pasta pública de Downloads</div>
-          <div class="row-sub">EstudoBiblico/Download — organiza novos módulos, livros e arquivos automaticamente.</div>
+          <div class="row-title">Pasta Download do aplicativo</div>
+          <div class="row-sub">EstudoBiblico/Download — o aplicativo só pega arquivos desta pasta (não usa o Downloads do Android) e organiza novos módulos, livros e arquivos automaticamente.</div>
         </div>
         <div class="browser-actions" style="margin:0;">
           <button type="button" class="primary-btn" id="cfg-btn-check-inbox">Verificar pasta</button>

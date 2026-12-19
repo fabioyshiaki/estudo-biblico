@@ -2615,8 +2615,8 @@ public class BibleCorePlugin extends Plugin {
 
     /**
      * Diagnóstico dos módulos de Aplicações para o relatório de abertura:
-     * permissão, pastas procuradas (Downloads público, EstudoBiblico/Download
-     * e Modulos/Aplicacoes), o que há nelas com nome de módulo e quantos
+     * permissão, pastas procuradas (EstudoBiblico/Download
+     * e Modulos/Aplicacoes — nunca o Downloads do Android, regra do Fabio), o que há nelas com nome de módulo e quantos
      * .ebapp estão registrados. É o que permite ver a causa na captura,
      * sem adivinhação.
      */
@@ -2628,16 +2628,7 @@ public class BibleCorePlugin extends Plugin {
                 ret.put("storageAccess", hasStorageAccess());
                 JSArray folders = new JSArray();
                 List<File> dirs = new ArrayList<>();
-                try {
-                    File pub = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-                    if (pub != null) dirs.add(pub);
-                } catch (Exception ignored) {
-                }
-                File extRoot = Environment.getExternalStorageDirectory();
-                if (extRoot != null) {
-                    dirs.add(new File(extRoot, "Download"));
-                    dirs.add(new File(extRoot, "Downloads"));
-                }
+                // Só pastas do aplicativo: nunca o Downloads do Android.
                 dirs.add(AppWorkspaceStorage.getDownloadInboxDir());
                 dirs.add(AppWorkspaceStorage.getSubfolder("modulesApplications"));
                 Set<String> seen = new HashSet<>();

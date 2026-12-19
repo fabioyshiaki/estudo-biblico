@@ -543,10 +543,9 @@ async function runStartupPreflightOnce(hooks) {
   }
 
   try {
-    // Organizar downloads ANTES de testar os módulos, atrás da imagem:
-    // baixar da conversa e abrir basta, e nenhuma verificação pode correr
-    // na frente da organização e reportar falta de módulo que está no
-    // Downloads. Prazo em tempo visível: sair no meio não gera timeout.
+    // Organizar EstudoBiblico/Download ANTES de testar os módulos, atrás da
+    // imagem (só essa pasta; nunca o Downloads do Android — regra do Fabio).
+    // Prazo em tempo visível: sair no meio não gera timeout.
     if (nativeBridge.isNative && nativeBridge.isNative()) {
       try {
         const org = await withActiveTimeout(

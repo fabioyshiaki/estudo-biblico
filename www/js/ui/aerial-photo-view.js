@@ -861,7 +861,7 @@ export function createAerialPhotoController({
         <div class="photo-empty-box">
           <h2>Fotos Aéreas da Palestina (1917–1925)</h2>
           <p>${semModulo
-            ? 'Falta o módulo de Fotos Aéreas Históricas no tablet. Baixe o arquivo FotosAereasDalman.ebapp na conversa e abra o aplicativo: ele procura no Downloads, organiza para EstudoBiblico/Modulos/Aplicacoes/ e registra sozinho. Depois volte a esta tela para ver as 101 pranchas de Gustaf Dalman.'
+            ? 'Falta o módulo de Fotos Aéreas Históricas no tablet. Baixe o arquivo FotosAereasDalman.ebapp na conversa, mova o arquivo para EstudoBiblico/Download e abra o aplicativo: ele procura só nessa pasta, organiza para EstudoBiblico/Modulos/Aplicacoes/ e registra sozinho. Depois volte a esta tela para ver as 101 pranchas de Gustaf Dalman.'
             : (docked
               ? 'Toque na segunda caixa da barra superior para abrir a <strong>Galeria</strong> e escolher uma das 101 pranchas de Gustaf Dalman.'
               : 'Toque em <strong>&#9776; Galeria</strong> no topo para escolher uma das 101 pranchas de Gustaf Dalman.')}</p>

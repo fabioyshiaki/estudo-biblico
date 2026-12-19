@@ -2599,7 +2599,7 @@ export async function openPeopleTreeModal({
       bodyEl.innerHTML = `
         <div class="pt-empty-card">
           <h3>Módulo de Pessoas não instalado</h3>
-          <p>Falta o módulo de Pessoas e Genealogia no tablet. Baixe o arquivo PessoasTheographic.ebapp na conversa e abra o aplicativo: ele procura no Downloads, organiza para EstudoBiblico/Modulos/Aplicacoes/ e registra sozinho. Depois volte a esta tela.</p>
+          <p>Falta o módulo de Pessoas e Genealogia no tablet. Baixe o arquivo PessoasTheographic.ebapp na conversa, mova o arquivo para EstudoBiblico/Download e abra o aplicativo: ele procura só nessa pasta, organiza para EstudoBiblico/Modulos/Aplicacoes/ e registra sozinho. Depois volte a esta tela.</p>
           <div style="margin-top:12px;">
             <button type="button" class="primary-btn" id="pt-open-sources">Configurar fontes</button>
           </div>

@@ -56,7 +56,7 @@ export const EBAPP_SPECS = Object.freeze({
 export function ebappMissingMessage(id) {
   const spec = EBAPP_SPECS[id] || { fileName: `${id}.ebapp`, rotulo: 'o módulo' };
   return `Falta ${spec.rotulo} no tablet. Baixe o arquivo ${spec.fileName} na conversa e `
-    + 'abra o aplicativo: ele procura sozinho no Downloads do Android e em EstudoBiblico/Download, '
+    + 'mova o arquivo para a pasta EstudoBiblico/Download do tablet e abra o aplicativo: ele procura só nessa pasta, '
     + `organiza para ${EBAPP_FOLDER} e registra. Depois toque em "Tentar de novo".`;
 }
 
@@ -177,8 +177,7 @@ export async function findEbAppPath(id) {
   };
   let { hit, wrongFormat } = pick(modules);
   if (!hit) {
-    // À prova de leigo: baixar da conversa e abrir o app basta — varre o
-    // Downloads do Android e EstudoBiblico/Download, organiza e registra.
+    // Só EstudoBiblico/Download (regra do Fabio): nunca o Downloads do Android.
     await organizeDownloadsOnce();
     modules = await listAllModules();
     ({ hit, wrongFormat } = pick(modules));
@@ -186,7 +185,7 @@ export async function findEbAppPath(id) {
   if (!hit || !hit.path) {
     if (wrongFormat) {
       throw new Error(`Foi encontrado o arquivo ${wrongFormat}, mas ele não é o módulo de Aplicações certo. `
-        + `Baixe o arquivo ${spec.fileName} na conversa e abra o aplicativo: ele organiza e registra sozinho. `
+        + `Baixe o arquivo ${spec.fileName} na conversa, mova para EstudoBiblico/Download e abra o aplicativo: ele organiza e registra sozinho. `
         + 'Depois toque em "Tentar de novo".');
     }
     throw new Error(ebappMissingMessage(id));
@@ -221,7 +220,7 @@ export async function loadEbAppJson(id, key = 'dados') {
     const spec = EBAPP_SPECS[id] || {};
     const found = String(path || '').split('/').pop() || spec.fileName || id;
     throw new Error(`O arquivo ${found} não é um módulo de Aplicações válido ou está danificado. `
-      + `Baixe o arquivo ${spec.fileName || `${id}.ebapp`} na conversa e abra o aplicativo: ele substitui, organiza e registra sozinho. `
+      + `Baixe o arquivo ${spec.fileName || `${id}.ebapp`} na conversa, mova para EstudoBiblico/Download e abra o aplicativo: ele substitui, organiza e registra sozinho. `
       + 'Depois toque em "Tentar de novo".');
   }
   const rows = res && Array.isArray(res.rows) ? res.rows : [];

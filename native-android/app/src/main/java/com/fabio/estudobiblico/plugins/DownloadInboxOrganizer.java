@@ -1,7 +1,5 @@
 package com.fabio.estudobiblico.plugins;
 
-import android.os.Environment;
-
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 
@@ -24,7 +22,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Organizador automático da pasta pública EstudoBiblico/Download (v3 — Bancos por Autor + Lote Nativo).
+ * Organizador automático da pasta EstudoBiblico/Download (só ela; nunca o Downloads do Android) (v3 — Bancos por Autor + Lote Nativo).
  * - Fase 1 (profundidade decrescente): reconhece pastas dos 4 repositórios Clear-Bible
  *   (`macula-hebrew*`, `macula-greek*`, `nt-conditionals*`, `speaker-quotations*`), extrai
  *   arquivos úteis e apaga sobras desnecessárias.
@@ -139,10 +137,13 @@ public final class DownloadInboxOrganizer {
             return err;
         }
 
-        // Fase 0: Downloads público do Android — é para lá que cai o arquivo
-        // baixado da conversa/navegador. Só módulos conhecidos, nível superior,
-        // sem tocar em nenhum outro download do usuário.
-        organizePublicDownloads(acc);
+        // Regra do Fabio (18/12/2026): o aplicativo só pega o que estiver
+        // em EstudoBiblico/Download — nunca varre o Downloads do Android.
+        JSObject inboxFolder = new JSObject();
+        inboxFolder.put("path", inboxDir.getAbsolutePath());
+        inboxFolder.put("exists", inboxDir.isDirectory());
+        inboxFolder.put("canRead", inboxDir.isDirectory() && inboxDir.canRead());
+        acc.searchedFolders.put(inboxFolder);
 
         // Fase 0b: variantes de download repetido que uma organização anterior
         // já tenha deixado nas pastas de destino voltam ao nome canônico
@@ -554,104 +555,6 @@ public final class DownloadInboxOrganizer {
         }
 
         return false;
-    }
-
-    /**
-     * Varre o Downloads público do Android (Download/ e Downloads/) e organiza
-     * somente módulos reconhecidos pela extensão: .ebapp e MySword
-     * (.bbl/.cmt/.dct/.bok.mybible). Nenhum outro arquivo é tocado.
-     */
-    private static void organizePublicDownloads(ScanAccumulator acc) {
-        Set<String> seenDirs = new HashSet<>();
-        List<File> dirs = new ArrayList<>();
-        try {
-            File pub = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-            if (pub != null) dirs.add(pub);
-        } catch (Exception ignored) {
-        }
-        File extRoot = Environment.getExternalStorageDirectory();
-        if (extRoot != null) {
-            dirs.add(new File(extRoot, "Download"));
-            dirs.add(new File(extRoot, "Downloads"));
-        }
-        // Coleta primeiro, ordena da cópia mais antiga para a mais recente:
-        // com várias cópias do mesmo módulo ("Nome.ebapp", "Nome (1).ebapp",
-        // "Nome (2).ebapp"...), a mais recente é a que fica instalada.
-        List<File> candidates = new ArrayList<>();
-        for (File dir : dirs) {
-            try {
-                if (dir == null || !dir.isDirectory()) continue;
-                String canon = dir.getCanonicalPath();
-                if (!seenDirs.add(canon)) continue;
-                // Nunca varrer a própria caixa de entrada por aqui (fase 2 cuida).
-                if (canon.equals(AppWorkspaceStorage.getDownloadInboxDir().getCanonicalPath())) continue;
-                collectPublicDownloadModules(dir, 0, candidates);
-            } catch (Exception ignored) {
-                // Sem permissão de leitura do Downloads: segue sem derrubar nada.
-            }
-        }
-        for (File dir : dirs) {
-            JSObject folder = new JSObject();
-            folder.put("path", dir.getAbsolutePath());
-            folder.put("exists", dir.isDirectory());
-            folder.put("canRead", dir.isDirectory() && dir.canRead());
-            acc.searchedFolders.put(folder);
-            if (dir.isDirectory() && !dir.canRead()) {
-                acc.recordError("Sem permissão de leitura na pasta " + dir.getAbsolutePath()
-                        + " — o aplicativo não consegue procurar módulos baixados nela.");
-            }
-        }
-        candidates.sort(Comparator.comparingLong(File::lastModified));
-        for (File file : candidates) {
-            try {
-                if (!file.isFile()) continue;
-                // O nome efetivo ignora o sufixo de download repetido em
-                // qualquer posição: "Nome (1).ebapp", "Nome.ebapp (1)",
-                // "Nome(2).dct.mybible", "Nome_1.ebapp" (módulo conhecido).
-                String low = canonicalModuleName(file.getName()).toLowerCase(Locale.ROOT);
-                if (low.endsWith(".ebapp")) {
-                    routeToFolder(file, "modulesApplications", "Módulo de Aplicação (.ebapp)", true, acc);
-                } else if (low.endsWith(".dct.mybible")) {
-                    routeToFolder(file, "modulesDictionaries", "Dicionário", true, acc);
-                } else if (low.endsWith(".bbl.mybible")) {
-                    routeToFolder(file, "modulesBibles", "Bíblia", true, acc);
-                } else if (low.endsWith(".cmt.mybible")) {
-                    routeToFolder(file, "modulesCommentaries", "Comentário", true, acc);
-                } else if (low.endsWith(".bok.mybible")) {
-                    routeToFolder(file, "modulesExegesis", "Módulo de Estudo", true, acc);
-                }
-            } catch (Exception e) {
-                // Um arquivo travado/ilegível não impede os demais, mas a
-                // falha é registrada e aparece no relatório — nunca some.
-                acc.recordError("Não foi possível organizar " + file.getName()
-                        + " de " + file.getParent() + ": " + e.getMessage());
-            }
-        }
-    }
-
-    /**
-     * Coleta módulos conhecidos no Downloads público e nas subpastas imediatas
-     * (vários aplicativos baixam para Download/<aplicativo>/). Só extensões de
-     * módulo entram na lista — nenhum outro download é tocado.
-     */
-    private static void collectPublicDownloadModules(File dir, int depth, List<File> out) {
-        File[] children = dir.listFiles();
-        if (children == null) return;
-        for (File child : children) {
-            if (child == null || child.getName().startsWith(".")) continue;
-            if (child.isFile()) {
-                // No Downloads público só os formatos entregues/conhecidos:
-                // nenhum outro download (mesmo com extensão parecida) é tocado.
-                String low = canonicalModuleName(child.getName()).toLowerCase(Locale.ROOT);
-                if (low.endsWith(".ebapp") || low.endsWith(".bbl.mybible")
-                        || low.endsWith(".cmt.mybible") || low.endsWith(".dct.mybible")
-                        || low.endsWith(".bok.mybible")) {
-                    out.add(child);
-                }
-            } else if (child.isDirectory() && depth < 2) {
-                collectPublicDownloadModules(child, depth + 1, out);
-            }
-        }
     }
 
     /**
