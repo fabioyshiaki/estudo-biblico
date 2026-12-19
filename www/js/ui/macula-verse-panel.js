@@ -1,6 +1,8 @@
 import { MAC_APPS, MAC_HIERARCHY, MAC_LEGACY_FUNCTION_APP, MAC_FONTES_SOURCE_SECTION, macSectionScopeOk, macSubFunctionsFor, isModuleSectionSource, macFindSubFunction, macEntryFor, MAC_EXCLUDED_SOURCE_IDS, RE_LOWFAT_NODE_ID, escapeHtml, formatIntPt, formatProgressMetrics, isRawNumericIdentifier, extractFirstLnCode, parseNodeIdBcv, formatSentenceSpanPt, buildDiffInlineTextHtml, copyTextSafe, triggerJsonDownload } from './macula-panel-config.js';
 import { detectSyntaxTreeVerseSpan, pruneTreeToVerse, renderLowfatNodeHtml } from './macula-panel-tree.js';
 import { ensureMaculaPanelStyles } from './macula-panel-styles.js';
+import { createMaculaTranslationDrawer } from './macula-panel-translation-drawer.js';
+import { createMaculaPanelSections } from './macula-panel-sections.js';
 export { ensureMaculaPanelStyles };
 /**
  * Painel Linguístico Unificado do Texto Original (AT + NT — 66 livros, 100% off-line + Tradutor PT-BR em Lote
@@ -399,6 +401,152 @@ export function openMaculaVersePanel({
     sourceChain = run.catch(() => {});
     return run;
   }
+
+  // Host das partes extraídas do painel (lote A25a): getters/setters
+  // sobre as mesmas variáveis e ajudantes por referência; gaveta de
+  // tradução e seções vivem em módulos próprios, comportamento intacto.
+  const panelHost = {
+    get b() { return b; }, set b(v) { b = v; },
+    get c() { return c; }, set c(v) { c = v; },
+    get v() { return v; }, set v(v) { v = v; },
+    get isNT() { return isNT; }, set isNT(v) { isNT = v; },
+    get activeSourceId() { return activeSourceId; }, set activeSourceId(v) { activeSourceId = v; },
+    get pendingInitialSubTab() { return pendingInitialSubTab; }, set pendingInitialSubTab(v) { pendingInitialSubTab = v; },
+    get pendingInitialRecension() { return pendingInitialRecension; }, set pendingInitialRecension(v) { pendingInitialRecension = v; },
+    get pendingFocusSection() { return pendingFocusSection; }, set pendingFocusSection(v) { pendingFocusSection = v; },
+    get activeFocusSection() { return activeFocusSection; }, set activeFocusSection(v) { activeFocusSection = v; },
+    get externalDbs() { return externalDbs; }, set externalDbs(v) { externalDbs = v; },
+    get activeTab() { return activeTab; }, set activeTab(v) { activeTab = v; },
+    get pendingOpenTranslation() { return pendingOpenTranslation; }, set pendingOpenTranslation(v) { pendingOpenTranslation = v; },
+    get pendingSacrificesRedirect() { return pendingSacrificesRedirect; }, set pendingSacrificesRedirect(v) { pendingSacrificesRedirect = v; },
+    get activeFunction() { return activeFunction; }, set activeFunction(v) { activeFunction = v; },
+    get activeSubFunction() { return activeSubFunction; }, set activeSubFunction(v) { activeSubFunction = v; },
+    get overflowView() { return overflowView; }, set overflowView(v) { overflowView = v; },
+    get sectionClosed() { return sectionClosed; }, set sectionClosed(v) { sectionClosed = v; },
+    get pendingSectionScroll() { return pendingSectionScroll; }, set pendingSectionScroll(v) { pendingSectionScroll = v; },
+    get sectionAvail() { return sectionAvail; }, set sectionAvail(v) { sectionAvail = v; },
+    get sectionAvailKey() { return sectionAvailKey; }, set sectionAvailKey(v) { sectionAvailKey = v; },
+    get sectionAvailProbingKey() { return sectionAvailProbingKey; }, set sectionAvailProbingKey(v) { sectionAvailProbingKey = v; },
+    get activeEdition() { return activeEdition; }, set activeEdition(v) { activeEdition = v; },
+    get bundle() { return bundle; }, set bundle(v) { bundle = v; },
+    get dbStatus() { return dbStatus; }, set dbStatus(v) { dbStatus = v; },
+    get acaiState() { return acaiState; }, set acaiState(v) { acaiState = v; },
+    get retoricaState() { return retoricaState; }, set retoricaState(v) { retoricaState = v; },
+    get renderPtState() { return renderPtState; }, set renderPtState(v) { renderPtState = v; },
+    get loading() { return loading; }, set loading(v) { loading = v; },
+    get selectedTokenIdx() { return selectedTokenIdx; }, set selectedTokenIdx(v) { selectedTokenIdx = v; },
+    get pendingInspectTarget() { return pendingInspectTarget; }, set pendingInspectTarget(v) { pendingInspectTarget = v; },
+    get highlightedParticipantRef() { return highlightedParticipantRef; }, set highlightedParticipantRef(v) { highlightedParticipantRef = v; },
+    get syntaxVerseOnly() { return syntaxVerseOnly; }, set syntaxVerseOnly(v) { syntaxVerseOnly = v; },
+    get synonymState() { return synonymState; }, set synonymState(v) { synonymState = v; },
+    get occState() { return occState; }, set occState(v) { occState = v; },
+    get showTrDrawer() { return showTrDrawer; }, set showTrDrawer(v) { showTrDrawer = v; },
+    get trInspect() { return trInspect; }, set trInspect(v) { trInspect = v; },
+    get trInspectLoading() { return trInspectLoading; }, set trInspectLoading(v) { trInspectLoading = v; },
+    get lastInspectedScopeKey() { return lastInspectedScopeKey; }, set lastInspectedScopeKey(v) { lastInspectedScopeKey = v; },
+    get trBusy() { return trBusy; }, set trBusy(v) { trBusy = v; },
+    get trStatusText() { return trStatusText; }, set trStatusText(v) { trStatusText = v; },
+    get trErrorText() { return trErrorText; }, set trErrorText(v) { trErrorText = v; },
+    get trAbort() { return trAbort; }, set trAbort(v) { trAbort = v; },
+    get destroyed() { return destroyed; }, set destroyed(v) { destroyed = v; },
+    get bundleSeq() { return bundleSeq; }, set bundleSeq(v) { bundleSeq = v; },
+    get sourceSeq() { return sourceSeq; }, set sourceSeq(v) { sourceSeq = v; },
+    get sourceChain() { return sourceChain; }, set sourceChain(v) { sourceChain = v; },
+    get ensuringSection() { return ensuringSection; }, set ensuringSection(v) { ensuringSection = v; },
+    get pills() { return pills; },
+    get isEmbedded() { return isEmbedded; },
+    get initialEntry() { return initialEntry; },
+    get sectionAvailCache() { return sectionAvailCache; },
+    get fontesNovas() { return fontesNovas; },
+    get backdrop() { return backdrop; },
+    get extCtrl() { return extCtrl; },
+    get hostEl() { return hostEl; },
+    get book() { return book; },
+    get chapter() { return chapter; },
+    get verse() { return verse; },
+    get initialTab() { return initialTab; },
+    get initialApp() { return initialApp; },
+    get initialFunction() { return initialFunction; },
+    get initialSubFunction() { return initialSubFunction; },
+    get initialSourceId() { return initialSourceId; },
+    get initialSubTab() { return initialSubTab; },
+    get initialRecension() { return initialRecension; },
+    get focusSection() { return focusSection; },
+    get onLookupDictionary() { return onLookupDictionary; },
+    get onNavigateVerse() { return onNavigateVerse; },
+    get onAskAiWithGrounding() { return onAskAiWithGrounding; },
+    get onOpenInboxSetup() { return onOpenInboxSetup; },
+    get onOpenConstructions() { return onOpenConstructions; },
+    get onOpenConnectives() { return onOpenConnectives; },
+    get onOpenSyntaxPunctuation() { return onOpenSyntaxPunctuation; },
+    get onOpenRhetoric() { return onOpenRhetoric; },
+    get onOpenWordBiography() { return onOpenWordBiography; },
+    get sharedState() { return sharedState; },
+    syncSharedSelection,
+    queueSourceLoad,
+    close,
+    onKeyDown,
+    clearAllSourceCaches,
+    findExternalDbById,
+    normalizeGreekMatch,
+    resolveTokenIndexForDiffWord,
+    getCurrentLxxScope,
+    getCurrentStepScope,
+    computeInspectionScopeKey,
+    notifyReaderBadgesRefresh,
+    currentSubFunction,
+    visibleSubFunctions,
+    computeClearAvailability,
+    probeSectionAvailability,
+    ensureOpenSectionVisible,
+    subFunctionSourceEntry,
+    isSourceAvailable,
+    selectSource,
+    openCurrentSubFunction,
+    selectSubFunction,
+    openInstalledSources,
+    loadBundle,
+    loadSynonymsFor,
+    loadOccurrencesFor,
+    buildSpeakersSectionHtml,
+    render,
+    bindEvents,
+    get activeMaculaPanelClose() { return activeMaculaPanelClose; }, set activeMaculaPanelClose(v) { activeMaculaPanelClose = v; },
+    get buildVerseMaculaBadgeHtml() { return buildVerseMaculaBadgeHtml; },
+    get closeMaculaVersePanel() { return closeMaculaVersePanel; },
+    get mountMaculaVersePanel() { return mountMaculaVersePanel; },
+    get openMaculaVersePanel() { return openMaculaVersePanel; },
+    openTranslation: (...args) => openTranslation(...args),
+    refreshTranslationInspection: (...args) => refreshTranslationInspection(...args),
+    applyDisplayModeChange: (...args) => applyDisplayModeChange(...args),
+    runTranslationTask: (...args) => runTranslationTask(...args),
+    handleExportTranslationsBackup: (...args) => handleExportTranslationsBackup(...args),
+    handleImportTranslationsBackup: (...args) => handleImportTranslationsBackup(...args),
+    buildModeSegmentedHtml: (...args) => buildModeSegmentedHtml(...args),
+    buildTranslationDrawerHtml: (...args) => buildTranslationDrawerHtml(...args),
+    buildTokensRibbonHtml: (...args) => buildTokensRibbonHtml(...args),
+    buildInterlinearTabHtml: (...args) => buildInterlinearTabHtml(...args),
+    buildSyntaxTabHtml: (...args) => buildSyntaxTabHtml(...args),
+    buildParticipantsTabHtml: (...args) => buildParticipantsTabHtml(...args),
+    buildClearBibleCriticismSectionHtml: (...args) => buildClearBibleCriticismSectionHtml(...args),
+    buildConditionalsSectionHtml: (...args) => buildConditionalsSectionHtml(...args),
+    buildDiscourseTabHtml: (...args) => buildDiscourseTabHtml(...args),
+    buildSectionRowHtml: (...args) => buildSectionRowHtml(...args),
+    buildOpenSectionHeaderHtml: (...args) => buildOpenSectionHeaderHtml(...args),
+    buildSectionListHtml: (...args) => buildSectionListHtml(...args),
+    buildSourcePillsHtml: (...args) => buildSourcePillsHtml(...args),
+    buildInstalledSourcesHtml: (...args) => buildInstalledSourcesHtml(...args),
+    ensureAcaiLoaded: (...args) => ensureAcaiLoaded(...args),
+    buildAcaiSectionHtml: (...args) => buildAcaiSectionHtml(...args),
+    ensureRetoricaLoaded: (...args) => ensureRetoricaLoaded(...args),
+    buildRetoricaSectionHtml: (...args) => buildRetoricaSectionHtml(...args),
+    buildRenderizacoesPtSectionHtml: (...args) => buildRenderizacoesPtSectionHtml(...args),
+    buildClearFunctionHtml: (...args) => buildClearFunctionHtml(...args),
+  };
+  const maculaTranslationDrawer = createMaculaTranslationDrawer(panelHost);
+  const { openTranslation, refreshTranslationInspection, applyDisplayModeChange, runTranslationTask, handleExportTranslationsBackup, handleImportTranslationsBackup, buildModeSegmentedHtml, buildTranslationDrawerHtml } = maculaTranslationDrawer;
+  const maculaPanelSections = createMaculaPanelSections(panelHost);
+  const { buildTokensRibbonHtml, buildInterlinearTabHtml, buildSyntaxTabHtml, buildParticipantsTabHtml, buildClearBibleCriticismSectionHtml, buildConditionalsSectionHtml, buildDiscourseTabHtml, buildSectionRowHtml, buildOpenSectionHeaderHtml, buildSectionListHtml, buildSourcePillsHtml, buildInstalledSourcesHtml, ensureAcaiLoaded, buildAcaiSectionHtml, ensureRetoricaLoaded, buildRetoricaSectionHtml, buildRenderizacoesPtSectionHtml, buildClearFunctionHtml } = maculaPanelSections;
 
   const backdrop = document.createElement('div');
   if (isEmbedded) {
@@ -857,17 +1005,6 @@ export function openMaculaVersePanel({
 
   // Opções do menu ⋮ do Texto Original (Exegese): abrem sobre a
   // função atual, sem virar aba e sem perder referência/palavra.
-  function openTranslation() {
-    if (destroyed) return;
-    trErrorText = '';
-    overflowView = 'traduzir-pt';
-    showTrDrawer = true;
-    render();
-    if (!trInspectLoading && (!trInspect || computeInspectionScopeKey() !== lastInspectedScopeKey)) {
-      refreshTranslationInspection();
-    }
-  }
-
   function openInstalledSources() {
     if (destroyed) return;
     overflowView = 'fontes';
@@ -967,140 +1104,6 @@ export function openMaculaVersePanel({
     render();
   }
 
-  async function refreshTranslationInspection() {
-    if (destroyed) return;
-    // Tradução pronta do módulo FontesOriginais_PT_ARC.ebapp; sem IA.
-    const st = await ensureFontesOriginaisPtLoaded();
-    if (destroyed) return;
-    trInspect = st.loaded ? {
-      translatedSpeakersCount: 0,
-      translatedBibleGlossesCount: st.glossCount,
-      translatedChapterGlossesCount: st.glossCount,
-      translatedNotesCount: 0,
-      moduleGlossCount: st.glossCount,
-      moduleAlandCount: st.alandCount
-    } : null;
-    trInspectLoading = false;
-    render();
-  }
-
-  async function applyDisplayModeChange({ bucket = '', mode = 'pt', applyAll = false } = {}) {
-    if (trBusy || destroyed) return;
-    if (applyAll) {
-      setAllMaculaPtDisplayModes(mode);
-    } else if (bucket) {
-      setMaculaPtDisplayMode(bucket, mode);
-    } else {
-      return;
-    }
-
-    const modeName = mode === 'orig'
-      ? 'Original (EN)'
-      : (mode === 'both' ? 'PT-BR + Original' : 'Somente PT-BR');
-    const targetName = applyAll
-      ? 'todos os tipos'
-      : (bucket === 'speaker' ? 'Falantes' : (bucket === 'gloss' ? 'Glosas' : 'Notas e Verbetes'));
-
-    clearAllSourceCaches();
-
-    if (activeSourceId === 'clear_bible') {
-      await loadBundle({ preserveSelection: true });
-    } else {
-      await extCtrl.reloadCurrent({ preserveSelection: true });
-      if (bundle && bundle.available) {
-        getMaculaVerseBundle(b, c, v, { edition: activeEdition })
-          .then((fresh) => {
-            if (!destroyed && fresh) bundle = fresh;
-          })
-          .catch(() => {});
-      }
-    }
-
-    if (applyAll || bucket === 'speaker') {
-      notifyReaderBadgesRefresh();
-    }
-    eventBus.emit(EVENTS.TOAST, `Exibição de ${targetName}: ${modeName}.`);
-  }
-
-  async function runTranslationTask(kind, { forceRetranslate = false } = {}) {
-    // Sem tradução por IA neste conteúdo (regra do Fabio, 18/12/2026):
-    // a tradução vem pronta do módulo FontesOriginais_PT_ARC.ebapp.
-    if (trBusy || destroyed) return;
-    trBusy = true;
-    trErrorText = '';
-    trStatusText = 'Carregando traduções do módulo FontesOriginais_PT_ARC.ebapp...';
-    render();
-    try {
-      const st = await ensureFontesOriginaisPtLoaded();
-      if (destroyed) return;
-      if (!st.loaded) {
-        trStatusText = '';
-        trErrorText = st.error || 'Módulo de traduções não encontrado no tablet.';
-      } else {
-        trStatusText = `Traduções do módulo carregadas: ${st.glossCount} glosas e ${st.alandCount} títulos da Sinopse de Aland em pt-BR (padrão ARC), sem tradução por IA.`;
-        clearAllSourceCaches();
-        if (activeSourceId === 'clear_bible') {
-          await loadBundle({ preserveSelection: true });
-        } else if (extCtrl && extCtrl.reloadCurrent) {
-          await extCtrl.reloadCurrent({ preserveSelection: true });
-        }
-      }
-      await refreshTranslationInspection();
-    } catch (err) {
-      if (!destroyed) {
-        trErrorText = (err && err.message) || 'Falha ao carregar o módulo de traduções.';
-        trStatusText = '';
-      }
-    } finally {
-      if (!destroyed) {
-        trBusy = false;
-        trAbort = null;
-        render();
-      }
-    }
-  }
-
-  function handleExportTranslationsBackup() {
-    const stats = getMaculaPtCacheStats();
-    if (!stats.totalCount) {
-      eventBus.emit(EVENTS.TOAST, 'Ainda não há traduções salvas para exportar.');
-      return;
-    }
-    const json = exportMaculaPtCacheJson();
-    const ok = triggerJsonDownload('texto-original-traducoes-ptbr.json', json);
-    eventBus.emit(
-      EVENTS.TOAST,
-      ok ? `Backup exportado (${stats.totalCount} traduções PT-BR).` : 'Não foi possível exportar o arquivo JSON.'
-    );
-  }
-
-  function handleImportTranslationsBackup() {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = '.json,application/json';
-    input.onchange = async () => {
-      const file = input.files && input.files[0];
-      if (!file) return;
-      try {
-        const text = await file.text();
-        const res = await importMaculaPtCacheJson(text);
-        clearAllSourceCaches();
-        eventBus.emit(EVENTS.TOAST, `Backup importado: ${res.totalImported} tradução(ões) PT-BR restaurada(s).`);
-        if (activeSourceId === 'clear_bible') {
-          await loadBundle({ preserveSelection: true });
-        } else {
-          await extCtrl.reloadCurrent({ preserveSelection: true });
-        }
-        notifyReaderBadgesRefresh();
-        await refreshTranslationInspection();
-      } catch (err) {
-        trErrorText = (err && err.message) || 'Arquivo JSON inválido.';
-        render();
-      }
-    };
-    input.click();
-  }
-
   async function loadSynonymsFor(lemma) {
     if (!lemma || destroyed) return;
     synonymState = { lemma, loading: true, data: null };
@@ -1131,763 +1134,6 @@ export function openMaculaVersePanel({
       occState = { label, loading: false, items: [], kind };
       render();
     }
-  }
-
-  function buildModeSegmentedHtml(bucket, activeMode) {
-    const options = [
-      { id: 'pt', label: 'PT-BR' },
-      { id: 'both', label: 'Ambos' },
-      { id: 'orig', label: 'Original' }
-    ];
-    return `
-      <div class="mac-seg" role="group" aria-label="Modo de exibição de ${escapeHtml(bucket)}">
-        ${options.map((opt) => `
-          <button type="button"
-            class="mac-seg-btn${activeMode === opt.id ? ' is-active' : ''}"
-            data-mac-mode-bucket="${escapeHtml(bucket)}"
-            data-mac-mode-val="${opt.id}"
-            ${trBusy ? 'disabled' : ''}>
-            ${opt.label}
-          </button>
-        `).join('')}
-      </div>
-    `;
-  }
-
-  function buildTranslationDrawerHtml() {
-    const hasAnyDb = Boolean((bundle && bundle.available) || externalDbs.length > 0);
-    if (!showTrDrawer || !hasAnyDb) return '';
-    const hasMacula = Boolean(bundle && bundle.available);
-    const hasLxx = Boolean(
-      findExternalDbById('centerblc_lxx') ||
-      (trInspect && trInspect.lxx && trInspect.lxx.available)
-    );
-    const hasStep = Boolean(
-      findExternalDbById('stepbible_data') ||
-      (trInspect && trInspect.step && trInspect.step.available)
-    );
-    const stats = (trInspect && trInspect.cacheStats) || getMaculaPtCacheStats();
-    const modes = getAllMaculaPtDisplayModes();
-    const chLabel = `${getBookName(b)} ${c}`;
-    const lxxScope = getCurrentLxxScope();
-    const stepScope = getCurrentStepScope();
-
-    // 1. Métricas de Falantes (66 livros — Clear-Bible)
-    const spkTotal = trInspect ? trInspect.totalSpeakersCount : 0;
-    const spkDone = trInspect ? trInspect.translatedSpeakersCount : stats.speakerCount;
-    const spkPend = trInspect ? trInspect.pendingSpeakersCount : null;
-    const spkReqs = trInspect ? trInspect.estSpeakerRequests : 0;
-    const spkMetrics = formatProgressMetrics(spkDone, spkTotal);
-    const spkSubline = trInspect
-      ? `Cache IA: ${formatIntPt(trInspect.cachedSpeakersCount)} • Dicionário fixo: ${formatIntPt(trInspect.staticSpeakersCount)}${spkPend > 0 ? ` • Faltam ${formatIntPt(spkPend)}` : ' • Cobertura completa nos 66 livros'}`
-      : `Salvos no cache IA: ${formatIntPt(stats.speakerCount)}`;
-
-    // 2A. Métricas de Glosas (Clear-Bible: Bíblia inteira + Capítulo atual)
-    const bibleGlossTotal = trInspect ? trInspect.totalBibleGlossesCount : 0;
-    const bibleGlossDone = trInspect ? trInspect.translatedBibleGlossesCount : stats.glossCount;
-    const bibleGlossPend = trInspect ? trInspect.pendingBibleGlossesCount : null;
-    const bibleGlossMetrics = formatProgressMetrics(bibleGlossDone, bibleGlossTotal);
-
-    const chTotal = trInspect ? trInspect.totalChapterGlossesCount : 0;
-    const chDone = trInspect ? trInspect.translatedChapterGlossesCount : 0;
-    const chPend = trInspect ? trInspect.pendingChapterGlossesCount : null;
-    const chReqs = trInspect ? trInspect.estChapterGlossRequests : 1;
-    const chMetrics = formatProgressMetrics(chDone, chTotal);
-    const glossSubline = trInspect
-      ? `${chLabel}: ${formatIntPt(chMetrics.done)} / ${formatIntPt(chMetrics.total)} (${chMetrics.pctLabel})${bibleGlossPend > 0 ? ` • Faltam ${formatIntPt(bibleGlossPend)} na Bíblia inteira` : ' • Bíblia inteira concluída'}`
-      : `Salvos no cache IA: ${formatIntPt(stats.glossCount)}`;
-
-    // 2B. Métricas de Glosas (Septuaginta CenterBLC/LXX — isoladas do Clear-Bible)
-    const lxxData = (trInspect && trInspect.lxx) || null;
-    const lxxChTotal = lxxData ? lxxData.totalChapterGlossesCount : 0;
-    const lxxChDone = lxxData ? lxxData.translatedChapterGlossesCount : 0;
-    const lxxChPend = lxxData ? lxxData.pendingChapterGlossesCount : null;
-    const lxxChReqs = lxxData ? lxxData.estChapterGlossRequests : 1;
-    const lxxTotalUnique = lxxData ? lxxData.totalLxxGlossesCount : 0;
-    const lxxChMetrics = formatProgressMetrics(lxxChDone, lxxChTotal);
-    const lxxSubline = lxxData
-      ? (lxxChTotal === 0
-          ? `Sem glosas LXX para ${lxxScope.label}${lxxTotalUnique > 0 ? ` • Base LXX: ${formatIntPt(lxxTotalUnique)} glosas únicas` : ''}`
-          : `${lxxScope.label}: ${lxxChPend > 0 ? `faltam ${formatIntPt(lxxChPend)} glosa(s) (~${lxxChReqs} req.)` : '100% traduzido na LXX'}${lxxTotalUnique > 0 ? ` • Total na LXX: ${formatIntPt(lxxTotalUnique)} glosas únicas` : ''}`)
-      : `Calculando glosas da Septuaginta em ${lxxScope.label}...`;
-
-    // 2C. Métricas de Glosas + Variantes + Longtext (STEPBible Tyndale House)
-    const stepData = (trInspect && trInspect.step) || null;
-    const stepChTotal = stepData ? stepData.totalChapterGlossesCount : 0;
-    const stepChDone = stepData ? stepData.translatedChapterGlossesCount : 0;
-    const stepChPend = stepData ? stepData.pendingChapterGlossesCount : null;
-    const stepVarPend = stepData ? (Number(stepData.pendingVariantNotesCount) || 0) : 0;
-    const stepTotalPending = (stepChPend !== null ? stepChPend : 0) + stepVarPend;
-    const stepChReqs = stepData ? stepData.estChapterGlossRequests : 1;
-    const stepTotalUnique = stepData ? stepData.totalStepGlossesCount : 0;
-    const stepChMetrics = formatProgressMetrics(stepChDone, stepChTotal);
-    const longSavedPart = stats.longtextCount > 0 ? ` • Verbetes/Fichas em cache: ${formatIntPt(stats.longtextCount)}` : '';
-    const stepSubline = stepData
-      ? (stepChTotal === 0
-          ? `Sem glosas STEPBible para ${stepScope.label}${stepTotalUnique > 0 ? ` • Base STEPBible: ${formatIntPt(stepTotalUnique)} glosas únicas` : ''}${longSavedPart}`
-          : `${stepScope.label}: ${stepTotalPending > 0 ? `faltam ${formatIntPt(stepChPend || 0)} glosa(s)${stepVarPend > 0 ? ` + ${formatIntPt(stepVarPend)} nota(s) de variante` : ''} (~${Math.max(1, stepChReqs)} req.)` : '100% traduzido (glosas e variantes)'}${longSavedPart}`)
-      : `Calculando glosas do STEPBible em ${stepScope.label}...`;
-
-    // 3. Métricas de Notas Condicionais (NT — Clear-Bible) + textos longos (TBES/TIPNR/Peshitta/BibCrit/BDB)
-    const noteTotal = trInspect ? trInspect.totalNotesCount : 0;
-    const noteDone = trInspect ? trInspect.translatedNotesCount : stats.noteCount;
-    const notePend = trInspect ? trInspect.pendingNotesCount : null;
-    const noteReqs = trInspect ? trInspect.estNoteRequests : 0;
-    const noteMetrics = formatProgressMetrics(noteDone, noteTotal);
-    const noteSubline = trInspect
-      ? (notePend > 0
-          ? `Faltam ${formatIntPt(notePend)} nota(s) (~${noteReqs} req.) • Controla também idioma de verbetes TBES/BDB, fichas TIPNR, Peshitta e BibCrit`
-          : `Todas as notas condicionais do NT traduzidas • Verbetes/fichas/colações sob demanda: ${formatIntPt(stats.longtextCount || 0)}`)
-      : `Salvas no cache IA: ${formatIntPt(stats.noteCount)} notas • ${formatIntPt(stats.longtextCount || 0)} textos longos`;
-
-    const allSamePt = modes.speaker === 'pt' && modes.gloss === 'pt' && modes.note === 'pt';
-    const allSameBoth = modes.speaker === 'both' && modes.gloss === 'both' && modes.note === 'both';
-    const allSameOrig = modes.speaker === 'orig' && modes.gloss === 'orig' && modes.note === 'orig';
-
-    const stepRowHtml = hasStep
-      ? `
-        <div class="mac-tr-row mac-tr-row--step">
-          <div class="mac-tr-row-top">
-            <span class="mac-tr-cat" style="color:#047857;">STEPBible (Tyndale House) — ${escapeHtml(stepScope.label)}</span>
-            <span class="mac-tr-meta${stepChTotal > 0 && stepTotalPending === 0 ? ' is-complete' : ''}">
-              ${stepChTotal > 0
-                ? `${formatIntPt(stepChMetrics.done)} / ${formatIntPt(stepChMetrics.total)} (${stepChMetrics.pctLabel})`
-                : (stepTotalUnique > 0 ? `${formatIntPt(stepTotalUnique)} glosas no STEPBible` : 'STEPBible pronto')}
-            </span>
-          </div>
-          ${stepChTotal > 0 ? `
-            <div class="mac-tr-bar-track">
-              <div class="mac-tr-bar-fill mac-tr-bar-fill--step" style="width:${stepChMetrics.pctNum}%;"></div>
-            </div>
-          ` : ''}
-          <div class="mac-tr-subline">${escapeHtml(stepSubline)}</div>
-          <div class="mac-tr-row-foot">
-            <div class="mac-btn-row">
-              <button type="button" class="mac-btn mac-btn--step mac-btn--sm" id="mac-tr-step-glosses" ${trBusy || (stepChTotal === 0 && stepVarPend === 0) || (stepChPend === 0 && stepVarPend === 0) ? 'disabled' : ''}>
-                ${stepChTotal > 0 && stepChPend === 0 && stepVarPend === 0
-                  ? 'STEPBible 100% ✓'
-                  : `Traduzir STEPBible${stepTotalPending > 0 ? ` (${formatIntPt(stepTotalPending)} • ~${Math.max(1, stepChReqs)} req.)` : ''}`}
-              </button>
-              ${stepChTotal > 0 ? `
-                <button type="button" class="mac-btn mac-btn--sm" id="mac-tr-step-retranslate" ${trBusy ? 'disabled' : ''} title="Retraduzir todas as glosas e notas de variantes deste capítulo no STEPBible">
-                  Retraduzir
-                </button>
-              ` : ''}
-            </div>
-          </div>
-        </div>
-      `
-      : '';
-
-    const lxxRowHtml = hasLxx
-      ? `
-        <div class="mac-tr-row mac-tr-row--lxx">
-          <div class="mac-tr-row-top">
-            <span class="mac-tr-cat" style="color:#0369a1;">Septuaginta (LXX • CenterBLC) — ${escapeHtml(lxxScope.label)}</span>
-            <span class="mac-tr-meta${lxxChTotal > 0 && lxxChPend === 0 ? ' is-complete' : ''}">
-              ${lxxChTotal > 0
-                ? `${formatIntPt(lxxChMetrics.done)} / ${formatIntPt(lxxChMetrics.total)} (${lxxChMetrics.pctLabel})`
-                : (lxxTotalUnique > 0 ? `${formatIntPt(lxxTotalUnique)} glosas na LXX` : 'LXX pronta')}
-            </span>
-          </div>
-          ${lxxChTotal > 0 ? `
-            <div class="mac-tr-bar-track">
-              <div class="mac-tr-bar-fill${lxxChMetrics.pctNum < 100 ? ' mac-tr-bar-fill--lxx' : ''}" style="width:${lxxChMetrics.pctNum}%;"></div>
-            </div>
-          ` : ''}
-          <div class="mac-tr-subline">${escapeHtml(lxxSubline)}</div>
-          <div class="mac-tr-row-foot">
-            <div class="mac-btn-row">
-              <button type="button" class="mac-btn mac-btn--lxx mac-btn--sm" id="mac-tr-lxx-glosses" ${trBusy || lxxChTotal === 0 || lxxChPend === 0 ? 'disabled' : ''}>
-                ${lxxChTotal > 0 && lxxChPend === 0
-                  ? 'LXX 100% ✓'
-                  : `Traduzir LXX${lxxChPend !== null && lxxChPend > 0 ? ` (${formatIntPt(lxxChPend)} • ~${lxxChReqs} req.)` : ''}`}
-              </button>
-              ${lxxChTotal > 0 ? `
-                <button type="button" class="mac-btn mac-btn--sm" id="mac-tr-lxx-retranslate" ${trBusy ? 'disabled' : ''} title="Retraduzir todas as glosas deste capítulo na LXX para corrigir traduções antigas">
-                  Retraduzir
-                </button>
-              ` : ''}
-            </div>
-          </div>
-        </div>
-      `
-      : '';
-
-    const speakersRowHtml = `
-      <div class="mac-tr-row">
-        <div class="mac-tr-row-top">
-          <span class="mac-tr-cat">1. Falantes (66 livros — Clear-Bible)</span>
-          <span class="mac-tr-meta${spkTotal > 0 && spkPend === 0 ? ' is-complete' : ''}">
-            ${spkTotal > 0
-              ? `${formatIntPt(spkMetrics.done)} / ${formatIntPt(spkMetrics.total)} (${spkMetrics.pctLabel})`
-              : `${formatIntPt(stats.speakerCount)} salvos`}
-          </span>
-        </div>
-        ${spkTotal > 0 ? `
-          <div class="mac-tr-bar-track">
-            <div class="mac-tr-bar-fill${spkMetrics.pctNum < 100 ? ' mac-tr-bar-fill--partial' : ''}" style="width:${spkMetrics.pctNum}%;"></div>
-          </div>
-        ` : ''}
-        <div class="mac-tr-subline">${escapeHtml(spkSubline)}</div>
-        <div class="mac-tr-row-foot">
-          ${buildModeSegmentedHtml('speaker', modes.speaker)}
-          ${hasMacula ? `
-            <button type="button" class="mac-btn mac-btn--primary mac-btn--sm" id="mac-tr-all-speakers" ${trBusy || spkPend === 0 ? 'disabled' : ''}>
-              ${spkPend === 0
-                ? 'Falantes 100% ✓'
-                : `Traduzir pendentes${spkPend !== null ? ` (${formatIntPt(spkPend)} • ~${spkReqs} req.)` : ''}`}
-            </button>
-          ` : ''}
-        </div>
-      </div>
-    `;
-
-    const clearGlossRowHtml = `
-      <div class="mac-tr-row">
-        <div class="mac-tr-row-top">
-          <span class="mac-tr-cat">2. Glosas — Clear-Bible (Interlinear &amp; Árvore)</span>
-          <span class="mac-tr-meta${bibleGlossTotal > 0 && bibleGlossPend === 0 ? ' is-complete' : ''}">
-            ${bibleGlossTotal > 0
-              ? `${formatIntPt(bibleGlossMetrics.done)} / ${formatIntPt(bibleGlossMetrics.total)} (${bibleGlossMetrics.pctLabel})`
-              : `${formatIntPt(stats.glossCount)} salvas`}
-          </span>
-        </div>
-        ${bibleGlossTotal > 0 ? `
-          <div class="mac-tr-bar-track">
-            <div class="mac-tr-bar-fill${bibleGlossMetrics.pctNum < 100 ? ' mac-tr-bar-fill--partial' : ''}" style="width:${bibleGlossMetrics.pctNum}%;"></div>
-          </div>
-        ` : ''}
-        <div class="mac-tr-subline">${escapeHtml(glossSubline)}</div>
-        <div class="mac-tr-row-foot">
-          ${buildModeSegmentedHtml('gloss', modes.gloss)}
-          ${hasMacula ? `
-            <div class="mac-btn-row">
-              <button type="button" class="mac-btn mac-btn--ok mac-btn--sm" id="mac-tr-chapter-glosses" ${trBusy || chPend === 0 ? 'disabled' : ''}>
-                ${chPend === 0
-                  ? `${escapeHtml(chLabel)} 100% ✓`
-                  : `Traduzir ${escapeHtml(chLabel)}${chPend !== null ? ` (${formatIntPt(chPend)} • ${chReqs} req.)` : ''}`}
-              </button>
-              ${chTotal > 0 ? `
-                <button type="button" class="mac-btn mac-btn--sm" id="mac-tr-retranslate-chapter" ${trBusy ? 'disabled' : ''} title="Retraduzir todas as glosas de ${escapeHtml(chLabel)} para corrigir entradas antigas">
-                  Retraduzir
-                </button>
-              ` : ''}
-            </div>
-          ` : ''}
-        </div>
-      </div>
-    `;
-
-    const notesRowHtml = `
-      <div class="mac-tr-row">
-        <div class="mac-tr-row-top">
-          <span class="mac-tr-cat">3. Notas Condicionais, Verbetes, Fichas &amp; Colações</span>
-          <span class="mac-tr-meta${noteTotal > 0 && notePend === 0 ? ' is-complete' : ''}">
-            ${noteTotal > 0
-              ? `${formatIntPt(noteMetrics.done)} / ${formatIntPt(noteMetrics.total)} (${noteMetrics.pctLabel})`
-              : `${formatIntPt(stats.noteCount)} salvas`}
-          </span>
-        </div>
-        ${noteTotal > 0 ? `
-          <div class="mac-tr-bar-track">
-            <div class="mac-tr-bar-fill${noteMetrics.pctNum < 100 ? ' mac-tr-bar-fill--partial' : ''}" style="width:${noteMetrics.pctNum}%;"></div>
-          </div>
-        ` : ''}
-        <div class="mac-tr-subline">${escapeHtml(noteSubline)}</div>
-        <div class="mac-tr-row-foot">
-          ${buildModeSegmentedHtml('note', modes.note)}
-          ${hasMacula ? `
-            <button type="button" class="mac-btn mac-btn--sm" id="mac-tr-all-notes" ${trBusy || notePend === 0 ? 'disabled' : ''}>
-              ${notePend === 0
-                ? 'Notas NT 100% ✓'
-                : `Traduzir pendentes${notePend !== null ? ` (${formatIntPt(notePend)} • ~${noteReqs} req.)` : ''}`}
-            </button>
-          ` : ''}
-        </div>
-      </div>
-    `;
-
-    let orderedRowsHtml = `${speakersRowHtml}${clearGlossRowHtml}${lxxRowHtml}${stepRowHtml}${notesRowHtml}`;
-    if (activeSourceId === 'stepbible_data') {
-      orderedRowsHtml = `${stepRowHtml}${clearGlossRowHtml}${lxxRowHtml}${speakersRowHtml}${notesRowHtml}`;
-    } else if (activeSourceId === 'centerblc_lxx') {
-      orderedRowsHtml = `${lxxRowHtml}${clearGlossRowHtml}${stepRowHtml}${speakersRowHtml}${notesRowHtml}`;
-    }
-
-    return `
-      <section class="mac-card mac-card--tr">
-        <div class="mac-card-head">
-          <div>
-            <div class="mac-card-title" style="color:#047857;">Tradução PT-BR &amp; Controle de Idioma (Off-line)</div>
-            <div style="font-size:11.6px;color:var(--text-muted);">
-              Escolha separadamente se cada tipo exibe <strong>PT-BR</strong>, <strong>Ambos</strong> ou volta ao <strong>Original</strong> (sem apagar o cache).
-            </div>
-          </div>
-          <button type="button" class="mac-btn mac-btn--sm" id="mac-tr-close" ${trBusy ? 'disabled' : ''}>Fechar</button>
-        </div>
-
-        ${trStatusText ? `<div style="font-size:12.4px;font-weight:700;color:#047857;">${escapeHtml(trStatusText)}</div>` : ''}
-        ${trErrorText ? `<div style="font-size:12.4px;font-weight:700;color:#b91c1c;">${escapeHtml(trErrorText)}</div>` : ''}
-        ${trInspectLoading ? '<div style="font-size:12px;color:var(--text-muted);">Calculando totais reais nos bancos locais...</div>' : ''}
-
-        <div class="mac-tr-grid">
-          ${orderedRowsHtml}
-        </div>
-
-        <div class="mac-btn-row" style="border-top:1px solid var(--border);padding-top:7px;justify-content:space-between;">
-          <div class="mac-btn-row">
-            <span style="font-size:11.4px;font-weight:700;color:var(--text-muted);">Atalho rápido:</span>
-            <button type="button" class="mac-btn mac-btn--sm${allSamePt ? ' mac-btn--primary' : ''}" data-mac-mode-all="pt" ${trBusy ? 'disabled' : ''}>Tudo PT-BR</button>
-            <button type="button" class="mac-btn mac-btn--sm${allSameBoth ? ' mac-btn--primary' : ''}" data-mac-mode-all="both" ${trBusy ? 'disabled' : ''}>Tudo Ambos</button>
-            <button type="button" class="mac-btn mac-btn--sm${allSameOrig ? ' mac-btn--primary' : ''}" data-mac-mode-all="orig" ${trBusy ? 'disabled' : ''}>Tudo Original</button>
-          </div>
-          ${trBusy ? '<button type="button" class="mac-btn mac-btn--danger mac-btn--sm" id="mac-tr-cancel">Cancelar</button>' : ''}
-        </div>
-
-      </section>
-    `;
-  }
-
-  function buildTokensRibbonHtml(tokens, { colorParticipants = false } = {}) {
-    const protSet = new Set();
-    const apodSet = new Set();
-    if (bundle && Array.isArray(bundle.conditionals)) {
-      for (const cond of bundle.conditionals) {
-        for (const id of cond.protasisTokenIds || []) protSet.add(id);
-        for (const id of cond.apodosisTokenIds || []) apodSet.add(id);
-      }
-    }
-
-    const activePartObj = highlightedParticipantRef && bundle && Array.isArray(bundle.participants)
-      ? bundle.participants.find((p) => p.refId === highlightedParticipantRef) || null
-      : null;
-
-    return `
-      <div class="mac-orig-box${bundle && bundle.isRtl ? ' is-rtl' : ''}">
-        ${tokens.map((t, idx) => {
-          const isSel = !colorParticipants && idx === selectedTokenIdx;
-          const pKeys = Array.isArray(t.participantKeys) ? t.participantKeys : [];
-          const hasPart = colorParticipants && Boolean(t.participantColor);
-          const isPartHl = Boolean(highlightedParticipantRef && pKeys.includes(highlightedParticipantRef));
-          const isPartDim = Boolean(colorParticipants && highlightedParticipantRef && !isPartHl);
-
-          const effCol = isPartHl && activePartObj ? activePartObj.color : t.participantColor;
-          const effSoft = isPartHl && activePartObj ? activePartObj.softColor : t.participantSoft;
-          const effBorder = isPartHl && activePartObj ? activePartObj.borderColor : t.participantBorder;
-          const effBadge = isPartHl && activePartObj ? activePartObj.badgeTag : t.participantBadge;
-
-          const styleVars = (hasPart || isPartHl) && effCol
-            ? ` style="--p-col:${escapeHtml(effCol)};--p-soft:${escapeHtml(effSoft)};--p-border:${escapeHtml(effBorder)};"`
-            : '';
-
-          const cls = [
-            'mac-tok-chip',
-            t.isImplicit ? 'is-implicit' : '',
-            isSel ? 'is-selected' : '',
-            hasPart ? 'has-part-color' : '',
-            isPartHl ? 'is-part-hl' : '',
-            isPartDim ? 'is-part-dim' : '',
-            protSet.has(t.id) ? 'is-protasis' : '',
-            apodSet.has(t.id) ? 'is-apodosis' : ''
-          ].filter(Boolean).join(' ');
-
-          const gPrimary = t.glossDisplay || t.glossEn;
-          const gSecondary = t.glossSecondary || '';
-          const gTooltip = t.glossCombined || gPrimary;
-          const chipTitle = t.isImplicit
-            ? `Morfema implícito/assimilado (${t.lemma || t.surface})`
-            : (gTooltip ? `${t.surface} — ${gTooltip}` : t.surface);
-
-          return `
-            <button type="button" class="${cls}"${styleVars} data-mac-tok-idx="${idx}" title="${escapeHtml(chipTitle)}">
-              ${(hasPart || isPartHl) && effBadge ? `<span class="mac-tok-pbadge">${escapeHtml(effBadge)}</span>` : ''}
-              <span class="mac-tok-surf">${escapeHtml(t.surface)}</span>
-              ${gPrimary ? `<span class="mac-tok-gloss">${escapeHtml(gPrimary)}</span>` : ''}
-              ${gSecondary ? `<span class="mac-tok-gloss mac-tok-gloss--orig">${escapeHtml(gSecondary)}</span>` : ''}
-            </button>
-          `;
-        }).join('')}
-      </div>
-    `;
-  }
-
-  function buildInterlinearTabHtml(mode = 'palavra') {
-    const tokens = (bundle && bundle.tokens) || [];
-    if (!tokens.length) {
-      return '<div class="mac-card">Nenhum token encontrado para este versículo na edição selecionada.</div>';
-    }
-    const tok = tokens[selectedTokenIdx] || tokens[0];
-    const safeDomainVal = tok.domainPt
-      || tok.lnCode
-      || (tok.domainCode && !isRawNumericIdentifier(tok.domainCode) ? tok.domainCode : '')
-      || '—';
-
-    let glossFieldLabel = 'Glosa base (EN)';
-    let glossFieldValue = tok.glossEn || '—';
-    if (tok.glossDisplayMode === 'orig') {
-      glossFieldLabel = 'Glosa (Original EN)';
-      glossFieldValue = tok.glossEn || '—';
-    } else if (tok.glossDisplayMode === 'both' && tok.glossPt) {
-      glossFieldLabel = 'Glosa (PT-BR + Original)';
-      glossFieldValue = tok.glossSecondary
-        ? `${tok.glossDisplay} / ${tok.glossSecondary}`
-        : tok.glossDisplay;
-    } else if (tok.glossPt) {
-      glossFieldLabel = 'Glosa (PT-BR)';
-      glossFieldValue = tok.glossDisplay;
-    }
-
-    const kvItems = [
-      { k: 'Lema original', v: tok.lemma || '—' },
-      { k: 'Transliteração', v: tok.translit || '—' },
-      { k: 'Código Strong', v: tok.strong || tok.strongExt || '—' },
-      { k: 'Morfologia (PT-BR)', v: tok.morphPt || tok.morph || '—' },
-      { k: glossFieldLabel, v: glossFieldValue },
-      { k: tok.testament === 'NT' ? 'Domínio Louw-Nida' : 'Domínio SDBH', v: safeDomainVal }
-    ];
-
-    if (tok.senseLabelPt) {
-      kvItems.push({
-        k: tok.testament === 'NT' ? 'Sentido Contextual' : 'Sentido SDBH',
-        v: tok.senseLabelPt
-      });
-    }
-    if (tok.adjunctPt) {
-      kvItems.push({ k: 'Tipo de Adjunto (NT)', v: tok.adjunctPt });
-    }
-    if (tok.ketivQere) {
-      kvItems.push({ k: 'Ketiv / Qere (AT)', v: tok.ketivQere });
-    }
-
-    const resolvedRefsHtml = Array.isArray(tok.resolvedRefs) && tok.resolvedRefs.length
-      ? `
-        <div class="mac-kv" style="grid-column: 1 / -1;">
-          <span class="mac-kv-k">Referente / Sujeito</span>
-          <div class="mac-btn-row" style="margin-top:2px;">
-            ${tok.resolvedRefs.map((r) => (
-              r.isUnspecified || !r.refKey
-                ? `<span class="mac-part-pill mac-part-pill--inline mac-part-pill--muted">${escapeHtml(r.displayName || 'Implícito / Não especificado')}</span>`
-                : `
-                  <button type="button" class="mac-part-pill mac-part-pill--inline"
-                    style="--p-col:${escapeHtml(r.color)};--p-soft:${escapeHtml(r.softColor)};--p-border:${escapeHtml(r.borderColor)};"
-                    data-mac-open-part="${escapeHtml(r.refKey)}"
-                    title="Abrir em Participantes & Ações e destacar este participante">
-                    <span class="mac-part-tag">${escapeHtml(r.badgeTag)}</span>
-                    <span>${escapeHtml(r.displayName)}</span>
-                    ${r.originRefPt && !r.sameVerse ? `<span class="mac-part-sub">(${escapeHtml(r.originRefPt)})</span>` : ''}
-                  </button>
-                `
-            )).join('')}
-          </div>
-        </div>
-      `
-      : '';
-
-    const firstLn = extractFirstLnCode(tok.lnCode);
-
-    const synHtml = synonymState.lemma === tok.lemma && (synonymState.loading || synonymState.data)
-      ? `
-        <div class="mac-card" style="background:var(--bg-app);">
-          <div class="mac-card-title">Sinônimos Gregos de ${escapeHtml(tok.lemma)}</div>
-          ${synonymState.loading
-            ? '<div style="color:var(--text-muted);">Consultando tabela de sinônimos...</div>'
-            : (synonymState.data && synonymState.data.members && synonymState.data.members.length
-                ? `<div class="mac-btn-row">${synonymState.data.members.map((m) => `
-                    <button type="button" class="mac-btn" data-mac-occ-lemma="${escapeHtml(m.lemma)}">
-                      <strong>${escapeHtml(m.lemma)}</strong>
-                      <span style="color:var(--text-muted);font-weight:600;">${(m.glossDisplay || m.glossEn) ? `"${escapeHtml(m.glossDisplay || m.glossEn)}" • ` : ''}${m.ntCount}× NT</span>
-                    </button>
-                  `).join('')}</div>`
-                : '<div style="color:var(--text-muted);">Nenhum grupo de sinônimos cadastrado para este lema.</div>')}
-        </div>
-      `
-      : '';
-
-    const occFilterHtml = `
-      <div class="mac-btn-row" role="group" aria-label="Filtrar ocorrências">
-        ${tok.senseId ? `<button type="button" class="mac-btn mac-btn--sm${occState.kind === 'sense' ? ' mac-btn--primary' : ''}" data-mac-occ-filter="sense">Mesmo sentido</button>` : ''}
-        ${tok.lnCode ? `<button type="button" class="mac-btn mac-btn--sm${occState.kind === 'ln' ? ' mac-btn--primary' : ''}" data-mac-occ-filter="ln">Louw-Nida ${escapeHtml(firstLn)}</button>` : ''}
-        ${tok.strong ? `<button type="button" class="mac-btn mac-btn--sm${occState.kind === 'strong' ? ' mac-btn--primary' : ''}" data-mac-occ-filter="strong">Strong ${escapeHtml(tok.strong)}</button>` : ''}
-      </div>`;
-    const occHtml = occState.loading || Array.isArray(occState.items)
-      ? `
-        <div class="mac-card">
-          <div class="mac-card-head">
-            <span class="mac-card-title">Ocorrências: ${escapeHtml(occState.label)}</span>
-            <button type="button" class="mac-btn" id="mac-close-occ">&times;</button>
-          </div>
-          ${occFilterHtml}
-          ${occState.loading
-            ? '<div style="color:var(--text-muted);">Buscando ocorrências no Texto Original...</div>'
-            : (occState.items && occState.items.length
-                ? `<div class="mac-occ-list">${occState.items.map((it) => {
-                    const gTxt = it.glossCombined || it.glossDisplay || it.glossEn;
-                    return `
-                      <button type="button" class="mac-occ-item" data-mac-jump="${it.book}:${it.chapter}:${it.verse}">
-                        <span><strong>${escapeHtml(it.refPt)}</strong> • ${escapeHtml(it.surface)}${gTxt ? ` ("${escapeHtml(gTxt)}")` : ''}</span>
-                        <span style="color:var(--text-muted);font-size:11.5px;">${escapeHtml(it.morphPt || '')}</span>
-                      </button>
-                    `;
-                  }).join('')}</div>`
-                : '<div style="color:var(--text-muted);">Nenhuma outra ocorrência encontrada.</div>')}
-        </div>
-      `
-      : '';
-
-    return `
-      ${buildTokensRibbonHtml(tokens, { colorParticipants: false })}
-      ${bundle.conditionals.length
-        ? '<div style="font-size:11.5px;color:var(--text-muted);">Sublinhado azul = Prótase ("se...") • Sublinhado verde = Apódose ("então..."). Toque em qualquer palavra acima.</div>'
-        : '<div style="font-size:11.5px;color:var(--text-muted);">Toque em qualquer palavra/morfema acima para inspecionar gramática, sentido e ocorrências. Morfemas entre parênteses como <strong>(ה)</strong> são implícitos/assimilados no texto hebraico.</div>'}
-
-      <section class="mac-card mac-card--accent">
-        <div class="mac-card-head">
-          <div>
-            <span class="mac-card-title" style="font-size:18px;">${escapeHtml(tok.surface)}</span>
-            ${tok.isImplicit ? '<div style="font-size:11.6px;color:var(--text-muted);font-weight:700;">Morfema implícito (assimilado na preposição/vogal do texto hebraico)</div>' : ''}
-            ${tok.binyanSummary ? `<div style="font-size:12px;color:var(--accent);font-weight:700;">${escapeHtml(tok.stemOrTensePt)}: ${escapeHtml(tok.binyanSummary)}</div>` : ''}
-          </div>
-          <span style="font-size:11.5px;color:var(--text-muted);font-weight:700;">Token ${selectedTokenIdx + 1}/${tokens.length}</span>
-        </div>
-
-        <div class="mac-kv-grid">
-          ${kvItems.map((kv) => `
-            <div class="mac-kv">
-              <span class="mac-kv-k">${escapeHtml(kv.k)}</span>
-              <span class="mac-kv-v">${escapeHtml(kv.v)}</span>
-            </div>
-          `).join('')}
-          ${resolvedRefsHtml}
-        </div>
-
-        <div class="mac-btn-row">
-          ${mode !== 'ocorrencias' && tok.strong && typeof onLookupDictionary === 'function' ? `<button type="button" class="mac-btn mac-btn--primary" data-mac-dict="${escapeHtml(tok.strong)}" data-mac-dict-hint="strong">Dicionário (${escapeHtml(tok.strong)})</button>` : ''}
-          ${mode !== 'ocorrencias' && firstLn && typeof onLookupDictionary === 'function' ? `<button type="button" class="mac-btn" data-mac-dict="${escapeHtml(firstLn)}" data-mac-dict-hint="louw">Louw-Nida (${escapeHtml(firstLn)})</button>` : ''}
-          ${mode === 'ocorrencias' && (tok.senseId || tok.lnCode || tok.strong) ? `<button type="button" class="mac-btn mac-btn--primary" id="mac-btn-occ">Buscar ocorrências</button>` : ''}
-          ${mode === 'significado' && tok.testament === 'NT' && tok.lemma ? `<button type="button" class="mac-btn" id="mac-btn-synonyms">Sinônimos Gregos</button>` : ''}
-          ${tok.lemma && typeof onOpenConstructions === 'function' ? '<button type="button" class="mac-btn" id="mac-btn-constructions">Ver construções</button>' : ''}
-          ${(tok.strong || tok.lemma) && typeof onOpenWordBiography === 'function' ? '<button type="button" class="mac-btn" id="mac-btn-word-biography">Biografia da palavra</button>' : ''}
-        </div>
-      </section>
-
-      ${mode === 'significado' ? synHtml : ''}
-      ${mode === 'ocorrencias' ? occHtml : ''}
-    `;
-  }
-
-  function buildSyntaxTabHtml() {
-    if (!bundle || !bundle.syntaxTree || !bundle.syntaxTree.root) {
-      return `
-        <div class="mac-card">
-          <div class="mac-card-title">Árvore Sintática não disponível neste versículo</div>
-          <div style="color:var(--text-muted);">
-            Em períodos contínuos multi-versículo (como 1Tm 1:5–7 ou Ef 1:3–14), é necessário atualizar o banco <code>macula_bible.db</code> com a versão mais recente do compilador de árvores sintáticas.
-          </div>
-        </div>
-      `;
-    }
-
-    const spanInfo = detectSyntaxTreeVerseSpan(bundle.syntaxTree.root, b, c, v);
-    const prunedRoot = spanInfo.isMultiVerse && syntaxVerseOnly
-      ? (pruneTreeToVerse(bundle.syntaxTree.root, b, c, v) || bundle.syntaxTree.root)
-      : bundle.syntaxTree.root;
-
-    const depthMax = Math.max(1, Math.min(SYNTAX_DEPTH_COLORS.length, Number(bundle.syntaxTree.clauseDepth) || 4));
-    const legendHtml = `
-      <div class="mac-tree-legend">
-        <span>Camadas:</span>
-        ${SYNTAX_DEPTH_COLORS.slice(0, Math.max(4, depthMax)).map((col, idx) => `
-          <span class="mac-tree-legend-item" style="--d-col:${escapeHtml(col.color)};--d-bg:${escapeHtml(col.bg)};">N${idx + 1}</span>
-        `).join('')}
-      </div>
-    `;
-
-    const spanBannerHtml = spanInfo.isMultiVerse
-      ? `
-        <div class="mac-tree-span-banner">
-          <div>
-            <strong>Período sintático contínuo: ${escapeHtml(spanInfo.label)}</strong>
-            <div style="font-size:11.4px;color:var(--text-muted);">
-              ${syntaxVerseOnly
-                ? `Mostrando apenas os ramos com palavras do v. ${v}.`
-                : `Palavras deste versículo (v. ${v}) em destaque; trechos de versículos vizinhos suavizados.`}
-            </div>
-          </div>
-          <div class="mac-btn-row">
-            <button type="button" class="mac-btn mac-btn--sm${!syntaxVerseOnly ? ' mac-btn--primary' : ''}" data-mac-tree-scope="full">Período completo</button>
-            <button type="button" class="mac-btn mac-btn--sm${syntaxVerseOnly ? ' mac-btn--primary' : ''}" data-mac-tree-scope="verse">Somente v. ${v}</button>
-          </div>
-        </div>
-      `
-      : '';
-
-    const renderCtx = {
-      book: b,
-      chapter: c,
-      verse: v,
-      isMultiVerse: spanInfo.isMultiVerse && !syntaxVerseOnly
-    };
-
-    return `
-      <div class="mac-card">
-        <div class="mac-card-head">
-          <span class="mac-card-title">Diagrama de Orações e Sintagmas (${escapeHtml(bundle.edition)})</span>
-          <span style="font-size:12px;color:var(--text-muted);font-weight:700;">
-            ${bundle.syntaxTree.clauseCount} oração(ões) • profundidade ${bundle.syntaxTree.clauseDepth}
-          </span>
-        </div>
-        ${spanBannerHtml}
-        ${legendHtml}
-        <div style="overflow-x:auto;">
-          ${renderLowfatNodeHtml(prunedRoot, 0, renderCtx)}
-        </div>
-      </div>
-    `;
-  }
-
-  function buildParticipantsTabHtml() {
-    const tokens = (bundle && bundle.tokens) || [];
-    const parts = (bundle && bundle.participants) || [];
-    const frames = (bundle && bundle.frameRelations) || [];
-
-    return `
-      ${tokens.length ? buildTokensRibbonHtml(tokens, { colorParticipants: true }) : ''}
-
-      <section class="mac-card">
-        <div class="mac-card-head">
-          <span class="mac-card-title">Rastreador de Participantes ("Quem é 'ele' no versículo?")</span>
-          ${highlightedParticipantRef ? '<button type="button" class="mac-btn" id="mac-clear-part">Mostrar todos</button>' : ''}
-        </div>
-        ${parts.length
-          ? `
-            <div style="font-size:11.8px;color:var(--text-muted);">
-              Cada cor (<strong>P1, P2, P3…</strong>) identifica um participante distinto no texto acima. Toque em um chip para destacar somente as palavras ligadas a ele.
-            </div>
-            <div class="mac-btn-row">${parts.map((p) => {
-              const isAct = highlightedParticipantRef === p.refId;
-              const originNote = p.originRefPt && !p.sameVerse ? ` • ${p.originRefPt}` : '';
-              const occNote = p.tokenIds.length > 0 ? ` • ${p.tokenIds.length}×` : '';
-              return `
-                <button type="button" class="mac-part-pill${isAct ? ' is-active' : ''}"
-                  style="--p-col:${escapeHtml(p.color)};--p-soft:${escapeHtml(p.softColor)};--p-border:${escapeHtml(p.borderColor)};"
-                  data-mac-part-ref="${escapeHtml(p.refId)}">
-                  <span class="mac-part-tag">${escapeHtml(p.badgeTag)}</span>
-                  <span>${escapeHtml(p.displayName)}</span>
-                  <span class="mac-part-sub">${escapeHtml(`${occNote}${originNote}`.replace(/^\s*•\s*/, ''))}</span>
-                </button>
-              `;
-            }).join('')}</div>
-          `
-          : '<div style="color:var(--text-muted);">Nenhuma cadeia de correferência registrada neste versículo.</div>'}
-      </section>
-
-      <section class="mac-card">
-        <div class="mac-card-title">Papéis Semânticos ("Quem faz o quê a quem")</div>
-        ${frames.length
-          ? frames.map((rel) => {
-              const predGloss = rel.predicateGlossDisplay || rel.predicateGlossEn;
-              return `
-                <div style="padding:10px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);display:flex;flex-direction:column;gap:6px;">
-                  <div><strong>${escapeHtml(rel.predicateSurface)}</strong>${predGloss ? ` — "${escapeHtml(predGloss)}"` : ''} <span style="font-size:11.8px;color:var(--text-muted);">(${escapeHtml(rel.predicateMorphPt || rel.predicateLemma)})</span></div>
-                  <div style="display:flex;flex-direction:column;gap:5px;padding-left:6px;">
-                    ${rel.arguments.map((a) => {
-                      const targets = Array.isArray(a.targets) ? a.targets : [];
-                      const targetsHtml = targets.length
-                        ? targets.map((tg) => (
-                            tg.isUnspecified || !tg.refKey
-                              ? `<span class="mac-part-pill mac-part-pill--inline mac-part-pill--muted">${escapeHtml(tg.displayName || 'Implícito / Não especificado')}</span>`
-                              : `
-                                <button type="button" class="mac-part-pill mac-part-pill--inline${highlightedParticipantRef === tg.refKey ? ' is-active' : ''}"
-                                  style="--p-col:${escapeHtml(tg.color)};--p-soft:${escapeHtml(tg.softColor)};--p-border:${escapeHtml(tg.borderColor)};"
-                                  data-mac-part-ref="${escapeHtml(tg.refKey)}">
-                                  ${tg.badgeTag ? `<span class="mac-part-tag">${escapeHtml(tg.badgeTag)}</span>` : ''}
-                                  <span>${escapeHtml(tg.displayName)}</span>
-                                  ${tg.originRefPt && !tg.sameVerse ? `<span class="mac-part-sub">(${escapeHtml(tg.originRefPt)})</span>` : ''}
-                                </button>
-                              `
-                          )).join(' ')
-                        : `<span class="mac-part-pill mac-part-pill--inline mac-part-pill--muted">${escapeHtml(a.targetSurface || a.targetRef || 'Implícito / Não especificado')}</span>`;
-                      return `
-                        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                          <strong style="font-size:12.4px;">&bull; ${escapeHtml(a.rolePt)}:</strong>
-                          ${targetsHtml}
-                        </div>
-                      `;
-                    }).join('')}
-                  </div>
-                </div>
-              `;
-            }).join('')
-          : '<div style="color:var(--text-muted);">Nenhum quadro semântico anotado neste versículo.</div>'}
-      </section>
-    `;
-  }
-
-  function buildClearBibleCriticismSectionHtml(diff) {
-    if (!diff) {
-      return `
-        <section class="mac-card${activeFocusSection === 'criticism' ? ' is-focus-target' : ''}" data-mac-section="criticism">
-          <div class="mac-card-title">Crítica Textual: SBLGNT &times; Nestle 1904</div>
-          <div style="color:var(--text-muted);">SBLGNT e Nestle 1904 concordam substancialmente neste versículo.</div>
-        </section>
-      `;
-    }
-
-    const analysis = diff.diffAnalysis || computeGreekEditionDiffSegments(diff.sblgntText, diff.n1904Text);
-    const diffVars = Array.isArray(analysis.variants) ? analysis.variants : [];
-
-    const countSummary = diffVars.length
-      ? `${diffVars.length} diferença${diffVars.length > 1 ? 's' : ''} destacada${diffVars.length > 1 ? 's' : ''}`
-      : (diff.diffKindPt || 'Diferença registrada');
-
-    const variantCardsHtml = diffVars.length
-      ? diffVars.map((dv, idx) => {
-          const canInspect = dv.sblgntWordIdx >= 0 || dv.n1904WordIdx >= 0;
-          const inspectLabel = (dv.sblgntWordIdx >= 0 && dv.n1904WordIdx < 0 && activeEdition !== 'SBLGNT')
-            ? 'Inspecionar (SBLGNT)'
-            : ((dv.n1904WordIdx >= 0 && dv.sblgntWordIdx < 0 && activeEdition !== 'N1904')
-                ? 'Inspecionar (N1904)'
-                : 'Inspecionar');
-          return `
-            <div class="mac-diff-card" style="--diff-col:${escapeHtml(dv.badgeColor || '#c2410c')};">
-              <div class="mac-card-head">
-                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                  <strong style="font-size:12.4px;">Variante #${idx + 1}</strong>
-                  <span class="mac-diff-badge" style="--diff-col:${escapeHtml(dv.badgeColor || '#c2410c')};">${escapeHtml(dv.badgePt)}</span>
-                </div>
-                ${canInspect ? `
-                  <button type="button" class="mac-btn mac-btn--sm" data-mac-diff-inspect="${idx}">
-                    ${escapeHtml(inspectLabel)}
-                  </button>
-                ` : ''}
-              </div>
-              <div style="font-size:12.2px;color:var(--text-main);">${escapeHtml(dv.summaryPt)}</div>
-              <div class="mac-diff-pair">
-                <div class="mac-diff-side">
-                  <span class="mac-diff-side-lbl" style="color:var(--accent, #274c77);">SBLGNT</span>
-                  <span class="mac-diff-side-txt${dv.sblgntText ? '' : ' is-absent'}">${escapeHtml(dv.sblgntText || '(ausente nesta edição)')}</span>
-                </div>
-                <div class="mac-diff-side">
-                  <span class="mac-diff-side-lbl" style="color:#0d9488;">Nestle 1904</span>
-                  <span class="mac-diff-side-txt${dv.n1904Text ? '' : ' is-absent'}">${escapeHtml(dv.n1904Text || '(ausente nesta edição)')}</span>
-                </div>
-              </div>
-            </div>
-          `;
-        }).join('')
-      : '';
-
-    return `
-      <section class="mac-card${activeFocusSection === 'criticism' ? ' is-focus-target' : ''}" data-mac-section="criticism">
-        <div class="mac-card-head">
-          <span class="mac-card-title">Crítica Textual: SBLGNT &times; Nestle 1904 (${escapeHtml(countSummary)})</span>
-          <span style="font-size:11.6px;font-weight:700;color:#b45309;">${escapeHtml(diff.diffKindPt || diff.diffKind)}</span>
-        </div>
-
-        ${variantCardsHtml}
-      </section>
-    `;
   }
 
   function buildSpeakersSectionHtml() {
@@ -1921,359 +1167,11 @@ export function openMaculaVersePanel({
     `;
   }
 
-  function buildConditionalsSectionHtml() {
-    if (!isNT) return '';
-    const conds = (bundle && bundle.conditionals) || [];
-    const nonConds = (bundle && bundle.nonConditionals) || [];
-    return `
-
-        <section class="mac-card${activeFocusSection === 'conditionals' ? ' is-focus-target' : ''}" data-mac-section="conditionals">
-          <div class="mac-card-title">Orações Condicionais do NT Grego</div>
-          ${conds.length
-            ? conds.map((cd) => {
-                const timeTxt = cd.timeOrientationPt || cd.timeOrientation;
-                const forceTxt = cd.illocutionaryForcePt || cd.illocutionaryForce;
-                const noteTxt = cd.notesPt || cd.notes;
-                const noteSec = cd.notesSecondary || '';
-                const notePrefix = cd.notesDisplayMode === 'orig' ? 'Nota (Original):' : 'Nota:';
-                return `
-                  <div style="padding:10px 12px;border-radius:9px;border:1px solid var(--border);border-left:4px solid ${escapeHtml(cd.classColor)};background:var(--bg-app);display:flex;flex-direction:column;gap:5px;">
-                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                      <strong style="color:${escapeHtml(cd.classColor)};">${escapeHtml(cd.classLabelPt)}</strong>
-                      <span style="font-size:11.5px;color:var(--text-muted);font-weight:700;">${escapeHtml(cd.refPt)}</span>
-                    </div>
-                    <div style="font-weight:700;">${escapeHtml(cd.translationHintPt)}</div>
-                    <div style="color:var(--text-muted);">${escapeHtml(cd.explanationPt)}</div>
-                    ${cd.protasisText ? `<div><strong style="color:#2563eb;">Prótase ("se..."):</strong> ${escapeHtml(cd.protasisText)}</div>` : ''}
-                    ${cd.apodosisText ? `<div><strong style="color:#059669;">Apódose ("então..."):</strong> ${escapeHtml(cd.apodosisText)}</div>` : ''}
-                    ${timeTxt || forceTxt ? `<div style="font-size:12px;color:var(--text-muted);">${[timeTxt ? `Tempo: ${timeTxt}` : '', forceTxt ? `Força ilocucionária: ${forceTxt}` : ''].filter(Boolean).join(' • ')}</div>` : ''}
-                    ${noteTxt ? `<div style="font-size:12.2px;color:var(--text-muted);"><strong>${notePrefix}</strong> ${escapeHtml(noteTxt)}</div>` : ''}
-                    ${noteSec ? `<div class="mac-orig-sub">Original: ${escapeHtml(noteSec)}</div>` : ''}
-                  </div>
-                `;
-              }).join('')
-            : '<div style="color:var(--text-muted);">Nenhuma oração condicional registrada neste versículo.</div>'}
-          ${nonConds.length
-            ? nonConds.map((nc) => {
-                const catTxt = nc.categoryPt || nc.category;
-                const noteTxt = nc.notesPt || nc.notes;
-                const noteSec = nc.notesSecondary || '';
-                return `
-                  <div style="padding:9px 11px;border-radius:8px;border:1px solid rgba(217,119,6,0.35);background:rgba(217,119,6,0.08);">
-                    <strong>Alerta Não-Condicional (${escapeHtml(catTxt)}):</strong> ${escapeHtml(nc.greekText || nc.refPt)}
-                    ${noteTxt ? `<div style="font-size:12px;color:var(--text-muted);margin-top:3px;">${escapeHtml(noteTxt)}</div>` : ''}
-                    ${noteSec ? `<div class="mac-orig-sub">Original: ${escapeHtml(noteSec)}</div>` : ''}
-                  </div>
-                `;
-              }).join('')
-            : ''}
-        </section>
-    `;
-  }
-
-  function buildDiscourseTabHtml() {
-    return `${buildSpeakersSectionHtml()}${buildConditionalsSectionHtml()}${isNT ? buildClearBibleCriticismSectionHtml(bundle && bundle.editionDiff) : ''}`;
-  }
-
   // Design 1: sem fileiras de função/subfunção. A seção aberta
   // sobe: o cabeçalho dela fica imediatamente acima do conteúdo
   // aberto, no topo da área de seções; as fechadas ficam abaixo do
   // conteúdo, na ordem original. Ao trocar, a anterior volta ao
   // lugar dela e a nova sobe; tocar na aberta recolhe tudo.
-  function buildSectionRowHtml(x, isOpen) {
-    return `
-          <button type="button" class="mac-section-row${isOpen ? ' is-open' : ''}" data-mac-subfunction="${escapeHtml(x.id)}" aria-expanded="${isOpen ? 'true' : 'false'}">
-            <span>${escapeHtml(x.label)}</span>
-            <span class="mac-section-chevron">${isOpen ? '▾' : '›'}</span>
-          </button>`;
-  }
-
-  function buildOpenSectionHeaderHtml() {
-    const subs = visibleSubFunctions();
-    if (!subs.length || sectionClosed) return '';
-    const sf = currentSubFunction();
-    if (!sf) return '';
-    return `
-      <nav class="mac-section-list mac-section-list--open" aria-label="Seção aberta">
-        ${buildSectionRowHtml(sf, true)}
-      </nav>
-    `;
-  }
-
-  function buildSectionListHtml() {
-    const subs = visibleSubFunctions();
-    if (!subs.length) return '';
-    const sf = currentSubFunction();
-    const closed = sectionClosed ? subs : subs.filter((x) => !sf || x.id !== sf.id);
-    if (!closed.length) return '';
-    return `
-      <nav class="mac-section-list" aria-label="Seções desta aplicação">
-        ${closed.map((x) => buildSectionRowHtml(x, false)).join('')}
-      </nav>
-    `;
-  }
-
-  function buildSourcePillsHtml(hasClearBible) {
-    const sf = currentSubFunction();
-    if (!sf || !sf.sources.length) return '';
-    const entries = sf.sources
-      .filter((e) => (e.sourceId === 'clear_bible' || isModuleSectionSource(e.sourceId))
-        ? true : findExternalDbById(e.sourceId));
-    if (!entries.length) return '';
-    const pills = entries.map((e) => {
-      const isAct = activeSourceId === e.sourceId;
-      if (e.sourceId === 'clear_bible') {
-        const label = isNT ? 'Clear-Bible (NT)' : 'Clear-Bible (AT)';
-        const tag = hasClearBible ? (isNT ? 'SBL/N1904' : 'WLC') : 'Ausente';
-        return `<button type="button" class="mac-src-pill${isAct ? ' is-active' : ''}" style="--src-col:var(--accent, #274c77);" data-mac-fn-source="clear_bible" title="Clear-Bible"><span>${escapeHtml(label)}</span><span class="mac-src-pill-tag">${escapeHtml(tag)}</span></button>`;
-      }
-      if (e.sourceId === RETORICA_SOURCE_ID) {
-        const tip = 'Análise retórica computacional do Apocalipse — Agnieszka B. Ziemińska (2026), dados CC BY 4.0, módulo RetoricaApocalipse.ebapp';
-        return `<button type="button" class="mac-src-pill${isAct ? ' is-active' : ''}" style="--src-col:var(--accent, #274c77);" data-mac-fn-source="${RETORICA_SOURCE_ID}" title="${escapeHtml(tip)}"><span>Ziemińska 2026</span><span class="mac-src-pill-tag">CC BY 4.0</span></button>`;
-      }
-      if (e.sourceId === RENDER_PT_SOURCE_ID) {
-        const tip = 'Renderizações em português por lexema — bcv-commons/lexeme-alignments (CC0), 9 edições agrupadas, módulo RenderizacoesPT.ebapp; não é a ARC';
-        return `<button type="button" class="mac-src-pill${isAct ? ' is-active' : ''}" style="--src-col:var(--accent, #274c77);" data-mac-fn-source="${RENDER_PT_SOURCE_ID}" title="${escapeHtml(tip)}"><span>Traduções em português</span><span class="mac-src-pill-tag">CC0</span></button>`;
-      }
-      const fonteNova = FONTES_NOVAS_SOURCES[e.sourceId];
-      if (fonteNova) {
-        return `<button type="button" class="mac-src-pill${isAct ? ' is-active' : ''}" style="--src-col:var(--accent, #274c77);" data-mac-fn-source="${escapeHtml(e.sourceId)}" title="${escapeHtml(fonteNova.tip)}"><span>${escapeHtml(fonteNova.label)}</span><span class="mac-src-pill-tag">${escapeHtml(fonteNova.tag)}</span></button>`;
-      }
-      const db = findExternalDbById(e.sourceId);
-      const col = (db && db.accentColor) || '#0284c7';
-      const tip = db ? `${db.displayName} — Autor: ${db.author}${db.license ? ` (${db.license})` : ''}` : e.sourceId;
-      return `<button type="button" class="mac-src-pill${isAct ? ' is-active' : ''}" style="--src-col:${escapeHtml(col)};" data-mac-fn-source="${escapeHtml(e.sourceId)}" title="${escapeHtml(tip)}"><span>${escapeHtml(db ? db.shortLabel : e.sourceId)}</span><span class="mac-src-pill-tag">${escapeHtml(db ? db.authorShort : '')}</span></button>`;
-    }).join('');
-    return `
-      <div class="mac-src-bar" role="tablist" aria-label="Fonte desta seção">
-        ${pills}
-      </div>
-    `;
-  }
-
-  function buildInstalledSourcesHtml() {
-    const rows = [];
-    if (bundle && bundle.available) {
-      rows.push('<div><strong>Clear-Bible</strong> <span style="color:var(--text-muted);">— interlinear, sintaxe, participantes, falantes, condicionais e crítica SBLGNT × Nestle 1904.</span></div>');
-    }
-    for (const db of externalDbs) {
-      const note = db.projectId === 'biblical_sacrifices'
-        ? ' — recurso temático, agora no Estúdio Visual → Sacrifícios.'
-        : (db.projectId === 'nuberea_unified_grammar'
-            ? ' — registrada; fora da navegação até ter análise do versículo.'
-            : '');
-      rows.push(`<div><strong>${escapeHtml(db.displayName || db.shortLabel || db.projectId)}</strong> <span style="color:var(--text-muted);">— Autoria: ${escapeHtml(db.author || db.authorFull || db.authorShort || '')}${db.license ? ` • Licença: ${escapeHtml(db.license)}` : ''}${escapeHtml(note)}</span></div>`);
-    }
-    return `
-      <section class="mac-card">
-        <div class="mac-card-head">
-          <div class="mac-card-title">Fontes instaladas</div>
-          <button type="button" class="mac-btn mac-btn--sm" id="mac-fontes-close">Fechar</button>
-        </div>
-        ${rows.length
-          ? `<div style="display:flex;flex-direction:column;gap:4px;font-size:12.4px;">${rows.join('')}</div>`
-          : '<div style="color:var(--text-muted);">Nenhuma fonte instalada encontrada para este livro.</div>'}
-      </section>
-    `;
-  }
-
-  function ensureAcaiLoaded() {
-    if (acaiState.loading || acaiState.versiculos) return;
-    acaiState.loading = true;
-    acaiState.error = null;
-    Promise.all([loadAcaiEntidades(), loadAcaiVersiculos()])
-      .then(([entidades, versiculos]) => {
-        acaiState = { loading: false, entidades, versiculos, error: null };
-        if (!destroyed) render();
-      })
-      .catch((err) => {
-        acaiState = { loading: false, entidades: null, versiculos: null, error: err };
-        if (!destroyed) render();
-      });
-  }
-
-  function buildAcaiSectionHtml() {
-    ensureAcaiLoaded();
-    const code = ponto5Code(b, c, v);
-    let inner = '';
-    if (acaiState.loading || (!acaiState.versiculos && !acaiState.error)) {
-      inner = '<div style="color:var(--text-muted);">Carregando referentes e falas do ACAI (módulo no tablet, padrão ARC)…</div>';
-    } else if (acaiState.error) {
-      inner = `<div style="color:var(--text-muted);">${escapeHtml(acaiState.error.message || 'Não foi possível ler o módulo ACAI instalado no tablet.')}</div>
-        <div><button type="button" class="mac-btn" id="mac-acai-retry">Tentar de novo</button></div>`;
-    } else {
-      const nomeDe = (id) => (acaiState.entidades && acaiState.entidades.byId.get(id)) || null;
-      inner = `<div data-ai-no-translate="1">${acaiVersiculoHtml(
-        acaiDadosDoVersiculo(acaiState.versiculos, code), { nomeDe })}</div>
-        <div style="color:var(--text-muted);font-size:12px;margin-top:8px;">
-          Fonte: ACAI © 2025 Mission Mutual; dados ACAI © 2024 BiblioNexus — CC BY-SA 4.0.
-          Entidades completas (fauna, flora, objetos e costumes, deidades, termos-chave) no
-          Dicionário, pelo módulo ACAI_PT_ARC.dct.mybible; pessoas, lugares e grupos só como complemento
-          marcado, sem duplicar as bases atuais. Sem tradução em tempo de execução.
-        </div>`;
-    }
-    return `
-      <section class="mac-card" data-mac-section="acai">
-        <div class="mac-card-title">Referentes e falas (ACAI) — ${escapeHtml(ponto5RefLabel(code))}</div>
-        ${inner}
-      </section>
-    `;
-  }
-
-
-  function ensureRetoricaLoaded() {
-    // Com erro, só o botão Tentar de novo recarrega (sem laço de
-    // renderização tentando de novo a cada quadro).
-    if (retoricaState.loading || retoricaState.dados || retoricaState.error) return;
-    retoricaState.loading = true;
-    retoricaState.error = null;
-    loadRetoricaApocalipse()
-      .then((dados) => {
-        retoricaState = { loading: false, dados, error: null };
-        if (!destroyed) render();
-      })
-      .catch((err) => {
-        retoricaState = { loading: false, dados: null, error: err };
-        if (!destroyed) render();
-      });
-  }
-
-  function buildRetoricaSectionHtml() {
-    ensureRetoricaLoaded();
-    let inner = '';
-    if (retoricaState.loading || (!retoricaState.dados && !retoricaState.error)) {
-      inner = '<div style="color:var(--text-muted);">Carregando a análise retórica do Apocalipse (módulo no tablet, padrão ARC)…</div>';
-    } else if (retoricaState.error) {
-      inner = `<div style="color:var(--text-muted);">${escapeHtml(retoricaState.error.message || 'Não foi possível ler o módulo RetoricaApocalipse.ebapp instalado no tablet.')}</div>
-        <div><button type="button" class="mac-btn" id="mac-retorica-retry">Tentar de novo</button></div>`;
-    } else {
-      const dados = retoricaState.dados;
-      const unidade = retoricaUnidadeDoVersiculo(dados, c, v);
-      if (!unidade) {
-        inner = '<div style="color:var(--text-muted);">Nenhuma unidade narrativa da análise cobre este versículo.</div>';
-      } else {
-        const linhas = [...dados.vetores]
-          .map((vetor) => ({ ...vetor, valor: Number(unidade.vetores[vetor.id]) || 0 }))
-          .sort((x, y) => y.valor - x.valor)
-          .map((vetor) => `
-            <div style="display:grid;grid-template-columns:minmax(0,1fr) 52px;gap:8px;align-items:center;padding:3px 0;">
-              <div style="min-width:0;">
-                <div style="font-size:12.6px;">${escapeHtml(vetor.rotulo)}</div>
-                <div style="height:7px;border-radius:999px;background:var(--bg-app, #f5f1e8);border:1px solid var(--border, rgba(31,35,40,0.14));overflow:hidden;margin-top:2px;">
-                  <div style="height:100%;width:${Math.max(0, Math.min(100, vetor.valor)).toFixed(1)}%;background:var(--accent, #274c77);"></div>
-                </div>
-              </div>
-              <div style="text-align:right;font-variant-numeric:tabular-nums;font-size:12.6px;">${formatRetoricaPercentual(vetor.valor)}</div>
-            </div>`).join('');
-        const estabilidade = unidade.validacaoEstavel
-          ? 'Esta unidade passou no critério de estabilidade da fonte.'
-          : 'Atenção: esta unidade não passou no critério de estabilidade da fonte (só 16 das 30 passaram) — leia os percentuais com cautela.';
-        inner = `
-          <div style="color:var(--text-muted);font-size:12.4px;margin-bottom:6px;">
-            Unidade narrativa <strong>${escapeHtml(unidade.intervalo)}</strong> (estrutura de Osborne) — o mesmo vetor vale para todos os versículos do intervalo, não é medida por versículo. ${escapeHtml(estabilidade)}
-          </div>
-          <div data-ai-no-translate="1">${linhas}</div>
-          <div style="color:var(--text-muted);font-size:12px;margin-top:10px;display:flex;flex-direction:column;gap:6px;">
-            <div>${escapeHtml(dados.metodo || '')}</div>
-            <div>${escapeHtml(dados.limitacoes || '')}</div>
-            <div>${escapeHtml(dados.atribuicao || '')}</div>
-          </div>`;
-      }
-    }
-    return `
-      <section class="mac-card" data-mac-section="retorica-apocalipse">
-        <div class="mac-card-title">Análise retórica do Apocalipse — ${escapeHtml(formatReference(b, c, v))}</div>
-        ${inner}
-      </section>
-    `;
-  }
-
-  function buildRenderizacoesPtSectionHtml() {
-    const tok = bundle && bundle.tokens ? (bundle.tokens[selectedTokenIdx] || bundle.tokens[0]) : null;
-    const strong = tok ? String(tok.strong || tok.strongExt || '') : '';
-    const chave = strong.toUpperCase();
-    if (chave && renderPtState.chave !== chave && !renderPtState.loading) {
-      renderPtState = { ...renderPtState, chave, loading: true, rows: null, error: null };
-      getRenderizacoesDoStrong(strong)
-        .then((rows) => { renderPtState = { ...renderPtState, loading: false, rows }; if (!destroyed) render(); })
-        .catch((err) => { renderPtState = { ...renderPtState, loading: false, error: err }; if (!destroyed) render(); });
-    }
-    const linha = (r, reversa) => {
-      const total = Number(r.eflomal || 0) + Number(r.gloss || 0);
-      const metodos = [Number(r.eflomal) ? `estatístico ${r.eflomal}` : '', Number(r.gloss) ? `dicionário ${r.gloss}` : '',
-        Number(r.spanext) ? `extensão ${r.spanext}` : '', Number(r.gapfill) ? `cobertura ${r.gapfill}` : ''].filter(Boolean).join(' · ');
-      return `<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:4px 0;border-bottom:1px solid var(--border, rgba(31,35,40,0.10));">
-        <div style="min-width:0;"><strong>${escapeHtml(reversa ? `${r.strong} · ${r.lexeme}` : r.surface)}</strong>
-        <div style="font-size:11.8px;color:var(--text-muted);">${escapeHtml(metodos)} · ${Number(r.edicoes || 0)} de 9 edições · confiança ${Math.round(Number(r.hi_conf || 0) * 100)}%</div></div>
-        <div style="font-variant-numeric:tabular-nums;">${total}</div></div>`;
-    };
-    let inner = '';
-    if (renderPtState.error) {
-      inner = `<div style="color:var(--text-muted);">${escapeHtml(renderPtState.error.message || 'Não foi possível ler o módulo RenderizacoesPT.ebapp instalado no tablet.')}</div>
-        <div><button type="button" class="mac-btn" id="mac-renderpt-retry">Tentar de novo</button></div>`;
-    } else if (!strong) {
-      inner = '<div style="color:var(--text-muted);">Selecione uma palavra com código Strong para ver como traduções em português a renderizam — ou use a busca reversa abaixo.</div>';
-    } else if (renderPtState.loading || !renderPtState.rows) {
-      inner = '<div style="color:var(--text-muted);">Consultando o módulo de renderizações em português…</div>';
-    } else if (!renderPtState.rows.length) {
-      inner = `<div style="color:var(--text-muted);">Nenhuma renderização em português atestada para ${escapeHtml(strong)} nas 9 edições agrupadas.</div>`;
-    } else {
-      inner = `<div style="font-size:12.4px;color:var(--text-muted);margin-bottom:4px;">${escapeHtml(tok.lemma || '')} · ${escapeHtml(strong)} — formas em português, da mais atestada para a menos:</div>`
-        + renderPtState.rows.map((r) => linha(r, false)).join('');
-    }
-    const buscaHtml = renderPtState.buscaLoading
-      ? '<div style="color:var(--text-muted);margin-top:6px;">Buscando…</div>'
-      : (renderPtState.buscaRows
-        ? (renderPtState.buscaRows.length
-          ? `<div style="font-size:12.4px;color:var(--text-muted);margin:8px 0 4px;">Lexemas renderizados como “${escapeHtml(renderPtState.busca)}”:</div>`
-            + renderPtState.buscaRows.map((r) => linha(r, true)).join('')
-          : `<div style="color:var(--text-muted);margin-top:6px;">Nenhum lexema atestado para “${escapeHtml(renderPtState.busca)}”.</div>`)
-        : '');
-    return `
-      <section class="mac-card" data-mac-section="renderizacoes-pt">
-        <div class="mac-card-title">Como traduções em português renderizam — ${escapeHtml(formatReference(b, c, v))}</div>
-        <div style="color:var(--text-muted);font-size:12.4px;margin-bottom:8px;">
-          9 edições em português agrupadas (bcv-commons/lexeme-alignments, CC0) — <strong>não é a ARC</strong>,
-          que não está confirmada entre elas. Agregado por tipo, sem posição no versículo; contagens somadas
-          entre edições (o mesmo versículo conta em cada uma), separadas por método.
-        </div>
-        ${inner}
-        <div style="margin-top:12px;display:flex;gap:8px;">
-          <input type="text" id="mac-renderpt-busca" placeholder="Busca reversa: palavra em português (ex.: amor)"
-            value="${escapeHtml(renderPtState.busca)}" style="flex:1;min-width:0;padding:8px;border-radius:8px;border:1px solid var(--border, rgba(31,35,40,0.2));background:var(--bg-app);color:var(--text-main);">
-          <button type="button" class="mac-btn" id="mac-renderpt-buscar">Buscar</button>
-        </div>
-        ${buscaHtml}
-      </section>
-    `;
-  }
-
-  function buildClearFunctionHtml() {
-    const sf = currentSubFunction();
-    const mode = sf && sf.sources[0] ? (sf.sources[0].clearMode || '') : '';
-    if (mode === 'significado') return buildInterlinearTabHtml('significado');
-    if (mode === 'ocorrencias') return buildInterlinearTabHtml('ocorrencias');
-    if (mode === 'arvore') return buildSyntaxTabHtml();
-    if (mode === 'condicionais') return buildConditionalsSectionHtml();
-    if (mode === 'participantes') return buildParticipantsTabHtml();
-    if (mode === 'falantes') return buildSpeakersSectionHtml();
-    if (mode === 'acai') return buildAcaiSectionHtml();
-    if (mode === 'retorica-apocalipse') return buildRetoricaSectionHtml();
-    if (mode === 'renderizacoes-pt') return buildRenderizacoesPtSectionHtml();
-    if (FONTES_NOVAS_SECTIONS[mode]) {
-      const tok = bundle && bundle.tokens
-        ? (bundle.tokens[selectedTokenIdx] || bundle.tokens[0] || null)
-        : null;
-      return fontesNovas.build(mode, { book: b, chapter: c, verse: v, token: tok });
-    }
-    if (mode === 'critica') {
-      return isNT
-        ? buildClearBibleCriticismSectionHtml(bundle && bundle.editionDiff)
-        : '<div class="mac-card"><div class="mac-card-title">Crítica Textual</div><div style="color:var(--text-muted);">No Antigo Testamento, a crítica textual fica nas outras fontes desta subfunção: STEPBible (Ketiv/Qere e tradições) e BibCrit (colação entre testemunhas). As recensões da Septuaginta ficam na seção própria desta aplicação.</div></div>';
-    }
-    return buildInterlinearTabHtml('palavra');
-  }
-
   function render() {
     if (destroyed) return;
     if (!loading) ensureOpenSectionVisible();
