@@ -180,9 +180,9 @@ async function resolveDataTableSchema(modulePath) {
       return '';
     };
 
-    const idCol = findCol(['id', 'name', 'key', 'img_id']);
-    const fileCol = findCol(['filename', 'file', 'file_name', 'fname']);
-    const blobCol = findCol(['content', 'data', 'image', 'blob', 'img', 'bytes']);
+    const idCol = findCol(['id', 'name', 'key', 'img_id', 'nome', 'title', 'titulo']);
+    const fileCol = findCol(['filename', 'file', 'file_name', 'fname', 'path', 'arquivo', 'src']);
+    const blobCol = findCol(['content', 'data', 'image', 'blob', 'img', 'bytes', 'conteudo', 'imagem', 'picture', 'photo']);
 
     const matchCols = [];
     if (idCol) matchCols.push(idCol);
@@ -339,8 +339,28 @@ async function readEmbeddedImageDataUrl(modulePath, schema, dataKey) {
 
   if (!hexFull) return { url: '', found: true, error: 'hex(content) retornou vazio' };
 
-  const bytes = hexToUint8Array(hexFull);
+  let bytes = hexToUint8Array(hexFull);
   if (!bytes.length) return { url: '', found: true, error: 'Falha ao decodificar bytes hex' };
+
+  // Alguns módulos guardam a imagem como TEXTO base64 ou hex dentro da
+  // coluna, não como blob binário (caso relatado na Harpa cifrada,
+  // 19/12/2026): hex() então devolve os caracteres do texto. Detecta
+  // pela assinatura e decodifica de verdade.
+  const asText = (() => {
+    try { return new TextDecoder('ascii').decode(bytes.subarray(0, 64)).trim(); } catch (err) { return ''; }
+  })();
+  if (/^(\/9j\/|iVBOR|R0lGOD|UklGR)/.test(asText)) {
+    try {
+      const full = new TextDecoder('ascii').decode(bytes).replace(/\s+/g, '');
+      const bin = atob(full);
+      bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    } catch (err) { /* mantém os bytes originais */ }
+  } else if (/^(FFD8|89504E47|47494638|52494646)/i.test(asText)) {
+    try {
+      const full = new TextDecoder('ascii').decode(bytes).replace(/\s+/g, '');
+      if (/^[0-9a-fA-F]+$/.test(full)) bytes = hexToUint8Array(full);
+    } catch (err) { /* mantém os bytes originais */ }
+  }
 
   const mime = detectImageMime(dataKey, bytes);
   const b64 = uint8ToBase64(bytes);
@@ -428,16 +448,37 @@ export async function resolveDictionaryImageUrl(modulePath, rawSrc, options = {}
   if (modulePath) {
     const schema = await resolveDataTableSchema(modulePath);
     if (schema.hasData) {
-      // 1. Busca direta no SQLite (não depende de carregar lista inteira da tabela data)
-      try {
-        const direct = await readEmbeddedImageDataUrl(modulePath, schema, baseName);
-        if (direct.url) {
-          memoryUrlCache.set(memKey, direct.url);
-          return { url: direct.url, error: '' };
+      // 1. Busca direta no SQLite (não depende de carregar lista inteira
+      // da tabela data). O nome gravado nem sempre é o do <img>: na
+      // Harpa cifrada o HTML referencia '1.jpg', mas a tabela data
+      // (639 linhas) pode guardar só o número, o número com zeros ou
+      // outra extensão — tenta as variantes, exata primeiro.
+      const stem = baseName.replace(/\.[a-z0-9]+$/i, '');
+      const ext = (baseName.match(/\.[a-z0-9]+$/i) || ['.jpg'])[0].toLowerCase();
+      const candidates = [baseName, stem];
+      if (/^\d+$/.test(stem)) {
+        const padded = stem.padStart(3, '0');
+        const plain = String(Number(stem));
+        candidates.push(padded, `${padded}${ext}`, plain, `${plain}${ext}`);
+      }
+      for (const altExt of ['.jpg', '.jpeg', '.png', '.gif', '.webp']) {
+        if (altExt !== ext) candidates.push(`${stem}${altExt}`);
+      }
+      const tried = new Set();
+      for (const candidate of candidates) {
+        const key = candidate.toLowerCase();
+        if (!candidate || tried.has(key)) continue;
+        tried.add(key);
+        try {
+          const direct = await readEmbeddedImageDataUrl(modulePath, schema, candidate);
+          if (direct.url) {
+            memoryUrlCache.set(memKey, direct.url);
+            return { url: direct.url, error: '' };
+          }
+          if (direct.error) lastError = direct.error;
+        } catch (err) {
+          lastError = err && err.message ? err.message : 'Erro SQL ao ler imagem';
         }
-        if (direct.error) lastError = direct.error;
-      } catch (err) {
-        lastError = err && err.message ? err.message : 'Erro SQL ao ler imagem';
       }
 
       // 2. Se não encontrou pelo nome exato, tenta resgatar nomes traduzidos (ex.: Beemote-1.jpg -> Behemoth-1.jpg)

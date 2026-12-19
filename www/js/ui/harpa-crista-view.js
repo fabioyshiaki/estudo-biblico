@@ -535,9 +535,16 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
         const res = await resolveDictionaryImageUrl(cifra.modulePath, rawSrc, {});
         const url = typeof res === 'string' ? res : (res && res.url) || '';
         if (url) img.src = url;
-        else img.replaceWith(document.createTextNode(`Imagem da cifra não carregada (${rawSrc}).`));
+        else {
+          const motivo = (res && res.error) ? ` Motivo: ${res.error}.` : '';
+          img.replaceWith(document.createTextNode(
+            `Imagem da cifra não carregada (${rawSrc}): procurei na tabela data do arquivo pelo nome e pelas variantes do número.${motivo}`
+          ));
+        }
       } catch (err) {
-        img.replaceWith(document.createTextNode(`Imagem da cifra não carregada (${rawSrc}).`));
+        img.replaceWith(document.createTextNode(
+          `Imagem da cifra não carregada (${rawSrc}). Motivo: ${err && err.message ? err.message : 'erro ao ler a tabela data'}.`
+        ));
       }
       if (destroyed || mySeq !== seq) return;
     }

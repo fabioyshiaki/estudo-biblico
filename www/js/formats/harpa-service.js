@@ -8,8 +8,12 @@
  *    no repositório ficam só este código e o manifesto sem letra/imagem.
  * 2. Cifras: arquivo `HARPACRISTA-cifrada.bok.mybible` na pasta
  *    `books` do MySword que o aplicativo já acessa como fonte. Lido
- *    somente leitura (tabela `journal`, como todo .bok); ausente, a
- *    tela diz onde colocar — nunca inventa cifra.
+ *    somente leitura (tabela `journal`, como todo .bok); a imagem do
+ *    hino cifrado vem referenciada no HTML (`<img src='1.jpg'/>`) e
+ *    fica como blob na tabela `data` — quem resolve é o
+ *    `resolveDictionaryImageUrl` (media-cache.js), com variantes do
+ *    nome/número e blob binário, base64 ou hex. Ausente, a tela diz
+ *    onde colocar — nunca inventa cifra.
  * 3. Tocar a partitura: leitura por IA (Gemini, com a chave que o
  *    Fabio já configurou no aplicativo) devolve notas estruturadas,
  *    guardadas em cache no aparelho; a reprodução é síntese WebAudio
