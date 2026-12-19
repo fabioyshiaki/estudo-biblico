@@ -87,6 +87,9 @@ function getWorkspacePreviewEl(ws) {
   if (ws === 'visual_studio') {
     return document.querySelector('.vs-overlay, #visual-studio-overlay');
   }
+  if (ws === 'harpa') {
+    return document.querySelector('.harpa-overlay, #harpa-overlay');
+  }
   if (ws === 'gemini_ai') {
     return document.querySelector('.gem-overlay, #gemini-studio-overlay');
   }

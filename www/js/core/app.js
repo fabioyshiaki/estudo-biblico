@@ -164,6 +164,10 @@ import {
   closeGeminiStudioModal
 } from '../ui/gemini-studio-modal.js';
 import {
+  openHarpaModal,
+  closeHarpaModal
+} from '../ui/harpa-crista-view.js';
+import {
   openToolsWorkspaceModal,
   closeToolsWorkspaceModal,
   ensureToolsWorkspaceStyles
@@ -371,6 +375,7 @@ function openWorkspaceById(ws) {
   else if (target === 'gemini_ai') openGeminiAiDialog({ restoreMemory: true });
   else if (target === 'tools') openToolsDialog({ restoreMemory: true });
   else if (target === 'search') openUnifiedSearchDialog({ restoreMemory: true });
+  else if (target === 'harpa') openHarpaDialog({ restoreMemory: true });
   else enterReaderWorkspace('bible', { resetScroll: false });
 }
 
@@ -390,6 +395,7 @@ function closeWorkspaceById(ws, { keepTab = false } = {}) {
   else if (target === 'gemini_ai') closeGeminiStudioModal();
   else if (target === 'tools') closeToolsWorkspaceModal();
   else if (target === 'search') closeUnifiedSearchModal();
+  else if (target === 'harpa') closeHarpaModal();
   else if (READER_WORKSPACES.has(target)) saveCurrentReaderScroll();
 }
 
@@ -536,6 +542,7 @@ function closeAllDockedWorkspaces({ keep = '' } = {}) {
   if (keep !== 'gemini_ai') closeGeminiStudioModal();
   if (keep !== 'tools') closeToolsWorkspaceModal();
   if (keep !== 'search') closeUnifiedSearchModal();
+  if (keep !== 'harpa') closeHarpaModal();
 
   if (!keep) {
     clearWorkspaceTopbarOwner();
@@ -1510,6 +1517,15 @@ function openSacrificesDialog({
   });
 }
 
+function openHarpaDialog({ restoreMemory = true } = {}) {
+  saveCurrentReaderScroll();
+  closeTransientUi();
+  closeAllDockedWorkspaces({ keep: 'harpa' });
+  markActiveWorkspace('harpa');
+  syncModeChrome();
+  openHarpaModal({ restoreMemory });
+}
+
 function openGeminiAiDialog({
   initialPrompt = '',
   initialMode = '',
@@ -2323,6 +2339,7 @@ function bindShellEvents() {
       onOpenVisualStudio: () => openVisualStudioDialog({ restoreMemory: true }),
       onOpenGeminiAi: () => openGeminiAiDialog({ restoreMemory: true }),
       onOpenTools: () => openToolsDialog({ restoreMemory: true }),
+      onOpenHarpa: () => openHarpaDialog({ restoreMemory: true }),
       onOpenUnifiedSearch: () => openUnifiedSearchDialog({ restoreMemory: true }),
       onOpenSettings: () => openSettingsSafe({
         initialTab: 'sources',
@@ -2891,6 +2908,7 @@ async function restoreInitialWorkspace() {
   else if (savedWs === 'gemini_ai') openGeminiAiDialog({ restoreMemory: true });
   else if (savedWs === 'tools') openToolsDialog({ restoreMemory: true });
   else if (savedWs === 'search') openUnifiedSearchDialog({ restoreMemory: true });
+  else if (savedWs === 'harpa') openHarpaDialog({ restoreMemory: true });
   else {
     markActiveWorkspace(store.getActiveMode());
     syncModeChrome();

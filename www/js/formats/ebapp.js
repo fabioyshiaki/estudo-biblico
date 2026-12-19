@@ -58,7 +58,8 @@ export const EBAPP_SPECS = Object.freeze({
   'templo-camadas': { fileName: 'TemploCamadas.ebapp', abbr: 'TemploCamadas', rotulo: 'o módulo do Templo em Camadas' },
   'elevacao-biblica': { fileName: 'ElevacaoBiblica.ebapp', abbr: 'ElevacaoBiblica', rotulo: 'o módulo de Elevação Bíblica (terreno SRTM)' },
   'metadados-manuscritos': { fileName: 'MetadadosManuscritos.ebapp', abbr: 'MetadadosManuscritos', rotulo: 'o módulo de Metadados de Manuscritos (história da leitura)' },
-  'hidrologia-biblica': { fileName: 'HidrologiaBiblica.ebapp', abbr: 'HidrologiaBiblica', rotulo: 'o módulo de Hidrologia Bíblica (água e cerco)' }
+  'hidrologia-biblica': { fileName: 'HidrologiaBiblica.ebapp', abbr: 'HidrologiaBiblica', rotulo: 'o módulo de Hidrologia Bíblica (água e cerco)' },
+  'harpa-crista': { fileName: 'HarpaCrista.ebapp', abbr: 'HarpaCrista', rotulo: 'o módulo da Harpa Cristã (letra e partituras dos hinos 1–640)' }
 });
 
 export function ebappMissingMessage(id) {

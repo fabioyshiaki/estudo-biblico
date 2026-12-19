@@ -67,6 +67,13 @@ export const UI_ICONS = Object.freeze({
     '<path d="M17.5 13v7"></path>' +
     '<path d="M4 20h16"></path>',
 
+  harpa:
+    '<path d="M6 3v18"></path>' +
+    '<path d="M6 3c6 1 10 4 11.5 9C19 17 15 21 6 21"></path>' +
+    '<path d="M10 4.2v15.6"></path>' +
+    '<path d="M13.5 6.2v12.4"></path>' +
+    '<path d="M16.5 9.2v7.6"></path>',
+
   geminiAi:
     '<path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"></path>',
 
@@ -155,7 +162,8 @@ export const WORKSPACE_META = Object.freeze({
   sacrifices: { id: 'sacrifices', label: 'Sistema Sacrificial', icon: 'sacrifices' },
   gemini_ai: { id: 'gemini_ai', label: 'Assistente IA', icon: 'geminiAi' },
   tools: { id: 'tools', label: 'Ferramentas', icon: 'tools' },
-  search: { id: 'search', label: 'Busca Global', icon: 'search' }
+  search: { id: 'search', label: 'Busca Global', icon: 'search' },
+  harpa: { id: 'harpa', label: 'Harpa Cristã', icon: 'harpa' }
 });
 
 export function renderUiIcon(name, { size = 18, className = '' } = {}) {

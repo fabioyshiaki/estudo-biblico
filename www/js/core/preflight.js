@@ -98,7 +98,8 @@ const EBAPP_KEYS = {
   'casa-cotidiano': ['dados', 'manifesto'],
   'templo-camadas': ['dados', 'manifesto'],
   'elevacao-biblica': ['dados', 'manifesto'],
-  'hidrologia-biblica': ['dados', 'manifesto']
+  'hidrologia-biblica': ['dados', 'manifesto'],
+  'harpa-crista': ['manifesto']
 };
 
 /**
@@ -567,6 +568,7 @@ async function runStartupPreflightOnce(hooks) {
     ['translate', 'Ferramentas · Tradutor de Documentos']
   ]) nav(label, () => hooks.openTools(tab));
   nav('Pesquisa', () => hooks.openWorkspace('search'));
+  nav('Harpa Cristã', () => hooks.openWorkspace('harpa'));
   for (const [tab, label] of [
     ['sources', 'Configurações · Fontes'],
     ['priorities', 'Configurações · Prioridades'],

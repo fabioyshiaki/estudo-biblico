@@ -38,7 +38,8 @@ export const VALID_WORKSPACES = Object.freeze([
   'visual_studio',
   'sacrifices',
   'gemini_ai',
-  'search'
+  'search',
+  'harpa'
 ]);
 
 const DEFAULT_WORKSPACE_DATA = Object.freeze({
@@ -131,6 +132,12 @@ const DEFAULT_WORKSPACE_DATA = Object.freeze({
     sessionId: '',
     view: 'chat',
     scrollTop: 0
+  },
+  harpa: {
+    query: '',
+    numero: 0,
+    aba: 'letra',
+    scrollTop: 0
   }
 });
 
@@ -171,7 +178,7 @@ function loadInitialState() {
 
     for (const key of [
       'scroll', 'commentary', 'dictionary', 'library', 'maps', 'photos',
-      'timeline', 'people', 'visual_studio', 'sacrifices', 'search', 'gemini_ai'
+      'timeline', 'people', 'visual_studio', 'sacrifices', 'search', 'gemini_ai', 'harpa'
     ]) {
       base[key] = mergeSection(DEFAULT_WORKSPACE_DATA[key], parsed[key]);
     }

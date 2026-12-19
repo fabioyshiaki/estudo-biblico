@@ -621,6 +621,7 @@ export function openViewsDropdown({
   onOpenVisualStudio,
   onOpenGeminiAi,
   onOpenTools,
+  onOpenHarpa,
   onOpenUnifiedSearch,
   onOpenBibleSearch,
   onOpenSettings
@@ -655,6 +656,7 @@ export function openViewsDropdown({
       ${typeof onOpenVisualStudio === 'function' ? menuItem('visual-studio', 'Estúdio Visual', 'visualStudio', currentWs === 'visual_studio') : ''}
       ${typeof onOpenGeminiAi === 'function' ? menuItem('gemini-ai', 'Assistente IA', 'geminiAi', currentWs === 'gemini_ai') : ''}
       ${typeof onOpenTools === 'function' ? menuItem('tools', 'Ferramentas', 'tools', currentWs === 'tools') : ''}
+      ${typeof onOpenHarpa === 'function' ? menuItem('harpa', 'Harpa Cristã', 'harpa', currentWs === 'harpa') : ''}
       ${menuItem('unified-search', 'Busca Global', 'search', currentWs === 'search')}
 
       <div class="ms-drawer-sep"></div>
@@ -680,6 +682,7 @@ export function openViewsDropdown({
     else if (act === 'visual-studio' && typeof onOpenVisualStudio === 'function') onOpenVisualStudio();
     else if (act === 'gemini-ai' && typeof onOpenGeminiAi === 'function') onOpenGeminiAi();
     else if (act === 'tools' && typeof onOpenTools === 'function') onOpenTools();
+    else if (act === 'harpa' && typeof onOpenHarpa === 'function') onOpenHarpa();
     else if (act === 'unified-search') {
       if (typeof onOpenUnifiedSearch === 'function') onOpenUnifiedSearch(store.getActiveMode());
       else if (typeof onOpenBibleSearch === 'function') onOpenBibleSearch();

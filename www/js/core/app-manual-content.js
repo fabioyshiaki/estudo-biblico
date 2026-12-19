@@ -33,6 +33,10 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
         desc: 'Acesso rápido sem sair da leitura para trocar o tema (Papel, Claro, Sépia, Noturno), alternar exibição de módulos por Abreviação ou Descrição, ajustar fonte (A-/A+), ligar/desligar camadas nas palavras (Strong, Morfologia, Lema, Transliteração, Glosa, Outros códigos, Notas de rodapé), ativar texto justificado e abrir Configurações ou Logs.'
       },
       {
+        name: 'Harpa Cristã (menu principal)',
+        desc: 'Hinos 1–640 com busca por número, título ou trecho da letra e rolagem infinita. Cada hino tem as abas Letra, Cifras e Partitura: a letra e as imagens de partitura vêm do módulo HarpaCrista.ebapp (baixar na conversa e mover para EstudoBiblico/Download; o PDF enviado não traz todos os hinos, e os que faltam aparecem marcados); as cifras são lidas no tablet do arquivo HARPACRISTA-cifrada.bok.mybible na pasta mysword/books, quando presente. Na Partitura dá para ampliar (botões, arrastar e pinça) e tocar: o aplicativo lê a partitura com a IA já configurada (Gemini, com a sua chave — a imagem é enviada só nessa leitura), guarda as notas no aparelho e depois toca offline com andamento, tom e metrônomo ajustáveis. A leitura é experimental e pode errar nota ou ritmo; confira com a imagem na tela e apague/releia se sair errada.'
+      },
+      {
         name: 'Memória Unificada de Telas e Botão Voltar',
         desc: 'O aplicativo memoriza automaticamente a última área aberta, abas internas, filtros, busca e posição de rolagem mesmo após fechar e reabrir o app. Ao clicar em referências bíblicas ou saltar para dicionários/comentários, surge o botão flutuante de retorno para voltar exatamente ao ponto de origem.'
       }

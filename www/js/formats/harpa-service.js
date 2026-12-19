@@ -1,0 +1,402 @@
+/**
+ * Harpa Cristã — serviço de dados (pedido do Fabio, 19/12/2026).
+ *
+ * Fontes, todas no aparelho dele (nada embutido no aplicativo):
+ * 1. Módulo `HarpaCrista.ebapp` (Aplicações): letra dos hinos 1–640 e
+ *    imagens de partitura separadas por hino, gerado dos arquivos que
+ *    o Fabio enviou para uso dele. O conteúdo NÃO vai para o GitHub;
+ *    no repositório ficam só este código e o manifesto sem letra/imagem.
+ * 2. Cifras: arquivo `HARPACRISTA-cifrada.bok.mybible` na pasta
+ *    `books` do MySword que o aplicativo já acessa como fonte. Lido
+ *    somente leitura (tabela `journal`, como todo .bok); ausente, a
+ *    tela diz onde colocar — nunca inventa cifra.
+ * 3. Tocar a partitura: leitura por IA (Gemini, com a chave que o
+ *    Fabio já configurou no aplicativo) devolve notas estruturadas,
+ *    guardadas em cache no aparelho; a reprodução é síntese WebAudio
+ *    local (offline depois da leitura). É experimental e declarado:
+ *    a leitura pode errar nota/ritmo e deve ser conferida na imagem.
+ *    Projeto detalhado para aperfeiçoar: docs/estado-atual.md.
+ */
+
+import { loadEbAppJson, ebappMissingMessage } from './ebapp.js';
+import { nativeBridge } from '../bridge/native-bridge.js';
+import { formatMySwordDictionaryData } from './mysword-dictionary.js';
+
+export const HARPA_EBAPP_ID = 'harpa-crista';
+export const HARPA_CIFRADA_FILE = 'HARPACRISTA-cifrada.bok.mybible';
+export const HARPA_CIFRADA_FOLDER = '/storage/emulated/0/mysword/books/';
+const NOTAS_CACHE_KEY = 'gobible_harpa_notas_v1';
+
+let indiceCache = null;
+let buscaCache = null;
+const letraCache = new Map();
+const partituraCache = new Map();
+
+export function harpaMissingMessage() {
+  return ebappMissingMessage(HARPA_EBAPP_ID);
+}
+
+function pad3(n) {
+  return String(Number(n) || 0).padStart(3, '0');
+}
+
+/** Índice dos hinos 1–640: número, título, primeira linha, partitura. */
+export async function loadHarpaIndice() {
+  if (indiceCache) return indiceCache;
+  const data = await loadEbAppJson(HARPA_EBAPP_ID, 'indice');
+  const hinos = Array.isArray(data && data.hinos) ? data.hinos : [];
+  indiceCache = {
+    hinos,
+    cobertura: (data && data.cobertura) || null
+  };
+  return indiceCache;
+}
+
+export async function loadHarpaLetra(numero) {
+  const n = Number(numero) || 0;
+  if (letraCache.has(n)) return letraCache.get(n);
+  const data = await loadEbAppJson(HARPA_EBAPP_ID, `letra-${pad3(n)}`);
+  letraCache.set(n, data);
+  return data;
+}
+
+/** Imagens da partitura do hino (1 ou mais partes), em data URL. */
+export async function loadHarpaPartitura(numero) {
+  const n = Number(numero) || 0;
+  if (partituraCache.has(n)) return partituraCache.get(n);
+  const data = await loadEbAppJson(HARPA_EBAPP_ID, `partitura-${pad3(n)}`);
+  partituraCache.set(n, data);
+  return data;
+}
+
+function foldText(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+/**
+ * Busca por número, título ou trecho da letra. O trecho usa a chave
+ * `busca` do módulo (texto dobrado sem acento), carregada uma vez.
+ */
+export async function searchHarpaHinos(query) {
+  const { hinos } = await loadHarpaIndice();
+  const q = foldText(query).trim();
+  if (!q) return hinos;
+  const num = /^\d{1,3}$/.test(q) ? Number(q) : 0;
+  let textos = null;
+  if (!num) {
+    if (!buscaCache) {
+      const data = await loadEbAppJson(HARPA_EBAPP_ID, 'busca').catch(() => null);
+      buscaCache = (data && data.textos) || {};
+    }
+    textos = buscaCache;
+  }
+  const terms = q.split(/\s+/).filter(Boolean);
+  return hinos.filter((h) => {
+    if (num) return h.n === num || String(h.n).startsWith(q);
+    const title = foldText(h.titulo);
+    if (terms.every((t) => title.includes(t))) return true;
+    const body = textos ? String(textos[String(h.n)] || '') : '';
+    return body && terms.every((t) => body.includes(t));
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Cifras: HARPACRISTA-cifrada.bok.mybible na pasta books do MySword  */
+/* ------------------------------------------------------------------ */
+
+function normalizeFileName(name) {
+  return String(name || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s*\(\d+\)(?=(\.[a-z0-9]+)+$)/, '');
+}
+
+let cifradaPathCache = null;
+
+/**
+ * Acha o arquivo de cifras entre os módulos registrados (a pasta
+ * `mysword/books` entra como fonte do aplicativo). Devolve o caminho
+ * registrado ou '' — sem o arquivo, a tela orienta onde colocar.
+ */
+export async function findHarpaCifradaPath() {
+  if (cifradaPathCache) return cifradaPathCache;
+  if (!nativeBridge.isNative || !nativeBridge.isNative()) return '';
+  let modules = [];
+  try {
+    const res = await nativeBridge.listModules();
+    modules = res && Array.isArray(res.modules) ? res.modules : [];
+  } catch (err) {
+    modules = [];
+  }
+  const wanted = normalizeFileName(HARPA_CIFRADA_FILE);
+  const hit = modules.find((m) => {
+    const file = String((m && (m.fileName || String(m.path || '').split('/').pop())) || '');
+    return normalizeFileName(file) === wanted;
+  });
+  cifradaPathCache = hit && hit.path ? String(hit.path) : '';
+  return cifradaPathCache;
+}
+
+function rowField(row, name) {
+  if (!row || typeof row !== 'object') return '';
+  if (row[name] !== undefined) return row[name];
+  const key = Object.keys(row).find((k) => k.toLowerCase() === name.toLowerCase());
+  return key ? row[key] : '';
+}
+
+/**
+ * Cifra de um hino no arquivo do tablet. O .bok guarda cada hino na
+ * tabela `journal` (id/título = número, content = HTML, podendo ser
+ * imagem do hino cifrado). Devolve { html, modulePath } ou null se o
+ * arquivo/hino não estiver lá.
+ */
+export async function loadHarpaCifra(numero) {
+  const n = Number(numero) || 0;
+  const path = await findHarpaCifradaPath();
+  if (!path) return null;
+  const candidates = [pad3(n), String(n)];
+  for (const id of candidates) {
+    try {
+      const res = await nativeBridge.queryModule(
+        path,
+        'SELECT id, title, content FROM journal WHERE id = ? OR title = ? LIMIT 1',
+        [id, id]
+      );
+      const rows = res && Array.isArray(res.rows) ? res.rows : [];
+      if (rows.length) {
+        const raw = String(rowField(rows[0], 'content') || '');
+        if (raw.trim()) {
+          const formatted = formatMySwordDictionaryData(raw);
+          return { html: formatted.html, modulePath: path };
+        }
+      }
+    } catch (err) {
+      // Tabela/formato diferente do esperado: tenta o próximo id e,
+      // no fim, a tela mostra o aviso honesto com o arquivo nomeado.
+    }
+  }
+  return { html: '', modulePath: path };
+}
+
+/* ------------------------------------------------------------------ */
+/* Notas lidas da partitura (cache no aparelho) + síntese WebAudio    */
+/* ------------------------------------------------------------------ */
+
+function readNotasCache() {
+  try {
+    const raw = window.localStorage.getItem(NOTAS_CACHE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (err) {
+    return {};
+  }
+}
+
+export function getCachedHarpaNotas(numero) {
+  const cache = readNotasCache();
+  const entry = cache[String(Number(numero) || 0)];
+  return entry && Array.isArray(entry.notas) && entry.notas.length ? entry : null;
+}
+
+export function saveCachedHarpaNotas(numero, entry) {
+  try {
+    const cache = readNotasCache();
+    cache[String(Number(numero) || 0)] = entry;
+    window.localStorage.setItem(NOTAS_CACHE_KEY, JSON.stringify(cache));
+  } catch (err) { /* cota cheia: toca sem guardar */ }
+}
+
+export function clearCachedHarpaNotas(numero) {
+  try {
+    const cache = readNotasCache();
+    delete cache[String(Number(numero) || 0)];
+    window.localStorage.setItem(NOTAS_CACHE_KEY, JSON.stringify(cache));
+  } catch (err) { /* sem cache para limpar */ }
+}
+
+/**
+ * Valida e normaliza as notas devolvidas pela leitura por IA.
+ * Nota: { midi, inicio (batidas), duracao (batidas), voz }.
+ * Fora do piano/tempo plausível é descartado, nunca inventado.
+ */
+export function sanitizeHarpaNotas(raw) {
+  const list = raw && Array.isArray(raw.notas) ? raw.notas : [];
+  const notas = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const midi = Math.round(Number(item.midi));
+    const inicio = Number(item.inicio);
+    const duracao = Number(item.duracao);
+    if (!Number.isFinite(midi) || midi < 21 || midi > 108) continue;
+    if (!Number.isFinite(inicio) || inicio < 0 || inicio > 2000) continue;
+    if (!Number.isFinite(duracao) || duracao <= 0 || duracao > 32) continue;
+    notas.push({
+      midi,
+      inicio: Math.round(inicio * 48) / 48,
+      duracao: Math.round(duracao * 48) / 48,
+      voz: item.voz === 'baixo' ? 'baixo' : 'melodia'
+    });
+  }
+  notas.sort((a, b) => a.inicio - b.inicio || b.midi - a.midi);
+  const andamento = Math.round(Number(raw && raw.andamento)) || 72;
+  return {
+    notas: notas.slice(0, 4000),
+    andamento: Math.max(30, Math.min(208, andamento)),
+    compasso: String((raw && raw.compasso) || '').slice(0, 12),
+    armadura: String((raw && raw.armadura) || '').slice(0, 40)
+  };
+}
+
+/**
+ * Lê a partitura (imagens do módulo) com a IA já configurada no
+ * aplicativo e devolve notas estruturadas. Envia a imagem ao Gemini
+ * com a chave do Fabio — só quando ele toca no botão, declarado na
+ * tela. Resultado válido fica em cache: tocar de novo é offline.
+ */
+export async function readHarpaScoreWithAi(numero, titulo, imagens) {
+  const { callGeminiGenerateContent } = await import('../ai/gemini-client.js');
+  const parts = [{
+    text:
+      `Transcreva a partitura do hino ${numero} (${titulo}) da Harpa Cristã ` +
+      'nas imagens a seguir. É uma partitura de hinário a quatro vozes ' +
+      '(clave de sol e clave de fá). Responda SOMENTE com JSON válido, ' +
+      'sem markdown, neste formato: {"andamento":72,"compasso":"3/4",' +
+      '"armadura":"Sol maior (1 sustenido)","notas":[{"midi":67,' +
+      '"inicio":0,"duracao":1,"voz":"melodia"}]}. ' +
+      'Regras: "midi" é o número MIDI da nota (dó central = 60); ' +
+      '"inicio" e "duracao" em batidas da semínima, contadas do início ' +
+      'da música (inclua a anacruse com início 0); inclua a melodia ' +
+      '(voz "melodia", notas mais agudas da clave de sol) e o baixo ' +
+      '(voz "baixo", notas mais graves da clave de fá); não inclua as ' +
+      'vozes do meio; repita a nota quando ela se repetir; nota ligada ' +
+      'vira uma nota só com a duração somada; se não conseguir ler um ' +
+      'trecho, omita-o em vez de inventar. Andamento: use a indicação ' +
+      'impressa (semínima = N); sem indicação, estime pelo caráter.'
+  }];
+  for (const img of imagens || []) {
+    const dataUrl = String((img && img.dados) || '');
+    const match = /^data:(image\/[a-z+]+);base64,(.+)$/.exec(dataUrl);
+    if (match) parts.push({ inlineData: { mimeType: match[1], data: match[2] } });
+  }
+  if (parts.length < 2) {
+    throw new Error('Não há imagem de partitura deste hino para ler.');
+  }
+  const res = await callGeminiGenerateContent({
+    modelId: 'gemini-3.8-flash',
+    contents: [{ role: 'user', parts }],
+    thinkingLevel: 'MEDIUM',
+    maxOutputTokens: 16384,
+    taskKind: 'interactive',
+    callerSource: 'harpa-crista-omr'
+  });
+  const text = String((res && res.text) || '');
+  const jsonMatch = text.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) {
+    throw new Error('A leitura por IA não devolveu notas utilizáveis. Tente de novo.');
+  }
+  let parsed = null;
+  try {
+    parsed = JSON.parse(jsonMatch[0]);
+  } catch (err) {
+    throw new Error('A leitura por IA veio ilegível. Tente de novo.');
+  }
+  const clean = sanitizeHarpaNotas(parsed);
+  if (clean.notas.length < 8) {
+    throw new Error(
+      'A leitura por IA achou notas de menos para tocar com confiança. ' +
+      'Confira a partitura na imagem e tente de novo.'
+    );
+  }
+  const entry = {
+    ...clean,
+    fonte: 'leitura por IA (Gemini) da partitura do módulo',
+    criadoEm: new Date().toISOString()
+  };
+  saveCachedHarpaNotas(numero, entry);
+  return entry;
+}
+
+/**
+ * Síntese local (WebAudio): melodia + baixo com timbre simples de
+ * órgão/piano, andamento e transposição ajustáveis, metrônomo
+ * opcional. Devolve { stop, duracaoSeg } — sem rede, sem arquivo.
+ */
+export function playHarpaNotas(entry, { andamento = 0, transposicao = 0, metronomo = false, onEnd = null } = {}) {
+  const notas = entry && Array.isArray(entry.notas) ? entry.notas : [];
+  if (!notas.length) throw new Error('Sem notas para tocar.');
+  const bpm = Math.max(30, Math.min(208, Number(andamento) || Number(entry.andamento) || 72));
+  const secPerBeat = 60 / bpm;
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) throw new Error('Este aparelho não oferece síntese de áudio (WebAudio).');
+  const ctx = new AudioCtx();
+  const master = ctx.createGain();
+  master.gain.value = 0.9;
+  master.connect(ctx.destination);
+  const t0 = ctx.currentTime + 0.08;
+  const totalBeats = notas.reduce((max, n) => Math.max(max, n.inicio + n.duracao), 0);
+  const timers = [];
+  let stopped = false;
+
+  const scheduleNote = (nota) => {
+    const midi = nota.midi + Math.max(-12, Math.min(12, Number(transposicao) || 0));
+    const freq = 440 * Math.pow(2, (midi - 69) / 12);
+    const start = t0 + nota.inicio * secPerBeat;
+    const dur = Math.max(0.09, nota.duracao * secPerBeat * 0.96);
+    const gain = ctx.createGain();
+    const peak = nota.voz === 'baixo' ? 0.16 : 0.2;
+    gain.gain.setValueAtTime(0, start);
+    gain.gain.linearRampToValueAtTime(peak, start + 0.02);
+    gain.gain.setValueAtTime(peak, Math.max(start + 0.02, start + dur - 0.06));
+    gain.gain.linearRampToValueAtTime(0, start + dur);
+    gain.connect(master);
+    for (const [type, level] of [['triangle', 1], ['sine', 0.55]]) {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.value = type === 'sine' ? freq * 2 : freq;
+      const oscGain = ctx.createGain();
+      oscGain.gain.value = level;
+      osc.connect(oscGain);
+      oscGain.connect(gain);
+      osc.start(start);
+      osc.stop(start + dur + 0.05);
+    }
+  };
+  notas.forEach(scheduleNote);
+
+  if (metronomo) {
+    const beats = Math.ceil(totalBeats);
+    for (let b = 0; b <= beats; b += 1) {
+      const start = t0 + b * secPerBeat;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = b % 4 === 0 ? 1568 : 1046;
+      gain.gain.setValueAtTime(0.12, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.07);
+      osc.connect(gain);
+      gain.connect(master);
+      osc.start(start);
+      osc.stop(start + 0.09);
+    }
+  }
+
+  const duracaoSeg = totalBeats * secPerBeat + 0.3;
+  timers.push(window.setTimeout(() => {
+    if (!stopped && typeof onEnd === 'function') onEnd();
+    ctx.close().catch(() => {});
+  }, duracaoSeg * 1000));
+
+  return {
+    duracaoSeg,
+    stop() {
+      stopped = true;
+      timers.forEach((t) => window.clearTimeout(t));
+      ctx.close().catch(() => {});
+    }
+  };
+}
+
+// FIM harpa-service.js
