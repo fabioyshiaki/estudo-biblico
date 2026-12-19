@@ -1,5 +1,6 @@
 import { myswordBibleAdapter } from './mysword-bible.js';
 import { myswordDictionaryAdapter } from './mysword-dictionary.js';
+import { myswordCommentaryAdapter } from './mysword-commentary.js';
 import { ebAppAdapter } from './ebapp.js';
 
 const adapters = new Map();
@@ -28,4 +29,7 @@ export function listRegisteredFormats(resourceKind = null) {
 
 registerFormatAdapter(myswordBibleAdapter);
 registerFormatAdapter(myswordDictionaryAdapter);
+// Lote A20a: comentário MySword registrado (antes getAdapterForModule
+// devolvia null para mysword_cmt e cada tela importava o adaptador direto).
+registerFormatAdapter(myswordCommentaryAdapter);
 registerFormatAdapter(ebAppAdapter);

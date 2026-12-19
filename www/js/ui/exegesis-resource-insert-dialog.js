@@ -7,7 +7,7 @@
 
 import { store } from '../core/store.js';
 import { getBookName, formatReference } from '../core/canon.js';
-import { nativeBridge } from '../bridge/native-bridge.js';
+import { searchInternalDictWords, fetchInternalDictEntryByUpperWord } from '../formats/internal-dictionary-service.js';
 import { getAdapterForModule } from '../formats/format-registry.js';
 import { myswordCommentaryAdapter } from '../formats/mysword-commentary.js';
 import { myswordDictionaryAdapter } from '../formats/mysword-dictionary.js';
@@ -44,13 +44,6 @@ function getModLabel(mod, area, fallback = '') {
 
 function isInternalDict(mod) {
   return Boolean(mod && (mod.isInternalDictionary || mod.resourceKind !== 'dictionary'));
-}
-
-function extractRows(res) {
-  if (Array.isArray(res)) return res;
-  if (res && Array.isArray(res.rows)) return res.rows;
-  if (res && Array.isArray(res.results)) return res.results;
-  return [];
 }
 
 function ensureInsertDialogStyles() {
@@ -535,12 +528,7 @@ export function openResourceInsertDialog({
       const q = String(state.dictQuery || '').trim();
       let words = [];
       if (isInternalDict(mod)) {
-        const up = q.toUpperCase();
-        const sql = q
-          ? 'SELECT word FROM dictionary WHERE UPPER(TRIM(word)) LIKE ? ORDER BY CASE WHEN UPPER(TRIM(word)) LIKE ? THEN 0 ELSE 1 END, LENGTH(word) ASC LIMIT 40'
-          : 'SELECT word FROM dictionary ORDER BY UPPER(TRIM(word)) ASC LIMIT 40';
-        const rows = extractRows(await nativeBridge.queryModule(mod.path, sql, q ? [`%${up}%`, `${up}%`] : []));
-        words = rows.map((r) => String(r.word || r.WORD || '').trim()).filter(Boolean);
+        words = await searchInternalDictWords(mod.path, q);
       } else {
         const res = await myswordDictionaryAdapter.searchEntries(mod.path, q || 'a', { limit: 40 }).catch(() => []);
         words = (Array.isArray(res) ? res : [])
@@ -576,17 +564,7 @@ export function openResourceInsertDialog({
     try {
       let entry = null;
       if (isInternalDict(mod)) {
-        const rows = extractRows(await nativeBridge.queryModule(
-          mod.path,
-          'SELECT word, data FROM dictionary WHERE UPPER(TRIM(word)) = ? LIMIT 1',
-          [word.toUpperCase()]
-        ));
-        if (rows.length) {
-          entry = {
-            word: String(rows[0].word || rows[0].WORD || word).trim(),
-            html: String(rows[0].data || rows[0].DATA || '').trim()
-          };
-        }
+        entry = await fetchInternalDictEntryByUpperWord(mod.path, word);
       } else {
         entry = await myswordDictionaryAdapter.getEntry(mod.path, word).catch(() => null);
       }
