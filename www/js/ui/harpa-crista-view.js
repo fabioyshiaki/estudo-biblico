@@ -10,7 +10,8 @@
  * (busca, hino, aba, rolagem) é preservado ao sair e voltar.
  * Letra | Cifras | Partitura moram na segunda caixa da barra
  * superior (pedido do Fabio, 19/12/2026): a caixa mostra a opção
- * atual e abre menu ancorado nela; escolher troca o conteúdo na
+ * atual e abre as opções num menu logo abaixo dela, da largura
+ * dela e sem véu de tela cheia; escolher troca o conteúdo na
  * mesma tela, sem página separada. A lista continua no voltar
  * "Todos os hinos" do corpo e tocando na primeira caixa.
  */
@@ -118,9 +119,8 @@ function ensureHarpaStyles() {
     .harpa-btn{display:inline-flex;align-items:center;gap:6px;min-height:40px;border:1px solid var(--border);border-radius:999px;background:var(--bg-elevated);color:var(--text-main);padding:0 16px;font-size:14px;font-weight:600;cursor:pointer}
     .harpa-btn.is-primary{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
     .harpa-btn:disabled{opacity:.55;cursor:default}
-    .harpa-menu-backdrop{position:fixed;inset:0;z-index:1535;background:rgba(12,16,22,.34)}
-    .harpa-menu-panel{position:fixed;z-index:1540;width:min(280px,calc(100vw - 16px));border-radius:var(--v3-radius-card,10px);border:1px solid var(--border);background:var(--bg-elevated,var(--bg-surface));color:var(--text-main);box-shadow:0 16px 40px rgba(0,0,0,.34);padding:6px 0;box-sizing:border-box}
-    .harpa-menu-sec{padding:8px 14px 4px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted)}
+    .harpa-menu-backdrop{position:fixed;inset:0;z-index:1535;background:transparent}
+    .harpa-menu-panel{position:fixed;z-index:1540;border-radius:var(--v3-radius-card,10px);border:1px solid var(--border);background:var(--bg-elevated,var(--bg-surface));color:var(--text-main);box-shadow:0 12px 32px rgba(0,0,0,.28);padding:4px 0;box-sizing:border-box}
     .harpa-menu-item{width:100%;min-height:44px;padding:8px 14px;border:0;border-left:3px solid transparent;background:transparent;color:var(--text-main);font-family:inherit;font-size:15px;font-weight:600;text-align:left;cursor:pointer;display:flex;align-items:center;box-sizing:border-box}
     .harpa-menu-item.is-active{border-left-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
     #harpa-tab-body{margin-top:12px}
@@ -208,11 +208,29 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
       secondaryActive: Boolean(hymn && menuOpen),
       onSecondaryClick: hymn ? toggleAbaMenu : null
     });
+    const caixaEl = document.getElementById('btn-ws-top-secondary');
+    if (caixaEl) {
+      if (hymn) {
+        caixaEl.setAttribute('aria-haspopup', 'menu');
+        caixaEl.setAttribute('aria-expanded', String(menuOpen));
+      } else {
+        caixaEl.removeAttribute('aria-haspopup');
+        caixaEl.removeAttribute('aria-expanded');
+      }
+    }
   }
 
-  /* Menu da segunda caixa: Letra | Cifras | Partitura, ancorado
-   * nela, um só por vez (coordenador de menus), fecha ao tocar
-   * fora ou com Escape; escolher troca na mesma tela. */
+  /* Menu da segunda caixa: Letra | Cifras | Partitura, aberto logo
+   * abaixo dela (pedido do Fabio, 19/12/2026: "não quero as opções
+   * numa página separada, mas abra abaixo da caixa da barra
+   * superior"). A versão anterior já ancorava as coordenadas, mas
+   * lia como folha/página separada: véu escuro de tela cheia,
+   * largura fixa de 280px diferente da caixa e cabeçalho "Mostrar".
+   * Agora é um menu suspenso da própria caixa: mesma largura e
+   * bordas alinhadas às dela, sem véu (o fundo transparente só
+   * recolhe o toque de fora), sem cabeçalho. Um só por vez
+   * (coordenador de menus), fecha ao tocar fora ou com Escape;
+   * escolher troca na mesma tela. */
   function closeAbaMenu(sync = true) {
     if (!menuOpen && !menuHostEl.innerHTML) return;
     menuOpen = false;
@@ -228,19 +246,30 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
       closeAbaMenu();
       return;
     }
-    claimMenu('harpa', document.getElementById('btn-ws-top-secondary'));
+    const caixaEl = document.getElementById('btn-ws-top-secondary');
+    claimMenu('harpa', caixaEl);
     menuOpen = true;
-    const topPx = getWorkspaceTopbarAnchorTop();
-    const rect = document.getElementById('btn-ws-top-secondary')?.getBoundingClientRect();
-    const panelW = 280;
+    const rect = caixaEl?.getBoundingClientRect();
+    // Logo abaixo da caixa: encosta no fim da barra superior (a
+    // barra fica acima da área acoplada; começar acima dela
+    // esconderia o topo do menu atrás da barra).
+    const topPx = Math.max(
+      getWorkspaceTopbarAnchorTop(),
+      rect ? Math.round(rect.bottom) + 4 : 0
+    );
+    // Mesma largura da caixa, bordas alinhadas; só encolhe/desloca
+    // o mínimo para não vazar da tela (caixa estreita na divisão).
+    const panelW = Math.round(Math.min(
+      Math.max(rect ? rect.width : 240, 200),
+      Math.max(160, window.innerWidth - 16)
+    ));
     const leftPx = rect
       ? Math.max(8, Math.min(window.innerWidth - panelW - 8, Math.round(rect.left)))
       : 8;
     menuHostEl.innerHTML = `
       <div class="harpa-menu-backdrop" data-harpa-menu-bg="1" data-bref-skip="1"></div>
       <div class="harpa-menu-panel" role="menu" aria-label="Letra, cifras ou partitura"
-        style="top:${topPx}px;left:${leftPx}px" data-bref-skip="1">
-        <div class="harpa-menu-sec">Mostrar</div>
+        style="top:${topPx}px;left:${leftPx}px;width:${panelW}px" data-bref-skip="1">
         ${ABAS.map(([id, label]) => `
           <button type="button" class="harpa-menu-item${viewState.aba === id ? ' is-active' : ''}"
             data-harpa-aba="${id}" role="menuitemradio" aria-checked="${viewState.aba === id}">${label}</button>`).join('')}
@@ -693,6 +722,9 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
     if (observer) observer.disconnect();
     persistState();
     clearWorkspaceTopbarOwner('harpa');
+    const caixaEl = document.getElementById('btn-ws-top-secondary');
+    caixaEl?.removeAttribute('aria-haspopup');
+    caixaEl?.removeAttribute('aria-expanded');
     overlay.remove();
   };
 
