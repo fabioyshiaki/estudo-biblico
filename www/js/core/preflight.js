@@ -504,7 +504,6 @@ async function runStartupPreflightOnce(hooks) {
   ]) nav(label, () => hooks.openTools(tab));
   nav('Pesquisa', () => hooks.openWorkspace('search'));
   for (const [tab, label] of [
-    ['reading', 'Configurações · Leitura'],
     ['sources', 'Configurações · Fontes'],
     ['priorities', 'Configurações · Prioridades'],
     ['gemini', 'Configurações · Assistente IA'],

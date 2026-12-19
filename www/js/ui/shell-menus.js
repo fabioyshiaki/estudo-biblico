@@ -1610,6 +1610,14 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
               </div>
             </div>
 
+            ${currentWs === 'bible' ? `
+            <div class="ms-ov-row">
+              <span class="ms-ov-label">Introdução do livro (Ficha Introdutória no cap. 1)</span>
+              <button type="button" class="ms-ov-pill ms-ov-pill--soft${prefs.showBookIntro !== false ? ' is-active' : ''}" data-ov-toggle="showBookIntro" data-ov-def="1">
+                ${prefs.showBookIntro !== false ? 'Mostrar' : 'Ocultar'}
+              </button>
+            </div>` : ''}
+
             <div class="ms-ov-row">
               <label class="ms-ov-label" for="ov-theme-select">Tema</label>
               <select class="ms-ov-select" id="ov-theme-select">

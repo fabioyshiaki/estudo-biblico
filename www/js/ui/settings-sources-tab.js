@@ -156,7 +156,7 @@ export function createSourcesSettingsTab({
   let libDeriveSubgroups = true;
   // Opção A (Fabio, 2026-12-18): grupos recolhíveis, um aberto por vez;
   // estado preservado em redesenho.
-  let openGroup = 'mysword';
+  let openGroup = ''; // nasce tudo fechado (Fabio, 18/12/2026)
   let srcMenuPanel = null;
 
   function closeSrcMenu() {

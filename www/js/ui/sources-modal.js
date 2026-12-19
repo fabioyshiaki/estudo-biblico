@@ -1,7 +1,7 @@
 /**
- * Orquestrador enxuto do modal de Configurações (8 abas limpas e focadas).
+ * Orquestrador enxuto do modal de Configurações (7 abas limpas e focadas).
  * Delega o conteúdo de cada aba para módulos independentes e curtos:
- * - settings-reading-prio-tabs.js (Leitura, Prioridades e Dados & Offline)
+ * - settings-reading-prio-tabs.js (Prioridades e Dados & Offline)
  * - settings-sources-tab.js (Fontes + Pasta de Downloads)
  * - settings-ai-tab.js (Assistente IA — Gemini Dual-Instance Pro + Free)
  * - settings-google-cloud-section.js (Google Cloud — OAuth 2.0, Cloud TTS e Franquias Grátis)
@@ -20,7 +20,6 @@ import { registerModalRootPanelTab } from '../core/app-tabs-bridge.js';
 import { updateTabMeta } from './app-tabs-manager.js';
 
 const SETTINGS_TAB_LABELS = Object.freeze({
-  reading: 'Leitura',
   sources: 'Fontes',
   priorities: 'Prioridades',
   gemini: 'Assistente IA',
@@ -35,7 +34,6 @@ function normalizeSettingsTab(rawTab) {
   if (rawTab === 'logs' || rawTab === 'system') return 'system';
   if (rawTab === 'gcloud' || rawTab === 'cloud' || rawTab === 'tts') return 'gcloud';
   if (
-    rawTab === 'reading' ||
     rawTab === 'sources' ||
     rawTab === 'priorities' ||
     rawTab === 'gemini' ||
@@ -57,7 +55,6 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
   const modal = openModalShell({
     title: 'Configurações',
     tabsHtml: `
-      <button type="button" class="modal-tab ${activeTab === 'reading' ? 'active' : ''}" data-cfg-tab="reading">Leitura</button>
       <button type="button" class="modal-tab ${activeTab === 'sources' ? 'active' : ''}" data-cfg-tab="sources">Fontes</button>
       <button type="button" class="modal-tab ${activeTab === 'priorities' ? 'active' : ''}" data-cfg-tab="priorities">Prioridades</button>
       <button type="button" class="modal-tab ${activeTab === 'gemini' ? 'active' : ''}" data-cfg-tab="gemini">Assistente IA</button>
@@ -149,8 +146,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
   function renderCurrentTab() {
     syncTabs();
     updateTabMeta('panel:settings', { subtitle: SETTINGS_TAB_LABELS[activeTab] || 'Configurações Gerais' });
-    if (activeTab === 'reading') readingPrioDataTabs.renderReadingTab();
-    else if (activeTab === 'sources') sourcesTab.render();
+    if (activeTab === 'sources') sourcesTab.render();
     else if (activeTab === 'priorities') readingPrioDataTabs.renderPrioritiesTab();
     else if (activeTab === 'gemini') aiTab.render();
     else if (activeTab === 'gcloud') googleCloudTab.render();

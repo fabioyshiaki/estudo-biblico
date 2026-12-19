@@ -1,5 +1,5 @@
 /**
- * Abas "Leitura", "Prioridades" e "Dados & Offline" de Configurações.
+ * Abas "Prioridades" e "Dados & Offline" de Configurações.
  * Extraídas de sources-modal.js para manter módulos enxutos e seguros para manutenção.
  * Inclui o painel de Backup Incremental no Google Drive (Fase 5 — OAuth 2.0 drive.file).
  */
@@ -92,7 +92,7 @@ export function createReadingPrioDataTabs({
   let appFoldersPreviewLoaded = false;
   // Opção A (Fabio, 18/12/2026): Dados & Offline agrupado recolhível,
   // um grupo aberto por vez; estado preservado em redesenho.
-  let openDataGroup = 'pacotes-instalados';
+  let openDataGroup = ''; // nasce tudo fechado (Fabio, 18/12/2026)
   let dataMenuPanel = null;
   let dataPackagesSection = null;
 
@@ -240,58 +240,6 @@ export function createReadingPrioDataTabs({
     } catch (err) {
       driveStatus = { supported: false, connected: false };
     }
-  }
-
-  // ==========================================================================
-  // ABA 1: LEITURA
-  // ==========================================================================
-  function renderReadingTab() {
-    // Texto (tema, fonte, espaçamento, justificado e informações nas
-    // palavras) mora só no menu ⋮ do leitor — pedido do Fabio em
-    // 18/12/2026: "pode tirar texto da configuração geral, pois ela já
-    // está no menu dos três pontos". As preferências salvas continuam
-    // as mesmas; aqui fica só o que não é texto do ⋮.
-    const prefs = store.getPrefs();
-    const sortBy = prefs.bibleSortBy === 'title' ? 'title' : 'abbr';
-    const showBookIntro = prefs.showBookIntro !== false;
-    const showVerseBadges = prefs.showVerseBadges !== false;
-
-    modal.body.innerHTML = `
-      <div class="settings-card">
-        <div class="section-label">Estudo e exibição do texto</div>
-        <p class="row-sub" style="margin:4px 0 8px;">Tema, tamanho e família da fonte, espaçamento, texto justificado e informações nas palavras ficam no menu ⋮ do leitor.</p>
-        <div class="setting-row">
-          <span>Organizar módulos por</span>
-          <div class="cfg-segmented">
-            <button type="button" class="cfg-seg-btn${sortBy === 'abbr' ? ' is-active' : ''}" data-set-bible-sort="abbr">Abreviação</button>
-            <button type="button" class="cfg-seg-btn${sortBy === 'title' ? ' is-active' : ''}" data-set-bible-sort="title">Descrição</button>
-          </div>
-        </div>
-        <div class="setting-row">
-          <label for="chk-book-intro" style="cursor:pointer;">Exibir Ficha Introdutória do Livro no cap. 1</label>
-          <input type="checkbox" class="cfg-switch" id="chk-book-intro" ${showBookIntro ? 'checked' : ''} />
-        </div>
-        <div class="setting-row">
-          <label for="chk-verse-badges" style="cursor:pointer;">Etiquetas no final do versículo (Referências, Locais, Personagens, Eventos)</label>
-          <input type="checkbox" class="cfg-switch" id="chk-verse-badges" ${showVerseBadges ? 'checked' : ''} />
-        </div>
-      </div>
-    `;
-
-    modal.body.querySelectorAll('[data-set-bible-sort]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        store.updatePrefs({ bibleSortBy: btn.dataset.setBibleSort });
-        renderReadingTab();
-      });
-    });
-
-    modal.body.querySelector('#chk-book-intro')?.addEventListener('change', (ev) => {
-      store.updatePrefs({ showBookIntro: Boolean(ev.target.checked) });
-    });
-
-    modal.body.querySelector('#chk-verse-badges')?.addEventListener('change', (ev) => {
-      store.updatePrefs({ showVerseBadges: Boolean(ev.target.checked) });
-    });
   }
 
   // ==========================================================================
@@ -828,7 +776,6 @@ export function createReadingPrioDataTabs({
   }
 
   return {
-    renderReadingTab,
     renderPrioritiesTab,
     renderDataTab
   };
