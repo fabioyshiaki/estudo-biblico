@@ -1792,3 +1792,36 @@ html[data-theme] body .modal-tabs {
   -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
   mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
 }
+
+/* auditoria-frontend-p5 (19/12/2026, proposta aprovada pelo Fabio):
+   leitura — ⋮ do versículo com área de toque maior e presença no
+   versículo tocado; título de perícope em tom sóbrio. Etiquetas D3
+   e texto não mudam. */
+html[data-theme] body .verse-more-btn {
+  width: 32px !important;
+  min-width: 32px !important;
+  height: 32px !important;
+  min-height: 32px !important;
+  border-radius: 999px !important;
+  opacity: 0.62 !important;
+}
+html[data-theme] body .verse-more-btn svg {
+  width: 17px !important;
+  height: 17px !important;
+}
+html[data-theme] body .verse-item.is-selected .verse-more-btn,
+html[data-theme] body .verse-more-btn:active {
+  width: 40px !important;
+  min-width: 40px !important;
+  height: 40px !important;
+  min-height: 40px !important;
+  opacity: 1 !important;
+  color: var(--accent) !important;
+  background: var(--accent-soft) !important;
+}
+html[data-theme] body .section-heading {
+  color: var(--text-muted) !important;
+  font-family: var(--reader-font-family, Georgia, serif) !important;
+  font-weight: 700 !important;
+  letter-spacing: 0 !important;
+}
