@@ -44,6 +44,7 @@ export const VS_TOOLS = Object.freeze([
   { id: 'mapa-argumento', label: 'Mapa de Argumento', hint: 'Progressão do livro e roteiro' },
   { id: 'rede-catena', label: 'Rede da Catena', hint: 'Patrística × versículo × século' },
   { id: 'rede-pessoas', label: 'Rede de Pessoas', hint: 'Pessoas, eventos e caminhos' },
+  { id: 'genealogia-comentarios', label: 'Genealogia dos Comentários', hint: 'Reutilização e linhagens' },
 ]);
 
 function escapeHtml(str) {

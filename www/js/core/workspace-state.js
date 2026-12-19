@@ -185,7 +185,7 @@ function loadInitialState() {
       'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
       'grafo', 'concordancia-biblioteca', 'sentido-citacao',
       'busca-construcao', 'estrutura-retorica', 'mapa-argumento',
-      'rede-catena', 'rede-pessoas'
+      'rede-catena', 'rede-pessoas', 'genealogia-comentarios'
     ];
     // Busca por Sentido e Citação Disfarçada viraram uma tela só
     // (Sentido e Citação, 19/12/2026): estado salvo antigo cai nela.

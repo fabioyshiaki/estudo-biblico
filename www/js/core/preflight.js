@@ -506,6 +506,7 @@ async function runStartupPreflightOnce(hooks) {
     ['mapa-argumento', 'Estúdio Visual · Mapa de Argumento'],
     ['rede-catena', 'Estúdio Visual · Rede da Catena'],
     ['rede-pessoas', 'Estúdio Visual · Rede de Pessoas'],
+    ['genealogia-comentarios', 'Estúdio Visual · Genealogia dos Comentários'],
   ]) nav(label, () => hooks.openVisualStudio(tab));
   nav('Mapas', () => hooks.openWorkspace('maps'));
   nav('Fotos e Ilustrações', () => hooks.openWorkspace('photos'));
