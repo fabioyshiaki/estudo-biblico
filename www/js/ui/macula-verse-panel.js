@@ -3661,10 +3661,17 @@ export function openMaculaVersePanel({
     } else if (!hasClearBible && !(currentSubFunction() && (['acai', 'retorica-apocalipse', 'renderizacoes-pt'].includes(currentSubFunction().id) || FONTES_NOVAS_SECTIONS[currentSubFunction().id]))) {
       bodyHtml = `
         <div class="mac-card mac-card--accent">
-          <div class="mac-card-title">Base do Texto Original (<code>macula_bible.db</code>) ainda não instalada</div>
+          <div class="mac-card-title">Base do Texto Original ainda não instalada</div>
           <div style="color:var(--text-muted);">
-            Para ativar análise interlinear dos 66 livros, árvores sintáticas, rastreador de participantes, condicionais do NT e citações de falantes, copie o arquivo <strong><code>macula_bible.db</code></strong> (ou bancos independentes como <code>centerblc_lxx.db</code>, <code>stepbible_data.db</code>, <code>etcbc_peshitta.db</code>, <code>bibcrit.db</code>, <code>etcbc_bhsa.db</code>, <code>opentext_nt.db</code>, <code>hebrew_lexicon.db</code>, <code>semantic_roles_bh.db</code>, <code>centerblc_n1904.db</code> e <code>biblical_sacrifices.db</code>) para <code>EstudoBiblico/Download/</code> ou <code>${escapeHtml((dbStatus && dbStatus.expectedPath) || 'EstudoBiblico/Bancos/MACULA/macula_bible.db')}</code>.
+            Sem essa base, a análise interlinear dos 66 livros não abre.
+            Copie o arquivo da base para <code>EstudoBiblico/Download/</code> e toque em verificar.
           </div>
+          <details>
+            <summary style="cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center;">Como instalar ▾</summary>
+            <div style="color:var(--text-muted);">
+              Para ativar análise interlinear dos 66 livros, árvores sintáticas, rastreador de participantes, condicionais do NT e citações de falantes, copie o arquivo <strong><code>macula_bible.db</code></strong> (ou bancos independentes como <code>centerblc_lxx.db</code>, <code>stepbible_data.db</code>, <code>etcbc_peshitta.db</code>, <code>bibcrit.db</code>, <code>etcbc_bhsa.db</code>, <code>opentext_nt.db</code>, <code>hebrew_lexicon.db</code>, <code>semantic_roles_bh.db</code>, <code>centerblc_n1904.db</code> e <code>biblical_sacrifices.db</code>) para <code>EstudoBiblico/Download/</code> ou <code>${escapeHtml((dbStatus && dbStatus.expectedPath) || 'EstudoBiblico/Bancos/MACULA/macula_bible.db')}</code>.
+            </div>
+          </details>
           ${typeof onOpenInboxSetup === 'function' ? '<div><button type="button" class="mac-btn mac-btn--primary" id="mac-open-inbox">Verificar pasta Download</button></div>' : ''}
         </div>
       `;
