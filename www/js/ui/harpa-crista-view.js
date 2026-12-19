@@ -93,7 +93,7 @@ function ensureHarpaStyles() {
     .harpa-row-main{flex:1;min-width:0}
     .harpa-row-title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .harpa-row-first{color:var(--text-muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .harpa-badges{display:flex;flex-direction:column;gap:4px;align-items:flex-end;flex-shrink:0}
+    .harpa-badges{display:flex;flex-direction:row;flex-wrap:wrap;gap:4px;justify-content:flex-end;flex-shrink:0;max-width:46%}
     .harpa-about{margin:0 2px 10px}
     .harpa-about>summary{min-height:44px;display:flex;align-items:center;color:var(--text-muted);font-size:13px;cursor:pointer;list-style:none}
     .harpa-badge{font-size:12px;color:var(--text-muted);border:1px solid var(--border);border-radius:999px;padding:2px 8px;white-space:nowrap}
@@ -266,7 +266,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
         <span class="harpa-badges">
           <span class="harpa-badge">Letra</span>
           ${cifraNumeros && cifraNumeros.has(h.n) ? '<span class="harpa-badge">Cifras</span>' : ''}
-          ${h.temPartitura ? '<span class="harpa-badge">Partitura</span>' : '<span class="harpa-badge">sem partitura no arquivo</span>'}
+          ${h.temPartitura ? '<span class="harpa-badge">Partitura</span>' : '<span class="harpa-badge">sem partitura</span>'}
         </span>
       </button>`).join(''));
     listEl.querySelectorAll('[data-harpa-hymn]').forEach((btn) => {
