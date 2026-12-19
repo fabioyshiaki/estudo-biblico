@@ -36,7 +36,6 @@ import {
   closeLibraryCoverManagerModal
 } from './library-cover-manager.js';
 import {
-  openLocalBackupDialog,
   openFoldersAndAddDialog,
   openCreateGroupDialog,
   openManageGroupDialog,
@@ -845,8 +844,6 @@ export async function openLibraryModal({
         onOpenBook: (book, options) => openBookInReader(book, options),
         onToast: emitToast
       });
-    } else if (action === 'backup') {
-      openLocalBackupModal();
     } else if (action === 'add_book') {
       openFoldersAndAddModal();
     } else if (action === 'select_remove_books') {
@@ -1031,24 +1028,6 @@ export async function openLibraryModal({
       }
     }
 
-  }
-
-  function openLocalBackupModal() {
-    openLocalBackupDialog({
-      dialogHostEl,
-      getSummary: () => state.summary,
-      setSummary: (nextSummary) => { state.summary = nextSummary; },
-      isDestroyed: () => destroyed,
-      onClose: closeDialog,
-      onRestored: async () => {
-        clearPrimaryScope();
-        state.expandedNavGroups.clear();
-        state.collapsedNavGroups.clear();
-        savedShelfScrollTop = 0;
-        await refreshAll({ keepScroll: false, forceSummary: true });
-      },
-      onToast: emitToast
-    });
   }
 
   function openFoldersAndAddModal() {
@@ -2661,15 +2640,13 @@ function openBookQuickMenu(book, anchorEl) {
       shelfScrollEl.innerHTML = `
         <div class="lib-empty-card">
           <h3>Sua Biblioteca está pronta</h3>
-          <p>Coloque seus arquivos PDF ou EPUB na pasta padrão (EstudoBiblico/Modulos/Biblioteca), adicione outras pastas em Configurações → Fontes ou restaure um backup salvo.</p>
+          <p>Coloque seus arquivos PDF ou EPUB na pasta padrão (EstudoBiblico/Modulos/Biblioteca), adicione outras pastas em Configurações → Fontes.</p>
           <div class="lib-toolbar-row" style="justify-content:center;margin-top:4px;">
             <button type="button" class="lib-btn lib-btn--primary" id="lib-empty-scan">Pastas da Biblioteca</button>
-            <button type="button" class="lib-btn" id="lib-empty-backup">Restaurar Backup Salvo</button>
           </div>
         </div>
       `;
       shelfScrollEl.querySelector('#lib-empty-scan')?.addEventListener('click', openFoldersAndAddModal);
-      shelfScrollEl.querySelector('#lib-empty-backup')?.addEventListener('click', openLocalBackupModal);
       return;
     }
 

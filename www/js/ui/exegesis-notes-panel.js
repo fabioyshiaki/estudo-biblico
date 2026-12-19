@@ -768,9 +768,6 @@ export function mountExegesisNotesPanel({
 
       <div class="exg-drawer-foot">
         <button type="button" class="vs-chip-btn" id="exg-np-export-md">Exportar .md</button>
-        <button type="button" class="vs-chip-btn" id="exg-np-export-json">Backup JSON</button>
-        <button type="button" class="vs-chip-btn" id="exg-np-import-json">Importar JSON</button>
-        <input type="file" id="exg-np-import-file" accept=".json,application/json" style="display:none;" />
       </div>
     `;
 
@@ -961,37 +958,8 @@ export function mountExegesisNotesPanel({
       onToast('Notas exportadas em Markdown (.md).');
     });
 
-    containerEl.querySelector('#exg-np-export-json')?.addEventListener('click', async () => {
-      const snap = await exportExegesisAnnotationsSnapshot();
-      downloadFile(
-        `backup-exegese-${new Date().toISOString().slice(0, 10)}.json`,
-        JSON.stringify(snap, null, 2),
-        'application/json;charset=utf-8'
-      );
-      onToast(`Backup exportado (${snap.notes.length} notas, ${snap.marks.length} marcações).`);
-    });
 
-    const fileInp = containerEl.querySelector('#exg-np-import-file');
-    containerEl.querySelector('#exg-np-import-json')?.addEventListener('click', () => {
-      fileInp?.click();
-    });
-    fileInp?.addEventListener('change', async () => {
-      const file = fileInp.files && fileInp.files[0];
-      if (!file) return;
-      try {
-        const txt = await file.text();
-        const parsed = JSON.parse(txt);
-        const res = await importExegesisAnnotationsSnapshot(parsed, { merge: true });
-        onNotesChanged();
-        onMarksChanged('');
-        await loadData();
-        onToast(`Importado: ${res.notesCount} nota(s) e ${res.marksCount} marcação(ões).`);
-      } catch (err) {
-        onToast((err && err.message) || 'Arquivo JSON inválido.');
-      } finally {
-        fileInp.value = '';
-      }
-    });
+
   }
 
   loadData();

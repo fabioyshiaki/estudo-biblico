@@ -163,7 +163,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'library-ai-dialogs.js (subdiálogo de edição manual Humano/Pessoal do Organizador IA)',
       'library-ocr-audit-view.js (aba "OCR & PDFs Off-line" com paginação visual 60/pág. e abas em ordem 1 Folha dupla girada, 2 Páginas duplas, 3 OCR nativo/local, Já Prontos e A Verificar; livro com dupla+sem OCR tem Corrigir localmente (1-3) como ação principal e Só separar (parcial) secundário, lote Separar duplas só para texto já bom, selos Correção parcial/Restam duplas/Sem camada de texto, relato por folha visível, opção hebraico e edição manual pós-algoritmo; sem IA neste fluxo)',
       'library-ai-organizer.js (v6.1: interface unificada do Organizador com seletor entre "Metadados IA" e "OCR & PDFs Off-line", sincronizada em 2º plano)',
-      'library-modal.js (estante da Biblioteca, menu em 2 colunas e Backup no Celular)',
+      'library-modal.js (estante da Biblioteca, menu em 2 colunas; backup somente em Configurações)',
       'library-reader-gestures.js (v6.1: arrasto horizontal 1 dedo paginado + pinça 2 dedos para zoom no PDF e tamanho de fonte no EPUB)',
       'library-reader-pdf-layer.js (v6.2: camada transparente selecionável com medição real Range.getBoundingClientRect(), ResizeObserver, destaques de busca e deshifenização automática no copy)',
       'library-reader-tools-drawer.js (v6.1: painéis de Busca PDF off-line + indexação 0 tokens, Busca EPUB, Ajustes Paginado/Contínuo e Separador de Páginas Duplas)',

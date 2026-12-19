@@ -30,8 +30,10 @@ import {
   connectGoogleDrive,
   disconnectGoogleDrive,
   runGoogleDriveBackup,
-  runGoogleDriveRestore
+  runGoogleDriveRestore,
+  getAppFoldersBackupPreview
 } from '../formats/google-drive-backup-service.js';
+import { openLocalBackupDialog } from './library-dialogs.js';
 import { createDataPackagesSection } from './settings-data-packages-section.js';
 import {
   loadUnifiedHistory,
@@ -85,6 +87,40 @@ export function createReadingPrioDataTabs({
   let driveBusyLabel = '';
   let driveError = '';
   let showDriveCreds = false;
+  let appFoldersPreview = null;
+  let appFoldersPreviewLoaded = false;
+
+  function formatBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+
+  async function ensureAppFoldersPreview(force = false) {
+    if (appFoldersPreviewLoaded && !force) return appFoldersPreview;
+    appFoldersPreviewLoaded = true;
+    try {
+      appFoldersPreview = await getAppFoldersBackupPreview();
+    } catch (err) {
+      appFoldersPreview = null;
+    }
+    if (isModalOpen() && isTabActive('data') && !driveBusy) renderDataTab();
+    return appFoldersPreview;
+  }
+
+  function appFoldersPreviewText() {
+    if (!appFoldersPreview) return 'Contando arquivos das pastas do aplicativo...';
+    const roots = (appFoldersPreview.roots || [])
+      .map((r) => `${r.id}: ${Number(r.fileCount || 0).toLocaleString('pt-BR')} arquivo(s), ${formatBytes(r.totalBytes)}`)
+      .join(' · ');
+    const excluded = Number(appFoldersPreview.excludedSecretCount || 0);
+    const unreadable = Number(appFoldersPreview.unreadableCount || 0);
+    return `${Number(appFoldersPreview.fileCount || 0).toLocaleString('pt-BR')} arquivo(s), ${formatBytes(appFoldersPreview.totalBytes)} (${roots}).`
+      + (excluded ? ` ${excluded} arquivo(s) com nome de segredo/chave ficam fora.` : '')
+      + (unreadable ? ` ${unreadable} item(ns) ilegível(is) não entram.` : '');
+  }
 
   async function ensureOfflineStatusLoaded(force = false) {
     if (offlineStatusLoaded && !force) return;
@@ -478,8 +514,17 @@ export function createReadingPrioDataTabs({
         </div>
 
         <p class="row-sub" style="margin:5px 0 8px;">
-          Salva incrementalmente (envia só o que mudou) na pasta <strong>EstudoBiblicoDigital/</strong> usando escopo mínimo <code>drive.file</code>: Biblioteca v6 (.eblib com Pessoal, sumários e marcações), Cadernos do Notebook, Traduções PT-BR e Preferências. <strong>Chaves de API nunca são enviadas.</strong>
+          Salva incrementalmente (envia só o que mudou) na pasta <strong>EstudoBiblicoDigital/</strong> usando escopo mínimo <code>drive.file</code>: Biblioteca v6 (.eblib), Cadernos, Traduções PT-BR, Preferências e <strong>todos os arquivos de EstudoBiblico/ e Documents/EstudoBiblico/</strong> (módulos, bancos, backups, PDFs gerados e dados salvos), com manifesto e conferência de cada arquivo. Ficam fora a biblioteca do cartão (ex.: gospel/), a pasta mysword/ e <strong>chaves de API, que nunca são enviadas</strong>.
         </p>
+        <div class="browser-path" style="margin:0 0 9px;">
+          <strong>Pastas do aplicativo:</strong> ${escapeHtml(appFoldersPreviewText())}
+        </div>
+
+        <div class="browser-actions" style="margin:0 0 9px;">
+          <button type="button" class="secondary-btn" id="cfg-local-library-backup" ${driveBusy ? 'disabled' : ''}>
+            Backup local da Biblioteca (.eblib)
+          </button>
+        </div>
 
         ${lastBkpStr || lastResStr ? `
           <div class="browser-path" style="margin:0 0 9px;">
@@ -489,7 +534,7 @@ export function createReadingPrioDataTabs({
         ` : ''}
 
         ${driveBusy ? `
-          <div class="browser-path" style="margin:0 0 9px;color:var(--accent);font-weight:600;">
+          <div class="browser-path" data-drive-busy-label style="margin:0 0 9px;color:var(--accent);font-weight:600;">
             ${escapeHtml(driveBusyLabel || 'Sincronizando com o Google Drive...')}
           </div>
         ` : ''}
@@ -558,6 +603,7 @@ export function createReadingPrioDataTabs({
   function renderDataTab() {
     ensureOfflineStatusLoaded(false);
     ensureDriveStatusLoaded(false);
+    ensureAppFoldersPreview(false);
 
     const histBible = loadUnifiedHistory('bible').length;
     const histCmt = loadUnifiedHistory('commentary').length;
@@ -670,14 +716,30 @@ export function createReadingPrioDataTabs({
 
     const handleDriveBackup = async (forceFull) => {
       if (driveBusy) return;
+      const preview = await ensureAppFoldersPreview(true);
+      const previewLine = preview
+        ? `${Number(preview.fileCount || 0).toLocaleString('pt-BR')} arquivo(s) das pastas do aplicativo, ${formatBytes(preview.totalBytes)}, além de Biblioteca, Cadernos, Traduções e Preferências.`
+        : 'Não foi possível contar antes os arquivos das pastas do aplicativo.';
+      if (!window.confirm(`Fazer backup no Google Drive?\n\n${previewLine}\n\nFicam fora a biblioteca do cartão (ex.: gospel/), a pasta mysword/ e chaves de API.`)) return;
       driveBusy = true;
       driveError = '';
       driveBusyLabel = forceFull
         ? 'Enviando backup completo para EstudoBiblicoDigital/...'
         : 'Verificando alterações (SHA-256) e enviando backup incremental...';
       renderDataTab();
+      let lastPercent = -1;
       try {
-        const res = await runGoogleDriveBackup({ forceFull });
+        const res = await runGoogleDriveBackup({
+          forceFull,
+          onProgress: (ev) => {
+            const percent = Number(ev && ev.percent) || 0;
+            if (percent === lastPercent) return;
+            lastPercent = percent;
+            driveBusyLabel = `Pastas do aplicativo: ${percent}% — ${Number(ev.current || 0).toLocaleString('pt-BR')} de ${Number(ev.total || 0).toLocaleString('pt-BR')} arquivo(s) conferido(s).`;
+            const labelEl = modal.body.querySelector('[data-drive-busy-label]');
+            if (labelEl) labelEl.textContent = driveBusyLabel;
+          }
+        });
         eventBus.emit(EVENTS.TOAST, `Backup no Google Drive concluído: ${(res && res.summary) || 'OK'}.`);
         await ensureDriveStatusLoaded(true);
       } catch (err) {
@@ -694,7 +756,7 @@ export function createReadingPrioDataTabs({
 
     modal.body.querySelector('#cfg-gd-restore')?.addEventListener('click', async () => {
       if (driveBusy) return;
-      if (!window.confirm('Restaurar o backup salvo no Google Drive (Biblioteca, Cadernos do Notebook, Traduções PT-BR e Preferências)?')) {
+      if (!window.confirm('Restaurar o backup salvo no Google Drive (Biblioteca, Cadernos, Traduções, Preferências e todos os arquivos das pastas do aplicativo, substituindo os de mesmo caminho)? Backup antigo, sem manifesto das pastas, restaura só os itens antigos.')) {
         return;
       }
       driveBusy = true;
@@ -702,13 +764,26 @@ export function createReadingPrioDataTabs({
       driveBusyLabel = 'Baixando e validando backup do Google Drive...';
       renderDataTab();
       try {
-        const res = await runGoogleDriveRestore();
+        let lastRestorePercent = -1;
+        const res = await runGoogleDriveRestore({
+          onProgress: (ev) => {
+            const percent = Number(ev && ev.percent) || 0;
+            if (percent === lastRestorePercent) return;
+            lastRestorePercent = percent;
+            driveBusyLabel = `Restaurando pastas do aplicativo: ${percent}% — ${Number(ev.current || 0).toLocaleString('pt-BR')} de ${Number(ev.total || 0).toLocaleString('pt-BR')} arquivo(s).`;
+            const labelEl = modal.body.querySelector('[data-drive-busy-label]');
+            if (labelEl) labelEl.textContent = driveBusyLabel;
+          }
+        });
         await ensureDriveStatusLoaded(true);
         const parts = [];
         if (res.libraryRestored) parts.push('Biblioteca');
         if (res.notebooksCount > 0) parts.push(`${res.notebooksCount} caderno(s)`);
         if (res.translationsCount > 0) parts.push(`${res.translationsCount} tradução(ões)`);
         if (res.prefsCount > 0) parts.push('Preferências');
+        if (res.appFiles && res.appFiles.manifestFound) {
+          parts.push(`${Number(res.appFiles.restoredCount || 0).toLocaleString('pt-BR')} arquivo(s) das pastas conferido(s) por SHA-256`);
+        }
         const msg = parts.length
           ? `Restaurado do Google Drive: ${parts.join(', ')}.`
           : 'Backup restaurado do Google Drive.';
@@ -739,6 +814,17 @@ export function createReadingPrioDataTabs({
         driveError = (err && err.message) || 'Erro ao desconectar.';
       }
       if (isModalOpen() && isTabActive('data')) renderDataTab();
+    });
+
+    modal.body.querySelector('#cfg-local-library-backup')?.addEventListener('click', () => {
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      openLocalBackupDialog({
+        dialogHostEl: host,
+        onClose: () => host.remove(),
+        onToast: (msg) => eventBus.emit(EVENTS.TOAST, msg),
+        onRestored: async () => { host.remove(); }
+      });
     });
 
     // --- Eventos Offline / Históricos / Memória ---

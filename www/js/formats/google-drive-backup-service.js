@@ -8,7 +8,10 @@
  *   memória da Mesa Exegética (`estudo_biblico_exegesis_mem_v3`) e anotações isoladas da Exegese
  *   (IndexedDB `estudo_biblico_exegesis_annotations_v1`: marcações 4 camadas, notas multi-âncora,
  *   estilos rápidos e edições isoladas da réplica)
- * - NUNCA inclui chaves de API (`estudo_biblico_gemini_ai_v1`), cache local de OCR nem logs de erro
+ * - Todos os arquivos de EstudoBiblico/ e Documents/EstudoBiblico/ (módulos, bancos,
+ *   backups, PDFs gerados e dados salvos), com manifesto, progresso e conferência
+ * - Fora: biblioteca do cartão (ex.: gospel/), pasta mysword/, chaves de API
+ *   (`estudo_biblico_gemini_ai_v1`), arquivos com nome de segredo, cache de OCR e logs
  */
 
 import {
@@ -291,6 +294,24 @@ export async function getGoogleDriveStatus() {
   return p.getDriveStatus();
 }
 
+export async function getAppFoldersBackupPreview() {
+  const p = requirePlugin();
+  if (typeof p.getAppFoldersBackupPreview !== 'function') {
+    throw new Error('Atualize o aplicativo para contar os arquivos das pastas antes do backup.');
+  }
+  return p.getAppFoldersBackupPreview();
+}
+
+async function withBackupProgress(p, onProgress, task) {
+  let handle = null;
+  if (typeof onProgress === 'function' && typeof p.addListener === 'function') {
+    try { handle = await p.addListener('backupProgress', onProgress); } catch (err) { handle = null; }
+  }
+  try { return await task(); } finally {
+    try { if (handle && typeof handle.remove === 'function') await handle.remove(); } catch (err) {}
+  }
+}
+
 export async function connectGoogleDrive({ clientId = '', clientSecret = '' } = {}) {
   const p = requirePlugin();
   return p.startOAuthLogin({
@@ -310,7 +331,9 @@ export async function runGoogleDriveBackup({
   includeTranslations = true,
   includePrefs = true,
   includeExegesis = true,
-  forceFull = false
+  includeAppFolders = true,
+  forceFull = false,
+  onProgress = null
 } = {}) {
   const p = requirePlugin();
 
@@ -350,13 +373,14 @@ export async function runGoogleDriveBackup({
     prefsJson = JSON.stringify(payload);
   }
 
-  return p.backupToDrive({
+  return withBackupProgress(p, onProgress, () => p.backupToDrive({
     notebooksJson,
     translationsJson,
     prefsJson,
     includeLibrary: Boolean(includeLibrary),
+    includeAppFolders: Boolean(includeAppFolders),
     forceFull: Boolean(forceFull)
-  });
+  }));
 }
 
 export async function runGoogleDriveRestore({
@@ -364,15 +388,18 @@ export async function runGoogleDriveRestore({
   restoreNotebooks = true,
   restoreTranslations = true,
   restorePrefs = true,
-  restoreExegesis = true
+  restoreExegesis = true,
+  restoreAppFolders = true,
+  onProgress = null
 } = {}) {
   const p = requirePlugin();
-  const res = await p.restoreFromDrive({
+  const res = await withBackupProgress(p, onProgress, () => p.restoreFromDrive({
     restoreLibrary: Boolean(restoreLibrary),
     restoreNotebooks: Boolean(restoreNotebooks),
     restoreTranslations: Boolean(restoreTranslations),
-    restorePrefs: Boolean(restorePrefs || restoreExegesis)
-  });
+    restorePrefs: Boolean(restorePrefs || restoreExegesis),
+    restoreAppFolders: Boolean(restoreAppFolders)
+  }));
 
   let notebooksCount = 0;
   let translationsCount = 0;
@@ -419,7 +446,8 @@ export async function runGoogleDriveRestore({
     notebooksCount,
     translationsCount,
     prefsCount,
-    exegesisRestored
+    exegesisRestored,
+    appFiles: (res && res.appFiles) || null
   };
 }
 

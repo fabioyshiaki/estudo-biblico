@@ -172,12 +172,9 @@ export function createNotebookDialogs({
             </form>
 
             <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
-              <span class="nb-field-lbl">Exportar e Backup do Caderno</span>
+              <span class="nb-field-lbl">Exportar caderno</span>
               <div class="nb-add-bar">
                 <button type="button" class="nb-btn nb-btn--soft nb-btn--sm" id="nb-exp-md">Exportar Markdown (.md)</button>
-                <button type="button" class="nb-btn nb-btn--soft nb-btn--sm" id="nb-exp-json">Backup Completo (.json)</button>
-                <button type="button" class="nb-btn nb-btn--sm" id="nb-imp-json-btn">Importar .json</button>
-                <input type="file" id="nb-imp-json-file" accept=".json,application/json" style="display:none;" />
               </div>
             </div>
 
@@ -211,27 +208,6 @@ export function createNotebookDialogs({
       onNotify(copied ? 'Caderno exportado em .md e copiado.' : 'Caderno exportado em .md.');
     });
 
-    dialogHostEl.querySelector('#nb-exp-json')?.addEventListener('click', () => {
-      const json = exportNotebookToJson(nb);
-      downloadTextFile(`${slugifyName(nb.title)}-backup.json`, json, 'application/json;charset=utf-8');
-      onNotify('Backup .json do caderno baixado.');
-    });
-
-    const fileInp = dialogHostEl.querySelector('#nb-imp-json-file');
-    dialogHostEl.querySelector('#nb-imp-json-btn')?.addEventListener('click', () => fileInp?.click());
-    fileInp?.addEventListener('change', async (ev) => {
-      const file = ev.target.files && ev.target.files[0];
-      if (!file) return;
-      try {
-        const text = await file.text();
-        const imported = await importNotebookFromJson(text);
-        closeDialog();
-        onNotify(`Caderno "${imported.title}" importado.`);
-        await onRefreshActiveNotebook(imported);
-      } catch (err) {
-        onNotify((err && err.message) || 'Erro ao importar JSON.');
-      }
-    });
 
     dialogHostEl.querySelector('#nb-del-book')?.addEventListener('click', async () => {
       if (!window.confirm(`Excluir o caderno "${nb.title}" com suas fontes e notas salvas?`)) return;

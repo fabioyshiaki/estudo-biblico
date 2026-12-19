@@ -126,7 +126,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     id: 'library',
     title: '5. Biblioteca (Estante, Leitor v6.2, Orientação, OCR Off-line e Organizador)',
     category: 'Leitura',
-    summary: 'Gerenciador e leitor nativo em modo somente leitura para grandes acervos de livros (suporta dezenas de milhares de PDFs e EPUBs), com gestos táteis, modo Contínuo ou Paginado, texto selecionável em 2 colunas, três tarefas preliminares em ordem (folha dupla girada, páginas duplas e OCR nativo), separador conservador, correção 100% local preservando a formatação, etiqueta Corrigido, reverter/excluir e edição manual pós-algoritmo e backup local/nuvem.',
+    summary: 'Gerenciador e leitor nativo em modo somente leitura para grandes acervos de livros (suporta dezenas de milhares de PDFs e EPUBs), com gestos táteis, modo Contínuo ou Paginado, texto selecionável em 2 colunas, três tarefas preliminares em ordem (folha dupla girada, páginas duplas e OCR nativo), separador conservador, correção 100% local preservando a formatação, etiqueta Corrigido, reverter/excluir e edição manual pós-algoritmo e backup em Configurações → Dados & Offline.',
     items: [
       {
         name: 'Estante Limpa, Ações Rápidas e Leitor Integrado com Gestos e Modo Contínuo',
@@ -157,8 +157,8 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
         desc: 'Na janela do Organizador, alterne no topo para "OCR & PDFs Off-line". As abas seguem a ordem 1) Folha dupla girada, 2) Páginas duplas e 3) OCR nativo/local; um livro pode aparecer em mais de uma etapa, mas é tratado nessa ordem e só fica pronto depois das três e da validação da saída. O pipeline é 100% local, sem IA, em estágios ordenados: orientação → divisão → deskew fino → caixa de conteúdo/margens → limpeza só-para-OCR (só na cópia de leitura) → OCR local. Use "Separar duplas" somente quando o texto já está bom (com opção hebraico direita para esquerda) e "Correção local 1-3" para falta de OCR/texto, folhas duvidosas e correções parciais; livro sem texto nunca termina só pelo separador: a correção inclui o OCR da etapa 3, e versão nova pior que a anterior é descartada mantendo a anterior melhor. Resultado parcial aparece com selo próprio, uma contagem só (a do PDF gerado) e motivos agrupados por folha, sem esconder o original; depois da tentativa do algoritmo, "Editar manualmente" permite marcar caixa/calha/regiões de texto nas pendências. O botão "Resetar correções" apaga somente os PDFs gerados pelo app nas pastas de destino, com confirmação e contagem, preserva qualquer arquivo em caso de dúvida e nunca apaga nem altera os originais.'
       },
       {
-        name: 'Backup no Celular (.eblib) e no Google Drive',
-        desc: 'Pelo menu ⋮ da Biblioteca você salva ou restaura o catálogo completo em arquivo .eblib no aparelho (Documents/EstudoBiblico/Backups). Em Configurações → Dados & Offline você também pode conectar seu Google Drive (escopo mínimo drive.file) para backup incremental automático na nuvem (sem incluir o cache local de OCR para manter o backup leve).'
+        name: 'Backup somente em Configurações',
+        desc: 'Backup fica só em Configurações → Dados & Offline: Google Drive incremental com Biblioteca, Cadernos, Traduções, Preferências e todos os arquivos de EstudoBiblico/ e Documents/EstudoBiblico/, com contagem/tamanho antes, progresso e conferência; e o backup local .eblib da Biblioteca. Ficam fora a biblioteca do cartão, mysword/ e chaves de API.'
       }
     ]
   },
@@ -182,7 +182,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Notas Multi-Âncora e 8º Selo Magenta Editorial no Versículo',
-        desc: 'Crie notas ricas vinculadas simultaneamente a quantos locais quiser: versículo inteiro, intervalo de versículos, porção exata de versículo, capítulo inteiro, livro inteiro, termo de dicionário, código Strong/Lema, qualquer palavra/trecho no texto, seção de comentário, livro/página/capítulo da Biblioteca e vínculo entre notas (Nota ↔ Nota). Os versículos com nota exibem o 8º selo no final do versículo na cor exclusiva Magenta Editorial (com contagem quando houver mais de uma nota). O painel "Notas" reúne busca, filtros por tipo de vínculo, exportação em Markdown (.md) e backup/importação JSON.'
+        desc: 'Crie notas ricas vinculadas simultaneamente a quantos locais quiser: versículo inteiro, intervalo de versículos, porção exata de versículo, capítulo inteiro, livro inteiro, termo de dicionário, código Strong/Lema, qualquer palavra/trecho no texto, seção de comentário, livro/página/capítulo da Biblioteca e vínculo entre notas (Nota ↔ Nota). Os versículos com nota exibem o 8º selo no final do versículo na cor exclusiva Magenta Editorial (com contagem quando houver mais de uma nota). O painel "Notas" reúne busca, filtros por tipo de vínculo, exportação em Markdown (.md); backup fica em Configurações → Dados & Offline.'
       },
       {
         name: 'Catálogo & Etiquetas v3 (Oculto por Padrão no Botão "Catálogo")',
@@ -390,7 +390,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Notebook v2.2 — Importação Off-line, Blocos Otimizados, Checkpoint e Blindagem 503',
-        desc: 'Cria múltiplos cadernos temáticos em IndexedDB com backup .json e exportação .md. Importa fontes em modo somente leitura de Texto/.txt/.md, Bíblia, Comentários, Dicionários e livros da Biblioteca em dois modos: (1) Trecho rápido (PDF extraído off-line via PdfBox + ML Kit OCR com 0 tokens ou capítulos EPUB); (2) Livro Inteiro — usa passagem única direta para obras compactas e blocos maiores calibrados (Free Tier e Pro) para obras longas, com até 3 retentativas automáticas em oscilações de rede, limite 429 ou sobrecarga do servidor (HTTP 503 / high demand), checkpoint atômico salvo no aparelho após o OCR e após cada parte, acompanhamento ao vivo na aba Fontes e gravação direta da fonte no caderno ao finalizar (além de alimentar Sumário, Metadados Enriquecidos FTS e Destaques IA na Biblioteca v6 sem tocar na classificação Pessoal). Se o Android encerrar o app ou você interromper no meio, basta tocar em "Retomar de onde parou" na aba Fontes sem refazer OCR nem perder as partes já concluídas.'
+        desc: 'Cria múltiplos cadernos temáticos em IndexedDB com exportação .md; backup fica em Configurações → Dados & Offline. Importa fontes em modo somente leitura de Texto/.txt/.md, Bíblia, Comentários, Dicionários e livros da Biblioteca em dois modos: (1) Trecho rápido (PDF extraído off-line via PdfBox + ML Kit OCR com 0 tokens ou capítulos EPUB); (2) Livro Inteiro — usa passagem única direta para obras compactas e blocos maiores calibrados (Free Tier e Pro) para obras longas, com até 3 retentativas automáticas em oscilações de rede, limite 429 ou sobrecarga do servidor (HTTP 503 / high demand), checkpoint atômico salvo no aparelho após o OCR e após cada parte, acompanhamento ao vivo na aba Fontes e gravação direta da fonte no caderno ao finalizar (além de alimentar Sumário, Metadados Enriquecidos FTS e Destaques IA na Biblioteca v6 sem tocar na classificação Pessoal). Se o Android encerrar o app ou você interromper no meio, basta tocar em "Retomar de onde parou" na aba Fontes sem refazer OCR nem perder as partes já concluídas.'
       },
       {
         name: 'Notebook v2 — Citações Clicáveis, 9 Geradores do Estúdio e Podcast 2 Vozes (TTS)',

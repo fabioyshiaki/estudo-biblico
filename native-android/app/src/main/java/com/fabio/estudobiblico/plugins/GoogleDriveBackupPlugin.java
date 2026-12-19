@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.net.Uri;
+import android.os.Environment;
 import android.util.Base64;
 
 import com.getcapacitor.JSArray;
@@ -36,7 +37,11 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -45,7 +50,10 @@ import java.util.concurrent.Executors;
  * Plugin Capacitor `GoogleDriveBackup` (Fase 5).
  * - OAuth 2.0 nativo com PKCE via navegador do sistema + callback loopback 127.0.0.1.
  * - Escopo mínimo `https://www.googleapis.com/auth/drive.file` (acessa apenas arquivos criados pelo app).
- * - Backup incremental por SHA-256 organizado em EstudoBiblicoDigital/{Biblioteca,Cadernos,Traducoes,Preferencias}.
+ * - Backup incremental por SHA-256 organizado em EstudoBiblicoDigital/{Biblioteca,Cadernos,Traducoes,Preferencias,ArquivosDoAplicativo}.
+ * - ArquivosDoAplicativo espelha todos os arquivos de EstudoBiblico/ e Documents/EstudoBiblico/
+ *   (módulos, bancos, backups, PDFs gerados e dados salvos), com manifesto e conferência.
+ *   Fora: biblioteca do cartão (ex.: gospel/), pasta mysword/ e arquivos com nome de segredo/chave.
  * - Restauração segura com validação SQLite antes de substituir o catálogo local.
  */
 @CapacitorPlugin(name = "GoogleDriveBackup")
@@ -64,6 +72,8 @@ public class GoogleDriveBackupPlugin extends Plugin {
     private static final String SUB_NOTEBOOKS = "Cadernos";
     private static final String SUB_TRANSLATIONS = "Traducoes";
     private static final String SUB_PREFS = "Preferencias";
+    private static final String SUB_APP_FILES = "ArquivosDoAplicativo";
+    private static final String FILE_APP_MANIFEST = "manifesto.json";
 
     private static final String FILE_LIBRARY = "biblioteca_catalogo.eblib";
     private static final String FILE_NOTEBOOKS = "cadernos_notebook.json";
@@ -139,6 +149,11 @@ public class GoogleDriveBackupPlugin extends Plugin {
             .remove("hash_translations")
             .remove("hash_prefs")
             .apply();
+        SharedPreferences.Editor hashEditor = prefs().edit();
+        for (String key : prefs().getAll().keySet()) {
+            if (key.startsWith("hash_appfile_")) hashEditor.remove(key);
+        }
+        hashEditor.apply();
         JSObject out = new JSObject();
         out.put("ok", true);
         call.resolve(out);
@@ -275,6 +290,38 @@ public class GoogleDriveBackupPlugin extends Plugin {
         });
     }
 
+
+    @PluginMethod
+    public void getAppFoldersBackupPreview(PluginCall call) {
+        runAsync(call, () -> {
+            try {
+                AppScan scan = scanAppFolders();
+                JSObject out = new JSObject();
+                out.put("ok", true);
+                out.put("fileCount", scan.files.size());
+                out.put("totalBytes", scan.totalBytes);
+                out.put("excludedSecretCount", scan.excludedSecretCount);
+                out.put("unreadableCount", scan.unreadableCount);
+                JSArray roots = new JSArray();
+                for (AppRoot root : appRoots()) {
+                    JSObject item = new JSObject();
+                    item.put("id", root.id);
+                    item.put("path", root.dir.getAbsolutePath());
+                    item.put("exists", root.dir.isDirectory());
+                    int count = 0; long bytes = 0;
+                    for (AppFile f : scan.files) if (f.rootId.equals(root.id)) { count++; bytes += f.size; }
+                    item.put("fileCount", count);
+                    item.put("totalBytes", bytes);
+                    roots.put(item);
+                }
+                out.put("roots", roots);
+                call.resolve(out);
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao contar os arquivos das pastas do aplicativo.");
+            }
+        });
+    }
+
     // =========================================================================
     // 3. BACKUP INCREMENTAL ORGANIZADO NO GOOGLE DRIVE
     // =========================================================================
@@ -286,6 +333,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
         final String prefsJson = call.getString("prefsJson", "");
         final boolean includeLibrary = Boolean.TRUE.equals(call.getBoolean("includeLibrary", true));
         final boolean forceFull = Boolean.TRUE.equals(call.getBoolean("forceFull", false));
+        final boolean includeAppFolders = !Boolean.FALSE.equals(call.getBoolean("includeAppFolders", true));
 
         runAsync(call, () -> {
             try {
@@ -346,8 +394,17 @@ public class GoogleDriveBackupPlugin extends Plugin {
                     skipped += res[1];
                 }
 
+                JSObject appFiles = null;
+                if (includeAppFolders) {
+                    appFiles = syncAppFoldersToDrive(token, rootId, forceFull, report);
+                    uploaded += appFiles.optInt("uploadedCount", 0);
+                    skipped += appFiles.optInt("skippedCount", 0);
+                }
+
                 long now = System.currentTimeMillis();
-                String summary = uploaded + " enviado(s), " + skipped + " inalterado(s)";
+                String summary = uploaded + " enviado(s), " + skipped + " inalterado(s)"
+                    + (appFiles != null ? "; pastas do aplicativo: " + appFiles.optInt("fileCount", 0)
+                        + " arquivo(s), " + appFiles.optInt("verifiedCount", 0) + " conferido(s)" : "");
                 sp.edit()
                     .putLong("last_backup_at", now)
                     .putString("last_backup_summary", summary)
@@ -360,6 +417,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
                 out.put("backupAt", now);
                 out.put("summary", summary);
                 out.put("files", report);
+                if (appFiles != null) out.put("appFiles", appFiles);
                 call.resolve(out);
             } catch (Exception e) {
                 call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao enviar backup ao Google Drive.");
@@ -377,6 +435,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
         final boolean restoreNotebooks = Boolean.TRUE.equals(call.getBoolean("restoreNotebooks", true));
         final boolean restoreTranslations = Boolean.TRUE.equals(call.getBoolean("restoreTranslations", true));
         final boolean restorePrefs = Boolean.TRUE.equals(call.getBoolean("restorePrefs", true));
+        final boolean restoreAppFolders = !Boolean.FALSE.equals(call.getBoolean("restoreAppFolders", true));
 
         runAsync(call, () -> {
             try {
@@ -439,6 +498,11 @@ public class GoogleDriveBackupPlugin extends Plugin {
                     }
                 }
 
+                JSObject appFiles = null;
+                if (restoreAppFolders) {
+                    appFiles = restoreAppFoldersFromDrive(token, rootId);
+                }
+
                 long now = System.currentTimeMillis();
                 prefs().edit().putLong("last_restore_at", now).apply();
 
@@ -449,11 +513,335 @@ public class GoogleDriveBackupPlugin extends Plugin {
                 out.put("notebooksJson", notebooksJson);
                 out.put("translationsJson", translationsJson);
                 out.put("prefsJson", prefsJson);
+                if (appFiles != null) out.put("appFiles", appFiles);
                 call.resolve(out);
             } catch (Exception e) {
                 call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao restaurar backup do Google Drive.");
             }
         });
+    }
+
+
+    // =========================================================================
+    // PASTAS DO APLICATIVO: ESPELHO COMPLETO COM MANIFESTO E CONFERÊNCIA
+    // =========================================================================
+
+    private static class AppRoot {
+        final String id; final File dir;
+        AppRoot(String id, File dir) { this.id = id; this.dir = dir; }
+    }
+
+    private static class AppFile {
+        final String rootId; final String relativePath; final File file; final long size;
+        String sha256 = ""; String md5 = "";
+        AppFile(String rootId, String relativePath, File file) {
+            this.rootId = rootId; this.relativePath = relativePath; this.file = file; this.size = file.length();
+        }
+        String key() { return rootId + "/" + relativePath; }
+    }
+
+    private static class AppScan {
+        final List<AppFile> files = new ArrayList<>();
+        long totalBytes = 0; int excludedSecretCount = 0; int unreadableCount = 0;
+    }
+
+    private List<AppRoot> appRoots() {
+        List<AppRoot> roots = new ArrayList<>();
+        File ext = Environment.getExternalStorageDirectory();
+        roots.add(new AppRoot("EstudoBiblico", new File(ext, "EstudoBiblico")));
+        File docs = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS);
+        roots.add(new AppRoot("Documents-EstudoBiblico", new File(docs, "EstudoBiblico")));
+        return roots;
+    }
+
+    private AppScan scanAppFolders() throws Exception {
+        AppScan scan = new AppScan();
+        for (AppRoot root : appRoots()) {
+            if (!root.dir.isDirectory()) continue;
+            String rootCanonical = root.dir.getCanonicalPath();
+            List<File> stack = new ArrayList<>();
+            stack.add(root.dir);
+            while (!stack.isEmpty()) {
+                File dir = stack.remove(stack.size() - 1);
+                File[] children = dir.listFiles();
+                if (children == null) { scan.unreadableCount++; continue; }
+                for (File child : children) {
+                    String canonical = child.getCanonicalPath();
+                    if (!canonical.equals(rootCanonical) && !canonical.startsWith(rootCanonical + File.separator)) {
+                        scan.unreadableCount++;
+                        continue;
+                    }
+                    if (child.isDirectory()) { stack.add(child); continue; }
+                    if (!child.isFile()) continue;
+                    if (isSecretFileName(child.getName())) { scan.excludedSecretCount++; continue; }
+                    if (!child.canRead()) { scan.unreadableCount++; continue; }
+                    String rel = root.dir.toPath().relativize(child.toPath()).toString().replace(File.separatorChar, '/');
+                    AppFile item = new AppFile(root.id, rel, child);
+                    scan.files.add(item);
+                    scan.totalBytes += item.size;
+                }
+            }
+        }
+        scan.files.sort(Comparator.comparing(AppFile::key));
+        return scan;
+    }
+
+    private static boolean isSecretFileName(String name) {
+        String n = name.toLowerCase(Locale.ROOT);
+        return n.contains("api-key") || n.contains("api_key") || n.contains("apikey")
+            || n.contains("client_secret") || n.contains("secret") || n.contains("token")
+            || n.contains("credential") || n.equals(".env") || n.endsWith(".env")
+            || n.startsWith("id_rsa") || n.endsWith(".pem") || n.endsWith(".key");
+    }
+
+    private void emitBackupProgress(String phase, int current, int total, String file, long doneBytes, long totalBytes) {
+        JSObject data = new JSObject();
+        data.put("phase", phase);
+        data.put("current", current);
+        data.put("total", total);
+        data.put("file", file);
+        data.put("doneBytes", doneBytes);
+        data.put("totalBytes", totalBytes);
+        data.put("percent", totalBytes > 0 ? (int) Math.min(100, (doneBytes * 100L) / totalBytes)
+            : (total > 0 ? (current * 100) / total : 100));
+        notifyListeners("backupProgress", data);
+    }
+
+    private JSObject syncAppFoldersToDrive(String token, String rootId, boolean forceFull, JSArray report) throws Exception {
+        AppScan scan = scanAppFolders();
+        String appFolderId = findOrCreateFolder(token, SUB_APP_FILES, rootId);
+        Map<String, String> folderCache = new HashMap<>();
+        folderCache.put("", appFolderId);
+        JSONArray manifestFiles = new JSONArray();
+        int uploaded = 0, skipped = 0, verified = 0;
+        long doneBytes = 0;
+        SharedPreferences sp = prefs();
+
+        for (int i = 0; i < scan.files.size(); i++) {
+            AppFile item = scan.files.get(i);
+            hashAppFile(item);
+            String parentRel = parentRelativePath(item.rootId + "/" + item.relativePath);
+            String parentId = ensureDriveFolderPath(token, appFolderId, parentRel, folderCache);
+            String fileName = item.file.getName();
+            String hashKey = "hash_appfile_" + sha256Bytes(item.key().getBytes(StandardCharsets.UTF_8));
+            String existingId = findFileIdByName(token, fileName, parentId);
+            boolean unchanged = !forceFull && item.sha256.equals(sp.getString(hashKey, "")) && existingId != null;
+            String driveId;
+            if (unchanged && verifyDriveFile(token, existingId, item.size, item.md5)) {
+                skipped++; verified++; driveId = existingId;
+            } else {
+                driveId = upsertDriveFileStream(token, fileName, parentId, item.file, existingId);
+                if (!verifyDriveFile(token, driveId, item.size, item.md5)) {
+                    throw new IllegalStateException("Conferência falhou após enviar " + item.key() + " ao Google Drive.");
+                }
+                sp.edit().putString(hashKey, item.sha256).apply();
+                uploaded++; verified++;
+            }
+            JSONObject entry = new JSONObject();
+            entry.put("root", item.rootId);
+            entry.put("path", item.relativePath);
+            entry.put("sizeBytes", item.size);
+            entry.put("sha256", item.sha256);
+            entry.put("driveFileId", driveId);
+            manifestFiles.put(entry);
+            doneBytes += item.size;
+            emitBackupProgress("backup", i + 1, scan.files.size(), item.key(), doneBytes, scan.totalBytes);
+        }
+
+        JSONObject manifest = new JSONObject();
+        manifest.put("schema", "go_bible_app_folders_backup_v1");
+        manifest.put("generatedAt", System.currentTimeMillis());
+        manifest.put("fileCount", scan.files.size());
+        manifest.put("totalBytes", scan.totalBytes);
+        manifest.put("excludedSecretCount", scan.excludedSecretCount);
+        manifest.put("unreadableCount", scan.unreadableCount);
+        manifest.put("excluded", "Biblioteca do cartão (ex.: gospel/), pasta mysword/, chaves de API e arquivos com nome de segredo ficam fora.");
+        manifest.put("files", manifestFiles);
+        byte[] manifestBytes = manifest.toString().getBytes(StandardCharsets.UTF_8);
+        upsertDriveFile(token, FILE_APP_MANIFEST, "application/json", appFolderId, manifestBytes);
+        report.put(makeReportItem(SUB_APP_FILES + "/" + FILE_APP_MANIFEST, "uploaded", manifestBytes.length));
+
+        JSObject out = new JSObject();
+        out.put("fileCount", scan.files.size());
+        out.put("totalBytes", scan.totalBytes);
+        out.put("uploadedCount", uploaded);
+        out.put("skippedCount", skipped);
+        out.put("verifiedCount", verified);
+        out.put("excludedSecretCount", scan.excludedSecretCount);
+        out.put("unreadableCount", scan.unreadableCount);
+        return out;
+    }
+
+    private JSObject restoreAppFoldersFromDrive(String token, String rootId) throws Exception {
+        JSObject out = new JSObject();
+        String appFolderId = findFolderId(token, SUB_APP_FILES, rootId);
+        if (appFolderId == null) {
+            out.put("manifestFound", false); out.put("restoredCount", 0); out.put("totalBytes", 0);
+            return out;
+        }
+        String manifestId = findFileIdByName(token, FILE_APP_MANIFEST, appFolderId);
+        if (manifestId == null) {
+            out.put("manifestFound", false); out.put("restoredCount", 0); out.put("totalBytes", 0);
+            return out;
+        }
+        JSONObject manifest = new JSONObject(new String(downloadDriveFileBytes(token, manifestId), StandardCharsets.UTF_8));
+        JSONArray files = manifest.optJSONArray("files");
+        if (files == null) files = new JSONArray();
+        Map<String, File> rootsById = new HashMap<>();
+        for (AppRoot root : appRoots()) rootsById.put(root.id, root.dir);
+        long totalBytes = manifest.optLong("totalBytes", 0L);
+        long doneBytes = 0;
+        int restored = 0;
+        List<String> failures = new ArrayList<>();
+
+        for (int i = 0; i < files.length(); i++) {
+            JSONObject entry = files.optJSONObject(i);
+            if (entry == null) continue;
+            String rootIdEntry = entry.optString("root", "");
+            String rel = entry.optString("path", "");
+            String driveId = entry.optString("driveFileId", "");
+            long size = entry.optLong("sizeBytes", 0L);
+            String sha = entry.optString("sha256", "");
+            try {
+                File rootDir = rootsById.get(rootIdEntry);
+                if (rootDir == null || rel.isEmpty() || driveId.isEmpty() || isSecretFileName(new File(rel).getName())) {
+                    throw new IllegalArgumentException("Entrada inválida no manifesto.");
+                }
+                File dest = new File(rootDir, rel);
+                String rootCanonical = rootDir.getCanonicalPath();
+                String destCanonical = dest.getCanonicalPath();
+                if (!destCanonical.startsWith(rootCanonical + File.separator)) {
+                    throw new IllegalArgumentException("Caminho fora da pasta do aplicativo.");
+                }
+                File parent = dest.getParentFile();
+                if (parent != null && !parent.exists() && !parent.mkdirs()) {
+                    throw new IllegalStateException("Não foi possível criar " + parent.getAbsolutePath());
+                }
+                File tmp = new File(parent, dest.getName() + ".restaurando-" + System.currentTimeMillis());
+                try {
+                    downloadDriveFileToFile(token, driveId, tmp);
+                    if (tmp.length() != size || (!sha.isEmpty() && !sha.equals(sha256File(tmp)))) {
+                        throw new IllegalStateException("Conferência SHA-256 falhou.");
+                    }
+                    if (dest.exists() && !dest.delete()) throw new IllegalStateException("Não foi possível substituir o arquivo atual.");
+                    if (!tmp.renameTo(dest)) {
+                        copyFile(tmp, dest);
+                        //noinspection ResultOfMethodCallIgnored
+                        tmp.delete();
+                    }
+                } finally {
+                    if (tmp.exists()) { //noinspection ResultOfMethodCallIgnored
+                        tmp.delete(); }
+                }
+                restored++;
+            } catch (Exception e) {
+                failures.add(rootIdEntry + "/" + rel + ": " + (e.getMessage() != null ? e.getMessage() : "erro"));
+            }
+            doneBytes += size;
+            emitBackupProgress("restore", i + 1, files.length(), rootIdEntry + "/" + rel, doneBytes, totalBytes);
+        }
+
+        out.put("manifestFound", true);
+        out.put("restoredCount", restored);
+        out.put("fileCount", files.length());
+        out.put("totalBytes", totalBytes);
+        out.put("failureCount", failures.size());
+        JSArray failureArray = new JSArray();
+        for (String failure : failures) failureArray.put(failure);
+        out.put("failures", failureArray);
+        if (!failures.isEmpty()) {
+            throw new IllegalStateException("Restauração das pastas terminou com " + failures.size()
+                + " falha(s) de " + files.length() + " arquivo(s). Primeira: " + failures.get(0));
+        }
+        return out;
+    }
+
+    private static String parentRelativePath(String path) {
+        int idx = path.lastIndexOf('/');
+        return idx > 0 ? path.substring(0, idx) : "";
+    }
+
+    private String ensureDriveFolderPath(String token, String baseId, String relPath, Map<String, String> cache) throws Exception {
+        if (relPath == null || relPath.isEmpty()) return baseId;
+        String cached = cache.get(relPath);
+        if (cached != null) return cached;
+        String parentRel = parentRelativePath(relPath);
+        String parentId = ensureDriveFolderPath(token, baseId, parentRel, cache);
+        String name = relPath.substring(relPath.lastIndexOf('/') + 1);
+        String id = findOrCreateFolder(token, name, parentId);
+        cache.put(relPath, id);
+        return id;
+    }
+
+    private void hashAppFile(AppFile item) throws Exception {
+        MessageDigest sha = MessageDigest.getInstance("SHA-256");
+        MessageDigest md5 = MessageDigest.getInstance("MD5");
+        try (InputStream in = new FileInputStream(item.file)) {
+            byte[] buf = new byte[65536]; int n;
+            while ((n = in.read(buf)) > 0) { sha.update(buf, 0, n); md5.update(buf, 0, n); }
+        }
+        item.sha256 = toHex(sha.digest());
+        item.md5 = toHex(md5.digest());
+    }
+
+    private boolean verifyDriveFile(String token, String fileId, long size, String md5) throws Exception {
+        if (fileId == null || fileId.isEmpty()) return false;
+        String url = DRIVE_FILES_API + "/" + fileId + "?fields=id,size,md5Checksum";
+        JSONObject meta = getJson(url, token);
+        long remoteSize = meta.optLong("size", -1L);
+        String remoteMd5 = meta.optString("md5Checksum", "");
+        return remoteSize == size && (remoteMd5.isEmpty() || remoteMd5.equalsIgnoreCase(md5));
+    }
+
+    private String upsertDriveFileStream(String token, String name, String parentId, File file, String existingId) throws Exception {
+        String id = existingId;
+        if (id == null || id.isEmpty()) {
+            JSONObject meta = new JSONObject();
+            meta.put("name", name);
+            JSONArray parents = new JSONArray(); parents.put(parentId); meta.put("parents", parents);
+            JSONObject created = postJson(DRIVE_FILES_API + "?fields=id", token, meta.toString());
+            id = created.optString("id", "");
+            if (id.isEmpty()) throw new IllegalStateException("Falha ao criar " + name + " no Google Drive.");
+        }
+        HttpURLConnection conn = (HttpURLConnection) new URL(DRIVE_UPLOAD_API + "/" + id + "?uploadType=media").openConnection();
+        conn.setRequestMethod("POST");
+        conn.setRequestProperty("X-HTTP-Method-Override", "PATCH");
+        conn.setRequestProperty("Authorization", "Bearer " + token);
+        conn.setRequestProperty("Content-Type", "application/octet-stream");
+        conn.setDoOutput(true);
+        conn.setConnectTimeout(30_000);
+        conn.setReadTimeout(300_000);
+        conn.setFixedLengthStreamingMode(file.length());
+        try (OutputStream os = conn.getOutputStream(); InputStream in = new FileInputStream(file)) {
+            byte[] buf = new byte[65536]; int n;
+            while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+            os.flush();
+        }
+        readResponseOrThrow(conn);
+        return id;
+    }
+
+    private void downloadDriveFileToFile(String token, String fileId, File dest) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(DRIVE_FILES_API + "/" + fileId + "?alt=media").openConnection();
+        conn.setRequestMethod("GET");
+        conn.setRequestProperty("Authorization", "Bearer " + token);
+        conn.setConnectTimeout(30_000);
+        conn.setReadTimeout(300_000);
+        int code = conn.getResponseCode();
+        if (code < 200 || code >= 300) throw new IllegalStateException("Erro HTTP " + code + " ao baixar arquivo do Google Drive.");
+        try (InputStream is = conn.getInputStream(); OutputStream os = new FileOutputStream(dest)) {
+            byte[] buf = new byte[65536]; int n;
+            while ((n = is.read(buf)) > 0) os.write(buf, 0, n);
+            os.flush();
+        } finally { conn.disconnect(); }
+    }
+
+    private static void copyFile(File from, File to) throws Exception {
+        try (InputStream in = new FileInputStream(from); OutputStream out = new FileOutputStream(to)) {
+            byte[] buf = new byte[65536]; int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            out.flush();
+        }
     }
 
     // =========================================================================

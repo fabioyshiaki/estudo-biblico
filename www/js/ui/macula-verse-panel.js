@@ -2788,10 +2788,6 @@ export function openMaculaVersePanel({
           ${trBusy ? '<button type="button" class="mac-btn mac-btn--danger mac-btn--sm" id="mac-tr-cancel">Cancelar</button>' : ''}
         </div>
 
-        <div class="mac-btn-row">
-          <button type="button" class="mac-btn mac-btn--sm" id="mac-tr-export" ${trBusy ? 'disabled' : ''}>Exportar backup (.json)</button>
-          <button type="button" class="mac-btn mac-btn--sm" id="mac-tr-import" ${trBusy ? 'disabled' : ''}>Importar backup (.json)</button>
-        </div>
       </section>
     `;
   }
@@ -3882,8 +3878,6 @@ export function openMaculaVersePanel({
         try { trAbort.abort(); } catch (err) { /* noop */ }
       }
     });
-    backdrop.querySelector('#mac-tr-export')?.addEventListener('click', handleExportTranslationsBackup);
-    backdrop.querySelector('#mac-tr-import')?.addEventListener('click', handleImportTranslationsBackup);
 
     backdrop.querySelectorAll('[data-mac-mode-bucket]').forEach((btn) => {
       btn.addEventListener('click', () => {
