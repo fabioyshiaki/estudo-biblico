@@ -107,37 +107,122 @@ export async function searchHarpaHinos(query) {
 /* Cifras: HARPACRISTA-cifrada.bok.mybible na pasta books do MySword  */
 /* ------------------------------------------------------------------ */
 
-function normalizeFileName(name) {
+function foldFileName(name) {
   return String(name || '')
-    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
-    .replace(/\s*\(\d+\)(?=(\.[a-z0-9]+)+$)/, '');
+    .replace(/\s*\(\d+\)(?=(\.[a-z0-9]+)+$)/, '')
+    .replace(/[^a-z0-9]/g, '');
 }
 
-let cifradaPathCache = null;
+/**
+ * É o arquivo de cifras? Tolerante a caixa, acento, separador e
+ * extensão: HARPACRISTA-cifrada.bok.mybible, harpa_crista_cifrada.mybible,
+ * "Harpa Cristã Cifrada.bok" etc. Exige "harpa" e "cifra" no nome e
+ * extensão de módulo MySword — nunca pega o arquivo de letra (710).
+ */
+export function isHarpaCifradaFileName(name) {
+  const raw = String(name || '');
+  if (!/\.(bok\.mybible|mybible|bok)$/i.test(raw.trim())) return false;
+  const folded = foldFileName(raw.replace(/\.(bok\.mybible|mybible|bok)$/i, ''));
+  return folded.includes('harpa') && folded.includes('cifra');
+}
+
+let cifradaDiagCache = null;
 
 /**
- * Acha o arquivo de cifras entre os módulos registrados (a pasta
- * `mysword/books` entra como fonte do aplicativo). Devolve o caminho
- * registrado ou '' — sem o arquivo, a tela orienta onde colocar.
+ * Acha o arquivo de cifras onde o aplicativo já acessa (Fabio relatou
+ * em 19/12/2026: "o arquivo está lá" e a aba dizia não encontrado —
+ * a busca antiga olhava só os módulos registrados com nome exato).
+ * Agora procura, nesta ordem: módulos registrados de todos os tipos,
+ * pastas das fontes registradas e pastas conhecidas do MySword/
+ * aplicativo em cada armazenamento. Devolve { path, searched,
+ * candidates } — diagnóstico honesto para a tela mostrar onde olhou
+ * e que arquivos de Harpa viu, em vez de só "não encontrado".
  */
-export async function findHarpaCifradaPath() {
-  if (cifradaPathCache) return cifradaPathCache;
-  if (!nativeBridge.isNative || !nativeBridge.isNative()) return '';
-  let modules = [];
-  try {
-    const res = await nativeBridge.listModules();
-    modules = res && Array.isArray(res.modules) ? res.modules : [];
-  } catch (err) {
-    modules = [];
+export async function findHarpaCifrada(force = false) {
+  if (!force && cifradaDiagCache && cifradaDiagCache.path) return cifradaDiagCache;
+  const diag = { path: '', searched: [], candidates: [] };
+  if (!nativeBridge.isNative || !nativeBridge.isNative()) return diag;
+
+  const consider = (path) => {
+    const clean = String(path || '').trim();
+    if (!clean) return false;
+    const file = clean.split('/').pop() || '';
+    if (foldFileName(file).includes('harpa') && /\.(bok\.mybible|mybible|bok)$/i.test(file)) {
+      if (!diag.candidates.includes(clean)) diag.candidates.push(clean);
+    }
+    if (isHarpaCifradaFileName(file)) {
+      diag.path = clean;
+      return true;
+    }
+    return false;
+  };
+
+  // 1) Módulos registrados, todos os tipos (o .bok pode estar como
+  //    livro/comentário/misto, não só no registro geral).
+  for (const kind of [null, 'book', 'commentary', 'dictionary', 'bible', 'mixed']) {
+    try {
+      const res = await nativeBridge.listModules(kind || undefined);
+      const modules = res && Array.isArray(res.modules) ? res.modules : [];
+      for (const m of modules) {
+        if (consider(m && (m.path || m.filePath))) { cifradaDiagCache = diag; return diag; }
+      }
+    } catch (err) { /* tipo inexistente: segue */ }
   }
-  const wanted = normalizeFileName(HARPA_CIFRADA_FILE);
-  const hit = modules.find((m) => {
-    const file = String((m && (m.fileName || String(m.path || '').split('/').pop())) || '');
-    return normalizeFileName(file) === wanted;
-  });
-  cifradaPathCache = hit && hit.path ? String(hit.path) : '';
-  return cifradaPathCache;
+  diag.searched.push('módulos registrados no aplicativo');
+
+  // 2) Pastas das fontes registradas + pastas conhecidas.
+  const folders = new Set();
+  try {
+    const res = await nativeBridge.listSources();
+    const sources = res && Array.isArray(res.sources) ? res.sources : [];
+    for (const src of sources) {
+      const sp = String((src && (src.path || src.folderPath)) || '').trim();
+      if (!sp) continue;
+      if (consider(sp)) { cifradaDiagCache = diag; return diag; }
+      folders.add(/\.[a-z0-9]+$/i.test(sp) ? sp.replace(/\/[^/]+$/, '') : sp);
+    }
+  } catch (err) { /* sem fontes listáveis */ }
+
+  const roots = ['/storage/emulated/0'];
+  try {
+    const res = await nativeBridge.getStorageRoots();
+    const list = res && Array.isArray(res.roots) ? res.roots : [];
+    for (const r of list) {
+      const rp = String((r && (r.path || r)) || '').replace(/\/$/, '');
+      if (rp && !roots.includes(rp)) roots.push(rp);
+    }
+  } catch (err) { /* só o armazenamento interno */ }
+  for (const root of roots) {
+    for (const sub of ['mysword/books', 'MySword/books', 'mysword', 'EstudoBiblico/Download', 'EstudoBiblico/Modulos', 'Download']) {
+      folders.add(`${root}/${sub}`);
+    }
+  }
+
+  for (const folder of folders) {
+    diag.searched.push(folder);
+    try {
+      const res = await nativeBridge.fmListDirectory({ path: folder });
+      const entries = res && Array.isArray(res.entries) ? res.entries : [];
+      for (const e of entries) {
+        if (e && e.isDirectory) continue;
+        if (consider(e && (e.path || (folder + '/' + (e.name || ''))))) {
+          cifradaDiagCache = diag;
+          return diag;
+        }
+      }
+    } catch (err) { /* pasta ausente/sem permissão: segue */ }
+  }
+
+  cifradaDiagCache = diag;
+  return diag;
+}
+
+export async function findHarpaCifradaPath() {
+  const diag = await findHarpaCifrada();
+  return diag.path || '';
 }
 
 function rowField(row, name) {

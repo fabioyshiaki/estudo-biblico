@@ -27,7 +27,7 @@ import {
   loadHarpaLetra,
   loadHarpaPartitura,
   searchHarpaHinos,
-  findHarpaCifradaPath,
+  findHarpaCifrada,
   loadHarpaCifra,
   getCachedHarpaNotas,
   clearCachedHarpaNotas,
@@ -369,19 +369,29 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
     }
   }
 
-  async function renderCifras(tabBody, hymn, mySeq) {
+  async function renderCifras(tabBody, hymn, mySeq, force = false) {
     tabBody.innerHTML = '<section class="harpa-card"><p class="harpa-muted">Procurando as cifras no tablet…</p></section>';
-    const path = await findHarpaCifradaPath().catch(() => '');
+    const diag = await findHarpaCifrada(force).catch(() => ({ path: '', searched: [], candidates: [] }));
     if (destroyed || mySeq !== seq) return;
+    const path = diag.path || '';
     if (!path) {
       tabBody.innerHTML = `
         <section class="harpa-card">
           <div class="harpa-card-title">Arquivo de cifras não encontrado</div>
-          <p class="harpa-muted">As cifras vêm do arquivo <strong>${esc(HARPA_CIFRADA_FILE)}</strong>,
-          que fica na pasta <strong>${esc(HARPA_CIFRADA_FOLDER)}</strong> do tablet (pasta books do MySword,
-          já acessada pelo aplicativo como fonte). Confira se o arquivo está lá com esse nome e se a pasta
-          está registrada em Configurações → Fontes; depois volte a esta aba.</p>
+          <p class="harpa-muted">Procurei o arquivo de cifras da Harpa (nome com
+          <strong>harpa</strong> e <strong>cifra</strong>, como ${esc(HARPA_CIFRADA_FILE)})
+          nos módulos registrados, nas pastas das fontes e nas pastas conhecidas do
+          MySword e do aplicativo, e não achei. Onde procurei:</p>
+          <p class="harpa-muted">${(diag.searched || []).map((f) => esc(f)).join('<br>') || '—'}</p>
+          ${(diag.candidates || []).length ? `<p class="harpa-muted">Arquivos de Harpa que vi (nenhum é o de cifras):<br>${diag.candidates.map((c) => esc(c)).join('<br>')}</p>` : ''}
+          <p class="harpa-muted">Se o arquivo está em outra pasta, mova-o para
+          <strong>${esc(HARPA_CIFRADA_FOLDER)}</strong> ou registre a pasta dele em
+          Configurações → Fontes, e toque em procurar de novo.</p>
+          <button type="button" class="harpa-btn" data-harpa-cifra-retry="1">Procurar de novo</button>
         </section>`;
+      tabBody.querySelector('[data-harpa-cifra-retry]')?.addEventListener('click', () => {
+        renderCifras(tabBody, hymn, mySeq, true);
+      });
       return;
     }
     const cifra = await loadHarpaCifra(hymn.n).catch(() => null);
@@ -390,7 +400,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
       tabBody.innerHTML = `
         <section class="harpa-card">
           <div class="harpa-card-title">Sem cifra deste hino no arquivo</div>
-          <p class="harpa-muted">O arquivo ${esc(HARPA_CIFRADA_FILE)} foi encontrado no tablet,
+          <p class="harpa-muted">O arquivo de cifras foi encontrado no tablet (${esc(path.split('/').pop() || path)}),
           mas não traz o hino ${hymn.n} (ou ele está em formato que o aplicativo não conseguiu ler).</p>
         </section>`;
       return;
