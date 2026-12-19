@@ -36,6 +36,7 @@ import { recordRecentModule, closeShellPopover, openViewsDropdown, openModuleDro
 import { closeVerseActionsMenu } from '../ui/verse-actions-menu.js';
 import { closeWordActionPopover } from '../ui/word-action-popover.js';
 import { refreshWorkspaceTabSubtitle } from './app-tabs-bridge.js';
+import { READER_WORKSPACES } from './app-workspaces.js';
 import { eventBus, EVENTS } from './events.js';
 import { store } from './store.js';
 import { attachHorizontalSwipeNavigation } from './swipe-gestures.js';
