@@ -96,7 +96,8 @@ const EBAPP_KEYS = {
   'fundacao-semantica': ['manifesto'],
   'clima-agricola': ['dados', 'manifesto'],
   'casa-cotidiano': ['dados', 'manifesto'],
-  'templo-camadas': ['dados', 'manifesto']
+  'templo-camadas': ['dados', 'manifesto'],
+  'elevacao-biblica': ['dados', 'manifesto']
 };
 
 /**

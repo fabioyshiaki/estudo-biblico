@@ -2,6 +2,7 @@ import { closeModal } from './nav-modal.js';
 import { openPhotoViewerModal } from './photo-viewer-modal.js';
 import { createMapRoutesController } from './map-routes-panel.js';
 import { createMapToolsController } from './map-tools-overlay.js';
+import { renderTravelReachView } from './map-travel-reach-view.js';
 import { renderLocationInfoCard } from './map-place-card.js';
 import { createGoogleMapsEngine, isGoogleMapsAvailable } from './google-maps-engine.js';
 import { registerAndroidBackInterceptor } from './app-tabs-manager.js';
@@ -1878,6 +1879,16 @@ function renderShell() {
 
     if (openDrawer === 'routes') {
       routesCtrl.renderRoutesDrawer(drawer);
+      return;
+    }
+
+    if (openDrawer === 'viagem-alcance') {
+      if (typeof drawer.__travelCleanup === 'function') drawer.__travelCleanup();
+      drawer.__travelCleanup = renderTravelReachView(drawer, {
+        onNavigateVerse: (ref) => {
+          window.dispatchEvent(new CustomEvent('app:open-bible', { detail: ref }));
+        }
+      });
       return;
     }
 
