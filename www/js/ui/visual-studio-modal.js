@@ -118,6 +118,10 @@ import { renderMarMortoTab } from './visual-studio-mar-morto.js';
 import { renderConsultaTab } from './visual-studio-consulta.js';
 import { renderSankeyTab } from './visual-studio-sankey.js';
 import {
+  renderGrafoTab, renderConcordanciaBibliotecaTab,
+  renderBuscaSentidoTab, renderCitacaoDisfarcadaTab
+} from './visual-studio-fundacao.js';
+import {
   renderEpigrafiaTab, renderMoedasFotosTab, renderEstradasTab,
   renderChristianPureTab, renderLexicosUbsTab
 } from './visual-studio-fontes-novas.js';
@@ -134,14 +138,16 @@ let activeModalClose = null;
 const STATIC_CURATED_TABS = new Set([
   'feasts', 'converter', 'harmony', 'parables', 'miracles', 'prophecies', 'semantic',
   'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
-  'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs'
+  'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
+  'grafo', 'concordancia-biblioteca', 'busca-sentido', 'citacao-disfarcada'
 ]);
 
 const PLUGIN_TABS = new Set([
   'macula', 'arcs', 'translations', 'atlas', 'feasts', 'converter', 'semantic',
   'harmony', 'parables', 'miracles', 'prophecies', 'sacrifices',
   'mandamentos', 'marmorto', 'consulta', 'sankey',
-  'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs'
+  'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
+  'grafo', 'concordancia-biblioteca', 'busca-sentido', 'citacao-disfarcada'
 ]);
 
 function getPreferredBibleLabel(bible) {
@@ -241,7 +247,8 @@ export function openVisualStudioModal({
     'words', 'macula', 'translations', 'atlas', 'arcs', 'compare', 'xray', 'cooc', 'numq',
     'harmony', 'parables', 'miracles', 'prophecies', 'feasts', 'converter', 'semantic',
     'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
-    'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs'
+    'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
+    'grafo', 'concordancia-biblioteca', 'busca-sentido', 'citacao-disfarcada'
   ];
 
   const savedMem = restoreMemory ? getWorkspaceState('visual_studio') : null;
@@ -424,6 +431,10 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="estradas" title="${tabHint}">Estradas e Lugares Antigos</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="christian-pure" title="${tabHint}">Christian Pure</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="lexicos-ubs" title="${tabHint}">Léxicos da Natureza (UBS)</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="grafo" title="${tabHint}">Grafo de Conhecimento</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="concordancia-biblioteca" title="${tabHint}">Concordância da Biblioteca</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="busca-sentido" title="${tabHint}">Busca por Sentido</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="citacao-disfarcada" title="${tabHint}">Citação Disfarçada</button>
     </nav>
 
     <main class="vs-body" id="vs-body"></main>
@@ -1045,6 +1056,10 @@ function navigateFromPlugin(pos) {
       marmorto: 'Manuscritos do Mar Morto — rolos inteiros, variantes alinhadas à ARC e glosa pt-BR',
       consulta: 'Consulta e Alinhamentos — JFA11 alinhada ao SBLGNT e ULT/UST de consulta (ARC é o padrão)',
       sankey: 'Sankey de Seções — como 20 traduções dividem cada livro em perícopes',
+      grafo: 'Grafo de Conhecimento — ligações do versículo com evidência e selo',
+      'concordancia-biblioteca': 'Concordância da Biblioteca — onde o versículo aparece nos seus livros',
+      'busca-sentido': 'Busca por Sentido — semântica offline da ARC, com a prova',
+      'citacao-disfarcada': 'Citação Disfarçada — eco bíblico sem referência, com cadeia',
       epigrafia: 'Epigrafia Antiga — inscrições do IIP (CC BY-NC) e do EDH (CC BY-SA), licença por item',
       'moedas-fotos': 'Moedas e Museus — ODbL e museus CC0',
       estradas: 'Estradas e Lugares Antigos — Itiner-e com certeza por segmento e lugares do Pleiades',
@@ -2336,6 +2351,23 @@ function navigateFromPlugin(pos) {
       activePluginCleanup = renderLexicosUbsTab(bodyEl, {
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('lexicos-ubs')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+    }
+
+    if (activeHubTab === 'grafo' || activeHubTab === 'concordancia-biblioteca'
+      || activeHubTab === 'busca-sentido' || activeHubTab === 'citacao-disfarcada') {
+      const renderFundacao = {
+        grafo: renderGrafoTab,
+        'concordancia-biblioteca': renderConcordanciaBibliotecaTab,
+        'busca-sentido': renderBuscaSentidoTab,
+        'citacao-disfarcada': renderCitacaoDisfarcadaTab
+      }[activeHubTab];
+      activePluginCleanup = renderFundacao(bodyEl, {
+        initialBook, initialChapter, initialVerse,
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge(activeHubTab)
       }) || null;
       applyPendingScrollIfAny();
       return;

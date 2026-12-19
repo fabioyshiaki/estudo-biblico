@@ -2346,6 +2346,17 @@ function bindShellEvents() {
     });
   });
 
+  window.addEventListener('app:open-library-book', (ev) => {
+    const detail = (ev && ev.detail && typeof ev.detail === 'object') ? ev.detail : {};
+    openLibraryDialog({
+      restoreMemory: false,
+      initialBook: detail.bookPath
+        ? { path: detail.bookPath, title: detail.bookTitle || '',
+            currentPage: Number(detail.pageNumber) || 0 }
+        : null
+    });
+  });
+
   window.addEventListener('app:open-sacrifices-workspace', (ev) => {
     const detail = (ev && ev.detail && typeof ev.detail === 'object') ? ev.detail : {};
     openSacrificesDialog({

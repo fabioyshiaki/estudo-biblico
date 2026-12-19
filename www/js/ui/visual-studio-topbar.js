@@ -35,7 +35,11 @@ export const VS_TOOLS = Object.freeze([
   { id: 'moedas-fotos', label: 'Moedas e Museus', hint: 'Moedas e objetos CC0' },
   { id: 'estradas', label: 'Estradas e Lugares Antigos', hint: 'Itiner-e e Pleiades' },
   { id: 'christian-pure', label: 'Christian Pure', hint: 'Conjuntos com rótulo de modelo' },
-  { id: 'lexicos-ubs', label: 'Léxicos da Natureza (UBS)', hint: 'Fauna, flora e realia' }
+  { id: 'lexicos-ubs', label: 'Léxicos da Natureza (UBS)', hint: 'Fauna, flora e realia' },
+  { id: 'grafo', label: 'Grafo de Conhecimento', hint: 'Ligações com evidência' },
+  { id: 'concordancia-biblioteca', label: 'Concordância da Biblioteca', hint: 'Onde o versículo aparece' },
+  { id: 'busca-sentido', label: 'Busca por Sentido', hint: 'Semântica offline da ARC' },
+  { id: 'citacao-disfarcada', label: 'Citação Disfarçada', hint: 'Eco bíblico sem referência' }
 ]);
 
 function escapeHtml(str) {

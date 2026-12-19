@@ -1,0 +1,916 @@
+/**
+ * Estúdio Visual → Fundação (Família 1 das 70 ferramentas, 19/12/2026):
+ * Grafo de Conhecimento, Concordância da Biblioteca, Busca por Sentido e
+ * Citação Disfarçada. Reaproveita Referências Cruzadas, Pessoas
+ * (Theographic), Catena, Notas, Nave e a busca de texto da Biblioteca;
+ * o índice semântico da ARC vive no módulo FundacaoSemantica.ebapp.
+ * Selo em tudo: Fato / Inferência / Modelo, com a prova visível.
+ * Sem popup das quatro áreas: versículo abre pelo onNavigateVerse.
+ */
+import { CANON_BOOKS, getBookMeta, formatReference, getChapterMaxVerse } from '../core/canon.js';
+import { store } from '../core/store.js';
+import { mountEbAppGate } from '../formats/ebapp.js';
+import {
+  loadFundacaoSemantica, clearFundacaoSemanticaCache, searchSemantic,
+  identifyCitation, arcVerseText, referenceSearchForms,
+  classifyLibrarySnippet, loadGraphPersonal, saveGraphPersonal,
+  loadConfirmedCitations, saveConfirmedCitations, tokenizeFundacao
+} from '../formats/fundacao-service.js';
+import { getXrefsForVerse } from '../formats/xref-service.js';
+import { getPeopleForVerse, searchPeople } from '../formats/people-service.js';
+import { getCatenaPage } from '../formats/catena-service.js';
+import { listAllExegesisNotes, saveExegesisNote } from '../formats/verse-user-data.js';
+import { getDataPackageRecords } from '../formats/data-packages-service.js';
+import { queryLibraryBooks, getLibrarySummary } from '../formats/library-service.js';
+import { searchPdfText, getPdfGlobalCacheSummary, indexPdfBookForSearchWithControls } from '../formats/library-pdf-ocr-service.js';
+import { searchEnrichedLibraryBooks } from '../formats/library-study-service.js';
+import { searchAcrossCommentaries } from '../formats/commentary-search.js';
+import { escapeHtml, formatIntBr } from './visual-studio-renderers.js';
+import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
+
+function ensureStyles() {
+  if (typeof document === 'undefined' || document.getElementById('vs-fundacao-styles')) return;
+  const style = document.createElement('style');
+  style.id = 'vs-fundacao-styles';
+  style.textContent = `
+    .fd-wrap { display:flex; flex-direction:column; gap:12px; }
+    .fd-muted { color:var(--text-muted,#626d7a); font-size:12.5px; line-height:1.45; }
+    .fd-row { display:flex; gap:8px; flex-wrap:wrap; align-items:end; }
+    .fd-field { display:flex; flex-direction:column; gap:4px; font-size:12px; font-weight:700; color:var(--text-muted,#626d7a); }
+    .fd-input, .fd-area { border:1px solid var(--border,rgba(0,0,0,.16)); border-radius:10px;
+      background:var(--bg-app,#f7f5f0); color:var(--text-main,#1f242b); padding:10px 12px;
+      font:inherit; font-size:14px; width:100%; box-sizing:border-box; }
+    .fd-area { min-height:92px; resize:vertical; }
+    .fd-btn { border:1px solid var(--accent,#2561a0); background:var(--accent,#2561a0); color:#fff;
+      border-radius:999px; padding:9px 16px; font:inherit; font-weight:800; cursor:pointer; }
+    .fd-btn.ghost { background:transparent; color:var(--accent,#2561a0); }
+    .fd-btn.small { padding:5px 11px; font-size:12.5px; }
+    .fd-btn:disabled { opacity:.55; cursor:default; }
+    .fd-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(255px,1fr)); gap:9px; }
+    .fd-card { border:1px solid var(--border,rgba(0,0,0,.11)); border-left:4px solid var(--accent,#2561a0);
+      border-radius:10px; background:var(--bg-app,#f7f5f0); padding:12px; display:flex;
+      flex-direction:column; gap:6px; text-align:left; color:var(--text-main,#1f242b); }
+    .fd-card-head { display:flex; justify-content:space-between; gap:8px; align-items:baseline; }
+    .fd-ref { font-weight:800; font-size:14px; }
+    .fd-score { font-weight:800; color:var(--accent,#2561a0); font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .fd-verse { font-size:13.5px; line-height:1.5; }
+    .fd-track { height:5px; border-radius:999px; background:rgba(128,128,128,.18); overflow:hidden; }
+    .fd-fill { height:100%; border-radius:999px; background:var(--accent,#2561a0); }
+    .fd-badge { display:inline-block; border:1px solid var(--border,rgba(0,0,0,.2)); border-radius:999px;
+      padding:1px 8px; font-size:11px; font-weight:800; }
+    .fd-badge.fato { color:#047857; border-color:#047857; }
+    .fd-badge.inferencia { color:#b45309; border-color:#b45309; }
+    .fd-badge.modelo { color:#6d28d9; border-color:#6d28d9; }
+    .fd-chip { border:1px solid var(--border,rgba(0,0,0,.18)); background:transparent; color:inherit;
+      border-radius:999px; padding:4px 10px; font:inherit; font-size:12.5px; cursor:pointer; }
+    .fd-chip.on { background:var(--accent,#2561a0); border-color:var(--accent,#2561a0); color:#fff; font-weight:800; }
+    .fd-group { border:1px solid var(--border,rgba(0,0,0,.11)); border-radius:10px;
+      background:var(--bg-app,#f7f5f0); padding:0; }
+    .fd-group > summary { cursor:pointer; padding:11px 12px; font-weight:800; font-size:13px;
+      text-transform:uppercase; letter-spacing:.04em; list-style:none; display:flex;
+      justify-content:space-between; gap:8px; }
+    .fd-group > summary::-webkit-details-marker { display:none; }
+    .fd-group-body { padding:0 12px 12px; display:flex; flex-direction:column; gap:8px; }
+    .fd-edge { display:flex; gap:8px; align-items:baseline; width:100%; text-align:left; cursor:pointer;
+      border:1px solid var(--border,rgba(0,0,0,.11)); border-radius:10px; background:transparent;
+      color:var(--text-main,#1f242b); font:inherit; padding:9px 11px; }
+    .fd-edge .rel { font-size:11px; font-weight:800; text-transform:uppercase; color:var(--accent,#2561a0); white-space:nowrap; }
+    .fd-graph { width:100%; height:340px; border:1px solid var(--border,rgba(0,0,0,.11));
+      border-radius:10px; background:var(--bg-app,#f7f5f0); touch-action:none; }
+    .fd-snip { font-size:13px; line-height:1.5; }
+    .fd-snip mark { background:rgba(37,97,160,.22); color:inherit; border-radius:3px; padding:0 2px; }
+  `;
+  document.head.appendChild(style);
+}
+
+const seloBadge = (selo) => {
+  const cls = selo === 'Fato' ? 'fato' : selo === 'Modelo' ? 'modelo' : 'inferencia';
+  return `<span class="fd-badge ${cls}">${escapeHtml(selo)}</span>`;
+};
+
+const refLabel = (b, c, v) => `${getBookMeta(b).abbr} ${c}:${v}`;
+
+function versePickerHtml(state, prefix) {
+  const books = CANON_BOOKS.filter((b) => b.id <= 66)
+    .map((b) => `<option value="${b.id}"${b.id === state.book ? ' selected' : ''}>${escapeHtml(b.name)}</option>`).join('');
+  const meta = getBookMeta(state.book);
+  const chapters = Array.from({ length: meta.chapters || 1 }, (_, i) => i + 1)
+    .map((c) => `<option value="${c}"${c === state.chapter ? ' selected' : ''}>${c}</option>`).join('');
+  const maxVerse = getChapterMaxVerse(state.book, state.chapter) || 1;
+  const verses = Array.from({ length: maxVerse }, (_, i) => i + 1)
+    .map((v) => `<option value="${v}"${v === state.verse ? ' selected' : ''}>${v}</option>`).join('');
+  return `<div class="fd-row">
+    <label class="fd-field">Livro<select class="vs-select" data-${prefix}-book="1">${books}</select></label>
+    <label class="fd-field">Capítulo<select class="vs-select" data-${prefix}-chapter="1">${chapters}</select></label>
+    <label class="fd-field">Versículo<select class="vs-select" data-${prefix}-verse="1">${verses}</select></label>
+  </div>`;
+}
+
+function bindVersePicker(root, state, prefix, onChange) {
+  root.querySelector(`[data-${prefix}-book]`)?.addEventListener('change', (ev) => {
+    state.book = Number(ev.target.value) || 1; state.chapter = 1; state.verse = 1; onChange();
+  });
+  root.querySelector(`[data-${prefix}-chapter]`)?.addEventListener('change', (ev) => {
+    state.chapter = Number(ev.target.value) || 1; state.verse = 1; onChange();
+  });
+  root.querySelector(`[data-${prefix}-verse]`)?.addEventListener('change', (ev) => {
+    state.verse = Number(ev.target.value) || 1; onChange();
+  });
+}
+
+function initialVerse(opts) {
+  const cur = store.getState() || {};
+  return {
+    book: Number(opts.initialBook) || Number(cur.book) || 45,
+    chapter: Number(opts.initialChapter) || Number(cur.chapter) || 3,
+    verse: Number(opts.initialVerse) || Number(cur.verse) || 28
+  };
+}
+
+function topControls(opts, label, controlsHtml, bindControls, onRefresh) {
+  if (opts.docked && typeof opts.registerTopControls === 'function') {
+    opts.registerTopControls({
+      getLabel: () => label(),
+      hasDot: () => false,
+      buildHtml: () => `<section class="vs-card">${controlsHtml()}</section>`,
+      bind: (slot) => bindControls(slot),
+      onRefresh
+    });
+  }
+}
+
+// ---------- 3. Busca semântica multilíngue offline ----------
+
+export function renderBuscaSentidoTab(container, opts = {}) {
+  if (!container) return () => {};
+  ensureStyles();
+  const state = {
+    query: '', scope: 'biblia', busy: false, result: null, error: '',
+    visible: 20, extra: null
+  };
+  let destroyed = false;
+
+  const controlsHtml = () => `
+    <div class="fd-field"><span>Buscar por sentido (português, inglês ou espanhol)</span>
+      <input class="fd-input" data-fd-query="1" value="${escapeHtml(state.query)}"
+        placeholder="Ex.: Deus consola quem sofre injustamente"></div>
+    <div class="fd-row" style="margin-top:8px;">
+      ${[['biblia', 'Bíblia (ARC)'], ['comentarios', 'Comentários'], ['biblioteca', 'Biblioteca']]
+        .map(([id, label]) => `<button type="button" class="fd-chip${state.scope === id ? ' on' : ''}" data-fd-scope="${id}">${label}</button>`).join('')}
+      <button type="button" class="fd-btn" data-fd-search="1" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Buscando…' : 'Buscar por sentido'}</button>
+    </div>`;
+
+  function bindControls(root) {
+    root.querySelector('[data-fd-query]')?.addEventListener('input', (ev) => { state.query = ev.target.value; });
+    root.querySelector('[data-fd-query]')?.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') runSearch();
+    });
+    root.querySelectorAll('[data-fd-scope]').forEach((btn) => btn.addEventListener('click', () => {
+      state.scope = btn.getAttribute('data-fd-scope'); render();
+    }));
+    root.querySelector('[data-fd-search]')?.addEventListener('click', runSearch);
+  }
+
+  async function runSearch() {
+    const query = state.query.trim();
+    if (query.length < 3 || state.busy) return;
+    state.busy = true; state.error = ''; state.visible = 20; render();
+    try {
+      state.result = await searchSemantic(query, { limit: 80 });
+      state.extra = null;
+      if (state.scope !== 'biblia' && state.result.used.length) {
+        const terms = [...new Set(state.result.used.map((u) => u.traduzido || u.termo))].join(' ');
+        if (state.scope === 'comentarios') {
+          const mods = (store.getCommentaries ? store.getCommentaries() : []).slice(0, 12);
+          const res = await searchAcrossCommentaries(mods, terms, { limit: 40 }).catch(() => null);
+          state.extra = { kind: 'comentarios', terms, items: (res && res.items) || [] };
+        } else {
+          const res = await searchEnrichedLibraryBooks({ query: terms, limit: 25 }).catch(() => null);
+          state.extra = { kind: 'biblioteca', terms, items: (res && res.items) || [], ftsMode: res && res.ftsMode };
+        }
+      }
+    } catch (err) {
+      state.error = 'Não foi possível buscar agora. Confira se o módulo Fundação Semântica está no tablet e tente de novo.';
+    } finally {
+      state.busy = false;
+      if (!destroyed) render();
+    }
+  }
+
+  function hitCard(hit) {
+    const pct = Math.max(0, Math.min(100, Math.round(hit.score * 100)));
+    const why = hit.why.map((w) => w.literal ? `<strong>${escapeHtml(w.stem)}</strong>` : escapeHtml(w.stem)).join(' · ');
+    return `<article class="fd-card">
+      <div class="fd-card-head"><span class="fd-ref">${escapeHtml(formatReference(hit.book, hit.chapter, hit.verse))}</span>
+        <span class="fd-score">${pct}%</span></div>
+      <div class="fd-track"><div class="fd-fill" style="width:${pct}%"></div></div>
+      <p class="fd-verse">“${escapeHtml(hit.text)}” <span class="fd-muted">(ARC)</span></p>
+      <p class="fd-muted">Por que este resultado? Termos próximos no índice: ${why || '—'} ${seloBadge('Inferência')}</p>
+      <div class="fd-row"><button type="button" class="fd-btn small ghost" data-fd-open="${hit.book}:${hit.chapter}:${hit.verse}">Abrir passagem</button></div>
+    </article>`;
+  }
+
+  function render() {
+    const r = state.result;
+    let body = '';
+    if (state.error) body = `<p class="fd-muted">${escapeHtml(state.error)}</p>`;
+    else if (state.busy) body = '<p class="fd-muted">Comparando o sentido da frase com os 31.105 versículos da ARC, tudo no aparelho…</p>';
+    else if (!r) body = `<p class="fd-muted">Escreva a ideia com as suas palavras — não precisa ser a palavra exata do texto.
+      Exemplos: “Deus consola quem sofre injustamente”, “God comforts those who suffer”, “perdón de los pecados por la fe”.</p>`;
+    else if (!r.used.length) body = `<p class="fd-muted">Nenhum termo da frase está no índice da ARC (${escapeHtml(r.unknown.join(', '))}). Tente outras palavras.</p>`;
+    else {
+      const used = r.used.map((u) => u.traduzido ? `${escapeHtml(u.termo)} → ${escapeHtml(u.traduzido)}` : escapeHtml(u.termo)).join(' · ');
+      body = `<p class="fd-muted">Termos usados: ${used}${r.unknown.length ? ` · fora do índice: ${escapeHtml(r.unknown.join(', '))}` : ''}.
+        Proximidade calculada por modelo local (LSA sobre a ARC) — indica onde olhar, não prova que a passagem “fala disso”. ${seloBadge('Modelo')}</p>
+        <div class="fd-grid">${r.hits.slice(0, state.visible).map(hitCard).join('')}</div>
+        ${state.visible < r.hits.length ? buildAutoLoadSentinelHtml({ id: 'fd-sentido-sentinel' }) : ''}`;
+      if (state.extra) {
+        const items = state.extra.items.slice(0, 25);
+        body += `<details class="fd-group"><summary><span>${state.extra.kind === 'comentarios' ? 'Comentários' : 'Biblioteca'} pelos termos expandidos</span><span>${items.length}</span></summary>
+          <div class="fd-group-body"><p class="fd-muted">Busca literal pelos termos “${escapeHtml(state.extra.terms)}” nos módulos instalados; o sentido foi calculado na ARC. ${seloBadge('Inferência')}</p>
+          ${items.length ? items.map((it) => `<article class="fd-card"><div class="fd-ref">${escapeHtml(it.title || it.moduleTitle || it.abbr || formatReference(it.book || 1, it.chapter || 1, it.fromVerse || it.verse || 1))}</div>
+            <p class="fd-snip">${escapeHtml(String(it.snippet || it.text || it.data || '').replace(/<[^>]*>/g, ' ').slice(0, 320))}</p></article>`).join('')
+            : '<p class="fd-muted">Nenhum resultado literal com esses termos nos módulos consultados.</p>'}
+          </div></details>`;
+      }
+    }
+    container.innerHTML = `<div class="fd-wrap">
+      <section class="vs-card"><div class="vs-card-head"><span class="vs-card-title">Busca por Sentido</span></div>
+        ${opts.docked ? '' : controlsHtml()}
+        <p class="fd-muted" style="margin-top:8px;">Offline e auditável: índice LSA da ARC no módulo Fundação Semântica; nenhuma resposta é escrita por IA, só passagens ordenadas com a prova.</p>
+      </section>
+      ${body}</div>`;
+    bindControls(container);
+    container.querySelectorAll('[data-fd-open]').forEach((btn) => btn.addEventListener('click', () => {
+      const [book, chapter, verse] = btn.getAttribute('data-fd-open').split(':').map(Number);
+      if (typeof opts.onNavigateVerse === 'function') opts.onNavigateVerse({ book, chapter, verse });
+    }));
+    const sentinel = container.querySelector('#fd-sentido-sentinel');
+    if (sentinel) bindAutoLoadSentinel(sentinel, () => { state.visible += 20; render(); });
+    if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
+  }
+
+  topControls(opts, () => 'Busca por Sentido', controlsHtml, bindControls,
+    () => { clearFundacaoSemanticaCache(); state.result = null; render(); });
+  const cleanupGate = mountEbAppGate(container, 'fundacao-semantica',
+    async () => { await loadFundacaoSemantica(); },
+    () => { render(); return () => {}; });
+  return () => { destroyed = true; if (typeof cleanupGate === 'function') cleanupGate(); };
+}
+
+// ---------- 4. Identificador de citação disfarçada ----------
+
+export function renderCitacaoDisfarcadaTab(container, opts = {}) {
+  if (!container) return () => {};
+  ensureStyles();
+  const state = { text: '', busy: false, result: null, error: '', visible: 12, chains: {}, confirmed: loadConfirmedCitations() };
+  let destroyed = false;
+
+  const controlsHtml = () => `
+    <div class="fd-field"><span>Trecho sem referência (cole de um livro, comentário ou sermão)</span>
+      <textarea class="fd-area" data-fd-text="1" placeholder="Ex.: o amor cobre uma multidão de pecados">${escapeHtml(state.text)}</textarea></div>
+    <div class="fd-row" style="margin-top:8px;">
+      <button type="button" class="fd-btn" data-fd-identify="1" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Identificando…' : 'Identificar citação'}</button>
+    </div>`;
+
+  function bindControls(root) {
+    root.querySelector('[data-fd-text]')?.addEventListener('input', (ev) => { state.text = ev.target.value; });
+    root.querySelector('[data-fd-identify]')?.addEventListener('click', runIdentify);
+  }
+
+  async function runIdentify() {
+    if (state.text.trim().length < 8 || state.busy) return;
+    state.busy = true; state.error = ''; state.visible = 12; render();
+    try {
+      state.result = await identifyCitation(state.text, { limit: 40 });
+    } catch (err) {
+      state.error = 'Não foi possível identificar agora. Confira o módulo Fundação Semântica e tente de novo.';
+    } finally {
+      state.busy = false;
+      if (!destroyed) render();
+    }
+  }
+
+  async function loadChain(hit) {
+    const key = `${hit.book}:${hit.chapter}:${hit.verse}`;
+    if (state.chains[key]) return;
+    state.chains[key] = { loading: true };
+    render();
+    const xrefs = await getXrefsForVerse(hit.book, hit.chapter, hit.verse).catch(() => []);
+    const index = await loadFundacaoSemantica().catch(() => null);
+    state.chains[key] = {
+      loading: false,
+      items: (xrefs || []).slice(0, 12).map((x) => ({
+        book: x.book, chapter: x.startChapter, verse: x.startVerse, votes: x.votes,
+        text: index ? arcVerseText(index, x.book, x.startChapter, x.startVerse) : ''
+      }))
+    };
+    if (!destroyed) render();
+  }
+
+  async function confirmHit(hit) {
+    const item = {
+      id: `cit_${Date.now().toString(36)}`, trecho: state.text.trim(),
+      book: hit.book, chapter: hit.chapter, verse: hit.verse,
+      ref: formatReference(hit.book, hit.chapter, hit.verse), selo: hit.selo,
+      confirmadoEm: new Date().toISOString()
+    };
+    state.confirmed = [item, ...state.confirmed];
+    saveConfirmedCitations(state.confirmed);
+    await saveExegesisNote({
+      title: `Citação identificada — ${item.ref}`,
+      body: `Trecho: “${item.trecho}”\nPassagem candidata confirmada: ${item.ref} (ARC): “${hit.text}”\nSelo: ${hit.selo}.`,
+      tags: ['citação disfarçada'],
+      anchors: [{ type: 'verse', resourceKind: 'bible', book: hit.book, chapter: hit.chapter, verse: hit.verse }]
+    }).catch(() => null);
+    render();
+  }
+
+  function hitCard(hit, idx) {
+    const pct = Math.max(0, Math.min(100, Math.round(hit.score * 100)));
+    const key = `${hit.book}:${hit.chapter}:${hit.verse}`;
+    const chain = state.chains[key];
+    const chainHtml = !chain ? '' : chain.loading
+      ? '<p class="fd-muted">Reconstruindo a cadeia pelas referências cruzadas…</p>'
+      : `<div class="fd-group-body" style="padding:0;">${chain.items.length
+        ? chain.items.map((c) => `<button type="button" class="fd-edge" data-fd-open="${c.book}:${c.chapter}:${c.verse}">
+            <span class="rel">retoma</span><span><strong>${escapeHtml(refLabel(c.book, c.chapter, c.verse))}</strong>
+            ${c.text ? ` — “${escapeHtml(c.text.slice(0, 140))}”` : ''}</span></button>`).join('')
+        : '<p class="fd-muted">Sem referências cruzadas registradas para esta passagem.</p>'}</div>`;
+    return `<article class="fd-card">
+      <div class="fd-card-head"><span class="fd-ref">${escapeHtml(formatReference(hit.book, hit.chapter, hit.verse))}</span>
+        <span class="fd-score">${pct}%</span></div>
+      <div class="fd-track"><div class="fd-fill" style="width:${pct}%"></div></div>
+      <p class="fd-verse">“${escapeHtml(hit.text)}” <span class="fd-muted">(ARC)</span></p>
+      <p class="fd-muted">${seloBadge(hit.selo)} literal: ${hit.literal.tri} sequência(s) de 3 palavras, ${hit.literal.shared} palavras em comum
+        (cobertura ${Math.round(hit.coverage * 100)}%) · sentido: ${Math.round(hit.semantic * 100)}%</p>
+      <div class="fd-row">
+        <button type="button" class="fd-btn small ghost" data-fd-open="${key}">Abrir passagem</button>
+        <button type="button" class="fd-btn small ghost" data-fd-chain="${idx}">Ver cadeia</button>
+        <button type="button" class="fd-btn small" data-fd-confirm="${idx}">Confirmar</button>
+        <button type="button" class="fd-btn small ghost" data-fd-discard="${idx}">Descartar</button>
+      </div>${chainHtml}</article>`;
+  }
+
+  function render() {
+    const r = state.result;
+    let body = '';
+    if (state.error) body = `<p class="fd-muted">${escapeHtml(state.error)}</p>`;
+    else if (state.busy) body = '<p class="fd-muted">Comparando o trecho com os 31.105 versículos da ARC (literal + sentido)…</p>';
+    else if (!r) body = '<p class="fd-muted">Cole o trecho e toque em Identificar citação. Candidatas vêm ordenadas por proximidade, com a prova literal e semântica ao lado.</p>';
+    else if (!r.hits.length) body = '<p class="fd-muted">Nenhuma candidata acima do limiar. O trecho pode ser paráfrase distante ou não bíblico.</p>';
+    else body = `<p class="fd-muted">${r.hits.length} candidata(s). <strong>Fato</strong> só com correspondência literal verificável; o resto é <strong>Inferência</strong> com escore. Confirmar grava nota ligada às duas pontas.</p>
+      <div class="fd-grid">${r.hits.slice(0, state.visible).map(hitCard).join('')}</div>
+      ${state.visible < r.hits.length ? buildAutoLoadSentinelHtml({ id: 'fd-citacao-sentinel' }) : ''}`;
+    const confirmedHtml = state.confirmed.length ? `<details class="fd-group"><summary><span>Citações confirmadas</span><span>${state.confirmed.length}</span></summary>
+      <div class="fd-group-body">${state.confirmed.map((c) => `<article class="fd-card">
+        <div class="fd-ref">${escapeHtml(c.ref)} ${seloBadge(c.selo)}</div>
+        <p class="fd-snip">“${escapeHtml(c.trecho)}”</p></article>`).join('')}</div></details>` : '';
+    container.innerHTML = `<div class="fd-wrap">
+      <section class="vs-card"><div class="vs-card-head"><span class="vs-card-title">Citação Disfarçada</span></div>
+        ${opts.docked ? '' : controlsHtml()}
+        <p class="fd-muted" style="margin-top:8px;">Reconhece citação ou eco bíblico sem referência e reconstrói a cadeia pelas referências cruzadas (OpenBible).</p>
+      </section>${body}${confirmedHtml}</div>`;
+    bindControls(container);
+    container.querySelectorAll('[data-fd-open]').forEach((btn) => btn.addEventListener('click', () => {
+      const [book, chapter, verse] = btn.getAttribute('data-fd-open').split(':').map(Number);
+      if (typeof opts.onNavigateVerse === 'function') opts.onNavigateVerse({ book, chapter, verse });
+    }));
+    container.querySelectorAll('[data-fd-chain]').forEach((btn) => btn.addEventListener('click', () => {
+      loadChain(state.result.hits[Number(btn.getAttribute('data-fd-chain'))]);
+    }));
+    container.querySelectorAll('[data-fd-confirm]').forEach((btn) => btn.addEventListener('click', () => {
+      confirmHit(state.result.hits[Number(btn.getAttribute('data-fd-confirm'))]);
+    }));
+    container.querySelectorAll('[data-fd-discard]').forEach((btn) => btn.addEventListener('click', () => {
+      state.result.hits.splice(Number(btn.getAttribute('data-fd-discard')), 1);
+      render();
+    }));
+    const sentinel = container.querySelector('#fd-citacao-sentinel');
+    if (sentinel) bindAutoLoadSentinel(sentinel, () => { state.visible += 12; render(); });
+    if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
+  }
+
+  topControls(opts, () => 'Citação Disfarçada', controlsHtml, bindControls,
+    () => { clearFundacaoSemanticaCache(); state.result = null; render(); });
+  const cleanupGate = mountEbAppGate(container, 'fundacao-semantica',
+    async () => { await loadFundacaoSemantica(); },
+    () => { render(); return () => {}; });
+  return () => { destroyed = true; if (typeof cleanupGate === 'function') cleanupGate(); };
+}
+
+// ---------- 1. Grafo de conhecimento pessoal vivo ----------
+
+const GRAPH_SOURCES = [
+  ['biblia', 'Bíblia'], ['pessoas', 'Pessoas'], ['temas', 'Temas'],
+  ['notas', 'Minhas notas'], ['patristica', 'Recepção patrística'],
+  ['sentido', 'Mesmo sentido'], ['manual', 'Minhas ligações']
+];
+
+export function renderGrafoTab(container, opts = {}) {
+  if (!container) return () => {};
+  ensureStyles();
+  const state = {
+    ...initialVerse(opts), busy: false, error: '', edges: [], centerText: '',
+    sources: new Set(GRAPH_SOURCES.map(([id]) => id)), evidence: null,
+    personal: loadGraphPersonal(), manualTarget: '', manualWhy: '', view: { k: 1, x: 0, y: 0 }
+  };
+  let destroyed = false;
+  const centerKey = () => `${state.book}:${state.chapter}:${state.verse}`;
+
+  const controlsHtml = () => `${versePickerHtml(state, 'fdg')}
+    <div class="fd-row" style="margin-top:8px;">
+      ${GRAPH_SOURCES.map(([id, label]) => `<button type="button" class="fd-chip${state.sources.has(id) ? ' on' : ''}" data-fdg-source="${id}">${label}</button>`).join('')}
+    </div>`;
+
+  function bindControls(root) {
+    bindVersePicker(root, state, 'fdg', () => { loadGraph(); });
+    root.querySelectorAll('[data-fdg-source]').forEach((btn) => btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-fdg-source');
+      if (state.sources.has(id)) state.sources.delete(id); else state.sources.add(id);
+      render();
+    }));
+  }
+
+  async function loadGraph() {
+    state.busy = true; state.error = ''; state.evidence = null; render();
+    const { book, chapter, verse } = state;
+    try {
+      // Fonte lenta ou ausente degrada só ela: prazo por fonte, grafo abre.
+      const comPrazo = (p, fallback) => Promise.race([
+        Promise.resolve(p).catch(() => fallback),
+        new Promise((resolve) => setTimeout(() => resolve(fallback), 6000))
+      ]);
+      const [index, xrefs, people, catena, notes, naveRecords] = await Promise.all([
+        comPrazo(loadFundacaoSemantica(), null),
+        comPrazo(getXrefsForVerse(book, chapter, verse), []),
+        comPrazo(getPeopleForVerse(book, chapter, verse), []),
+        comPrazo(getCatenaPage(book, chapter, verse, 0), { total: 0, items: [] }),
+        comPrazo(listAllExegesisNotes(), []),
+        comPrazo(getDataPackageRecords('nave-topicos'), null)
+      ]);
+      state.centerText = index ? arcVerseText(index, book, chapter, verse) : '';
+      const edges = [];
+      (xrefs || []).slice(0, 40).forEach((x) => edges.push({
+        id: `xref:${x.book}:${x.startChapter}:${x.startVerse}`, source: 'biblia',
+        rel: 'relacionado a', label: refLabel(x.book, x.startChapter, x.startVerse),
+        book: x.book, chapter: x.startChapter, verse: x.startVerse, selo: 'Fato',
+        evidence: `Referência cruzada OpenBible (${formatIntBr(x.votes || 0)} votos).`
+          + (index ? ` “${arcVerseText(index, x.book, x.startChapter, x.startVerse)}” (ARC)` : '')
+      }));
+      (people || []).forEach((p) => edges.push({
+        id: `person:${p.id}`, source: 'pessoas', rel: 'citado em',
+        label: p.name || 'Pessoa', selo: 'Fato',
+        evidence: `Pessoa ligada a ${formatReference(book, chapter, verse)} na base Theographic`
+          + `${p.verseCount ? ` (${formatIntBr(p.verseCount)} versículos)` : ''}.`
+      }));
+      if (Array.isArray(naveRecords)) {
+        naveRecords.forEach((topic) => {
+          const hit = (topic.subtopics || []).some((s) => (s.refs || [])
+            .some((r) => r.book === book && r.chapter === chapter && r.verse === verse));
+          if (hit) edges.push({
+            id: `topic:${topic.id}`, source: 'temas', rel: 'mesmo tema',
+            label: topic.name, selo: 'Fato',
+            evidence: `Índice Tópico de Nave: ${formatIntBr(topic.refCount || 0)} referências neste tema.`
+          });
+        });
+      }
+      (notes || []).forEach((note) => {
+        const anchored = (note.anchors || []).some((a) => Number(a.book) === book
+          && Number(a.chapter) === chapter && Number(a.verse) === verse);
+        const mentions = String(note.body || '').includes(refLabel(book, chapter, verse));
+        if (anchored || mentions) edges.push({
+          id: `note:${note.id}`, source: 'notas', rel: 'minha nota',
+          label: note.title || 'Nota sem título', selo: 'Fato',
+          evidence: String(note.body || '').replace(/<[^>]*>/g, ' ').slice(0, 400)
+        });
+      });
+      (catena.items || []).forEach((c) => edges.push({
+        id: `catena:${c.id}`, source: 'patristica', rel: 'citado por',
+        label: `${c.autor}${c.ano ? ` (${c.ano})` : ''}`, selo: 'Fato',
+        evidence: `${c.obra || 'Catena patrística'} — ${String(c.textoEn || '').slice(0, 360)}`
+      }));
+      if (state.centerText) {
+        const sem = await searchSemantic(state.centerText, { limit: 14 }).catch(() => null);
+        (sem ? sem.hits : [])
+          .filter((h) => !(h.book === book && h.chapter === chapter && h.verse === verse))
+          .slice(0, 10)
+          .forEach((h) => edges.push({
+            id: `sem:${h.book}:${h.chapter}:${h.verse}`, source: 'sentido',
+            rel: 'mesmo sentido', label: refLabel(h.book, h.chapter, h.verse),
+            book: h.book, chapter: h.chapter, verse: h.verse, selo: 'Inferência',
+            evidence: `Proximidade semântica ${Math.round(h.score * 100)}% (modelo LSA). “${h.text}” (ARC)`
+          }));
+      }
+      state.personal.links
+        .filter((l) => l.from === centerKey() || l.to === centerKey())
+        .forEach((l) => {
+          const other = l.from === centerKey() ? l.to : l.from;
+          const [b, c, v] = other.split(':').map(Number);
+          edges.push({
+            id: `manual:${l.id}`, source: 'manual', rel: 'minha ligação',
+            label: refLabel(b, c, v), book: b, chapter: c, verse: v, selo: 'Fato',
+            evidence: l.why || 'Ligação criada por você, sem justificativa escrita.'
+          });
+        });
+      const removed = new Set(state.personal.removed);
+      state.edges = edges.filter((e) => !removed.has(`${centerKey()}|${e.id}`));
+    } catch (err) {
+      state.error = 'Não foi possível montar o grafo agora. Tente de novo; as fontes que faltarem aparecem vazias, sem travar as demais.';
+    } finally {
+      state.busy = false;
+      if (!destroyed) render();
+    }
+  }
+
+  function graphSvg(edges) {
+    const shown = edges.slice(0, 28);
+    const cx = 400; const cy = 170;
+    const nodes = shown.map((e, i) => {
+      const angle = (i / Math.max(1, shown.length)) * Math.PI * 2 - Math.PI / 2;
+      const radius = i % 2 ? 118 : 142;
+      const x = cx + Math.cos(angle) * radius * 1.9;
+      const y = cy + Math.sin(angle) * radius * 0.92;
+      return { e, x, y };
+    });
+    const lines = nodes.map(({ x, y }) => `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="rgba(128,128,128,.45)" stroke-width="1"/>`).join('');
+    const circles = nodes.map(({ e, x, y }, i) => `
+      <g data-fdg-node="${i}" style="cursor:pointer;">
+        <circle cx="${x}" cy="${y}" r="17" fill="var(--accent,#2561a0)" opacity="${e.selo === 'Fato' ? '0.92' : '0.45'}"/>
+        <text x="${x}" y="${y + 30}" text-anchor="middle" font-size="10.5" fill="var(--text-main,#1f242b)">${escapeHtml(e.label.slice(0, 22))}</text>
+      </g>`).join('');
+    return `<svg class="fd-graph" viewBox="0 0 800 340" role="img" aria-label="Grafo de ligações de ${escapeHtml(formatReference(state.book, state.chapter, state.verse))}">
+      <g transform="translate(${state.view.x} ${state.view.y}) scale(${state.view.k})">${lines}${circles}
+      <circle cx="${cx}" cy="${cy}" r="26" fill="#b45309"/>
+      <text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="12" font-weight="800" fill="#fff">${escapeHtml(refLabel(state.book, state.chapter, state.verse))}</text></g></svg>
+      <p class="fd-muted">Toque num nó para ver a evidência; nó de versículo recentra o grafo. Arraste para mover, pinça ou botões para zoom.</p>
+      <div class="fd-row"><button type="button" class="fd-btn small ghost" data-fdg-zoom="in">Zoom +</button>
+      <button type="button" class="fd-btn small ghost" data-fdg-zoom="out">Zoom −</button>
+      <button type="button" class="fd-btn small ghost" data-fdg-zoom="reset">Recentrar vista</button>
+      <button type="button" class="fd-btn small ghost" data-fdg-pin="1">${state.personal.pins.includes(centerKey()) ? 'Desafixar centro' : 'Fixar centro'}</button></div>`;
+  }
+
+  function render() {
+    const edges = state.edges.filter((e) => state.sources.has(e.source));
+    const groups = GRAPH_SOURCES
+      .map(([id, label]) => [id, label, edges.filter((e) => e.source === id)])
+      .filter(([, , list]) => list.length);
+    const evidenceHtml = state.evidence ? `<article class="fd-card" style="border-left-color:#b45309;">
+      <div class="fd-card-head"><span class="fd-ref">${escapeHtml(state.evidence.label)}</span>${seloBadge(state.evidence.selo)}</div>
+      <p class="fd-muted">Relação: <strong>${escapeHtml(state.evidence.rel)}</strong> · fonte: ${escapeHtml(GRAPH_SOURCES.find(([id]) => id === state.evidence.source)?.[1] || state.evidence.source)}</p>
+      <p class="fd-snip">${escapeHtml(state.evidence.evidence)}</p>
+      <div class="fd-row">
+        ${state.evidence.book ? `<button type="button" class="fd-btn small" data-fdg-recenter="1">Recentrar aqui</button>
+        <button type="button" class="fd-btn small ghost" data-fdg-open="1">Abrir passagem</button>` : ''}
+        <button type="button" class="fd-btn small ghost" data-fdg-remove="1">Remover esta ligação</button>
+      </div></article>` : '';
+    container.innerHTML = `<div class="fd-wrap">
+      <section class="vs-card"><div class="vs-card-head"><span class="vs-card-title">Grafo de Conhecimento</span></div>
+        ${opts.docked ? '' : controlsHtml()}
+        <p class="fd-muted" style="margin-top:8px;">Centro: <strong>${escapeHtml(formatReference(state.book, state.chapter, state.verse))}</strong>
+        ${state.centerText ? `— “${escapeHtml(state.centerText)}” (ARC)` : ''}</p>
+        ${state.busy ? '<p class="fd-muted">Reunindo referências, pessoas, temas, notas e recepção…</p>'
+          : state.error ? `<p class="fd-muted">${escapeHtml(state.error)}</p>`
+            : edges.length ? graphSvg(edges) : '<p class="fd-muted">Nenhuma ligação nas fontes marcadas para este versículo.</p>'}
+      </section>
+      ${evidenceHtml}
+      ${groups.map(([id, label, list]) => `<details class="fd-group"><summary><span>${label}</span><span>${list.length}</span></summary>
+        <div class="fd-group-body">${list.map((e) => `<button type="button" class="fd-edge" data-fdg-edge="${escapeHtml(e.id)}">
+          <span class="rel">${escapeHtml(e.rel)}</span><span><strong>${escapeHtml(e.label)}</strong> ${seloBadge(e.selo)}</span></button>`).join('')}</div></details>`).join('')}
+      <details class="fd-group"><summary><span>Criar ligação manual</span><span>${state.personal.links.length}</span></summary>
+        <div class="fd-group-body">
+          <label class="fd-field">Versículo de destino (ex.: Hb 7:3)<input class="fd-input" data-fdg-manual-target="1" value="${escapeHtml(state.manualTarget)}"></label>
+          <label class="fd-field">Justificativa<input class="fd-input" data-fdg-manual-why="1" value="${escapeHtml(state.manualWhy)}" placeholder="Por que estes textos se ligam?"></label>
+          <div class="fd-row"><button type="button" class="fd-btn small" data-fdg-manual-add="1">Ligar ao centro</button>
+          <button type="button" class="fd-btn small ghost" data-fdg-save-view="1">Salvar vista em nota</button></div>
+          ${state.personal.pins.length ? `<p class="fd-muted">Centros fixados: ${state.personal.pins.map((p) => escapeHtml(refLabel(...p.split(':').map(Number)))).join(' · ')}</p>` : ''}
+        </div></details>
+    </div>`;
+    bindControls(container);
+    const shown = edges.slice(0, 28);
+    container.querySelectorAll('[data-fdg-node]').forEach((node) => node.addEventListener('click', () => {
+      state.evidence = shown[Number(node.getAttribute('data-fdg-node'))];
+      render();
+    }));
+    container.querySelectorAll('[data-fdg-edge]').forEach((btn) => btn.addEventListener('click', () => {
+      state.evidence = edges.find((e) => e.id === btn.getAttribute('data-fdg-edge')) || null;
+      render();
+    }));
+    container.querySelector('[data-fdg-recenter]')?.addEventListener('click', () => {
+      const e = state.evidence;
+      state.book = e.book; state.chapter = e.chapter; state.verse = e.verse;
+      loadGraph();
+    });
+    container.querySelector('[data-fdg-open]')?.addEventListener('click', () => {
+      const e = state.evidence;
+      if (typeof opts.onNavigateVerse === 'function') opts.onNavigateVerse({ book: e.book, chapter: e.chapter, verse: e.verse });
+    });
+    container.querySelector('[data-fdg-remove]')?.addEventListener('click', () => {
+      const e = state.evidence;
+      if (e.source === 'manual') {
+        const id = e.id.replace('manual:', '');
+        state.personal.links = state.personal.links.filter((l) => l.id !== id);
+      } else {
+        state.personal.removed = [...state.personal.removed, `${centerKey()}|${e.id}`];
+      }
+      saveGraphPersonal(state.personal);
+      state.evidence = null;
+      loadGraph();
+    });
+    container.querySelectorAll('[data-fdg-zoom]').forEach((btn) => btn.addEventListener('click', () => {
+      const act = btn.getAttribute('data-fdg-zoom');
+      if (act === 'in') state.view.k = Math.min(3, state.view.k * 1.25);
+      else if (act === 'out') state.view.k = Math.max(0.5, state.view.k / 1.25);
+      else state.view = { k: 1, x: 0, y: 0 };
+      render();
+    }));
+    container.querySelector('[data-fdg-pin]')?.addEventListener('click', () => {
+      const key = centerKey();
+      state.personal.pins = state.personal.pins.includes(key)
+        ? state.personal.pins.filter((p) => p !== key) : [...state.personal.pins, key];
+      saveGraphPersonal(state.personal);
+      render();
+    });
+    const svg = container.querySelector('.fd-graph');
+    if (svg) {
+      let drag = null; let pinch = 0;
+      svg.addEventListener('pointerdown', (ev) => { drag = { x: ev.clientX, y: ev.clientY }; });
+      svg.addEventListener('pointermove', (ev) => {
+        if (!drag) return;
+        state.view.x += (ev.clientX - drag.x) * 1.6;
+        state.view.y += (ev.clientY - drag.y) * 1.6;
+        drag = { x: ev.clientX, y: ev.clientY };
+        const g = svg.querySelector('g');
+        if (g) g.setAttribute('transform', `translate(${state.view.x} ${state.view.y}) scale(${state.view.k})`);
+      });
+      svg.addEventListener('pointerup', () => { drag = null; });
+      svg.addEventListener('touchmove', (ev) => {
+        if (ev.touches.length !== 2) return;
+        ev.preventDefault();
+        const dist = Math.hypot(ev.touches[0].clientX - ev.touches[1].clientX,
+          ev.touches[0].clientY - ev.touches[1].clientY);
+        if (pinch) state.view.k = Math.max(0.5, Math.min(3, state.view.k * (dist / pinch)));
+        pinch = dist;
+        const g = svg.querySelector('g');
+        if (g) g.setAttribute('transform', `translate(${state.view.x} ${state.view.y}) scale(${state.view.k})`);
+      }, { passive: false });
+      svg.addEventListener('touchend', () => { pinch = 0; });
+    }
+    container.querySelector('[data-fdg-manual-target]')?.addEventListener('input', (ev) => { state.manualTarget = ev.target.value; });
+    container.querySelector('[data-fdg-manual-why]')?.addEventListener('input', (ev) => { state.manualWhy = ev.target.value; });
+    container.querySelector('[data-fdg-manual-add]')?.addEventListener('click', async () => {
+      const parsed = parseReferenceInput(state.manualTarget);
+      if (!parsed) { state.error = 'Não reconheci o versículo de destino. Use o formato Hb 7:3 ou Hebreus 7:3.'; render(); return; }
+      state.personal.links = [...state.personal.links, {
+        id: `link_${Date.now().toString(36)}`, from: centerKey(),
+        to: `${parsed.book}:${parsed.chapter}:${parsed.verse}`, why: state.manualWhy.trim()
+      }];
+      saveGraphPersonal(state.personal);
+      state.manualTarget = ''; state.manualWhy = '';
+      loadGraph();
+    });
+    container.querySelector('[data-fdg-save-view]')?.addEventListener('click', async () => {
+      const lines = edges.map((e) => `- ${e.rel}: ${e.label} (${e.selo})`);
+      await saveExegesisNote({
+        title: `Grafo — ${formatReference(state.book, state.chapter, state.verse)}`,
+        body: `“${state.centerText}” (ARC)\n${lines.join('\n')}`,
+        tags: ['grafo'],
+        anchors: [{ type: 'verse', resourceKind: 'bible', book: state.book, chapter: state.chapter, verse: state.verse }]
+      }).catch(() => null);
+      state.error = '';
+      render();
+    });
+    if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
+  }
+
+  topControls(opts, () => `Grafo · ${refLabel(state.book, state.chapter, state.verse)}`,
+    controlsHtml, bindControls, () => loadGraph());
+  loadGraph();
+  return () => { destroyed = true; };
+}
+
+function parseReferenceInput(raw) {
+  const m = String(raw || '').trim().match(/^(.+?)\s+(\d+)\s*[:.,]\s*(\d+)$/);
+  if (!m) return null;
+  const name = m[1].toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const book = CANON_BOOKS.find((b) => b.id <= 66 && [b.name, b.abbr]
+    .some((n) => n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '') === name));
+  if (!book) return null;
+  return { book: book.id, chapter: Number(m[2]), verse: Number(m[3]) };
+}
+
+// ---------- 2. Concordância integral da Biblioteca ancorada na Bíblia ----------
+
+export function renderConcordanciaBibliotecaTab(container, opts = {}) {
+  if (!container) return () => {};
+  ensureStyles();
+  const state = {
+    ...initialVerse(opts), busy: false, scanning: false, cancel: false,
+    error: '', verseText: '', summary: null, cache: null, enriched: [],
+    groups: new Map(), scanned: 0, scanTotal: 0, scanOffset: 0,
+    filterType: 'todos', filterText: '', visibleGroups: 12
+  };
+  let destroyed = false;
+
+  const controlsHtml = () => `${versePickerHtml(state, 'fdb')}
+    <div class="fd-row" style="margin-top:8px;">
+      <button type="button" class="fd-btn" data-fdb-search="1" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Consultando…' : 'Onde aparece na Biblioteca'}</button>
+      ${state.scanning
+        ? '<button type="button" class="fd-btn ghost" data-fdb-cancel="1">Parar varredura</button>'
+        : '<button type="button" class="fd-btn ghost" data-fdb-scan="1">Varrer próximos 200 PDFs</button>'}
+    </div>`;
+
+  function bindControls(root) {
+    bindVersePicker(root, state, 'fdb', () => {
+      state.groups = new Map(); state.enriched = []; state.scanned = 0; state.scanOffset = 0;
+      loadVerse();
+    });
+    root.querySelector('[data-fdb-search]')?.addEventListener('click', runQuick);
+    root.querySelector('[data-fdb-scan]')?.addEventListener('click', runScan);
+    root.querySelector('[data-fdb-cancel]')?.addEventListener('click', () => { state.cancel = true; });
+  }
+
+  async function loadVerse() {
+    const index = await loadFundacaoSemantica().catch(() => null);
+    state.verseText = index ? arcVerseText(index, state.book, state.chapter, state.verse) : '';
+    if (!state.summary) {
+      state.summary = await getLibrarySummary().catch(() => null);
+      state.cache = await getPdfGlobalCacheSummary().catch(() => null);
+    }
+    if (!destroyed) render();
+  }
+
+  function addHit(book, hit) {
+    const key = book.path || String(book.id || book.title);
+    if (!state.groups.has(key)) {
+      state.groups.set(key, {
+        title: book.title || book.fileName || 'Livro sem título',
+        author: book.author || '', year: book.year || book.pubYear || '',
+        language: book.language || '', path: book.path || '', hits: []
+      });
+    }
+    const group = state.groups.get(key);
+    const snippet = String(hit.snippet || hit.text || hit.context || '').replace(/<[^>]*>/g, ' ').trim();
+    if (!snippet || group.hits.some((h) => h.page === hit.page && h.snippet === snippet)) return;
+    const cls = classifyLibrarySnippet(snippet, state.book, state.chapter, state.verse, state.verseText);
+    group.hits.push({ page: hit.page || hit.pageNumber || 0, snippet, ...cls });
+  }
+
+  async function runQuick() {
+    if (state.busy) return;
+    state.busy = true; state.error = ''; render();
+    try {
+      const forms = referenceSearchForms(state.book, state.chapter, state.verse);
+      const [enriched, meta] = await Promise.all([
+        searchEnrichedLibraryBooks({ query: forms[0], limit: 40 }).catch(() => null),
+        queryLibraryBooks({ query: forms[1] || forms[0], limit: 40 }).catch(() => null)
+      ]);
+      state.enriched = (enriched && enriched.items) || [];
+      ((meta && meta.items) || []).forEach((book) => addHit(book, {
+        snippet: `${book.title || ''} ${book.author || ''} — ${forms[0]}`
+      }));
+    } catch (err) {
+      state.error = 'Não foi possível consultar a Biblioteca agora. Confira se ela está registrada no aparelho e tente de novo.';
+    } finally {
+      state.busy = false;
+      if (!destroyed) render();
+    }
+  }
+
+  async function runScan() {
+    if (state.scanning) return;
+    state.scanning = true; state.cancel = false; state.error = ''; render();
+    try {
+      const page = await queryLibraryBooks({
+        tab: 'all', format: 'pdf', sortBy: 'title', limit: 200, offset: state.scanOffset
+      });
+      const books = (page && page.items) || [];
+      state.scanTotal = Number(page && page.total) || books.length;
+      const forms = referenceSearchForms(state.book, state.chapter, state.verse);
+      const phrase = tokenizeFundacao(state.verseText).slice(0, 4).join(' ');
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < books.length && !state.cancel && !destroyed) {
+          const book = books[cursor]; cursor += 1;
+          for (const query of [forms[0], forms[forms.length - 1], phrase].filter(Boolean)) {
+            const res = await searchPdfText(book.path, query, { maxResults: 20 }).catch(() => null);
+            ((res && res.hits) || []).forEach((hit) => addHit(book, hit));
+          }
+          state.scanned += 1;
+          if (state.scanned % 10 === 0 && !destroyed) render();
+        }
+      };
+      await Promise.all([worker(), worker(), worker(), worker()]);
+      state.scanOffset += books.length;
+    } catch (err) {
+      state.error = 'A varredura parou com erro. O que já foi encontrado ficou na tela; toque para continuar de onde parou.';
+    } finally {
+      state.scanning = false;
+      if (!destroyed) render();
+    }
+  }
+
+  async function indexNext() {
+    const page = await queryLibraryBooks({
+      tab: 'all', format: 'pdf', sortBy: 'title', limit: 20, offset: state.scanOffset
+    }).catch(() => null);
+    const books = (page && page.items) || [];
+    state.busy = true; render();
+    for (const book of books) {
+      if (destroyed) break;
+      await indexPdfBookForSearchWithControls(book.path, {
+        bookTitle: book.title || book.fileName || 'PDF', useOcrFallback: false
+      }).catch(() => null);
+      state.scanned += 1;
+      render();
+    }
+    state.cache = await getPdfGlobalCacheSummary().catch(() => state.cache);
+    state.busy = false;
+    if (!destroyed) render();
+  }
+
+  function highlight(snippet) {
+    let html = escapeHtml(snippet.slice(0, 420));
+    for (const form of referenceSearchForms(state.book, state.chapter, state.verse).slice(0, 6)) {
+      const safe = escapeHtml(form).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      html = html.replace(new RegExp(safe, 'gi'), (m) => `<mark>${m}</mark>`);
+    }
+    return html;
+  }
+
+  function render() {
+    const totalBooks = state.summary
+      ? Number(state.summary.totalBooks || state.summary.total || state.summary.books || 0) : 0;
+    const cachedBooks = state.cache ? Number(state.cache.cachedBooks || 0) : 0;
+    let groups = [...state.groups.values()].filter((g) => g.hits.length);
+    if (state.filterType !== 'todos') {
+      groups = groups.map((g) => ({ ...g, hits: g.hits.filter((h) => h.tipo === state.filterType) }))
+        .filter((g) => g.hits.length);
+    }
+    if (state.filterText.trim()) {
+      const q = state.filterText.trim().toLowerCase();
+      groups = groups.filter((g) => `${g.title} ${g.author} ${g.year} ${g.language}`.toLowerCase().includes(q));
+    }
+    const totalHits = groups.reduce((n, g) => n + g.hits.length, 0);
+    container.innerHTML = `<div class="fd-wrap">
+      <section class="vs-card"><div class="vs-card-head"><span class="vs-card-title">Concordância da Biblioteca</span></div>
+        ${opts.docked ? '' : controlsHtml()}
+        <p class="fd-muted" style="margin-top:8px;"><strong>${escapeHtml(formatReference(state.book, state.chapter, state.verse))}</strong>
+        ${state.verseText ? `— “${escapeHtml(state.verseText)}” (ARC)` : ''}</p>
+        <p class="fd-muted">Biblioteca: ${totalBooks ? `${formatIntBr(totalBooks)} livros registrados` : 'total não lido agora'}
+        · PDFs com texto indexado: ${formatIntBr(cachedBooks)}${totalBooks ? ` de ${formatIntBr(totalBooks)}` : ''}
+        · varridos nesta sessão: ${formatIntBr(state.scanned)}${state.scanTotal ? ` de ${formatIntBr(state.scanTotal)} PDFs` : ''}.
+        A varredura é incremental e local: só o lote pedido, com parada a qualquer momento; livro não indexado não aparece — indexe para ele entrar.</p>
+        ${state.scanning ? `<div class="fd-track"><div class="fd-fill" style="width:${state.scanTotal ? Math.min(100, Math.round(state.scanned / state.scanTotal * 100)) : 0}%"></div></div>` : ''}
+        ${state.error ? `<p class="fd-muted">${escapeHtml(state.error)}</p>` : ''}
+        <div class="fd-row" style="margin-top:8px;">
+          ${['todos', 'Citação literal', 'Referência explícita', 'Discussão provável']
+            .map((t) => `<button type="button" class="fd-chip${state.filterType === t ? ' on' : ''}" data-fdb-type="${escapeHtml(t)}">${t === 'todos' ? 'Todos' : t}</button>`).join('')}
+          <input class="fd-input" style="max-width:240px;" data-fdb-filter="1" value="${escapeHtml(state.filterText)}" placeholder="Filtrar autor, ano, idioma…">
+          <button type="button" class="fd-btn small ghost" data-fdb-index="1" ${state.busy ? 'disabled' : ''}>Indexar próximos 20 PDFs</button>
+        </div>
+      </section>
+      ${state.enriched.length ? `<details class="fd-group"><summary><span>Livros enriquecidos que citam</span><span>${state.enriched.length}</span></summary>
+        <div class="fd-group-body">${state.enriched.map((it) => `<article class="fd-card">
+          <div class="fd-ref">${escapeHtml(it.title || 'Livro')}</div>
+          <p class="fd-snip">${escapeHtml(String(it.snippet || it.summary || '').replace(/<[^>]*>/g, ' ').slice(0, 340))}</p>
+          ${seloBadge('Fato')}</article>`).join('')}</div></details>` : ''}
+      ${groups.length ? `<p class="fd-muted">${formatIntBr(totalHits)} ocorrência(s) em ${formatIntBr(groups.length)} livro(s), agrupadas por livro. Toque num resultado para abrir o livro na página.</p>
+        ${groups.slice(0, state.visibleGroups).map((g, gi) => `<details class="fd-group" ${gi === 0 ? 'open' : ''}>
+          <summary><span>${escapeHtml(g.title)}</span><span>${g.hits.length}</span></summary>
+          <div class="fd-group-body">
+            <p class="fd-muted">${escapeHtml([g.author, g.year, g.language].filter(Boolean).join(' · '))}</p>
+            ${g.hits.map((h) => `<button type="button" class="fd-edge" data-fdb-open="${escapeHtml(g.path)}" data-fdb-page="${h.page}">
+              <span class="rel">${escapeHtml(h.tipo)}</span>
+              <span>${h.page ? `<strong>p. ${h.page}</strong> — ` : ''}<span class="fd-snip">${highlight(h.snippet)}</span> ${seloBadge(h.selo)}</span></button>`).join('')}
+          </div></details>`).join('')}
+        ${state.visibleGroups < groups.length ? buildAutoLoadSentinelHtml({ id: 'fd-bib-sentinel' }) : ''}`
+        : '<p class="fd-muted">Nenhuma ocorrência ainda. Toque em “Onde aparece na Biblioteca” para a consulta rápida e varra os PDFs indexados em lotes.</p>'}
+    </div>`;
+    bindControls(container);
+    container.querySelectorAll('[data-fdb-type]').forEach((btn) => btn.addEventListener('click', () => {
+      state.filterType = btn.getAttribute('data-fdb-type'); render();
+    }));
+    container.querySelector('[data-fdb-filter]')?.addEventListener('input', (ev) => {
+      state.filterText = ev.target.value;
+      const pos = ev.target.selectionStart;
+      render();
+      const input = container.querySelector('[data-fdb-filter]');
+      if (input) { input.focus(); input.setSelectionRange(pos, pos); }
+    });
+    container.querySelector('[data-fdb-index]')?.addEventListener('click', indexNext);
+    container.querySelectorAll('[data-fdb-open]').forEach((btn) => btn.addEventListener('click', () => {
+      window.dispatchEvent(new CustomEvent('app:open-library-book', {
+        detail: { bookPath: btn.getAttribute('data-fdb-open'), pageNumber: Number(btn.getAttribute('data-fdb-page')) || 0 }
+      }));
+    }));
+    const sentinel = container.querySelector('#fd-bib-sentinel');
+    if (sentinel) bindAutoLoadSentinel(sentinel, () => { state.visibleGroups += 12; render(); });
+    if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
+  }
+
+  topControls(opts, () => `Biblioteca · ${refLabel(state.book, state.chapter, state.verse)}`,
+    controlsHtml, bindControls, () => { state.summary = null; loadVerse(); });
+  loadVerse();
+  return () => { destroyed = true; state.cancel = true; };
+}

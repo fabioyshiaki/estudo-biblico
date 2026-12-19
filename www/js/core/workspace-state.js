@@ -181,7 +181,9 @@ function loadInitialState() {
     const VALID_VISUAL_TABS = [
       'words', 'macula', 'translations', 'atlas', 'arcs', 'compare', 'xray',
       'cooc', 'numq', 'harmony', 'parables', 'miracles', 'prophecies',
-      'feasts', 'converter', 'semantic', 'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey'
+      'feasts', 'converter', 'semantic', 'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
+      'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
+      'grafo', 'concordancia-biblioteca', 'busca-sentido', 'citacao-disfarcada'
     ];
     if (!VALID_VISUAL_TABS.includes(base.visual_studio.tab)) {
       base.visual_studio.tab = 'words';

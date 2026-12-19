@@ -1427,6 +1427,12 @@ export async function openVerseActionsMenu({
       <button type="button" class="vam-item" data-vam-act="commentary">
         <span>Comentário</span>
       </button>
+      <button type="button" class="vam-item" data-vam-act="grafo">
+        <span>Ver no grafo</span>
+      </button>
+      <button type="button" class="vam-item" data-vam-act="biblioteca">
+        <span>Onde aparece na Biblioteca</span>
+      </button>
       ${tagList.length ? `
         <div class="vam-tags-head">ETIQUETAS</div>
         ${tagList.map((tag, idx) => `
@@ -1535,6 +1541,13 @@ export async function openVerseActionsMenu({
       openCommentariesForVerseModal({
         book, chapter, verse, refLabel, onOpenCommentary, onOpenSources
       });
+    } else if (act === 'grafo' || act === 'biblioteca') {
+      window.dispatchEvent(new CustomEvent('app:open-visual-studio', {
+        detail: {
+          initialTab: act === 'grafo' ? 'grafo' : 'concordancia-biblioteca',
+          initialBook: book, initialChapter: chapter, initialVerse: verse
+        }
+      }));
     } else if (act === 'references') {
       onOpenReferences({ book, chapter, verse });
     }
