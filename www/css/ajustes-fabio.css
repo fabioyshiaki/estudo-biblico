@@ -2013,3 +2013,17 @@ html[data-theme] body .dict-entry-license summary {
 }
 html[data-theme] body .dict-license-toggle { flex-shrink: 0; }
 html[data-theme] body .dict-entry-license p { color: var(--text-muted); font-size: 12.5px; }
+
+
+/* Rodada 3, proposta 4: capa sem título cortado, progresso só de quem
+   começou e ações do livro com alvo confortável e nome no menu. */
+html[data-theme] body .lib-cover-ph-title {
+  overflow-wrap: anywhere; word-break: break-word; hyphens: auto;
+  -webkit-line-clamp: 6;
+}
+html[data-theme] body .lib-cover-tile-title {
+  overflow-wrap: anywhere; -webkit-line-clamp: 3;
+}
+html[data-theme] body .lib-shelf-title { overflow-wrap: anywhere; }
+html[data-theme] body .lib-quick-btn { width: 44px; height: 44px; opacity: 0.85; }
+html[data-theme] body .lib-shelf-more { min-width: 44px; min-height: 44px; }

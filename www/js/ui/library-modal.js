@@ -1467,12 +1467,16 @@ function openBookQuickMenu(book, anchorEl) {
       <div class="lib-menu-backdrop" id="lib-menu-backdrop"></div>
       <div class="lib-popover-panel" style="top:${topPx}px;left:${leftPx}px;width:${menuW}px;padding:6px 0;">
         <div class="lib-pop-section" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(book.title || book.fileName)}</div>
+        <button type="button" class="lib-pop-item" id="lib-bm-open">
+          <span>Abrir</span>
+          <span>&#9656;</span>
+        </button>
         <button type="button" class="lib-pop-item" id="lib-bm-cover">
           <span>Trocar de capa</span>
           <span>&#9656;</span>
         </button>
         <button type="button" class="lib-pop-item" id="lib-bm-edit">
-          <span>Organizar / Editar livro</span>
+          <span>Detalhes e organização</span>
           <span>${renderUiIcon('settings', { size: 15 })}</span>
         </button>
         <button type="button" class="lib-pop-item" id="lib-bm-mysword">
@@ -1507,6 +1511,11 @@ function openBookQuickMenu(book, anchorEl) {
     `;
 
     menuHostEl.querySelector('#lib-menu-backdrop')?.addEventListener('click', closeMenus);
+
+    menuHostEl.querySelector('#lib-bm-open')?.addEventListener('click', () => {
+      closeMenus();
+      openBookInReader(book);
+    });
 
     menuHostEl.querySelector('#lib-bm-cover')?.addEventListener('click', () => {
       closeMenus();
@@ -2551,9 +2560,10 @@ function openBookQuickMenu(book, anchorEl) {
         </button>
         <div class="lib-cover-tile-meta">
           <span class="lib-cover-tile-title" data-open-book-idx="${idx}">${escapeHtml(b.title)}</span>
+          ${Number(b.progressPct) > 0 ? `<div class="lib-shelf-progress-bar"><div class="lib-shelf-progress-fill" style="width:${Math.min(100, Math.round(Number(b.progressPct)))}%;"></div></div><span class="lib-shelf-progress-pct">${Math.min(100, Math.round(Number(b.progressPct)))}% lido</span>` : ''}
           <div class="lib-cover-tile-bar">
             ${buildQuickActionsHtml(b, idx)}
-            <button type="button" class="lib-shelf-more" data-edit-book-idx="${idx}" title="Opções do livro" aria-label="Opções do livro" style="width:24px;height:24px;margin:0;">
+            <button type="button" class="lib-shelf-more" data-edit-book-idx="${idx}" title="Opções do livro" aria-label="Opções do livro" style="width:44px;height:44px;margin:0;">
               ${renderUiIcon('more', { size: 14 })}
             </button>
           </div>
@@ -2605,10 +2615,10 @@ function openBookQuickMenu(book, anchorEl) {
 
           <div class="lib-shelf-footer-row">
             ${buildQuickActionsHtml(b, idx)}
-            <div class="lib-shelf-progress-bar">
+            ${pct > 0 ? `<div class="lib-shelf-progress-bar">
               <div class="lib-shelf-progress-fill" style="width:${pct}%;"></div>
             </div>
-            <span class="lib-shelf-progress-pct">${pct}%</span>
+            <span class="lib-shelf-progress-pct">${pct}% lido</span>` : ''}
           </div>
         </div>
       </article>
