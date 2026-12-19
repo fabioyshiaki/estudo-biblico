@@ -10,7 +10,8 @@ import {
 } from './store.js';
 import { eventBus, EVENTS } from './events.js';
 import { getBookName, getBookAbbr, formatReference, isDeuterocanonicalBook } from './canon.js';
-import { appLogger } from './logger.js';
+import { appLogger, registerDiagnosticProvider } from './logger.js';
+import { escapeHtml, normalizeAsciiFold as normalizeAscii } from './html-utils.js';
 import { attachHorizontalSwipeNavigation } from './swipe-gestures.js';
 import {
   initGlobalBibleRefs,
@@ -55,7 +56,8 @@ import { clearDictionaryLookupCache } from '../formats/dictionary-lookup.js';
 import { clearBibleSearchCache } from '../formats/bible-search.js';
 import { clearUnifiedDictSearchCache } from '../formats/dictionary-search.js';
 import { clearCommentarySearchCache } from '../formats/commentary-search.js';
-import { clearMapServiceCache } from '../formats/map-service.js';
+import { clearMapServiceCache, isTocTitle, loadMapMarkersForChapter, isMapReaderAvailable, listAllVisualModules } from '../formats/map-service.js';
+import { isOfflineCacheSupported, getOfflineCacheStats } from '../formats/offline-cache.js';
 import { clearAnalyticsCache } from '../formats/analytics-service.js';
 import { clearMaculaCache } from '../formats/macula-service.js';
 import { clearSacrificesCache } from '../formats/sacrifices-service.js';
@@ -73,6 +75,7 @@ import {
   getGeoLayersStats
 } from '../formats/geo-layers-service.js';
 import {
+  clearAerialOfflineCache,
   ensureAerialPhotosLoaded,
   getAerialPhotosStats
 } from '../formats/aerial-photos-service.js';
@@ -215,7 +218,8 @@ import {
   openFootnoteModal,
   openModalShell,
   closeModal,
-  setModalAiQuickHandler
+  setModalAiQuickHandler,
+  registerBibleNavigationLoader
 } from '../ui/nav-modal.js';
 import { openSettingsModal } from '../ui/sources-modal.js';
 import {
@@ -249,6 +253,79 @@ import { runStartupPreflight, hideSplash } from './preflight.js';
 import { scheduleAppUpdateCheck } from './app-update.js';
 
 appLogger.installGlobalHandlers();
+
+// Lote A19: registro dos provedores de diagnóstico do logger e do
+// carregador de livros/capítulos do nav-modal (quebra dos ciclos
+// logger <-> serviços e nav-modal <-> reader-view). As verificações
+// abaixo são as mesmas que o logger executava importando os serviços.
+registerBibleNavigationLoader({ loadBooksForBible, loadChaptersForBible });
+registerDiagnosticProvider('aerial', async () => {
+  const hasExports = typeof clearAerialOfflineCache === 'function' &&
+    typeof ensureAerialPhotosLoaded === 'function' &&
+    typeof getAerialPhotosStats === 'function';
+  if (hasExports) await ensureAerialPhotosLoaded();
+  const st = hasExports ? getAerialPhotosStats() : null;
+  const ok = Boolean(hasExports && st && st.loaded && st.totalPlates > 0);
+  return {
+    id: 'aerial',
+    label: 'Fotos Aéreas 1925',
+    ok,
+    detail: ok ? `${st.totalPlates} pranchas carregadas` : 'Catálogo ou exportação indisponível'
+  };
+});
+registerDiagnosticProvider('offline_cache', async () => {
+  const supported = isOfflineCacheSupported();
+  const stats = supported ? await getOfflineCacheStats() : null;
+  const ok = Boolean(supported && stats && stats.supported);
+  return {
+    id: 'offline_cache',
+    label: 'Armazenamento Offline (IndexedDB)',
+    ok,
+    detail: ok ? `${stats.count} item(ns) • ${stats.formattedTotal}` : 'Indisponível'
+  };
+});
+registerDiagnosticProvider('geo', async () => {
+  await Promise.all([ensureBiblePlacesLoaded(), ensureAllGeoLayersLoaded()]);
+  const pSt = getBiblePlacesStats();
+  const gSt = getGeoLayersStats();
+  const ok = Boolean(pSt && pSt.totalPlaces > 0 && gSt && gSt.journeysCount > 0);
+  return {
+    id: 'geo',
+    label: 'Atlas (Locais e Camadas GeoJSON)',
+    ok,
+    detail: ok ? `${pSt.totalPlaces} locais • ${gSt.journeysCount} rotas • ${gSt.waterBodiesCount} água` : 'Base incompleta'
+  };
+});
+registerDiagnosticProvider('maps', async () => {
+  const hasFilter = typeof isTocTitle === 'function' && typeof loadMapMarkersForChapter === 'function';
+  let visualCount = 0;
+  if (isMapReaderAvailable()) {
+    const listed = await listAllVisualModules({ forceRefresh: false });
+    visualCount = Array.isArray(listed && listed.modules) ? listed.modules.length : 0;
+  }
+  return {
+    id: 'maps',
+    label: 'Serviço de Mapas e Sobreposições',
+    ok: hasFilter,
+    detail: hasFilter ? `${visualCount} módulo(s) visual(is)` : 'Serviço incompleto'
+  };
+});
+registerDiagnosticProvider('study_bases', async () => {
+  const pInfo = getPeopleDatasetInfo();
+  const eInfo = getEventsDatasetInfo();
+  const xInfo = getXrefDatasetInfo();
+  const ok = Boolean(
+    (pInfo && pInfo.count > 0) &&
+    (eInfo && eInfo.loaded) &&
+    (xInfo && xInfo.loaded)
+  );
+  return {
+    id: 'study_bases',
+    label: 'Pessoas, Eventos e Referências',
+    ok,
+    detail: ok ? `${pInfo.count} pessoas • ${eInfo.count} eventos • ${xInfo.totalLinks} refs` : 'Carregando ou indisponível'
+  };
+});
 initGlobalSplitScreen();
 
 const EXEGESIS_WS_FLAG_KEY = 'estudo_biblico_ws_exegesis_active_v1';
@@ -423,22 +500,6 @@ function closeTransientUi() {
   closeWordActionPopover();
   closeVerseActionsMenu();
   hideSelectionActionBar();
-}
-
-function escapeHtml(str) {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function normalizeAscii(str) {
-  return String(str || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim();
 }
 
 function formatCompactRef(bookId, chapter, verse = 1) {

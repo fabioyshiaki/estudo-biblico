@@ -8,6 +8,23 @@ const CURRENT_SESSION_ID = `${Date.now().toString(36)}_${Math.random().toString(
 let memoryLogs = loadFromStorage();
 let globalsInstalled = false;
 let contextProvider = null;
+// Lote A19: provedores de diagnóstico registrados por quem conhece os
+// serviços (app.js). O logger não importa formats/* (nem estático nem
+// dinâmico), quebrando os ciclos logger <-> serviços.
+const diagnosticProviders = new Map();
+
+/**
+ * Registra um provedor de verificação de saúde.
+ * Entrada: nome estável (id da verificação) e função (pode ser async)
+ * devolvendo { id, label, ok, detail } ou lista dessas verificações.
+ * Saída: nenhuma. Erro do provedor vira verificação reprovada com o
+ * detalhe em pt-BR, nunca exceção para quem chamou.
+ */
+export function registerDiagnosticProvider(name, fn) {
+  const key = String(name || '').trim();
+  if (!key || typeof fn !== 'function') return;
+  diagnosticProviders.set(key, fn);
+}
 let lastDiagnosticResult = null;
 
 function readRawBuildInfo() {
@@ -257,108 +274,25 @@ async function runLiveHealthChecks() {
     checks.push({ id: 'boot', label: 'Inicialização e módulo principal', ok: false, detail: err.message || String(err) });
   }
 
-  // 2. Fotos Aéreas 1925 (verifica exports e catálogo)
-  try {
-    const aerialMod = await import('../formats/aerial-photos-service.js');
-    const hasExports = typeof aerialMod.clearAerialOfflineCache === 'function' &&
-      typeof aerialMod.ensureAerialPhotosLoaded === 'function' &&
-      typeof aerialMod.getAerialPhotosStats === 'function';
-    if (hasExports) {
-      await aerialMod.ensureAerialPhotosLoaded();
+  // 2+. Verificações dos serviços, registradas por app.js via
+  // registerDiagnosticProvider (lote A19). Sem provedor registrado, só a
+  // verificação de inicialização roda — e nada é podado com base em
+  // serviço não verificado (checkById fica sem a chave).
+  for (const [name, provider] of diagnosticProviders) {
+    try {
+      const result = await provider();
+      const list = Array.isArray(result) ? result : [result];
+      for (const check of list) {
+        if (check && typeof check === 'object' && check.id) checks.push(check);
+      }
+    } catch (err) {
+      checks.push({
+        id: name,
+        label: name,
+        ok: false,
+        detail: err && err.message ? err.message : String(err)
+      });
     }
-    const st = hasExports ? aerialMod.getAerialPhotosStats() : null;
-    const ok = Boolean(hasExports && st && st.loaded && st.totalPlates > 0);
-    checks.push({
-      id: 'aerial',
-      label: 'Fotos Aéreas 1925',
-      ok,
-      detail: ok ? `${st.totalPlates} pranchas carregadas` : 'Catálogo ou exportação indisponível'
-    });
-  } catch (err) {
-    checks.push({ id: 'aerial', label: 'Fotos Aéreas 1925', ok: false, detail: err.message || String(err) });
-  }
-
-  // 3. Cache Offline (IndexedDB)
-  try {
-    const cacheMod = await import('../formats/offline-cache.js');
-    const supported = typeof cacheMod.isOfflineCacheSupported === 'function' && cacheMod.isOfflineCacheSupported();
-    const stats = supported ? await cacheMod.getOfflineCacheStats() : null;
-    const ok = Boolean(supported && stats && stats.supported);
-    checks.push({
-      id: 'offline_cache',
-      label: 'Armazenamento Offline (IndexedDB)',
-      ok,
-      detail: ok ? `${stats.count} item(ns) • ${stats.formattedTotal}` : 'Indisponível'
-    });
-  } catch (err) {
-    checks.push({ id: 'offline_cache', label: 'Armazenamento Offline (IndexedDB)', ok: false, detail: err.message || String(err) });
-  }
-
-  // 4. Locais e Camadas GeoJSON
-  try {
-    const [gazMod, geoMod] = await Promise.all([
-      import('../formats/map-gazetteer.js'),
-      import('../formats/geo-layers-service.js')
-    ]);
-    await Promise.all([
-      gazMod.ensureBiblePlacesLoaded(),
-      geoMod.ensureAllGeoLayersLoaded()
-    ]);
-    const pSt = gazMod.getBiblePlacesStats();
-    const gSt = geoMod.getGeoLayersStats();
-    const ok = Boolean(pSt && pSt.totalPlaces > 0 && gSt && gSt.journeysCount > 0);
-    checks.push({
-      id: 'geo',
-      label: 'Atlas (Locais e Camadas GeoJSON)',
-      ok,
-      detail: ok ? `${pSt.totalPlaces} locais • ${gSt.journeysCount} rotas • ${gSt.waterBodiesCount} água` : 'Base incompleta'
-    });
-  } catch (err) {
-    checks.push({ id: 'geo', label: 'Atlas (Locais e Camadas GeoJSON)', ok: false, detail: err.message || String(err) });
-  }
-
-  // 5. Serviço de Mapas e Módulos Visuais
-  try {
-    const mapMod = await import('../formats/map-service.js');
-    const hasFilter = typeof mapMod.isTocTitle === 'function' && typeof mapMod.loadMapMarkersForChapter === 'function';
-    let visualCount = 0;
-    if (typeof mapMod.isMapReaderAvailable === 'function' && mapMod.isMapReaderAvailable()) {
-      const listed = await mapMod.listAllVisualModules({ forceRefresh: false });
-      visualCount = Array.isArray(listed && listed.modules) ? listed.modules.length : 0;
-    }
-    checks.push({
-      id: 'maps',
-      label: 'Serviço de Mapas e Sobreposições',
-      ok: hasFilter,
-      detail: hasFilter ? `${visualCount} módulo(s) visual(is)` : 'Serviço incompleto'
-    });
-  } catch (err) {
-    checks.push({ id: 'maps', label: 'Serviço de Mapas e Sobreposições', ok: false, detail: err.message || String(err) });
-  }
-
-  // 6. Bases de Estudo (Pessoas, Eventos e Referências Cruzadas)
-  try {
-    const [pplMod, evMod, xrMod] = await Promise.all([
-      import('../formats/people-service.js'),
-      import('../formats/events-service.js'),
-      import('../formats/xref-service.js')
-    ]);
-    const pInfo = pplMod.getPeopleDatasetInfo();
-    const eInfo = evMod.getEventsDatasetInfo();
-    const xInfo = xrMod.getXrefDatasetInfo();
-    const ok = Boolean(
-      (pInfo && pInfo.count > 0) &&
-      (eInfo && eInfo.loaded) &&
-      (xInfo && xInfo.loaded)
-    );
-    checks.push({
-      id: 'study_bases',
-      label: 'Pessoas, Eventos e Referências',
-      ok,
-      detail: ok ? `${pInfo.count} pessoas • ${eInfo.count} eventos • ${xInfo.totalLinks} refs` : 'Carregando ou indisponível'
-    });
-  } catch (err) {
-    checks.push({ id: 'study_bases', label: 'Pessoas, Eventos e Referências', ok: false, detail: err.message || String(err) });
   }
 
   return checks;
@@ -452,6 +386,8 @@ if (typeof window !== 'undefined') {
 }
 
 export const appLogger = {
+  registerDiagnosticProvider,
+
   setContextProvider(fn) {
     contextProvider = typeof fn === 'function' ? fn : null;
   },

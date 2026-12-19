@@ -1,4 +1,5 @@
 import { store } from '../core/store.js';
+import { escapeHtml } from '../core/html-utils.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import {
   getBookName,
@@ -226,14 +227,6 @@ function ensureShebanqActionStyles() {
 
 function stripHebrewMarks(str) {
   return String(str || '').replace(/[\u0591-\u05C7]/g, '').trim();
-}
-
-function escapeHtml(str) {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 function formatCompactRef(bookId, chapter, verse = 0) {

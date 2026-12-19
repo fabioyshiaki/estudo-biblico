@@ -11,7 +11,28 @@ import {
 import { getAdapterForModule } from '../formats/format-registry.js';
 import { myswordCommentaryAdapter } from '../formats/mysword-commentary.js';
 import { isWikipediaModule } from '../formats/wikipedia-service.js';
-import { loadBooksForBible, loadChaptersForBible } from './reader-view.js';
+import { escapeHtml, normalizeAsciiFold as normalizeSearch } from '../core/html-utils.js';
+
+// Lote A19: quebra do ciclo nav-modal <-> reader-view. Quem conhece o
+// leitor (app.js) registra o carregador de livros/capítulos; sem registro
+// (entrada fora do app), o import dinâmico preserva o comportamento.
+let bibleNavigationLoader = null;
+export function registerBibleNavigationLoader(loader) {
+  if (loader && typeof loader.loadBooksForBible === 'function'
+      && typeof loader.loadChaptersForBible === 'function') {
+    bibleNavigationLoader = loader;
+  }
+}
+async function loadBooksForBible(bible) {
+  if (bibleNavigationLoader) return bibleNavigationLoader.loadBooksForBible(bible);
+  const mod = await import('./reader-view.js');
+  return mod.loadBooksForBible(bible);
+}
+async function loadChaptersForBible(bible, bookId) {
+  if (bibleNavigationLoader) return bibleNavigationLoader.loadChaptersForBible(bible, bookId);
+  const mod = await import('./reader-view.js');
+  return mod.loadChaptersForBible(bible, bookId);
+}
 import {
   normalizeLookupTerm,
   normalizeDictSearchOptions
@@ -214,22 +235,6 @@ function ensureNavModalStyles() {
       flex-shrink: 0;
     }
   `;
-}
-
-function escapeHtml(str) {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function normalizeSearch(str) {
-  return String(str || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim();
 }
 
 function matchesModuleQuery(mod, terms) {
