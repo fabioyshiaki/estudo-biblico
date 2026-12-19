@@ -44,20 +44,38 @@ export function mountExegesisTranslationQuestionsView({
 } = {}) {
   if (!containerEl) return { destroy() {}, refresh() {}, navigateTo() {} };
   ensureEvidenceUiStyles();
+  // EE-2: só restaura resultado/rascunho se o alvo é o mesmo
+  // versículo; voltar à tela não pode apagar a decisão digitada.
+  const incomingKey = `${Number(book) || 1}:${Number(chapter) || 1}:${Number(verse) || 1}`;
+  const restorePreserved = Boolean(preserved.result && preserved.targetKey === incomingKey);
   const state = {
     book: Number(book) || 1,
     chapter: Number(chapter) || 1,
     verse: Number(verse) || 1,
-    busy: false, error: '', errorDetail: '', result: preserved.result || null,
-    index: preserved.index || 0, decision: preserved.decision || '', justification: preserved.justification || '',
+    busy: false, error: '', errorDetail: '',
+    result: restorePreserved ? preserved.result : null,
+    index: restorePreserved ? (preserved.index || 0) : 0,
+    decision: restorePreserved ? (preserved.decision || '') : '',
+    justification: restorePreserved ? (preserved.justification || '') : '',
     saving: false, savedMessage: '', saveError: '',
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY),
     comparisonLabel: getComparisonBibleLabel(SCOPE_KEY),
-    extraPaths: new Set(),
+    extraPaths: new Set(preserved.extraPaths || []),
     verseTexts: new Map(), verseLoading: new Set()
   };
   let destroyed = false;
   let runSeq = 0;
+  let firstRender = true;
+
+  function preserve() {
+    Object.assign(preserved, {
+      targetKey: `${state.book}:${state.chapter}:${state.verse}`,
+      result: state.result, index: state.index,
+      decision: state.decision, justification: state.justification,
+      extraPaths: [...state.extraPaths],
+      scrollTop: captureEvScroll(containerEl)
+    });
+  }
 
   async function run() {
     const seq = ++runSeq;
@@ -76,6 +94,7 @@ export function mountExegesisTranslationQuestionsView({
       state.index = 0;
       state.decision = '';
       state.justification = '';
+      preserved.targetKey = `${state.book}:${state.chapter}:${state.verse}`;
     } catch (err) {
       if (destroyed || seq !== runSeq) return;
       state.result = null;
@@ -235,7 +254,7 @@ export function mountExegesisTranslationQuestionsView({
             placeholder="Por que esta decisão, com a evidência acima">${esc(state.justification)}</textarea></label>
         <div class="ev-row">
           <button type="button" class="ev-btn" data-tq-save="1" ${state.saving ? 'disabled' : ''}>
-            ${state.saving ? 'Salvando…' : 'Salvar decisão no Editor de Texto'}</button>
+            ${state.saving ? 'Salvando…' : 'Salvar decisão em Notas/Estudo'}</button>
         </div>
         ${state.savedMessage ? `<p class="ev-note">${esc(state.savedMessage)}</p>` : ''}
         ${state.saveError ? renderStatusBox({
@@ -265,11 +284,13 @@ export function mountExegesisTranslationQuestionsView({
 
   function render() {
     if (destroyed) return;
-    const prevScrollTop = captureEvScroll(containerEl);
+    const prevScrollTop = firstRender && restorePreserved && preserved.scrollTop > 0
+      ? preserved.scrollTop : captureEvScroll(containerEl);
+    firstRender = false;
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
               ${controlsHtml()}
-        <p class="ev-intro">Evidência primeiro, decisão depois — e nenhuma pergunta inventada.</p>
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Evidência primeiro, decisão depois — e nenhuma pergunta inventada.</p></details>
+        <p class="ev-intro">Perguntas reais de tradução deste versículo, com a evidência antes da decisão.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Como usar: confira as formas no Texto Original e como as versões instaladas resolveram o versículo, depois registre decisão e justificativa. Fontes: notas unfoldingWord e observações HOTTP dos módulos instalados; nenhuma pergunta é inventada.</p></details>
       
       ${bodyHtml()}
     </div>`;
@@ -302,18 +323,21 @@ export function mountExegesisTranslationQuestionsView({
     containerEl.querySelector('[data-tq-prev]')?.addEventListener('click', () => {
       state.index = Math.max(0, state.index - 1);
       state.savedMessage = '';
+      preserve();
       render();
     });
     containerEl.querySelector('[data-tq-next]')?.addEventListener('click', () => {
       const total = state.result ? state.result.questions.length : 0;
       state.index = Math.min(total - 1, state.index + 1);
       state.savedMessage = '';
+      preserve();
       render();
     });
     containerEl.querySelectorAll('[data-tq-goto]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.index = Number(btn.getAttribute('data-tq-goto')) || 0;
         state.savedMessage = '';
+        preserve();
         render();
       });
     });
@@ -322,6 +346,7 @@ export function mountExegesisTranslationQuestionsView({
         const path = btn.getAttribute('data-tq-extra') || '';
         if (state.extraPaths.has(path)) state.extraPaths.delete(path);
         else state.extraPaths.add(path);
+        preserve();
         render();
       });
     });
@@ -341,9 +366,11 @@ export function mountExegesisTranslationQuestionsView({
     });
     containerEl.querySelector('[data-tq-decision]')?.addEventListener('input', (ev) => {
       state.decision = ev.target.value;
+      preserve();
     });
     containerEl.querySelector('[data-tq-justification]')?.addEventListener('input', (ev) => {
       state.justification = ev.target.value;
+      preserve();
     });
     containerEl.querySelector('[data-tq-save]')?.addEventListener('click', async () => {
       const result = state.result;
@@ -386,9 +413,9 @@ export function mountExegesisTranslationQuestionsView({
   }
 
   render();
-  run();
+  if (!restorePreserved) run();
   return {
-    destroy() { Object.assign(preserved, { result: state.result, index: state.index, decision: state.decision, justification: state.justification }); destroyed = true; runSeq += 1; },
+    destroy() { preserve(); destroyed = true; runSeq += 1; },
     refresh() { render(); },
     getTopbarInfo() { return {}; },
     navigateTo(nextBook, nextChapter, nextVerse = 1) {

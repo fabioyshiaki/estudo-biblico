@@ -53,20 +53,36 @@ export function mountExegesisWordplayView({
 } = {}) {
   if (!containerEl) return { destroy() {}, refresh() {}, navigateTo() {} };
   ensureEvidenceUiStyles();
+  // A análise é do capítulo inteiro: o alvo preservado é
+  // livro:capítulo (o versículo é só a âncora de entrada).
+  const incomingKey = `${Number(book) || 23}:${Number(chapter) || 1}`;
+  const restorePreserved = Boolean(preserved.result && preserved.targetKey === incomingKey);
   const state = {
     book: Number(book) || 23,
     chapter: Number(chapter) || 1,
     verse: Number(verse) || 1,
     filter: preserved.filter || 'todas',
-    busy: false, error: '', errorDetail: '', result: preserved.result || null,
-    visible: PAGE_SIZE,
-    openGroups: new Set(preserved.openGroups || []),
+    busy: false, error: '', errorDetail: '',
+    result: restorePreserved ? preserved.result : null,
+    visible: restorePreserved ? (preserved.visible || PAGE_SIZE) : PAGE_SIZE,
+    openGroups: new Set(restorePreserved ? (preserved.openGroups || []) : []),
     chapterTexts: new Map(),
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY),
     comparisonLabel: getComparisonBibleLabel(SCOPE_KEY)
   };
   let destroyed = false;
   let runSeq = 0;
+  let firstRender = true;
+
+  function preserve() {
+    Object.assign(preserved, {
+      targetKey: `${state.book}:${state.chapter}`,
+      book: state.book, chapter: state.chapter, verse: state.verse,
+      filter: state.filter, result: state.result,
+      openGroups: [...state.openGroups], visible: state.visible,
+      scrollTop: captureEvScroll(containerEl)
+    });
+  }
 
   async function loadChapterTexts() {
     if (!state.comparisonPath) { state.chapterTexts = new Map(); return; }
@@ -92,6 +108,7 @@ export function mountExegesisWordplayView({
       const result = await analyzeChapterWordplay(state.book, state.chapter);
       if (destroyed || seq !== runSeq) return;
       state.result = result;
+      preserved.targetKey = `${state.book}:${state.chapter}`;
       loadChapterTexts();
     } catch (err) {
       if (destroyed || seq !== runSeq) return;
@@ -249,7 +266,9 @@ export function mountExegesisWordplayView({
 
   function render() {
     if (destroyed) return;
-    const prevScrollTop = captureEvScroll(containerEl);
+    const prevScrollTop = firstRender && restorePreserved && preserved.scrollTop > 0
+      ? preserved.scrollTop : captureEvScroll(containerEl);
+    firstRender = false;
     captureOpenGroups();
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:14px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
               ${controlsHtml()}
@@ -271,6 +290,7 @@ export function mountExegesisWordplayView({
       btn.addEventListener('click', () => {
         state.filter = btn.getAttribute('data-wp-filter');
         state.visible = PAGE_SIZE;
+        preserve();
         render();
       });
     });
@@ -288,6 +308,7 @@ export function mountExegesisWordplayView({
         const id = details.getAttribute('data-wp-details');
         if (details.open) state.openGroups.add(id);
         else state.openGroups.delete(id);
+        preserve();
       });
     });
     const sentinel = containerEl.querySelector('#wp-sentinel');
@@ -300,10 +321,11 @@ export function mountExegesisWordplayView({
   }
 
   render();
-  runSearch();
+  if (restorePreserved) loadChapterTexts();
+  else runSearch();
 
   return {
-    destroy() { Object.assign(preserved, { filter: state.filter, result: state.result, openGroups: [...state.openGroups] }); destroyed = true; runSeq += 1; },
+    destroy() { preserve(); destroyed = true; runSeq += 1; },
     refresh() { runSearch(); },
     getTopbarInfo() { return {}; },
     navigateTo(nextBook, nextChapter, nextVerse = 1) {

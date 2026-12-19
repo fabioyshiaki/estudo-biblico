@@ -110,18 +110,33 @@ export function mountExegesisSyntaxPunctuationView({
 } = {}) {
   if (!containerEl) return { destroy() {}, refresh() {}, navigateTo() {} };
   ensureEvidenceUiStyles();
+  const incomingKey = `${Number(book) || 45}:${Number(chapter) || 1}:${Number(verse) || 1}`;
+  const restorePreserved = Boolean(preserved.result && preserved.targetKey === incomingKey);
   const state = {
     book: Number(book) || 45,
     chapter: Number(chapter) || 1,
     verse: Number(verse) || 1,
-    busy: false, error: '', errorDetail: '', result: preserved.result || null,
-    selectedId: preserved.selectedId || '', compareId: preserved.compareId || '', compareMode: Boolean(preserved.compareMode),
+    busy: false, error: '', errorDetail: '',
+    result: restorePreserved ? preserved.result : null,
+    selectedId: restorePreserved ? (preserved.selectedId || '') : '',
+    compareId: restorePreserved ? (preserved.compareId || '') : '',
+    compareMode: restorePreserved && Boolean(preserved.compareMode),
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY),
     comparisonLabel: getComparisonBibleLabel(SCOPE_KEY),
     verseText: null
   };
   let destroyed = false;
   let runSeq = 0;
+  let firstRender = true;
+
+  function preserve() {
+    Object.assign(preserved, {
+      targetKey: `${state.book}:${state.chapter}:${state.verse}`,
+      result: state.result, selectedId: state.selectedId,
+      compareId: state.compareId, compareMode: state.compareMode,
+      scrollTop: captureEvScroll(containerEl)
+    });
+  }
 
   async function loadVerseText() {
     state.verseText = null;
@@ -152,6 +167,7 @@ export function mountExegesisSyntaxPunctuationView({
       const second = result.options.find((o) => o.id !== state.selectedId);
       state.compareId = second ? second.id : '';
       state.compareMode = false;
+      preserved.targetKey = `${state.book}:${state.chapter}:${state.verse}`;
     } catch (err) {
       if (destroyed || seq !== runSeq) return;
       state.result = null;
@@ -318,11 +334,13 @@ export function mountExegesisSyntaxPunctuationView({
 
   function render() {
     if (destroyed) return;
-    const prevScrollTop = captureEvScroll(containerEl);
+    const prevScrollTop = firstRender && restorePreserved && preserved.scrollTop > 0
+      ? preserved.scrollTop : captureEvScroll(containerEl);
+    firstRender = false;
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
               ${controlsHtml()}
-        <p class="ev-intro">A árvore muda quando muda a pontuação ou a variante.</p>
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">A árvore muda quando muda a pontuação ou a variante.
+        <p class="ev-intro">Pontuações e variantes que mudam a leitura e a árvore do versículo.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Como usar: escolha uma opção de pontuação e, se quiser, compare com outra lado a lado.
           ${renderEvidenceBadge('Fato')} origem da pontuação · ${renderEvidenceBadge('Modelo')} árvore redesenhada ·
           ${renderEvidenceBadge('Inferência')} consequência da leitura.</p></details>
       
@@ -362,16 +380,19 @@ export function mountExegesisSyntaxPunctuationView({
           const other = state.result.options.find((o) => o.id !== state.selectedId);
           state.compareId = other ? other.id : '';
         }
+        preserve();
         render();
       });
     });
     containerEl.querySelector('[data-sp-compare]')?.addEventListener('click', () => {
       state.compareMode = !state.compareMode;
+      preserve();
       render();
     });
     containerEl.querySelectorAll('[data-sp-compare-option]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.compareId = btn.getAttribute('data-sp-compare-option') || '';
+        preserve();
         render();
       });
     });
@@ -387,10 +408,11 @@ export function mountExegesisSyntaxPunctuationView({
   }
 
   render();
-  run();
+  if (restorePreserved) loadVerseText();
+  else run();
 
   return {
-    destroy() { Object.assign(preserved, { result: state.result, selectedId: state.selectedId, compareId: state.compareId, compareMode: state.compareMode }); destroyed = true; runSeq += 1; },
+    destroy() { preserve(); destroyed = true; runSeq += 1; },
     refresh() { render(); },
     getTopbarInfo() { return {}; },
     navigateTo(nextBook, nextChapter, nextVerse = 1) {

@@ -51,14 +51,18 @@ export function mountExegesisWordBiographyView({
 } = {}) {
   if (!containerEl) return { destroy() {}, refresh() {}, navigateTo() {} };
   ensureEvidenceUiStyles();
+  const incomingKey = `${normalizeStrong(strong) || 'H2617'}|${String(lemma || '')}`;
+  const restorePreserved = Boolean(preserved.result && preserved.targetKey === incomingKey);
   const state = {
     strong: normalizeStrong(strong) || 'H2617',
     lemma: String(lemma || ''),
     book: Number(book) || 19,
     chapter: Number(chapter) || 1,
     verse: Number(verse) || 1,
-    busy: false, error: '', errorDetail: '', result: preserved.result || null,
-    bookFilter: preserved.bookFilter || 0, visible: PAGE_SIZE,
+    busy: false, error: '', errorDetail: '',
+    result: restorePreserved ? preserved.result : null,
+    bookFilter: restorePreserved ? (preserved.bookFilter || 0) : 0,
+    visible: restorePreserved ? (preserved.visible || PAGE_SIZE) : PAGE_SIZE,
     groups: null, groupsLoading: false,
     catena: null, catenaLoading: false, catenaError: '',
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY),
@@ -67,6 +71,18 @@ export function mountExegesisWordBiographyView({
   };
   let destroyed = false;
   let runSeq = 0;
+  let firstRender = true;
+
+  function preserve() {
+    Object.assign(preserved, {
+      targetKey: `${state.strong}|${state.lemma}`,
+      strong: state.strong, lemma: state.lemma,
+      book: state.book, chapter: state.chapter, verse: state.verse,
+      result: state.result, bookFilter: state.bookFilter,
+      visible: state.visible,
+      scrollTop: captureEvScroll(containerEl)
+    });
+  }
 
   async function run() {
     const seq = ++runSeq;
@@ -85,6 +101,7 @@ export function mountExegesisWordBiographyView({
       state.result = result;
       state.bookFilter = 0;
       state.visible = PAGE_SIZE;
+      preserved.targetKey = `${state.strong}|${state.lemma}`;
     } catch (err) {
       if (destroyed || seq !== runSeq) return;
       state.result = null;
@@ -346,11 +363,13 @@ export function mountExegesisWordBiographyView({
 
   function render() {
     if (destroyed) return;
-    const prevScrollTop = captureEvScroll(containerEl);
+    const prevScrollTop = firstRender && restorePreserved && preserved.scrollTop > 0
+      ? preserved.scrollTop : captureEvScroll(containerEl);
+    firstRender = false;
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
               ${controlsHtml()}
-        <p class="ev-intro">A vida da palavra na Bíblia inteira, ocorrência por ocorrência.</p>
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">A vida da palavra na Bíblia inteira, ocorrência por ocorrência.</p></details>
+        <p class="ev-intro">Ocorrências, formas e sentidos da palavra ao longo da Bíblia.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Como usar: informe o código Strong ou o lema, filtre as ocorrências por livro e abra os grupos e a Catena quando quiser aprofundar. Fontes: Texto Original e módulos instalados indicados no rodapé.</p></details>
       
       ${bodyHtml()}
     </div>`;
@@ -383,6 +402,7 @@ export function mountExegesisWordBiographyView({
       btn.addEventListener('click', () => {
         state.bookFilter = Number(btn.getAttribute('data-wb-book')) || 0;
         state.visible = PAGE_SIZE;
+        preserve();
         render();
       });
     });
@@ -405,6 +425,7 @@ export function mountExegesisWordBiographyView({
     if (sentinel) {
       bindAutoLoadSentinel(containerEl, '#wb-sentinel', () => {
         state.visible += PAGE_SIZE;
+        preserve();
         render();
       });
     }
@@ -420,9 +441,9 @@ export function mountExegesisWordBiographyView({
   }
 
   render();
-  run();
+  if (!restorePreserved) run();
   return {
-    destroy() { Object.assign(preserved, { result: state.result, bookFilter: state.bookFilter }); destroyed = true; runSeq += 1; },
+    destroy() { preserve(); destroyed = true; runSeq += 1; },
     refresh() { render(); },
     getTopbarInfo() { return {}; },
     setWord(nextStrong, nextLemma = '') {

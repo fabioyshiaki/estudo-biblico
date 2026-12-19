@@ -60,6 +60,18 @@ export function mountExegesisConstructionsView({
 } = {}) {
   if (!containerEl) return { destroy() {}, refresh() {}, navigateTo() {} };
   ensureEvidenceUiStyles();
+  const wordKeyOf = (word, term) => {
+    const strong = String((word && word.strong) || (/^[GH]\d/i.test(String(term || '').trim()) ? String(term).trim() : '')).toUpperCase();
+    const lemma = String((word && word.lemma) || (!strong ? String(term || '').trim() : ''));
+    return (strong || lemma) ? `${strong}|${lemma}` : '';
+  };
+  const incomingWord = initialWord && (initialWord.lemma || initialWord.strong)
+    ? initialWord
+    : (sharedState && sharedState.selectedToken ? sharedState.selectedToken : null);
+  const incomingKey = incomingWord ? wordKeyOf(incomingWord, '') : (preserved.targetKey || '');
+  const restorePreserved = Boolean(preserved.result && incomingKey && preserved.targetKey
+    && (preserved.targetKey === incomingKey
+      || preserved.targetKey.split('|')[0] === incomingKey.split('|')[0]));
   const state = {
     book: Number(book) || 43,
     chapter: Number(chapter) || 1,
@@ -70,8 +82,11 @@ export function mountExegesisConstructionsView({
         ? { ...sharedState.selectedToken } : null),
     term: preserved.term || '',
     scope: preserved.scope || 'nt',
-    busy: false, error: '', errorDetail: '', result: preserved.result || null,
-    visibleByGroup: {}, openGroups: new Set(preserved.openGroups || []), compareKeys: preserved.compareKeys || [],
+    busy: false, error: '', errorDetail: '',
+    result: restorePreserved ? preserved.result : null,
+    visibleByGroup: restorePreserved ? (preserved.visibleByGroup || {}) : {},
+    openGroups: new Set(restorePreserved ? (preserved.openGroups || []) : []),
+    compareKeys: restorePreserved ? (preserved.compareKeys || []) : [],
     verseTexts: new Map(), verseLoading: new Set(),
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY),
     comparisonLabel: getComparisonBibleLabel(SCOPE_KEY)
@@ -82,6 +97,17 @@ export function mountExegesisConstructionsView({
   }
   let destroyed = false;
   let runSeq = 0;
+  let firstRender = true;
+
+  function preserve() {
+    Object.assign(preserved, {
+      targetKey: wordKeyOf(state.word, state.term),
+      term: state.term, scope: state.scope, result: state.result,
+      openGroups: [...state.openGroups], compareKeys: state.compareKeys,
+      visibleByGroup: state.visibleByGroup,
+      scrollTop: captureEvScroll(containerEl)
+    });
+  }
 
   async function loadWordFromVerse() {
     try {
@@ -125,6 +151,8 @@ export function mountExegesisConstructionsView({
       if (destroyed || seq !== runSeq) return;
       state.result = result;
       const resolved = result.resolvedVerb && result.resolvedVerb[0];
+      preserved.targetKey = wordKeyOf(
+        resolved ? { strong: resolved.strong, lemma: resolved.lemma } : state.word, state.term);
       if (resolved) {
         state.word = {
           ...(state.word || {}),
@@ -331,13 +359,14 @@ export function mountExegesisConstructionsView({
 
   function render() {
     if (destroyed) return;
-    const prevScrollTop = captureEvScroll(containerEl);
+    const prevScrollTop = firstRender && restorePreserved && preserved.scrollTop > 0
+      ? preserved.scrollTop : captureEvScroll(containerEl);
+    firstRender = false;
     captureOpenGroups();
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:14px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
               ${controlsHtml()}
-        <p class="ev-intro">Diferenças de regência registram padrões de uso da palavra; sozinhas, não provam distinção doutrinária.</p>
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Diferenças de regência registram padrões de uso da palavra;
-          sozinhas, não provam distinção doutrinária. Confira sempre os versículos de cada construção.</p></details>
+        <p class="ev-intro">Como a palavra se liga às outras: padrões de regência e de complemento no texto.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Como usar: informe o código Strong ou o lema, escolha o escopo e compare duas construções pelos versículos de cada uma. Diferenças de regência registram padrões de uso; sozinhas, não provam distinção doutrinária.</p></details>
       
       ${bodyHtml()}
     </div>`;
@@ -351,6 +380,7 @@ export function mountExegesisConstructionsView({
         const key = details.getAttribute('data-cg-details');
         if (details.open) state.openGroups.add(key);
         else state.openGroups.delete(key);
+        preserve();
       });
     });
     containerEl.querySelectorAll('[data-cg-group]').forEach((sentinel) => {
@@ -390,11 +420,13 @@ export function mountExegesisConstructionsView({
         } else {
           state.compareKeys = [...state.compareKeys, key].slice(-2);
         }
+        preserve();
         render();
       });
     });
     containerEl.querySelector('[data-cg-compare-clear]')?.addEventListener('click', () => {
       state.compareKeys = [];
+      preserve();
       render();
     });
     bindComparisonBibleSelect(containerEl, SCOPE_KEY, (path) => {
@@ -406,14 +438,16 @@ export function mountExegesisConstructionsView({
   }
 
   render();
-  (async () => {
-    if (!state.term) await loadWordFromVerse();
-    if (!destroyed && state.term) runSearch();
-    else if (!destroyed) render();
-  })();
+  if (!restorePreserved) {
+    (async () => {
+      if (!state.term) await loadWordFromVerse();
+      if (!destroyed && state.term) runSearch();
+      else if (!destroyed) render();
+    })();
+  }
 
   return {
-    destroy() { Object.assign(preserved, { term: state.term, scope: state.scope, result: state.result, openGroups: [...state.openGroups], compareKeys: state.compareKeys }); destroyed = true; runSeq += 1; },
+    destroy() { preserve(); destroyed = true; runSeq += 1; },
     refresh() { render(); },
     getTopbarInfo() { return {}; },
     async navigateTo(nextBook, nextChapter, nextVerse = 1) {
