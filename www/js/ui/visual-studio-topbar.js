@@ -51,6 +51,7 @@ export const VS_TOOLS = Object.freeze([
   { id: 'casa-cotidiano', label: 'Casa e Cotidiano', hint: 'Plantas e objetos com foto real' },
   { id: 'templo-camadas', label: 'Templo em Camadas', hint: 'Mesma escala, Ezequiel separado' },
   { id: 'hapax-exclusivos', label: 'Hapax e Exclusivos', hint: 'Palavras que só aparecem aqui' },
+  { id: 'ecos-lexicais', label: 'Ecos Lexicais', hint: 'Alusões por palavra rara' },
 ]);
 
 function escapeHtml(str) {

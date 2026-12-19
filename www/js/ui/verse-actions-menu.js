@@ -1436,6 +1436,9 @@ export async function openVerseActionsMenu({
       <button type="button" class="vam-item" data-vam-act="at-lxx-nt">
         <span>AT × LXX × NT</span>
       </button>
+      <button type="button" class="vam-item" data-vam-act="ecos-lexicais">
+        <span>Ecos lexicais</span>
+      </button>
       <button type="button" class="vam-item" data-vam-act="rede-catena">
         <span>Rede da Catena</span>
       </button>
@@ -1562,6 +1565,13 @@ export async function openVerseActionsMenu({
       openCommentariesForVerseModal({
         book, chapter, verse, refLabel, onOpenCommentary, onOpenSources
       });
+    } else if (act === 'ecos-lexicais') {
+      window.dispatchEvent(new CustomEvent('app:open-visual-studio', {
+        detail: {
+          initialTab: 'ecos-lexicais',
+          initialBook: book, initialChapter: chapter, initialVerse: verse
+        }
+      }));
     } else if (act === 'genealogia-comentarios') {
       window.dispatchEvent(new CustomEvent('app:open-visual-studio', {
         detail: {
