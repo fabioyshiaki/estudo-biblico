@@ -1610,6 +1610,7 @@ export function openMaculaVersePanel({
   onOpenConnectives = null,   // Frase e Discurso -> Laboratório de Conectivos (Item 18)
   onOpenSyntaxPunctuation = null, // Frase e Discurso -> Sintaxe e Pontuação (Item 12)
   onOpenRhetoric = null,      // Frase e Discurso -> Estúdio Visual · Estrutura Retórica (Item 20)
+  onOpenWordBiography = null, // inspetor -> Biografia da Palavra (Item 9)
   sharedState = null          // { selectedTokenIdx, selectedToken } compartilhado entre as aplicações
 } = {}) {
   const isEmbedded = Boolean(hostEl);
@@ -2988,6 +2989,7 @@ export function openMaculaVersePanel({
           ${mode === 'ocorrencias' && (tok.senseId || tok.lnCode || tok.strong) ? `<button type="button" class="mac-btn mac-btn--primary" id="mac-btn-occ">Buscar ocorrências</button>` : ''}
           ${mode === 'significado' && tok.testament === 'NT' && tok.lemma ? `<button type="button" class="mac-btn" id="mac-btn-synonyms">Sinônimos Gregos</button>` : ''}
           ${tok.lemma && typeof onOpenConstructions === 'function' ? '<button type="button" class="mac-btn" id="mac-btn-constructions">Ver construções</button>' : ''}
+          ${(tok.strong || tok.lemma) && typeof onOpenWordBiography === 'function' ? '<button type="button" class="mac-btn" id="mac-btn-word-biography">Biografia da palavra</button>' : ''}
         </div>
       </section>
 
@@ -4128,6 +4130,15 @@ export function openMaculaVersePanel({
     });
     backdrop.querySelector('#mac-btn-rhetoric')?.addEventListener('click', () => {
       if (typeof onOpenRhetoric === 'function') onOpenRhetoric();
+    });
+    backdrop.querySelector('#mac-btn-word-biography')?.addEventListener('click', () => {
+      if (!curTok || typeof onOpenWordBiography !== 'function') return;
+      syncSharedSelection();
+      onOpenWordBiography({
+        lemma: curTok.lemma, strong: curTok.strong, surface: curTok.surface,
+        translit: curTok.translit,
+        gloss: curTok.glossCombined || curTok.glossDisplay || ''
+      });
     });
     backdrop.querySelector('#mac-btn-constructions')?.addEventListener('click', () => {
       if (!curTok || typeof onOpenConstructions !== 'function') return;
