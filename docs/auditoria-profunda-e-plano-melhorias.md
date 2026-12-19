@@ -41,7 +41,7 @@
 | Ordem | Onda | Lote | Título do Lote | Camadas | Qtde Arq. | Status | Commit |
 |---:|---|---|---|---|---:|---|---|
 | 1 | **Onda 1 (P0)** | **`A1`** | Tela Dividida: eliminar loop 60ms de `resize`, isolar `store.js` e `EXEGESIS_WS_FLAG_KEY` | `state`, `ui` | 3 | `[x]` | `179a66a` |
-| 2 | **Onda 1 (P0)** | **`A2`** | Boot & Pré-voo: erro fatal acima do splash, preservar `workspace-state` e eliminar espera fixa de 42s | `state`, `ui` | 4 | `[ ]` | — |
+| 2 | **Onda 1 (P0)** | **`A2`** | Boot & Pré-voo: erro fatal acima do splash, preservar `workspace-state` e eliminar espera fixa de 42s | `state`, `ui` | 4 | `[x]` parcial* | `363e7dc` |
 | 3 | **Onda 1 (P0)** | **`A3`** | Estúdio Visual P0: mover `busca-construcao`/`realia-capitulo`, cancelar corridas ao trocar aba e destravar "Quem comenta" | `ui` | 2 | `[ ]` | — |
 | 4 | **Onda 1 (P0)** | **`A4`** | Editor de Texto P0: consertar 4 integrações quebradas, migração de "Adicionar a estudo", deep-copy e cota `localStorage`→IDB | `adapters`, `ui` | 3 | `[ ]` | — |
 | 5 | **Onda 1 (P0)** | **`A5`** | Notas & Lousa Caneta: eliminar ressurreição de notas, preservar HTML rico e corrigir flush/palma/exclusão da Lousa | `adapters`, `ui` | 4 | `[ ]` | — |
@@ -93,6 +93,7 @@
 - **Validação:** `node --check`; em headless com tela dividida ligada, confirmar 0 chamadas repetitivas a `applyLayout()` após 1s ocioso e mudança de tema no painel 1 preservada após navegar no painel 2.
 
 #### Lote `A2` — Boot & Pré-voo: Erro Fatal Visível, Memória de Workspace e Fim da Espera de 42s
+> *Parcial (19/12/2026, `363e7dc`): tudo feito EXCETO pular a navegação das telas na abertura normal da mesma versão — esse subitem conflita com a decisão vigente do Fabio de verificar tudo atrás da imagem em toda abertura e aguarda decisão dele (ver `docs/estado-atual.md`).
 - **Camadas:** `state/`, `ui/`
 - **Arquivos (4):** `www/index.html`, `www/css/base.css`, `www/js/core/preflight.js`, `www/js/core/workspace-state.js` (e ajuste mínimo em `www/js/core/app.js` — se preferir 4 arquivos exatos, mover `base.css` inline no `showBootError` ou fazer em 5 arquivos!)
 - **Problemas exatos e correção:**

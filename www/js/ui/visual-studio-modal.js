@@ -581,21 +581,38 @@ export function openVisualStudioModal({
     }
   }
 
+  // Cancelar invalida também a sequência: resultado/progresso que
+  // chegar depois do cancelamento nunca redesenha outra aba.
   function cancelActiveWordsRun() {
+    runSeq += 1;
     if (abortController) { try { abortController.abort(); } catch (err) { /* noop */ } abortController = null; }
     isRunning = false;
   }
   function cancelActiveCompareRun() {
+    cmpRunSeq += 1;
     if (cmpAbortController) { try { cmpAbortController.abort(); } catch (err) { /* noop */ } cmpAbortController = null; }
     cmpRunning = false;
   }
   function cancelActiveCoocRun() {
+    coocRunSeq += 1;
     if (coocAbortController) { try { coocAbortController.abort(); } catch (err) { /* noop */ } coocAbortController = null; }
     coocRunning = false;
   }
   function cancelActiveNumqRun() {
+    numqRunSeq += 1;
     if (numqAbortController) { try { numqAbortController.abort(); } catch (err) { /* noop */ } numqAbortController = null; }
     numqRunning = false;
+  }
+  function cancelActiveXrayRun() {
+    xrayRunSeq += 1;
+    xrayLoading = false;
+  }
+  function cancelAllEmbeddedRuns() {
+    cancelActiveWordsRun();
+    cancelActiveCompareRun();
+    cancelActiveCoocRun();
+    cancelActiveNumqRun();
+    cancelActiveXrayRun();
   }
 
   function closeTopMenus() {
@@ -655,25 +672,12 @@ export function openVisualStudioModal({
       if (scopeType === 'group') return `${getCanonGroupLabel(selectedGroupId)} • ${modeTag}`;
       return `Seleção (${customBooks.size}) • ${modeTag}`;
     }
-    if (activeHubTab === 'busca-construcao') {
-      activePluginCleanup = renderSyntaxSearchTab(bodyEl, {
-        initialBook, initialChapter, initialVerse,
-        onNavigateVerse: navigateFromPlugin,
-        ...createPluginTopControlsBridge('busca-construcao')
-      }) || null;
-      applyPendingScrollIfAny();
-      return;
-    }
-
-    if (activeHubTab === 'realia-capitulo') {
-      activePluginCleanup = renderRealiaTab(bodyEl, {
-        initialBook, initialChapter, initialVerse,
-        onNavigateVerse: navigateFromPlugin,
-        ...createPluginTopControlsBridge('realia-capitulo')
-      }) || null;
-      applyPendingScrollIfAny();
-      return;
-    }
+    // Rótulo é só leitura: montar aba aqui dentro (como era) destruía
+    // e vazava a aba a cada sincronização da barra superior. A
+    // montagem vive em renderBodyInner(); depois de montada, o
+    // getLabel do plugin (acima) assume o rótulo real.
+    if (activeHubTab === 'busca-construcao') return 'Busca e filtros';
+    if (activeHubTab === 'realia-capitulo') return 'Capítulo';
 
     if (activeHubTab === 'compare') {
       if (currentCompareData) {
@@ -956,6 +960,9 @@ export function openVisualStudioModal({
       if (!docked) openFeatureHelpPopup(`vs_${nextTab}`);
       return;
     }
+    // Trocar de aba cancela as análises embutidas em andamento: sem
+    // isso o resultado tardio chamava renderBody() e destruía a aba nova.
+    cancelAllEmbeddedRuns();
     activeHubTab = nextTab;
     pendingRestoreScroll = 0;
     if (bodyEl) bodyEl.scrollTop = 0;
@@ -999,6 +1006,7 @@ function navigateFromPlugin(pos) {
   async function jumpToWordsForBook(b) {
     if (!b) return;
     closeTopMenus();
+    cancelAllEmbeddedRuns();
     activeHubTab = 'words';
     scopeType = 'book';
     selectedBook = b;
@@ -1012,6 +1020,7 @@ function navigateFromPlugin(pos) {
   function jumpToArcsForBook(b) {
     if (!b) return;
     closeTopMenus();
+    cancelAllEmbeddedRuns();
     activeHubTab = 'arcs';
     arcsFocusBook = b;
     arcsFocusChapter = 0;
@@ -1437,6 +1446,7 @@ function navigateFromPlugin(pos) {
   }
 
   function renderCompareResultsOnly() {
+    if (destroyed || activeHubTab !== 'compare') return;
     const slot = bodyEl && bodyEl.querySelector('#vs-cmp-results-slot');
     if (!slot) { renderBody(); return; }
     slot.innerHTML = buildCompareResultsHtml();
@@ -1589,6 +1599,7 @@ function navigateFromPlugin(pos) {
   }
 
   function renderXrayResultsOnly() {
+    if (destroyed || activeHubTab !== 'xray') return;
     const slot = bodyEl && bodyEl.querySelector('#vs-xray-results-slot');
     if (!slot) { renderBody(); return; }
     slot.innerHTML = buildXrayResultsHtml();
@@ -1807,6 +1818,7 @@ function navigateFromPlugin(pos) {
   }
 
   function renderCoocResultsOnly() {
+    if (destroyed || activeHubTab !== 'cooc') return;
     const slot = bodyEl && bodyEl.querySelector('#vs-cooc-results-slot');
     if (!slot) { renderBody(); return; }
     slot.innerHTML = buildCoocResultsHtml();
@@ -2065,6 +2077,7 @@ function navigateFromPlugin(pos) {
   }
 
   function renderNumqResultsOnly() {
+    if (destroyed || activeHubTab !== 'numq') return;
     const slot = bodyEl && bodyEl.querySelector('#vs-numq-results-slot');
     if (!slot) { renderBody(); return; }
     slot.innerHTML = buildNumqResultsHtml();
@@ -2208,6 +2221,7 @@ function navigateFromPlugin(pos) {
   // ==================== RENDERIZAÇÃO GERAL DO HUB ====================
 
   function renderResultsOnly() {
+    if (destroyed || activeHubTab !== 'words') return;
     const slot = bodyEl && bodyEl.querySelector('#vs-results-slot');
     if (!slot) { renderBody(); return; }
     slot.innerHTML = buildResultsSectionHtml();
@@ -2661,6 +2675,24 @@ function navigateFromPlugin(pos) {
       return;
     }
 
+    if (activeHubTab === 'busca-construcao') {
+      activePluginCleanup = renderSyntaxSearchTab(bodyEl, {
+        initialBook, initialChapter, initialVerse,
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('busca-construcao')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+    }
+    if (activeHubTab === 'realia-capitulo') {
+      activePluginCleanup = renderRealiaTab(bodyEl, {
+        initialBook, initialChapter, initialVerse,
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('realia-capitulo')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+    }
     if (activeHubTab === 'compare') {
       bodyEl.innerHTML = `${docked ? '' : buildCompareControlsHtml()}<div id="vs-cmp-results-slot" style="display:flex;flex-direction:column;gap:12px;">${buildCompareResultsHtml()}</div>`;
       if (!docked) bindCompareControlsEvents(bodyEl);

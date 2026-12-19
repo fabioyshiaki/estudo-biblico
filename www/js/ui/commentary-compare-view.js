@@ -203,6 +203,16 @@ export function renderCommentaryCompareTab(container, opts = {}) {
 
   async function loadPassage() {
     const seq = ++runSeq;
+    // Avançar de versículo cancela a verificação "Quem comenta" da
+    // passagem anterior e destrava o botão: sem isso presenceBusy
+    // ficava true para sempre (o finally antigo só resetava com a
+    // mesma sequência) e o botão nascia desabilitado.
+    if (presenceAbort) {
+      try { presenceAbort.abort(); } catch (err) { /* já abortado */ }
+      presenceAbort = null;
+    }
+    state.presenceBusy = false;
+    state.presenceProgress = '';
     state.presence = null;
     const cached = getCachedCommentariesForPassage(
       all, state.book, state.chapter, state.verse
