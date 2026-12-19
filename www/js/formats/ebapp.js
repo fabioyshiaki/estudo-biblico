@@ -283,11 +283,18 @@ export function mountEbAppGate(containerEl, id, loadFn, renderFn) {
     containerEl.innerHTML = `<section class="vs-card"><div class="vs-card-title">Carregando ${esc(spec.rotulo)}…</div></section>`;
   }
   function showError(err) {
+    // Proposta 2 da auditoria de frontend (19/12/2026): uma linha +
+    // "Como instalar" expansível; Tentar de novo continua visível.
     containerEl.innerHTML = `
       <section class="vs-card">
-        <div class="vs-card-title">Módulo não instalado</div>
-        <p style="margin:8px 0;">${esc(err && err.message ? err.message : ebappMissingMessage(id))}</p>
-        <button type="button" class="vs-chip-btn" data-ebapp-retry="1">Tentar de novo</button>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-weight:700;">
+          <span>⚠ Parte das fontes não está no tablet.</span>
+          <details style="font-weight:600;">
+            <summary style="cursor:pointer;">Como instalar ▾</summary>
+            <p style="margin:8px 0;font-weight:400;">${esc(err && err.message ? err.message : ebappMissingMessage(id))}</p>
+          </details>
+          <button type="button" class="vs-chip-btn" data-ebapp-retry="1">Tentar de novo</button>
+        </div>
       </section>`;
     containerEl.querySelector('[data-ebapp-retry]')?.addEventListener('click', () => {
       clearEbAppCache(id);

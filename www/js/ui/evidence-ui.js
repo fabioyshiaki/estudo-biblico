@@ -92,6 +92,13 @@ export function ensureEvidenceUiStyles() {
     .ev-status.is-empty { border-left-color:var(--border); }
     .ev-status-title { font-weight:800; font-size:14px; }
     .ev-status-msg { color:var(--text-muted); font-size:13px; line-height:1.5; }
+    .ev-missing { display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+      font-size:13.5px; font-weight:700; }
+    .ev-missing details { font-weight:600; }
+    .ev-missing summary { cursor:pointer; color:var(--accent); list-style:none; }
+    .ev-missing summary::-webkit-details-marker { display:none; }
+    .ev-missing .ev-missing-body { font-weight:400; color:var(--text-muted);
+      font-size:13px; line-height:1.5; margin-top:6px; max-width:640px; }
     .ev-detail { white-space:pre-wrap; word-break:break-word; font-size:12px;
       line-height:1.45; color:var(--text-muted); background:var(--bg-surface);
       border:1px solid var(--border); border-radius:8px; padding:8px 10px;
@@ -225,6 +232,23 @@ export function renderStatusBox({
   const copyText = detail
     ? `${title || defaultTitle}\n${safeMessage}\n${detail}`.trim()
     : '';
+  // Proposta 2 da auditoria de frontend (Fabio aprovou em 19/12/2026):
+  // módulo ausente vira aviso de uma linha; arquivo, pasta e instrução
+  // ficam atrás de "Como instalar", sem dominar a tela nem esconder o
+  // conteúdo que existe. Vale para toda tela que usa esta caixa.
+  const isMissingModule = safeKind === 'error'
+    && /EstudoBiblico\/Download/.test(safeMessage)
+    && /^(Falta |Foi encontrado o arquivo |O arquivo |O módulo )/.test(safeMessage);
+  if (isMissingModule) {
+    return `<section class="ev-status is-error" role="alert">
+    <div class="ev-missing"><span>⚠ Parte das fontes não está no tablet.</span>
+      <details><summary>Como instalar ▾</summary>
+        <div class="ev-missing-body">${escapeEvidenceHtml(safeMessage)}</div>
+      </details>
+    </div>
+    ${copyText ? `<div><button type="button" class="ev-btn ghost small" data-ev-copy="${escapeEvidenceHtml(encodeURIComponent(copyText))}">Copiar detalhe</button></div>` : ''}
+  </section>`;
+  }
   return `<section class="ev-status${safeKind === 'error' ? ' is-error' : ''}${safeKind === 'empty' ? ' is-empty' : ''}" role="${safeKind === 'error' ? 'alert' : 'status'}">
     <div class="ev-status-title">${escapeEvidenceHtml(title || defaultTitle)}</div>
     ${safeMessage ? `<div class="ev-status-msg">${escapeEvidenceHtml(safeMessage)}</div>` : ''}
