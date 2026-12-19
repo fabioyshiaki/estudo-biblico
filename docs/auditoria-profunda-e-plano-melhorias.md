@@ -71,8 +71,8 @@
 | 29 | **Onda 4 (Modularização)** | **`A23`** | Fatiar `store.js` e `app.js` + Lazy Loading (`import()`) dos workspaces pesados (executar em 3 sublotes `A23a`/`A23b`/`A23c` de 4 arq. cada) | `state` | 4×3 | `[x]` | `20a7382` (A23a) + `84fd067` (A23b) + A23c no lote seguinte |
 | 30 | **Onda 4 (Modularização)** | **`A24`** | Fatiar `visual-studio-modal.js` — `visual-studio-registry.js` único + unificar scroll `#vs-body`×`.ev-wrap` + extrair 5 abas embutidas (sublotes `A24a`/`A24b`) | `ui` | 5×2 | `[x]` | `e26f2a6` (A24a) + `23b225f` (A24b1) + `7ab2f97` (A24b2) |
 | 31 | **Onda 4 (Modularização)** | **`A25`** | Fatiar os demais Monólitos (`macula-verse-panel`, `macula-service`, `map-viewer-modal`, `library-modal`, `people-tree-modal`, `tools-file-explorer`, `tools-doc-translator`) — 1 sublote de 3–5 arq. por monólito | `domain`, `adapters`, `ui` | 4–5/sub | `[x]` | `5c68025`+`664a7f0` (a) `5baa1ec`+`c768264` (b) `57df010`+`1a2a0d4`+`81a77bc` (c) `80fc9e7`+`c372b0e` (d) `466f0e5`+`bfe2378` (e) `2de90bc`+`cf7828a` (f) `f4b93ae`+`686ab37`+`9c1059d` (g) |
-| 32 | **Onda 5 (CI & Higiene)** | **`A26`** | Hardening do CI/Build (`build-android-apk.yml`, `package.json`, `.gitignore`): `pull_request`, checagem de imports ESM/JSON/Python, `npm ci`, falha se keystore faltar | `ci`, `build` | 3 | `[x]` | hash no lote seguinte |
-| 33 | **Onda 5 (CI & Higiene)** | **`A27`** | Higiene de `scripts/` e Documentação (`build_stepbible_data.py` raw docstring, organizar `scripts/`, arquivar histórico antigo de `estado-atual.md`) | `scripts`, `docs` | 4 | `[ ]` | — |
+| 32 | **Onda 5 (CI & Higiene)** | **`A26`** | Hardening do CI/Build (`build-android-apk.yml`, `package.json`, `.gitignore`): `pull_request`, checagem de imports ESM/JSON/Python, `npm ci`, falha se keystore faltar | `ci`, `build` | 3 | `[x]` | `46ed9eb` (workflow aguardando permissão `workflows`) |
+| 33 | **Onda 5 (CI & Higiene)** | **`A27`** | Higiene de `scripts/` e Documentação (`build_stepbible_data.py` raw docstring, organizar `scripts/`, arquivar histórico antigo de `estado-atual.md`) | `scripts`, `docs` | 4 | `[x]` | hash no fechamento |
 
 ---
 

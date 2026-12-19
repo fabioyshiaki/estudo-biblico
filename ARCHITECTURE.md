@@ -101,3 +101,9 @@ ui/  --->  state/  --->  domain/  <---  adapters/
 ### Baixo (P4 — Contexto e documentação)
 8. **Documentos mestres muito grandes:**
    - `AGENTS.md` (`~143 KB`) e `docs/estado-atual.md` (`~192 KB`) concentram regras permanentes + histórico extenso de conversa, exigindo fatiamento/arquivamento periódico para não truncar contexto das IAs.
+
+### Atualização 19/12/2026 — Onda 4 concluída (A19–A25) e Onda 5 (A26/A27)
+
+- **Monólitos fatiados no A25** (corpos idênticos, API preservada, estado por host): painel do Texto Original 4.278→1.830L, serviço do Texto Original 2.763→1.229L, Mapas (`map-viewer-modal.js` 3.995→1.740L, `map-place-card.js` 2.061→1.584L), Biblioteca 3.129→1.621L, Pessoas 2.767→1.068L, Tradutor 2.139→1.120L, Explorador 2.560→1.464L e motor de auditoria OCR/PDF 2.674→202L (módulos em `formats/pdf/`). Estúdio Visual com registro único das 50 abas (`ui/visual-studio-registry.js`, A24); `store.js`/`app.js` fatiados com lazy loading (A23); 8 ciclos quebrados (A19) e SQL direto fora da UI (A20). Ao fim: 412 JS, 0 imports quebrados, 0 ciclos estáticos.
+- **CI/build (A26):** validação de imports ESM/JSON/Python no workflow, `npm ci` com cache, `setup-gradle`, falha sem keystore e `abiFilters` conferido — arquivo de workflow pronto aguardando permissão `workflows` do aplicativo do GitHub para publicar (a rota de snapshot recebe 403 nesse caminho); `.gitignore` cobre os binários gerados no postinstall.
+- **Docs (A27):** histórico antigo da conversa entre as IAs arquivado em `docs/historico-conversa-ias-2026-12.md`; `docs/estado-atual.md` volta a ser retrato vigente + entradas recentes.

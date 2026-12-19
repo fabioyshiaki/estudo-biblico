@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""
+r"""
 Compilador independente do banco SQLite `stepbible_data.db` (v3 — cabeçalhos dinâmicos + exclusão de Older Formats + TIPNR completo).
 Fonte única e exclusiva: STEPBible/STEPBible-Data (Tyndale House, Cambridge)
 Repositório oficial: https://github.com/STEPBible/STEPBible-Data
