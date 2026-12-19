@@ -2095,3 +2095,34 @@ html[data-theme] body .map-attrib-text {
   white-space: normal !important; overflow: visible !important;
   text-overflow: clip !important; font-size: 12.5px !important;
 }
+
+
+/* Rodada 4, item da fonte (Fabio, 19/12/2026): um padrão único de
+   tamanho de fonte de leitura no aplicativo inteiro. Medido no kit
+   fake: Bíblia 19px, Comentários 19px, Dicionário 19px (token
+   --reader-font-size, padrão 19) e letra da Harpa 18px fora do padrão.
+   O texto de leitura de todas as telas segue o token; títulos e
+   rótulos mantêm a escala própria. O botão A-/A+ do menu ⋮ (Texto,
+   presente em todas as áreas) muda o token e vale em todo lugar. */
+html[data-theme] body .verse-item,
+html[data-theme] body .cmt-entry-body,
+html[data-theme] body .dict-entry-card,
+html[data-theme] body .dict-entry-body,
+html[data-theme] body .dct-entry-card,
+html[data-theme] body .dct-entry-body,
+html[data-theme] body .harpa-letra,
+html[data-theme] body .harpa-cifra {
+  font-size: var(--reader-font-size, 19px) !important;
+  line-height: var(--reader-line-height, 1.72) !important;
+}
+html[data-theme] body .harpa-letra,
+html[data-theme] body .harpa-cifra {
+  font-family: var(--reader-font-family, var(--font-serif)) !important;
+}
+/* HTML vindo do módulo não pode quebrar o padrão com tamanho próprio. */
+html[data-theme] body .cmt-entry-body *:not(h1):not(h2):not(h3):not(h4):not(sup):not(sub):not(code):not(pre):not(button):not(.cmt-scope-badge),
+html[data-theme] body .dict-entry-body *:not(h1):not(h2):not(h3):not(h4):not(sup):not(sub):not(code):not(pre):not(button),
+html[data-theme] body .dct-entry-body *:not(h1):not(h2):not(h3):not(h4):not(sup):not(sub):not(code):not(pre):not(button) {
+  font-size: inherit !important;
+  line-height: inherit !important;
+}

@@ -60,7 +60,7 @@ import { clearSacrificesCache } from '../formats/sacrifices-service.js';
 import { clearDeuterocanonCache, scanInstalledCatholicBibles } from '../formats/deuterocanon-service.js';
 import { clearEpigraphsCache } from '../formats/epigraphs-service.js';
 import { isWikipediaModule } from '../formats/wikipedia-service.js';
-import { getLibraryStatsSnapshot, syncLibraryCatalogChanges } from '../formats/library-service.js';
+import { getLibraryStatsSnapshot, syncLibraryCatalogChanges, updateLibraryPrefs } from '../formats/library-service.js';
 import {
   ensureBiblePlacesLoaded,
   findPlaceByName,
@@ -2610,6 +2610,9 @@ function bindStateEvents() {
 
   eventBus.on(EVENTS.PREFS_CHANGED, (prefs) => {
     applyVisualPrefs(prefs);
+    // Rodada 4 (fonte): o EPUB da Biblioteca segue o mesmo tamanho
+    // de leitura do aplicativo inteiro, sem preferência separada.
+    if (Number(prefs.fontSize)) updateLibraryPrefs({ epubFontSize: prefs.fontSize });
     syncDictionaryModules(store.getDictionaries());
     updateDictionaryChrome(getDictionaryViewState());
     updateCommentaryChrome(getCommentaryViewState());

@@ -7,6 +7,7 @@
  * - Ajustes de aparência do EPUB (Paginado/Contínuo, Fonte, Família, Espaçamento, Justificado)
  */
 
+import { store } from '../core/store.js';
 import {
   updateLibraryPrefs,
   searchInEpubBook
@@ -954,12 +955,14 @@ export function renderReaderDisplayDrawer({
 
   hostEl.querySelector('#lib-ep-f-dec')?.addEventListener('click', () => {
     const nextPrefs = updateLibraryPrefs({ epubFontSize: prefs.epubFontSize - 1 });
+    store.updatePrefs({ fontSize: nextPrefs.epubFontSize });
     onPrefsChanged(nextPrefs);
     onApplyEpubVisuals();
     onRerenderDrawer();
   });
   hostEl.querySelector('#lib-ep-f-inc')?.addEventListener('click', () => {
     const nextPrefs = updateLibraryPrefs({ epubFontSize: prefs.epubFontSize + 1 });
+    store.updatePrefs({ fontSize: nextPrefs.epubFontSize });
     onPrefsChanged(nextPrefs);
     onApplyEpubVisuals();
     onRerenderDrawer();

@@ -13,6 +13,7 @@
  */
 
 import { enhanceBibleReferences } from '../core/bible-refs.js';
+import { store } from '../core/store.js';
 import {
   getTtsState,
   pauseTts,
@@ -1734,6 +1735,7 @@ export function mountLibraryReader({
         }
       } else if (pinchLiveEpubSize !== prefs.epubFontSize) {
         prefs = updateLibraryPrefs({ epubFontSize: pinchLiveEpubSize });
+        store.updatePrefs({ fontSize: prefs.epubFontSize });
         applyEpubVisualPrefs();
         syncNavControls();
         if (activeDrawer === 'display') renderDrawer();
