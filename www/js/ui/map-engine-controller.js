@@ -672,12 +672,12 @@ export function createMapEngineController(host) {
   }
 
   function syncViewMode() {
-    const host = document.getElementById('map-leaflet-host');
+    const hostEl = document.getElementById('map-leaflet-host');
     const rawStage = document.getElementById('map-raw-stage');
     const rightCtrl = document.getElementById('map-float-right');
 
     const isImg = host.viewMode === 'image';
-    if (host) host.classList.toggle('hidden', isImg || host.googleActive);
+    if (hostEl) hostEl.classList.toggle('hidden', isImg || host.googleActive);
     const gHost = document.getElementById('map-google-host');
     if (gHost) gHost.classList.toggle('hidden', isImg || !host.googleActive);
     if (!isImg && host.googleActive && host.googleEngine) {
@@ -789,8 +789,8 @@ export function createMapEngineController(host) {
     const L = await ensureLeafletLoaded();
     if (host.isClosed) return;
 
-    const host = document.getElementById('map-leaflet-host');
-    if (!L || !host) {
+    const hostEl = document.getElementById('map-leaflet-host');
+    if (!L || !hostEl) {
       host.leafletUnavailable = true;
       host.viewMode = 'image';
       syncViewMode();
@@ -802,7 +802,7 @@ export function createMapEngineController(host) {
       : [host.focusedPin.lat, host.focusedPin.lng];
     const startZoom = host.hasSavedCamera ? host.savedZoom : 6;
 
-    host.leafletMap = L.map(host, {
+    host.leafletMap = L.map(hostEl, {
       center: startCenter,
       zoom: startZoom,
       minZoom: 2,
