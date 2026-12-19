@@ -16,6 +16,20 @@ import { getLibrarySummary, isLibraryReaderAvailable } from '../formats/library-
 import { listDataPackages, listInstalledDataPackages, formatBytes } from '../formats/data-packages-service.js';
 import { getMaculaStatus } from '../formats/macula-service.js';
 import { listInstalledExternalDbs } from '../formats/external-dbs-service.js';
+import { claimMenu, registerMenuCloser, markMenuPanelNested } from './menu-coordinator.js';
+
+// Descrição de módulo pode trazer HTML/CSS cru do arquivo: na tela só
+// entra texto limpo, e só ao tocar no módulo (Fabio, 19/12/2026).
+function cleanDescription(value) {
+  let text = String(value ?? '');
+  text = text.replace(/<style[\s\S]*?<\/style>/gi, ' ');
+  text = text.replace(/<script[\s\S]*?<\/script>/gi, ' ');
+  text = text.replace(/<[^>]+>/g, ' ');
+  text = text.replace(/[.#]?[\w-]+\s*\{[^}]*\}/g, ' ');
+  text = text.replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"');
+  return text.replace(/\s+/g, ' ').trim();
+}
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -506,6 +520,57 @@ export function createModulesSettingsTab({ modal, isModalOpen, isTabActive }) {
   let groups = null;
   let loadError = '';
   let search = '';
+  // Módulos opção B (Fabio, 19/12/2026): estado primeiro, grupos
+  // nascendo fechados (§4.23), descrição só ao tocar no módulo.
+  let openModulesGroup = '';
+  let openModuleItem = '';
+  let modulesMenuPanel = null;
+
+  function closeModulesMenu() {
+    if (modulesMenuPanel) { modulesMenuPanel.remove(); modulesMenuPanel = null; }
+  }
+  registerMenuCloser('settings-modules', closeModulesMenu, () => modulesMenuPanel);
+
+  function openModulesMenu(anchor, items) {
+    const wasOpen = Boolean(modulesMenuPanel);
+    closeModulesMenu();
+    if (wasOpen && anchor.dataset.modulesMenuOpen === '1') {
+      anchor.dataset.modulesMenuOpen = '';
+      return;
+    }
+    claimMenu('settings-modules', anchor);
+    const panel = document.createElement('div');
+    panel.className = 'modules-menu-panel';
+    panel.setAttribute('role', 'menu');
+    panel.style.cssText = 'position:fixed;z-index:10000;min-width:240px;max-width:min(320px,90vw);'
+      + 'background:var(--bg-app);border:1px solid var(--border);border-radius:12px;'
+      + 'box-shadow:0 12px 32px rgba(0,0,0,.22);padding:6px;';
+    items.forEach((item) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = item.label;
+      btn.disabled = Boolean(item.disabled);
+      btn.style.cssText = 'display:block;width:100%;text-align:left;background:none;border:none;'
+        + 'padding:11px 12px;border-radius:8px;font-size:14.5px;cursor:pointer;color:var(--text-main);'
+        + (item.disabled ? 'opacity:.45;cursor:default;' : '');
+      btn.addEventListener('click', () => {
+        closeModulesMenu();
+        anchor.dataset.modulesMenuOpen = '';
+        if (item.action) item.action();
+      });
+      panel.appendChild(btn);
+    });
+    document.body.appendChild(panel);
+    markMenuPanelNested(panel, anchor);
+    const rect = anchor.getBoundingClientRect();
+    const pw = panel.offsetWidth;
+    const ph = panel.offsetHeight;
+    panel.style.left = `${Math.max(8, Math.min(rect.right - pw, window.innerWidth - pw - 8))}px`;
+    panel.style.top = `${rect.bottom + ph + 8 > window.innerHeight
+      ? Math.max(8, rect.top - ph - 6) : rect.bottom + 6}px`;
+    modulesMenuPanel = panel;
+    anchor.dataset.modulesMenuOpen = '1';
+  }
 
   function toast(message) {
     eventBus.emit(EVENTS.TOAST, message);
@@ -538,20 +603,32 @@ export function createModulesSettingsTab({ modal, isModalOpen, isTabActive }) {
     });
   }
 
-  function itemHtml(item) {
-    const detail = moduleDetailParts(item).join(' • ');
+  function itemHtml(item, itemKey) {
+    const open = openModuleItem === itemKey;
+    const detail = moduleDetailParts(item).join(' \u2022 ');
+    const description = cleanDescription(item.description);
+    const subBits = [item.abbr, item.fileSize > 0 ? formatBytes(item.fileSize) : '']
+      .filter(Boolean).join(' \u00b7 ');
     return `
-      <div class="source-card">
-        <div class="row-main">
-          <div class="row-title">${escapeHtml(item.title)}</div>
+      <div style="border-top:1px solid var(--border);">
+        <button type="button" data-module-item="${escapeHtml(itemKey)}" aria-expanded="${open}"
+          style="display:flex;align-items:center;gap:10px;width:100%;background:none;border:none;cursor:pointer;padding:11px 2px;text-align:left;">
+          <span style="flex:1;min-width:0;">
+            <span class="row-title" style="display:block;font-size:14.5px;">${escapeHtml(item.title)}</span>
+            ${subBits ? `<span class="row-sub" style="display:block;margin-top:1px;">${escapeHtml(subBits)}</span>` : ''}
+          </span>
+          <span style="color:var(--text-muted);font-size:14px;">${open ? '&#8743;' : '&#8744;'}</span>
+        </button>
+        ${open ? `
+        <div style="padding:0 2px 12px;">
           ${detail ? `<div class="row-sub">${escapeHtml(detail)}</div>` : ''}
-          ${item.description ? `<div class="row-sub">${escapeHtml(item.description)}</div>` : ''}
-          ${item.extra ? `<div class="row-sub">${escapeHtml(item.extra)}</div>` : ''}
+          ${description ? `<div class="row-sub" style="margin-top:4px;">${escapeHtml(description)}</div>` : ''}
+          ${item.extra ? `<div class="row-sub" style="margin-top:4px;">${escapeHtml(cleanDescription(item.extra))}</div>` : ''}
           ${item.path ? `<div class="row-file">${escapeHtml(item.path)}</div>` : ''}
           ${Array.isArray(item.duplicatePaths) && item.duplicatePaths.length
-            ? item.duplicatePaths.map((p) => `<div class="row-file">Cópia idêntica: ${escapeHtml(p)}</div>`).join('')
+            ? item.duplicatePaths.map((dup) => `<div class="row-file">Cópia idêntica: ${escapeHtml(dup)}</div>`).join('')
             : ''}
-        </div>
+        </div>` : ''}
       </div>
     `;
   }
@@ -564,50 +641,68 @@ export function createModulesSettingsTab({ modal, isModalOpen, isTabActive }) {
     const allGroups = groups || [];
     const total = allGroups.reduce((acc, g) => acc + g.items.length, 0);
     const query = search.trim().toLowerCase();
+    const appCount = allGroups
+      .filter((g) => g.id === 'registro-application')
+      .reduce((acc, g) => acc + g.items.length, 0);
+    const errorCount = allGroups.filter((g) => g.error).length;
+    const statusSub = groups
+      ? `${appCount.toLocaleString('pt-BR')} aplicações do Go Bible \u00b7 ${errorCount
+        ? `${errorCount.toLocaleString('pt-BR')} fonte(s) com erro de leitura`
+        : 'nenhum módulo com erro'}`
+      : 'Lendo os módulos instalados no aparelho...';
 
     const groupsHtml = allGroups.map((g) => {
       const visibleItems = query
         ? g.items.filter((item) => `${item.title} ${item.abbr} ${item.fileName} ${item.author}`
           .toLowerCase().includes(query))
         : g.items;
+      if (query && !visibleItems.length && !g.error) return '';
+      const open = query ? true : openModulesGroup === g.id;
       const originLabel = g.origin === 'embutido' ? 'embutido no aplicativo' : 'no aparelho';
+      const summary = query
+        ? `${visibleItems.length.toLocaleString('pt-BR')} de ${g.items.length.toLocaleString('pt-BR')} módulos \u00b7 ${originLabel}`
+        : `${g.items.length.toLocaleString('pt-BR')} módulos \u00b7 ${originLabel}`;
       return `
-        <div class="section-label">${escapeHtml(g.label)} (${g.items.length.toLocaleString('pt-BR')}) • ${originLabel}</div>
-        ${g.note ? `<p class="row-sub" style="margin:0 0 8px;">${escapeHtml(g.note)}</p>` : ''}
-        ${g.error ? `<p class="row-sub" style="margin:0 0 8px;color:var(--danger,#b42318);">Não foi possível ler esta fonte agora: ${escapeHtml(g.error)}. A lista deste grupo pode estar incompleta.</p>` : ''}
-        ${visibleItems.length
-          ? `<div class="source-list" style="margin-bottom:14px;">${visibleItems.map(itemHtml).join('')}</div>`
-          : `<p class="row-sub" style="margin:0 0 14px;">${query ? 'Nenhum módulo deste grupo combina com a busca.' : 'Nenhum módulo neste grupo.'}</p>`}
-      `;
+        <div style="border:1px solid var(--border);border-radius:14px;margin-bottom:10px;overflow:hidden;
+          ${open ? 'background:var(--bg-soft);border-left:4px solid var(--accent);' : 'background:var(--bg-app);'}">
+          <button type="button" data-modules-group="${escapeHtml(g.id)}" aria-expanded="${open}"
+            style="display:flex;align-items:center;gap:10px;width:100%;background:none;border:none;cursor:pointer;padding:14px 16px;text-align:left;">
+            <span style="flex:1;min-width:0;">
+              <span style="display:block;font-weight:700;font-size:15.5px;
+                color:${open ? 'var(--accent)' : 'var(--text-main)'};">${escapeHtml(g.label)}</span>
+              <span class="row-sub" style="display:block;margin-top:2px;font-size:13.5px;">${escapeHtml(summary)}</span>
+            </span>
+            <span style="color:var(--text-muted);font-size:15px;">${open ? '&#8743;' : '&#8744;'}</span>
+          </button>
+          ${open ? `
+          <div style="padding:0 16px 10px;">
+            ${g.note ? `<p class="row-sub" style="margin:0 0 8px;">${escapeHtml(g.note)}</p>` : ''}
+            ${g.error ? `<p class="row-sub" style="margin:0 0 8px;color:var(--danger,#b42318);">Não foi possível ler esta fonte agora: ${escapeHtml(g.error)}. A lista deste grupo pode estar incompleta.</p>` : ''}
+            ${visibleItems.length
+              ? visibleItems.map((item, idx) => itemHtml(item, `${g.id}:${idx}:${item.path || item.title}`)).join('')
+              : `<p class="row-sub" style="margin:0 0 8px;">${query ? 'Nenhum módulo deste grupo combina com a busca.' : 'Nenhum módulo neste grupo.'}</p>`}
+          </div>` : ''}
+        </div>`;
     }).join('');
 
     modal.body.innerHTML = `
-      <div class="settings-card" style="margin-bottom:12px;">
-        <div class="row-title">Módulos instalados</div>
-        <p class="row-sub" style="margin:4px 0 10px;">
-          Tudo que está registrado no aparelho, agrupado por tipo, separado do que já vem
-          embutido no aplicativo. Gere o documento e mande para a IA para ela saber tudo que você tem.
-          ${groups ? `<strong>${total.toLocaleString('pt-BR')} item(ns) no total.</strong>` : ''}
-        </p>
-        ${loadError ? `<p class="row-sub" style="margin:0 0 10px;color:var(--danger,#b42318);">${escapeHtml(loadError)}</p>` : ''}
-        <div class="browser-actions" style="margin:0 0 10px;">
-          <button type="button" class="primary-btn" id="cfg-modules-share" ${loading || !groups ? 'disabled' : ''}>Compartilhar documento</button>
-          <button type="button" class="secondary-btn" id="cfg-modules-download" ${loading || !groups ? 'disabled' : ''}>Salvar documento (.md)</button>
-          <button type="button" class="secondary-btn" id="cfg-modules-copy" ${loading || !groups ? 'disabled' : ''}>Copiar texto</button>
-          <button type="button" class="secondary-btn" id="cfg-modules-refresh" ${loading ? 'disabled' : ''}>${loading ? 'Lendo módulos...' : 'Atualizar lista'}</button>
-        </div>
-        <input
-          type="search"
-          class="cfg-input"
-          id="cfg-modules-search"
+      <p class="row-sub" style="margin:0 0 10px;">
+        ${groups ? `${total.toLocaleString('pt-BR')} itens registrados neste aparelho \u00b7 descrição só ao tocar no módulo` : 'Tudo que está registrado no aparelho, agrupado por tipo.'}
+      </p>
+      <div style="display:flex;gap:6px;align-items:center;margin-bottom:12px;">
+        <input type="search" class="cfg-input" id="cfg-modules-search"
           value="${escapeHtml(search)}"
-          placeholder="Buscar módulo pelo nome, abreviação ou arquivo..."
-          autocomplete="off"
-          spellcheck="false"
-          style="width:100%;"
-        />
+          placeholder="Buscar módulo por nome ou abreviação..."
+          autocomplete="off" spellcheck="false" style="flex:1;min-width:0;" />
+        <button type="button" id="cfg-modules-menu" aria-label="Ações da lista de módulos"
+          style="border:none;background:none;box-shadow:none;padding:6px 10px;font-size:18px;line-height:1;color:var(--text-muted);">&#8942;</button>
       </div>
-      ${loading && !groups ? '<p class="row-sub">Lendo os módulos instalados no aparelho...</p>' : groupsHtml}
+      <div class="settings-card" style="background:var(--accent-soft);border-left:4px solid var(--accent);">
+        <div class="row-title">${loading && !groups ? 'Lendo módulos...' : `${total.toLocaleString('pt-BR')} itens registrados`}</div>
+        <div class="row-sub" style="margin-top:3px;">${escapeHtml(statusSub)}</div>
+        ${loadError ? `<p class="row-sub" style="margin:6px 0 0;color:var(--danger,#b42318);">${escapeHtml(loadError)}</p>` : ''}
+      </div>
+      ${loading && !groups ? '' : groupsHtml}
     `;
     bindEvents();
   }
@@ -627,9 +722,8 @@ export function createModulesSettingsTab({ modal, isModalOpen, isTabActive }) {
       });
     }
 
-    modal.body.querySelector('#cfg-modules-refresh')?.addEventListener('click', () => load(true));
 
-    modal.body.querySelector('#cfg-modules-download')?.addEventListener('click', async () => {
+    async function doDownload() {
       const fileName = installedModulesFileName();
       const text = reportText();
       if (nativeBridge.isNative()) {
@@ -647,16 +741,16 @@ export function createModulesSettingsTab({ modal, isModalOpen, isTabActive }) {
       toast(ok
         ? 'Documento de módulos gerado. Mande o arquivo para a IA aqui na conversa.'
         : 'Não foi possível baixar o documento; use Copiar texto.');
-    });
+    }
 
-    modal.body.querySelector('#cfg-modules-copy')?.addEventListener('click', async () => {
+    async function doCopy() {
       const ok = await copyText(reportText());
       toast(ok
         ? 'Lista de módulos copiada. Cole na conversa com a IA.'
         : 'Não foi possível copiar; use Salvar documento.');
-    });
+    }
 
-    modal.body.querySelector('#cfg-modules-share')?.addEventListener('click', async () => {
+    async function doShare() {
       const text = reportText();
       const fileName = installedModulesFileName();
       if (nativeBridge.isNative()) {
@@ -690,6 +784,31 @@ export function createModulesSettingsTab({ modal, isModalOpen, isTabActive }) {
           ? 'Compartilhar não está disponível aqui; o documento foi baixado para você mandar para a IA.'
           : 'Não foi possível compartilhar nem baixar; use Copiar texto.');
       }
+    }
+
+    modal.body.querySelector('#cfg-modules-menu')?.addEventListener('click', (ev) => {
+      openModulesMenu(ev.currentTarget, [
+        { label: 'Compartilhar documento', disabled: loading || !groups, action: doShare },
+        { label: 'Salvar documento (.md)', disabled: loading || !groups, action: doDownload },
+        { label: 'Copiar texto', disabled: loading || !groups, action: doCopy },
+        { label: loading ? 'Lendo módulos...' : 'Atualizar registro', disabled: loading, action: () => load(true) }
+      ]);
+    });
+
+    modal.body.querySelectorAll('[data-modules-group]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const gid = btn.getAttribute('data-modules-group');
+        openModulesGroup = openModulesGroup === gid ? '' : gid;
+        render();
+      });
+    });
+
+    modal.body.querySelectorAll('[data-module-item]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-module-item');
+        openModuleItem = openModuleItem === key ? '' : key;
+        render();
+      });
     });
   }
 
