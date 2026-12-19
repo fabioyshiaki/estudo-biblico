@@ -1606,7 +1606,8 @@ export function openMaculaVersePanel({
   onNavigateVerse = null,
   onAskAiWithGrounding = null,
   onOpenInboxSetup = null,
-  sharedState = null          // { selectedTokenIdx } compartilhado entre as aplicações
+  onOpenConstructions = null, // inspetor -> Construções Gramaticais (Item 17)
+  sharedState = null          // { selectedTokenIdx, selectedToken } compartilhado entre as aplicações
 } = {}) {
   const isEmbedded = Boolean(hostEl);
   if (!isEmbedded) {
@@ -1697,7 +1698,18 @@ export function openMaculaVersePanel({
   });
   let loading = true;
   let selectedTokenIdx = sharedState && Number.isFinite(Number(sharedState.selectedTokenIdx)) ? Math.max(0, Number(sharedState.selectedTokenIdx)) : 0;
-  function syncSharedSelection() { if (sharedState) sharedState.selectedTokenIdx = selectedTokenIdx; }
+  function syncSharedSelection() {
+    if (!sharedState) return;
+    sharedState.selectedTokenIdx = selectedTokenIdx;
+    const tok = bundle && bundle.tokens ? bundle.tokens[selectedTokenIdx] : null;
+    if (tok) {
+      sharedState.selectedToken = {
+        lemma: tok.lemma, strong: tok.strong, surface: tok.surface,
+        translit: tok.translit,
+        gloss: tok.glossCombined || tok.glossDisplay || ''
+      };
+    }
+  }
   let pendingInspectTarget = null; // { wordIdx, surface }
   let highlightedParticipantRef = '';
   let syntaxVerseOnly = false;
@@ -2217,6 +2229,7 @@ export function openMaculaVersePanel({
         pendingInspectTarget.surface
       );
       pendingInspectTarget = null;
+      syncSharedSelection();
     } else {
       selectedTokenIdx = bundle && bundle.tokens && prevIdx < bundle.tokens.length
         ? prevIdx
@@ -2971,6 +2984,7 @@ export function openMaculaVersePanel({
           ${mode !== 'ocorrencias' && firstLn && typeof onLookupDictionary === 'function' ? `<button type="button" class="mac-btn" data-mac-dict="${escapeHtml(firstLn)}" data-mac-dict-hint="louw">Louw-Nida (${escapeHtml(firstLn)})</button>` : ''}
           ${mode === 'ocorrencias' && (tok.senseId || tok.lnCode || tok.strong) ? `<button type="button" class="mac-btn mac-btn--primary" id="mac-btn-occ">Buscar ocorrências</button>` : ''}
           ${mode === 'significado' && tok.testament === 'NT' && tok.lemma ? `<button type="button" class="mac-btn" id="mac-btn-synonyms">Sinônimos Gregos</button>` : ''}
+          ${tok.lemma && typeof onOpenConstructions === 'function' ? '<button type="button" class="mac-btn" id="mac-btn-constructions">Ver construções</button>' : ''}
         </div>
       </section>
 
@@ -4099,6 +4113,15 @@ export function openMaculaVersePanel({
     });
     backdrop.querySelector('#mac-btn-synonyms')?.addEventListener('click', () => {
       if (curTok && curTok.lemma) loadSynonymsFor(curTok.lemma);
+    });
+    backdrop.querySelector('#mac-btn-constructions')?.addEventListener('click', () => {
+      if (!curTok || typeof onOpenConstructions !== 'function') return;
+      syncSharedSelection();
+      onOpenConstructions({
+        lemma: curTok.lemma, strong: curTok.strong, surface: curTok.surface,
+        translit: curTok.translit,
+        gloss: curTok.glossCombined || curTok.glossDisplay || ''
+      });
     });
     backdrop.querySelectorAll('[data-mac-occ-lemma]').forEach((btn) => {
       btn.addEventListener('click', () => {

@@ -45,6 +45,7 @@ import {
 } from './exegesis-notes-panel.js';
 import { mountMaculaVersePanel } from './macula-verse-panel.js';
 import { mountXrefPanel } from './xref-modal.js';
+import { mountExegesisConstructionsView } from './exegesis-constructions-view.js';
 import { mountExegesisNotesApp } from './exegesis-notes-app.js';
 import { mountExegesisStudyEditor } from './exegesis-study-editor.js';
 import { openLocationPickerModal } from './nav-modal.js';
@@ -69,7 +70,8 @@ const EXEGESIS_LOCAL_MEM_KEY = 'estudo_biblico_exegesis_mem_v3';
 const LOCAL_SIMPLE_NOTES_KEY = 'estudo_biblico_exegesis_simple_notes_v1';
 const VALID_RESOURCES = new Set([
   'macula', 'fontes-originais', 'renderizacoes',
-  'frase-discurso', 'variantes-versoes', 'referencias', 'notes', 'study'
+  'frase-discurso', 'construcoes-gramaticais',
+  'variantes-versoes', 'referencias', 'notes', 'study'
 ]);
 // Design 1 (16/12/2026): Texto Original dividido em aplicações;
 // 18/12/2026: Fontes Originais e Renderizações saem de dentro do
@@ -101,6 +103,7 @@ const RESOURCE_TABS = Object.freeze([
   { id: 'fontes-originais', label: 'Fontes Originais' },
   { id: 'renderizacoes', label: 'Renderizações' },
   { id: 'frase-discurso', label: 'Frase e Discurso' },
+  { id: 'construcoes-gramaticais', label: 'Construções Gramaticais' },
   { id: 'variantes-versoes', label: 'Variantes e Versões' },
   { id: 'referencias', label: 'Referências' },
   { id: 'notes', label: 'Notas' },
@@ -390,7 +393,7 @@ export function openExegesisModal({
 
   let destroyed = false;
   let primaryCtrl = null;
-  const macSharedState = { selectedTokenIdx: 0 };
+  const macSharedState = { selectedTokenIdx: 0, selectedToken: null };
   // Lista de referências trazida pelo leitor (evita reler o módulo);
   // só vale para a passagem dela — trocou o versículo, o painel lê
   // do serviço de referências como sempre.
@@ -523,7 +526,8 @@ export function openExegesisModal({
     const info = (primaryCtrl && typeof primaryCtrl.getTopbarInfo === 'function')
       ? primaryCtrl.getTopbarInfo()
       : {};
-    if (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias') {
+    if (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias'
+      || exgState.activeResource === 'construcoes-gramaticais') {
       return formatCompactRef(exgState.book, exgState.chapter, exgState.verse);
     }
     if (exgState.activeResource === 'notes') {
@@ -555,7 +559,8 @@ export function openExegesisModal({
       onPrimaryClick: togglePrimaryDropdown,
       showPrevNext: false,
       secondaryLabel: getSecondaryBoxLabel(),
-      secondaryTitle: (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias')
+      secondaryTitle: (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias'
+        || exgState.activeResource === 'construcoes-gramaticais')
         ? 'Escolher Livro, Capítulo e Versículo'
         : `Opções de ${resLbl}`,
       secondaryActive: activeDropdown === 'secondary',
@@ -606,6 +611,7 @@ export function openExegesisModal({
       'fontes-originais': refShort,
       renderizacoes: refShort,
       'frase-discurso': refShort,
+      'construcoes-gramaticais': refShort,
       'variantes-versoes': refShort,
       referencias: refShort,
       notes: 'Bloco de Notas',
@@ -650,7 +656,8 @@ export function openExegesisModal({
 
     const anchorEl = document.getElementById('btn-ws-top-secondary');
 
-    if (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias') {
+    if (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias'
+      || exgState.activeResource === 'construcoes-gramaticais') {
       closeDropdowns();
       openNativeLocationPicker();
       return;
@@ -1021,7 +1028,8 @@ export function openExegesisModal({
       exgState.chapter = Number(anchor.chapter) || 1;
       exgState.verse = Number(anchor.verse) || 1;
       if (!isMacAppResource(exgState.activeResource)
-        && exgState.activeResource !== 'referencias') {
+        && exgState.activeResource !== 'referencias'
+        && exgState.activeResource !== 'construcoes-gramaticais') {
         exgState.activeResource = 'macula';
       }
       saveMem();
@@ -1071,6 +1079,36 @@ export function openExegesisModal({
         },
         onOpenInboxSetup: () => {
           window.dispatchEvent(new CustomEvent('app:open-download-inbox', { detail: {} }));
+        },
+        onOpenConstructions: (word) => {
+          if (word) macSharedState.selectedToken = word;
+          exgState.activeResource = 'construcoes-gramaticais';
+          saveMem();
+          mountPrimaryApp();
+          syncUnifiedTopbar();
+        }
+      });
+      return;
+    }
+
+    if (resId === 'construcoes-gramaticais') {
+      primaryCtrl = mountExegesisConstructionsView({
+        containerEl: primaryPaneEl,
+        book: exgState.book,
+        chapter: exgState.chapter,
+        verse: exgState.verse,
+        sharedState: macSharedState,
+        initialWord: macSharedState.selectedToken,
+        // Referência abre na Bíblia pela regra do painel, sem popup,
+        // e o versículo compartilhado acompanha.
+        onNavigateVerse: (parsed) => {
+          if (!parsed || !parsed.book) return;
+          exgState.book = Number(parsed.book) || exgState.book;
+          exgState.chapter = Number(parsed.chapter) || 1;
+          exgState.verse = Number(parsed.verse) || 1;
+          saveMem();
+          syncUnifiedTopbar();
+          openBibleResource(parsed);
         }
       });
       return;
