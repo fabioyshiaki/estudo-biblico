@@ -165,6 +165,7 @@ function buildParallelsFlowSvgHtml(events, selectedIdx) {
 
 function renderHarmonyTabInner(containerEl, {
   onNavigateVerse = null,
+  onOpenTab = null,
   docked = false,
   registerTopControls = null,
   syncTopControls = null
@@ -220,6 +221,7 @@ function renderHarmonyTabInner(containerEl, {
             <button type="button" class="vs-chip-btn${viewMode === 'flow' ? ' is-active' : ''}" data-harm-view="flow" style="padding:4px 9px;font-size:11.5px;">Fluxo Visual</button>
             <button type="button" class="vs-chip-btn${viewMode === 'table' ? ' is-active' : ''}" data-harm-view="table" style="padding:4px 9px;font-size:11.5px;">Tabela</button>
             ${hasActiveFilters() ? '<button type="button" class="vs-chip-btn" id="vs-harm-clear-flt" style="padding:4px 9px;font-size:11.5px;">Limpar</button>' : ''}
+            ${onOpenTab ? '<button type="button" class="vs-chip-btn" data-harm-ot="1" style="padding:4px 9px;font-size:12px;">Ver Harmonia do AT</button>' : ''}
           </div>
         </div>
       </section>
@@ -272,6 +274,10 @@ function renderHarmonyTabInner(containerEl, {
         notifyTopControls(true);
         render();
       });
+    });
+
+    scopeRoot.querySelector('[data-harm-ot]')?.addEventListener('click', () => {
+      if (typeof onOpenTab === 'function') onOpenTab('harmonia-at');
     });
 
     scopeRoot.querySelector('#vs-harm-clear-flt')?.addEventListener('click', () => {

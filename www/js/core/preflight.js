@@ -582,6 +582,7 @@ async function runStartupPreflightOnce(hooks) {
     ['cooc', 'Estúdio Visual · Coocorrência'],
     ['numq', 'Estúdio Visual · Números e Perguntas'],
     ['harmony', 'Estúdio Visual · Harmonia'],
+    ['harmonia-at', 'Estúdio Visual · Harmonia do AT'],
     ['parables', 'Estúdio Visual · Parábolas'],
     ['miracles', 'Estúdio Visual · Milagres'],
     ['prophecies', 'Estúdio Visual · Profecias'],

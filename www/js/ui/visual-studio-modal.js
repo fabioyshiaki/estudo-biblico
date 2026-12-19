@@ -89,6 +89,7 @@ import { renderMaculaTab } from './visual-studio-macula.js';
 import { renderConverterTab } from './visual-studio-converter.js';
 import { renderFeastsTab } from './visual-studio-feasts.js';
 import { renderHarmonyTab } from './visual-studio-harmony.js';
+import { renderOtHarmonyTab } from './visual-studio-ot-harmony.js';
 import { renderParablesTab } from './visual-studio-parables.js';
 import { renderMiraclesTab } from './visual-studio-miracles.js';
 import { renderPropheciesTab } from './visual-studio-prophecies.js';
@@ -1320,6 +1321,7 @@ function navigateFromPlugin(pos) {
       feasts: 'Calendário Agrícola e Datas Festivas Bíblicas',
       converter: 'Conversor de Pesos, Medidas, Área, Moedas e Vigílias',
       harmony: 'Harmonia Sinótica & Fluxo Paralelo dos Evangelhos',
+      'harmonia-at': 'Harmonia do AT — relatos paralelos lado a lado na versão escolhida',
       parables: 'Mapa Completo das Parábolas de Jesus',
       miracles: 'Matriz dos Milagres (AT & NT)',
       prophecies: 'Explorador Completo de Profecias — Modos C e B',
@@ -1555,6 +1557,14 @@ function navigateFromPlugin(pos) {
       activePluginCleanup = renderHarmonyTab(bodyEl, {
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('harmony')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+          },
+      'harmonia-at': () => {
+      activePluginCleanup = renderOtHarmonyTab(bodyEl, {
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('harmonia-at')
       }) || null;
       applyPendingScrollIfAny();
       return;

@@ -1,6 +1,6 @@
 /**
  * Registro único das abas do Estúdio Visual (lote A24a).
- * Fonte única das 50 abas: id, rótulo, dica e natureza da aba.
+ * Fonte única das abas: id, rótulo, dica e natureza da aba.
  * Antes eram cinco listas duplicadas (ferramentas da barra superior,
  * botões de navegação, abas válidas, abas de plugin e abas estáticas
  * curadas) que podiam divergir a cada aba nova.
@@ -15,7 +15,7 @@
  */
 /**
  * Categorias da 1.ª caixa do Estúdio Visual (lote EE-5): 5 grupos que
- * cobrem as 50 abas exatas (15+12+15+5+3), só para organizar o menu —
+ * cobrem as abas exatas, só para organizar o menu —
  * nenhum id, rótulo ou natureza de aba muda.
  */
 export const VS_CATEGORIES = Object.freeze([
@@ -37,6 +37,7 @@ export const VS_TABS = Object.freeze([
   { id: 'cooc', category: 'texto', label: 'Conexões', hint: 'Rede semântica e Strong', embedded: true },
   { id: 'numq', category: 'texto', label: 'Números & Perguntas', hint: 'Numerais e retórica', embedded: true },
   { id: 'harmony', category: 'referencias', label: 'Harmonia', hint: 'Sinótica dos Evangelhos', plugin: true, staticCurated: true },
+  { id: 'harmonia-at', category: 'referencias', label: 'Harmonia do AT', hint: 'Reis × Crônicas e paralelos do AT', plugin: true, staticCurated: true },
   { id: 'parables', category: 'referencias', label: 'Parábolas', hint: 'Mapa das parábolas', plugin: true, staticCurated: true },
   { id: 'miracles', category: 'referencias', label: 'Milagres', hint: 'Catálogo AT e NT', plugin: true, staticCurated: true },
   { id: 'prophecies', category: 'referencias', label: 'Profecias', hint: 'Catálogo e cumprimentos', plugin: true, staticCurated: true },
