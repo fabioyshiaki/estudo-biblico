@@ -1289,7 +1289,7 @@ export function openUnifiedSearchModal({
         if (dictCount > 1) extraNotes.push(`${dictCount} dicionários`);
       } else {
         const bookCount = new Set(filtered.map((it) => it.book).filter(Boolean)).size;
-        if (bookCount > 0) extraNotes.push(`${bookCount} livro(s)`);
+        if (bookCount > 0) extraNotes.push(`${bookCount} ${bookCount === 1 ? 'livro' : 'livros'}`);
         if (activeKind === 'bible' && searchResult.intervalType === 'chapter') {
           extraNotes.push(`${searchResult.chapterCount || 0} cap.`);
         }
@@ -1301,7 +1301,7 @@ export function openUnifiedSearchModal({
       container.innerHTML = `
         <div class="ms-results-toolbar">
           <div class="ms-status-note">
-            <strong>${filtered.length}</strong> ${escapeHtml(meta.unitLabel)} • ${occ} ocorrência(s)${escapeHtml(suffix)}
+            <strong>${filtered.length}</strong> ${escapeHtml(filtered.length === 1 ? meta.unitSingular : meta.unitPlural)} • ${occ} ${occ === 1 ? 'ocorrência' : 'ocorrências'}${escapeHtml(suffix)}
           </div>
           <div class="ms-results-actions">
             <button type="button" class="ms-res-act-btn${auxDrawerMode === 'refine' || Boolean(refineQuery) ? ' is-active' : ''}" id="ms-act-refine">Filtrar</button>
