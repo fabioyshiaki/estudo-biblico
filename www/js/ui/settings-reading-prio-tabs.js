@@ -153,17 +153,13 @@ export function createReadingPrioDataTabs({
   function dataGroupHtml(id, title, summary, bodyHtml) {
     const open = openDataGroup === id;
     return `
-      <div style="border:1px solid var(--border);border-radius:14px;margin-bottom:10px;overflow:hidden;
-        ${open ? 'background:var(--bg-soft);border-left:4px solid var(--accent);' : 'background:var(--bg-app);'}">
-        <button type="button" data-data-group="${id}" aria-expanded="${open}"
-          style="display:flex;align-items:center;gap:10px;width:100%;background:none;border:none;cursor:pointer;
-          padding:16px 16px;text-align:left;">
-          <span style="flex:1;font-weight:800;letter-spacing:.02em;font-size:14.5px;
-            color:${open ? 'var(--accent)' : 'var(--text-main)'};">${title}</span>
-          <span class="row-sub" data-data-summary="${id}" style="font-size:13.5px;">${escapeHtml(summary)}</span>
-          <span style="color:var(--text-muted);font-size:15px;">${open ? '&#8743;' : '&#8744;'}</span>
+      <div class="cfg-row-group${open ? ' is-open' : '' }">
+        <button type="button" data-data-group="${id}" aria-expanded="${open}" class="cfg-row-group-head">
+          <span class="cfg-row-group-title">${title}</span>
+          <span class="cfg-row-group-summary" data-data-summary="${id}">${escapeHtml(summary)}</span>
+          <span class="cfg-row-group-chev">${open ? '&#8743;' : '&#8744;'}</span>
         </button>
-        ${open ? `<div style="padding:0 16px 12px;">${bodyHtml}</div>` : ''}
+        ${open ? `<div class="cfg-row-group-body">${bodyHtml}</div>` : ''}
       </div>`;
   }
 
@@ -312,20 +308,14 @@ export function createReadingPrioDataTabs({
         ? `${shortName(rec.primary)} · depois ${shortName(rec.secondary)}`
         : 'Automático · Automático';
       return `
-        <div style="border:1px solid var(--border);border-radius:14px;margin-bottom:10px;overflow:hidden;
-          ${open ? 'background:var(--bg-soft);border-left:4px solid var(--accent);' : 'background:var(--bg-app);'}">
-          <button type="button" data-prio-cat="${escapeHtml(cat.id)}" aria-expanded="${open}"
-            style="display:flex;align-items:center;gap:10px;width:100%;background:none;border:none;cursor:pointer;
-            padding:14px 16px;text-align:left;">
-            <span style="flex:1;min-width:0;">
-              <span style="display:block;font-weight:800;letter-spacing:.02em;font-size:14.5px;text-transform:uppercase;
-                color:${open ? 'var(--accent)' : 'var(--text-main)'};">${escapeHtml(cat.label)}</span>
-              <span class="row-sub" style="display:block;margin-top:2px;font-size:13.5px;">${escapeHtml(summary)}</span>
-            </span>
-            <span style="color:var(--text-muted);font-size:15px;">${open ? '&#8743;' : '&#8744;'}</span>
+        <div class="cfg-row-group${open ? ' is-open' : '' }">
+          <button type="button" data-prio-cat="${escapeHtml(cat.id)}" aria-expanded="${open}" class="cfg-row-group-head">
+            <span class="cfg-row-group-title">${escapeHtml(cat.label)}</span>
+          <span class="cfg-row-group-summary">${escapeHtml(summary)}</span>
+            <span class="cfg-row-group-chev">${open ? '&#8743;' : '&#8744;'}</span>
           </button>
           ${open ? `
-          <div style="padding:0 16px 14px;">
+          <div class="cfg-row-group-body">
             <p class="row-sub" style="margin:0 0 10px;">${escapeHtml(cat.description)}</p>
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;">
               <label style="display:flex;flex-direction:column;gap:4px;">
@@ -564,14 +554,14 @@ export function createReadingPrioDataTabs({
       </div>`;
 
     modal.body.innerHTML = `
-      ${dataGroupHtml('backup', 'BACKUP', backupSummary(), renderGoogleDriveBodyHtml())}
-      ${dataGroupHtml('armazenamento', 'ARMAZENAMENTO OFFLINE', offlineSummary, `
+      ${dataGroupHtml('backup', 'Backup', backupSummary(), renderGoogleDriveBodyHtml())}
+      ${dataGroupHtml('armazenamento', 'Armazenamento offline', offlineSummary, `
         <p class="row-sub" style="margin:0 0 6px;">
           Mapas e Fotos Aéreas: pacotes geográficos baixados e pranchas das Fotos Aéreas de 1917–1925 salvas localmente.
         </p>
         ${offlineCardHtml}`)}
       <div data-data-packages-section></div>
-      ${dataGroupHtml('historicos', 'HISTÓRICOS E MEMÓRIA', `${totalHist.toLocaleString('pt-BR')} termo(s)`, historicosBody)}
+      ${dataGroupHtml('historicos', 'Históricos e memória', `${totalHist.toLocaleString('pt-BR')} termo(s)`, historicosBody)}
     `;
 
     modal.body.querySelectorAll('[data-data-group]').forEach((btn) => {

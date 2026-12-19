@@ -213,17 +213,13 @@ export function createDataPackagesSection({ onToast, getOpenGroup, onToggleGroup
   function groupHtml(id, title, summary, bodyHtml) {
     const open = typeof getOpenGroup === 'function' && getOpenGroup() === id;
     return `
-      <div style="border:1px solid var(--border);border-radius:14px;margin-bottom:10px;overflow:hidden;
-        ${open ? 'background:var(--bg-soft);border-left:4px solid var(--accent);' : 'background:var(--bg-app);'}">
-        <button type="button" data-dpkg-group="${id}" aria-expanded="${open}"
-          style="display:flex;align-items:center;gap:10px;width:100%;background:none;border:none;cursor:pointer;
-          padding:16px 16px;text-align:left;">
-          <span style="flex:1;font-weight:800;letter-spacing:.02em;font-size:14.5px;
-            color:${open ? 'var(--accent)' : 'var(--text-main)'};">${title}</span>
-          <span class="row-sub" style="font-size:13.5px;">${escapeHtml(summary)}</span>
-          <span style="color:var(--text-muted);font-size:15px;">${open ? '&#8743;' : '&#8744;'}</span>
+      <div class="cfg-row-group${open ? ' is-open' : '' }">
+        <button type="button" data-dpkg-group="${id}" aria-expanded="${open}" class="cfg-row-group-head">
+          <span class="cfg-row-group-title">${title}</span>
+          <span class="cfg-row-group-summary">${escapeHtml(summary)}</span>
+          <span class="cfg-row-group-chev">${open ? '&#8743;' : '&#8744;'}</span>
         </button>
-        ${open ? `<div style="padding:0 16px 8px;">${bodyHtml}</div>` : ''}
+        ${open ? `<div class="cfg-row-group-body">${bodyHtml}</div>` : ''}
       </div>`;
   }
 
@@ -244,11 +240,11 @@ export function createDataPackagesSection({ onToast, getOpenGroup, onToggleGroup
     const emptyHtml = (text) => `<p class="row-sub" style="padding:4px 0 10px;">${text}</p>`;
     rootEl.innerHTML = `
       ${lastError ? `<p class="row-sub" style="margin:0 0 10px;color:var(--danger,#b42318);">${escapeHtml(lastError)}</p>` : ''}
-      ${groupHtml('pacotes-instalados', 'PACOTES INSTALADOS', installedSummary,
+      ${groupHtml('pacotes-instalados', 'Pacotes instalados', installedSummary,
         loading ? emptyHtml('Verificando pacotes instalados…')
           : installedPkgs.length ? installedPkgs.map(rowHtml).join('')
             : emptyHtml('Nenhum pacote instalado.'))}
-      ${groupHtml('pacotes-disponiveis', 'PACOTES DISPONÍVEIS', availableSummary,
+      ${groupHtml('pacotes-disponiveis', 'Pacotes disponíveis', availableSummary,
         loading ? emptyHtml('Verificando pacotes disponíveis…')
           : availablePkgs.length ? availablePkgs.map(rowHtml).join('')
             : emptyHtml('Nenhum pacote disponível: todos instalados.'))}

@@ -1836,3 +1836,85 @@ html[data-theme] body .ms-menu-sec-label {
   font-weight: 600 !important;
   color: var(--text-muted) !important;
 }
+
+/* Proposta 4 estendida às demais abas de Configurações (Fabio,
+   19/12/2026: "funciona só em Fontes, faltou as outras opções"):
+   mesmo padrão de lista de linhas da aba Fontes — grupo sem caixa
+   grande, nome em caixa de frase, resumo/contagem à direita,
+   recolhível nascendo fechado. Estrutura de cada aba (letra
+   escolhida) preservada; muda só a moldura. */
+html[data-theme] body .cfg-row-group {
+  border-bottom: 1px solid var(--border);
+}
+html[data-theme] body .cfg-row-group-head {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  background: none; border: none; cursor: pointer;
+  padding: 14px 2px; text-align: left; color: var(--text-main);
+  font-family: inherit;
+}
+html[data-theme] body .cfg-row-group-title {
+  flex: 1; min-width: 0; font-weight: 700; font-size: 15px;
+}
+html[data-theme] body .cfg-row-group.is-open .cfg-row-group-title {
+  color: var(--accent);
+}
+html[data-theme] body .cfg-row-group-summary {
+  flex: 0 1 auto; max-width: 48%; text-align: right;
+  font-size: 13.5px; color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+html[data-theme] body .cfg-row-group-chev {
+  color: var(--text-muted); font-size: 15px; flex-shrink: 0;
+}
+html[data-theme] body .cfg-row-group-body { padding: 0 2px 12px; }
+/* Cartão de estado/intro das abas vira linha, sem caixa grande igual. */
+html[data-theme] body .settings-card {
+  background: transparent !important;
+  border: none !important;
+  border-bottom: 1px solid var(--border) !important;
+  border-radius: 0 !important;
+  padding: 12px 2px !important;
+  margin-bottom: 4px !important;
+  box-shadow: none !important;
+}
+
+/* Correção 19/12/2026 (Fabio: "aqui ficou cortado", filtros da Busca
+   Global): painel dentro da tela em qualquer largura, inclusive tela
+   dividida; valor truncado com reticências; botões inteiros. A causa
+   era largura 620px no CSS com posicionamento calculado para 468px. */
+html[data-theme] body .us-top-panel--filters {
+  width: min(560px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
+}
+html[data-theme] body .us-top-panel--filters *,
+html[data-theme] body .us-top-panel--filters *::before,
+html[data-theme] body .us-top-panel--filters *::after {
+  box-sizing: border-box;
+}
+html[data-theme] body .ms-filt-b-head,
+html[data-theme] body .ms-filt-b-foot,
+html[data-theme] body .ms-filt-b-line,
+html[data-theme] body .ms-filt-b-more,
+html[data-theme] body .ms-filt-b-textrow {
+  max-width: 100%; min-width: 0;
+}
+html[data-theme] body .ms-filt-b-label {
+  flex: 0 0 auto; white-space: nowrap;
+}
+html[data-theme] body .ms-filt-b-value {
+  flex: 1 1 auto; min-width: 0; justify-content: flex-end;
+}
+html[data-theme] body .ms-filt-b-select {
+  flex: 0 1 auto; min-width: 0; max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+html[data-theme] body .ms-filt-b-chev { flex-shrink: 0; }
+html[data-theme] body .ms-filt-b-btn {
+  flex: 1 1 0; min-width: 0; padding: 12px 10px;
+  white-space: normal; overflow-wrap: anywhere;
+}
+html[data-theme] body .ms-filt-b-close { flex-shrink: 0; }
+html[data-theme] body .ms-filter-tip {
+  max-width: 100%; overflow-wrap: anywhere;
+}

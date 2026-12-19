@@ -663,19 +663,14 @@ export function createModulesSettingsTab({ modal, isModalOpen, isTabActive }) {
         ? `${visibleItems.length.toLocaleString('pt-BR')} de ${g.items.length.toLocaleString('pt-BR')} módulos \u00b7 ${originLabel}`
         : `${g.items.length.toLocaleString('pt-BR')} módulos \u00b7 ${originLabel}`;
       return `
-        <div style="border:1px solid var(--border);border-radius:14px;margin-bottom:10px;overflow:hidden;
-          ${open ? 'background:var(--bg-soft);border-left:4px solid var(--accent);' : 'background:var(--bg-app);'}">
-          <button type="button" data-modules-group="${escapeHtml(g.id)}" aria-expanded="${open}"
-            style="display:flex;align-items:center;gap:10px;width:100%;background:none;border:none;cursor:pointer;padding:14px 16px;text-align:left;">
-            <span style="flex:1;min-width:0;">
-              <span style="display:block;font-weight:700;font-size:15.5px;
-                color:${open ? 'var(--accent)' : 'var(--text-main)'};">${escapeHtml(g.label)}</span>
-              <span class="row-sub" style="display:block;margin-top:2px;font-size:13.5px;">${escapeHtml(summary)}</span>
-            </span>
-            <span style="color:var(--text-muted);font-size:15px;">${open ? '&#8743;' : '&#8744;'}</span>
+        <div class="cfg-row-group${open ? ' is-open' : '' }">
+          <button type="button" data-modules-group="${escapeHtml(g.id)}" aria-expanded="${open}" class="cfg-row-group-head">
+            <span class="cfg-row-group-title">${escapeHtml(g.label)}</span>
+          <span class="cfg-row-group-summary">${escapeHtml(summary)}</span>
+            <span class="cfg-row-group-chev">${open ? '&#8743;' : '&#8744;'}</span>
           </button>
           ${open ? `
-          <div style="padding:0 16px 10px;">
+          <div class="cfg-row-group-body">
             ${g.note ? `<p class="row-sub" style="margin:0 0 8px;">${escapeHtml(g.note)}</p>` : ''}
             ${g.error ? `<p class="row-sub" style="margin:0 0 8px;color:var(--danger,#b42318);">Não foi possível ler esta fonte agora: ${escapeHtml(g.error)}. A lista deste grupo pode estar incompleta.</p>` : ''}
             ${visibleItems.length
