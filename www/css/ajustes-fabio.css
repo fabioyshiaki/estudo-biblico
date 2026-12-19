@@ -1825,3 +1825,14 @@ html[data-theme] body .section-heading {
   font-weight: 700 !important;
   letter-spacing: 0 !important;
 }
+
+/* auditoria-frontend-p6 (19/12/2026, proposta aprovada pelo Fabio):
+   rótulo de grupo do menu principal em caixa de frase, menor e mais
+   apagado — apoio, não título. Menu monocromático sem caixas igual. */
+html[data-theme] body .ms-menu-sec-label {
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  color: var(--text-muted) !important;
+}
