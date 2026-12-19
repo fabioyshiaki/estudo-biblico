@@ -486,7 +486,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
             <span aria-hidden="true">↓</span><span>ambos citaram</span>
             ${step.viaPassage ? renderPassagePill(step.viaPassage.book, step.viaPassage.chapter, step.viaPassage.verse) : ''}
           </div>` : ''}
-          <section class="ev-card">
+          <section class="ev-card" style="margin:6px 0;">
             <span class="ev-cat">${step.year ? `${step.year} d.C. · ${esc(centuryLabel(Math.floor((step.year - 1) / 100) + 1))}` : 'sem ano na fonte'}</span>
             <span class="ev-title">${esc(step.name || 'Autor')}</span>
           </section>`).join('')}

@@ -136,7 +136,7 @@ export function renderArgumentMapTab(container, opts = {}) {
       return `<div class="ev-verse"><strong>${esc(formatReference(block.book, block.chapterStart, verse))}</strong>
         ${text === null ? 'carregando…' : text ? esc(text) : '(sem texto nesta versão)'}</div>`;
     }).join('');
-    return `<section class="ev-card" style="border-left-color:${role.color};">
+    return `<section class="ev-card" style="border-left-color:${role.color};margin:10px 0 6px;">
       <div class="ev-card-head">
         ${renderPassagePill(block.book, block.chapterStart, block.verseStart, block.label)}
         <span>${renderEvidenceBadge('Modelo')} ${esc(role.label)}${block.edited ? ' (editado por você)' : ''}</span>

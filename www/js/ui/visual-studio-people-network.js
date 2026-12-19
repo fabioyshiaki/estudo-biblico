@@ -334,7 +334,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
             <span class="ev-row" style="margin-top:4px;">${step.edgeFromPrevious.verses.slice(0, 14)
               .map((v) => renderPassagePill(v[0], v[1], v[2])).join(' ')}</span>
           </div>` : ''}
-          <section class="ev-card">
+          <section class="ev-card" style="margin:6px 0;">
             <span class="ev-cat">${esc(yearLabel(step.person))}</span>
             <span class="ev-title">${esc(step.person.label)}</span>
           </section>`).join('')}
