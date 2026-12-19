@@ -696,7 +696,7 @@ export function mountExegesisBibleReplica({
       });
     } catch (err) {
       if (destroyed || mySeq !== seq) return;
-      containerEl.innerHTML = `<div class="exg-empty-box">Erro ao abrir Bíblia na Exegese: ${escapeHtml((err && err.message) || err)}</div>`;
+      containerEl.innerHTML = `<div class="exg-empty-box">Erro ao abrir Bíblia no Estudo: ${escapeHtml((err && err.message) || err)}</div>`;
     }
   }
 

@@ -50,7 +50,7 @@ const SCREEN_GUIDE_MAP = Object.freeze({
     ]
   },
   exegesis: {
-    name: 'Exegese (Catálogo & Etiquetas)',
+    name: 'Estudo (Catálogo & Etiquetas)',
     whatItDoes: 'Organiza e classifica todo o seu acervo de Bíblias e Dicionários por idioma principal, idioma original embutido, escopo (AT/NT), perfil da obra e sistemas de catalogação (Strong, Morfologia, Louw-Nida, TWOT, BDB, GK/HGK, Figuras FS e SHEBANQ).',
     offers: [
       'Análise automática em modo somente leitura SQLite com detecção de capacidades e recursos embutidos.',

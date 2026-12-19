@@ -416,7 +416,7 @@ export function mountExegesisCommentaryReplica({
       onStateChange({ commentaryPath: mod.path, book, chapter, verse });
     } catch (err) {
       if (destroyed || mySeq !== seq) return;
-      containerEl.innerHTML = `<div class="exg-empty-box">Erro ao ler comentário na Exegese: ${escapeHtml((err && err.message) || err)}</div>`;
+      containerEl.innerHTML = `<div class="exg-empty-box">Erro ao ler comentário no Estudo: ${escapeHtml((err && err.message) || err)}</div>`;
     }
   }
 
@@ -711,7 +711,7 @@ export function openExegesisDictTermsModal({
       <div class="exg-note-head">
         <div>
           <h3 class="exg-note-title">Termos — ${escapeHtml(modLabel)}</h3>
-          <div class="exg-mod-sub">Toque em um verbete da lista para abrir na Exegese</div>
+          <div class="exg-mod-sub">Toque em um verbete da lista para abrir no Estudo</div>
         </div>
         <button type="button" class="vs-chip-btn" id="exg-dt-close">&times;</button>
       </div>
@@ -1200,7 +1200,7 @@ export function mountExegesisDictionaryReplica({
       onStateChange({ dictPath: activeMod.path, dictWord: state.dictWord });
     } catch (err) {
       if (destroyed || mySeq !== seq) return;
-      containerEl.innerHTML = `<div class="exg-empty-box">Erro ao abrir dicionário na Exegese: ${escapeHtml((err && err.message) || err)}</div>`;
+      containerEl.innerHTML = `<div class="exg-empty-box">Erro ao abrir dicionário no Estudo: ${escapeHtml((err && err.message) || err)}</div>`;
     }
   }
 

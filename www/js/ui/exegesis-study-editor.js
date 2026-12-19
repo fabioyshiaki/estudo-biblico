@@ -524,7 +524,7 @@ export function mountExegesisStudyEditor({
       // N28: inserir prancha da Lousa Caneta no estudo aberto.
       listStylusBoards().then((boards) => {
         if (!boards.length) {
-          onToast('Nenhuma prancha na Lousa ainda. Abra Exegese → Lousa Caneta e desenhe.');
+          onToast('Nenhuma prancha na Lousa ainda. Abra Estudo → Lousa Caneta e desenhe.');
           return;
         }
         const overlay = document.createElement('div');
@@ -567,7 +567,7 @@ export function mountExegesisStudyEditor({
       openPulpitMode({
         title: doc.title || 'Estudo',
         html: getEditorEl()?.innerHTML || doc.html || '',
-        sourceLabel: 'Estudo',
+        sourceLabel: 'Editor de Texto',
         onToast
       });
       return;
@@ -1566,7 +1566,7 @@ export function mountExegesisStudyEditor({
     printOrPdf() { persistNow(false); const a = getActiveDoc(); if (a) printOrExportPdf(a, { onToast }); },
     getTopbarInfo() {
       const cur = getActiveDoc();
-      return { studyTitle: (cur && cur.title) || 'Estudo', totalStudies: studies.length };
+      return { studyTitle: (cur && cur.title) || 'Editor de Texto', totalStudies: studies.length };
     },
     destroy() {
       destroyed = true;

@@ -14,7 +14,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     items: [
       {
         name: 'Botão Menu Principal (☰ + ícone da área ativa)',
-        desc: 'Abre a lista com todas as áreas do aplicativo: Bíblias, Comentários, Dicionários, Biblioteca, Exegese, Mapas e Atlas, Linha do Tempo, Personagens, Estúdio Visual, IA, Pesquisa Unificada e Configurações. O item ativo fica destacado e o ícone do botão acompanha a área aberta.'
+        desc: 'Abre a lista com todas as áreas do aplicativo: Bíblias, Comentários, Dicionários, Biblioteca, Estudo, Mapas e Atlas, Linha do Tempo, Personagens, Estúdio Visual, IA, Pesquisa Unificada e Configurações. O item ativo fica destacado e o ícone do botão acompanha a área aberta.'
       },
       {
         name: 'Setas < > e Seletor de Passagem / Termo',
@@ -65,8 +65,8 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
         desc: 'Cartão recolhível no topo do capítulo 1 exibindo divisão literária, testamento, estatísticas, tema central e atalho de versículo-chave. Pode ser ocultada em Configurações → Leitura.'
       },
       {
-        name: 'Selos Interativos no Final do Versículo (7 no Leitor + 8º Selo Magenta na Exegese)',
-        desc: 'Cada categoria usa cor própria e ganha borda destacada quando o versículo é selecionado: Animais (Terracota), Plantas (Verde Folha), Objetos (Violeta), Referências Cruzadas (Petróleo/Teal), Mapa/Locais (Azul Cobalto), Pessoas/Genealogia (Carmesim), Eventos/Cronologia (Âmbar) e, dentro da réplica da Exegese, Notas de Exegese (Magenta Editorial). Podem ser ocultados em Configurações → Leitura.'
+        name: 'Selos Interativos no Final do Versículo (7 no Leitor + 8º Selo Magenta no Estudo)',
+        desc: 'Cada categoria usa cor própria e ganha borda destacada quando o versículo é selecionado: Animais (Terracota), Plantas (Verde Folha), Objetos (Violeta), Referências Cruzadas (Petróleo/Teal), Mapa/Locais (Azul Cobalto), Pessoas/Genealogia (Carmesim), Eventos/Cronologia (Âmbar) e, dentro da réplica do Estudo, Notas do Estudo (Magenta Editorial). Podem ser ocultados em Configurações → Leitura.'
       },
       {
         name: 'Menu Flutuante ao Tocar em Palavra',
@@ -168,13 +168,13 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
   },
   {
     id: 'exegesis',
-    title: '6. Exegese (Mesa de Estudo Isolada v3, 4 Camadas, Notas Multi-Âncora e Catálogo)',
+    title: '6. Estudo (Mesa Isolada v3, 4 Camadas, Notas Multi-Âncora e Catálogo)',
     category: 'Ferramentas',
     summary: 'Mesa de trabalho exegética 100% isolada com réplicas editáveis de Bíblia, Comentário, Dicionário e Biblioteca, marcações simultâneas em 4 camadas (HTML e PDF), notas multi-âncora com o 8º selo Magenta Editorial e Catálogo de Etiquetas (com Transliteração e novos recursos embutidos) oculto por padrão.',
     items: [
       {
         name: '4 Réplicas Independentes e Editáveis (Sem Alterar as Telas Padrão)',
-        desc: 'A Exegese reúne Texto Original, Fontes Originais, Renderizações, Frase e Discurso, Variantes e Versões, Referências, Notas e Estudo. Tocar na etiqueta Referências de um versículo abre direto na aplicação Referências da Exegese, com a lista completa por relevância e conexões. Para ver duas coisas ao mesmo tempo, use a divisão de tela global: botão ao lado do menu ⋮ na barra superior, em qualquer lugar do aplicativo. Em pé, um lado fica em cima e o outro embaixo; deitado, um ao lado do outro. Cada lado abre qualquer aplicação, configuração ou janela, com navegação independente, e o divisor no meio ajusta a proporção, troca os lados e fecha a divisão sem perder o estado de nenhum dos dois.'
+        desc: 'O Estudo reúne Texto Original, Fontes Originais, Renderizações, Frase e Discurso, Variantes e Versões, Referências, Notas e Editor de Texto. Tocar na etiqueta Referências de um versículo abre direto na aplicação Referências do Estudo, com a lista completa por relevância e conexões. Para ver duas coisas ao mesmo tempo, use a divisão de tela global: botão ao lado do menu ⋮ na barra superior, em qualquer lugar do aplicativo. Em pé, um lado fica em cima e o outro embaixo; deitado, um ao lado do outro. Cada lado abre qualquer aplicação, configuração ou janela, com navegação independente, e o divisor no meio ajusta a proporção, troca os lados e fecha a divisão sem perder o estado de nenhum dos dois.'
       },
       {
         name: 'Seletor Filtrável pelas Etiquetas Anotadas (incl. Transliteração)',
@@ -182,7 +182,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Marcações Simultâneas em 4 Camadas Combináveis (HTML + PDF)',
-        desc: 'Ao selecionar qualquer trecho em Bíblia, Comentário, Dicionário ou Livro da Biblioteca (EPUB e PDF) dentro da Exegese, surge a barra flutuante com 4 camadas que podem ser usadas todas ao mesmo tempo sobre o mesmo trecho: (1) Realce marca-texto (8 cores), (2) Cor da letra (8 cores, inclusive sobre PDF via composição adaptativa), (3) Caixa em torno do texto (Contínua, Tracejada ou Dupla) e (4) Linha abaixo do texto (Simples, Dupla, Pontilhada ou Ondulada). Inclui 5 estilos rápidos prontos e permite salvar novas combinações personalizadas.'
+        desc: 'Ao selecionar qualquer trecho em Bíblia, Comentário, Dicionário ou Livro da Biblioteca (EPUB e PDF) dentro do Estudo, surge a barra flutuante com 4 camadas que podem ser usadas todas ao mesmo tempo sobre o mesmo trecho: (1) Realce marca-texto (8 cores), (2) Cor da letra (8 cores, inclusive sobre PDF via composição adaptativa), (3) Caixa em torno do texto (Contínua, Tracejada ou Dupla) e (4) Linha abaixo do texto (Simples, Dupla, Pontilhada ou Ondulada). Inclui 5 estilos rápidos prontos e permite salvar novas combinações personalizadas.'
       },
       {
         name: 'Notas Multi-Âncora e 8º Selo Magenta Editorial no Versículo',
@@ -190,11 +190,11 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Catálogo & Etiquetas v3 (Oculto por Padrão no Botão "Catálogo")',
-        desc: 'Toque no botão "Catálogo" no topo da Exegese quando quiser gerenciar etiquetas de Bíblias, Comentários e Dicionários, executar varredura automática somente leitura (atualizando módulos antigos para detectar Transliteração e os novos recursos embutidos sem sobrescrever marcações manuais) ou ler 5 amostras reais antes de travar etiquetas manuais.'
+        desc: 'Toque no botão "Catálogo" no topo do Estudo quando quiser gerenciar etiquetas de Bíblias, Comentários e Dicionários, executar varredura automática somente leitura (atualizando módulos antigos para detectar Transliteração e os novos recursos embutidos sem sobrescrever marcações manuais) ou ler 5 amostras reais antes de travar etiquetas manuais.'
       },
       {
-        name: 'Aplicações do original na Exegese',
-        desc: 'As aplicações do original ficam dentro da Exegese, em coluna única com seções recolhíveis: Texto Original (palavra) — interlinear Clear-Bible, inspetor da palavra, significado, dicionário, raízes BDB, sinônimos, ocorrências e Pesquisa BDB e Strong; Fontes Originais — Septuaginta, STEPBible, Peshitta, BHSA, OpenText e Nestle 1904, uma seção por fonte instalada; Renderizações — como traduções em português renderizam o lexema selecionado, com busca reversa; Frase e Discurso — árvore sintática, orações e discurso, condicionais, participantes, falantes, papéis semânticos e nomes/homônimos; Variantes e Versões — crítica textual, recensões da Septuaginta e sinopse de Aland. Versículo e palavra selecionada são compartilhados entre todas; troca-se de aplicação pelo menu da primeira caixa do topo da Exegese, sem faixa de atalhos no rodapé (removida em 19/12/2026 por duplicar o menu). Traduzir PT-BR e Fontes instaladas ficam no menu de três pontos (⋮) dessas aplicações, no grupo Traduzir e IA. Recursos de fontes e conteúdos diferentes são mantidos todos e etiquetados. Tocar numa etiqueta de fonte no versículo lista aplicação e seção e abre no caminho certo. Sacrifícios fica no Estúdio Visual; a Gramática Unificada, sem análise do versículo, fica registrada no menu ⋮ → Fontes instaladas.'
+        name: 'Aplicações do original no Estudo',
+        desc: 'As aplicações do original ficam dentro do Estudo, em coluna única com seções recolhíveis: Texto Original (palavra) — interlinear Clear-Bible, inspetor da palavra, significado, dicionário, raízes BDB, sinônimos, ocorrências e Pesquisa BDB e Strong; Fontes Originais — Septuaginta, STEPBible, Peshitta, BHSA, OpenText e Nestle 1904, uma seção por fonte instalada; Renderizações — como traduções em português renderizam o lexema selecionado, com busca reversa; Frase e Discurso — árvore sintática, orações e discurso, condicionais, participantes, falantes, papéis semânticos e nomes/homônimos; Variantes e Versões — crítica textual, recensões da Septuaginta e sinopse de Aland. Versículo e palavra selecionada são compartilhados entre todas; troca-se de aplicação pelo menu da primeira caixa do topo do Estudo, sem faixa de atalhos no rodapé (removida em 19/12/2026 por duplicar o menu). Traduzir PT-BR e Fontes instaladas ficam no menu de três pontos (⋮) dessas aplicações, no grupo Traduzir e IA. Recursos de fontes e conteúdos diferentes são mantidos todos e etiquetados. Tocar numa etiqueta de fonte no versículo lista aplicação e seção e abre no caminho certo. Sacrifícios fica no Estúdio Visual; a Gramática Unificada, sem análise do versículo, fica registrada no menu ⋮ → Fontes instaladas.'
       }
     ]
   },
@@ -474,7 +474,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Aba Dados & Offline (incl. Backup Incremental no Google Drive)',
-        desc: 'Conecta sua conta Google via OAuth 2.0 (escopo mínimo drive.file) para backup incremental por hash SHA-256 na pasta EstudoBiblicoDigital/ cobrindo Biblioteca v6 (.eblib), Cadernos do Notebook, Traduções PT-BR, Preferências, Etiquetas manuais do Catálogo v3 e todas as anotações isoladas da Exegese v3 (marcações nas 4 camadas, notas multi-âncora, presets e edições da réplica) — nunca enviando chaves de API nem o cache local de OCR. Também mostra o espaço usado por pacotes geográficos e fotos aéreas de 1925 em cache offline, limpa históricos da Pesquisa Unificada e restaura a memória de telas.'
+        desc: 'Conecta sua conta Google via OAuth 2.0 (escopo mínimo drive.file) para backup incremental por hash SHA-256 na pasta EstudoBiblicoDigital/ cobrindo Biblioteca v6 (.eblib), Cadernos do Notebook, Traduções PT-BR, Preferências, Etiquetas manuais do Catálogo v3 e todas as anotações isoladas do Estudo v3 (marcações nas 4 camadas, notas multi-âncora, presets e edições da réplica) — nunca enviando chaves de API nem o cache local de OCR. Também mostra o espaço usado por pacotes geográficos e fotos aéreas de 1925 em cache offline, limpa históricos da Pesquisa Unificada e restaura a memória de telas.'
       },
       {
         name: 'Aba Sistema',

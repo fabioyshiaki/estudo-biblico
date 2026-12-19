@@ -753,7 +753,7 @@ export function renderExegesisCatalogView(containerEl, {
         <section class="vs-card">
           <div class="vs-card-head">
             <span class="vs-card-title" id="exg-cat-found-title">Módulos Encontrados (${filtered.length})</span>
-            <span style="font-size:12.5px;color:var(--text-muted);">toque para abrir na Exegese ou configurar etiquetas</span>
+            <span style="font-size:12.5px;color:var(--text-muted);">toque para abrir no Estudo ou configurar etiquetas</span>
           </div>
           <div class="exg-mod-grid" id="exg-cat-mod-grid">
             ${buildModuleCardsHtml(shown)}

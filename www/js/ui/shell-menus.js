@@ -649,7 +649,7 @@ export function openViewsDropdown({
       <div class="ms-drawer-sep"></div>
       <div class="ms-menu-sec-label">Estudo e Pesquisa</div>
 
-      ${typeof onOpenExegesis === 'function' ? menuItem('exegesis', 'Exegese', 'exegesis', currentWs === 'exegesis') : ''}
+      ${typeof onOpenExegesis === 'function' ? menuItem('exegesis', 'Estudo', 'exegesis', currentWs === 'exegesis') : ''}
       ${menuItem('maps', 'Mapas e Fotos', 'maps', currentWs === 'maps' || currentWs === 'photos')}
       ${typeof onOpenTimeline === 'function' ? menuItem('timeline', 'Linha do Tempo', 'timeline', currentWs === 'timeline') : ''}
       ${typeof onOpenPeople === 'function' ? menuItem('people', 'Personagens', 'people', currentWs === 'people') : ''}

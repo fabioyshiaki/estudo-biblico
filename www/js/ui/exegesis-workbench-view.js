@@ -343,7 +343,7 @@ function createExegesisWorkbenchViewLegacy(containerEl, {
       if (destroyed || seq !== chapterSeq) return;
       bibleLoading = false;
       bibleError = (err && err.message) || 'Erro ao carregar capítulo.';
-      appLogger.error('EXEGESIS_BIBLE', 'Falha ao carregar capítulo na Exegese', err);
+      appLogger.error('EXEGESIS_BIBLE', 'Falha ao carregar capítulo no Estudo', err);
       renderBibleContentOnly();
     }
   }

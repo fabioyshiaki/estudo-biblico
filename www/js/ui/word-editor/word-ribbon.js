@@ -191,7 +191,7 @@ export function renderRibbonHtml({ activeTab, ribbonMode, state, doc, showPilcro
             <button type="button" class="we-rbtn" data-we-act="youtube-videos" title="Buscar vídeos de estudo no YouTube">Vídeos</button>
           </div>
         </div>
-        <div class="we-rgroup-label">Exegese &amp; App</div>
+        <div class="we-rgroup-label">Estudo &amp; App</div>
       </div>
 
       <div class="we-rgroup">

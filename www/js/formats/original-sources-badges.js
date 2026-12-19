@@ -223,7 +223,7 @@ export function ensureOriginalSourceBadgesStyles() {
       opacity: 0.85;
     }
 
-    /* Modal seletor de recursos disponíveis de uma fonte no versículo (acima do Leitor e da Exegese) */
+    /* Modal seletor de recursos disponíveis de uma fonte no versículo (acima do Leitor e do Estudo) */
     .osrc-backdrop {
       position: fixed;
       inset: 0;

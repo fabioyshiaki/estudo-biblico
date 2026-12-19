@@ -673,7 +673,7 @@ export function detectActiveScreenContext(workspaceHint = '') {
   const otherDocked = Array.from(document.querySelectorAll('.ws-docked-overlay'))
     .find((el) => el.id !== 'ai-quick-overlay' && isElementVisible(el));
   if (otherDocked) {
-    const wsTitle = (document.getElementById('label-active-workspace')?.textContent || 'Exegese').trim();
+    const wsTitle = (document.getElementById('label-active-workspace')?.textContent || 'Estudo').trim();
     return {
       screenId: workspaceHint === 'exegesis' || wsTitle.toLowerCase().includes('exegese') ? 'exegesis' : (workspaceHint || 'exegesis'),
       subId: '',

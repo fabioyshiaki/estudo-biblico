@@ -341,7 +341,7 @@ export function renderArgumentMapTab(container, opts = {}) {
         const saved = await exportArgumentMapToStudy(
           state.book, state.result.blocks
         );
-        state.exportMsg = `Roteiro exportado para Notas/Estudo: «${saved.title}». Abra em Exegese → Notas para editar e ensinar.`;
+        state.exportMsg = `Roteiro exportado para Notas/Estudo: «${saved.title}». Abra em Estudo → Notas para editar e ensinar.`;
       } catch (err) {
         state.exportMsg = 'Não foi possível exportar agora. Tente de novo.';
       }

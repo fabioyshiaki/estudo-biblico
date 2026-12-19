@@ -860,7 +860,7 @@ export async function exportExegesisAnnotationsSnapshot() {
 
 export async function importExegesisAnnotationsSnapshot(snapshot, { merge = true } = {}) {
   if (!snapshot || typeof snapshot !== 'object') {
-    throw new Error('Arquivo de anotações da Exegese inválido.');
+    throw new Error('Arquivo de anotações do Estudo inválido.');
   }
 
   const marks = Array.isArray(snapshot.marks) ? snapshot.marks : [];

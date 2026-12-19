@@ -424,7 +424,7 @@ export function openPulpitMode({
   const { title: docTitle, docRef, blocks } = buildPulpitBlocks({ title, html, plainText });
   const hasContent = blocks.some((block) => block.paragraphs.length || block.ref);
   if (!blocks.length || !hasContent) {
-    onToast('Escreva títulos e parágrafos no Estudo ou na Nota para apresentar no Modo púlpito.');
+    onToast('Escreva títulos e parágrafos no Editor de Texto ou na Nota para apresentar no Modo púlpito.');
     return null;
   }
 

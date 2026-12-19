@@ -994,7 +994,7 @@ export function mountExegesisLibraryReplica({
     const subParts = [b.bookGenre, b.publisher, yearTxt].filter(Boolean);
     return `
       <article class="lib-shelf-card">
-        <button type="button" class="lib-shelf-cover-btn" data-exg-lib-open="${idx}" data-exg-cover-idx="${idx}" title="Abrir ${escapeHtml(b.title)} na Exegese">
+        <button type="button" class="lib-shelf-cover-btn" data-exg-lib-open="${idx}" data-exg-cover-idx="${idx}" title="Abrir ${escapeHtml(b.title)} no Estudo">
           <div class="lib-book-cover-placeholder">
             <span class="lib-cover-ph-title">${escapeHtml(b.title)}</span>
             <span class="lib-cover-ph-fmt">${escapeHtml(b.format || '')}</span>
@@ -1037,7 +1037,7 @@ export function mountExegesisLibraryReplica({
         <div class="lib-grid">
           ${shelf.books.map((b, idx) => `
             <article class="lib-cover-tile">
-              <button type="button" class="lib-cover-tile-btn" data-exg-lib-open="${idx}" data-exg-cover-idx="${idx}" title="Abrir ${escapeHtml(b.title)} na Exegese">
+              <button type="button" class="lib-cover-tile-btn" data-exg-lib-open="${idx}" data-exg-cover-idx="${idx}" title="Abrir ${escapeHtml(b.title)} no Estudo">
                 <div class="lib-book-cover-placeholder">
                   <span class="lib-cover-ph-title">${escapeHtml(b.title)}</span>
                   <span class="lib-cover-ph-fmt">${escapeHtml(b.format || '')}</span>
@@ -1118,7 +1118,7 @@ export function mountExegesisLibraryReplica({
       shelf.books = append ? [...shelf.books, ...items] : items;
     } catch (err) {
       if (!destroyed && mySeq === seq && !activeBook) {
-        onToast((err && err.message) || 'Erro ao carregar livros da Biblioteca na Exegese.');
+        onToast((err && err.message) || 'Erro ao carregar livros da Biblioteca no Estudo.');
       }
     } finally {
       if (!destroyed && mySeq === seq && !activeBook) {

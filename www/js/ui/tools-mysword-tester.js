@@ -730,7 +730,7 @@ export function mountMySwordTester({
         ${installedPath ? `
           <div class="tmsb-success-box" style="margin-top:2px;">
             <strong style="font-size:12.5px;">Implementado no aplicativo com sucesso</strong>
-            <span class="tmsb-muted">Salvo em: ${escapeHtml(installedPath)}. Já disponível nas áreas de leitura e na Exegese.</span>
+            <span class="tmsb-muted">Salvo em: ${escapeHtml(installedPath)}. Já disponível nas áreas de leitura e no Estudo.</span>
           </div>
         ` : `
           <div class="tmsb-muted">

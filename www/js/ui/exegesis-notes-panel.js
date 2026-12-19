@@ -365,7 +365,7 @@ export async function openExegesisNoteEditor({
               ${draft.anchors.length
                 ? draft.anchors.map((a, idx) => `
                   <span class="exg-anc-chip">
-                    <button type="button" class="exg-anc-chip-go" data-ne-go-anc="${idx}" title="Ir para este vínculo na Exegese">${escapeHtml(formatAnchorBadgeLabel(a))}</button>
+                    <button type="button" class="exg-anc-chip-go" data-ne-go-anc="${idx}" title="Ir para este vínculo no Estudo">${escapeHtml(formatAnchorBadgeLabel(a))}</button>
                     <button type="button" class="exg-anc-chip-rm" data-ne-rm-anc="${idx}" aria-label="Remover vínculo">&times;</button>
                   </span>
                 `).join('')
@@ -570,7 +570,7 @@ export async function openExegesisNoteEditor({
       });
       closeEditor();
       onSaved(saved);
-      onToast('Nota salva na Exegese.');
+      onToast('Nota salva no Estudo.');
     });
   }
 
@@ -698,7 +698,7 @@ export function mountExegesisNotesPanel({
     });
 
     if (!filtered.length) {
-      return '<div class="exg-empty-box">Nenhuma marcação salva ainda. Selecione qualquer trecho em Bíblia, Comentário, Dicionário ou Biblioteca dentro da Exegese.</div>';
+      return '<div class="exg-empty-box">Nenhuma marcação salva ainda. Selecione qualquer trecho em Bíblia, Comentário, Dicionário ou Biblioteca dentro do Estudo.</div>';
     }
 
     return filtered.slice(0, 80).map((m) => {
@@ -737,7 +737,7 @@ export function mountExegesisNotesPanel({
     if (destroyed) return;
     containerEl.innerHTML = `
       <div class="exg-drawer-head">
-        <strong style="font-size:14.5px;">Notas &amp; Marcações (Exegese)</strong>
+        <strong style="font-size:14.5px;">Notas &amp; Marcações (Estudo)</strong>
         <div class="vs-seg-row">
           <button type="button" class="vs-chip-btn is-active" id="exg-np-new">+ Nova Nota</button>
           <button type="button" class="vs-chip-btn" id="exg-np-close">&times;</button>

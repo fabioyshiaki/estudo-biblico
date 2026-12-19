@@ -153,7 +153,7 @@ export const WORKSPACE_META = Object.freeze({
   commentary: { id: 'commentary', label: 'Comentários', icon: 'commentary' },
   dictionary: { id: 'dictionary', label: 'Dicionários', icon: 'dictionary' },
   library: { id: 'library', label: 'Biblioteca', icon: 'library' },
-  exegesis: { id: 'exegesis', label: 'Exegese', icon: 'exegesis' },
+  exegesis: { id: 'exegesis', label: 'Estudo', icon: 'exegesis' },
   maps: { id: 'maps', label: 'Mapas e Fotos', icon: 'maps' },
   photos: { id: 'photos', label: 'Mapas e Fotos', icon: 'photos' },
   timeline: { id: 'timeline', label: 'Linha do Tempo', icon: 'timeline' },

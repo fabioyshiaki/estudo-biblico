@@ -332,9 +332,9 @@ function getWorkspaceTabSubtitle(ws) {
       'variantes-versoes': 'Variantes e Versões',
       referencias: 'Referências',
       notes: 'Notas',
-      study: 'Estudo'
+      study: 'Editor de Texto'
     };
-    return subNames[sub] || 'Mesa Exegética';
+    return subNames[sub] || 'Estudo';
   }
   const meta = WORKSPACE_META[ws];
   return (meta && meta.label) || '';

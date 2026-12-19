@@ -53,7 +53,7 @@ const FILTERS = [
   ['board', 'Lousa']
 ];
 const KIND_LABEL = {
-  note: 'Nota', mark: 'Marcação', study: 'Estudo', board: 'Lousa'
+  note: 'Nota', mark: 'Marcação', study: 'Editor de Texto', board: 'Lousa'
 };
 
 function ensureHeatmapStyles() {
@@ -504,8 +504,8 @@ export function renderStudyHeatmapTab(container, opts = {}) {
         kind: 'empty', title: 'Seu mapa ainda está em branco',
         message: 'Nenhuma nota, marcação, estudo ou prancha salvo neste aparelho ainda. '
           + 'Para começar: na Bíblia, toque no menu ⋮ de um versículo e crie uma nota ou marcação; '
-          + 'ou abra Exegese → Estudo e escreva citando a passagem (ex.: Rm 8:1); '
-          + 'ou desenhe na Exegese → Lousa Caneta e vincule a passagem. '
+          + 'ou abra Estudo → Editor de Texto e escreva citando a passagem (ex.: Rm 8:1); '
+          + 'ou desenhe na Estudo → Lousa Caneta e vincule a passagem. '
           + 'Ao voltar aqui, o livro e o capítulo ganham cor.'
       })
       : (records.length === 0

@@ -166,7 +166,7 @@ function ensureFeatureHelpStyles() {
 export const FEATURE_HELP_CATALOG = Object.freeze({
   // ==================== EXEGESE (CATÁLOGO) ====================
   exegesis_catalog: {
-    category: 'Exegese',
+    category: 'Estudo',
     title: 'Catálogo & Etiquetas de Módulos',
     summary: 'Central para organizar, filtrar e classificar todas as suas Bíblias e Dicionários, separando idioma do texto, perfil da obra, idiomas originais e sistemas de catalogação.',
     features: [

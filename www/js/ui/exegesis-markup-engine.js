@@ -785,7 +785,7 @@ export function renderExegesisMarkupMenuSection(hostEl, { onChanged = () => {} }
       </div>
 
       <div class="exg-pm-ctrl-row">
-        <span class="exg-pm-ctrl-label">${st.active ? 'Caneta ativa na Exegese' : 'Caneta desativada'}</span>
+        <span class="exg-pm-ctrl-label">${st.active ? 'Caneta ativa no Estudo' : 'Caneta desativada'}</span>
         <button type="button" class="ms-ov-pill${!st.active ? ' is-active' : ''}" id="exg-pm-off">
           ${st.active ? 'Desativar caneta' : 'Desativada'}
         </button>

@@ -79,9 +79,9 @@ export function openExegesisModulePicker({
     : (safeKind === 'commentary' ? store.getCommentaries() : store.getDictionaries());
 
   const titleMap = {
-    bible: 'Escolher Bíblia (Réplica Exegese)',
-    commentary: 'Escolher Comentário (Réplica Exegese)',
-    dictionary: 'Escolher Dicionário (Réplica Exegese)'
+    bible: 'Escolher Bíblia (Réplica do Estudo)',
+    commentary: 'Escolher Comentário (Réplica do Estudo)',
+    dictionary: 'Escolher Dicionário (Réplica do Estudo)'
   };
 
   let query = '';
@@ -236,7 +236,7 @@ export function openExegesisModulePicker({
         <div class="exg-note-head">
           <div>
             <h3 class="exg-note-title">${escapeHtml(titleMap[safeKind])}</h3>
-            <div class="exg-mod-sub">A escolha altera somente esta réplica da Exegese (<span id="exg-pk-count">${filtered.length} de ${rawList.length}</span>)</div>
+            <div class="exg-mod-sub">A escolha altera somente esta réplica do Estudo (<span id="exg-pk-count">${filtered.length} de ${rawList.length}</span>)</div>
           </div>
           <button type="button" class="vs-chip-btn" id="exg-pk-close">&times;</button>
         </div>
@@ -355,20 +355,20 @@ export async function openExegesisReplicaTextEditor({
   backdrop.setAttribute('data-ai-no-translate', '1');
   backdrop.setAttribute('role', 'dialog');
   backdrop.setAttribute('aria-modal', 'true');
-  backdrop.setAttribute('aria-label', 'Editar texto na réplica da Exegese');
+  backdrop.setAttribute('aria-label', 'Editar texto na réplica do Estudo');
 
   backdrop.innerHTML = `
     <div class="exg-note-sheet">
       <div class="exg-note-head">
         <div>
           <h3 class="exg-note-title">Editar na Réplica — ${escapeHtml(label || 'Trecho')}</h3>
-          <div class="exg-mod-sub">Alteração 100% isolada dentro da Exegese. O módulo original permanece intacto.</div>
+          <div class="exg-mod-sub">Alteração 100% isolada dentro do Estudo. O módulo original permanece intacto.</div>
         </div>
         <button type="button" class="vs-chip-btn" id="exg-te-close">&times;</button>
       </div>
 
       <div class="exg-note-body">
-        <textarea class="exg-textarea" id="exg-te-area" rows="11" placeholder="Edite, traduza, glose ou reorganize este texto livremente dentro da Exegese...">${escapeHtml(initialValue)}</textarea>
+        <textarea class="exg-textarea" id="exg-te-area" rows="11" placeholder="Edite, traduza, glose ou reorganize este texto livremente dentro do Estudo...">${escapeHtml(initialValue)}</textarea>
       </div>
 
       <div class="exg-note-foot">
@@ -377,7 +377,7 @@ export async function openExegesisReplicaTextEditor({
           : '<span></span>'}
         <div class="vs-seg-row">
           <button type="button" class="vs-chip-btn" id="exg-te-cancel">Cancelar</button>
-          <button type="button" class="vs-chip-btn is-active" id="exg-te-save">Salvar na Exegese</button>
+          <button type="button" class="vs-chip-btn is-active" id="exg-te-save">Salvar no Estudo</button>
         </div>
       </div>
     </div>
@@ -407,7 +407,7 @@ export async function openExegesisReplicaTextEditor({
     await deleteReplicaTextEdit(targetKey);
     close();
     onSaved(null);
-    onToast('Texto original restaurado na réplica da Exegese.');
+    onToast('Texto original restaurado na réplica do Estudo.');
   });
 
   backdrop.querySelector('#exg-te-save')?.addEventListener('click', async () => {
@@ -428,7 +428,7 @@ export async function openExegesisReplicaTextEditor({
     });
     close();
     onSaved(saved);
-    onToast('Edição salva somente dentro da Exegese.');
+    onToast('Edição salva somente dentro do Estudo.');
   });
 }
 

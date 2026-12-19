@@ -274,7 +274,7 @@ export function mountExegesisStylusCanvas({
   function insertIntoStudy() {
     commitEditingText();
     if (!board.strokes.length && !(board.texts || []).length) {
-      onToast('Desenhe ou escreva algo na prancha antes de inserir no Estudo.');
+      onToast('Desenhe ou escreva algo na prancha antes de inserir no Editor de Texto.');
       return;
     }
     const png = exportBoardToPngDataUrl(board, bgCss(), inkCss());
@@ -292,7 +292,7 @@ export function mountExegesisStylusCanvas({
     saveRichStudies(studies);
     onToast(created
       ? `Prancha inserida no novo Estudo "${doc.title}".`
-      : `Prancha inserida no Estudo "${doc.title}".`);
+      : `Prancha inserida no Editor de Texto "${doc.title}".`);
     if (typeof onOpenResource === 'function') onOpenResource('study', doc.id);
   }
 
@@ -318,7 +318,7 @@ export function mountExegesisStylusCanvas({
       </div>
       <div class="ev-row" style="margin-top:10px;">
         <button type="button" class="ev-btn" id="lousa-new">Nova prancha</button>
-        <button type="button" class="ev-btn" id="lousa-insert">Inserir no Estudo</button>
+        <button type="button" class="ev-btn" id="lousa-insert">Inserir no Editor de Texto</button>
       </div>
       ${deletedBoard ? `<div class="ev-note" style="margin-top:8px;">Prancha "${esc(deletedBoard.title)}" excluída.
         <button type="button" class="ev-chip" id="lousa-undelete">Desfazer</button></div>` : ''}

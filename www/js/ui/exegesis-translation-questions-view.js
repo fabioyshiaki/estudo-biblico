@@ -235,7 +235,7 @@ export function mountExegesisTranslationQuestionsView({
             placeholder="Por que esta decisão, com a evidência acima">${esc(state.justification)}</textarea></label>
         <div class="ev-row">
           <button type="button" class="ev-btn" data-tq-save="1" ${state.saving ? 'disabled' : ''}>
-            ${state.saving ? 'Salvando…' : 'Salvar decisão no Estudo'}</button>
+            ${state.saving ? 'Salvando…' : 'Salvar decisão no Editor de Texto'}</button>
         </div>
         ${state.savedMessage ? `<p class="ev-note">${esc(state.savedMessage)}</p>` : ''}
         ${state.saveError ? renderStatusBox({

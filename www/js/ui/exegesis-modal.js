@@ -127,7 +127,7 @@ const RESOURCE_TABS = Object.freeze([
   { id: 'variantes-versoes', label: 'Variantes e Versões' },
   { id: 'referencias', label: 'Referências' },
   { id: 'notes', label: 'Notas' },
-  { id: 'study', label: 'Estudo' },
+  { id: 'study', label: 'Editor de Texto' },
   { id: 'lousa-caneta', label: 'Lousa Caneta' },
   { id: 'raizes-jogos', label: 'Raízes e Jogos' },
   { id: 'tempos-aspecto', label: 'Tempos e Aspecto' },
@@ -461,7 +461,7 @@ export function openExegesisModal({
   overlay.className = docked ? 'exg-overlay ws-docked-overlay' : 'exg-overlay';
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-modal', docked ? 'false' : 'true');
-  overlay.setAttribute('aria-label', 'Exegese');
+  overlay.setAttribute('aria-label', 'Estudo');
   overlay.setAttribute('data-bref-skip', '1');
 
   overlay.innerHTML = `
@@ -543,7 +543,7 @@ export function openExegesisModal({
       return info.noteTitle || 'Notas';
     }
     if (exgState.activeResource === 'study') {
-      return info.studyTitle || 'Estudo';
+      return info.studyTitle || 'Editor de Texto';
     }
     return getResourceLabel(exgState.activeResource);
   }
@@ -579,7 +579,7 @@ export function openExegesisModal({
 
     setWorkspaceTopbarConfig('exegesis', {
       primaryLabel: getPrimaryBoxLabel(),
-      primaryTitle: `Exegese (${resLbl}) — Trocar aplicação`,
+      primaryTitle: `Estudo (${resLbl}) — Trocar aplicação`,
       primaryHasCaret: true,
       primaryActive: activeDropdown === 'primary',
       onPrimaryClick: togglePrimaryDropdown,
@@ -648,7 +648,7 @@ export function openExegesisModal({
       'variantes-versoes': refShort,
       referencias: refShort,
       notes: 'Bloco de Notas',
-      study: 'Editor Completo',
+      study: 'Editor de Texto',
       'lousa-caneta': 'Caneta Stylus',
       'raizes-jogos': refShort,
       'tempos-aspecto': refShort,
@@ -664,7 +664,7 @@ export function openExegesisModal({
     menuHostEl.innerHTML = `
       <div class="exg-menu-backdrop" id="exg-menu-bg"></div>
       <div class="exg-menu-panel" style="top:${topPx}px;left:${leftPx}px;">
-        <div class="exg-menu-sec">Aplicações na Exegese</div>
+        <div class="exg-menu-sec">Aplicações no Estudo</div>
         ${RESOURCE_TABS.map((t) => {
           const isAct = exgState.activeResource === t.id;
           return `
