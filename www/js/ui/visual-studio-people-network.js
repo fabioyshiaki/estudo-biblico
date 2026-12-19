@@ -1,0 +1,672 @@
+/**
+ * Estúdio Visual → Rede de Pessoas (Item 32 do plano das 24
+ * ferramentas, 19/12/2026). Também abre de Pessoas e Genealogia
+ * (botão "Rede" no cabeçalho).
+ *
+ * Pessoas, eventos e caminhos sobre PessoasTheographic +
+ * EventosTheographic: vizinhança de 1 pessoa (família, mesmo evento,
+ * mesmo versículo) com grafo SVG zoom/arrastar, caminho mais curto
+ * entre 2 pessoas com os versículos de cada elo (+ alternativa de
+ * 2 elos mais forte), e desambiguação de homônimos (Tiagos, Marias,
+ * Josés, Judas) com critérios e certeza declarada. Filtros por tipo
+ * de relação e livro. Selos: relação explícita = Fato; mudança de
+ * relacionamento = Inferência; datas/identificação = Modelo.
+ * Sem popup; rolagem infinita com "Fim da lista"; versão de
+ * comparação escolhível para o texto do versículo do elo.
+ */
+import { CANON_BOOKS, formatReference } from '../core/canon.js';
+import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
+import {
+  searchNetworkPeople, getPersonNeighborhood, findPeoplePath, getHomonymGroup
+} from '../formats/people-network-service.js';
+import {
+  getSelectedComparisonBiblePath, renderComparisonBibleSelectHtml,
+  bindComparisonBibleSelect, readVersePlainText
+} from './comparison-version-picker.js';
+import {
+  ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
+  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
+  renderEndOfList
+} from './evidence-ui.js';
+
+const SCOPE_KEY = 'rede-pessoas';
+const PAGE_SIZE = 15;
+const MODES = [
+  ['pessoa', 'Uma pessoa'],
+  ['caminho', 'Caminho entre duas'],
+  ['homonimos', 'Homônimos']
+];
+const KIND_FILTERS = [
+  ['', 'Todas as relações'],
+  ['familia', 'Família'],
+  ['evento', 'Mesmo evento'],
+  ['versiculo', 'Mesmo versículo']
+];
+
+function yearLabel(person) {
+  if (person.birthYear === null && person.deathYear === null) {
+    return 'datas não informadas na base';
+  }
+  const fmt = (y) => (y === null ? '?' : y < 0 ? `${Math.abs(y)} a.C.` : `${y} d.C.`);
+  return `${fmt(person.birthYear)} – ${fmt(person.deathYear)} (aproximado)`;
+}
+
+export function renderPeopleNetworkTab(container, opts = {}) {
+  if (!container) return () => {};
+  ensureEvidenceUiStyles();
+  const state = {
+    mode: 'pessoa',
+    term: '', results: [], selected: null, neighborhood: null,
+    kindFilter: '', bookFilter: 0, visible: PAGE_SIZE,
+    selectedNeighborId: 0, edgeVerseText: null,
+    fromTerm: '', toTerm: '', fromResults: [], toResults: [],
+    pathFrom: null, pathTo: null, pathResult: null,
+    homonymTerm: 'Tiago', homonymGroup: null,
+    busy: false, error: '', errorDetail: '',
+    zoom: 1, panX: 0, panY: 0,
+    comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY)
+  };
+  let destroyed = false;
+  let searchTimer = null;
+
+  async function search(term, slot) {
+    try {
+      const results = await searchNetworkPeople(term, 14);
+      if (destroyed) return;
+      if (slot === 'pessoa') state.results = results;
+      else if (slot === 'from') state.fromResults = results;
+      else state.toResults = results;
+      state.error = '';
+    } catch (err) {
+      state.error = String((err && err.message) || 'Não foi possível ler o módulo de pessoas.');
+      state.errorDetail = state.error;
+    }
+    if (!destroyed) render();
+  }
+
+  async function openPerson(person) {
+    state.selected = person;
+    state.busy = true; state.error = '';
+    state.selectedNeighborId = 0; state.edgeVerseText = null;
+    render();
+    try {
+      state.neighborhood = await getPersonNeighborhood(person.id, {
+        kindFilter: state.kindFilter, bookFilter: state.bookFilter
+      });
+      state.visible = PAGE_SIZE;
+    } catch (err) {
+      state.neighborhood = null;
+      state.error = String((err && err.message) || 'Não foi possível montar a rede.');
+      state.errorDetail = state.error;
+    } finally {
+      state.busy = false;
+      if (!destroyed) render();
+    }
+  }
+
+  async function reloadNeighborhood() {
+    if (!state.selected) return;
+    try {
+      state.neighborhood = await getPersonNeighborhood(state.selected.id, {
+        kindFilter: state.kindFilter, bookFilter: state.bookFilter
+      });
+      state.visible = PAGE_SIZE;
+    } catch (err) {
+      state.error = String((err && err.message) || 'Não foi possível filtrar a rede.');
+      state.errorDetail = state.error;
+    }
+    if (!destroyed) render();
+  }
+
+  async function runPath() {
+    if (!state.pathFrom || !state.pathTo) return;
+    state.busy = true; state.error = ''; state.pathResult = null; render();
+    try {
+      state.pathResult = await findPeoplePath(state.pathFrom.id, state.pathTo.id);
+    } catch (err) {
+      state.error = String((err && err.message) || 'Não foi possível calcular o caminho.');
+      state.errorDetail = state.error;
+    } finally {
+      state.busy = false;
+      if (!destroyed) render();
+    }
+  }
+
+  async function runHomonyms(name) {
+    state.busy = true; state.error = ''; render();
+    try {
+      state.homonymGroup = await getHomonymGroup(name);
+    } catch (err) {
+      state.homonymGroup = null;
+      state.error = String((err && err.message) || 'Não foi possível ler o módulo de pessoas.');
+      state.errorDetail = state.error;
+    } finally {
+      state.busy = false;
+      if (!destroyed) render();
+    }
+  }
+
+  async function loadEdgeVerseText(verse) {
+    state.edgeVerseText = null;
+    if (!state.comparisonPath || !verse) { render(); return; }
+    const text = await readVersePlainText(
+      state.comparisonPath, verse[0], verse[1], verse[2]).catch(() => '');
+    if (!destroyed) {
+      state.edgeVerseText = { verse, text: text || '' };
+      render();
+    }
+  }
+
+  function personPickerHtml(slot, term, results, selected, label) {
+    return `
+      <label class="ev-field"><span>${esc(label)}</span>
+        <input class="ev-input" data-pn-search="${slot}" value="${esc(term)}"
+          placeholder="Ex.: Paulo, Marcos, Maria, Tiago"></label>
+      ${selected ? `<p class="ev-muted" style="margin:0;">Escolhido: <strong>${esc(selected.label || selected.name)}</strong>
+        · ${esc(yearLabel(selected))}</p>` : ''}
+      ${results.length ? `<div class="ev-row">${results.map((p) => `
+        <button type="button" class="ev-chip${selected && selected.id === p.id ? ' is-active' : ''}"
+          data-pn-pick="${slot}:${p.id}">${esc(p.label)} · ${p.verseCount} menção(ões)${p.homonyms ? ` · ${p.homonyms} homônimo(s)` : ''}</button>`).join('')}</div>` : ''}`;
+  }
+
+  function findInResults(slot, id) {
+    const list = slot === 'pessoa' ? state.results
+      : slot === 'from' ? state.fromResults : state.toResults;
+    return list.find((p) => p.id === id) || null;
+  }
+
+  function graphHtml(hood) {
+    const top = hood.neighbors.slice(0, 16);
+    if (!top.length) return '';
+    const cx = 400; const cy = 230;
+    const maxStrength = Math.max(...top.map((n) => n.strength), 1);
+    const nodes = top.map((n, i) => {
+      const angle = (i / top.length) * Math.PI * 2 - Math.PI / 2;
+      const radius = 150 + (i % 2) * 42;
+      const x = cx + Math.cos(angle) * radius * 1.55;
+      const y = cy + Math.sin(angle) * radius * 0.82;
+      const r = 13 + Math.round((n.strength / maxStrength) * 15);
+      const selected = state.selectedNeighborId === n.person.id;
+      const family = n.kinds.some((k) => k !== 'mesmo versículo' && k !== 'mesmo evento');
+      return `<g data-pn-node="${n.person.id}" style="cursor:pointer;">
+        <line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}"
+          stroke="${family ? 'var(--accent)' : 'var(--border)'}"
+          stroke-width="${1 + Math.round((n.strength / maxStrength) * 3)}"/>
+        <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}"
+          fill="${selected ? 'var(--accent)' : 'var(--accent-soft)'}"
+          stroke="var(--accent)" stroke-width="1.5"/>
+        <text x="${x.toFixed(1)}" y="${(y + r + 13).toFixed(1)}" text-anchor="middle"
+          font-size="11" fill="var(--text-main)">${esc(n.label.split(' (')[0])}</text>
+      </g>`;
+    }).join('');
+    return `<section class="ev-card">
+      <div class="ev-card-head">
+        <span class="ev-title">Vizinhança de ${esc(hood.person.label)}</span>
+        <span>${renderEvidenceBadge('Modelo')} tamanho = força do elo</span>
+      </div>
+      <div class="ev-row">
+        <button type="button" class="ev-chip" data-pn-zoom="in">Ampliar</button>
+        <button type="button" class="ev-chip" data-pn-zoom="out">Reduzir</button>
+        <button type="button" class="ev-chip" data-pn-zoom="reset">Recentrar</button>
+        <span class="ev-muted">Linha na cor de destaque = família; cinza = evento/versículo. Arraste para mover; toque num nome para ver o elo.</span>
+      </div>
+      <svg data-pn-graph viewBox="0 0 800 460" role="img" aria-label="Grafo de pessoas ligadas"
+        style="width:100%;height:auto;touch-action:none;background:var(--bg-surface);border:1px solid var(--border);border-radius:10px;">
+        <g transform="translate(${state.panX} ${state.panY}) scale(${state.zoom})">
+          ${nodes}
+          <circle cx="${cx}" cy="${cy}" r="36" fill="var(--accent)"/>
+          <text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="12" font-weight="800"
+            fill="var(--accent-text, #fff)">${esc(hood.person.label.split(' (')[0])}</text>
+        </g>
+      </svg>
+    </section>`;
+  }
+
+  function edgeDetailHtml(hood, neighbor) {
+    const firstVerse = neighbor.verses[0] || null;
+    return `<section class="ev-card" style="border-left-color:#047857;">
+      <div class="ev-card-head">
+        <span class="ev-title">${esc(hood.person.label)} — ${esc(neighbor.label)}</span>
+        <span>${renderEvidenceBadge('Fato')}</span>
+      </div>
+      <p class="ev-muted" style="margin:0;">Relação: ${esc(neighbor.kinds.join(' · '))}.
+        ${neighbor.events.length ? `Evento(s): ${esc(neighbor.events.join('; '))}.` : ''}
+        Relação explícita e co-menção são fato da base; mudança de relacionamento ao longo do tempo é ${renderEvidenceBadge('Inferência')} sua.</p>
+      ${neighbor.verses.length ? `<div class="ev-row">${neighbor.verses.slice(0, 18)
+        .map((v) => renderPassagePill(v[0], v[1], v[2])).join(' ')}</div>` : ''}
+      ${firstVerse && state.edgeVerseText && state.edgeVerseText.text ? `
+        <div class="ev-verse"><strong>${esc(formatReference(firstVerse[0], firstVerse[1], firstVerse[2]))}</strong>
+        ${esc(state.edgeVerseText.text)}</div>` : ''}
+      <div><button type="button" class="ev-btn ghost small" data-pn-open-person="${neighbor.person.id}">
+        Abrir a rede de ${esc(neighbor.label)}</button></div>
+    </section>`;
+  }
+
+  function personBodyHtml() {
+    if (state.busy && !state.neighborhood) {
+      return renderStatusBox({ kind: 'loading', title: 'Montando a rede…', message: 'Lendo pessoas, eventos e versículos dos módulos instalados.' });
+    }
+    if (state.error) {
+      return renderStatusBox({ kind: 'error', title: 'Rede de Pessoas indisponível', message: state.error, copyableDetail: state.errorDetail })
+        + '<div><button type="button" class="ev-btn ghost" data-pn-retry="1">Tentar de novo</button></div>';
+    }
+    const hood = state.neighborhood;
+    if (!hood) {
+      return renderStatusBox({
+        kind: 'empty', title: 'Escolha uma pessoa',
+        message: 'Busque pelo nome (vale também chamado: "Marcos" acha João Marcos) e toque '
+          + 'para ver família, eventos, lugares e quem aparece nos mesmos versículos.'
+      });
+    }
+    const visible = hood.neighbors.slice(0, state.visible);
+    const selectedNeighbor = hood.neighbors.find((n) => n.person.id === state.selectedNeighborId);
+    const places = [hood.person.birthPlace, hood.person.deathPlace].filter(Boolean);
+    return `
+      <section class="ev-card">
+        <div class="ev-card-head">
+          <span class="ev-title">${esc(hood.person.label)}</span>
+          <span>${renderEvidenceBadge('Fato')} ${hood.person.verseCount} menção(ões)</span>
+        </div>
+        <p class="ev-muted" style="margin:0;">${esc(yearLabel(hood.person))} ${renderEvidenceBadge('Modelo')}
+          ${hood.person.alsoCalled ? `· também chamado ${esc(hood.person.alsoCalled)}` : ''}
+          ${places.length ? `· lugares: ${esc(places.map((p) => p.name).join(', '))}` : ''}
+          ${hood.homonyms.length ? `· ${hood.homonyms.length} homônimo(s) na base — veja o modo Homônimos` : ''}</p>
+        <div class="ev-row" role="group" aria-label="Filtrar por tipo de relação">
+          ${KIND_FILTERS.map(([id, label]) => `
+            <button type="button" class="ev-chip${state.kindFilter === id ? ' is-active' : ''}"
+              data-pn-kind="${id}">${esc(label)}</button>`).join('')}
+          <label class="ev-field" style="min-width:170px;"><span>Filtrar por livro do elo</span>
+            <select class="ev-select" data-pn-book aria-label="Livro do elo">
+              <option value="0"${!state.bookFilter ? ' selected' : ''}>Todos os livros</option>
+              ${CANON_BOOKS.filter((b) => b.id <= 66).map((b) => `<option value="${b.id}"${b.id === state.bookFilter ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}
+            </select></label>
+        </div>
+      </section>
+      ${graphHtml(hood)}
+      ${selectedNeighbor ? edgeDetailHtml(hood, selectedNeighbor) : ''}
+      <div class="ev-grid">
+        ${visible.map((n) => `
+          <button type="button" class="ev-card" data-pn-neighbor="${n.person.id}"
+            style="cursor:pointer;font:inherit;${state.selectedNeighborId === n.person.id ? 'outline:2px solid var(--accent);' : ''}">
+            <span class="ev-card-head">
+              <span class="ev-cat">${esc(n.kinds.join(' · '))}</span>
+              <span class="ev-muted">${n.verses.length} versículo(s) em comum</span>
+            </span>
+            <span class="ev-title">${esc(n.label)}</span>
+            <span class="ev-muted">${esc(yearLabel(n.person))}${n.events.length ? ` · ${esc(n.events[0])}` : ''}</span>
+          </button>`).join('')}
+      </div>
+      ${state.visible < hood.neighbors.length
+        ? buildAutoLoadSentinelHtml({ id: 'pn-sentinel', text: 'Carregando mais pessoas…' })
+        : renderEndOfList()}
+      <div data-accordion-group="rede-pessoas" style="display:flex;flex-direction:column;gap:9px;">
+        ${renderCollapsibleGroup({
+          title: 'Eventos com esta pessoa',
+          summary: hood.eventsAvailable ? `${hood.events.length} evento(s)` : 'módulo de eventos ausente',
+          bodyHtml: hood.events.length
+            ? hood.events.map((ev) => `
+              <div class="ev-kv"><span>${esc(ev.title)}${ev.year !== null ? ` (${ev.year < 0 ? `${Math.abs(ev.year)} a.C.` : `${ev.year} d.C.`}, aproximado)` : ''}</span>
+              <span>${ev.ranges[0] ? renderPassagePill(ev.ranges[0][0], ev.ranges[0][1], ev.ranges[0][2]) : ''}</span></div>
+              <p class="ev-muted" style="margin:0;">Participantes: ${esc(ev.participantNames.join(', ') || '—')}
+              ${ev.places.length ? `· Lugares: ${esc(ev.places.join(', '))}` : ''}
+              ${ev.unresolved.length ? `· Não resolvido(s) por homonímia: ${esc(ev.unresolved.join(', '))}` : ''}</p>`).join('')
+            : '<p class="ev-muted" style="margin:0;">Nenhum evento da base lista esta pessoa como participante resolvido.</p>'
+        })}
+      </div>
+      ${renderSourceLicenseFooter([
+        { label: 'PessoasTheographic + EventosTheographic (Theographic Bible Metadata)', license: 'CC BY-SA 4.0' },
+        { label: 'Texto do versículo do elo', license: 'versão de comparação escolhida por você' }
+      ])}`;
+  }
+
+  function stepsHtml(steps, title) {
+    return `
+      <section class="ev-card">
+        <div class="ev-card-head"><span class="ev-title">${esc(title)}</span>
+        <span>${renderEvidenceBadge('Modelo')}</span></div>
+      </section>
+      <div style="display:flex;flex-direction:column;gap:0;">
+        ${steps.map((step, i) => `
+          ${i > 0 ? `<div style="padding:4px 0 4px 26px;color:var(--text-muted);font-size:12px;font-weight:700;">
+            <span aria-hidden="true">↓</span> ${esc(step.edgeFromPrevious.kinds.join(' · '))}
+            ${step.edgeFromPrevious.events.length ? `· ${esc(step.edgeFromPrevious.events.join('; '))}` : ''}
+            <span class="ev-row" style="margin-top:4px;">${step.edgeFromPrevious.verses.slice(0, 14)
+              .map((v) => renderPassagePill(v[0], v[1], v[2])).join(' ')}</span>
+          </div>` : ''}
+          <section class="ev-card">
+            <span class="ev-cat">${esc(yearLabel(step.person))}</span>
+            <span class="ev-title">${esc(step.person.label)}</span>
+          </section>`).join('')}
+      </div>`;
+  }
+
+  function pathBodyHtml() {
+    if (state.busy) {
+      return renderStatusBox({ kind: 'loading', title: 'Procurando o caminho…', message: 'Busca em largura sobre família, eventos e versículos em comum.' });
+    }
+    if (state.error) {
+      return renderStatusBox({ kind: 'error', title: 'Rede de Pessoas indisponível', message: state.error, copyableDetail: state.errorDetail });
+    }
+    const res = state.pathResult;
+    if (!res) {
+      return renderStatusBox({
+        kind: 'empty', title: 'Escolha duas pessoas',
+        message: 'Exemplo: Paulo → Marcos. O caminho mais curto vem com os versículos de cada elo; '
+          + 'se houver ligação direta, mostro também o intermediário mais forte (Paulo — Barnabé — Marcos).'
+      });
+    }
+    if (!res.found) {
+      return renderStatusBox({
+        kind: 'empty', title: 'Sem caminho na base instalada',
+        message: 'Família, eventos e versículos em comum não ligam as duas pessoas nesta base. '
+          + 'Isso não prova ausência de relação — só que a base não a registra assim.'
+      });
+    }
+    return `
+      ${stepsHtml(res.steps, `Caminho mais curto (${res.steps.length - 1} elo(s))`)}
+      ${res.alternative ? stepsHtml(res.alternative,
+        'Alternativa de 2 elos mais forte (intermediário mais ligado aos dois)') : ''}
+      <p class="ev-note">Cada elo traz os versículos que o sustentam (${renderEvidenceBadge('Fato')});
+        o caminho em si é organização da base (${renderEvidenceBadge('Modelo')}).</p>
+      ${renderEndOfList()}
+      ${renderSourceLicenseFooter([
+        { label: 'PessoasTheographic + EventosTheographic (Theographic Bible Metadata)', license: 'CC BY-SA 4.0' }
+      ])}`;
+  }
+
+  function homonymBodyHtml() {
+    if (state.busy && !state.homonymGroup) {
+      return renderStatusBox({ kind: 'loading', title: 'Separando homônimos…', message: 'Lendo a base de pessoas instalada.' });
+    }
+    if (state.error) {
+      return renderStatusBox({ kind: 'error', title: 'Rede de Pessoas indisponível', message: state.error, copyableDetail: state.errorDetail });
+    }
+    const group = state.homonymGroup;
+    if (!group) return '';
+    if (!group.length) {
+      return renderStatusBox({
+        kind: 'empty', title: 'Nenhuma pessoa com esse nome exato',
+        message: 'Confira a grafia na forma da base (ex.: Tiago, Maria, José, Judas) ou busque no modo Uma pessoa.'
+      });
+    }
+    return `
+      <section class="ev-card">
+        <div class="ev-card-head">
+          <span class="ev-title">${group.length} pessoa(s) chamada(s) ${esc(state.homonymTerm)}</span>
+          <span>${renderEvidenceBadge('Modelo')} identificação</span>
+        </div>
+        <p class="ev-muted" style="margin:0;">Critérios de distinção como vêm na base; onde a base não nomeia a distinção,
+          confira pelos versículos antes de concluir quem é quem.</p>
+      </section>
+      <div class="ev-grid">
+        ${group.map((p) => `
+          <button type="button" class="ev-card" data-pn-homonym-open="${p.id}" style="cursor:pointer;font:inherit;">
+            <span class="ev-card-head">
+              <span class="ev-cat">${esc(p.certainty)}</span>
+              <span class="ev-muted">${p.verseCount} menção(ões)</span>
+            </span>
+            <span class="ev-title">${esc(p.label)}</span>
+            <span class="ev-muted">${esc(p.criteria.join(' · '))}</span>
+            <span class="ev-row">${p.verses.slice(0, 6).map((v) => renderPassagePill(v[0], v[1], v[2])).join(' ')}</span>
+          </button>`).join('')}
+      </div>
+      ${renderEndOfList()}
+      ${renderSourceLicenseFooter([
+        { label: 'PessoasTheographic (Theographic Bible Metadata)', license: 'CC BY-SA 4.0' }
+      ])}`;
+  }
+
+  function controlsHtml() {
+    const modeChips = `<div class="ev-row" role="group" aria-label="Modo da rede">
+      ${MODES.map(([id, label]) => `
+        <button type="button" class="ev-chip${state.mode === id ? ' is-active' : ''}"
+          data-pn-mode="${id}">${esc(label)}</button>`).join('')}
+    </div>`;
+    if (state.mode === 'caminho') {
+      return `${modeChips}
+        <div class="ev-row" style="margin-top:10px;">
+          <button type="button" class="ev-chip" data-pn-recipe="paulo-marcos">Paulo ↔ Marcos (via Barnabé)</button>
+          <button type="button" class="ev-chip" data-pn-recipe="pedro-paulo">Pedro ↔ Paulo</button>
+        </div>
+        <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px;">
+          ${personPickerHtml('from', state.fromTerm, state.fromResults, state.pathFrom, 'Pessoa de partida')}
+          ${personPickerHtml('to', state.toTerm, state.toResults, state.pathTo, 'Pessoa de chegada')}
+          <div><button type="button" class="ev-btn" data-pn-path="1"
+            ${state.pathFrom && state.pathTo && !state.busy ? '' : 'disabled'}>
+            ${state.busy ? 'Procurando…' : 'Achar caminho mais curto'}</button></div>
+        </div>`;
+    }
+    if (state.mode === 'homonimos') {
+      return `${modeChips}
+        <div class="ev-row" style="margin-top:10px;">
+          ${['Tiago', 'Maria', 'José', 'Judas'].map((name) => `
+            <button type="button" class="ev-chip${state.homonymTerm === name ? ' is-active' : ''}"
+              data-pn-homonym="${name}">${name}</button>`).join('')}
+        </div>
+        <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px;">
+          <label class="ev-field"><span>Outro nome</span>
+            <input class="ev-input" data-pn-homonym-input value="${esc(state.homonymTerm)}"></label>
+          <div><button type="button" class="ev-btn" data-pn-homonym-run="1">Separar homônimos</button></div>
+        </div>`;
+    }
+    return `${modeChips}
+      <div class="ev-row" style="margin-top:10px;">
+        <button type="button" class="ev-chip" data-pn-recipe-person="Paulo">Paulo</button>
+        <button type="button" class="ev-chip" data-pn-recipe-person="Marcos">Marcos (João Marcos)</button>
+        <button type="button" class="ev-chip" data-pn-recipe-person="Maria">Maria</button>
+      </div>
+      <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px;">
+        ${personPickerHtml('pessoa', state.term, state.results, state.selected, 'Buscar pessoa')}
+        ${renderComparisonBibleSelectHtml(SCOPE_KEY, { label: 'Versão do versículo do elo' })}
+      </div>`;
+  }
+
+  function render() {
+    if (destroyed) return;
+    const body = state.mode === 'caminho' ? pathBodyHtml()
+      : state.mode === 'homonimos' ? homonymBodyHtml() : personBodyHtml();
+    container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
+      <section class="vs-card">
+        <div class="vs-card-head"><span class="vs-card-title">Rede de Pessoas</span></div>
+        ${opts.docked ? '' : controlsHtml()}
+        <p class="ev-muted" style="margin-top:8px;">Pessoas, eventos e caminhos com os versículos de cada elo.
+          ${renderEvidenceBadge('Fato')} relação explícita · ${renderEvidenceBadge('Inferência')} mudança de relacionamento ·
+          ${renderEvidenceBadge('Modelo')} datas aproximadas e homônimos.</p>
+      </section>
+      ${body}
+    </div>`;
+    if (!opts.docked) bindControls(container);
+    bindBody(container);
+    if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
+  }
+
+  function bindControls(root) {
+    root.querySelectorAll('[data-pn-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.mode = btn.getAttribute('data-pn-mode') || 'pessoa';
+        state.error = '';
+        render();
+        if (state.mode === 'homonimos' && !state.homonymGroup) runHomonyms(state.homonymTerm);
+      });
+    });
+    root.querySelectorAll('[data-pn-search]').forEach((input) => {
+      input.addEventListener('input', () => {
+        const slot = input.getAttribute('data-pn-search');
+        const term = input.value;
+        if (slot === 'pessoa') state.term = term;
+        else if (slot === 'from') state.fromTerm = term;
+        else state.toTerm = term;
+        window.clearTimeout(searchTimer);
+        searchTimer = window.setTimeout(() => search(term, slot), 350);
+      });
+    });
+    root.querySelectorAll('[data-pn-pick]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [slot, idText] = String(btn.getAttribute('data-pn-pick') || '').split(':');
+        const person = findInResults(slot, Number(idText));
+        if (!person) return;
+        if (slot === 'pessoa') openPerson(person);
+        else if (slot === 'from') { state.pathFrom = person; state.pathResult = null; render(); }
+        else { state.pathTo = person; state.pathResult = null; render(); }
+      });
+    });
+    root.querySelectorAll('[data-pn-recipe-person]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const name = btn.getAttribute('data-pn-recipe-person');
+        state.term = name;
+        const results = await searchNetworkPeople(name, 14).catch(() => []);
+        state.results = results;
+        if (results[0]) openPerson(results[0]);
+        else render();
+      });
+    });
+    root.querySelectorAll('[data-pn-recipe]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const recipe = btn.getAttribute('data-pn-recipe');
+        const [fromName, toName] = recipe === 'pedro-paulo' ? ['Pedro', 'Paulo'] : ['Paulo', 'Marcos'];
+        const [fromResults, toResults] = await Promise.all([
+          searchNetworkPeople(fromName, 5).catch(() => []),
+          searchNetworkPeople(toName, 5).catch(() => [])
+        ]);
+        state.fromTerm = fromName; state.toTerm = toName;
+        state.fromResults = fromResults; state.toResults = toResults;
+        state.pathFrom = fromResults[0] || null;
+        state.pathTo = toResults[0] || null;
+        if (state.pathFrom && state.pathTo) runPath();
+        else render();
+      });
+    });
+    root.querySelector('[data-pn-path]')?.addEventListener('click', runPath);
+    root.querySelectorAll('[data-pn-homonym]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.homonymTerm = btn.getAttribute('data-pn-homonym') || 'Tiago';
+        runHomonyms(state.homonymTerm);
+      });
+    });
+    root.querySelector('[data-pn-homonym-input]')?.addEventListener('input', (ev) => {
+      state.homonymTerm = ev.target.value;
+    });
+    root.querySelector('[data-pn-homonym-run]')?.addEventListener('click', () => {
+      runHomonyms(state.homonymTerm.trim() || 'Tiago');
+    });
+    bindComparisonBibleSelect(root, SCOPE_KEY, (path) => {
+      state.comparisonPath = path;
+      render();
+    });
+  }
+
+  function bindBody(root) {
+    root.querySelector('[data-pn-retry]')?.addEventListener('click', () => {
+      state.error = '';
+      if (state.selected) openPerson(state.selected);
+      else render();
+    });
+    root.querySelectorAll('[data-pn-kind]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.kindFilter = btn.getAttribute('data-pn-kind') || '';
+        reloadNeighborhood();
+      });
+    });
+    root.querySelector('[data-pn-book]')?.addEventListener('change', (ev) => {
+      state.bookFilter = Number(ev.target.value) || 0;
+      reloadNeighborhood();
+    });
+    const selectNeighbor = (id) => {
+      state.selectedNeighborId = state.selectedNeighborId === id ? 0 : id;
+      const neighbor = state.neighborhood
+        && state.neighborhood.neighbors.find((n) => n.person.id === id);
+      render();
+      if (neighbor && state.selectedNeighborId) loadEdgeVerseText(neighbor.verses[0]);
+    };
+    root.querySelectorAll('[data-pn-neighbor]').forEach((btn) => {
+      btn.addEventListener('click', () => selectNeighbor(Number(btn.getAttribute('data-pn-neighbor'))));
+    });
+    root.querySelectorAll('[data-pn-node]').forEach((node) => {
+      node.addEventListener('click', () => selectNeighbor(Number(node.getAttribute('data-pn-node'))));
+    });
+    root.querySelectorAll('[data-pn-open-person]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = Number(btn.getAttribute('data-pn-open-person'));
+        const neighbor = state.neighborhood
+          && state.neighborhood.neighbors.find((n) => n.person.id === id);
+        if (neighbor) openPerson({ ...neighbor.person, label: neighbor.label });
+      });
+    });
+    root.querySelectorAll('[data-pn-homonym-open]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = Number(btn.getAttribute('data-pn-homonym-open'));
+        const person = (state.homonymGroup || []).find((p) => p.id === id);
+        if (person) {
+          state.mode = 'pessoa';
+          openPerson(person);
+        }
+      });
+    });
+    root.querySelectorAll('[data-pn-zoom]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const action = btn.getAttribute('data-pn-zoom');
+        if (action === 'in') state.zoom = Math.min(2.5, state.zoom * 1.25);
+        else if (action === 'out') state.zoom = Math.max(0.5, state.zoom / 1.25);
+        else { state.zoom = 1; state.panX = 0; state.panY = 0; }
+        render();
+      });
+    });
+    const graph = root.querySelector('[data-pn-graph]');
+    if (graph) {
+      let drag = null;
+      graph.addEventListener('pointerdown', (ev) => {
+        drag = { x: ev.clientX, y: ev.clientY, panX: state.panX, panY: state.panY };
+      });
+      graph.addEventListener('pointermove', (ev) => {
+        if (!drag) return;
+        const rect = graph.getBoundingClientRect();
+        const scale = 800 / Math.max(rect.width, 1);
+        state.panX = drag.panX + (ev.clientX - drag.x) * scale;
+        state.panY = drag.panY + (ev.clientY - drag.y) * scale;
+        const g = graph.querySelector('g');
+        if (g) g.setAttribute('transform', `translate(${state.panX} ${state.panY}) scale(${state.zoom})`);
+      });
+      const endDrag = () => { drag = null; };
+      graph.addEventListener('pointerup', endDrag);
+      graph.addEventListener('pointercancel', endDrag);
+      graph.addEventListener('pointerleave', endDrag);
+    }
+    const sentinel = root.querySelector('#pn-sentinel');
+    if (sentinel) {
+      bindAutoLoadSentinel(container, '#pn-sentinel', () => {
+        state.visible += PAGE_SIZE;
+        render();
+      });
+    }
+    bindPassagePills(root, (ref) => {
+      if (typeof opts.onNavigateVerse === 'function') opts.onNavigateVerse(ref);
+    });
+  }
+
+  if (opts.docked && typeof opts.registerTopControls === 'function') {
+    opts.registerTopControls({
+      getLabel: () => 'Rede de Pessoas',
+      hasDot: () => false,
+      buildHtml: () => `<section class="vs-card">${controlsHtml()}</section>`,
+      bind: (slot) => bindControls(slot),
+      onRefresh: () => { if (state.selected) openPerson(state.selected); }
+    });
+  }
+  render();
+  // Abertura padrão: Paulo (receita do critério de aceite fica a um toque).
+  searchNetworkPeople('Paulo', 5)
+    .then((results) => {
+      if (destroyed || state.selected || !results[0]) return;
+      state.term = 'Paulo';
+      state.results = results;
+      openPerson(results[0]);
+    })
+    .catch((err) => {
+      if (destroyed) return;
+      state.error = String((err && err.message) || 'Não foi possível ler o módulo de pessoas.');
+      state.errorDetail = state.error;
+      render();
+    });
+  return () => { destroyed = true; window.clearTimeout(searchTimer); };
+}

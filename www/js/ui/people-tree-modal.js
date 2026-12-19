@@ -401,6 +401,7 @@ export async function openPeopleTreeModal({
           <button type="button" class="pt-mode-btn${state.viewMode === 'groups' ? ' is-active' : ''}" data-pt-mode="groups">Grupos</button>
           <button type="button" class="pt-mode-btn${state.viewMode === 'timeline' ? ' is-active' : ''}" data-pt-mode="timeline">Tempo</button>
           <button type="button" class="pt-mode-btn${state.viewMode === 'search' ? ' is-active' : ''}" data-pt-mode="search">Buscar</button>
+          <button type="button" class="pt-mode-btn" id="pt-btn-rede-pessoas" title="Rede de Pessoas no Estúdio Visual">Rede</button>
         </div>
       </header>
 
@@ -871,6 +872,12 @@ export async function openPeopleTreeModal({
     } else if (!docked) {
       closePeopleTreeModal();
     }
+  });
+
+  overlay.querySelector('#pt-btn-rede-pessoas')?.addEventListener('click', () => {
+    window.dispatchEvent(new CustomEvent('app:open-visual-studio', {
+      detail: { initialTab: 'rede-pessoas' }
+    }));
   });
 
   overlay.querySelectorAll('[data-pt-mode]').forEach((btn) => {
