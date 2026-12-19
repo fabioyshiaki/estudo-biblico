@@ -48,6 +48,27 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive, switchToT
   let testingInstance = ''; // '' | 'pro' | 'free'
   let proTestMsg = '';
   let freeTestMsg = '';
+  // Assistente IA opção C (Fabio, 19/12/2026): lista única compacta,
+  // grupos nascendo fechados (§4.23), um aberto por vez.
+  let openAiGroup = '';
+
+  function aiGroupHtml(id, title, summary, bodyHtml) {
+    const open = openAiGroup === id;
+    return `
+      <div style="border:1px solid var(--border);border-radius:14px;margin-bottom:10px;overflow:hidden;
+        ${open ? 'background:var(--bg-soft);border-left:4px solid var(--accent);' : 'background:var(--bg-app);'}">
+        <button type="button" data-ai-group="${id}" aria-expanded="${open}"
+          style="display:flex;align-items:center;gap:10px;width:100%;background:none;border:none;cursor:pointer;padding:14px 16px;text-align:left;">
+          <span style="flex:1;min-width:0;">
+            <span style="display:block;font-weight:800;letter-spacing:.02em;font-size:14.5px;text-transform:uppercase;
+              color:${open ? 'var(--accent)' : 'var(--text-main)'};">${escapeHtml(title)}</span>
+            <span class="row-sub" style="display:block;margin-top:2px;font-size:13.5px;">${escapeHtml(summary)}</span>
+          </span>
+          <span style="color:var(--text-muted);font-size:15px;">${open ? '&#8743;' : '&#8744;'}</span>
+        </button>
+        ${open ? `<div style="padding:0 16px 14px;">${bodyHtml}</div>` : ''}
+      </div>`;
+  }
 
   function render() {
     const cfg = getGeminiConfig();
@@ -75,10 +96,24 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive, switchToT
       activeBadgeColor = '#15803d';
     }
 
-    modal.body.innerHTML = `
-      <div class="settings-card">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-          <div class="row-title">Roteamento das Instâncias Gemini</div>
+    const prioMode = INSTANCE_PRIORITY_MODES.find((m) => m.id === cfg.instancePriority);
+    const prioShort = cfg.instancePriority === 'smart_economy' ? 'Economia inteligente'
+      : cfg.instancePriority === 'free_first' ? 'Free primeiro' : 'Pro primeiro';
+    const ativaShort = status.activePrimary === 'pro' ? 'Pro'
+      : status.activePrimary === 'free' ? 'Free Tier' : 'nenhuma';
+    const roteamentoSummary = `${prioShort} \u00b7 ativa: ${ativaShort}`;
+    const proSummary = cfg.proApiKey
+      ? `US$ ${status.proSpentUsd.toFixed(2).replace('.', ',')} de US$ ${cfg.proMonthlyBudgetUsd.toFixed(2).replace('.', ',')} no mês \u00b7 ${status.proMonthlyRequests.toLocaleString('pt-BR')} requisições${cfg.proEnabled ? '' : ' \u00b7 desligada'}`
+      : 'Sem chave configurada';
+    const freeSummary = cfg.freeApiKey
+      ? (cfg.freeEnabled ? 'Reserva gratuita automática' : 'Desligada')
+      : 'Sem chave configurada';
+    const ritmoSummary = `Pro ${cfg.bgMaxRpmPro} RPM \u00b7 Free ${cfg.bgMaxRpmFree} RPM \u00b7 reserva manual ${cfg.bgReserveFreePct}%`;
+    const consumoSummary = `${(proDaily.requests + freeDaily.requests).toLocaleString('pt-BR')} requisições \u00b7 reset 05:00 BRT`;
+    const estudosSummary = `${sessions.length.toLocaleString('pt-BR')} conversa(s) neste aparelho`;
+
+    const roteamentoBody = `
+        <div style="display:flex;justify-content:flex-end;margin-bottom:8px;">
           <button type="button" class="secondary-btn" id="cfg-ai-goto-gcloud" style="font-size:12px;padding:4px 10px;">
             Voz e Google Cloud &rsaquo;
           </button>
@@ -101,10 +136,9 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive, switchToT
             </button>
           `).join('')}
         </div>
-      </div>
+    `;
 
-      <div class="cfg-grid-2" style="margin-bottom:12px;">
-        <div class="settings-card" style="margin-bottom:0;">
+    const proBody = `
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
             <div class="row-title">Instância 1 — Pro (Projeto A)</div>
             <input type="checkbox" class="cfg-switch" id="cfg-ai-pro-enabled" ${cfg.proEnabled ? 'checked' : ''} aria-label="Ativar Instância Pro" />
@@ -168,9 +202,9 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive, switchToT
               ${escapeHtml(proTestMsg)}
             </div>
           ` : ''}
-        </div>
+    `;
 
-        <div class="settings-card" style="margin-bottom:0;">
+    const freeBody = `
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
             <div class="row-title">Instância 2 — Free Tier (Projeto B)</div>
             <input type="checkbox" class="cfg-switch" id="cfg-ai-free-enabled" ${cfg.freeEnabled ? 'checked' : ''} aria-label="Ativar Instância Free Tier" />
@@ -205,12 +239,11 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive, switchToT
               ${escapeHtml(freeTestMsg)}
             </div>
           ` : ''}
-        </div>
-      </div>
+    `;
 
-      <div class="settings-card">
+    const ritmoBody = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-          <div class="row-title">Ritmo de Segundo Plano (Proteção Anti-429)</div>
+          <div class="row-title">Proteção Anti-429</div>
           <button type="button" class="secondary-btn" id="cfg-ai-bg-save" style="font-size:12.2px;padding:4px 12px;">Salvar ritmo</button>
         </div>
         <p class="row-sub" style="margin:0 0 10px;">
@@ -230,9 +263,9 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive, switchToT
             <input type="number" id="cfg-ai-bg-reserve" class="cfg-input" min="0" max="80" value="${cfg.bgReserveFreePct}" />
           </label>
         </div>
-      </div>
+    `;
 
-      <div class="settings-card">
+    const consumoBody = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
           <div class="row-title">Consumo Hoje (${escapeHtml(usage.date)} • Reset 05:00 BRT)</div>
           <span class="row-sub" style="font-variant-numeric:tabular-nums;">
@@ -254,9 +287,9 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive, switchToT
             `;
           }).join('')}
         </div>
-      </div>
+    `;
 
-      <div class="settings-card">
+    const estudosBody = `
         <div class="setting-row" style="padding:0;">
           <div>
             <div class="row-title">Estudos salvos da IA</div>
@@ -266,8 +299,24 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive, switchToT
             Limpar salvos
           </button>
         </div>
-      </div>
     `;
+
+    modal.body.innerHTML = `
+      ${aiGroupHtml('roteamento', 'Roteamento', roteamentoSummary, roteamentoBody)}
+      ${aiGroupHtml('pro', 'Instância Pro', proSummary, proBody)}
+      ${aiGroupHtml('free', 'Instância Free Tier', freeSummary, freeBody)}
+      ${aiGroupHtml('ritmo', 'Ritmo de segundo plano', ritmoSummary, ritmoBody)}
+      ${aiGroupHtml('consumo', 'Consumo hoje', consumoSummary, consumoBody)}
+      ${aiGroupHtml('estudos', 'Estudos salvos', estudosSummary, estudosBody)}
+    `;
+
+    modal.body.querySelectorAll('[data-ai-group]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const gid = btn.getAttribute('data-ai-group');
+        openAiGroup = openAiGroup === gid ? '' : gid;
+        render();
+      });
+    });
 
     bindEvents(cfg);
   }
@@ -324,6 +373,7 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive, switchToT
     });
 
     modal.body.querySelector('#cfg-ai-pro-remove')?.addEventListener('click', () => {
+      if (!window.confirm('Remover a chave da Instância Pro deste aparelho?')) return;
       updateGeminiConfig({ proApiKey: '' });
       proTestMsg = 'Chave Pro removida deste aparelho.';
       eventBus.emit(EVENTS.TOAST, proTestMsg);
@@ -374,6 +424,7 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive, switchToT
     });
 
     modal.body.querySelector('#cfg-ai-free-remove')?.addEventListener('click', () => {
+      if (!window.confirm('Remover a chave da Instância Free Tier deste aparelho?')) return;
       updateGeminiConfig({ freeApiKey: '' });
       freeTestMsg = 'Chave Free Tier removida deste aparelho.';
       eventBus.emit(EVENTS.TOAST, freeTestMsg);
@@ -415,6 +466,7 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive, switchToT
 
     modal.body.querySelector('#cfg-ai-clear-sessions')?.addEventListener('click', () => {
       const all = listSavedAiSessions();
+      if (!window.confirm(`Limpar os ${all.length.toLocaleString('pt-BR')} estudo(s) salvo(s) da IA neste aparelho?`)) return;
       for (const s of all) {
         if (s && s.id) deleteSavedAiSession(s.id);
       }
