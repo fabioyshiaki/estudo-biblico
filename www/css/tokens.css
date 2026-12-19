@@ -86,6 +86,20 @@
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
+  /* Auditoria de frontend, proposta 8 (19/12/2026): escala curta de
+     fonte e raio para as telas novas nascerem iguais sem copiar valor
+     de memória. Selos de evidência têm cor semântica fixa nos temas. */
+  --fs-1: 11.5px;
+  --fs-2: 12.5px;
+  --fs-3: 13.5px;
+  --fs-4: 14.5px;
+  --fs-5: 15px;
+  --radius-card: 10px;
+  --radius-pill: 999px;
+  --radius-mark: 3px;
+  --ev-fato: #047857;
+  --ev-inferencia: #b45309;
+  --ev-modelo: #6d28d9;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
