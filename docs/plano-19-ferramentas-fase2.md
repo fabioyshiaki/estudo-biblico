@@ -34,7 +34,7 @@
 | 5 | **Lote 10** | `N3` | **Raízes e Jogos de Palavras (*Paronomásia*)** | Exegese → `Raízes e Jogos` | `macula_bible.db` + motor de N2 | `[x]` | `362cbdf` |
 | 6 | **Lote 10** | `N5` | **Tempos Verbais e Aspecto** | Exegese → `Tempos e Aspecto` | `macula_bible.db` (morfologia) | `[x]` | `236681b` |
 | 7 | **Lote 10** | `N1` | **Hebraico × Septuaginta × NT** | Exegese → `AT × LXX × NT` (+ ⋮ do versículo) | `macula_bible.db`, `LXXMorfologia`, Xrefs | `[x]` | `5bbcd90` |
-| 8 | **Lote 10** | `N6` | **Alusões e Ecos Lexicais** | Estúdio Visual → `Ecos Lexicais` (+ ⋮ do versículo) | `macula_bible.db`, `LXXMorfologia` | `[ ]` | — |
+| 8 | **Lote 10** | `N6` | **Alusões e Ecos Lexicais** | Estúdio Visual → `Ecos Lexicais` (+ ⋮ do versículo) | `macula_bible.db`, `LXXMorfologia` | `[x]` | `5b7c3e2` |
 | 9 | **Lote 11** | `N7` | **Radar de Divergência entre Bíblias** | Estúdio Visual → `Radar de Divergência` | 234 Bíblias + `comparison-version-picker` | `[ ]` | — |
 | 10 | **Lote 11** | `N10` | **Consistência do Tradutor** | Exegese → `Perfil da Tradução` | `macula_bible.db` + motor de N7 | `[ ]` | — |
 | 11 | **Lote 11** | `N8` | **Comentários Lado a Lado** | Estúdio Visual → `Comentários Paralelos` (+ ⋮ Comentários) | 226 Comentários (`mysword-commentary.js`) | `[ ]` | — |
