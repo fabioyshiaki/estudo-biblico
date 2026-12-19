@@ -2135,3 +2135,14 @@ html[data-theme] body .ev-macro-era-strip {
   flex-wrap: wrap; overflow-x: visible; row-gap: 6px;
 }
 html[data-theme] body .ev-macro-era-btn { font-size: 12.5px; }
+
+
+/* Rodada 5, item 2: atalhos de pasta do Explorador quebram em
+   linha (antes cortavam no meio da pílula, ex.: "Exportaçõe"),
+   com alvo de 44px e letra legível. */
+html[data-theme] body .tfm-bookmarks-row {
+  flex-wrap: wrap; overflow-x: visible; row-gap: 6px;
+}
+html[data-theme] body .tfm-bm-chip {
+  min-height: 44px !important; padding: 6px 14px; font-size: 12.5px;
+}
