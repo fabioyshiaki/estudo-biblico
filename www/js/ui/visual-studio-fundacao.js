@@ -63,7 +63,7 @@ function ensureStyles() {
     .fd-badge.modelo { color:#6d28d9; border-color:#6d28d9; }
     .fd-chip { border:1px solid var(--border,rgba(0,0,0,.18)); background:transparent; color:inherit;
       border-radius:999px; padding:4px 10px; font:inherit; font-size:12.5px; cursor:pointer; }
-    .fd-chip.on { background:var(--accent,#2561a0); border-color:var(--accent,#2561a0); color:#fff; font-weight:800; }
+    .fd-chip.is-active { background:var(--accent,#2561a0); border-color:var(--accent,#2561a0); color:#fff; font-weight:800; }
     .fd-group { border:1px solid var(--border,rgba(0,0,0,.11)); border-radius:10px;
       background:var(--bg-app,#f7f5f0); padding:0; }
     .fd-group > summary { cursor:pointer; padding:11px 12px; font-weight:800; font-size:13px;
@@ -157,7 +157,7 @@ export function renderBuscaSentidoTab(container, opts = {}) {
         placeholder="Ex.: Deus consola quem sofre injustamente"></div>
     <div class="fd-row" style="margin-top:8px;">
       ${[['biblia', 'Bíblia (ARC)'], ['comentarios', 'Comentários'], ['biblioteca', 'Biblioteca']]
-        .map(([id, label]) => `<button type="button" class="fd-chip${state.scope === id ? ' on' : ''}" data-fd-scope="${id}">${label}</button>`).join('')}
+        .map(([id, label]) => `<button type="button" class="fd-chip${state.scope === id ? ' is-active' : ''}" data-fd-scope="${id}">${label}</button>`).join('')}
       <button type="button" class="fd-btn" data-fd-search="1" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Buscando…' : 'Buscar por sentido'}</button>
     </div>`;
 
@@ -423,7 +423,7 @@ export function renderGrafoTab(container, opts = {}) {
 
   const controlsHtml = () => `${versePickerHtml(state, 'fdg')}
     <div class="fd-row" style="margin-top:8px;">
-      ${GRAPH_SOURCES.map(([id, label]) => `<button type="button" class="fd-chip${state.sources.has(id) ? ' on' : ''}" data-fdg-source="${id}">${label}</button>`).join('')}
+      ${GRAPH_SOURCES.map(([id, label]) => `<button type="button" class="fd-chip${state.sources.has(id) ? ' is-active' : ''}" data-fdg-source="${id}">${label}</button>`).join('')}
     </div>`;
 
   function bindControls(root) {
@@ -868,7 +868,7 @@ export function renderConcordanciaBibliotecaTab(container, opts = {}) {
         ${state.error ? `<p class="fd-muted">${escapeHtml(state.error)}</p>` : ''}
         <div class="fd-row" style="margin-top:8px;">
           ${['todos', 'Citação literal', 'Referência explícita', 'Discussão provável']
-            .map((t) => `<button type="button" class="fd-chip${state.filterType === t ? ' on' : ''}" data-fdb-type="${escapeHtml(t)}">${t === 'todos' ? 'Todos' : t}</button>`).join('')}
+            .map((t) => `<button type="button" class="fd-chip${state.filterType === t ? ' is-active' : ''}" data-fdb-type="${escapeHtml(t)}">${t === 'todos' ? 'Todos' : t}</button>`).join('')}
           <input class="fd-input" style="max-width:240px;" data-fdb-filter="1" value="${escapeHtml(state.filterText)}" placeholder="Filtrar autor, ano, idioma…">
           <button type="button" class="fd-btn small ghost" data-fdb-index="1" ${state.busy ? 'disabled' : ''}>Indexar próximos 20 PDFs</button>
         </div>
