@@ -59,7 +59,7 @@ Todas as novas aplicações devem parecer **parte nativa do Go Bible**, replican
 
 | Ordem | Lote | Item | Aplicação / Entrega | Casa (Onde abre) | Módulo `.ebapp` novo? | Status | Commit |
 |---:|---|---|---|---|---|---|---|
-| 1 | **Lote 0** | `0` | Kit Comum: Seletor de Versão + Kit Visual de Evidência | Infraestrutura (`www/js/ui/`) | Não | `[ ]` | — |
+| 1 | **Lote 0** | `0` | Kit Comum: Seletor de Versão + Kit Visual de Evidência | Infraestrutura (`www/js/ui/`) | Não | `[x]` | `8e7b044` |
 | 2 | **Lote 1** | `16` | **Busca por Construção** (padrão sintático-semântico) | Estúdio Visual | Não | `[ ]` | — |
 | 3 | **Lote 1** | `17` | **Construções Gramaticais** (concordância por construção) | Exegese (+ Texto Original → palavra) | Não | `[ ]` | — |
 | 4 | **Lote 1** | `18` | **Laboratório de Conectivos** | Exegese (+ Frase e Discurso → trecho) | Não | `[ ]` | — |
@@ -81,8 +81,8 @@ Todas as novas aplicações devem parecer **parte nativa do Go Bible**, replican
 | 20 | **Lote 6** | `38` | **Água e Sobrevivência** (estruturas + cerco) | Mapas e Atlas | Sim (`HidrologiaBiblica`) | `[ ]` | — |
 | 21 | **Lote 6** | `41` | **Campo de Visão** (topografia e linha de visão) | Mapas e Atlas | Reusa `ElevacaoBiblica` | `[ ]` | — |
 | 22 | **Lote 7** | `62` | **Modo Púlpito** (apresentação no tablet + cronômetro) | Estudo / Notas → "Modo púlpito" | Não | `[aguarda aprovação visual]` | — |
-| 23 | **Lote 8** | `11` | **História Física da Leitura** (suporte/tempo/espaço) | Exegese (+ Variantes e Versões) | Sim (`MetadadosManuscritos`) | `[aguarda decisão imagens]` | — |
-| 24 | **Lote 8** | `10` | **Leitor de Manuscrito** (fólio + camadas + treino) | Exegese (+ Variantes e Versões) | Depende de imagens licenciadas | `[bloqueado: fonte de imagens]` | — |
+| 23 | **Lote 8** | `11` | **História Física da Leitura** (suporte/tempo/espaço) | Exegese (+ Variantes e Versões) | Sim (`MetadadosManuscritos`) | `[ ]` (desbloqueado 19/12/2026: download automático + cache offline, nada embutido) | — |
+| 24 | **Lote 8** | `10` | **Leitor de Manuscrito** (fólio + camadas + treino) | Exegese (+ Variantes e Versões) | Depende de imagens licenciadas | `[ ]` (desbloqueado 19/12/2026: download automático + cache offline, nada embutido; fonte licenciada exigida) | — |
 
 ---
 
