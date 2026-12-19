@@ -42,7 +42,7 @@
 | 13 | **Lote 12** | `N11` | **Dossiê Automático de Passagem** | Exegese → `Dossiê da Passagem` (+ ⋮ do versículo) | Bíblia, Xrefs, Notas, Catena, Biblioteca | `[x]` | `a405383` |
 | 14 | **Lote 12** | `N20` | **Mapa de Calor dos Meus Estudos** | Estúdio Visual → `Mapa dos Meus Estudos` | Notas, Marcações, Estudos, Lousa | `[x]` | `a1e89a1` |
 | 15 | **Lote 12** | `N19` | **Planos de Leitura Flexíveis** | Estúdio Visual → `Planos de Leitura` (+ ⋮ Bíblia) | Bíblia, `EventosTheographic`, TTS | `[x]` | `da9f381` |
-| 16 | **Lote 13** | `N24` | **Pessoas e Lugares (Onde Passaram)** | Mapas + Pessoas + Estúdio Visual → `Pessoas e Lugares` | `PessoasTheographic`, `Eventos`, `Geografia` | `[ ]` | — |
+| 16 | **Lote 13** | `N24` | **Pessoas e Lugares (Onde Passaram)** | Mapas + Pessoas + Estúdio Visual → `Pessoas e Lugares` | `PessoasTheographic`, `Eventos`, `Geografia` | `[x]` | `a752766` |
 | 17 | **Lote 13** | `N21` | **Cronologia Paralela (Reis × Profetas × Impérios)** | Estúdio Visual → `Cronologia Paralela` | `EventosTheographic`, `Pessoas`, `Introducoes` | `[ ]` | — |
 | 18 | **Lote 13** | `N25` | **Realia do Capítulo (Plantas, Animais e Objetos)** | Estúdio Visual → `Realia do Capítulo` (+ ⋮ versículo) | `UBSOpenLicense`, `MoedasFotosMuseus`, Macula | `[ ]` | — |
 | 19 | **Lote 14** | `N30` | **Saúde da Biblioteca e Duplicatas Inteligentes** | Biblioteca (menu ⋮ → `Saúde da Biblioteca`) | `library-service.js`, `library-duplicates-dialog.js` | `[ ]` | — |
