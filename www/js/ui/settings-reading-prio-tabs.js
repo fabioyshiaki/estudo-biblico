@@ -88,7 +88,29 @@ export function createReadingPrioDataTabs({
   let driveBusy = false;
   let driveBusyLabel = '';
   let driveError = '';
+  // Autorização expirada sobrevive ao fechar o aplicativo: sem isto, ao
+  // reabrir a tela voltava a dizer "Conectado" e o aviso só reaparecia
+  // depois de outro backup falhar.
+  const DRIVE_AUTH_EXPIRED_KEY = 'estudo_biblico_drive_auth_expired_v1';
   let driveAuthExpired = false;
+  try {
+    const savedExpired = window.localStorage.getItem(DRIVE_AUTH_EXPIRED_KEY);
+    if (savedExpired) {
+      driveAuthExpired = true;
+      driveError = savedExpired;
+    }
+  } catch (err) { /* sem armazenamento: vale o sinal em memória */ }
+  function setDriveAuthExpired(expired, message = '') {
+    driveAuthExpired = Boolean(expired);
+    try {
+      if (driveAuthExpired) {
+        window.localStorage.setItem(DRIVE_AUTH_EXPIRED_KEY,
+          message || driveError || 'A autorização do Google Drive expirou ou foi revogada. Toque em Conectar Google Drive para autorizar de novo; nenhum backup foi apagado da nuvem.');
+      } else {
+        window.localStorage.removeItem(DRIVE_AUTH_EXPIRED_KEY);
+      }
+    } catch (err) { /* idem */ }
+  }
   let showDriveCreds = false;
   let appFoldersPreview = null;
   let appFoldersPreviewLoaded = false;
@@ -252,7 +274,7 @@ export function createReadingPrioDataTabs({
   async function noteDriveError(err, fallback) {
     driveError = userErrorMessage(err, fallback);
     if (isDriveAuthExpiredError(err) || isDriveAuthExpiredError(driveError)) {
-      driveAuthExpired = true;
+      setDriveAuthExpired(true, driveError);
       showDriveCreds = true;
       await ensureDriveStatusLoaded(true);
     }
@@ -619,7 +641,7 @@ export function createReadingPrioDataTabs({
       renderDataTab();
       try {
         await connectGoogleDrive({ clientId, clientSecret });
-        driveAuthExpired = false;
+        setDriveAuthExpired(false);
         showDriveCreds = false;
         eventBus.emit(EVENTS.TOAST, 'Google Drive conectado com sucesso!');
         await ensureDriveStatusLoaded(true);
@@ -660,6 +682,7 @@ export function createReadingPrioDataTabs({
             if (summaryEl) summaryEl.textContent = driveBusyLabel;
           }
         });
+        setDriveAuthExpired(false);
         eventBus.emit(EVENTS.TOAST, `Backup no Google Drive concluído: ${(res && res.summary) || 'OK'}.`);
         await ensureDriveStatusLoaded(true);
       } catch (err) {
@@ -737,7 +760,7 @@ export function createReadingPrioDataTabs({
       }
       try {
         await disconnectGoogleDrive();
-        driveAuthExpired = false;
+        setDriveAuthExpired(false);
         driveError = '';
         eventBus.emit(EVENTS.TOAST, 'Google Drive desconectado.');
         await ensureDriveStatusLoaded(true);
@@ -771,6 +794,9 @@ export function createReadingPrioDataTabs({
           { label: 'Restaurar do Drive', disabled: driveBusy, action: handleDriveRestore },
           { label: showDriveCreds ? 'Ocultar Client ID' : 'Trocar Client ID', disabled: driveBusy,
             action: () => { showDriveCreds = !showDriveCreds; renderDataTab(); } },
+          { label: 'Desconectar', danger: true, disabled: driveBusy, action: handleDriveDisconnect }
+        ] : []),
+        ...(driveAuthExpired ? [
           { label: 'Desconectar', danger: true, disabled: driveBusy, action: handleDriveDisconnect }
         ] : [])
       ]);
