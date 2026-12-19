@@ -1,3 +1,7 @@
+import { CHUNKS_PER_PAGE, MAX_GLOSSARY_ITEMS, TARGET_LANGUAGES, getTargetLanguageLabel, normalizeGlossaryArray, glossaryToLines, parseGlossaryLines, mergeGlossaryEntries, sleepAbortable, resolveModelAttemptOrder, buildBookTranslationSystemPrompt, buildChunkPromptPayload, stripOuterFences, parseTranslatedChunkResponse } from '../ai/doc-translator-engine.js';
+import { ensureDocTranslatorStyles } from './tools-doc-translator-styles.js';
+import { createDocTranslatorViews } from './tools-doc-translator-views.js';
+export { ensureDocTranslatorStyles };
 /**
  * Interface e Orquestrador do Tradutor de PDF e EPUB por IA (Fase 17D — atualizado).
  * - Etapas Preparar, Traduzir e Remontar controladas exclusivamente pela 2ª caixa da barra superior.
@@ -32,9 +36,6 @@ const ANDROID_DOCUMENTS_DIR = '/storage/emulated/0/Documents';
 const DEFAULT_INBOX_DIR = '/storage/emulated/0/EstudoBiblico/Download';
 const DEFAULT_LIBRARY_DIR = '/storage/emulated/0/EstudoBiblico/Modulos/Biblioteca';
 const DEFAULT_EXPORTS_DIR = '/storage/emulated/0/EstudoBiblico/Exportacoes';
-const CHUNKS_PER_PAGE = 25;
-const MAX_GLOSSARY_ITEMS = 120;
-
 const PICKER_SHORTCUTS = Object.freeze([
   { label: 'Download', path: ANDROID_DOWNLOAD_DIR },
   { label: 'Documentos', path: ANDROID_DOCUMENTS_DIR },
@@ -42,12 +43,6 @@ const PICKER_SHORTCUTS = Object.freeze([
   { label: 'Biblioteca', path: DEFAULT_LIBRARY_DIR },
   { label: 'Exportações', path: DEFAULT_EXPORTS_DIR },
   { label: 'Interno', path: '/storage/emulated/0' }
-]);
-
-const TARGET_LANGUAGES = Object.freeze([
-  { id: 'pt-BR', label: 'Português do Brasil (pt-BR)' },
-  { id: 'en', label: 'Inglês (en)' },
-  { id: 'es', label: 'Espanhol (es)' }
 ]);
 
 function escapeHtml(str) {
@@ -105,589 +100,6 @@ function getExtLower(name) {
   const dot = s.lastIndexOf('.');
   if (dot <= 0 || dot >= s.length - 1) return '';
   return s.slice(dot + 1).toLowerCase();
-}
-
-function getTargetLanguageLabel(langId) {
-  const found = TARGET_LANGUAGES.find((l) => l.id === langId);
-  return found ? found.label : String(langId || 'Português do Brasil (pt-BR)');
-}
-
-function normalizeGlossaryArray(rawList) {
-  if (!Array.isArray(rawList)) return [];
-  const seen = new Set();
-  const out = [];
-  for (const item of rawList) {
-    if (!item || typeof item !== 'object') continue;
-    const src = String(item.source || item.orig || '').trim();
-    const tgt = String(item.target || item.trans || '').trim();
-    if (!src || !tgt) continue;
-    const key = src.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({ source: src.slice(0, 90), target: tgt.slice(0, 90) });
-    if (out.length >= MAX_GLOSSARY_ITEMS) break;
-  }
-  return out;
-}
-
-function glossaryToLines(list) {
-  return normalizeGlossaryArray(list)
-    .map((g) => `${g.source} = ${g.target}`)
-    .join('\n');
-}
-
-function parseGlossaryLines(rawText) {
-  const lines = String(rawText || '').replace(/\r\n/g, '\n').split('\n');
-  const parsed = [];
-  for (const rawLine of lines) {
-    const ln = rawLine.trim();
-    if (!ln) continue;
-    const m = ln.match(/^([^=→\->:]{2,90})\s*(?:=|→|->|:)\s*(.{1,90})$/);
-    if (!m) continue;
-    const src = m[1].trim();
-    const tgt = m[2].trim();
-    if (src && tgt) parsed.push({ source: src, target: tgt });
-  }
-  return normalizeGlossaryArray(parsed);
-}
-
-function mergeGlossaryEntries(existingList, newPairs) {
-  const base = normalizeGlossaryArray(existingList);
-  const existingKeys = new Set(base.map((g) => g.source.toLowerCase()));
-  for (const pair of normalizeGlossaryArray(newPairs)) {
-    const key = pair.source.toLowerCase();
-    if (!existingKeys.has(key) && base.length < MAX_GLOSSARY_ITEMS) {
-      existingKeys.add(key);
-      base.push(pair);
-    }
-  }
-  return base;
-}
-
-function sleepAbortable(ms, signal) {
-  const waitMs = Math.max(0, Number(ms) || 0);
-  if (waitMs <= 0) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    if (signal && signal.aborted) {
-      reject(new DOMException('Cancelado', 'AbortError'));
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      if (signal) signal.removeEventListener('abort', onAbort);
-      resolve();
-    }, waitMs);
-    function onAbort() {
-      window.clearTimeout(timer);
-      reject(new DOMException('Cancelado', 'AbortError'));
-    }
-    if (signal) signal.addEventListener('abort', onAbort, { once: true });
-  });
-}
-
-function resolveModelAttemptOrder(preferredModelId) {
-  const pref = String(preferredModelId || 'auto').trim();
-  const cfg = getGeminiConfig();
-  const validIds = FREE_TIER_MODELS.map((m) => m.id);
-
-  if (pref !== 'auto' && validIds.includes(pref)) {
-    if (!cfg.fallbackCascade) return [pref];
-    const fallbacks = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen']
-      .filter((id) => id !== pref && validIds.includes(id));
-    return [pref, ...fallbacks];
-  }
-
-  const autoBase = cfg.routingMode && cfg.routingMode !== 'auto' && validIds.includes(cfg.routingMode)
-    ? cfg.routingMode
-    : 'gemini-3.8-flash';
-  const rest = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen']
-    .filter((id) => id !== autoBase && validIds.includes(id));
-  return cfg.fallbackCascade ? [autoBase, ...rest] : [autoBase];
-}
-
-function buildBookTranslationSystemPrompt(job) {
-  const srcDesc = job.sourceLang === 'auto'
-    ? 'o idioma original detectado no texto'
-    : getSourceLanguageLabel(job.sourceLang, job.customLang);
-  const tgtDesc = getTargetLanguageLabel(job.targetLang || 'pt-BR');
-
-  return [
-    `Você é um tradutor editorial, bíblico e acadêmico sênior especializado em tradução integral de livros para ${tgtDesc}.`,
-    `Traduza o trecho recebido (de ${srcDesc} para ${tgtDesc}) preservando fidelidade doutrinária, fluidez literária, tom do autor e coerência terminológica ao longo de toda a obra.`,
-    '',
-    'REGRAS OBRIGATÓRIAS:',
-    `1. Traduza integralmente cada parágrafo para ${tgtDesc}, sem resumir, omitir frases ou adicionar comentários pessoais.`,
-    '2. Preserve EXATAMENTE todos os marcadores protegidos [[T0]], [[T1]], [[T2]] etc., sem alterar números nem colchetes.',
-    '3. NUNCA traduza palavras ou citações em hebraico, grego, aramaico, siríaco, códigos Strong (H1234/G5678) ou expressões técnicas em línguas originais (ex.: hesed, ruach, logos, agape, Sitz im Leben, sola scriptura).',
-    '4. Respeite rigorosamente o GLOSSÁRIO do livro quando houver termos listados, mantendo a mesma tradução em todos os capítulos.',
-    '5. Devolva a resposta EXCLUSIVAMENTE usando as tags XML abaixo (sem ``` e sem texto fora das tags):',
-    '   - Se for pedido título do livro: <book_title>Título traduzido do livro</book_title>',
-    '   - Se for pedido título do capítulo: <chapter_title>Título traduzido do capítulo</chapter_title>',
-    '   - Para CADA parágrafo recebido, na mesma ordem e mesmo id: <p id="0">Parágrafo 0 traduzido</p>',
-    '   - Ao final, atualize o resumo conciso de contexto (máximo 4 linhas, para orientar o próximo bloco): <context>Resumo acumulado curto</context>',
-    '   - Opcionalmente, se surgirem até 5 termos-chave recorrentes novos (nomes próprios adaptados ou conceitos centrais), liste em: <glossary>Original = Tradução</glossary> (um por linha).'
-  ].join('\n');
-}
-
-function buildChunkPromptPayload(job, chunk, prevTailText, translateBookTitle) {
-  const paras = Array.isArray(chunk.paragraphs) ? chunk.paragraphs : [];
-  const protectedParas = paras.map((p, idx) => {
-    const prot = protectAncientTerms(String((p && p.text) || ''));
-    return {
-      idx,
-      type: (p && p.type) || 'p',
-      protectedText: prot.protectedText,
-      tokens: prot.tokens
-    };
-  });
-
-  const sections = [];
-
-  if (job.contextSummary) {
-    sections.push(`CONTEXTO ACUMULADO DO LIVRO ATÉ AQUI:\n${job.contextSummary}`);
-  }
-  const glossaryList = normalizeGlossaryArray(job.glossary);
-  if (glossaryList.length > 0) {
-    sections.push(
-      'GLOSSÁRIO CONSISTENTE DO LIVRO (mantenha exatamente estas equivalências):\n' +
-      glossaryList.slice(0, 60).map((g) => `- ${g.source} = ${g.target}`).join('\n')
-    );
-  }
-  if (prevTailText) {
-    sections.push(`FINAL DO BLOCO ANTERIOR (apenas referência de continuidade — NÃO retraduza):\n${prevTailText}`);
-  }
-
-  const headerLines = [];
-  if (translateBookTitle && job.title) {
-    headerLines.push(`<book_title_src>${job.title}</book_title_src>`);
-  }
-  if (chunk.isChapterStart && chunk.chapterTitle) {
-    headerLines.push(`<chapter_title_src>${chunk.chapterTitle}</chapter_title_src>`);
-  }
-  if (headerLines.length) {
-    sections.push('TÍTULOS PARA TRADUZIR:\n' + headerLines.join('\n'));
-  }
-
-  sections.push(
-    `PARÁGRAFOS DO BLOCO #${(Number(chunk.index) || 0) + 1} (devolva TODOS os ${protectedParas.length} ids em <p id="N">...</p>):\n` +
-    protectedParas.map((it) => `<p id="${it.idx}" type="${it.type}">${it.protectedText}</p>`).join('\n')
-  );
-
-  return {
-    promptText: sections.join('\n\n---\n\n'),
-    protectedParas
-  };
-}
-function stripOuterFences(raw) {
-  return String(raw || '')
-    .trim()
-    .replace(/^```(?:xml|html|text|markdown)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
-}
-
-function parseTranslatedChunkResponse(rawText, expectedCount) {
-  const cleaned = stripOuterFences(rawText);
-
-  const bookTitleMatch = cleaned.match(/<book_title>([\s\S]*?)<\/book_title>/i);
-  const chapTitleMatch = cleaned.match(/<chapter_title>([\s\S]*?)<\/chapter_title>/i);
-  const ctxMatch = cleaned.match(/<context>([\s\S]*?)<\/context>/i);
-  const glossMatch = cleaned.match(/<glossary>([\s\S]*?)<\/glossary>/i);
-
-  const paraMap = new Map();
-
-  const reClosed = /<p\b[^>]*\bid\s*=\s*["']?(\d+)["']?[^>]*>([\s\S]*?)<\/p>/gi;
-  let m;
-  while ((m = reClosed.exec(cleaned)) !== null) {
-    const idx = Number(m[1]);
-    if (Number.isInteger(idx) && idx >= 0 && idx < expectedCount) {
-      const val = String(m[2] || '').trim();
-      if (val) paraMap.set(idx, val);
-    }
-  }
-
-  if (paraMap.size < expectedCount) {
-    const reOpen = /<p\b[^>]*\bid\s*=\s*["']?(\d+)["']?[^>]*>([\s\S]*?)(?=<p\b[^>]*\bid\s*=|<context>|<glossary>|<\/p>|$)/gi;
-    while ((m = reOpen.exec(cleaned)) !== null) {
-      const idx = Number(m[1]);
-      if (Number.isInteger(idx) && idx >= 0 && idx < expectedCount && !paraMap.has(idx)) {
-        const val = String(m[2] || '').replace(/<\/p>\s*$/i, '').trim();
-        if (val) paraMap.set(idx, val);
-      }
-    }
-  }
-
-  if (paraMap.size === 0) {
-    const reSeg = /<seg\b[^>]*\bid\s*=\s*["']?(\d+)["']?[^>]*>([\s\S]*?)<\/seg>/gi;
-    while ((m = reSeg.exec(cleaned)) !== null) {
-      const idx = Number(m[1]);
-      if (Number.isInteger(idx) && idx >= 0 && idx < expectedCount) {
-        const val = String(m[2] || '').trim();
-        if (val) paraMap.set(idx, val);
-      }
-    }
-  }
-
-  if (paraMap.size === 0 && expectedCount === 1) {
-    const plain = cleaned
-      .replace(/<(?:book_title|chapter_title|context|glossary)>[\s\S]*?<\/(?:book_title|chapter_title|context|glossary)>/gi, '')
-      .replace(/^<\/?p[^>]*>/gi, '')
-      .replace(/<\/p>$/gi, '')
-      .trim();
-    if (plain) paraMap.set(0, plain);
-  }
-
-  const paragraphs = [];
-  for (let i = 0; i < expectedCount; i++) {
-    paragraphs.push(paraMap.has(i) ? paraMap.get(i) : null);
-  }
-
-  return {
-    bookTitle: bookTitleMatch ? String(bookTitleMatch[1] || '').trim() : '',
-    chapterTitle: chapTitleMatch ? String(chapTitleMatch[1] || '').trim() : '',
-    contextSummary: ctxMatch ? String(ctxMatch[1] || '').trim() : '',
-    glossaryPairs: glossMatch ? parseGlossaryLines(glossMatch[1]) : [],
-    paragraphs,
-    hitCount: paragraphs.filter(Boolean).length
-  };
-}
-
-export function ensureDocTranslatorStyles() {
-  if (typeof document === 'undefined') return;
-  let st = document.getElementById('tools-dt-styles');
-  if (!st) {
-    st = document.createElement('style');
-    st.id = 'tools-dt-styles';
-    document.head.appendChild(st);
-  }
-
-  st.textContent = `
-    .tdt-root {
-      position: relative;
-      display: flex;
-      flex-direction: column;
-      height: 100%;
-      min-height: 0;
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
-      font-family: var(--font-ui, system-ui, -apple-system, sans-serif);
-      overflow: hidden;
-    }
-    .tdt-scroll {
-      flex: 1 1 auto;
-      min-height: 0;
-      overflow-y: auto;
-      padding: 12px;
-      -webkit-overflow-scrolling: touch;
-    }
-    .tdt-shell {
-      width: min(920px, 100%);
-      margin: 0 auto;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      padding-bottom: 26px;
-    }
-    .tdt-card {
-      border-radius: 12px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.15));
-      background: var(--bg-surface, #fbf9f4);
-      padding: 14px 15px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .tdt-card-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .tdt-title {
-      margin: 0;
-      font-size: 14.5px;
-      font-weight: 800;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .tdt-muted {
-      font-size: 12px;
-      color: var(--text-muted, #5a616a);
-      line-height: 1.45;
-    }
-    .tdt-grid-2 {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
-      gap: 9px;
-    }
-    .tdt-field {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      min-width: 0;
-    }
-    .tdt-field label {
-      font-size: 11.8px;
-      font-weight: 700;
-      color: var(--text-muted, #5a616a);
-    }
-    .tdt-input,
-    .tdt-select,
-    .tdt-textarea {
-      width: 100%;
-      padding: 7px 9px;
-      border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
-      background-color: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
-      font-family: inherit;
-      font-size: 12.8px;
-      font-weight: 600;
-      box-sizing: border-box;
-    }
-    .tdt-input,
-    .tdt-select {
-      height: 36px;
-    }
-    .tdt-textarea {
-      min-height: 92px;
-      resize: vertical;
-      line-height: 1.48;
-      font-weight: 500;
-    }
-    .tdt-btn {
-      min-height: 34px;
-      padding: 5px 11px;
-      border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
-      font-family: inherit;
-      font-size: 12.2px;
-      font-weight: 700;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 5px;
-      white-space: nowrap;
-    }
-    .tdt-btn:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
-    .tdt-btn--primary {
-      background: var(--accent, #274c77);
-      border-color: var(--accent, #274c77);
-      color: #ffffff;
-    }
-    .tdt-btn--danger {
-      color: #b71c1c;
-      border-color: rgba(183, 28, 28, 0.38);
-    }
-    .tdt-btn--danger-armed {
-      background: #c62828;
-      border-color: #c62828;
-      color: #ffffff;
-    }
-    .tdt-btn--sm {
-      min-height: 28px;
-      padding: 3px 8px;
-      font-size: 11.5px;
-    }
-    .tdt-file-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .tdt-file-pill {
-      flex: 1 1 220px;
-      min-width: 0;
-      padding: 8px 10px;
-      border-radius: 9px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-      background: var(--bg-app, #f5f1e8);
-      font-size: 12.5px;
-      font-weight: 700;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .tdt-chip-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-    .tdt-chip {
-      padding: 3px 9px;
-      border-radius: 999px;
-      font-size: 11.5px;
-      font-weight: 700;
-      background: var(--accent-soft, rgba(39, 76, 119, 0.12));
-      color: var(--accent, #274c77);
-    }
-    .tdt-chip--ok {
-      background: rgba(46, 125, 50, 0.13);
-      color: #1b5e20;
-    }
-    .tdt-chip--warn {
-      background: rgba(217, 119, 6, 0.14);
-      color: #92400e;
-    }
-    .tdt-chip--err {
-      background: rgba(198, 40, 40, 0.13);
-      color: #b71c1c;
-    }
-    .tdt-progress-track {
-      width: 100%;
-      height: 10px;
-      border-radius: 999px;
-      background: rgba(31, 35, 40, 0.12);
-      overflow: hidden;
-    }
-    .tdt-progress-fill {
-      height: 100%;
-      background: var(--accent, #274c77);
-      border-radius: 999px;
-      transition: width 0.25s ease;
-    }
-    .tdt-list {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-    .tdt-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 8px 10px;
-      border-radius: 9px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.13));
-      background: var(--bg-app, #f5f1e8);
-    }
-    .tdt-row.is-active {
-      border-color: var(--accent, #274c77);
-      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
-    }
-    .tdt-row-main {
-      flex: 1 1 auto;
-      min-width: 0;
-      cursor: pointer;
-    }
-    .tdt-row-title {
-      font-size: 12.8px;
-      font-weight: 800;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .tdt-row-sub {
-      font-size: 11.5px;
-      color: var(--text-muted, #5a616a);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      margin-top: 2px;
-    }
-    .tdt-preview-box {
-      border-radius: 10px;
-      border: 1px solid var(--accent, #274c77);
-      background: var(--bg-surface, #ffffff);
-      padding: 11px 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      font-size: 12.5px;
-      line-height: 1.5;
-    }
-    .tdt-preview-cols {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-      gap: 10px;
-    }
-    .tdt-preview-col {
-      max-height: 220px;
-      overflow-y: auto;
-      padding: 8px 9px;
-      border-radius: 8px;
-      background: var(--bg-app, #f5f1e8);
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-    }
-    .tdt-success-box {
-      border-radius: 11px;
-      border: 1.5px solid #2e7d32;
-      background: rgba(46, 125, 50, 0.09);
-      padding: 12px 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-    .tdt-warn-box {
-      border-radius: 10px;
-      border: 1px solid rgba(217, 119, 6, 0.45);
-      background: rgba(217, 119, 6, 0.09);
-      color: #7c2d12;
-      padding: 10px 12px;
-      font-size: 12.4px;
-      line-height: 1.45;
-    }
-    .tdt-picker-backdrop {
-      position: fixed;
-      inset: 0;
-      z-index: 64;
-      background: rgba(12, 16, 22, 0.56);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 14px;
-    }
-    .tdt-picker-card {
-      width: min(540px, 100%);
-      max-height: 84vh;
-      border-radius: 14px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--text-main, #1f2328);
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.38);
-    }
-    .tdt-picker-head {
-      padding: 12px 14px;
-      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .tdt-picker-list {
-      flex: 1 1 auto;
-      overflow-y: auto;
-      padding: 8px;
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
-    .tdt-picker-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 8px 10px;
-      border-radius: 9px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
-      font-family: inherit;
-      font-size: 12.6px;
-      font-weight: 700;
-      text-align: left;
-      cursor: pointer;
-    }
-  `;
 }
 
 export function createToolsDocTranslator({
@@ -759,6 +171,107 @@ export function createToolsDocTranslator({
   let armedDeleteJobId = '';
   let armedDeleteTimer = null;
   let destroyed = false;
+
+  // Host das vistas extraídas do Tradutor (lote A25f): getters/setters
+  // sobre as mesmas variáveis e ajudantes por referência.
+  const translatorHost = {
+    get activeStep() { return activeStep; }, set activeStep(v) { activeStep = v; },
+    get jobsList() { return jobsList; }, set jobsList(v) { jobsList = v; },
+    get loadingJobs() { return loadingJobs; }, set loadingJobs(v) { loadingJobs = v; },
+    get activeJob() { return activeJob; }, set activeJob(v) { activeJob = v; },
+    get selectedPath() { return selectedPath; }, set selectedPath(v) { selectedPath = v; },
+    get sourceLang() { return sourceLang; }, set sourceLang(v) { sourceLang = v; },
+    get customLang() { return customLang; }, set customLang(v) { customLang = v; },
+    get targetLang() { return targetLang; }, set targetLang(v) { targetLang = v; },
+    get maxChunkChars() { return maxChunkChars; }, set maxChunkChars(v) { maxChunkChars = v; },
+    get pdfStartPage() { return pdfStartPage; }, set pdfStartPage(v) { pdfStartPage = v; },
+    get pdfEndPage() { return pdfEndPage; }, set pdfEndPage(v) { pdfEndPage = v; },
+    get creatingJob() { return creatingJob; }, set creatingJob(v) { creatingJob = v; },
+    get preferredModel() { return preferredModel; }, set preferredModel(v) { preferredModel = v; },
+    get running() { return running; }, set running(v) { running = v; },
+    get abortController() { return abortController; }, set abortController(v) { abortController = v; },
+    get bgTask() { return bgTask; }, set bgTask(v) { bgTask = v; },
+    get activeChunkIndex() { return activeChunkIndex; }, set activeChunkIndex(v) { activeChunkIndex = v; },
+    get liveStatusText() { return liveStatusText; }, set liveStatusText(v) { liveStatusText = v; },
+    get lastUsedModel() { return lastUsedModel; }, set lastUsedModel(v) { lastUsedModel = v; },
+    get lastUsedInstance() { return lastUsedInstance; }, set lastUsedInstance(v) { lastUsedInstance = v; },
+    get lastFailoverNote() { return lastFailoverNote; }, set lastFailoverNote(v) { lastFailoverNote = v; },
+    get inspectedChunkIndex() { return inspectedChunkIndex; }, set inspectedChunkIndex(v) { inspectedChunkIndex = v; },
+    get chunkPage() { return chunkPage; }, set chunkPage(v) { chunkPage = v; },
+    get showContextEditor() { return showContextEditor; }, set showContextEditor(v) { showContextEditor = v; },
+    get contextDraftText() { return contextDraftText; }, set contextDraftText(v) { contextDraftText = v; },
+    get glossaryDraftText() { return glossaryDraftText; }, set glossaryDraftText(v) { glossaryDraftText = v; },
+    get savingContext() { return savingContext; }, set savingContext(v) { savingContext = v; },
+    get exportFormat() { return exportFormat; }, set exportFormat(v) { exportFormat = v; },
+    get exportDirPreset() { return exportDirPreset; }, set exportDirPreset(v) { exportDirPreset = v; },
+    get exportPdfSize() { return exportPdfSize; }, set exportPdfSize(v) { exportPdfSize = v; },
+    get exportPdfPaper() { return exportPdfPaper; }, set exportPdfPaper(v) { exportPdfPaper = v; },
+    get exporting() { return exporting; }, set exporting(v) { exporting = v; },
+    get lastExportResult() { return lastExportResult; }, set lastExportResult(v) { lastExportResult = v; },
+    get pickerOpen() { return pickerOpen; }, set pickerOpen(v) { pickerOpen = v; },
+    get pickerPath() { return pickerPath; }, set pickerPath(v) { pickerPath = v; },
+    get pickerParent() { return pickerParent; }, set pickerParent(v) { pickerParent = v; },
+    get pickerEntries() { return pickerEntries; }, set pickerEntries(v) { pickerEntries = v; },
+    get pickerLoading() { return pickerLoading; }, set pickerLoading(v) { pickerLoading = v; },
+    get pickerSeq() { return pickerSeq; }, set pickerSeq(v) { pickerSeq = v; },
+    get armedDeleteJobId() { return armedDeleteJobId; }, set armedDeleteJobId(v) { armedDeleteJobId = v; },
+    get armedDeleteTimer() { return armedDeleteTimer; }, set armedDeleteTimer(v) { armedDeleteTimer = v; },
+    get destroyed() { return destroyed; }, set destroyed(v) { destroyed = v; },
+    get s() { return s; },
+    get n() { return n; },
+    get idx() { return idx; },
+    get parts() { return parts; },
+    get dot() { return dot; },
+    get notify() { return notify; },
+    get emitTopbarChange() { return emitTopbarChange; },
+    get hostEl() { return hostEl; },
+    get initialFilePath() { return initialFilePath; },
+    get onToast() { return onToast; },
+    get onTopbarStateChange() { return onTopbarStateChange; },
+    get onSwitchTab() { return onSwitchTab; },
+    syncDraftsFromActiveJob,
+    recomputeActiveJobStats,
+    refreshJobsList,
+    loadJobById,
+    deleteJobById,
+    createNewJobFromSelectedFile,
+    getPreviousTailText,
+    callAiForChunk,
+    translateSingleChunkAt,
+    startTranslationLoop,
+    pauseTranslationLoop,
+    saveContextAndGlossaryEdits,
+    saveMetadataEdits,
+    runExportBook,
+    loadPickerFolder,
+    resetErrorChunks,
+    render,
+    onHostClick,
+    onHostInput,
+    onHostChange,
+    get ANDROID_DOWNLOAD_DIR() { return ANDROID_DOWNLOAD_DIR; },
+    get ANDROID_DOCUMENTS_DIR() { return ANDROID_DOCUMENTS_DIR; },
+    get DEFAULT_INBOX_DIR() { return DEFAULT_INBOX_DIR; },
+    get DEFAULT_LIBRARY_DIR() { return DEFAULT_LIBRARY_DIR; },
+    get DEFAULT_EXPORTS_DIR() { return DEFAULT_EXPORTS_DIR; },
+    get PICKER_SHORTCUTS() { return PICKER_SHORTCUTS; },
+    get escapeHtml() { return escapeHtml; },
+    get normalizePathSimple() { return normalizePathSimple; },
+    get formatBytes() { return formatBytes; },
+    get formatDateBr() { return formatDateBr; },
+    get parentDirOf() { return parentDirOf; },
+    get shortFileName() { return shortFileName; },
+    get getExtLower() { return getExtLower; },
+    get createToolsDocTranslator() { return createToolsDocTranslator; },
+    renderAiStatusBannerHtml: (...args) => renderAiStatusBannerHtml(...args),
+    renderSetupStepHtml: (...args) => renderSetupStepHtml(...args),
+    renderInspectedChunkHtml: (...args) => renderInspectedChunkHtml(...args),
+    renderTranslateStepHtml: (...args) => renderTranslateStepHtml(...args),
+    renderExportStepHtml: (...args) => renderExportStepHtml(...args),
+    renderPickerHtml: (...args) => renderPickerHtml(...args),
+  };
+  const docTranslatorViews = createDocTranslatorViews(translatorHost);
+  const { renderAiStatusBannerHtml, renderSetupStepHtml, renderInspectedChunkHtml, renderTranslateStepHtml, renderExportStepHtml, renderPickerHtml } = docTranslatorViews;
 
   function syncDraftsFromActiveJob() {
     if (!activeJob) {
@@ -1333,538 +846,6 @@ export function createToolsDocTranslator({
       notify((err && err.message) || 'Erro ao reabrir blocos com falha.');
     }
   }
-  function renderAiStatusBannerHtml() {
-    if (!hasGeminiApiKey()) {
-      return `
-        <div class="tdt-warn-box">
-          <strong>Chave da API Gemini não configurada.</strong><br/>
-          Acesse <strong>Configurações → IA</strong> e informe sua chave Pro e/ou Free Tier para habilitar a tradução automática.
-        </div>
-      `;
-    }
-
-    const snap = getDualInstanceStatusSnapshot();
-    const primaryLabel = snap.activePrimary === 'pro'
-      ? 'Instância Pro'
-      : (snap.activePrimary === 'free' ? 'Instância Free Tier' : 'Nenhuma ativa no momento');
-
-    return `
-      <div class="tdt-chip-row">
-        <span class="tdt-chip ${snap.activePrimary ? 'tdt-chip--ok' : 'tdt-chip--err'}">
-          IA ativa: ${escapeHtml(primaryLabel)}
-        </span>
-        ${snap.hasProKey ? `
-          <span class="tdt-chip">
-            Pro mês: US$ ${(Number(snap.proSpentUsd) || 0).toFixed(2)} / US$ ${(Number(snap.proBudgetUsd) || 9.5).toFixed(2)}
-          </span>
-        ` : ''}
-        ${snap.isUsingFailoverToFree ? `
-          <span class="tdt-chip tdt-chip--warn">Contingência Free ativa</span>
-        ` : ''}
-        ${lastUsedModel ? `
-          <span class="tdt-chip">Último modelo: ${escapeHtml(lastUsedModel)} (${lastUsedInstance === 'pro' ? 'Pro' : 'Free'})</span>
-        ` : ''}
-      </div>
-      ${lastFailoverNote ? `
-        <div class="tdt-warn-box">${escapeHtml(lastFailoverNote)}</div>
-      ` : ''}
-    `;
-  }
-
-  function renderSetupStepHtml() {
-    const isPdf = getExtLower(selectedPath) === 'pdf';
-
-    return `
-      <section class="tdt-card">
-        <div class="tdt-card-head">
-          <h2 class="tdt-title">
-            ${renderUiIcon('geminiAi', { size: 17 })}
-            <span>Tradutor de PDF e EPUB por IA</span>
-          </h2>
-          <span class="tdt-muted">Fatiamento semântico + contexto contínuo + glossário</span>
-        </div>
-
-        ${renderAiStatusBannerHtml()}
-
-        <div class="tdt-file-row">
-          <div class="tdt-file-pill" title="${escapeHtml(selectedPath)}">
-            ${selectedPath ? escapeHtml(shortFileName(selectedPath)) : 'Nenhum arquivo PDF ou EPUB selecionado'}
-          </div>
-          <button type="button" class="tdt-btn tdt-btn--primary" id="tdt-btn-pick" ${creatingJob || running ? 'disabled' : ''}>
-            ${renderUiIcon('folder', { size: 14 })}
-            <span>Escolher PDF / EPUB</span>
-          </button>
-        </div>
-
-        <div class="tdt-grid-2">
-          <div class="tdt-field">
-            <label for="tdt-sel-src-lang">Idioma de origem</label>
-            <select id="tdt-sel-src-lang" class="tdt-select" ${creatingJob ? 'disabled' : ''}>
-              ${SOURCE_LANGUAGES.map((l) => `
-                <option value="${l.id}" ${sourceLang === l.id ? 'selected' : ''}>${escapeHtml(l.label)}</option>
-              `).join('')}
-            </select>
-          </div>
-
-          <div class="tdt-field">
-            <label for="tdt-sel-tgt-lang">Idioma de destino</label>
-            <select id="tdt-sel-tgt-lang" class="tdt-select" ${creatingJob ? 'disabled' : ''}>
-              ${TARGET_LANGUAGES.map((l) => `
-                <option value="${l.id}" ${targetLang === l.id ? 'selected' : ''}>${escapeHtml(l.label)}</option>
-              `).join('')}
-            </select>
-          </div>
-
-          ${sourceLang === 'other' ? `
-            <div class="tdt-field">
-              <label for="tdt-inp-custom-lang">Especifique o idioma de origem</label>
-              <input type="text" id="tdt-inp-custom-lang" class="tdt-input" value="${escapeHtml(customLang)}" placeholder="Ex.: Grego moderno, Russo, Japonês" ${creatingJob ? 'disabled' : ''} />
-            </div>
-          ` : ''}
-
-          <div class="tdt-field">
-            <label for="tdt-sel-chunk-size">Tamanho dos blocos para a IA</label>
-            <select id="tdt-sel-chunk-size" class="tdt-select" ${creatingJob ? 'disabled' : ''}>
-              <option value="2200" ${Number(maxChunkChars) === 2200 ? 'selected' : ''}>Conservador (~2.200 caract. — ideal p/ Free Tier)</option>
-              <option value="3600" ${Number(maxChunkChars) === 3600 ? 'selected' : ''}>Equilibrado (~3.600 caract. — recomendado)</option>
-              <option value="5500" ${Number(maxChunkChars) === 5500 ? 'selected' : ''}>Extenso (~5.500 caract. — menos chamadas)</option>
-            </select>
-          </div>
-        </div>
-
-        ${isPdf ? `
-          <div class="tdt-grid-2">
-            <div class="tdt-field">
-              <label for="tdt-pdf-start">PDF: página inicial</label>
-              <input type="number" id="tdt-pdf-start" class="tdt-input" min="1" value="${pdfStartPage}" ${creatingJob ? 'disabled' : ''} />
-            </div>
-            <div class="tdt-field">
-              <label for="tdt-pdf-end">PDF: página final (0 = livro inteiro)</label>
-              <input type="number" id="tdt-pdf-end" class="tdt-input" min="0" value="${pdfEndPage}" ${creatingJob ? 'disabled' : ''} />
-            </div>
-          </div>
-        ` : ''}
-
-        <button
-          type="button"
-          class="tdt-btn tdt-btn--primary"
-          style="min-height:42px;font-size:13.5px;width:100%;"
-          id="tdt-btn-create-job"
-          ${!selectedPath || creatingJob || running ? 'disabled' : ''}
-        >
-          ${creatingJob ? 'Extraindo capítulos e fatiando blocos...' : 'Preparar Livro e Criar Trabalho Retomável'}
-        </button>
-      </section>
-
-      <section class="tdt-card">
-        <div class="tdt-card-head">
-          <h3 class="tdt-title">
-            ${renderUiIcon('folder', { size: 16 })}
-            <span>Traduções Salvas (Retomar)</span>
-          </h3>
-          <button type="button" class="tdt-btn tdt-btn--sm" id="tdt-btn-reload-jobs" ${loadingJobs || running ? 'disabled' : ''}>
-            ${renderUiIcon('refresh', { size: 13 })}
-            <span>Atualizar</span>
-          </button>
-        </div>
-        <div class="tdt-muted">
-          Cada bloco concluído é salvo automaticamente em <strong>EstudoBiblico/Backups/DocTranslator</strong>. Você pode pausar, fechar o app e continuar depois do ponto exato.
-        </div>
-
-        ${loadingJobs ? '<div class="tdt-muted">Carregando trabalhos salvos...</div>' : ''}
-        ${!loadingJobs && !jobsList.length ? '<div class="tdt-muted">Nenhuma tradução iniciada ainda. Escolha um PDF ou EPUB acima.</div>' : ''}
-
-        ${!loadingJobs && jobsList.length ? `
-          <div class="tdt-list">
-            ${jobsList.map((j) => {
-              const total = Math.max(1, Number(j.totalChunks) || 0);
-              const done = Math.max(0, Number(j.completedChunks) || 0);
-              const pct = Math.min(100, Math.round((done / total) * 100));
-              const isCur = activeJob && activeJob.id === j.id;
-              const isArmed = armedDeleteJobId === j.id;
-              return `
-                <div class="tdt-row${isCur ? ' is-active' : ''}">
-                  <div class="tdt-row-main" data-tdt-load-job="${escapeHtml(j.id)}">
-                    <div class="tdt-row-title">
-                      ${escapeHtml(j.translatedTitle || j.title || j.sourceFileName || j.id)}
-                      ${isCur ? ' <span class="tdt-chip">Aberto</span>' : ''}
-                    </div>
-                    <div class="tdt-row-sub">
-                      ${escapeHtml(String(j.sourceFormat || '').toUpperCase())} • ${done}/${j.totalChunks || 0} blocos (${pct}%) • ${formatDateBr(j.updatedAt)}
-                    </div>
-                  </div>
-                  <div style="display:flex;gap:5px;flex-shrink:0;">
-                    <button type="button" class="tdt-btn tdt-btn--sm tdt-btn--primary" data-tdt-load-job="${escapeHtml(j.id)}" ${running ? 'disabled' : ''}>
-                      ${isCur ? 'Continuar' : 'Abrir'}
-                    </button>
-                    <button
-                      type="button"
-                      class="tdt-btn tdt-btn--sm ${isArmed ? 'tdt-btn--danger-armed' : 'tdt-btn--danger'}"
-                      data-tdt-del-job="${escapeHtml(j.id)}"
-                      ${running ? 'disabled' : ''}
-                    >${isArmed ? 'Confirmar?' : 'Apagar'}</button>
-                  </div>
-                </div>
-              `;
-            }).join('')}
-          </div>
-        ` : ''}
-      </section>
-    `;
-  }
-
-  function renderInspectedChunkHtml() {
-    if (!activeJob) return '';
-    const chunks = Array.isArray(activeJob.chunks) ? activeJob.chunks : [];
-    if (inspectedChunkIndex < 0 || inspectedChunkIndex >= chunks.length) return '';
-    const ch = chunks[inspectedChunkIndex];
-    if (!ch) return '';
-
-    const origParas = Array.isArray(ch.paragraphs) ? ch.paragraphs : [];
-    const trParas = Array.isArray(ch.translatedParagraphs) ? ch.translatedParagraphs : [];
-
-    return `
-      <div class="tdt-preview-box" id="tdt-chunk-preview">
-        <div class="tdt-card-head">
-          <strong>Prévia do Bloco #${inspectedChunkIndex + 1} — ${escapeHtml(ch.translatedChapterTitle || ch.chapterTitle || 'Seção')}</strong>
-          <div style="display:flex;gap:5px;flex-wrap:wrap;">
-            <button type="button" class="tdt-btn tdt-btn--sm tdt-btn--primary" data-tdt-retranslate="${inspectedChunkIndex}" ${running ? 'disabled' : ''}>
-              Retraduzir só este bloco
-            </button>
-            <button type="button" class="tdt-btn tdt-btn--sm" id="tdt-close-preview">Fechar prévia</button>
-          </div>
-        </div>
-        ${ch.error ? `<div class="tdt-warn-box"><strong>Erro registrado:</strong> ${escapeHtml(ch.error)}</div>` : ''}
-        <div class="tdt-preview-cols">
-          <div class="tdt-preview-col">
-            <div class="tdt-muted" style="font-weight:800;margin-bottom:5px;">Original (${origParas.length} parágrafos)</div>
-            ${origParas.map((p) => `<p style="margin:0 0 6px;">${escapeHtml(p && p.text)}</p>`).join('')}
-          </div>
-          <div class="tdt-preview-col">
-            <div class="tdt-muted" style="font-weight:800;margin-bottom:5px;">
-              Tradução (${ch.status === 'done' ? (ch.modelId || 'IA') : 'Ainda não traduzido'})
-            </div>
-            ${ch.status === 'done' && trParas.length
-              ? trParas.map((t) => `<p style="margin:0 0 6px;">${escapeHtml(t)}</p>`).join('')
-              : '<div class="tdt-muted">Execute a tradução para visualizar o texto traduzido deste bloco.</div>'}
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  function renderTranslateStepHtml() {
-    if (!activeJob) {
-      return `
-        <section class="tdt-card">
-          <h2 class="tdt-title">Nenhum livro carregado</h2>
-          <div class="tdt-muted">Selecione <strong>Preparar</strong> na 2ª caixa da barra superior para escolher um PDF/EPUB ou abrir uma tradução salva.</div>
-        </section>
-      `;
-    }
-
-    const chunks = Array.isArray(activeJob.chunks) ? activeJob.chunks : [];
-    const total = chunks.length;
-    const done = Number(activeJob.completedChunks) || 0;
-    const errCount = chunks.filter((c) => c && c.status === 'error').length;
-    const pending = Math.max(0, total - done - errCount);
-    const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
-    const glossCount = normalizeGlossaryArray(activeJob.glossary).length;
-
-    const totalPages = Math.max(1, Math.ceil(total / CHUNKS_PER_PAGE));
-    if (chunkPage > totalPages) chunkPage = totalPages;
-    if (chunkPage < 1) chunkPage = 1;
-    const startIdx = (chunkPage - 1) * CHUNKS_PER_PAGE;
-    const slice = chunks.slice(startIdx, startIdx + CHUNKS_PER_PAGE);
-
-    return `
-      <section class="tdt-card">
-        <div class="tdt-card-head">
-          <h2 class="tdt-title">${escapeHtml(activeJob.translatedTitle || activeJob.title || activeJob.sourceFileName)}</h2>
-          <span class="tdt-chip ${pct === 100 ? 'tdt-chip--ok' : ''}">${done}/${total} blocos (${pct}%)</span>
-        </div>
-
-        ${renderAiStatusBannerHtml()}
-
-        <div class="tdt-progress-track">
-          <div class="tdt-progress-fill" style="width:${pct}%;"></div>
-        </div>
-
-        <div class="tdt-chip-row">
-          <span class="tdt-chip tdt-chip--ok">Concluídos: ${done}</span>
-          <span class="tdt-chip">Pendentes: ${pending}</span>
-          ${errCount > 0 ? `<span class="tdt-chip tdt-chip--err">Com erro: ${errCount}</span>` : ''}
-          <span class="tdt-chip">Capítulos: ${activeJob.chapterCount || 0}</span>
-          <span class="tdt-chip">Glossário: ${glossCount} termo(s)</span>
-        </div>
-
-        <div class="tdt-grid-2">
-          <div class="tdt-field">
-            <label for="tdt-sel-model">Modelo Gemini para os blocos</label>
-            <select id="tdt-sel-model" class="tdt-select" ${running ? 'disabled' : ''}>
-              <option value="auto" ${preferredModel === 'auto' ? 'selected' : ''}>Automático (3.8 Flash + cascata anti-429)</option>
-              ${FREE_TIER_MODELS.map((m) => `
-                <option value="${m.id}" ${preferredModel === m.id ? 'selected' : ''}>${escapeHtml(m.label)}</option>
-              `).join('')}
-            </select>
-          </div>
-          <div class="tdt-field" style="justify-content:flex-end;">
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              ${!running ? `
-                <button type="button" class="tdt-btn tdt-btn--primary" id="tdt-btn-start" ${done >= total && errCount === 0 ? 'disabled' : ''}>
-                  ${done > 0 ? 'Retomar Tradução por IA' : 'Iniciar Tradução por IA'}
-                </button>
-              ` : `
-                <button type="button" class="tdt-btn tdt-btn--danger-armed" id="tdt-btn-pause">
-                  Pausar Tradução
-                </button>
-              `}
-              ${!running && errCount > 0 ? `
-                <button type="button" class="tdt-btn" id="tdt-btn-reset-errors">Reabrir erros (${errCount})</button>
-              ` : ''}
-              <button type="button" class="tdt-btn" id="tdt-btn-toggle-ctx" ${running ? 'disabled' : ''}>
-                ${showContextEditor ? 'Ocultar Contexto/Glossário' : `Contexto & Glossário (${glossCount})`}
-              </button>
-            </div>
-          </div>
-        </div>
-
-        ${liveStatusText ? `
-          <div class="tdt-muted" style="font-weight:700;color:var(--accent);">
-            ${escapeHtml(liveStatusText)}
-          </div>
-        ` : ''}
-      </section>
-
-      ${showContextEditor ? `
-        <section class="tdt-card">
-          <div class="tdt-card-head">
-            <h3 class="tdt-title">Memória de Contexto & Glossário Consistente</h3>
-            <button type="button" class="tdt-btn tdt-btn--primary tdt-btn--sm" id="tdt-btn-save-ctx" ${savingContext || running ? 'disabled' : ''}>
-              ${savingContext ? 'Salvando...' : 'Salvar alterações'}
-            </button>
-          </div>
-          <div class="tdt-muted">
-            O resumo e o glossário abaixo são enviados a cada bloco para manter uniformidade de nomes próprios e termos teológicos do primeiro ao último capítulo.
-          </div>
-          <div class="tdt-field">
-            <label for="tdt-ctx-summary">Resumo contínuo de contexto</label>
-            <textarea id="tdt-ctx-summary" class="tdt-textarea" placeholder="Resumo curto do tema e linha argumentativa do livro..." ${running ? 'disabled' : ''}>${escapeHtml(contextDraftText)}</textarea>
-          </div>
-          <div class="tdt-field">
-            <label for="tdt-ctx-glossary">Glossário do livro (um par por linha: Original = Tradução)</label>
-            <textarea id="tdt-ctx-glossary" class="tdt-textarea" placeholder="Ex.:\nCovenant = Aliança\nAtonement = Expiação" ${running ? 'disabled' : ''}>${escapeHtml(glossaryDraftText)}</textarea>
-          </div>
-        </section>
-      ` : ''}
-
-      ${renderInspectedChunkHtml()}
-
-      <section class="tdt-card">
-        <div class="tdt-card-head">
-          <h3 class="tdt-title">Blocos do Livro (${total})</h3>
-          <div style="display:flex;align-items:center;gap:6px;">
-            <button type="button" class="tdt-btn tdt-btn--sm" id="tdt-chunk-prev" ${chunkPage <= 1 ? 'disabled' : ''}>&larr;</button>
-            <span class="tdt-muted">Pág. ${chunkPage}/${totalPages}</span>
-            <button type="button" class="tdt-btn tdt-btn--sm" id="tdt-chunk-next" ${chunkPage >= totalPages ? 'disabled' : ''}>&rarr;</button>
-          </div>
-        </div>
-
-        <div class="tdt-list">
-          ${slice.map((ch, localIdx) => {
-            const realIdx = startIdx + localIdx;
-            const isNow = running && realIdx === activeChunkIndex;
-            const isInsp = realIdx === inspectedChunkIndex;
-            const statusChip = isNow
-              ? '<span class="tdt-chip">Traduzindo...</span>'
-              : (ch.status === 'done'
-                  ? '<span class="tdt-chip tdt-chip--ok">Concluído</span>'
-                  : (ch.status === 'error'
-                      ? '<span class="tdt-chip tdt-chip--err">Erro</span>'
-                      : '<span class="tdt-chip">Pendente</span>'));
-            const paraCount = Array.isArray(ch.paragraphs) ? ch.paragraphs.length : 0;
-
-            return `
-              <div class="tdt-row${isNow || isInsp ? ' is-active' : ''}">
-                <div class="tdt-row-main" data-tdt-inspect="${realIdx}">
-                  <div class="tdt-row-title">
-                    Bloco #${realIdx + 1} • ${escapeHtml(ch.translatedChapterTitle || ch.chapterTitle || 'Seção')}
-                  </div>
-                  <div class="tdt-row-sub">
-                    ${paraCount} parágrafos • ${ch.charCount || 0} caract.${ch.modelId ? ` • ${escapeHtml(ch.modelId)}` : ''}${ch.error ? ` • ${escapeHtml(ch.error)}` : ''}
-                  </div>
-                </div>
-                <div style="display:flex;align-items:center;gap:5px;flex-shrink:0;">
-                  ${statusChip}
-                  <button type="button" class="tdt-btn tdt-btn--sm" data-tdt-inspect="${realIdx}">Ver</button>
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      </section>
-    `;
-  }
-
-  function renderExportStepHtml() {
-    if (!activeJob) {
-      return `
-        <section class="tdt-card">
-          <h2 class="tdt-title">Nenhum livro carregado</h2>
-          <div class="tdt-muted">Selecione <strong>Preparar</strong> na 2ª caixa da barra superior para escolher um PDF/EPUB ou abrir uma tradução salva.</div>
-        </section>
-      `;
-    }
-
-    const total = Number(activeJob.totalChunks) || 0;
-    const done = Number(activeJob.completedChunks) || 0;
-    const isPartial = done < total;
-    const needsPdfOpts = exportFormat === 'pdf' || exportFormat === 'both';
-
-    return `
-      <section class="tdt-card">
-        <div class="tdt-card-head">
-          <h2 class="tdt-title">
-            ${renderUiIcon('exportDoc', { size: 17 })}
-            <span>Remontar Livro Traduzido em Arquivo Único</span>
-          </h2>
-          <span class="tdt-chip ${isPartial ? 'tdt-chip--warn' : 'tdt-chip--ok'}">
-            ${done}/${total} blocos traduzidos
-          </span>
-        </div>
-
-        ${isPartial ? `
-          <div class="tdt-warn-box">
-            <strong>Tradução parcial (${done} de ${total} blocos concluídos).</strong><br/>
-            Você pode gerar uma prévia agora mesmo (blocos pendentes manterão o texto original) ou selecionar <strong>Traduzir</strong> na 2ª caixa para concluir o livro inteiro.
-          </div>
-        ` : ''}
-
-        <div class="tdt-grid-2">
-          <div class="tdt-field">
-            <label for="tdt-exp-title">Título final do livro traduzido</label>
-            <input type="text" id="tdt-exp-title" class="tdt-input" value="${escapeHtml(activeJob.translatedTitle || activeJob.title || '')}" placeholder="Título em português" ${exporting ? 'disabled' : ''} />
-          </div>
-          <div class="tdt-field">
-            <label for="tdt-exp-author">Autor (opcional)</label>
-            <input type="text" id="tdt-exp-author" class="tdt-input" value="${escapeHtml(activeJob.author || '')}" placeholder="Autor" ${exporting ? 'disabled' : ''} />
-          </div>
-          <div class="tdt-field">
-            <label for="tdt-exp-format">Formato do arquivo único final</label>
-            <select id="tdt-exp-format" class="tdt-select" ${exporting ? 'disabled' : ''}>
-              <option value="epub" ${exportFormat === 'epub' ? 'selected' : ''}>EPUB único (com capa e Sumário interativo)</option>
-              <option value="pdf" ${exportFormat === 'pdf' ? 'selected' : ''}>PDF diagramado de Livro Físico (2 passagens)</option>
-              <option value="both" ${exportFormat === 'both' ? 'selected' : ''}>Ambos (gerar EPUB + PDF de Livro Físico)</option>
-            </select>
-          </div>
-          <div class="tdt-field">
-            <label for="tdt-exp-dir">Pasta de destino</label>
-            <select id="tdt-exp-dir" class="tdt-select" ${exporting ? 'disabled' : ''}>
-              <option value="exports" ${exportDirPreset === 'exports' ? 'selected' : ''}>EstudoBiblico/Exportacoes</option>
-              <option value="library" ${exportDirPreset === 'library' ? 'selected' : ''}>EstudoBiblico/Modulos/Biblioteca</option>
-              <option value="same" ${exportDirPreset === 'same' ? 'selected' : ''}>Mesma pasta do arquivo original</option>
-            </select>
-          </div>
-        </div>
-
-        ${needsPdfOpts ? `
-          <div class="tdt-grid-2">
-            <div class="tdt-field">
-              <label for="tdt-exp-pdf-size">Formato da página do PDF</label>
-              <select id="tdt-exp-pdf-size" class="tdt-select" ${exporting ? 'disabled' : ''}>
-                <option value="14x21" ${exportPdfSize === '14x21' ? 'selected' : ''}>14 × 21 cm (Livro Brasileiro Padrão)</option>
-                <option value="16x23" ${exportPdfSize === '16x23' ? 'selected' : ''}>16 × 23 cm (Acadêmico / Teológico)</option>
-                <option value="a5" ${exportPdfSize === 'a5' ? 'selected' : ''}>A5 (14,8 × 21 cm)</option>
-                <option value="12x18" ${exportPdfSize === '12x18' ? 'selected' : ''}>12 × 18 cm (Edição de Bolso)</option>
-              </select>
-            </div>
-            <div class="tdt-field">
-              <label for="tdt-exp-pdf-paper">Acabamento do papel no PDF</label>
-              <select id="tdt-exp-pdf-paper" class="tdt-select" ${exporting ? 'disabled' : ''}>
-                <option value="scanned" ${exportPdfPaper === 'scanned' ? 'selected' : ''}>Livro Físico Digitalizado (Creme + textura + lombada)</option>
-                <option value="cream" ${exportPdfPaper === 'cream' ? 'selected' : ''}>Papel Pólen / Creme Editorial</option>
-                <option value="white" ${exportPdfPaper === 'white' ? 'selected' : ''}>Papel Branco Editorial</option>
-              </select>
-            </div>
-          </div>
-        ` : ''}
-
-        <button
-          type="button"
-          class="tdt-btn tdt-btn--primary"
-          style="min-height:44px;font-size:14px;width:100%;"
-          id="tdt-btn-export"
-          ${exporting || running ? 'disabled' : ''}
-        >
-          ${exporting ? 'Remontando capítulos e gerando arquivo único...' : 'Gerar Arquivo Traduzido Agora'}
-        </button>
-
-        ${lastExportResult && lastExportResult.ok ? `
-          <div class="tdt-success-box">
-            <strong style="color:#1b5e20;">Livro traduzido remontado com sucesso!</strong>
-            <div class="tdt-muted" style="color:var(--text-main);">
-              <strong>Arquivo principal:</strong> ${escapeHtml(lastExportResult.fileName)}<br/>
-              <strong>Capítulos:</strong> ${lastExportResult.chapterCount} • <strong>Tamanho:</strong> ${formatBytes(lastExportResult.sizeBytes)} • <strong>Tempo:</strong> ${((lastExportResult.elapsedMs || 0) / 1000).toFixed(1).replace('.', ',')}s<br/>
-              ${lastExportResult.epubPath ? `<strong>EPUB:</strong> ${escapeHtml(lastExportResult.epubPath)}<br/>` : ''}
-              ${lastExportResult.pdfPath ? `<strong>PDF (${lastExportResult.pdfPages} pág.):</strong> ${escapeHtml(lastExportResult.pdfPath)}<br/>` : ''}
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
-              <button type="button" class="tdt-btn tdt-btn--primary" id="tdt-btn-open-explorer">
-                Ver no Explorador de Arquivos
-              </button>
-            </div>
-          </div>
-        ` : ''}
-      </section>
-    `;
-  }
-
-  function renderPickerHtml() {
-    if (!pickerOpen) return '';
-    const curNorm = normalizePathSimple(pickerPath).toLowerCase();
-    return `
-      <div class="tdt-picker-backdrop" id="tdt-picker-backdrop">
-        <div class="tdt-picker-card">
-          <div class="tdt-picker-head">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-              <strong>Selecionar PDF ou EPUB para traduzir</strong>
-              <button type="button" class="tdt-btn tdt-btn--sm" data-tdt-picker-close="1">Fechar</button>
-            </div>
-            <div style="display:flex;gap:5px;flex-wrap:wrap;">
-              ${PICKER_SHORTCUTS.map((sc) => {
-                const isAct = normalizePathSimple(sc.path).toLowerCase() === curNorm;
-                return `<button type="button" class="tdt-btn tdt-btn--sm${isAct ? ' tdt-btn--primary' : ''}" data-tdt-pick-nav="${escapeHtml(sc.path)}" aria-pressed="${isAct ? 'true' : 'false'}">${escapeHtml(sc.label)}</button>`;
-              }).join('')}
-            </div>
-            <div class="tdt-muted" style="word-break:break-all;">${escapeHtml(pickerPath)}</div>
-          </div>
-          <div class="tdt-picker-list">
-            ${pickerParent ? `
-              <button type="button" class="tdt-picker-item" data-tdt-pick-nav="${escapeHtml(pickerParent)}">
-                <span>&uarr; Voltar pasta anterior</span>
-                <span class="tdt-muted">DIR</span>
-              </button>
-            ` : ''}
-            ${pickerLoading ? '<div class="tdt-muted" style="padding:14px;text-align:center;">Carregando pasta...</div>' : ''}
-            ${!pickerLoading && !pickerEntries.length ? '<div class="tdt-muted" style="padding:14px;text-align:center;">Nenhuma pasta ou arquivo PDF/EPUB encontrado aqui.</div>' : ''}
-            ${!pickerLoading ? pickerEntries.map((e) => `
-              <button
-                type="button"
-                class="tdt-picker-item"
-                ${e.isDirectory ? `data-tdt-pick-nav="${escapeHtml(e.path)}"` : `data-tdt-pick-file="${escapeHtml(e.path)}"`}
-              >
-                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                  ${e.isDirectory ? '' : (e.isEpub ? '' : '')}${escapeHtml(e.name)}
-                </span>
-                <span class="tdt-muted">${e.isDirectory ? 'Pasta' : formatBytes(e.sizeBytes)}</span>
-              </button>
-            `).join('') : ''}
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
   function render() {
     if (!hostEl || destroyed) return;
     const prevScroll = hostEl.querySelector('#tdt-scroll')?.scrollTop || 0;
