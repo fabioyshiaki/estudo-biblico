@@ -59,6 +59,9 @@ public final class StorageBrowser {
         if ("mysword_cmt".equals(formatId)) {
             return Collections.singletonList(".cmt.mybible");
         }
+        if ("mysword_bok".equals(formatId)) {
+            return Collections.singletonList(".bok.mybible");
+        }
         if ("eb_app".equals(formatId)) {
             return Collections.singletonList(".ebapp");
         }
@@ -253,6 +256,8 @@ public final class StorageBrowser {
         boolean isApp = lowerName.endsWith(".ebapp") || "eb_app".equals(formatId);
         boolean isDict = !isApp && (lowerName.endsWith(".dct.mybible") || "mysword_dct".equals(formatId));
         boolean isComment = !isApp && !isDict && (lowerName.endsWith(".cmt.mybible") || "mysword_cmt".equals(formatId));
+        boolean isBook = !isApp && !isDict && !isComment
+                && (lowerName.endsWith(".bok.mybible") || "mysword_bok".equals(formatId));
 
         String actualKind;
         String actualFormatId;
@@ -274,6 +279,11 @@ public final class StorageBrowser {
             actualFormatId = "mysword_cmt";
             ext = ".cmt.mybible";
             fallbackTag = "CMT";
+        } else if (isBook) {
+            actualKind = "book";
+            actualFormatId = "mysword_bok";
+            ext = ".bok.mybible";
+            fallbackTag = "BOK";
         } else {
             actualKind = "bible";
             actualFormatId = "mysword_bbl";
@@ -293,7 +303,10 @@ public final class StorageBrowser {
             // nome do arquivo em vez de recusar um módulo íntegro.
         } else {
             try {
-                String checkSql = (isDict || isComment)
+                String checkSql = isBook
+                        ? "SELECT name FROM sqlite_master WHERE type='table' "
+                        + "AND lower(name) IN ('journal', 'data') LIMIT 1"
+                        : (isDict || isComment)
                         ? "SELECT name FROM sqlite_master WHERE type='table' "
                         + "AND lower(name) NOT IN ('details', 'info', 'android_metadata', 'bible') "
                         + "AND lower(name) NOT LIKE 'sqlite_%' LIMIT 1"

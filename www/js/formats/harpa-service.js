@@ -242,10 +242,38 @@ function rowField(row, name) {
  * imagem do hino cifrado). Devolve { html, modulePath } ou null se o
  * arquivo/hino não estiver lá.
  */
+let cifradaRegisteredPath = '';
+
+/**
+ * Autoriza SOMENTE o arquivo de cifras achado (Fabio, 19/12/2026:
+ * o arquivo estava no tablet, mas a consulta era bloqueada com
+ * "módulo fora da lista de fontes autorizadas" — .bok.mybible não
+ * era formato registrável). Registra esse único arquivo como fonte
+ * Livro MySword pelo caminho legítimo (addSource), sem afrouxar a
+ * proteção para nenhum outro arquivo.
+ */
+async function ensureCifradaAuthorized(path) {
+  if (!path || cifradaRegisteredPath === path) return;
+  await nativeBridge.addSource({
+    path,
+    mode: 'file',
+    recursive: false,
+    resourceKind: 'book',
+    formatId: 'mysword_bok'
+  });
+  cifradaRegisteredPath = path;
+}
+
 export async function loadHarpaCifra(numero) {
   const n = Number(numero) || 0;
   const path = await findHarpaCifradaPath();
   if (!path) return null;
+  let registerError = '';
+  try {
+    await ensureCifradaAuthorized(path);
+  } catch (err) {
+    registerError = err && err.message ? err.message : String(err || '');
+  }
   const candidates = [pad3(n), String(n)];
   for (const id of candidates) {
     try {
@@ -265,9 +293,10 @@ export async function loadHarpaCifra(numero) {
     } catch (err) {
       // Tabela/formato diferente do esperado: tenta o próximo id e,
       // no fim, a tela mostra o aviso honesto com o arquivo nomeado.
+      if (!registerError && err && err.message) registerError = err.message;
     }
   }
-  return { html: '', modulePath: path };
+  return { html: '', modulePath: path, error: registerError };
 }
 
 /* ------------------------------------------------------------------ */

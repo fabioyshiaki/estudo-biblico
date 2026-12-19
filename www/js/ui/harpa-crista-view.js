@@ -450,6 +450,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
           <div class="harpa-card-title">Sem cifra deste hino no arquivo</div>
           <p class="harpa-muted">O arquivo de cifras foi encontrado no tablet (${esc(path.split('/').pop() || path)}),
           mas não traz o hino ${hymn.n} (ou ele está em formato que o aplicativo não conseguiu ler).</p>
+          ${cifra && cifra.error ? `<p class="harpa-muted">Motivo: ${esc(cifra.error)}</p>` : ''}
         </section>`;
       return;
     }

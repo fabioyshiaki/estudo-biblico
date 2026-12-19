@@ -1151,7 +1151,9 @@ public class BibleCorePlugin extends Plugin {
                             ? "O arquivo selecionado não é um Dicionário MySword (.dct.mybible) válido."
                             : ("mysword_cmt".equals(formatId)
                                 ? "O arquivo selecionado não é um Comentário MySword (.cmt.mybible) válido."
-                                : "O arquivo selecionado não é uma Bíblia MySword (.bbl.mybible) válida."));
+                                : ("mysword_bok".equals(formatId)
+                                    ? "O arquivo selecionado não é um Livro MySword (.bok.mybible) válido."
+                                    : "O arquivo selecionado não é uma Bíblia MySword (.bbl.mybible) válida.")));
                     call.reject(msg);
                     return;
                 }
