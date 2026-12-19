@@ -82,7 +82,7 @@ export const GCLOUD_SERVICE_LIMITS = Object.freeze({
     id: 'books',
     label: 'Capas e Metadados (Google Books API)',
     unit: 'cons.',
-    officialFree: 30_000, // 1.000/dia grátis (100% gratuito)
+    officialFree: 30_000, // equivalente mensal de 1.000/dia grátis (100% gratuito; limite diário é do Google, sem custo)
     safeFree: 28_500,
     usdPerUnitAfterFree: 0,
     authType: 'public',
@@ -92,7 +92,7 @@ export const GCLOUD_SERVICE_LIMITS = Object.freeze({
     id: 'youtube',
     label: 'Vídeos e Aulas (YouTube Data API v3)',
     unit: 'cons.',
-    officialFree: 3_000, // 10.000 unid./dia (~100 buscas/dia grátis, 100% gratuito)
+    officialFree: 3_000, // equivalente mensal: 10.000 unid./dia, busca = 100 unid. (~100 buscas/dia grátis, 100% gratuito)
     safeFree: 2_850,
     usdPerUnitAfterFree: 0,
     authType: 'apikey',
@@ -152,6 +152,10 @@ const DEFAULT_GCLOUD_CFG = Object.freeze({
   pausedReason: ''
 });
 
+// Troca de token em andamento (lote A14b): pedidos simultâneos
+// compartilham a mesma promessa em vez de assinar/buscar N vezes.
+let tokenInFlight = null;
+
 // Cache em memória do token OAuth 2.0 (nunca persistido em disco)
 let cachedToken = {
   accessToken: '',
@@ -181,6 +185,7 @@ function writeJson(key, value) {
 
 export function clearGoogleCloudTokenCache() {
   cachedToken = { accessToken: '', expiresAt: 0, clientEmail: '', projectId: '' };
+  tokenInFlight = null;
 }
 
 /**
@@ -393,7 +398,9 @@ async function signJwtRs256(serviceAccount, scope = CLOUD_PLATFORM_SCOPE) {
     iss: serviceAccount.client_email,
     scope,
     aud: tokenUri,
-    iat: nowSec,
+    // Lote A14b: relógio do aparelho adiantado gerava invalid_grant;
+    // iat 60s no passado é a tolerância padrão a clock skew.
+    iat: nowSec - 60,
     exp: nowSec + 3600
   };
 
@@ -442,37 +449,75 @@ export async function getGoogleCloudAccessToken({ forceRefresh = false, signal =
     };
   }
 
-  const assertion = await signJwtRs256(sa, CLOUD_PLATFORM_SCOPE);
-  const tokenUri = sa.token_uri || DEFAULT_TOKEN_URI;
-
-  const resp = await fetch(tokenUri, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: `grant_type=${encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer')}&assertion=${encodeURIComponent(assertion)}`,
-    signal
-  });
-
-  const json = await resp.json().catch(() => null);
-  if (!resp.ok || !json || !json.access_token) {
-    const errDesc = (json && (json.error_description || json.error)) || `HTTP ${resp.status}`;
-    throw new Error(`Falha ao autenticar Conta de Serviço no Google Cloud: ${errDesc}`);
+  if (signal && signal.aborted) {
+    const aborted = new Error('Cancelado.');
+    aborted.name = 'AbortError';
+    throw aborted;
+  }
+  if (!forceRefresh && tokenInFlight
+    && tokenInFlight.clientEmail === sa.client_email) {
+    return tokenInFlight.promise;
   }
 
-  const expiresInSec = Math.max(300, Number(json.expires_in) || 3600);
-  cachedToken = {
-    accessToken: String(json.access_token),
-    expiresAt: now + Math.max(120, expiresInSec - 180) * 1000,
-    clientEmail: sa.client_email,
-    projectId: sa.project_id
-  };
+  const promise = (async () => {
+    const assertion = await signJwtRs256(sa, CLOUD_PLATFORM_SCOPE);
+    const tokenUri = sa.token_uri || DEFAULT_TOKEN_URI;
 
-  return {
-    accessToken: cachedToken.accessToken,
-    projectId: sa.project_id,
-    clientEmail: sa.client_email,
-    expiresIn: expiresInSec,
-    fromCache: false
-  };
+    // Lote A14b: timeout próprio (20s) — fetch de token pendurado
+    // não trava toda chamada Google atrás dele.
+    const timeoutCtrl = typeof AbortController !== 'undefined'
+      ? new AbortController() : null;
+    const timer = timeoutCtrl
+      ? setTimeout(() => timeoutCtrl.abort(), 20_000) : null;
+    let resp;
+    try {
+      resp = await fetch(tokenUri, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: `grant_type=${encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer')}&assertion=${encodeURIComponent(assertion)}`,
+        signal: timeoutCtrl ? timeoutCtrl.signal : signal
+      });
+    } catch (err) {
+      if (timeoutCtrl && timeoutCtrl.signal.aborted
+        && !(signal && signal.aborted)) {
+        throw new Error('Tempo esgotado ao autenticar a Conta de Serviço no Google Cloud. Confira a conexão e tente de novo.');
+      }
+      throw err;
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+    }
+
+    const json = await resp.json().catch(() => null);
+    if (!resp.ok || !json || !json.access_token) {
+      const errDesc = (json && (json.error_description || json.error)) || `HTTP ${resp.status}`;
+      throw new Error(`Falha ao autenticar Conta de Serviço no Google Cloud: ${errDesc}`);
+    }
+
+    const expiresInSec = Math.max(300, Number(json.expires_in) || 3600);
+    cachedToken = {
+      accessToken: String(json.access_token),
+      expiresAt: Date.now() + Math.max(120, expiresInSec - 180) * 1000,
+      clientEmail: sa.client_email,
+      projectId: sa.project_id
+    };
+
+    return {
+      accessToken: cachedToken.accessToken,
+      projectId: sa.project_id,
+      clientEmail: sa.client_email,
+      expiresIn: expiresInSec,
+      fromCache: false
+    };
+  })();
+
+  tokenInFlight = { clientEmail: sa.client_email, promise };
+  try {
+    return await promise;
+  } finally {
+    if (tokenInFlight && tokenInFlight.promise === promise) {
+      tokenInFlight = null;
+    }
+  }
 }
 
 export async function testGoogleCloudServiceAccount() {
@@ -625,10 +670,15 @@ export function checkGoogleCloudServiceQuota(serviceId, requestedUnits = 1) {
   const gemCfg = getGeminiConfig();
   const monthlyPro = getMonthlyProUsageSnapshot();
   if (monthlyPro.estimatedUsd + estimatedCostUsd > gemCfg.proMonthlyBudgetUsd) {
-    markInstancePaused('pro', {
-      untilMonth: true,
-      reason: `Teto mensal de segurança atingido (US$ ${monthlyPro.estimatedUsd.toFixed(2)} / US$ ${gemCfg.proMonthlyBudgetUsd.toFixed(2)}).`
-    });
+    // Lote A14b: só estaciona o Pro no mês quando o saldo restante
+    // é realmente <= 0; uma estimativa isolada grande apenas recusa
+    // ESTA chamada, sem pausar o mês inteiro.
+    if (monthlyPro.estimatedUsd >= gemCfg.proMonthlyBudgetUsd) {
+      markInstancePaused('pro', {
+        untilMonth: true,
+        reason: `Teto mensal de segurança atingido (US$ ${monthlyPro.estimatedUsd.toFixed(2)} / US$ ${gemCfg.proMonthlyBudgetUsd.toFixed(2)}).`
+      });
+    }
     return {
       allowed: false,
       code: 'PRO_BUDGET_WOULD_EXCEED',

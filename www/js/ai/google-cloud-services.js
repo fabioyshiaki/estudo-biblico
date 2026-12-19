@@ -104,34 +104,67 @@ function resourceErrorReason(resourceId, { status = 0, apiMsg = '', authMode = '
 // POST autenticado: com chave específica do recurso, usa a chave
 // (x-goog-api-key; Translation v2 pede ?key= na URL); sem específica,
 // OAuth2 da Conta de Serviço, como antes.
+// Lote A14b: fetch com timeout próprio combinado ao signal de quem
+// chamou — chamada Google pendurada não trava a tela para sempre.
+async function fetchWithTimeout(url, options = {}, timeoutMs = 60_000) {
+  const callerSignal = options.signal || null;
+  if (typeof AbortController === 'undefined') return fetch(url, options);
+  const ctrl = new AbortController();
+  const onCallerAbort = () => ctrl.abort();
+  if (callerSignal) {
+    if (callerSignal.aborted) ctrl.abort();
+    else callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+  }
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: ctrl.signal });
+  } catch (err) {
+    if (ctrl.signal.aborted && !(callerSignal && callerSignal.aborted)) {
+      throw new Error('Tempo esgotado ao falar com o Google Cloud. Confira a conexão e tente de novo.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    if (callerSignal) callerSignal.removeEventListener('abort', onCallerAbort);
+  }
+}
+
 async function fetchGoogleCloudPost(url, payload, { signal = null, resourceId = '' } = {}) {
   const specificKey = specificResourceApiKey(resourceId);
-  const headers = { 'Content-Type': 'application/json' };
   let requestUrl = url;
-  if (specificKey) {
-    if (resourceId === 'translation') {
-      requestUrl = `${url}?key=${encodeURIComponent(specificKey)}`;
-    } else {
-      headers['x-goog-api-key'] = specificKey;
-    }
-  } else {
-    const tokenInfo = await getGoogleCloudAccessToken({ signal });
-    headers.Authorization = `Bearer ${tokenInfo.accessToken}`;
-    if (tokenInfo.projectId) {
-      headers['x-goog-user-project'] = tokenInfo.projectId;
-    }
+  if (specificKey && resourceId === 'translation') {
+    requestUrl = `${url}?key=${encodeURIComponent(specificKey)}`;
   }
 
-  const resp = await fetch(requestUrl, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload),
-    signal
-  });
+  async function attempt(forceRefreshToken) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (specificKey) {
+      if (resourceId !== 'translation') headers['x-goog-api-key'] = specificKey;
+    } else {
+      const tokenInfo = await getGoogleCloudAccessToken({
+        signal, forceRefresh: forceRefreshToken
+      });
+      headers.Authorization = `Bearer ${tokenInfo.accessToken}`;
+      if (tokenInfo.projectId) {
+        headers['x-goog-user-project'] = tokenInfo.projectId;
+      }
+    }
+    const resp = await fetchWithTimeout(requestUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      signal
+    });
+    const json = await resp.json().catch(() => null);
+    return { resp, json };
+  }
 
-  const json = await resp.json().catch(() => null);
+  let { resp, json } = await attempt(false);
+  // Lote A14b: 401 com OAuth costuma ser token velho em cache —
+  // limpar, buscar token novo e tentar 1 vez, em vez de falhar.
   if (resp.status === 401 && !specificKey) {
     clearGoogleCloudTokenCache();
+    ({ resp, json } = await attempt(true));
   }
   return { resp, json, usedSpecificKey: Boolean(specificKey), specificKey };
 }
@@ -395,7 +428,10 @@ export async function analyzeEntitiesWithCloudNl(text, {
     return { ok: false, code: 'TOO_SHORT', reason: 'Escreva um pouco mais de texto para sugerir etiquetas.' };
   }
 
-  const units = Math.max(1, Math.ceil(clean.length / 1000));
+  // Lote A14b: unidades contadas sobre o texto realmente enviado
+  // (antes contava o texto inteiro e enviava só 6.000 caracteres).
+  const sentText = clean.slice(0, 6000);
+  const units = Math.max(1, Math.ceil(sentText.length / 1000));
   const quota = checkGoogleCloudServiceQuota('naturalLanguage', units);
   if (!quota.allowed) {
     return { ok: false, code: quota.code, reason: quota.reason };
@@ -408,7 +444,7 @@ export async function analyzeEntitiesWithCloudNl(text, {
         document: {
           type: 'PLAIN_TEXT',
           language,
-          content: clean.slice(0, 6000)
+          content: sentText
         },
         encodingType: 'UTF8'
       },
@@ -637,14 +673,14 @@ export async function searchGoogleBooksCatalog({ title = '', author = '', maxRes
   const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(query)}&maxResults=${Math.max(1, Math.min(12, maxResults))}&printType=books${keyParam}`;
 
   try {
-    let resp = await fetch(url, { signal });
+    let resp = await fetchWithTimeout(url, { signal }, 30_000);
     let triedAnonymous = false;
     // Se a chave tiver restrição da Books API, tenta chamada pública anônima (também gratuita!)
     if ((resp.status === 400 || resp.status === 403) && keyParam) {
       triedAnonymous = true;
-      resp = await fetch(
+      resp = await fetchWithTimeout(
         `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(query)}&maxResults=${Math.max(1, Math.min(12, maxResults))}&printType=books`,
-        { signal }
+        { signal }, 30_000
       );
     }
 
@@ -721,7 +757,7 @@ export async function searchYouTubeBibleVideos(query, { maxResults = 6, signal =
   const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&relevanceLanguage=pt&maxResults=${Math.max(1, Math.min(10, maxResults))}&q=${encodeURIComponent(cleanQuery)}&key=${encodeURIComponent(apiKey)}`;
 
   try {
-    const resp = await fetch(url, { signal });
+    const resp = await fetchWithTimeout(url, { signal }, 30_000);
     const json = await resp.json().catch(() => null);
     if (!resp.ok) {
       const msg = (json && json.error && json.error.message) || `HTTP ${resp.status}`;

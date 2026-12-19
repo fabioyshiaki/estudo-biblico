@@ -373,7 +373,7 @@ export function estimateCloudTtsRequestCost(voiceName, text) {
   };
 }
 
-export function checkCloudTtsBudget(voiceName = DEFAULT_CLOUD_TTS_VOICE, text = '') {
+export function checkCloudTtsBudget(voiceName = DEFAULT_CLOUD_TTS_VOICE, text = '', { parkPro = true } = {}) {
   const ttsCfg = getCloudTtsConfig();
   const gemCfg = getGeminiConfig();
   const monthlyPro = getMonthlyProUsageSnapshot();
@@ -465,10 +465,15 @@ export function checkCloudTtsBudget(voiceName = DEFAULT_CLOUD_TTS_VOICE, text = 
   }
 
   if (monthlyPro.estimatedUsd + costInfo.estimatedCostUsd > gemCfg.proMonthlyBudgetUsd) {
-    markInstancePaused('pro', {
-      untilMonth: true,
-      reason: `Teto mensal de segurança atingido (US$ ${monthlyPro.estimatedUsd.toFixed(2)} / US$ ${gemCfg.proMonthlyBudgetUsd.toFixed(2)}). Usando voz local do Android.`
-    });
+    // Lote A14b: mesma regra da Conta de Serviço — só estaciona o
+    // Pro no mês com saldo restante <= 0, e nunca ao só ler status
+    // (parkPro: false no snapshot).
+    if (parkPro && monthlyPro.estimatedUsd >= gemCfg.proMonthlyBudgetUsd) {
+      markInstancePaused('pro', {
+        untilMonth: true,
+        reason: `Teto mensal de segurança atingido (US$ ${monthlyPro.estimatedUsd.toFixed(2)} / US$ ${gemCfg.proMonthlyBudgetUsd.toFixed(2)}). Usando voz local do Android.`
+      });
+    }
     return {
       ...baseInfo,
       allowed: false,
@@ -490,7 +495,8 @@ export function checkCloudTtsBudget(voiceName = DEFAULT_CLOUD_TTS_VOICE, text = 
 export function getCloudTtsStatusSnapshot(voiceName = DEFAULT_CLOUD_TTS_VOICE) {
   const ttsCfg = getCloudTtsConfig();
   const usage = getCloudTtsMonthlyUsage();
-  const budget = checkCloudTtsBudget(voiceName, 'A');
+  // Lote A14b: ler status NUNCA pausa o Pro (sem efeito colateral).
+  const budget = checkCloudTtsBudget(voiceName, 'A', { parkPro: false });
   const tierId = getVoiceTierId(voiceName);
   const tierMeta = CLOUD_TTS_TIERS[tierId] || CLOUD_TTS_TIERS.neural2;
   const usedTierBytes = usage.byTier[tierId] || 0;
@@ -559,6 +565,35 @@ function isBillingOrQuotaStopError(status, apiMsg) {
   return /billing|payment\s*required|spend\s*cap|budget\s*exceeded|insufficient|account.*disabled|credit/i.test(apiMsg);
 }
 
+// Lote A14b: o Google recusa entrada acima de 5.000 bytes UTF-8
+// por pedido. Texto maior é fatiado em pedaços de até ~4.500 bytes
+// cortando em fim de frase/espaço (nunca no meio de um caractere) e
+// sintetizado em sequência; os MP3 são concatenados num blob só.
+const CLOUD_TTS_MAX_BYTES_PER_REQUEST = 4500;
+
+function splitTextByUtf8Bytes(text, maxBytes = CLOUD_TTS_MAX_BYTES_PER_REQUEST) {
+  const clean = String(text || '').trim();
+  if (utf8ByteLength(clean) <= maxBytes) return [clean];
+  const chunks = [];
+  let rest = clean;
+  while (utf8ByteLength(rest) > maxBytes) {
+    let cut = Math.min(rest.length, maxBytes);
+    while (cut > 0 && utf8ByteLength(rest.slice(0, cut)) > maxBytes) cut -= 1;
+    const window = rest.slice(0, cut);
+    const sentenceCut = Math.max(
+      window.lastIndexOf('. '), window.lastIndexOf('! '),
+      window.lastIndexOf('? '), window.lastIndexOf('; '),
+      window.lastIndexOf('\n'));
+    const spaceCut = window.lastIndexOf(' ');
+    const at = sentenceCut > cut * 0.5 ? sentenceCut + 1
+      : (spaceCut > 0 ? spaceCut : cut);
+    chunks.push(rest.slice(0, at).trim());
+    rest = rest.slice(at).trim();
+  }
+  if (rest) chunks.push(rest);
+  return chunks.filter(Boolean);
+}
+
 /**
  * Sintetiza um trecho de texto em MP3 usando Google Cloud Text-to-Speech
  * (chave específica de 'tts', se houver; senão OAuth 2.0 Bearer).
@@ -574,6 +609,37 @@ export async function synthesizeCloudTts({
   const cleanText = String(text || '').trim();
   if (!cleanText) {
     return { ok: false, fallbackToLocal: false, code: 'EMPTY', reason: 'Texto vazio.' };
+  }
+
+  const textChunks = splitTextByUtf8Bytes(cleanText);
+  if (textChunks.length > 1) {
+    const blobs = [];
+    let totalBytes = 0;
+    let totalCostUsd = 0;
+    let allFreeTier = true;
+    let lastMeta = null;
+    for (const chunk of textChunks) {
+      const part = await synthesizeCloudTts({
+        text: chunk, voiceName, rate, pitch, signal
+      });
+      if (!part.ok) return part;
+      blobs.push(part.blob);
+      totalBytes += part.bytes || 0;
+      totalCostUsd += part.estimatedCostUsd || 0;
+      allFreeTier = allFreeTier && Boolean(part.usesOnlyFreeTier);
+      lastMeta = part;
+    }
+    return {
+      ok: true,
+      blob: new Blob(blobs, { type: 'audio/mpeg' }),
+      voiceName: lastMeta.voiceName,
+      voiceLabel: lastMeta.voiceLabel,
+      badge: lastMeta.badge,
+      tier: lastMeta.tier,
+      bytes: totalBytes,
+      estimatedCostUsd: Number(totalCostUsd.toFixed(6)),
+      usesOnlyFreeTier: allFreeTier
+    };
   }
 
   const meta = getCloudTtsVoiceMeta(voiceName);
@@ -647,6 +713,24 @@ export async function synthesizeCloudTts({
       body: JSON.stringify(body),
       signal
     });
+    // Lote A14b: 401 com OAuth = token velho em cache; limpar,
+    // buscar token novo e tentar 1 vez antes de cair para voz local.
+    if (resp.status === 401 && !specificKey) {
+      clearGoogleCloudTokenCache();
+      const freshToken = await getGoogleCloudAccessToken({
+        signal, forceRefresh: true
+      });
+      headers.Authorization = `Bearer ${freshToken.accessToken}`;
+      if (freshToken.projectId) {
+        headers['x-goog-user-project'] = freshToken.projectId;
+      }
+      resp = await fetch(CLOUD_TTS_ENDPOINT, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+        signal
+      });
+    }
   } catch (err) {
     if (err && err.name === 'AbortError') {
       return { ok: false, fallbackToLocal: false, aborted: true, code: 'ABORTED', reason: 'Cancelado.' };

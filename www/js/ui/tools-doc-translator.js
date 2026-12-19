@@ -904,6 +904,7 @@ export function createToolsDocTranslator({
     const modelOrder = resolveModelAttemptOrder(preferredModel);
 
     let lastErr = null;
+    let retriedLastModel = false;
     for (let mIdx = 0; mIdx < modelOrder.length; mIdx++) {
       const modelId = modelOrder[mIdx];
       const thinkingLevel = modelId === 'gemini-3.5-flash-lite' ? 'MINIMAL' : 'LOW';
@@ -970,6 +971,14 @@ export function createToolsDocTranslator({
           liveStatusText = `Cota temporária atingida. Aguardando ${waitSec}s antes de retentar...`;
           render();
           await sleepAbortable(waitSec * 1000, signal);
+          // Lote A14b: depois de esperar o backoff, tentar de verdade
+          // 1 nova chamada no último modelo (antes dormia e desistia,
+          // jogando fora o tempo esperado).
+          if (!retriedLastModel) {
+            retriedLastModel = true;
+            mIdx -= 1;
+            continue;
+          }
         } else {
           throw err;
         }
