@@ -22,6 +22,27 @@ import {
   exportExegesisAnnotationsSnapshot,
   importExegesisAnnotationsSnapshot
 } from '../formats/exegesis-annotations-store.js';
+import { getOpenNoteId, setOpenNoteId } from '../formats/verse-user-data.js';
+
+// Cache local do HTML rico das notas (área Notas). Ao excluir pelo
+// painel/editor, purgar também daqui e limpar a nota aberta — senão
+// ela volta pela lista local ou fica "aberta" sem existir (A5).
+const LOCAL_SIMPLE_NOTES_KEY = 'estudo_biblico_exegesis_simple_notes_v1';
+function purgeLocalNoteCache(noteId) {
+  const id = String(noteId || '').trim();
+  if (!id) return;
+  try {
+    const raw = window.localStorage.getItem(LOCAL_SIMPLE_NOTES_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(parsed)) {
+      window.localStorage.setItem(
+        LOCAL_SIMPLE_NOTES_KEY,
+        JSON.stringify(parsed.filter((n) => n && n.id !== id))
+      );
+    }
+  } catch (err) { /* cache local é só espelho; o banco já excluiu */ }
+  if (getOpenNoteId() === id) setOpenNoteId('');
+}
 
 function escapeHtml(str) {
   return String(str || '')
@@ -217,6 +238,7 @@ export function buildAnchorFromSelection(sel) {
 // ============================================================================
 
 let activeNoteEditorClose = null;
+let noteEditorOpenSeq = 0;
 
 export async function openExegesisNoteEditor({
   note = null,
@@ -231,8 +253,12 @@ export async function openExegesisNoteEditor({
     try { activeNoteEditorClose(); } catch (err) { /* noop */ }
     activeNoteEditorClose = null;
   }
+  // Trava de reentrância: duas aberturas durante o await abaixo não
+  // podem montar dois modais (o 2.º vazava o listener de keydown).
+  const openSeq = ++noteEditorOpenSeq;
 
   const allNotes = await listAllExegesisNotes().catch(() => []);
+  if (openSeq !== noteEditorOpenSeq) return;
   const editing = note && note.id ? note : null;
 
   const draft = {
@@ -278,7 +304,8 @@ export async function openExegesisNoteEditor({
 
   function buildBooksOptionsHtml(selectedBook) {
     const opts = [];
-    for (let b = 1; b <= 66; b++) {
+    // 66 protocanônicos + 7 deuterocanônicos principais (67–73).
+    for (const b of [...Array.from({ length: 66 }, (_, i) => i + 1), 67, 68, 69, 70, 71, 72, 73]) {
       opts.push(`<option value="${b}"${b === selectedBook ? ' selected' : ''}>${escapeHtml(getBookName(b))}</option>`);
     }
     return opts.join('');
@@ -550,6 +577,7 @@ export async function openExegesisNoteEditor({
       if (!editing) return;
       if (!window.confirm(`Excluir permanentemente a nota "${editing.title}"?`)) return;
       await deleteExegesisNote(editing.id);
+      purgeLocalNoteCache(editing.id);
       closeEditor();
       onDeleted(editing.id);
       onToast('Nota excluída.');
@@ -905,6 +933,7 @@ export function mountExegesisNotesPanel({
         const nid = delBtn.getAttribute('data-np-del');
         if (!window.confirm('Excluir esta nota de Exegese?')) return;
         await deleteExegesisNote(nid);
+        purgeLocalNoteCache(nid);
         onNotesChanged();
         await loadData();
         onToast('Nota excluída.');

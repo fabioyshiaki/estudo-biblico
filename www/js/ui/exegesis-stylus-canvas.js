@@ -85,6 +85,10 @@ export function mountExegesisStylusCanvas({
   let redoStack = [];
   let view = { scale: 1, tx: 0, ty: 0 };
   let saveTimer = 0;
+  let pendingSaveBoardId = '';
+  // A5: escopo do componente (não de bind()) — render() completo a cada
+  // traço recriava bind() e zerava a rejeição de palma de 600 ms.
+  let lastPenAt = 0;
   let deletedBoard = null;
   let deletedTimer = 0;
 
@@ -113,9 +117,13 @@ export function mountExegesisStylusCanvas({
 
   function scheduleSave() {
     clearTimeout(saveTimer);
+    const target = board;
+    pendingSaveBoardId = target.id;
     saveTimer = setTimeout(async () => {
       try {
-        board = await saveStylusBoard(board);
+        const saved = await saveStylusBoard(target);
+        if (board.id === target.id) board = saved;
+        if (pendingSaveBoardId === target.id) pendingSaveBoardId = '';
         await refreshBoards(false);
       } catch (err) {
         onToast('Não foi possível salvar a prancha. Toque em Salvar para tentar de novo.');
@@ -494,6 +502,7 @@ export function mountExegesisStylusCanvas({
       commitEditingText();
       try {
         board = await saveStylusBoard(board);
+        pendingSaveBoardId = '';
         await refreshBoards(false);
         render();
         onToast(`Prancha "${board.title}" salva.`);
@@ -529,8 +538,25 @@ export function mountExegesisStylusCanvas({
         if (!found) return;
         if (!window.confirm(`Excluir a prancha "${found.title}"?`)) return;
         deletedBoard = JSON.parse(JSON.stringify(found));
+        const wasOpen = board.id === found.id;
+        if (wasOpen) {
+          // Cancela a gravação agendada da prancha excluída: sem isso o
+          // próximo traço (ou o timer) a ressuscitava.
+          clearTimeout(saveTimer);
+          pendingSaveBoardId = '';
+          editingText = null;
+        }
         await deleteStylusBoard(found.id).catch(() => {});
         await refreshBoards(false);
+        if (wasOpen) {
+          board = boards.length
+            ? { ...JSON.parse(JSON.stringify(boards[0])), texts: boards[0].texts || [] }
+            : newStylusBoard({
+              refKey: `${passage.book}:${passage.chapter}:${passage.verse}`,
+              refLabel: formatReference(passage.book, passage.chapter, passage.verse)
+            });
+          undoStack = []; redoStack = []; view = { scale: 1, tx: 0, ty: 0 };
+        }
         render();
         clearTimeout(deletedTimer);
         deletedTimer = setTimeout(() => { deletedBoard = null; if (!destroyed) render(); }, 5000);
@@ -552,7 +578,6 @@ export function mountExegesisStylusCanvas({
     const canvas = containerEl.querySelector('#lousa-canvas');
     if (!canvas) return;
     let drawing = null;
-    let lastPenAt = 0;
     const pointers = new Map();
     let pinch = null;
 
@@ -630,7 +655,13 @@ export function mountExegesisStylusCanvas({
       if (!drawing) return;
       drawing = null;
       scheduleSave();
-      render();
+      // Sem render() completo ao fim do traço (flicker + palma zerada):
+      // só redesenha o canvas e atualiza Desfazer/Refazer.
+      drawCanvas();
+      const undoBtn = containerEl.querySelector('#lousa-undo');
+      const redoBtn = containerEl.querySelector('#lousa-redo');
+      if (undoBtn) undoBtn.disabled = !undoStack.length;
+      if (redoBtn) redoBtn.disabled = !redoStack.length;
     };
     canvas.addEventListener('pointerup', endPointer);
     canvas.addEventListener('pointercancel', endPointer);
@@ -651,8 +682,15 @@ export function mountExegesisStylusCanvas({
     },
     destroy() {
       destroyed = true;
-      clearTimeout(saveTimer);
+      commitEditingText();
       clearTimeout(deletedTimer);
+      clearTimeout(saveTimer);
+      // Flush da alteração pendente: trocar de aba logo após desenhar
+      // não pode perder o último traço/texto.
+      if (pendingSaveBoardId && pendingSaveBoardId === board.id) {
+        pendingSaveBoardId = '';
+        saveStylusBoard(board).catch(() => {});
+      }
     }
   };
 }

@@ -431,7 +431,16 @@ export function mountExegesisNotesApp({
   let tagsEditing = false;
   let saveTimer = null;
   let savedRange = null;
-  let suppressNextSync = false;
+  // A5: contador (não booleano) de gravações locais em voo — um booleano
+  // era desligado pela 1.ª gravação e deixava o evento da 2.ª recarregar
+  // a lista por cima do texto ainda não salvo.
+  let pendingLocalSaves = 0;
+  let externalSyncTimer = null;
+  // Notas excluídas nesta sessão: nenhuma gravação (auto-save, destroy,
+  // gravação em voo) pode regravá-las no banco compartilhado.
+  const deletedNoteIds = new Set();
+  const inFlightSaves = new Map(); // id -> Promise da gravação em voo
+  let saveToken = 0;
 
   function createBlankNoteObject(title = '', isUnsavedDraft = true) {
     const now = Date.now();
@@ -461,12 +470,18 @@ export function mountExegesisNotesApp({
     // O banco compartilhado (IndexedDB) é a fonte única de verdade sobre quais notas existem.
     // Do cache local aproveitamos apenas o HTML formatado e o estado "fixada" (pinned).
     const merged = [];
+    const normalizeBody = (txt) => String(txt || '').replace(/\s+/g, ' ').trim();
     for (const s of (Array.isArray(sharedList) ? sharedList : [])) {
-      if (!s || !s.id) continue;
+      if (!s || !s.id || deletedNoteIds.has(s.id)) continue;
       const prev = localById.get(s.id);
       const prevTs = prev ? (Number(prev.updatedAt) || 0) : 0;
       const sharedTs = Number(s.updatedAt) || 0;
-      const usePrevHtml = Boolean(prev && prev.html && prevTs >= sharedTs);
+      // A5: o HTML rico local vale se for mais novo OU se o texto puro
+      // for o mesmo do banco (a gravação compartilhada carimbava
+      // Date.now() alguns ms depois e o HTML formatado era descartado).
+      const sameBody = Boolean(prev && prev.html
+        && normalizeBody(htmlToPlainText(prev.html)) === normalizeBody(s.body));
+      const usePrevHtml = Boolean(prev && prev.html && (prevTs >= sharedTs || sameBody));
       merged.push({
         id: s.id,
         title: s.title || 'Nota',
@@ -508,27 +523,34 @@ export function mountExegesisNotesApp({
 
   function persistActiveNoteNow(statusEl = null) {
     const cur = getActiveNote();
-    if (!cur) return;
+    if (!cur || deletedNoteIds.has(cur.id)) return;
     const plainBody = cur.body || htmlToPlainText(cur.html);
     if (cur.isUnsavedDraft && !plainBody.trim() && !String(cur.title || '').trim()) {
       return;
     }
     cur.isUnsavedDraft = false;
     cur.updatedAt = Date.now();
-    saveLocalNotes(notes);
+    saveLocalNotes(notes.filter((n) => !deletedNoteIds.has(n.id)));
 
-    suppressNextSync = true;
-    saveExegesisNote({
+    // Mesmo updatedAt no cache local e no banco: sem isso o banco fica
+    // "mais novo" por milissegundos e o HTML rico some na recarga.
+    const token = ++saveToken;
+    pendingLocalSaves += 1;
+    const savePromise = saveExegesisNote({
       id: cur.id,
       title: String(cur.title || '').trim() || 'Nova Nota',
       body: plainBody,
       tags: Array.isArray(cur.tags) ? cur.tags : [],
-      anchors: Array.isArray(cur.anchors) ? cur.anchors : []
+      anchors: Array.isArray(cur.anchors) ? cur.anchors : [],
+      updatedAt: cur.updatedAt
     })
       .catch(() => {})
       .finally(() => {
-        suppressNextSync = false;
+        pendingLocalSaves = Math.max(0, pendingLocalSaves - 1);
+        if (inFlightSaves.get(cur.id) === savePromise) inFlightSaves.delete(cur.id);
+        void token;
       });
+    inFlightSaves.set(cur.id, savePromise);
 
     if (statusEl) {
       statusEl.textContent = 'Salvo automaticamente';
@@ -627,10 +649,10 @@ export function mountExegesisNotesApp({
       const preview = (n.body || htmlToPlainText(n.html) || 'Sem conteúdo...').slice(0, 90);
       return `
         <button type="button" class="ena-card${isAct ? ' is-active' : ''}" data-ena-pick="${escapeHtml(n.id)}">
-          <div class="ena-card-title">${n.pinned ? '' : ''}${escapeHtml(String(n.title || '').trim() || (n.isUnsavedDraft ? 'Nova Nota' : 'Sem título'))}</div>
+          <div class="ena-card-title">${escapeHtml(String(n.title || '').trim() || (n.isUnsavedDraft ? 'Nova Nota' : 'Sem título'))}</div>
           <div class="ena-card-snippet">${escapeHtml(preview)}</div>
           <div class="ena-card-meta">
-            <span>${escapeHtml((n.tags || []).slice(0, 2).join(', '))}</span>
+            <span>${escapeHtml([n.pinned ? 'Fixada' : '', ...(n.tags || []).slice(0, 2)].filter(Boolean).join(', '))}</span>
             <span>${escapeHtml(formatDateShort(n.updatedAt))}</span>
           </div>
         </button>
@@ -906,7 +928,7 @@ export function mountExegesisNotesApp({
     containerEl.querySelector('#ena-youtube-videos')?.addEventListener('click', () => {
       captureEditorSelection(editorEl);
       const active = getActiveNote();
-      const seed = (active && active.title && active.title !== 'Nova nota') ? active.title : 'estudo bíblico';
+      const seed = (active && active.title && active.title !== 'Nova Nota' && active.title !== 'Nova nota') ? active.title : 'estudo bíblico';
       openYouTubeStudyVideosDialog({
         initialQuery: seed,
         title: 'Pesquisar Vídeos de Estudo (YouTube)',
@@ -1032,20 +1054,26 @@ export function mountExegesisNotesApp({
         saveTimer = null;
       }
 
-      // 2. Remove da lista em memória e do localStorage
+      // 2. Marca como excluída ANTES de qualquer gravação pendente e
+      // remove da lista em memória e do localStorage
       const deletedId = active.id;
+      deletedNoteIds.add(deletedId);
       notes = notes.filter((n) => n.id !== deletedId);
       if (getOpenNoteId() === deletedId) setOpenNoteId('');
       saveLocalNotes(notes);
 
-      // 3. Remove definitivamente do IndexedDB compartilhado com Bíblia e Exegese
-      suppressNextSync = true;
+      // 3. Espera a gravação em voo (se houver) e só então remove do
+      // IndexedDB compartilhado — senão ela pousa depois da exclusão
+      // e a nota ressuscita.
+      pendingLocalSaves += 1;
       try {
+        const inFlight = inFlightSaves.get(deletedId);
+        if (inFlight) await inFlight.catch(() => {});
         await deleteExegesisNote(deletedId);
       } catch (err) {
         // ignora se era apenas rascunho não gravado
       } finally {
-        suppressNextSync = false;
+        pendingLocalSaves = Math.max(0, pendingLocalSaves - 1);
       }
 
       if (!notes.length) {
@@ -1060,10 +1088,32 @@ export function mountExegesisNotesApp({
   }
 
   const unsubAnnotations = onExegesisAnnotationsChanged((detail) => {
-    if (destroyed || suppressNextSync) return;
-    if (detail && detail.kind === 'notes') {
-      loadAllNotes().then(() => { if (!destroyed) render(); });
+    if (destroyed) return;
+    if (!detail || detail.kind !== 'notes') return;
+    // Exclusão vinda de outra tela vale na hora, mesmo com texto em
+    // edição: cancela o auto-save para não regravar a nota excluída.
+    if (detail.deletedId) {
+      deletedNoteIds.add(detail.deletedId);
+      if (activeNoteId === detail.deletedId && saveTimer) {
+        window.clearTimeout(saveTimer);
+        saveTimer = null;
+      }
+      notes = notes.filter((n) => n.id !== detail.deletedId);
+      saveLocalNotes(notes);
     }
+    // Não recarrega por cima de gravação local em voo nem de texto
+    // ainda aguardando o auto-save; adia até ficar ocioso.
+    const trySync = () => {
+      externalSyncTimer = null;
+      if (destroyed) return;
+      if (pendingLocalSaves > 0 || saveTimer) {
+        externalSyncTimer = window.setTimeout(trySync, 450);
+        return;
+      }
+      loadAllNotes().then(() => { if (!destroyed) render(); });
+    };
+    if (externalSyncTimer) window.clearTimeout(externalSyncTimer);
+    externalSyncTimer = window.setTimeout(trySync, 60);
   });
 
   loadAllNotes().then(() => {
@@ -1107,6 +1157,7 @@ export function mountExegesisNotesApp({
     },
     destroy() {
       destroyed = true;
+      if (externalSyncTimer) window.clearTimeout(externalSyncTimer);
       if (typeof unsubAnnotations === 'function') unsubAnnotations();
       if (saveTimer) {
         window.clearTimeout(saveTimer);

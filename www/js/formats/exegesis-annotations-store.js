@@ -247,9 +247,23 @@ function openDb() {
           es.createIndex('by_kind', 'resourceKind', { unique: false });
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
+      req.onsuccess = () => {
+        const db = req.result;
+        // Se a conexão fechar (outra aba atualizou a versão), a próxima
+        // chamada reabre em vez de reusar um banco morto.
+        db.onclose = () => { dbPromise = null; };
+        db.onversionchange = () => { try { db.close(); } catch (err) { /* noop */ } dbPromise = null; };
+        resolve(db);
+      };
+      req.onerror = () => {
+        // A5: não cachear a falha para sempre — a próxima chamada tenta
+        // de novo em vez de cair no fallback local até reiniciar o app.
+        dbPromise = null;
+        resolve(null);
+      };
+      req.onblocked = () => { dbPromise = null; resolve(null); };
     } catch (err) {
+      dbPromise = null;
       resolve(null);
     }
   });
@@ -284,21 +298,25 @@ function idbGetOne(db, storeName, key) {
   });
 }
 
+// Resolve só no tx.oncomplete: req.onsuccess ainda pode abortar na
+// confirmação da transação, e quem chamou já teria avisado "salvo".
 function idbPut(db, storeName, record) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, 'readwrite');
-    const req = tx.objectStore(storeName).put(record);
-    req.onsuccess = () => resolve(record);
-    req.onerror = () => reject(req.error);
+    tx.oncomplete = () => resolve(record);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('Gravação cancelada.'));
+    tx.objectStore(storeName).put(record);
   });
 }
 
 function idbDelete(db, storeName, key) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, 'readwrite');
-    const req = tx.objectStore(storeName).delete(key);
-    req.onsuccess = () => resolve(true);
-    req.onerror = () => reject(req.error);
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('Exclusão cancelada.'));
+    tx.objectStore(storeName).delete(key);
   });
 }
 
@@ -567,7 +585,9 @@ export async function getExegesisNoteById(noteId) {
 }
 
 export async function saveExegesisNote(input = {}) {
-  const now = Date.now();
+  // updatedAt opcional: a área Notas grava o mesmo carimbo no cache
+  // local (HTML rico) e aqui, para o HTML não parecer "mais velho".
+  const now = Number(input.updatedAt) > 0 ? Number(input.updatedAt) : Date.now();
   const existing = input.id ? await getExegesisNoteById(input.id) : null;
   const anchors = Array.isArray(input.anchors)
     ? input.anchors.map(sanitizeAnchor).filter(Boolean)
@@ -888,20 +908,23 @@ export async function importExegesisAnnotationsSnapshot(snapshot, { merge = true
     edits.forEach((e) => e && e.targetKey && upsertByKey(fb.edits, e, 'targetKey'));
     writeFallback();
   } else {
-    if (!merge) {
-      for (const storeName of ['marks', 'notes', 'presets', 'edits']) {
-        await new Promise((resolve, reject) => {
-          const tx = db.transaction(storeName, 'readwrite');
-          const req = tx.objectStore(storeName).clear();
-          req.onsuccess = () => resolve(true);
-          req.onerror = () => reject(req.error);
-        });
+    // Uma única transação atômica: ou importa tudo, ou nada — nunca
+    // deixa metade importada (e, sem merge, nunca apaga sem repor).
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(['marks', 'notes', 'presets', 'edits'], 'readwrite');
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('Importação cancelada.'));
+      if (!merge) {
+        for (const storeName of ['marks', 'notes', 'presets', 'edits']) {
+          tx.objectStore(storeName).clear();
+        }
       }
-    }
-    for (const m of marks) if (m && m.id) await idbPut(db, 'marks', m);
-    for (const n of notes) if (n && n.id) await idbPut(db, 'notes', n);
-    for (const p of presets) if (p && p.id && !p.builtIn) await idbPut(db, 'presets', p);
-    for (const e of edits) if (e && e.targetKey) await idbPut(db, 'edits', e);
+      for (const m of marks) if (m && m.id) tx.objectStore('marks').put(m);
+      for (const n of notes) if (n && n.id) tx.objectStore('notes').put(n);
+      for (const p of presets) if (p && p.id && !p.builtIn) tx.objectStore('presets').put(p);
+      for (const e of edits) if (e && e.targetKey) tx.objectStore('edits').put(e);
+    });
   }
 
   notifyChanged({ kind: 'import' });
