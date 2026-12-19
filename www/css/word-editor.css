@@ -262,7 +262,7 @@
   gap: 3px;
 }
 .we-rgroup-label {
-  font-size: 9.8px;
+  font-size: var(--fs-1, 12px);
   font-weight: 700;
   letter-spacing: 0.03em;
   color: var(--we-muted);
@@ -292,7 +292,7 @@
   background: transparent;
   color: var(--text-main);
   font-family: inherit;
-  font-size: 11px;
+  font-size: var(--fs-1, 12px);
   font-weight: 600;
   line-height: 1.15;
   cursor: pointer;
@@ -341,7 +341,7 @@
   background: transparent;
   color: var(--text-main);
   font-family: inherit;
-  font-size: 11.8px;
+  font-size: var(--fs-1, 12px);
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -374,7 +374,7 @@
   background: var(--bg-app);
   color: var(--text-main);
   font-family: inherit;
-  font-size: 11.8px;
+  font-size: var(--fs-1, 12px);
   font-weight: 600;
   cursor: pointer;
 }
@@ -387,7 +387,7 @@
   background: var(--bg-app);
   color: var(--text-main);
   font-family: inherit;
-  font-size: 11.8px;
+  font-size: var(--fs-1, 12px);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -427,7 +427,7 @@
   white-space: nowrap;
 }
 .we-style-name {
-  font-size: 9.5px;
+  font-size: var(--fs-1, 12px);
   color: var(--we-muted);
   margin-top: 2px;
   white-space: nowrap;
@@ -520,7 +520,7 @@
   background: transparent;
   color: var(--we-muted);
   font-family: inherit;
-  font-size: 11.5px;
+  font-size: var(--fs-1, 12px);
   font-weight: 700;
   cursor: pointer;
 }
@@ -566,7 +566,7 @@
   background: var(--bg-app);
   border: 1px solid var(--we-border);
   border-radius: 3px;
-  font-size: 9px;
+  font-size: var(--fs-1, 12px);
   font-weight: 700;
   color: var(--we-muted);
   font-variant-numeric: tabular-nums;
@@ -652,7 +652,7 @@
   border-radius: 3px;
   position: relative;
   flex-shrink: 0;
-  font-size: 8.5px;
+  font-size: var(--fs-1, 12px);
   color: var(--we-muted);
 }
 .we-ruler-v.is-hidden { display: none; }
@@ -717,12 +717,17 @@
   z-index: 2;
   min-height: 26px;
   padding: 6px 12px;
-  font-size: 11px;
+  font-size: var(--fs-1, 12px);
   color: var(--we-muted);
   border: 1px dashed transparent;
   border-radius: 4px;
-  outline: none;
   transition: border-color 0.15s ease, background 0.15s ease;
+}
+/* UX-3: foco acessível sem anel no toque (cabeçalho/rodapé editável) */
+.we-hf-zone:focus:not(:focus-visible) { outline: none; }
+.we-hf-zone:focus-visible {
+  outline: var(--focus-ring, 2px solid var(--accent));
+  outline-offset: var(--focus-offset, 2px);
 }
 .we-hf-zone:hover {
   border-color: color-mix(in srgb, var(--we-border) 80%, transparent);
@@ -736,7 +741,7 @@
   position: absolute;
   top: -16px;
   left: 6px;
-  font-size: 9.5px;
+  font-size: var(--fs-1, 12px);
   font-weight: 700;
   padding: 1px 6px;
   border-radius: 4px;
@@ -756,12 +761,15 @@
   z-index: 1;
   flex: 1 1 auto;
   min-height: 520px;
-  outline: none;
   font-size: 15px;
   line-height: 1.6;
   word-wrap: break-word;
   overflow-wrap: break-word;
 }
+/* UX-3: folha A4 editável — o cursor piscante já indica o foco;
+   anel ao redor da página inteira só poluiria a folha. Seletor
+   escopado para vencer a regra global de :focus-visible. */
+html[data-theme] body .we-editor-body:focus { outline: none; }
 .we-editor-body.cols-2 { column-count: 2; column-gap: 28px; }
 .we-editor-body.cols-3 { column-count: 3; column-gap: 22px; }
 
@@ -837,7 +845,7 @@
   border-radius: 999px;
   background: var(--we-paper-bg);
   border: 1px solid var(--we-border);
-  font-size: 10px;
+  font-size: var(--fs-1, 12px);
   font-weight: 700;
   color: var(--we-muted);
 }
@@ -1110,7 +1118,7 @@
   padding: 2px 12px;
   background: var(--we-chrome-bg);
   border-top: 1px solid var(--we-border);
-  font-size: 11.5px;
+  font-size: var(--fs-1, 12px);
   color: var(--we-muted);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
@@ -1128,7 +1136,7 @@
   background: transparent;
   color: inherit;
   font-family: inherit;
-  font-size: 11.5px;
+  font-size: var(--fs-1, 12px);
   font-weight: 600;
   padding: 2px 6px;
   border-radius: 5px;

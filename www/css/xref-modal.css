@@ -15,7 +15,7 @@
   background: rgba(31, 122, 90, 0.1);
   color: #1f7a5a;
   font-family: var(--font-sans, system-ui, sans-serif);
-  font-size: 11.5px;
+  font-size: var(--fs-1, 12px);
   font-weight: 600;
   line-height: 1;
   cursor: pointer;
@@ -36,7 +36,8 @@
   background: rgba(31, 122, 90, 0.22);
 }
 
-[data-theme="dark"] .verse-xref-btn {
+[data-theme="dark"] .verse-xref-btn,
+[data-theme-mode="dark"] .verse-xref-btn {
   border-color: rgba(123, 216, 180, 0.36);
   background: rgba(123, 216, 180, 0.13);
   color: #7bd8b4;
@@ -134,7 +135,7 @@
 }
 
 .xr-subtitle {
-  font-size: 11.5px;
+  font-size: var(--fs-1, 12px);
   color: var(--text-muted, #66707d);
   white-space: nowrap;
   overflow: hidden;
@@ -155,7 +156,7 @@
   border: none;
   background: transparent;
   color: var(--text-muted, #5c6570);
-  font-size: 11.5px;
+  font-size: var(--fs-1, 12px);
   font-weight: 600;
   padding: 5px 8px;
   border-radius: 7px;
@@ -169,7 +170,8 @@
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
 }
 
-[data-theme="dark"] .xr-sort-btn.is-active {
+[data-theme="dark"] .xr-sort-btn.is-active,
+[data-theme-mode="dark"] .xr-sort-btn.is-active {
   color: #7bd8b4;
 }
 
@@ -198,7 +200,8 @@
   gap: 4px;
 }
 
-[data-theme="dark"] .xr-origin-card {
+[data-theme="dark"] .xr-origin-card,
+[data-theme-mode="dark"] .xr-origin-card {
   border-left-color: #7bd8b4;
 }
 
@@ -215,12 +218,13 @@
   color: #1f7a5a;
 }
 
-[data-theme="dark"] .xr-origin-ref {
+[data-theme="dark"] .xr-origin-ref,
+[data-theme-mode="dark"] .xr-origin-ref {
   color: #7bd8b4;
 }
 
 .xr-origin-bible {
-  font-size: 11px;
+  font-size: var(--fs-1, 12px);
   color: var(--text-muted, #6a7480);
 }
 
@@ -255,7 +259,7 @@
   border: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
   background: var(--bg-main, #ffffff);
   color: var(--text-main, #2b333d);
-  font-size: 11.5px;
+  font-size: var(--fs-1, 12px);
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -267,7 +271,8 @@
   color: #ffffff;
 }
 
-[data-theme="dark"] .xr-filter-chip.is-active {
+[data-theme="dark"] .xr-filter-chip.is-active,
+[data-theme-mode="dark"] .xr-filter-chip.is-active {
   border-color: #48a682;
   background: #2c7f60;
   color: #ffffff;
@@ -330,7 +335,8 @@
   cursor: pointer;
 }
 
-[data-theme="dark"] .xr-card-ref-btn {
+[data-theme="dark"] .xr-card-ref-btn,
+[data-theme-mode="dark"] .xr-card-ref-btn {
   color: #8cc2ff;
 }
 
@@ -346,7 +352,7 @@
   align-items: center;
   padding: 2px 7px;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: var(--fs-1, 12px);
   font-weight: 600;
   border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
   background: var(--bg-main, #ffffff);
@@ -359,7 +365,8 @@
   color: #1f7a5a;
 }
 
-[data-theme="dark"] .xr-badge--votes {
+[data-theme="dark"] .xr-badge--votes,
+[data-theme-mode="dark"] .xr-badge--votes {
   border-color: rgba(123, 216, 180, 0.36);
   background: rgba(123, 216, 180, 0.14);
   color: #7bd8b4;
@@ -381,7 +388,7 @@
 
 .xr-v-num {
   font-family: var(--font-sans, system-ui, sans-serif);
-  font-size: 11px;
+  font-size: var(--fs-1, 12px);
   font-weight: 700;
   color: var(--text-muted, #6a7480);
   margin-right: 4px;
@@ -398,7 +405,7 @@
 
 .xr-card-truncated {
   font-family: var(--font-sans, system-ui, sans-serif);
-  font-size: 11.5px;
+  font-size: var(--fs-1, 12px);
   color: var(--text-muted, #6a7480);
 }
 
@@ -418,7 +425,7 @@
   border: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
   background: var(--bg-main, #ffffff);
   color: var(--text-main, #252c35);
-  font-size: 11.5px;
+  font-size: var(--fs-1, 12px);
   font-weight: 600;
   cursor: pointer;
 }
@@ -429,7 +436,8 @@
   color: #2561a0;
 }
 
-[data-theme="dark"] .xr-action-btn--primary {
+[data-theme="dark"] .xr-action-btn--primary,
+[data-theme-mode="dark"] .xr-action-btn--primary {
   border-color: rgba(140, 194, 255, 0.36);
   background: rgba(140, 194, 255, 0.14);
   color: #8cc2ff;
@@ -442,7 +450,7 @@
 }
 
 .xr-source-foot {
-  font-size: 11px;
+  font-size: var(--fs-1, 12px);
   color: var(--text-muted, #76808c);
   text-align: center;
   padding: 6px 0 8px;

@@ -64,7 +64,8 @@
   --ms-badge-dict-fg: #ffffff;
 }
 
-:root[data-theme="dark"] {
+:root[data-theme="dark"],
+:root[data-theme-mode="dark"] {
   --bg-app: #000000;
   --bg-surface: #0b0c0e;
   --bg-subtle: #181a1f;
@@ -424,12 +425,17 @@
   color: var(--text-main);
   font-family: var(--font-ui);
   font-size: 13.5px;
-  outline: none;
   box-sizing: border-box;
 }
 
+/* UX-3: foco acessível sem anel no toque */
 .ms-popover-input:focus {
   border-color: var(--accent);
+}
+.ms-popover-input:focus:not(:focus-visible) { outline: none; }
+.ms-popover-input:focus-visible {
+  outline: var(--focus-ring, 2px solid var(--accent));
+  outline-offset: 1px;
 }
 
 .ms-popover-clear {
@@ -456,7 +462,7 @@
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
-  font-size: 11.5px;
+  font-size: var(--fs-1, 12px);
   color: var(--ms-bar-muted);
 }
 
@@ -467,7 +473,7 @@
   background: transparent;
   color: var(--accent);
   font-family: var(--font-ui);
-  font-size: 11px;
+  font-size: var(--fs-1, 12px);
   font-weight: 700;
   cursor: pointer;
   touch-action: manipulation;
@@ -537,7 +543,7 @@
 }
 
 .ms-dropdown-sub {
-  font-size: 11.5px;
+  font-size: var(--fs-1, 12px);
   color: var(--ms-bar-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -546,7 +552,7 @@
 }
 
 .ms-dropdown-hit {
-  font-size: 11.5px;
+  font-size: var(--fs-1, 12px);
   color: var(--ms-active-green);
   font-weight: 600;
   overflow: hidden;
@@ -582,7 +588,7 @@
 
 .ms-drawer-section-label {
   padding: 7px 12px 4px;
-  font-size: 11px;
+  font-size: var(--fs-1, 12px);
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
