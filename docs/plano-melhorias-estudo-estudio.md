@@ -34,12 +34,12 @@ Este plano corrige defeitos reais verificados diretamente no código em `544a00e
 | [x] | **EE-2** | Preservação real de estado/rascunhos + limpeza de `ev-intro` duplicado no Estudo (Parte 1) | 5 | `e4ce9e5` |
 | [x] | **EE-3** | Preservação (Parte 2), paralelismo/fólio inicial em Manuscritos, performance em História/Variantes e `ev-intro` | 5 | `d6860aa` |
 | [x] | **EE-4** | Orquestrador `exegesis-modal.js` (metadado único + passagem de token), `perfil-traducao`, `renderizacoes`/`frase-discurso`/`fontes-originais` | 3 | `1f1d566` |
-| [ ] | **EE-5** | Menu da 1.ª caixa do Estúdio Visual agrupado (5 categorias) + busca sem acento + 2 Recentes + `onOpenTab`/`onOpenExegesis` | 3 | — |
-| [ ] | **EE-6** | `Consulta e Alinhamentos` na 2.ª caixa + degradação independente (`Promise.allSettled`) + fim de rolagem dupla interna no Estúdio Visual | 5 | — |
-| [ ] | **EE-7a** | Preservação de filtros/seleção com `preservedViewState` no Estúdio Visual — Texto e Discurso | 5 | — |
-| [ ] | **EE-7b** | Preservação de filtros/seleção com `preservedViewState` no Estúdio Visual — Redes, História e Geografia | 5 | — |
-| [ ] | **EE-8** | Atalhos cruzados contextuais entre ferramentas irmãs (ZERO fusão, mantendo passagem/livro) | 5 | — |
-| [ ] | **EE-9** | Polimento de tokens de tema (`paper`/`sepia`/`dark`/`midnight`/`oled`) e rolagem única nas 3 abas legadas mais divergentes | 3 | — |
+| [x] | **EE-5** | Menu da 1.ª caixa do Estúdio Visual agrupado (5 categorias) + busca sem acento + 2 Recentes + `onOpenTab`/`onOpenExegesis` | 3 | `17af91a` |
+| [x] | **EE-6** | `Consulta e Alinhamentos` na 2.ª caixa + degradação independente (`Promise.allSettled`) + fim de rolagem dupla interna no Estúdio Visual | 5 | `92c3a81` |
+| [x] | **EE-7a** | Preservação de filtros/seleção com `preservedViewState` no Estúdio Visual — Texto e Discurso | 5 | `710f2a3` |
+| [x] | **EE-7b** | Preservação de filtros/seleção com `preservedViewState` no Estúdio Visual — Redes, História e Geografia | 5 | `647fff7` |
+| [x] | **EE-8** | Atalhos cruzados contextuais entre ferramentas irmãs (ZERO fusão, mantendo passagem/livro) | 5 | `3300404` |
+| [x] | **EE-9** | Polimento de tokens de tema (`paper`/`sepia`/`dark`/`midnight`/`oled`) e rolagem única nas 3 abas legadas mais divergentes | 3 | `c8f6b8c` |
 
 *(Total: 10 lotes curtos; todos entre 3 e 5 arquivos; zero conflito com `preflight.js`.)*
 
