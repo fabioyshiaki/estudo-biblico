@@ -532,6 +532,7 @@ async function runStartupPreflightOnce(hooks) {
     ['dinheiro-poder-compra', 'Estúdio Visual · Dinheiro e Poder de Compra'],
     ['casa-cotidiano', 'Estúdio Visual · Casa e Cotidiano'],
     ['templo-camadas', 'Estúdio Visual · Templo em Camadas'],
+    ['hapax-exclusivos', 'Estúdio Visual · Hapax e Exclusivos'],
   ]) nav(label, () => hooks.openVisualStudio(tab));
   nav('Mapas', () => hooks.openWorkspace('maps'));
   nav('Fotos e Ilustrações', () => hooks.openWorkspace('photos'));

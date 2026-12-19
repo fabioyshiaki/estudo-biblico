@@ -124,6 +124,7 @@ import { renderSyntaxSearchTab } from './visual-studio-syntax-search.js';
 import { renderRhetoricTab } from './visual-studio-rhetoric.js';
 import { renderArgumentMapTab } from './visual-studio-argument-map.js';
 import { renderTempleTab } from './visual-studio-temple.js';
+import { renderHapaxTab } from './visual-studio-hapax.js';
 import { renderHouseTab } from './visual-studio-house.js';
 import { renderMoneyTab } from './visual-studio-money.js';
 import { renderDemographyTab } from './visual-studio-demography.js';
@@ -149,7 +150,7 @@ const STATIC_CURATED_TABS = new Set([
   'feasts', 'converter', 'harmony', 'parables', 'miracles', 'prophecies', 'semantic',
   'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
   'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada', 'dinheiro-poder-compra', 'casa-cotidiano', 'templo-camadas'
+  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada', 'dinheiro-poder-compra', 'casa-cotidiano', 'templo-camadas', 'hapax-exclusivos'
 ]);
 
 const PLUGIN_TABS = new Set([
@@ -157,7 +158,7 @@ const PLUGIN_TABS = new Set([
   'harmony', 'parables', 'miracles', 'prophecies', 'sacrifices',
   'mandamentos', 'marmorto', 'consulta', 'sankey',
   'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada', 'dinheiro-poder-compra', 'casa-cotidiano', 'templo-camadas'
+  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada', 'dinheiro-poder-compra', 'casa-cotidiano', 'templo-camadas', 'hapax-exclusivos'
 ]);
 
 function getPreferredBibleLabel(bible) {
@@ -260,7 +261,7 @@ export function openVisualStudioModal({
     'harmony', 'parables', 'miracles', 'prophecies', 'feasts', 'converter', 'semantic',
     'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
     'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-    'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada', 'dinheiro-poder-compra', 'casa-cotidiano', 'templo-camadas'
+    'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada', 'dinheiro-poder-compra', 'casa-cotidiano', 'templo-camadas', 'hapax-exclusivos'
   ];
 
   const savedMem = restoreMemory ? getWorkspaceState('visual_studio') : null;
@@ -468,6 +469,7 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="dinheiro-poder-compra" title="${tabHint}">Dinheiro e Poder de Compra</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="casa-cotidiano" title="${tabHint}">Casa e Cotidiano</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="templo-camadas" title="${tabHint}">Templo em Camadas</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="hapax-exclusivos" title="${tabHint}">Hapax e Exclusivos</button>
     </nav>
 
     <main class="vs-body" id="vs-body"></main>
@@ -1113,6 +1115,7 @@ function navigateFromPlugin(pos) {
       'dinheiro-poder-compra': 'Dinheiro e Poder de Compra — faixas da época, foto real de moeda',
       'casa-cotidiano': 'Casa e Cotidiano — plantas clicáveis e objetos com foto real CC0',
       'templo-camadas': 'Templo em Camadas — Salomão, Herodes e plataforma na mesma escala',
+      'hapax-exclusivos': 'Hapax e Exclusivos — vocabulário que só aparece aqui, contado no Texto Original',
       epigrafia: 'Epigrafia Antiga — inscrições do IIP (CC BY-NC) e do EDH (CC BY-SA), licença por item',
       'moedas-fotos': 'Moedas e Museus — ODbL e museus CC0',
       estradas: 'Estradas e Lugares Antigos — Itiner-e com certeza por segmento e lugares do Pleiades',
@@ -2520,6 +2523,16 @@ function navigateFromPlugin(pos) {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('templo-camadas')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+    }
+
+    if (activeHubTab === 'hapax-exclusivos') {
+      activePluginCleanup = renderHapaxTab(bodyEl, {
+        initialBook, initialChapter, initialVerse,
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('hapax-exclusivos')
       }) || null;
       applyPendingScrollIfAny();
       return;
