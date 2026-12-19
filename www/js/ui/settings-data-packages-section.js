@@ -8,6 +8,7 @@
  * Estúdio Visual → Tópicos de Nave.
  */
 
+import { EBAPP_SPECS } from '../formats/ebapp.js';
 import {
   listDataPackages,
   listInstalledDataPackages,
@@ -85,7 +86,7 @@ export function createDataPackagesSection({ onToast } = {}) {
         ${isBusy ? `<div style="height:8px;border-radius:999px;background:rgba(127,127,127,.25);overflow:hidden;margin-bottom:8px;">
           <div style="height:100%;width:${pct}%;background:var(--accent,#2563eb);transition:width .2s;"></div>
         </div>` : ''}
-        <div class="browser-actions" style="margin:0;">
+        ${pkg.ebappId ? ebappNoteHtml(pkg, isInstalled) : `<div class="browser-actions" style="margin:0;">
           ${isBusy
             ? `<button type="button" class="danger-btn" data-dpkg-cancel="${escapeHtml(pkg.id)}">Cancelar download</button>`
             : isInstalled && !st.embedded
@@ -94,8 +95,20 @@ export function createDataPackagesSection({ onToast } = {}) {
               : isInstalled
                 ? ''
                 : `<button type="button" class="secondary-btn" data-dpkg-install="${escapeHtml(pkg.id)}" ${busyId ? 'disabled' : ''}>Baixar e instalar</button>`}
-        </div>
+        </div>`}
       </div>`;
+  }
+
+  // Pacote em módulo .ebapp não baixa pelo aplicativo (sem hospedagem
+  // própria): o botão antigo não fazia nada. Aviso honesto com o caminho.
+  function ebappNoteHtml(pkg, isInstalled) {
+    const spec = EBAPP_SPECS[pkg.ebappId] || {};
+    const fileName = spec.fileName || `${pkg.ebappId}.ebapp`;
+    if (isInstalled) {
+      return `<p class="row-sub" style="margin:0;">Módulo <strong>${escapeHtml(fileName)}</strong> instalado no tablet. Para atualizar, baixe o arquivo novo na conversa, mova para <strong>EstudoBiblico/Download</strong> e abra o aplicativo: ele substitui e registra sozinho.</p>`;
+    }
+    return `<p class="row-sub" style="margin:0 0 8px;">Este módulo não baixa pelo aplicativo. Baixe o arquivo <strong>${escapeHtml(fileName)}</strong> na conversa, mova para <strong>EstudoBiblico/Download</strong> e abra o aplicativo: ele procura só nessa pasta, organiza e registra sozinho.</p>
+      <div class="browser-actions" style="margin:0;"><button type="button" class="secondary-btn" data-dpkg-verify="1">Já movi — verificar de novo</button></div>`;
   }
 
   function render() {
@@ -123,6 +136,9 @@ export function createDataPackagesSection({ onToast } = {}) {
     });
     rootEl.querySelectorAll('[data-dpkg-remove]').forEach((btn) => {
       btn.addEventListener('click', () => startRemove(btn.dataset.dpkgRemove));
+    });
+    rootEl.querySelectorAll('[data-dpkg-verify]').forEach((btn) => {
+      btn.addEventListener('click', () => refresh());
     });
     rootEl.querySelectorAll('[data-dpkg-cancel]').forEach((btn) => {
       btn.addEventListener('click', () => {
