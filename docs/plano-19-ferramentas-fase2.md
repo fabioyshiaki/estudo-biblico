@@ -27,7 +27,7 @@
 
 | Ordem | Lote | Código | Aplicação / Funcionalidade | Casa (Onde abre) | Reaproveita | Status | Commit |
 |---:|---|---|---|---|---|---|---|
-| 1 | **Lote 9** | `N27` | **Cadeado de Sincronização na Tela Dividida** | Divisor da Tela Dividida (`global-split-screen.js`) | `global-split-screen.js`, `store.js` | `[ ]` | — |
+| 1 | **Lote 9** | `N27` | **Cadeado de Sincronização na Tela Dividida** | Divisor da Tela Dividida (`global-split-screen.js`) | `global-split-screen.js`, `store.js` | `[x]` | `57b6b71` |
 | 2 | **Lote 9** | `N29` | **Audiolivro Contínuo + Temporizador de Sono + Destaque** | Player TTS (`tts-player-bar.js`) + Bíblia + Biblioteca | `tts-service.js`, `cloud-tts-client.js` | `[ ]` | — |
 | 3 | **Lote 9** | `N28` | **Lousa Livre para Caneta Stylus** | Exegese → `Lousa Caneta` (+ botão inserir no Estudo) | `exegesis-markup-engine.js`, IndexedDB | `[ ]` | — |
 | 4 | **Lote 10** | `N2` | **Hapax e Vocabulário Exclusivo** | Estúdio Visual → `Hapax e Exclusivos` | `macula_bible.db`, `LXXMorfologia`, LSJ | `[ ]` | — |
