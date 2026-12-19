@@ -23,33 +23,35 @@ export function ensureBookIntrosLoaded() {
   return introsLoadPromise;
 }
 
-const COLLAPSE_STORAGE_KEY = 'biblia_book_intro_collapsed_v1';
+// Rodada 3, proposta 1 (Fabio aprovou em 19/12/2026): a ficha nasce
+// recolhida numa linha de resumo, para o texto vir primeiro; deixar aberta
+// é escolha salva por livro.
+const COLLAPSE_STORAGE_KEY = 'biblia_book_intro_collapsed_por_livro_v2';
 
-let collapsedPreference = null;
+let collapsedByBook = null;
 
-function isCollapsedPref() {
-  if (collapsedPreference !== null) return collapsedPreference;
+function loadCollapsedByBook() {
+  if (collapsedByBook) return collapsedByBook;
+  collapsedByBook = {};
   try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      collapsedPreference = window.localStorage.getItem(COLLAPSE_STORAGE_KEY) === '1';
-      return collapsedPreference;
-    }
-  } catch (err) {
-    // Ignora falha de armazenamento local
-  }
-  collapsedPreference = false;
-  return false;
+    const raw = window.localStorage.getItem(COLLAPSE_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed && typeof parsed === 'object') collapsedByBook = parsed;
+  } catch (err) { /* armazenamento indisponível: nasce recolhida */ }
+  return collapsedByBook;
 }
 
-function setCollapsedPref(val) {
-  collapsedPreference = Boolean(val);
+function isCollapsedPref(bookId) {
+  const map = loadCollapsedByBook();
+  return map[String(bookId)] !== false;
+}
+
+function setCollapsedPref(bookId, val) {
+  const map = loadCollapsedByBook();
+  map[String(bookId)] = Boolean(val);
   try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem(COLLAPSE_STORAGE_KEY, collapsedPreference ? '1' : '0');
-    }
-  } catch (err) {
-    // Ignora falha de armazenamento local
-  }
+    window.localStorage.setItem(COLLAPSE_STORAGE_KEY, JSON.stringify(map));
+  } catch (err) { /* ignora falha de armazenamento local */ }
 }
 
 function escapeHtml(str) {
@@ -94,10 +96,11 @@ export function buildBookIntroCardHtml(bookId, chapter) {
   const info = getBookIntroData(bookId);
   if (!info) return '';
 
-  const collapsed = isCollapsedPref();
+  const collapsed = isCollapsedPref(info.bookId);
   const accent = info.divisionColor || '#8e6b3e';
   const statsText = `${info.chapters} ${info.chapters === 1 ? 'capítulo' : 'capítulos'} • ${info.verses.toLocaleString('pt-BR')} versículos`;
-  const toggleLabel = collapsed ? 'Expandir ▾' : 'Recolher ▴';
+  const toggleLabel = collapsed ? '▾' : '▴';
+  const summaryText = [info.division, info.author].filter(Boolean).join(' · ');
 
   const keyVerseBtnHtml = info.keyVerse && info.keyVerse.chapter > 0
     ? `
@@ -128,11 +131,8 @@ export function buildBookIntroCardHtml(bookId, chapter) {
         aria-expanded="${String(!collapsed)}"
       >
         <span class="book-intro-head-left">
-          <span class="book-intro-div-badge">
-            <span class="book-intro-dot"></span>
-            <span>${escapeHtml(info.division)}</span>
-          </span>
-          <span class="book-intro-stats">${escapeHtml(statsText)}</span>
+          <span class="book-intro-title">Introdução de ${escapeHtml(info.bookName)}</span>
+          <span class="book-intro-summary">${escapeHtml(summaryText)}</span>
         </span>
         <span class="book-intro-toggle" data-bi-toggle-label="1">${escapeHtml(toggleLabel)}</span>
       </button>
@@ -163,6 +163,7 @@ export function buildBookIntroCardHtml(bookId, chapter) {
 
         <div class="book-intro-footer">
           ${keyVerseBtnHtml}
+          <span class="book-intro-stats">${escapeHtml(statsText)}</span>
           <span class="book-intro-testament">${escapeHtml(info.testament)}</span>
         </div>
       </div>
@@ -199,9 +200,9 @@ export function handleBookIntroClick(targetEl, { onNavigateChapterVerse = null }
     headBtn.setAttribute('aria-expanded', String(!nextCollapsed));
     const lblEl = headBtn.querySelector('[data-bi-toggle-label]');
     if (lblEl) {
-      lblEl.textContent = nextCollapsed ? 'Expandir ▾' : 'Recolher ▴';
+      lblEl.textContent = nextCollapsed ? '▾' : '▴';
     }
-    setCollapsedPref(nextCollapsed);
+    setCollapsedPref(cardEl.getAttribute('data-book-intro'), nextCollapsed);
     return true;
   }
 

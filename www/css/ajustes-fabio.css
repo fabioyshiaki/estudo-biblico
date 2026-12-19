@@ -1950,3 +1950,27 @@ html[data-theme] body:not(.gb-compact) [class*="lib-"] button,
 html[data-theme] body:not(.gb-compact) [class*="ev-"] button {
   min-height: 44px;
 }
+
+
+/* Rodada 3, proposta 1 (Fabio aprovou em 19/12/2026): introdução do livro
+   recolhida numa linha de resumo; ficha sem caixa dentro da caixa e
+   rótulos em caixa de frase. */
+html[data-theme] body .book-intro-head-left {
+  flex-direction: row; align-items: baseline; gap: 8px; flex-wrap: wrap;
+}
+html[data-theme] body .book-intro-title {
+  font-size: 14px; font-weight: 700; color: var(--text-main);
+}
+html[data-theme] body .book-intro-summary {
+  font-size: 12.5px; color: var(--text-muted);
+}
+html[data-theme] body .book-intro-toggle { font-size: 14px !important; }
+html[data-theme] body .book-intro-label {
+  text-transform: none !important; letter-spacing: 0 !important;
+}
+html[data-theme] body .book-intro-theme {
+  padding: 0 !important; border: none !important; background: transparent !important;
+}
+html[data-theme] body .book-intro-theme strong {
+  text-transform: none; letter-spacing: 0; font-size: inherit;
+}
