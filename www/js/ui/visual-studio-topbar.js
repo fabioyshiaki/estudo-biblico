@@ -56,6 +56,7 @@ export const VS_TOOLS = Object.freeze([
   { id: 'comentarios-paralelos', label: 'Comentários Paralelos', hint: 'Lado a lado no versículo' },
   { id: 'todos-dicionarios', label: 'Todos os Dicionários', hint: 'Um termo em todos' },
   { id: 'mapa-estudos', label: 'Mapa dos Meus Estudos', hint: 'Onde você já estudou' },
+  { id: 'planos-leitura', label: 'Planos de Leitura', hint: 'Planos flexíveis, sem cobrança' },
 ]);
 
 function escapeHtml(str) {

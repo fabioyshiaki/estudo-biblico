@@ -1817,6 +1817,17 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
           </div>
         ` : ''}
       </section>
+
+      <!-- LEITURA (N19): atalho para a ferramenta de planos; abre a
+           tela dos planos, sem faixa nem cartão de leitura na Bíblia. -->
+      <section class="ms-ov-group">
+        <div class="ms-ov-group-body">
+          <button type="button" class="ms-ov-row" style="width:100%;border-left:0;border-right:0;border-top:0;background:transparent;cursor:pointer;text-align:left;" id="ov-open-reading-plans">
+            <span class="ms-ov-label">Planos de Leitura</span>
+            <span style="color:var(--text-muted);display:inline-flex;">${renderUiIcon('notebook', { size: 16 })}</span>
+          </button>
+        </div>
+      </section>
     `;
   }
 
@@ -2004,6 +2015,12 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
   }
 
   function bindBibleEvents() {
+    bodyEl.querySelector('#ov-open-reading-plans')?.addEventListener('click', () => {
+      close();
+      window.dispatchEvent(new CustomEvent('app:open-visual-studio', {
+        detail: { initialTab: 'planos-leitura' }
+      }));
+    });
     bodyEl.querySelector('#ov-toggle-sec-info')?.addEventListener('click', () => {
       infoExpanded = !infoExpanded;
       render({ preserveScroll: true });
