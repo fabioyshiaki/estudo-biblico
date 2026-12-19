@@ -11,7 +11,7 @@ import { hasGeminiApiKey } from '../ai/gemini-config.js';
 import {
   ensureGeminiUiStyles,
   renderGeminiMarkdown
-} from '../ai/gemini-ui-renderer.js';
+} from './gemini-ui-renderer.js';
 import {
   getActiveNotebookId,
   setActiveNotebookId,

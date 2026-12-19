@@ -27,7 +27,7 @@ import {
   ensureGeminiUiStyles,
   renderGeminiMarkdown,
   renderVisualWidgetHtml
-} from '../ai/gemini-ui-renderer.js';
+} from './gemini-ui-renderer.js';
 import { escapeHtml, ensureVisualStudioStyles } from './visual-studio-renderers.js';
 import { closeFeatureHelpPopup } from './feature-help-popover.js';
 import { registerMenuCloser } from './menu-coordinator.js';

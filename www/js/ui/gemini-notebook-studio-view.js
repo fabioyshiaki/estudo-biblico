@@ -7,7 +7,7 @@
  */
 
 import { hasGeminiApiKey } from '../ai/gemini-config.js';
-import { renderGeminiMarkdown } from '../ai/gemini-ui-renderer.js';
+import { renderGeminiMarkdown } from './gemini-ui-renderer.js';
 import {
   NOTEBOOK_STUDIO_PRESETS,
   getActiveNotebookSources

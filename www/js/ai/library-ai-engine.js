@@ -51,7 +51,7 @@ import {
   buildSplitPartTitle,
   propagateMasterMetadataToParts,
   ensureSplitPdfMapForBooks
-} from './library-split-pdf-offline.js';
+} from '../formats/pdf/library-split-pdf-offline.js';
 
 const WAVE_DELAY_MS = 350;
 const AI_WAVE_TIMEOUT_MS = 60000;
