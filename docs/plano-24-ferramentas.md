@@ -76,7 +76,7 @@ Todas as novas aplicações devem parecer **parte nativa do Go Bible**, replican
 | 15 | **Lote 5** | `43` | **Demografia Estimada** (faixas por período) | Estúdio Visual (+ ficha do lugar em Mapas) | Não (reusa `OcupacaoArqueologica`) | `[x]` | `88aa1f8` |
 | 16 | **Lote 5** | `46` | **Dinheiro e Poder de Compra** (moedas e salários) | Estúdio Visual (+ toque em valor) | Opcional (`EconomiaBiblica` ou `MoedasFotosMuseus`) | `[x]` | `2a52687` |
 | 17 | **Lote 5** | `44` | **Casa e Cotidiano** (planta clicável + museu CC0) | Estúdio Visual | Sim (`CasaCotidiano`) | `[x]` | `ee51caa` |
-| 18 | **Lote 5** | `48` | **Templo em Camadas** (Salomão/pós-exílio/Herodes/atual) | Estúdio Visual (+ Mapas) | Sim (`TemploCamadas`) | `[ ]` | — |
+| 18 | **Lote 5** | `48` | **Templo em Camadas** (Salomão/pós-exílio/Herodes/atual) | Estúdio Visual (+ Mapas) | Sim (`TemploCamadas`) | `[x]` | `14cef4a` |
 | 19 | **Lote 6** | `34+35` | **Viagem e Alcance** (única fusão: dia a dia + isócronas) | Mapas e Atlas | Sim (`ElevacaoBiblica`) | `[ ]` | — |
 | 20 | **Lote 6** | `38` | **Água e Sobrevivência** (estruturas + cerco) | Mapas e Atlas | Sim (`HidrologiaBiblica`) | `[ ]` | — |
 | 21 | **Lote 6** | `41` | **Campo de Visão** (topografia e linha de visão) | Mapas e Atlas | Reusa `ElevacaoBiblica` | `[ ]` | — |
