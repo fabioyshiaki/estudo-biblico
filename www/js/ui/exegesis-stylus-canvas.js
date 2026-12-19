@@ -400,7 +400,8 @@ export function mountExegesisStylusCanvas({
         overflow-x:auto;">
         ${tools.map(([id, label]) => `
           <button type="button" data-lousa-tool="${id}" aria-pressed="${tool === id}"
-            style="display:flex;flex-direction:column;align-items:center;gap:2px;background:none;border:0;
+            style="display:flex;flex-direction:column;align-items:center;gap:2px;border:0;
+            background:${tool === id ? 'rgba(255,255,255,.16)' : 'transparent'};border-radius:14px;padding:4px 2px;
             color:${tool === id ? '#ffffff' : '#cbd5e1'};font-size:11px;font-weight:700;min-width:60px;cursor:pointer;">
             ${toolIcon(id, tool === id)}<span>${label}</span></button>`).join('')}
         <span aria-hidden="true" style="width:1px;height:34px;background:#475569;flex:0 0 auto;"></span>
