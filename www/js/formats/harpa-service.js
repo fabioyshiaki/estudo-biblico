@@ -21,6 +21,10 @@
 import { loadEbAppJson, ebappMissingMessage } from './ebapp.js';
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { formatMySwordDictionaryData } from './mysword-dictionary.js';
+import {
+  normalizeHarpaScoreV2,
+  getStoredHarpaScore
+} from './harpa-score-schema.js';
 
 export const HARPA_EBAPP_ID = 'harpa-crista';
 export const HARPA_CIFRADA_FILE = 'HARPACRISTA-cifrada.bok.mybible';
@@ -264,6 +268,73 @@ export async function loadHarpaCifra(numero) {
     }
   }
   return { html: '', modulePath: path };
+}
+
+/* ------------------------------------------------------------------ */
+/* Música pré-computada (musica-NNN) + cascata de fontes — item H1    */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Música pré-computada fora do tablet (plano H1/H5): primeiro a chave
+ * `musica-NNN` dentro do próprio HarpaCrista.ebapp (v2 futuro), depois
+ * o módulo complementar opcional HarpaMusica.ebapp, se estiver
+ * registrado no aparelho. Ausência é silenciosa (null) — nunca erro,
+ * nunca aviso de módulo faltando: o módulo é opcional e NÃO entra no
+ * pré-voo enquanto não existir.
+ */
+export async function loadPrecomputedHarpaMusica(numero) {
+  const n = Number(numero) || 0;
+  const key = `musica-${pad3(n)}`;
+  try {
+    const data = await loadEbAppJson(HARPA_EBAPP_ID, key);
+    const score = normalizeHarpaScoreV2(
+      { ...data, origem: (data && data.origem) || 'modulo_musica' }, n
+    );
+    if (score) return score;
+  } catch (err) { /* chave ausente no módulo atual: segue */ }
+  try {
+    if (!nativeBridge.isNative || !nativeBridge.isNative()) return null;
+    let modules = [];
+    for (const kind of ['application', undefined]) {
+      try {
+        const res = await nativeBridge.listModules(kind);
+        modules = modules.concat(res && Array.isArray(res.modules) ? res.modules : []);
+      } catch (err) { /* segue */ }
+    }
+    const hit = modules.find((m) => {
+      const file = String((m && (m.fileName || String(m.path || '').split('/').pop())) || '');
+      return foldFileName(file) === 'harpamusicaebapp' && m.path;
+    });
+    if (!hit) return null;
+    const res = await nativeBridge.queryModule(
+      hit.path,
+      'SELECT parte, dados FROM EbDados WHERE chave = ? ORDER BY parte ASC',
+      [key]
+    );
+    const rows = res && Array.isArray(res.rows) ? res.rows : [];
+    if (!rows.length) return null;
+    const text = rows.map((row) => String(rowField(row, 'dados') || '')).join('');
+    const data = JSON.parse(text);
+    return normalizeHarpaScoreV2(
+      { ...data, origem: (data && data.origem) || 'modulo_musica' }, n
+    );
+  } catch (err) {
+    return null;
+  }
+}
+
+/**
+ * Cascata de fonte musical (plano, seção 2): edição conferida pelo
+ * Fabio vence sempre; depois música pré-computada do módulo; depois
+ * cache de leitura anterior no aparelho; senão null (a tela oferece
+ * ler com IA ou tocar pelas cifras).
+ */
+export async function resolveHarpaScore(numero) {
+  const stored = await getStoredHarpaScore(numero).catch(() => null);
+  if (stored && stored.origem === 'usuario') return stored;
+  const precomputed = await loadPrecomputedHarpaMusica(numero).catch(() => null);
+  if (precomputed) return precomputed;
+  return stored;
 }
 
 /* ------------------------------------------------------------------ */
