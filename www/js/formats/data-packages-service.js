@@ -440,7 +440,22 @@ async function downloadViaNative(plugin, url, { signal, onProgress } = {}) {
     if (status < 200 || status >= 300) {
       throw ptBrError(`O servidor respondeu HTTP ${status || 'desconhecido'} ao baixar o pacote. Confira a internet e tente de novo; se persistir, o servidor pode estar fora do ar.`);
     }
-    const buffer = base64ToArrayBuffer(res && res.base64);
+    // Nativo novo grava em arquivo temporário e devolve filePath (sem
+    // Base64 de 120 MB na RAM); nativo antigo devolvia base64.
+    let buffer;
+    if (res && res.filePath) {
+      const win = typeof window !== 'undefined' ? window : null;
+      const src = win && win.Capacitor && typeof win.Capacitor.convertFileSrc === 'function'
+        ? win.Capacitor.convertFileSrc(res.filePath)
+        : res.filePath;
+      const fileRes = await fetch(src);
+      if (!fileRes.ok) {
+        throw ptBrError('Não foi possível ler o pacote baixado neste aparelho. Nada foi instalado; tente baixar de novo.');
+      }
+      buffer = await fileRes.arrayBuffer();
+    } else {
+      buffer = base64ToArrayBuffer(res && res.base64);
+    }
     if (buffer.byteLength > MAX_PACKAGE_BYTES) {
       throw ptBrError('Pacote maior que o limite de segurança do aplicativo; download interrompido. Nada foi instalado.');
     }

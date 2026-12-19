@@ -1213,13 +1213,14 @@ export function createToolsMySwordBuilder({
     pickerPath = normalizePathSimple(dirPath) || ANDROID_DOWNLOAD_DIR;
     render();
     try {
-      const res = await nativeBridge.fmListDirectory(pickerPath, {
+      const res = await nativeBridge.fmListDirectory({
+        path: pickerPath,
         sortBy: 'name',
         sortDir: 'asc',
         showHidden: false
       });
       if (destroyed || seq !== pickerSeq) return;
-      pickerPath = normalizePathSimple((res && res.path) || pickerPath);
+      pickerPath = normalizePathSimple((res && (res.currentPath || res.path)) || pickerPath);
       pickerParent = String((res && res.parentPath) || '');
       const raw = Array.isArray(res && res.entries) ? res.entries : [];
       pickerEntries = raw.filter((e) => e.isDirectory || SUPPORTED_EXTS.has(getExtLower(e.name)));

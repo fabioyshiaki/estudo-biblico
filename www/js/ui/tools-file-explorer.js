@@ -1057,8 +1057,6 @@ export function createToolsFileExplorer({
   let hasStoragePermission = true;
   let inlineDialog = null;
   let busyMessage = '';
-  let deleteArmed = false;
-  let deleteArmTimer = null;
   const personalCatMap = new Map();
   let destroyed = false;
 
@@ -1066,12 +1064,23 @@ export function createToolsFileExplorer({
     return paneId === 'left' ? 'right' : 'left';
   }
 
-  function clearDeleteArm() {
-    deleteArmed = false;
-    if (deleteArmTimer) {
-      window.clearTimeout(deleteArmTimer);
-      deleteArmTimer = null;
-    }
+  // A7: o duplo toque silencioso de 4,5s saiu — apagar/mover agora
+  // pede confirmação em modal listando os nomes (ver confirm-delete/
+  // confirm-move). Mantido como no-op para os pontos de chamada.
+  function clearDeleteArm() {}
+
+  function describeSelectedItems(pane, paths) {
+    return paths.map((p) => {
+      const entry = pane.entries.find((e) => e.path === p);
+      const name = (entry && entry.name) || String(p).split('/').filter(Boolean).pop() || p;
+      const lower = String(name).toLowerCase();
+      return {
+        path: p,
+        name,
+        isDirectory: Boolean(entry && entry.isDirectory),
+        isModule: lower.endsWith('.mybible') || lower.endsWith('.ebapp')
+      };
+    });
   }
 
   async function requestAndroidAccess() {
@@ -1521,8 +1530,8 @@ export function createToolsFileExplorer({
           <button type="button" class="tfm-act-btn" data-tfm-act="rename" ${disabled ? 'disabled' : ''}>Renomear</button>
           <button type="button" class="tfm-act-btn" data-tfm-act="props" ${disabled ? 'disabled' : ''}>Informações</button>
           ` : ''}
-          <button type="button" class="tfm-act-btn ${deleteArmed ? 'tfm-act-btn--danger-armed' : 'tfm-act-btn--danger'}" data-tfm-act="delete" ${disabled ? 'disabled' : ''}>
-            ${deleteArmed ? `Confirmar apagar (${selCount})?` : 'Apagar'}
+          <button type="button" class="tfm-act-btn tfm-act-btn--danger" data-tfm-act="delete" ${disabled ? 'disabled' : ''}>
+            Apagar
           </button>
         `;
 
@@ -1614,6 +1623,35 @@ export function createToolsFileExplorer({
             <div class="tfm-dialog-foot">
               <button type="button" class="tfm-act-btn" data-tfm-dlg-close="1">Cancelar</button>
               <button type="button" class="tfm-act-btn tfm-act-btn--primary" id="tfm-dlg-confirm">Salvar</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (inlineDialog.kind === 'confirm-delete' || inlineDialog.kind === 'confirm-move') {
+      const items = Array.isArray(inlineDialog.items) ? inlineDialog.items : [];
+      const isDelete = inlineDialog.kind === 'confirm-delete';
+      const hasFolder = items.some((i) => i.isDirectory);
+      const hasModule = items.some((i) => i.isModule);
+      const shown = items.slice(0, 12);
+      return `
+        <div class="tfm-dialog-backdrop" data-tfm-dlg-close="1">
+          <div class="tfm-dialog-card">
+            <h3 class="tfm-dialog-title">${isDelete
+              ? `Apagar ${items.length} item(ns) definitivamente?`
+              : `Mover ${items.length} item(ns) para "${escapeHtml(inlineDialog.destName || '')}"?`}</h3>
+            <div style="display:flex;flex-direction:column;gap:4px;max-height:38vh;overflow:auto;font-size:13px;">
+              ${shown.map((i) => `<div>${i.isDirectory ? 'Pasta: ' : ''}${escapeHtml(i.name)}</div>`).join('')}
+              ${items.length > shown.length ? `<div>… e mais ${items.length - shown.length} item(ns).</div>` : ''}
+            </div>
+            ${(hasFolder || hasModule) ? `<div style="font-size:12.5px;font-weight:700;color:#b91c1c;">
+              Atenção:${hasFolder ? ' há pasta(s) — todo o conteúdo vai junto.' : ''}${hasModule ? ' há módulo(s) do aplicativo (.mybible/.ebapp).' : ''}
+            </div>` : ''}
+            ${isDelete ? '<div style="font-size:12px;color:var(--text-muted);">Não há lixeira: apagou, acabou.</div>' : ''}
+            <div class="tfm-dialog-foot">
+              <button type="button" class="tfm-act-btn" data-tfm-dlg-close="1">Cancelar</button>
+              <button type="button" class="tfm-act-btn ${isDelete ? 'tfm-act-btn--danger' : 'tfm-act-btn--primary'}" id="tfm-dlg-confirm">${isDelete ? 'Apagar definitivamente' : 'Mover'}</button>
             </div>
           </div>
         </div>
@@ -1823,35 +1861,45 @@ export function createToolsFileExplorer({
     }
   }
 
-  async function runDeleteSelected() {
+  function runDeleteSelected() {
     const activePane = panes[activePaneId];
     const paths = Array.from(activePane.selected);
     if (!paths.length) return;
+    inlineDialog = {
+      kind: 'confirm-delete',
+      paths,
+      items: describeSelectedItems(activePane, paths)
+    };
+    render();
+  }
 
-    if (!deleteArmed) {
-      deleteArmed = true;
-      render();
-      deleteArmTimer = window.setTimeout(() => {
-        deleteArmed = false;
-        deleteArmTimer = null;
-        if (!destroyed) render();
-      }, 4500);
-      notify('Toque novamente em "Confirmar apagar" para excluir definitivamente.');
-      return;
-    }
+  function requestMoveWithConfirmation(paths, destPath) {
+    const activePane = panes[activePaneId];
+    const cleanDest = normalizePath(destPath);
+    if (!paths.length || !cleanDest) return;
+    inlineDialog = {
+      kind: 'confirm-move',
+      paths: [...paths],
+      destPath: cleanDest,
+      destName: cleanDest.split('/').filter(Boolean).pop() || cleanDest,
+      items: describeSelectedItems(activePane, paths)
+    };
+    render();
+  }
 
-    clearDeleteArm();
+  async function executeDeleteConfirmed(paths) {
+    const activePane = panes[activePaneId];
     busyMessage = 'Apagando itens...';
     render();
-
     try {
       const res = await nativeBridge.fmDelete(paths);
       if (destroyed) return;
       const deleted = Number(res && res.deletedCount) || 0;
       const failed = Number(res && res.failedCount) || 0;
+      const errs = Array.isArray(res && res.errors) ? res.errors : [];
       notify(
         failed > 0
-          ? `${deleted} apagado(s), ${failed} falha(s).`
+          ? `${deleted} apagado(s), ${failed} falha(s)${errs.length ? `: ${errs[0]}` : '.'}`
           : deleted === 1 ? '1 item apagado.' : `${deleted} itens apagados.`
       );
       activePane.selected.clear();
@@ -1980,6 +2028,18 @@ export function createToolsFileExplorer({
       return;
     }
 
+    if (dlg.kind === 'confirm-delete') {
+      inlineDialog = null;
+      executeDeleteConfirmed(Array.isArray(dlg.paths) ? dlg.paths : []);
+      return;
+    }
+
+    if (dlg.kind === 'confirm-move') {
+      inlineDialog = null;
+      runTransfer('move', Array.isArray(dlg.paths) ? dlg.paths : [], dlg.destPath);
+      return;
+    }
+
     if (dlg.kind === 'category') {
       const targetPaths = Array.isArray(dlg.paths) ? dlg.paths : [];
       inlineDialog = null;
@@ -2066,7 +2126,7 @@ export function createToolsFileExplorer({
 
     if (action === 'move_other') {
       if (!selectedPaths.length) return;
-      runTransfer('move', selectedPaths, otherPane.path);
+      requestMoveWithConfirmation(selectedPaths, otherPane.path);
       return;
     }
 
@@ -2088,7 +2148,11 @@ export function createToolsFileExplorer({
 
     if (action === 'clip_paste') {
       if (!clipboard || !clipboard.paths.length) return;
-      runTransfer(clipboard.mode === 'cut' ? 'move' : 'copy', clipboard.paths, activePane.path);
+      if (clipboard.mode === 'cut') {
+        requestMoveWithConfirmation(clipboard.paths, activePane.path);
+      } else {
+        runTransfer('copy', clipboard.paths, activePane.path);
+      }
       return;
     }
 

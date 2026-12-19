@@ -3,7 +3,6 @@ package com.fabio.estudobiblico.plugins;
 import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
-import android.util.Base64;
 
 import androidx.activity.result.ActivityResult;
 
@@ -17,7 +16,9 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.SocketTimeoutException;
 import java.net.URL;
@@ -416,8 +417,12 @@ public class MapReaderPlugin extends Plugin {
      * manualmente (máx. 5) validando o host a cada salto, com teto de
      * bytes, timeouts, progresso via notifyListeners("dataPackageProgress",
      * {downloadId, received, total}) e cancelamento cooperativo por
-     * cancelDataPackageDownload. Retorna {status, base64, contentType,
-     * totalBytes}. Erros sempre em pt-BR e sem a URL.
+     * cancelDataPackageDownload. Grava em arquivo temporário no cache
+     * (stream, sem segurar o pacote inteiro nem Base64 na RAM — pacote
+     * de 120 MB passava de 500 MB de heap) e retorna {status, filePath,
+     * contentType, totalBytes}; o JS lê via convertFileSrc. Temporários
+     * de downloads anteriores são limpos a cada novo download.
+     * Erros sempre em pt-BR e sem a URL.
      */
     @PluginMethod
     public void downloadDataPackage(PluginCall call) {
@@ -447,6 +452,8 @@ public class MapReaderPlugin extends Plugin {
 
         executor.execute(() -> {
             HttpURLConnection conn = null;
+            File tempFile = null;
+            boolean resolved = false;
             URL current = initialUrl;
             int redirects = 0;
             try {
@@ -508,11 +515,21 @@ public class MapReaderPlugin extends Plugin {
                         return;
                     }
 
-                    ByteArrayOutputStream out = new ByteArrayOutputStream(
-                        total > 0 ? (int) Math.min(total, (long) maxBytes) : 8192);
+                    File cacheDir = getContext().getCacheDir();
+                    File[] oldTemps = cacheDir.listFiles(
+                        (dir, name) -> name.startsWith("data-package-") && name.endsWith(".bin"));
+                    if (oldTemps != null) {
+                        for (File old : oldTemps) {
+                            //noinspection ResultOfMethodCallIgnored
+                            old.delete();
+                        }
+                    }
+                    String safeId = downloadId.replaceAll("[^A-Za-z0-9._-]", "_");
+                    tempFile = new File(cacheDir, "data-package-" + safeId + ".bin");
                     long received = 0;
                     long lastNotified = 0;
-                    try (InputStream stream = conn.getInputStream()) {
+                    try (InputStream stream = conn.getInputStream();
+                         OutputStream out = new FileOutputStream(tempFile)) {
                         byte[] buffer = new byte[65536];
                         int read;
                         while ((read = stream.read(buffer)) != -1) {
@@ -552,10 +569,11 @@ public class MapReaderPlugin extends Plugin {
 
                     JSObject ret = new JSObject();
                     ret.put("status", status);
-                    ret.put("base64", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+                    ret.put("filePath", tempFile.getAbsolutePath());
                     String contentType = conn.getContentType();
                     ret.put("contentType", contentType != null ? contentType : "");
                     ret.put("totalBytes", received);
+                    resolved = true;
                     call.resolve(ret);
                     return;
                 }
@@ -579,6 +597,10 @@ public class MapReaderPlugin extends Plugin {
                     call.reject("Falha de rede ao baixar o pacote. Confira a internet e tente de novo; se persistir, o servidor pode estar fora do ar.");
                 }
             } finally {
+                if (!resolved && tempFile != null && tempFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    tempFile.delete();
+                }
                 if (conn != null) {
                     dataPackageConnections.remove(downloadId);
                     conn.disconnect();

@@ -43,6 +43,52 @@ public final class ToolsFileManagerEngine {
     private ToolsFileManagerEngine() {}
 
     // =========================================================================
+    // GUARDA READ-ONLY (A7): raízes e pastas de módulos registrados nunca
+    // são apagadas/renomeadas/movidas pelo Explorador. Arquivo de módulo
+    // fora dessas pastas (ex.: Download) só sai pela confirmação com nome
+    // na tela do Explorador — único chamador destas operações.
+    // =========================================================================
+
+    private static String normalizedPath(File f) {
+        try {
+            return f.getCanonicalPath();
+        } catch (Exception e) {
+            return f.getAbsolutePath();
+        }
+    }
+
+    private static boolean isProtectedPath(File f) {
+        String abs = normalizedPath(f);
+        String low = abs.toLowerCase(Locale.ROOT);
+        String root = Environment.getExternalStorageDirectory().getAbsolutePath();
+        if (abs.equals("/") || abs.equals("/storage") || abs.equals("/storage/emulated")
+                || abs.equals(root) || abs.equals("/sdcard")) {
+            return true;
+        }
+        // Pastas estruturais do aplicativo e do MySword (a pasta em si e
+        // qualquer módulo/pasta dentro da área de módulos registrados).
+        if (low.endsWith("/mysword") || low.endsWith("/estudobiblico")
+                || low.endsWith("/estudobiblico/modulos")
+                || low.endsWith("/estudobiblico/download")) {
+            return true;
+        }
+        boolean inModuleArea = low.contains("/estudobiblico/modulos/")
+            || low.contains("/mysword/");
+        if (inModuleArea) {
+            String name = f.getName().toLowerCase(Locale.ROOT);
+            if (f.isDirectory() || name.endsWith(".mybible") || name.endsWith(".ebapp")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String protectedMessage(File f) {
+        return "Protegido: \"" + f.getName()
+            + "\" é raiz ou módulo registrado do aplicativo e não pode ser apagado, renomeado ou movido pelo Explorador.";
+    }
+
+    // =========================================================================
     // 1. LISTAGEM DE DIRETÓRIO (PASTAS DO ANDROID, INTERNO, SD E ARQUIVOS)
     // =========================================================================
 
@@ -269,6 +315,9 @@ public final class ToolsFileManagerEngine {
         if (!src.exists()) {
             throw new IllegalArgumentException("Item não encontrado: " + path);
         }
+        if (isProtectedPath(src)) {
+            throw new IllegalStateException(protectedMessage(src));
+        }
         File parent = src.getParentFile();
         if (parent == null) {
             throw new IllegalArgumentException("Não é possível renomear o diretório raiz.");
@@ -297,6 +346,11 @@ public final class ToolsFileManagerEngine {
             if (p == null || p.trim().isEmpty()) continue;
             File f = new File(p.trim());
             if (!f.exists()) continue;
+            if (isProtectedPath(f)) {
+                failedCount++;
+                errors.put(protectedMessage(f));
+                continue;
+            }
             if (deleteRecursively(f)) {
                 deletedCount++;
             } else {
@@ -380,6 +434,11 @@ public final class ToolsFileManagerEngine {
                 continue;
             }
             try {
+                if (isProtectedPath(src)) {
+                    failedCount++;
+                    errors.put(protectedMessage(src));
+                    continue;
+                }
                 if (src.isDirectory() && isSubPath(src, destDir)) {
                     failedCount++;
                     errors.put("Não é possível mover \"" + src.getName() + "\" para dentro de si mesma.");
