@@ -197,6 +197,20 @@ export function ensureFileExplorerStyles() {
         grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
       }
     }
+    /* Rodada 2, proposta 4: no retrato, um painel por vez com largura
+       inteira e alternância nomeada; deitado continua lado a lado. */
+    .tfm-pane-switch { display: none; }
+    @media (orientation: portrait) {
+      .tfm-pane-switch { display: flex; gap: 8px; padding: 8px 8px 0; }
+      .tfm-pane-switch button { flex: 1; min-height: 44px; border-radius: 999px;
+        border: 1px solid var(--border, rgba(31,35,40,.18)); background: transparent;
+        color: var(--text-main, #1f2328); font: inherit; font-weight: 700; cursor: pointer;
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 12px; }
+      .tfm-pane-switch button.is-active { background: var(--accent, #274c77); color: #fff;
+        border-color: var(--accent, #274c77); }
+      .tfm-panes-grid { grid-template-columns: minmax(0, 1fr); }
+      .tfm-pane:not(.is-active) { display: none; }
+    }
     .tfm-pane {
       display: flex;
       flex-direction: column;
@@ -1312,7 +1326,7 @@ export function createToolsFileExplorer({
       <section class="tfm-pane${isActive ? ' is-active' : ''}" data-tfm-pane="${paneId}">
         <div class="tfm-pane-head">
           <div class="tfm-pane-top-row">
-            <span class="tfm-pane-badge">${paneId === 'left' ? 'TELA 1' : 'TELA 2'}</span>
+            <span class="tfm-pane-badge">${paneId === 'left' ? 'Origem' : 'Destino'}</span>
             <button type="button" class="tfm-icon-btn" data-tfm-up="${paneId}" title="Subir pasta" ${!pane.parentPath ? 'disabled' : ''}>&uarr;</button>
             <div class="tfm-breadcrumbs">
               ${crumbs.map((c, idx) => `
@@ -1983,6 +1997,10 @@ export function createToolsFileExplorer({
       <div class="tfm-root">
         ${permBannerHtml}
         ${busyMessage ? `<div style="padding:5px 10px;background:var(--accent);color:#fff;font-size:12px;font-weight:700;text-align:center;">${escapeHtml(busyMessage)}</div>` : ''}
+        <div class="tfm-pane-switch" role="tablist" aria-label="Painel do explorador">
+          <button type="button" data-tfm-switch-pane="left" class="${activePaneId === 'left' ? 'is-active' : ''}">Origem · ${escapeHtml(panes.left.path.split('/').filter(Boolean).pop() || 'raiz')}</button>
+          <button type="button" data-tfm-switch-pane="right" class="${activePaneId === 'right' ? 'is-active' : ''}">Destino · ${escapeHtml(panes.right.path.split('/').filter(Boolean).pop() || 'raiz')}</button>
+        </div>
         <div class="tfm-panes-grid">
           ${renderPaneHtml('left')}
           ${renderPaneHtml('right')}
@@ -2000,6 +2018,14 @@ export function createToolsFileExplorer({
 
   function onHostClick(ev) {
     if (destroyed) return;
+
+    const switchBtn = ev.target.closest('[data-tfm-switch-pane]');
+    if (switchBtn) {
+      ev.stopPropagation();
+      activePaneId = switchBtn.getAttribute('data-tfm-switch-pane') || 'left';
+      render();
+      return;
+    }
 
     if (ev.target.closest('[data-tfm-req-perm]')) {
       ev.stopPropagation();
