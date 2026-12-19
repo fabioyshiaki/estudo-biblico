@@ -30,10 +30,10 @@ Este plano corrige defeitos reais verificados diretamente no código em `544a00e
 
 | Status | Lote | Escopo | Arq. | Commit |
 | :---: | :---: | :--- | :---: | :---: |
-| [ ] | **EE-1** | Bugs reais no Estudo: fim do JSON cru em `conectivos`/`biografia-palavra`, `set v(val)` + limpeza em `macula-verse-panel.js` | 5 | — |
-| [ ] | **EE-2** | Preservação real de estado/rascunhos + limpeza de `ev-intro` duplicado no Estudo (Parte 1) | 5 | — |
-| [ ] | **EE-3** | Preservação (Parte 2), paralelismo/fólio inicial em Manuscritos, performance em História/Variantes e `ev-intro` | 5 | — |
-| [ ] | **EE-4** | Orquestrador `exegesis-modal.js` (metadado único + passagem de token), `perfil-traducao`, `renderizacoes`/`frase-discurso`/`fontes-originais` | 3 | — |
+| [x] | **EE-1** | Bugs reais no Estudo: fim do JSON cru em `conectivos`/`biografia-palavra`, `set v(val)` + limpeza em `macula-verse-panel.js` | 5 | `5b96e47` |
+| [x] | **EE-2** | Preservação real de estado/rascunhos + limpeza de `ev-intro` duplicado no Estudo (Parte 1) | 5 | `e4ce9e5` |
+| [x] | **EE-3** | Preservação (Parte 2), paralelismo/fólio inicial em Manuscritos, performance em História/Variantes e `ev-intro` | 5 | `d6860aa` |
+| [x] | **EE-4** | Orquestrador `exegesis-modal.js` (metadado único + passagem de token), `perfil-traducao`, `renderizacoes`/`frase-discurso`/`fontes-originais` | 3 | `1f1d566` |
 | [ ] | **EE-5** | Menu da 1.ª caixa do Estúdio Visual agrupado (5 categorias) + busca sem acento + 2 Recentes + `onOpenTab`/`onOpenExegesis` | 3 | — |
 | [ ] | **EE-6** | `Consulta e Alinhamentos` na 2.ª caixa + degradação independente (`Promise.allSettled`) + fim de rolagem dupla interna no Estúdio Visual | 5 | — |
 | [ ] | **EE-7a** | Preservação de filtros/seleção com `preservedViewState` no Estúdio Visual — Texto e Discurso | 5 | — |
