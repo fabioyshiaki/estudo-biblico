@@ -22,7 +22,7 @@ import { store } from '../core/store.js';
 import { findDictionariesWithTerm } from '../formats/dictionary-lookup.js';
 import {
   getSelectedComparisonBiblePath, renderComparisonBibleSelectHtml,
-  bindComparisonBibleSelect, readVersePlainText
+  bindComparisonBibleSelect, createVerseTextLoader
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
@@ -31,7 +31,7 @@ import {
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
 import { renderUiIcon } from './ui-icons.js';
-import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
+import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel, createSentinelTracker } from '../core/auto-load-more.js';
 
 const SCOPE_KEY = 'realia-capitulo';
 const PAGE_SIZE = 24;
@@ -75,6 +75,7 @@ export function renderRealiaTab(container, opts = {}) {
     photos: new Map()
   };
   let destroyed = false;
+  const sentinels = createSentinelTracker();
   let sentinelCleanup = null;
   let loadSeq = 0;
 
@@ -103,16 +104,14 @@ export function renderRealiaTab(container, opts = {}) {
     if (!destroyed) render();
   }
 
+  // UX-5: pedidos de texto coalescidos — 1 redesenho por lote.
+  const verseLoader = createVerseTextLoader({
+    getPath: () => state.comparisonPath,
+    onBatchReady: () => { if (!destroyed) render(); }
+  });
+
   function verseTextFor(verse) {
-    if (!state.comparisonPath) return null;
-    const key = `${state.comparisonPath}|${state.book}|${state.chapter}|${verse}`;
-    if (state.verseTexts.has(key)) return state.verseTexts.get(key);
-    state.verseTexts.set(key, null);
-    readVersePlainText(state.comparisonPath, state.book, state.chapter, verse)
-      .then((text) => { state.verseTexts.set(key, text || ''); })
-      .catch(() => { state.verseTexts.set(key, ''); })
-      .finally(() => { if (!destroyed) render(); });
-    return null;
+    return verseLoader.textFor(state.book, state.chapter, verse);
   }
 
   function versesHtml(item) {
@@ -353,7 +352,7 @@ export function renderRealiaTab(container, opts = {}) {
     state.book = meta.id;
     state.chapter = Math.min(meta.chapters, Math.max(1, Number(chapter) || 1));
     state.category = 'todas';
-    state.verseTexts.clear();
+    verseLoader.clear();
     load();
   }
 
@@ -447,7 +446,7 @@ export function renderRealiaTab(container, opts = {}) {
     });
     bindComparisonBibleSelect(root, SCOPE_KEY, (path) => {
       state.comparisonPath = path;
-      state.verseTexts.clear();
+      verseLoader.clear();
       render();
     });
   }
@@ -488,13 +487,14 @@ export function renderRealiaTab(container, opts = {}) {
       });
     });
     if (sentinelCleanup) { sentinelCleanup(); sentinelCleanup = null; }
-    sentinelCleanup = bindAutoLoadSentinel(root, '#rl-list-sentinel', () => {
+    sentinelCleanup = sentinels.track(bindAutoLoadSentinel(root, '#rl-list-sentinel', () => {
       state.shown += PAGE_SIZE;
       render();
-    });
+    }));
   }
 
   function render() {
+    sentinels.clearAll();
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
@@ -527,6 +527,5 @@ export function renderRealiaTab(container, opts = {}) {
   load();
   return () => {
     destroyed = true;
-    if (sentinelCleanup) sentinelCleanup();
-  };
+    if (sentinelCleanup) sentinelCleanup(); verseLoader.dispose(); sentinels.clearAll(); };
 }

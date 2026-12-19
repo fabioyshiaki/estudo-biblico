@@ -13,7 +13,7 @@
  * infinita com "Fim da lista"; versão de comparação escolhível.
  */
 import { CANON_BOOKS, formatReference } from '../core/canon.js';
-import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
+import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel, createSentinelTracker } from '../core/auto-load-more.js';
 import {
   getCatenaVerseNetwork, searchCatenaAuthors, getCatenaAuthorNetwork,
   getCatenaAuthorVerseCitations, findCatenaAuthorPath,
@@ -63,6 +63,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
     verseText: null
   };
   let destroyed = false;
+  const sentinels = createSentinelTracker();
   let runSeq = 0;
 
   async function loadVerseText() {
@@ -542,6 +543,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
   }
 
   function render() {
+    sentinels.clearAll();
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
     const body = state.mode === 'autor' ? authorBodyHtml()
@@ -689,10 +691,10 @@ export function renderCatenaNetworkTab(container, opts = {}) {
     });
     const sentinel = root.querySelector('#cn-sentinel');
     if (sentinel) {
-      bindAutoLoadSentinel(container, '#cn-sentinel', () => {
+      sentinels.track(bindAutoLoadSentinel(container, '#cn-sentinel', () => {
         state.visible += PAGE_SIZE;
         render();
-      });
+      }));
     }
     bindPassagePills(root, (ref) => {
       if (typeof opts.onNavigateVerse === 'function') opts.onNavigateVerse(ref);
@@ -710,5 +712,5 @@ export function renderCatenaNetworkTab(container, opts = {}) {
   }
   render();
   runVerse();
-  return () => { destroyed = true; runSeq += 1; window.clearTimeout(searchTimer); };
+  return () => { destroyed = true; runSeq += 1; sentinels.clearAll(); window.clearTimeout(searchTimer); };
 }

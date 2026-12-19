@@ -23,7 +23,7 @@ import {
 } from '../formats/parallel-chronology-service.js';
 import {
   getSelectedComparisonBiblePath, renderComparisonBibleSelectHtml,
-  bindComparisonBibleSelect, readVersePlainText
+  bindComparisonBibleSelect, createVerseTextLoader
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
@@ -32,7 +32,7 @@ import {
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
 import { renderUiIcon } from './ui-icons.js';
-import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
+import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel, createSentinelTracker } from '../core/auto-load-more.js';
 
 const SCOPE_KEY = 'cronologia-paralela';
 const PAGE_SIZE = 30;
@@ -112,6 +112,7 @@ export function renderParallelChronologyTab(container, opts = {}) {
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY)
   };
   let destroyed = false;
+  const sentinels = createSentinelTracker();
   let sentinelCleanup = null;
 
   async function load() {
@@ -132,16 +133,14 @@ export function renderParallelChronologyTab(container, opts = {}) {
   function selected() { return entries().find((e) => e.id === state.selectedId) || null; }
   function trackMeta(trackId) { return CHRONOLOGY_TRACKS.find((t) => t.id === trackId); }
 
+  // UX-5: pedidos de texto coalescidos — 1 redesenho por lote.
+  const verseLoader = createVerseTextLoader({
+    getPath: () => state.comparisonPath,
+    onBatchReady: () => { if (!destroyed) render(); }
+  });
+
   function verseTextFor(book, chapter, verse) {
-    if (!state.comparisonPath) return null;
-    const key = `${state.comparisonPath}|${book}|${chapter}|${verse}`;
-    if (state.verseTexts.has(key)) return state.verseTexts.get(key);
-    state.verseTexts.set(key, null);
-    readVersePlainText(state.comparisonPath, book, chapter, verse)
-      .then((text) => { state.verseTexts.set(key, text || ''); })
-      .catch(() => { state.verseTexts.set(key, ''); })
-      .finally(() => { if (!destroyed) render(); });
-    return null;
+    return verseLoader.textFor(book, chapter, verse);
   }
 
   function passagesHtml(refs) {
@@ -495,7 +494,7 @@ export function renderParallelChronologyTab(container, opts = {}) {
     if (zoomOut) zoomOut.addEventListener('click', () => zoomBy(1 / 1.45));
     bindComparisonBibleSelect(root, SCOPE_KEY, (path) => {
       state.comparisonPath = path;
-      state.verseTexts.clear();
+      verseLoader.clear();
       render();
     });
   }
@@ -581,14 +580,15 @@ export function renderParallelChronologyTab(container, opts = {}) {
       btn.addEventListener('click', load);
     });
     if (sentinelCleanup) { sentinelCleanup(); sentinelCleanup = null; }
-    sentinelCleanup = bindAutoLoadSentinel(root, '#pc-list-sentinel', () => {
+    sentinelCleanup = sentinels.track(bindAutoLoadSentinel(root, '#pc-list-sentinel', () => {
       state.listShown += PAGE_SIZE;
       render();
-    });
+    }));
     bindStagePan();
   }
 
   function render() {
+    sentinels.clearAll();
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
@@ -620,6 +620,5 @@ export function renderParallelChronologyTab(container, opts = {}) {
   load();
   return () => {
     destroyed = true;
-    if (sentinelCleanup) sentinelCleanup();
-  };
+    if (sentinelCleanup) sentinelCleanup(); verseLoader.dispose(); sentinels.clearAll(); };
 }
