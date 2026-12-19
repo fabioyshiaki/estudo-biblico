@@ -5,6 +5,7 @@ import { createMapToolsController } from './map-tools-overlay.js';
 import { renderTravelReachView } from './map-travel-reach-view.js';
 import { renderWaterSurvivalView } from './map-water-survival-view.js';
 import { renderViewshedView } from './map-viewshed-view.js';
+import { renderPeoplePlacesView } from './people-places-map-view.js';
 import { renderLocationInfoCard } from './map-place-card.js';
 import { createGoogleMapsEngine, isGoogleMapsAvailable } from './google-maps-engine.js';
 import { registerAndroidBackInterceptor } from './app-tabs-manager.js';
@@ -1870,6 +1871,13 @@ function renderShell() {
   function renderDrawer() {
     const drawer = document.getElementById('map-drawer');
     if (!drawer) return;
+    // Pessoas e Lugares carrega de forma assíncrona: ao trocar de
+    // gaveta, encerra a tela para ela não redesenhar por cima da outra.
+    if (openDrawer !== 'pessoas-lugares'
+      && typeof drawer.__peoplePlacesCleanup === 'function') {
+      drawer.__peoplePlacesCleanup();
+      drawer.__peoplePlacesCleanup = null;
+    }
 
     if (!openDrawer) {
       drawer.classList.add('hidden');
@@ -1909,6 +1917,29 @@ function renderShell() {
       drawer.__viewshedCleanup = renderViewshedView(drawer, {
         onNavigateVerse: (ref) => {
           window.dispatchEvent(new CustomEvent('app:open-bible', { detail: ref }));
+        }
+      });
+      return;
+    }
+
+    if (openDrawer === 'pessoas-lugares') {
+      if (typeof drawer.__peoplePlacesCleanup === 'function') drawer.__peoplePlacesCleanup();
+      drawer.__peoplePlacesCleanup = renderPeoplePlacesView(drawer, {
+        onNavigateVerse: (ref) => {
+          window.dispatchEvent(new CustomEvent('app:open-bible', { detail: ref }));
+        },
+        onOpenMainMap: (place) => {
+          openDrawer = '';
+          renderDrawersAndResize();
+          focusPlaceOnMap({
+            name: place.placeName || place.name || '',
+            originalName: place.originalName || '',
+            nameEn: place.originalName || '',
+            lat: place.lat,
+            lng: place.lng,
+            lon: place.lng,
+            datasetIndex: place.datasetIndex
+          }, { openCard: true, resolveOverlays: false });
         }
       });
       return;

@@ -57,6 +57,7 @@ export const VS_TOOLS = Object.freeze([
   { id: 'todos-dicionarios', label: 'Todos os Dicionários', hint: 'Um termo em todos' },
   { id: 'mapa-estudos', label: 'Mapa dos Meus Estudos', hint: 'Onde você já estudou' },
   { id: 'planos-leitura', label: 'Planos de Leitura', hint: 'Planos flexíveis, sem cobrança' },
+  { id: 'pessoas-lugares', label: 'Pessoas e Lugares', hint: 'Onde passaram ↔ quem passou' },
 ]);
 
 function escapeHtml(str) {

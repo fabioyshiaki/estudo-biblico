@@ -870,11 +870,22 @@ function hydrateDatasetPayload(payload) {
     const curatedNorm = normalizeAscii(match.entry.name).trim();
     const exact = normalizeAscii(rawPt).trim() === curatedNorm
       || normalizeAscii(rawEn).trim() === curatedNorm;
+    // Entre homônimos exatos, vence o registro com confiança da base
+    // completa antes da distância: "Jerusalem's" (sem confiança nem
+    // versículos) fica a metros de Jerusalém e roubava a representação
+    // da entrada "Jerusalém" (confiança 1000, 955 refs) só por estar
+    // um pouco mais perto das coordenadas curadas.
+    const confidence = (tuple[12] !== null && tuple[12] !== undefined
+      && Number.isFinite(Number(tuple[12]))) ? Number(tuple[12]) : -1;
     const prev = curatedWinnerByIdx.get(match.idx);
     if (!prev
       || (exact && !prev.exact)
-      || (exact === prev.exact && match.dist < prev.dist)) {
-      curatedWinnerByIdx.set(match.idx, { datasetIdx: i, exact, dist: match.dist });
+      || (exact === prev.exact && confidence > prev.confidence)
+      || (exact === prev.exact && confidence === prev.confidence
+        && match.dist < prev.dist)) {
+      curatedWinnerByIdx.set(match.idx, {
+        datasetIdx: i, exact, dist: match.dist, confidence
+      });
     }
   }
 

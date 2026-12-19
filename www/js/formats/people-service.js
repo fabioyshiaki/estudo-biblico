@@ -1204,6 +1204,46 @@ export async function getChapterPeopleMap(book, chapter) {
   return byVerse;
 }
 
+let personVersesIndex = null;
+
+/**
+ * Todos os versículos da pessoa pelo índice por capítulo da base.
+ * A lista `verses` da ficha vem cortada (80 itens); o índice
+ * `chapters` traz o conjunto completo (ex.: Abraão em Gn 21:33,
+ * Berseba, fora do corte). Cacheado na sessão.
+ */
+export async function getPersonVerseRefs(personId) {
+  const ready = await ensureTheographicPeopleLoaded();
+  if (!ready) return [];
+  if (!personVersesIndex) {
+    personVersesIndex = new Map();
+    for (const [chapKey, versesObj] of Object.entries(chaptersMap || {})) {
+      if (!versesObj || typeof versesObj !== 'object') continue;
+      const [book, chapter] = chapKey.split(':').map(Number);
+      if (!book || !chapter) continue;
+      for (const [verseKey, idxList] of Object.entries(versesObj)) {
+        const verse = Number(verseKey);
+        if (!verse || !Array.isArray(idxList)) continue;
+        for (const rawIdx of idxList) {
+          const idx = toInt(rawIdx, -1);
+          if (idx < 0) continue;
+          let refs = personVersesIndex.get(idx);
+          if (!refs) {
+            refs = [];
+            personVersesIndex.set(idx, refs);
+          }
+          refs.push([book, chapter, verse]);
+        }
+      }
+    }
+    for (const refs of personVersesIndex.values()) {
+      refs.sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]));
+    }
+  }
+  const idx = toInt(personId, 0) - 1;
+  return idx >= 0 ? (personVersesIndex.get(idx) || []).slice() : [];
+}
+
 export async function getPeopleForVerse(book, chapter, verse) {
   const v = toInt(verse, 0);
   if (v <= 0) return [];

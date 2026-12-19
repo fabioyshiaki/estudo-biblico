@@ -1244,6 +1244,15 @@ export async function openPeopleTreeModal({
       `
       : '';
 
+    const placesJourneyHtml = !isNonMortal
+      ? `<div class="pt-bio-grid" style="margin-top:8px;">
+          <button type="button" class="pt-meta-badge pt-meta-badge--mentions pt-meta-badge--btn"
+            id="pt-btn-people-places"
+            title="Abrir Pessoas e Lugares com a jornada de ${escapeHtml(p.name)}">
+            Lugares onde passou</button>
+        </div>`
+      : '';
+
     const groupsHtml = Array.isArray(p.groups) && p.groups.length
       ? `
         <div class="pt-groups-block">
@@ -1503,6 +1512,7 @@ export async function openPeopleTreeModal({
           ${alsoCalledHtml}
           ${badges.length ? `<div class="pt-badges-row">${badges.join('')}</div>` : ''}
           ${bioGridHtml}
+          ${placesJourneyHtml}
           ${groupsHtml}
         </section>
 
@@ -1514,6 +1524,15 @@ export async function openPeopleTreeModal({
         </div>
       </div>
     `;
+
+    bodyEl.querySelector('#pt-btn-people-places')?.addEventListener('click', () => {
+      window.dispatchEvent(new CustomEvent('app:open-visual-studio', {
+        detail: {
+          initialTab: 'pessoas-lugares',
+          initialPeoplePlaces: { mode: 'pessoa', personId: p.id }
+        }
+      }));
+    });
 
     bodyEl.querySelector('#pt-also-toggle')?.addEventListener('click', () => {
       state.showAllAlsoCalled = !state.showAllAlsoCalled;

@@ -544,6 +544,7 @@ async function runStartupPreflightOnce(hooks) {
     ['todos-dicionarios', 'Estúdio Visual · Todos os Dicionários'],
     ['mapa-estudos', 'Estúdio Visual · Mapa dos Meus Estudos'],
     ['planos-leitura', 'Estúdio Visual · Planos de Leitura'],
+    ['pessoas-lugares', 'Estúdio Visual · Pessoas e Lugares'],
   ]) nav(label, () => hooks.openVisualStudio(tab));
   nav('Mapas', () => hooks.openWorkspace('maps'));
   nav('Fotos e Ilustrações', () => hooks.openWorkspace('photos'));

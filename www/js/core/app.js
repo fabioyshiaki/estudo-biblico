@@ -1436,6 +1436,7 @@ function openVisualStudioDialog({
   initialVerse = 0,
   initialSacrificesSection = '',
   initialFundacaoMode = '',
+  initialPeoplePlaces = null,
   initialGroupId = '',
   restoreMemory = false
 } = {}) {
@@ -1457,6 +1458,7 @@ function openVisualStudioDialog({
     initialVerse: Number(initialVerse) || 0,
     initialSacrificesSection,
     initialFundacaoMode,
+    initialPeoplePlaces,
     initialGroupId,
     docked: true,
     restoreMemory: shouldRestore,
@@ -2356,7 +2358,22 @@ function bindShellEvents() {
       initialVerse: Number(detail.initialVerse) || 0,
       initialSacrificesSection: typeof detail.initialSacrificesSection === 'string' ? detail.initialSacrificesSection : '',
       initialFundacaoMode: typeof detail.initialFundacaoMode === 'string' ? detail.initialFundacaoMode : '',
+      initialPeoplePlaces: (detail.initialPeoplePlaces
+        && typeof detail.initialPeoplePlaces === 'object')
+        ? detail.initialPeoplePlaces : null,
       restoreMemory: false
+    });
+  });
+
+  // Pessoas e Lugares (N24) → "Abrir no Mapa Principal": leva o lugar
+  // ao Mapas e Atlas em tela cheia (motor completo de mapas).
+  window.addEventListener('app:open-maps', (ev) => {
+    const detail = (ev && ev.detail && typeof ev.detail === 'object') ? ev.detail : {};
+    const place = (detail.initialPlace && typeof detail.initialPlace === 'object')
+      ? detail.initialPlace : null;
+    openMapsDialog(null, place, {
+      initialDrawer: typeof detail.initialDrawer === 'string' ? detail.initialDrawer : '',
+      restoreMemory: !place && !detail.initialDrawer
     });
   });
 
