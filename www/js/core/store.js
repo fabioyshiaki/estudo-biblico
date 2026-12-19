@@ -513,6 +513,15 @@ const state = {
   chaptersCache: new Map()
 };
 
+// Último estado compartilhado conhecido (base do merge fresco):
+// ao gravar prefs/overrides, só as chaves mudadas localmente desde
+// esta base são aplicadas sobre o disco atual — mudança feita no
+// outro painel nesse meio-tempo não é revertida.
+let lastSharedSnapshot = {
+  prefs: JSON.parse(JSON.stringify(state.prefs)),
+  moduleOverrides: JSON.parse(JSON.stringify(state.moduleOverrides))
+};
+
 function applyModuleOverride(mod) {
   if (!mod || !mod.path) return mod;
   const ov = state.moduleOverrides[mod.path];
@@ -548,19 +557,93 @@ function navigationSnapshot() {
   };
 }
 
-function persistNow() {
+/**
+ * Persistência separada por tipo (lote A1):
+ * - persistNavigationOnly(): navegação. No 2.º painel grava SÓ na
+ *   sessão dele e nunca toca o estado compartilhado; no painel
+ *   principal grava a navegação preservando prefs/overrides frescos
+ *   do disco (navegar não reverte configuração feita no outro lado).
+ * - persistSharedPrefs(): só quando prefs/overrides mudam de forma
+ *   explícita (updatePrefs, overrides, dicionário escolhido). Faz
+ *   merge fresco: preserva a navegação do painel principal como
+ *   está no disco e grava as prefs/overrides locais.
+ * Entrada: estado em memória. Saída: nenhuma. Erro: armazenamento
+ * indisponível é ignorado (estado continua em memória), como antes.
+ */
+function persistNavigationOnly() {
   try {
     if (IN_SPLIT_PANE) {
-      // Navegação do segundo lado fica só na sessão dele; no estado
-      // compartilhado ele grava apenas configurações/overrides,
-      // preservando a navegação do lado principal como está no disco.
       try {
         window.sessionStorage.setItem(
           SPLIT_PANE_NAV_KEY,
           JSON.stringify(navigationSnapshot())
         );
       } catch (err) { /* sessão indisponível: navegação só em memória */ }
-      const shared = loadPersisted();
+      return;
+    }
+    const shared = loadPersisted();
+    const payload = {
+      ...navigationSnapshot(),
+      prefs: (shared.prefs && typeof shared.prefs === 'object') ? shared.prefs : state.prefs,
+      moduleOverrides: (shared.moduleOverrides && typeof shared.moduleOverrides === 'object')
+        ? shared.moduleOverrides
+        : state.moduleOverrides
+    };
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+  } catch (err) {
+    // Ignora caso storage esteja indisponível
+  }
+}
+
+function mergeSharedFresh() {
+  const shared = loadPersisted();
+  const freshPrefs = (shared.prefs && typeof shared.prefs === 'object')
+    ? mergePrefs(DEFAULT_PREFS, shared.prefs)
+    : null;
+  const mergedPrefs = freshPrefs ? { ...freshPrefs } : { ...state.prefs };
+  if (freshPrefs) {
+    for (const key of Object.keys(state.prefs)) {
+      if (JSON.stringify(state.prefs[key]) !== JSON.stringify(lastSharedSnapshot.prefs[key])) {
+        mergedPrefs[key] = state.prefs[key];
+      }
+    }
+  }
+  const freshOverrides = (shared.moduleOverrides && typeof shared.moduleOverrides === 'object')
+    ? { ...shared.moduleOverrides }
+    : null;
+  const mergedOverrides = freshOverrides ? { ...freshOverrides } : { ...state.moduleOverrides };
+  if (freshOverrides) {
+    const keys = new Set([
+      ...Object.keys(state.moduleOverrides),
+      ...Object.keys(lastSharedSnapshot.moduleOverrides)
+    ]);
+    for (const key of keys) {
+      const local = state.moduleOverrides[key];
+      const base = lastSharedSnapshot.moduleOverrides[key];
+      if (JSON.stringify(local) === JSON.stringify(base)) continue;
+      if (local === undefined) delete mergedOverrides[key];
+      else mergedOverrides[key] = local;
+    }
+  }
+  state.prefs = mergePrefs(DEFAULT_PREFS, mergedPrefs);
+  state.moduleOverrides = mergedOverrides;
+  lastSharedSnapshot = {
+    prefs: JSON.parse(JSON.stringify(state.prefs)),
+    moduleOverrides: JSON.parse(JSON.stringify(state.moduleOverrides))
+  };
+  return shared;
+}
+
+function persistSharedPrefs() {
+  try {
+    const shared = mergeSharedFresh();
+    if (IN_SPLIT_PANE) {
+      try {
+        window.sessionStorage.setItem(
+          SPLIT_PANE_NAV_KEY,
+          JSON.stringify(navigationSnapshot())
+        );
+      } catch (err) { /* sessão indisponível: navegação só em memória */ }
       const payload = {
         activeMode: shared.activeMode,
         activeModulePath: shared.activeModulePath,
@@ -603,6 +686,10 @@ function applyRemoteSharedState(shared) {
   try {
     state.prefs = nextPrefs;
     state.moduleOverrides = nextOverrides;
+    lastSharedSnapshot = {
+      prefs: JSON.parse(JSON.stringify(nextPrefs)),
+      moduleOverrides: JSON.parse(JSON.stringify(nextOverrides))
+    };
     eventBus.emit(EVENTS.PREFS_CHANGED, store.getPrefs());
   } finally {
     applyingRemotePrefs = false;
@@ -705,7 +792,7 @@ export const store = {
     } else {
       state.moduleOverrides[p] = { abbr: cleanAbbr, title: cleanTitle };
     }
-    persistNow();
+    persistSharedPrefs();
     announceSharedStateChanged();
     eventBus.emit(EVENTS.PREFS_CHANGED, this.getPrefs());
   },
@@ -714,7 +801,7 @@ export const store = {
     const p = String(modulePath || '').trim();
     if (!p || !state.moduleOverrides[p]) return;
     delete state.moduleOverrides[p];
-    persistNow();
+    persistSharedPrefs();
     announceSharedStateChanged();
     eventBus.emit(EVENTS.PREFS_CHANGED, this.getPrefs());
   },
@@ -735,13 +822,13 @@ export const store = {
     const next = normalizeMode(mode);
     if (next === state.activeMode) return;
     state.activeMode = next;
-    persistNow();
+    persistNavigationOnly();
     eventBus.emit(EVENTS.MODE_CHANGED, next);
   },
 
   updatePrefs(partial) {
     state.prefs = mergePrefs(state.prefs, partial);
-    persistNow();
+    persistSharedPrefs();
     announceSharedStateChanged();
     eventBus.emit(EVENTS.PREFS_CHANGED, this.getPrefs());
   },
@@ -810,7 +897,7 @@ export const store = {
     }
 
     if (changed) {
-      persistNow();
+      persistNavigationOnly();
     }
 
     eventBus.emit(EVENTS.SOURCES_UPDATED, {
@@ -847,7 +934,7 @@ export const store = {
   setActiveModule(modulePath) {
     if (!modulePath || modulePath === state.activeModulePath) return;
     state.activeModulePath = modulePath;
-    persistNow();
+    persistNavigationOnly();
     eventBus.emit(EVENTS.MODULE_CHANGED, this.getActiveBible());
   },
 
@@ -889,7 +976,7 @@ export const store = {
       || pickDefaultDictionary(dicts);
     if (target && target.path !== state.activeDictionaryPath) {
       state.activeDictionaryPath = target.path;
-      persistNow();
+      persistNavigationOnly();
       eventBus.emit(EVENTS.DICT_CHANGED, target);
     }
     return target;
@@ -897,15 +984,26 @@ export const store = {
 
   setActiveDictionary(modulePath, { silent = false, explicit = false } = {}) {
     if (!modulePath) return;
-    if (explicit && state.prefs.dictionaryChosenPath !== modulePath) {
+    const explicitChoice = Boolean(explicit
+      && state.prefs.dictionaryChosenPath !== modulePath);
+    if (explicitChoice) {
       // Escolha do usuário no seletor: é o recurso em que o
-      // Dicionário abre nas próximas vezes.
+      // Dicionário abre nas próximas vezes (preferência compartilhada:
+      // grava e anuncia para o outro lado na hora).
       state.prefs = { ...state.prefs, dictionaryChosenPath: modulePath };
-      if (modulePath === state.activeDictionaryPath) persistNow();
+      if (modulePath === state.activeDictionaryPath) {
+        persistSharedPrefs();
+        announceSharedStateChanged();
+      }
     }
     if (modulePath === state.activeDictionaryPath) return;
     state.activeDictionaryPath = modulePath;
-    persistNow();
+    if (explicitChoice) {
+      persistSharedPrefs();
+      announceSharedStateChanged();
+    } else {
+      persistNavigationOnly();
+    }
     if (!silent) {
       eventBus.emit(EVENTS.DICT_CHANGED, this.getActiveDictionary());
     }
@@ -928,37 +1026,39 @@ export const store = {
   setActiveCommentary(modulePath, { silent = false } = {}) {
     if (!modulePath || modulePath === state.activeCommentaryPath) return;
     state.activeCommentaryPath = modulePath;
-    persistNow();
+    persistNavigationOnly();
     if (!silent) {
       eventBus.emit(EVENTS.COMMENTARY_CHANGED, this.getActiveCommentary());
     }
   },
 
-  setLocation(book, chapter, verse = 1) {
+  setLocation(book, chapter, verse = 1, { source = '' } = {}) {
     const nextBook = Number(book) || 1;
     const nextChapter = Number(chapter) || 1;
     const nextVerse = Number(verse) > 0 ? Math.trunc(Number(verse)) : 1;
     state.book = nextBook;
     state.chapter = nextChapter;
     state.verse = nextVerse;
-    persistNow();
+    persistNavigationOnly();
     eventBus.emit(EVENTS.LOCATION_CHANGED, {
       book: nextBook,
       chapter: nextChapter,
-      verse: nextVerse
+      verse: nextVerse,
+      source
     });
   },
 
-  setActiveVerse(verse, { silent = false } = {}) {
+  setActiveVerse(verse, { silent = false, source = '' } = {}) {
     const nextVerse = Number(verse) > 0 ? Math.trunc(Number(verse)) : 1;
     if (nextVerse === state.verse) return;
     state.verse = nextVerse;
-    persistNow();
+    persistNavigationOnly();
     if (!silent) {
       eventBus.emit(EVENTS.VERSE_CHANGED, {
         book: state.book,
         chapter: state.chapter,
-        verse: nextVerse
+        verse: nextVerse,
+        source
       });
     }
   },

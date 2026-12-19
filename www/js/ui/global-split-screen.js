@@ -62,7 +62,10 @@ let ratio = 0.5;
 let frameLoadedOnce = false;
 let paneSplitState = { active: false, swapped: false, syncLocked: false };
 let syncLocked = false;
-let suppressNextSyncUntil = 0;
+let splitInitialized = false;
+let emittingSyntheticResize = false;
+let dragRafId = 0;
+let pendingDragRatio = null;
 
 function loadSyncLock() {
   try { syncLocked = window.localStorage.getItem(SYNC_LOCK_KEY) === '1'; }
@@ -107,9 +110,10 @@ function refreshSyncButton() {
 
 /**
  * N27 — envia a passagem ao outro lado quando o cadeado está ligado.
- * Anti-loop: quem acabou de receber uma passagem sincronizada fica
- * 400 ms sem reenviar (suppressNextSyncUntil), então os dois lados
- * nunca ficam se respondendo.
+ * Anti-loop por origem explícita: a passagem recebida é aplicada com
+ * `source: 'split-sync'` no evento de estado (app.js/store.js) e esse
+ * caminho nunca reenvia — sem janela fixa de tempo que também
+ * bloquearia uma navegação legítima logo depois de receber.
  */
 export function broadcastSplitPassage({ book, chapter, verse } = {}) {
   const b = Number(book) || 0; const c = Number(chapter) || 0;
@@ -117,7 +121,6 @@ export function broadcastSplitPassage({ book, chapter, verse } = {}) {
   if (!b || !c) return false;
   if (!isSplitSyncLocked()) return false;
   if (!active && !isInsideSplitPane()) return false;
-  if (Date.now() < suppressNextSyncUntil) return false;
   const message = { type: 'eb-split-sync-passage', book: b, chapter: c, verse: v, ts: Date.now() };
   try {
     if (isInsideSplitPane()) {
@@ -138,9 +141,8 @@ function receiveSplitPassage(data) {
   const chapter = Number(data.chapter) || 0;
   const verse = Number(data.verse) > 0 ? Number(data.verse) : 1;
   if (!book || !chapter) return;
-  suppressNextSyncUntil = Date.now() + 400;
   window.dispatchEvent(new CustomEvent('app:split-sync-passage', {
-    detail: { book, chapter, verse }
+    detail: { book, chapter, verse, source: 'split-sync' }
   }));
 }
 
@@ -241,7 +243,14 @@ function clearOverlayClamps() {
 
 let overlayObserver = null;
 function watchOverlays() {
-  if (overlayObserver || typeof MutationObserver === 'undefined') return;
+  // Observer de subtree só enquanto a divisão está ativa: fora dela
+  // ele só gastava CPU a cada mutação do aplicativo inteiro.
+  if (typeof MutationObserver === 'undefined') return;
+  if (!active) {
+    if (overlayObserver) { overlayObserver.disconnect(); overlayObserver = null; }
+    return;
+  }
+  if (overlayObserver) return;
   overlayObserver = new MutationObserver(() => clampOverlaysToPanel());
   overlayObserver.observe(document.body, { childList: true, subtree: true });
 }
@@ -318,8 +327,17 @@ function applyLayout() {
   document.body.classList.toggle('eb-split-portrait', active && isPortrait());
   document.body.classList.toggle('eb-split-landscape', active && !isPortrait());
   document.body.classList.toggle('eb-split-swapped', active && swapped);
-  // Quem mede a tela (mapas, leitor, editores) precisa saber do novo tamanho.
-  window.dispatchEvent(new Event('resize'));
+  watchOverlays();
+  // Quem mede a tela (mapas, leitor, editores) precisa saber do novo
+  // tamanho. A guarda impede o nosso próprio listener de resize de
+  // reagendar applyLayout() — era um loop infinito de 60 ms (~16×/s)
+  // enquanto a divisão estava ativa.
+  emittingSyntheticResize = true;
+  try {
+    window.dispatchEvent(new Event('resize'));
+  } finally {
+    emittingSyntheticResize = false;
+  }
 }
 
 function ensureFrame() {
@@ -395,12 +413,25 @@ function ensureDivider() {
     if (!total) return;
     // ratio é o tamanho do painel principal; se os lados estão trocados,
     // o painel principal é o segundo, então inverte.
-    ratio = clampRatio(swapped ? 1 - pos / total : pos / total);
-    applyLayout();
+    pendingDragRatio = clampRatio(swapped ? 1 - pos / total : pos / total);
+    if (dragRafId) return;
+    dragRafId = window.requestAnimationFrame(() => {
+      dragRafId = 0;
+      if (pendingDragRatio === null) return;
+      ratio = pendingDragRatio;
+      pendingDragRatio = null;
+      applyLayout();
+    });
   });
   const endDrag = (ev) => {
     if (!drag || ev.pointerId !== drag.pointerId) return;
     drag = null;
+    if (dragRafId) { window.cancelAnimationFrame(dragRafId); dragRafId = 0; }
+    if (pendingDragRatio !== null) {
+      ratio = pendingDragRatio;
+      pendingDragRatio = null;
+      applyLayout();
+    }
     saveRatio();
   };
   dividerEl.addEventListener('pointerup', endDrag);
@@ -427,6 +458,8 @@ export function isSplitActive() {
 
 export function initGlobalSplitScreen() {
   if (typeof document === 'undefined') return;
+  if (splitInitialized) return;
+  splitInitialized = true;
 
   if (isInsideSplitPane()) {
     // Segundo lado: sem dividir de novo (nada de divisão dentro da
@@ -461,11 +494,10 @@ export function initGlobalSplitScreen() {
 
   loadRatio();
   loadSyncLock();
-  watchOverlays();
 
   let resizeTimer = 0;
   window.addEventListener('resize', () => {
-    if (!active) return;
+    if (!active || emittingSyntheticResize) return;
     window.clearTimeout(resizeTimer);
     resizeTimer = window.setTimeout(applyLayout, 60);
   });

@@ -346,6 +346,12 @@ function markActiveWorkspace(ws) {
   }
   currentWorkspace = ws;
   setActiveWorkspace(ws);
+  // A bandeira do Estudo é compartilhada (localStorage): o 2.º painel
+  // não pode gravar/apagar a bandeira do painel principal.
+  if (isInSplitPane()) {
+    syncWorkspaceTab(ws, { activate: true, subtitle: getWorkspaceTabSubtitle(ws) });
+    return;
+  }
   try {
     if (ws === 'exegesis') {
       window.localStorage.setItem(EXEGESIS_WS_FLAG_KEY, '1');
@@ -2759,6 +2765,7 @@ function bindStateEvents() {
   // passagem neste lado vai ao outro (anti-loop no módulo da divisão);
   // passagem recebida atualiza a tela ativa sem trocar de aplicação.
   const broadcastPassageIfLocked = (loc) => {
+    if (loc && loc.source === 'split-sync') return;
     if (!isSplitSyncLocked()) return;
     broadcastSplitPassage({
       book: (loc && loc.book) || store.getState().book,
@@ -2781,13 +2788,22 @@ function bindStateEvents() {
     const cur = store.getState();
     const sameChapter = cur.book === book && cur.chapter === chapter;
     if (sameChapter && cur.verse === verse) return;
-    // Bíblia/Comentário: setLocation já redesenha pelo ouvinte acima.
+    if (sameChapter) {
+      // Mesmo capítulo: só o versículo muda — sem redesenhar o
+      // capítulo inteiro via SQLite a cada versículo sincronizado.
+      store.setActiveVerse(verse, { source: 'split-sync' });
+      if (store.getActiveMode() === 'bible'
+        && !['exegesis', 'visual_studio'].includes(currentWorkspace)) {
+        highlightAndScrollToVerse(verse, true);
+      }
+      return;
+    }
+    // Capítulo novo: Bíblia/Comentário redesenham pelo ouvinte acima.
     // Exegese/Estúdio Visual guardam passagem própria: reabrem a mesma
     // aplicação (memória restaurada) só quando o capítulo muda, para
     // não destruir rolagem/estado a cada versículo. Mapas e demais
     // áreas só atualizam a passagem guardada, sem trocar de tela.
-    store.setLocation(book, chapter, verse);
-    if (sameChapter) return;
+    store.setLocation(book, chapter, verse, { source: 'split-sync' });
     if (currentWorkspace === 'exegesis') {
       openExegesisDialog({ book, chapter, verse, restoreMemory: true });
     } else if (currentWorkspace === 'visual_studio') {
