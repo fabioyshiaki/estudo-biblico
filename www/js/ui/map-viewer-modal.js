@@ -82,6 +82,9 @@ import {
   saveMapUiPrefs
 } from '../formats/map-service.js';
 import { LEAFLET_FALLBACK_CSS, LEAFLET_FALLBACK_JS, escapeHtml, stripHtmlToPlainText, formatCleanOverlayAttribution, normalizeAscii, getModuleDisplayName, formatCoord, shortFolderHint, ensureLeafletLoaded } from './map-engine-controller.js';
+import { createMapPinsLayer } from './map-pins-layer.js';
+import { createMapStreetViewController } from './map-streetview-controller.js';
+import { createMapDrawersView } from './map-drawers-view.js';
 
 const MAP_LIST_PAGE_SIZE = 120;
 // "Todas as possibilidades" (Camadas): teto de pinos alternativos desenhados
@@ -273,6 +276,197 @@ export function openMapViewerModal({
 
   let isClosed = false;
   let keyHandler = null;
+
+  // Host das camadas extraídas dos Mapas (lote A25c): getters/setters
+  // sobre as mesmas variáveis e ajudantes por referência; pinos, Street
+  // View e gavetas vivem em módulos próprios, comportamento intacto.
+  const mapHost = {
+    get allPlaces() { return allPlaces; }, set allPlaces(v) { allPlaces = v; },
+    get uiPrefs() { return uiPrefs; }, set uiPrefs(v) { uiPrefs = v; },
+    get dirPath() { return dirPath; }, set dirPath(v) { dirPath = v; },
+    get modules() { return modules; }, set modules(v) { modules = v; },
+    get photoModules() { return photoModules; }, set photoModules(v) { photoModules = v; },
+    get focusedPlacePhotoCount() { return focusedPlacePhotoCount; }, set focusedPlacePhotoCount(v) { focusedPlacePhotoCount = v; },
+    get focusedPlaceAerialCount() { return focusedPlaceAerialCount; }, set focusedPlaceAerialCount(v) { focusedPlaceAerialCount = v; },
+    get activeModulePath() { return activeModulePath; }, set activeModulePath(v) { activeModulePath = v; },
+    get activeIndex() { return activeIndex; }, set activeIndex(v) { activeIndex = v; },
+    get currentOverlayEntry() { return currentOverlayEntry; }, set currentOverlayEntry(v) { currentOverlayEntry = v; },
+    get overlaySeq() { return overlaySeq; }, set overlaySeq(v) { overlaySeq = v; },
+    get overlayExplicitlyCleared() { return overlayExplicitlyCleared; }, set overlayExplicitlyCleared(v) { overlayExplicitlyCleared = v; },
+    get recommendedMaps() { return recommendedMaps; }, set recommendedMaps(v) { recommendedMaps = v; },
+    get verseBasePins() { return verseBasePins; }, set verseBasePins(v) { verseBasePins = v; },
+    get activePins() { return activePins; }, set activePins(v) { activePins = v; },
+    get focusedPin() { return focusedPin; }, set focusedPin(v) { focusedPin = v; },
+    get pinScopeMode() { return pinScopeMode; }, set pinScopeMode(v) { pinScopeMode = v; },
+    get scopeBook() { return scopeBook; }, set scopeBook(v) { scopeBook = v; },
+    get scopeChapter() { return scopeChapter; }, set scopeChapter(v) { scopeChapter = v; },
+    get openDrawer() { return openDrawer; }, set openDrawer(v) { openDrawer = v; },
+    get activeTopMenu() { return activeTopMenu; }, set activeTopMenu(v) { activeTopMenu = v; },
+    get showLayersPopover() { return showLayersPopover; }, set showLayersPopover(v) { showLayersPopover = v; },
+    get infoCardMode() { return infoCardMode; }, set infoCardMode(v) { infoCardMode = v; },
+    get viewMode() { return viewMode; }, set viewMode(v) { viewMode = v; },
+    get placeFilterText() { return placeFilterText; }, set placeFilterText(v) { placeFilterText = v; },
+    get placesDrawerMode() { return placesDrawerMode; }, set placesDrawerMode(v) { placesDrawerMode = v; },
+    get atlasBookFilter() { return atlasBookFilter; }, set atlasBookFilter(v) { atlasBookFilter = v; },
+    get atlasBaseCache() { return atlasBaseCache; }, set atlasBaseCache(v) { atlasBaseCache = v; },
+    get showAllPossibilities() { return showAllPossibilities; }, set showAllPossibilities(v) { showAllPossibilities = v; },
+    get altTruncationNoticeKey() { return altTruncationNoticeKey; }, set altTruncationNoticeKey(v) { altTruncationNoticeKey = v; },
+    get placeTypeFilter() { return placeTypeFilter; }, set placeTypeFilter(v) { placeTypeFilter = v; },
+    get placeLetterFilter() { return placeLetterFilter; }, set placeLetterFilter(v) { placeLetterFilter = v; },
+    get placeTypeBarScrollLeft() { return placeTypeBarScrollLeft; }, set placeTypeBarScrollLeft(v) { placeTypeBarScrollLeft = v; },
+    get placeLetterBarScrollLeft() { return placeLetterBarScrollLeft; }, set placeLetterBarScrollLeft(v) { placeLetterBarScrollLeft = v; },
+    get mapFilterText() { return mapFilterText; }, set mapFilterText(v) { mapFilterText = v; },
+    get visibleMapListLimit() { return visibleMapListLimit; }, set visibleMapListLimit(v) { visibleMapListLimit = v; },
+    get visiblePlacesLimit() { return visiblePlacesLimit; }, set visiblePlacesLimit(v) { visiblePlacesLimit = v; },
+    get globalSearchResults() { return globalSearchResults; }, set globalSearchResults(v) { globalSearchResults = v; },
+    get selectedAtlasFilter() { return selectedAtlasFilter; }, set selectedAtlasFilter(v) { selectedAtlasFilter = v; },
+    get atlasLoadSeq() { return atlasLoadSeq; }, set atlasLoadSeq(v) { atlasLoadSeq = v; },
+    get atlasLoading() { return atlasLoading; }, set atlasLoading(v) { atlasLoading = v; },
+    get autoSwitchedToImage() { return autoSwitchedToImage; }, set autoSwitchedToImage(v) { autoSwitchedToImage = v; },
+    get focusedRelations() { return focusedRelations; }, set focusedRelations(v) { focusedRelations = v; },
+    get showAllPlaceEvents() { return showAllPlaceEvents; }, set showAllPlaceEvents(v) { showAllPlaceEvents = v; },
+    get showAllPlacePeople() { return showAllPlacePeople; }, set showAllPlacePeople(v) { showAllPlacePeople = v; },
+    get placeRelationsSeq() { return placeRelationsSeq; }, set placeRelationsSeq(v) { placeRelationsSeq = v; },
+    get leafletMap() { return leafletMap; }, set leafletMap(v) { leafletMap = v; },
+    get baseTileLayer() { return baseTileLayer; }, set baseTileLayer(v) { baseTileLayer = v; },
+    get baseOverlayTileLayer() { return baseOverlayTileLayer; }, set baseOverlayTileLayer(v) { baseOverlayTileLayer = v; },
+    get imageOverlayLayer() { return imageOverlayLayer; }, set imageOverlayLayer(v) { imageOverlayLayer = v; },
+    get activePinsLayer() { return activePinsLayer; }, set activePinsLayer(v) { activePinsLayer = v; },
+    get altPinsLayer() { return altPinsLayer; }, set altPinsLayer(v) { altPinsLayer = v; },
+    get allPinsLayer() { return allPinsLayer; }, set allPinsLayer(v) { allPinsLayer = v; },
+    get pinLabelEntries() { return pinLabelEntries; }, set pinLabelEntries(v) { pinLabelEntries = v; },
+    get leafletUnavailable() { return leafletUnavailable; }, set leafletUnavailable(v) { leafletUnavailable = v; },
+    get restoredCameraLock() { return restoredCameraLock; }, set restoredCameraLock(v) { restoredCameraLock = v; },
+    get googleEngine() { return googleEngine; }, set googleEngine(v) { googleEngine = v; },
+    get googleActive() { return googleActive; }, set googleActive(v) { googleActive = v; },
+    get googleActivating() { return googleActivating; }, set googleActivating(v) { googleActivating = v; },
+    get streetViewActive() { return streetViewActive; }, set streetViewActive(v) { streetViewActive = v; },
+    get streetViewReturnState() { return streetViewReturnState; }, set streetViewReturnState(v) { streetViewReturnState = v; },
+    get googleRouteCard() { return googleRouteCard; }, set googleRouteCard(v) { googleRouteCard = v; },
+    get unregisterBackInterceptor() { return unregisterBackInterceptor; }, set unregisterBackInterceptor(v) { unregisterBackInterceptor = v; },
+    get rawZoom() { return rawZoom; }, set rawZoom(v) { rawZoom = v; },
+    get rawPanX() { return rawPanX; }, set rawPanX(v) { rawPanX = v; },
+    get rawPanY() { return rawPanY; }, set rawPanY(v) { rawPanY = v; },
+    get isClosed() { return isClosed; }, set isClosed(v) { isClosed = v; },
+    get keyHandler() { return keyHandler; }, set keyHandler(v) { keyHandler = v; },
+    get root() { return root; },
+    get hasExplicitTarget() { return hasExplicitTarget; },
+    get savedMem() { return savedMem; },
+    get savedLat() { return savedLat; },
+    get savedLng() { return savedLng; },
+    get savedZoom() { return savedZoom; },
+    get hasSavedCamera() { return hasSavedCamera; },
+    get savedOverlayTarget() { return savedOverlayTarget; },
+    get savedOverlayCleared() { return savedOverlayCleared; },
+    get restoredPlaceName() { return restoredPlaceName; },
+    get savedPrefs() { return savedPrefs; },
+    get defaultJerusalem() { return defaultJerusalem; },
+    get restoredPlaceObj() { return restoredPlaceObj; },
+    get enrichedInitial() { return enrichedInitial; },
+    get RECOMMENDED_ATLAS_VALUE() { return RECOMMENDED_ATLAS_VALUE; },
+    get toolsCtrl() { return toolsCtrl; },
+    get routesCtrl() { return routesCtrl; },
+    get mapsOverflowProvider() { return mapsOverflowProvider; },
+    get markerInfo() { return markerInfo; },
+    get initialPlace() { return initialPlace; },
+    get initialModulePath() { return initialModulePath; },
+    get initialDrawer() { return initialDrawer; },
+    get initialRouteId() { return initialRouteId; },
+    get docked() { return docked; },
+    get restoreMemory() { return restoreMemory; },
+    get onMapsDirectoryChanged() { return onMapsDirectoryChanged; },
+    get onOpenPhotos() { return onOpenPhotos; },
+    get onOpenPerson() { return onOpenPerson; },
+    get onOpenEvent() { return onOpenEvent; },
+    get onOpenPlaceEvents() { return onOpenPlaceEvents; },
+    get onNavigateBible() { return onNavigateBible; },
+    getTopMenuHost,
+    closeTopDropdowns,
+    persistMapState,
+    getActiveRoutesBadgeCount,
+    getSecondaryBoxLabel,
+    toggleAreaDropdown,
+    openCompactMapsDropdown,
+    toggleSecondaryDropdown,
+    syncUnifiedTopbar,
+    syncRulerButtonState,
+    destroyMapInstance,
+    cleanupAndClose,
+    openPhotosFromMap,
+    openPhotosForFocusedPin,
+    getPlaceRelationKey,
+    loadFocusedPinRelations,
+    applyPinScope,
+    focusPlaceOnMap,
+    getActiveBaseLayerConfig,
+    refreshFocusedPinPhotoCount,
+    isGoogleBaseLayer,
+    currentCamera,
+    atlasBaseEntries,
+    atlasFilteredPlaces,
+    syncGoogleOverlay,
+    showGoogleHost,
+    activateGoogleEngine,
+    fallbackFromGoogle,
+    deactivateGoogleEngine,
+    applyBaseLayerToLeaflet,
+    applyOverlayToLeaflet,
+    focusMapOnPinsAndOverlay,
+    clearOverlay,
+    applyRawTransform,
+    setRawZoom,
+    resetRawTransform,
+    renderRawImageStage,
+    syncViewMode,
+    loadOverlayEntry,
+    initLeafletEngine,
+    hydratePlacesMetadata,
+    reloadModules,
+    get MAP_LIST_PAGE_SIZE() { return MAP_LIST_PAGE_SIZE; },
+    get ALT_PIN_LIMIT() { return ALT_PIN_LIMIT; },
+    get ALT_PREF_KEY() { return ALT_PREF_KEY; },
+    get activeMapViewerClose() { return activeMapViewerClose; }, set activeMapViewerClose(v) { activeMapViewerClose = v; },
+    get closeMapViewerModal() { return closeMapViewerModal; },
+    get openMapViewerModal() { return openMapViewerModal; },
+    get renderShell() { return renderShell; },
+    alternativeCandidatesOf: (...args) => alternativeCandidatesOf(...args),
+    collectAlternativePins: (...args) => collectAlternativePins(...args),
+    alternativePinTitle: (...args) => alternativePinTitle(...args),
+    maybeWarnAlternativeTruncation: (...args) => maybeWarnAlternativeTruncation(...args),
+    openAlternativePlace: (...args) => openAlternativePlace(...args),
+    setShowAllPossibilities: (...args) => setShowAllPossibilities(...args),
+    syncGooglePins: (...args) => syncGooglePins(...args),
+    createPinIcon: (...args) => createPinIcon(...args),
+    createAlternativePinIcon: (...args) => createAlternativePinIcon(...args),
+    bindPinNameLabel: (...args) => bindPinNameLabel(...args),
+    dropPinNameLabels: (...args) => dropPinNameLabels(...args),
+    refreshPinLabels: (...args) => refreshPinLabels(...args),
+    renderAlternativePinsOnLeaflet: (...args) => renderAlternativePinsOnLeaflet(...args),
+    renderActivePinsOnLeaflet: (...args) => renderActivePinsOnLeaflet(...args),
+    renderAllPlacesLayer: (...args) => renderAllPlacesLayer(...args),
+    renderGoogleRouteCard: (...args) => renderGoogleRouteCard(...args),
+    clearGoogleRoute: (...args) => clearGoogleRoute(...args),
+    captureStreetViewReturnState: (...args) => captureStreetViewReturnState(...args),
+    syncStreetViewUi: (...args) => syncStreetViewUi(...args),
+    restoreAfterStreetView: (...args) => restoreAfterStreetView(...args),
+    enterStreetView: (...args) => enterStreetView(...args),
+    exitStreetView: (...args) => exitStreetView(...args),
+    handleStreetViewChanged: (...args) => handleStreetViewChanged(...args),
+    updateHeader: (...args) => updateHeader(...args),
+    renderVerseStrip: (...args) => renderVerseStrip(...args),
+    renderDrawer: (...args) => renderDrawer(...args),
+    renderDrawersAndResize: (...args) => renderDrawersAndResize(...args),
+    renderLayersPopover: (...args) => renderLayersPopover(...args),
+    syncOpacityBar: (...args) => syncOpacityBar(...args),
+    updateAttributionBar: (...args) => updateAttributionBar(...args),
+    renderInfoCard: (...args) => renderInfoCard(...args),
+  };
+  const mapPinsLayer = createMapPinsLayer(mapHost);
+  const { alternativeCandidatesOf, collectAlternativePins, alternativePinTitle, maybeWarnAlternativeTruncation, openAlternativePlace, setShowAllPossibilities, syncGooglePins, createPinIcon, createAlternativePinIcon, bindPinNameLabel, dropPinNameLabels, refreshPinLabels, renderAlternativePinsOnLeaflet, renderActivePinsOnLeaflet, renderAllPlacesLayer } = mapPinsLayer;
+  const mapStreetViewController = createMapStreetViewController(mapHost);
+  const { renderGoogleRouteCard, clearGoogleRoute, captureStreetViewReturnState, syncStreetViewUi, restoreAfterStreetView, enterStreetView, exitStreetView, handleStreetViewChanged } = mapStreetViewController;
+  const mapDrawersView = createMapDrawersView(mapHost);
+  const { updateHeader, renderVerseStrip, renderDrawer, renderDrawersAndResize, renderLayersPopover, syncOpacityBar, updateAttributionBar, renderInfoCard } = mapDrawersView;
 
   function getTopMenuHost() {
     return document.getElementById('map-top-menu-host');
@@ -1080,152 +1274,14 @@ export function openMapViewerModal({
   // são camadas Leaflet (OSM/Esri/DARE) e não coexistem neste motor — o
   // cartão nomeia a origem para não confundir as duas.
 
-  function renderGoogleRouteCard() {
-    const card = document.getElementById('map-google-route-card');
-    if (!card) return;
-    if (!googleRouteCard || !googleActive || viewMode !== 'geo') {
-      card.classList.add('hidden');
-      card.innerHTML = '';
-      return;
-    }
-    const r = googleRouteCard;
-    const linhaModo = (rotulo, dados, erro) => {
-      if (dados) {
-        return `<div class="map-route-card-mode"><span>${rotulo}</span>`
-          + `<strong>${escapeHtml(dados.distanciaTexto || '')}</strong>`
-          + `<span>${escapeHtml(dados.duracaoTexto || '')}</span></div>`;
-      }
-      return erro
-        ? `<div class="map-route-card-mode is-error"><span>${rotulo}</span><span>${escapeHtml(erro)}</span></div>`
-        : '';
-    };
-    const resumoRecolhido = r.aPe
-      ? `a pé ${r.aPe.distanciaTexto}`
-      : (r.deCarro ? `de carro ${r.deCarro.distanciaTexto}` : '');
-    card.classList.remove('hidden');
-    card.classList.toggle('is-collapsed', Boolean(r.recolhido));
-    card.innerHTML = `
-      <div class="map-route-card-head">
-        <span class="map-route-card-swatch" aria-hidden="true"></span>
-        <strong>Rota atual (Google Maps)</strong>
-        <button type="button" class="map-route-card-btn" id="map-route-card-toggle"
-          aria-expanded="${r.recolhido ? 'false' : 'true'}"
-          aria-label="${r.recolhido ? 'Expandir detalhes da rota' : 'Recolher detalhes da rota'}"
-          title="${r.recolhido ? 'Expandir' : 'Recolher'}">${r.recolhido ? 'Expandir' : 'Recolher'}</button>
-        <button type="button" class="map-route-card-btn is-clear" id="map-route-card-clear"
-          aria-label="Limpar rota atual do mapa" title="Remover a linha e este cartão">Limpar rota</button>
-      </div>
-      <div class="map-route-card-path">${escapeHtml(r.origem)} &rarr; ${escapeHtml(r.destino)}${r.recolhido && resumoRecolhido ? ` <span class="map-route-card-summary">(${escapeHtml(resumoRecolhido)})</span>` : ''}</div>
-      ${r.recolhido ? '' : `<div class="map-route-card-modes">${linhaModo('A pé', r.aPe, r.erroAPe)}${linhaModo('De carro', r.deCarro, r.erroDeCarro)}</div>`}
-    `;
-    card.querySelector('#map-route-card-toggle')?.addEventListener('click', () => {
-      if (!googleRouteCard) return;
-      googleRouteCard.recolhido = !googleRouteCard.recolhido;
-      renderGoogleRouteCard();
-    });
-    card.querySelector('#map-route-card-clear')?.addEventListener('click', () => {
-      clearGoogleRoute();
-    });
-  }
-
   // Remove linha + cartão juntos; idempotente. Usado pelo botão Limpar rota,
   // pela troca para motor Leaflet, pelo fallback e pelo fechamento.
-  function clearGoogleRoute() {
-    const had = Boolean(googleRouteCard);
-    googleRouteCard = null;
-    if (googleEngine) {
-      try { googleEngine.clearDirections(); } catch (err) { /* noop */ }
-    }
-    renderGoogleRouteCard();
-    return had;
-  }
-
   // -- Street View: entrar/sair sem perder o mapa ---------------------------
-
-  function captureStreetViewReturnState() {
-    streetViewReturnState = {
-      camera: currentCamera(),
-      pinName: focusedPin ? focusedPin.name : '',
-      baseLayerId: uiPrefs.baseLayerId
-    };
-  }
-
-  function syncStreetViewUi() {
-    const mainArea = document.getElementById('map-main-area');
-    if (mainArea) mainArea.classList.toggle('is-streetview', streetViewActive);
-    const backBtn = document.getElementById('map-streetview-back');
-    if (backBtn) backBtn.classList.toggle('hidden', !streetViewActive);
-    syncOpacityBar();
-  }
-
-  function restoreAfterStreetView() {
-    const saved = streetViewReturnState;
-    streetViewReturnState = null;
-    if (googleEngine) {
-      if (saved && saved.camera) {
-        googleEngine.setView(saved.camera.lat, saved.camera.lng, saved.camera.zoom || 6);
-      }
-      googleEngine.setFocusedPin(saved && saved.pinName ? saved.pinName : (focusedPin ? focusedPin.name : ''));
-      googleEngine.resize();
-    }
-    syncOpacityBar();
-    if (infoCardMode) renderInfoCard();
-    persistMapState();
-  }
-
-  function enterStreetView() {
-    if (!googleEngine || !focusedPin || streetViewActive) return;
-    captureStreetViewReturnState();
-    closeTopDropdowns();
-    showLayersPopover = false;
-    renderLayersPopover();
-    openDrawer = '';
-    renderDrawer();
-    const res = googleEngine.openStreetView(focusedPin.lat, focusedPin.lng);
-    if (res && res.ok === false) {
-      streetViewActive = false;
-      streetViewReturnState = null;
-      syncStreetViewUi();
-      eventBus.emit(EVENTS.TOAST, res.reason || 'Street View indisponível aqui.');
-      return;
-    }
-    streetViewActive = true;
-    syncStreetViewUi();
-  }
 
   // Sai do panorama para o mapa (botão, Escape ou Voltar do Android),
   // restaurando câmera/pino/camada de antes de entrar. Idempotente.
-  function exitStreetView() {
-    if (!streetViewActive && !(googleEngine && googleEngine.isStreetViewOpen())) return false;
-    streetViewActive = false;
-    if (googleEngine) googleEngine.closeStreetView();
-    syncStreetViewUi();
-    restoreAfterStreetView();
-    return true;
-  }
-
   // Entrada pelo pegman ou saída pela seta nativa do Google também passam
   // por aqui (ouvinte visible_changed do motor), com a mesma restauração.
-  function handleStreetViewChanged(visible) {
-    if (isClosed) return;
-    if (visible) {
-      if (streetViewActive) return;
-      captureStreetViewReturnState();
-      closeTopDropdowns();
-      showLayersPopover = false;
-      renderLayersPopover();
-      openDrawer = '';
-      renderDrawer();
-      streetViewActive = true;
-      syncStreetViewUi();
-      return;
-    }
-    if (!streetViewActive) return;
-    streetViewActive = false;
-    syncStreetViewUi();
-    restoreAfterStreetView();
-  }
-
   // Voltar do Android dentro do Street View só sai do panorama.
   unregisterBackInterceptor = registerAndroidBackInterceptor(() => {
     if (!streetViewActive) return false;
@@ -1542,1164 +1598,6 @@ function renderShell() {
     }
   }
 
-  function updateHeader() {
-    const titleEl = document.getElementById('map-hdr-title');
-    const subEl = document.getElementById('map-hdr-sub');
-    const photosBtn = document.getElementById('map-btn-photos');
-    const routesBtn = document.getElementById('map-btn-routes');
-    const placesBtn = document.getElementById('map-btn-places');
-    const idxBtn = document.getElementById('map-btn-index');
-    const dirBtn = document.getElementById('map-btn-folder');
-    const cleanOverlayTitle = currentOverlayEntry ? stripHtmlToPlainText(currentOverlayEntry.title) : '';
-    const rSum = routesCtrl.getActiveSummary();
-    const activeBadgeCount = getActiveRoutesBadgeCount();
-
-    if (titleEl) {
-      if (pinScopeMode === 'book') {
-        titleEl.textContent = `${getBookName(scopeBook)} (${activePins.length} locais)`;
-      } else if (pinScopeMode === 'chapter') {
-        titleEl.textContent = `${formatReference(scopeBook, scopeChapter)} (${activePins.length} locais)`;
-      } else if (focusedPin && focusedPin.name) {
-        titleEl.textContent = focusedPin.name;
-      } else if (cleanOverlayTitle) {
-        titleEl.textContent = cleanOverlayTitle;
-      } else {
-        titleEl.textContent = 'Mapas Bíblicos';
-      }
-    }
-
-    const stripEl = document.getElementById('map-context-strip');
-    if (stripEl) {
-      const place = focusedPin && focusedPin.name ? focusedPin.name : (titleEl ? titleEl.textContent : 'Mapas');
-      const ref = markerInfo && markerInfo.book ? formatReference(markerInfo.book, markerInfo.chapter || 1, markerInfo.verse || 1) : '';
-      stripEl.textContent = `${place}${ref ? ` · ${ref}` : ''} · ${activePins.length} ${activePins.length === 1 ? 'local' : 'locais'} no mapa. Sem rede, o desenho pode não carregar; pinos e fichas continuam.`;
-    }
-    if (subEl) {
-      const parts = [];
-      if (markerInfo && markerInfo.book && pinScopeMode === 'verse') {
-        parts.push(formatReference(markerInfo.book, markerInfo.chapter, markerInfo.verse));
-      }
-      if (focusedPin && focusedPin.featureType) {
-        const ft = getFeatureTypeMeta(focusedPin.featureType);
-        if (ft && ft.label) parts.push(ft.label);
-      }
-      if (rSum.activeJourneyCount > 0) {
-        parts.push(`${rSum.activeJourneyCount} ${rSum.activeJourneyCount === 1 ? 'rota bíblica' : 'rotas bíblicas'}`);
-      }
-      if (cleanOverlayTitle) {
-        parts.push(cleanOverlayTitle);
-      } else if (modules.length) {
-        parts.push(`${modules.length} atlas disponíveis`);
-      } else if (!parts.length) {
-        parts.push('Mapa base OpenStreetMap');
-      }
-      subEl.textContent = parts.join(' • ');
-    }
-
-    if (photosBtn) {
-      const totalPhotosHere = focusedPlacePhotoCount + focusedPlaceAerialCount;
-      photosBtn.classList.remove('hidden');
-      photosBtn.innerHTML = `${renderUiIcon('photos', { size: 15 })}<span>${totalPhotosHere > 0 ? `Fotos (${totalPhotosHere})` : 'Fotos'}</span>`;
-    }
-    if (routesBtn) {
-      routesBtn.innerHTML = `${renderUiIcon('maps', { size: 15 })}<span>${activeBadgeCount > 0 ? `Rotas (${activeBadgeCount})` : 'Rotas'}</span>`;
-      routesBtn.classList.toggle('is-active', openDrawer === 'routes');
-    }
-    if (placesBtn) placesBtn.classList.toggle('is-active', openDrawer === 'places');
-    if (idxBtn) idxBtn.classList.toggle('is-active', openDrawer === 'maps');
-    if (dirBtn) dirBtn.classList.toggle('is-active', openDrawer === 'folder');
-    syncRulerButtonState();
-    syncUnifiedTopbar();
-  }
-
-  function renderVerseStrip() {
-    const strip = document.getElementById('map-verse-strip');
-    if (!strip) return;
-
-    // No modo encaixado, Camada / Locais ficam nos três pontos e Mapas na 2ª caixa (sem poluir o mapa)
-    if (docked) {
-      strip.classList.add('hidden');
-      strip.innerHTML = '';
-      syncUnifiedTopbar();
-      return;
-    }
-
-    const hasMarkerBook = Boolean(markerInfo && markerInfo.book);
-    const booksStats = getBooksWithPlaceCounts();
-    const bookOptionsHtml = booksStats.map((bItem) => {
-      const bName = getBookName(bItem.book) || `Livro ${bItem.book}`;
-      const countTxt = bItem.count > 0 ? ` (${bItem.count})` : ' (sem locais)';
-      return `<option value="${bItem.book}"${bItem.book === scopeBook ? ' selected' : ''}>${escapeHtml(bName)}${escapeHtml(countTxt)}</option>`;
-    }).join('');
-
-    const scopeRowHtml = `
-      <div class="map-verse-row">
-        <span class="map-verse-tag">Camada:</span>
-        <button type="button" class="map-rec-chip${pinScopeMode === 'verse' ? ' is-active' : ''}" data-scope-mode="verse">
-          ${hasMarkerBook ? escapeHtml(formatReference(markerInfo.book, markerInfo.chapter, markerInfo.verse)) : 'Local'}
-        </button>
-        ${hasMarkerBook ? `
-          <button type="button" class="map-rec-chip${pinScopeMode === 'chapter' ? ' is-active' : ''}" data-scope-mode="chapter">
-            Capítulo ${markerInfo.chapter}
-          </button>
-        ` : ''}
-        <button type="button" class="map-rec-chip${pinScopeMode === 'book' ? ' is-active' : ''}" data-scope-mode="book">
-          Por Livro
-        </button>
-        ${pinScopeMode === 'book' ? `
-          <select class="map-scope-select" id="map-scope-book-select" aria-label="Escolher livro bíblico">
-            ${bookOptionsHtml}
-          </select>
-        ` : ''}
-      </div>
-    `;
-
-    const shownPins = activePins.slice(0, 18);
-    const extraPinsCount = Math.max(0, activePins.length - shownPins.length);
-    const pinsHtml = shownPins.length
-      ? (
-        '<div class="map-verse-row">' +
-          `<span class="map-verse-tag">${pinScopeMode === 'book' ? escapeHtml(getBookName(scopeBook)) : (pinScopeMode === 'chapter' ? `Cap. ${scopeChapter}` : 'Locais')}:</span>` +
-          shownPins.map((loc, idx) => {
-            const isCur = focusedPin && normalizeAscii(focusedPin.name) === normalizeAscii(loc.name);
-            return (
-              `<button type="button" class="map-loc-pill${isCur ? ' is-active' : ''}" data-pin-idx="${idx}">` +
-                escapeHtml(loc.name) +
-              '</button>'
-            );
-          }).join('') +
-          (extraPinsCount > 0 ? `<span class="map-verse-tag">+${extraPinsCount} no mapa</span>` : '') +
-        '</div>'
-      )
-      : '';
-
-    const recsHtml = recommendedMaps.length > 0
-      ? (
-        '<div class="map-verse-row">' +
-          '<span class="map-verse-tag">Sobreposição:</span>' +
-          `<button type="button" class="map-rec-chip${!currentOverlayEntry ? ' is-active' : ''}" data-map-rec-clear="1">Nenhuma</button>` +
-          recommendedMaps.map((m, idx) => {
-            const isCur = Boolean(
-              currentOverlayEntry &&
-              currentOverlayEntry.modulePath === m.modulePath &&
-              (
-                (Number(m.rowid) > 0 && Number(currentOverlayEntry.rowid) === Number(m.rowid)) ||
-                (m.title && currentOverlayEntry.title && m.title.toLowerCase() === currentOverlayEntry.title.toLowerCase())
-              )
-            );
-            const cleanTitle = stripHtmlToPlainText(m.title);
-            const cleanModTitle = stripHtmlToPlainText(m.moduleTitle);
-            const titleTooltip = cleanModTitle ? `${cleanTitle} (${cleanModTitle})` : cleanTitle;
-            return (
-              `<button type="button" class="map-rec-chip${isCur ? ' is-active' : ''}" data-map-rec-idx="${idx}" title="${escapeHtml(titleTooltip)}">` +
-                escapeHtml(cleanTitle) +
-              '</button>'
-            );
-          }).join('') +
-        '</div>'
-      )
-      : '';
-
-    strip.classList.remove('hidden');
-    strip.innerHTML = `${scopeRowHtml}${pinsHtml}${recsHtml}`;
-
-    strip.querySelectorAll('[data-scope-mode]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const nextScope = btn.getAttribute('data-scope-mode') || 'verse';
-        applyPinScope(nextScope, { book: scopeBook, chapter: scopeChapter, fitBounds: true });
-      });
-    });
-
-    strip.querySelector('#map-scope-book-select')?.addEventListener('change', (ev) => {
-      const bNum = Number(ev.target.value) || 1;
-      applyPinScope('book', { book: bNum, chapter: 1, fitBounds: true });
-    });
-
-    strip.querySelectorAll('[data-pin-idx]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = Number(btn.getAttribute('data-pin-idx'));
-        const loc = shownPins[idx];
-        if (!loc) return;
-        focusPlaceOnMap(loc, {
-          openCard: true,
-          resolveOverlays: false,
-          replacePinsIfMissing: false
-        });
-      });
-    });
-
-    strip.querySelector('[data-map-rec-clear]')?.addEventListener('click', () => {
-      clearOverlay();
-    });
-
-    strip.querySelectorAll('[data-map-rec-idx]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = Number(btn.getAttribute('data-map-rec-idx'));
-        const item = recommendedMaps[idx];
-        if (!item) return;
-        loadOverlayEntry({
-          modulePath: item.modulePath,
-          id: item.id,
-          rowid: item.rowid,
-          title: item.title
-        });
-      });
-    });
-  }
-
-  function renderDrawer() {
-    const drawer = document.getElementById('map-drawer');
-    if (!drawer) return;
-    // Pessoas e Lugares carrega de forma assíncrona: ao trocar de
-    // gaveta, encerra a tela para ela não redesenhar por cima da outra.
-    if (openDrawer !== 'pessoas-lugares'
-      && typeof drawer.__peoplePlacesCleanup === 'function') {
-      drawer.__peoplePlacesCleanup();
-      drawer.__peoplePlacesCleanup = null;
-    }
-
-    if (!openDrawer) {
-      drawer.classList.add('hidden');
-      drawer.innerHTML = '';
-      return;
-    }
-
-    drawer.classList.remove('hidden');
-
-    if (openDrawer === 'routes') {
-      routesCtrl.renderRoutesDrawer(drawer);
-      return;
-    }
-
-    if (openDrawer === 'viagem-alcance') {
-      if (typeof drawer.__travelCleanup === 'function') drawer.__travelCleanup();
-      drawer.__travelCleanup = renderTravelReachView(drawer, {
-        onNavigateVerse: (ref) => {
-          window.dispatchEvent(new CustomEvent('app:open-bible', { detail: ref }));
-        }
-      });
-      return;
-    }
-
-    if (openDrawer === 'agua-sobrevivencia') {
-      if (typeof drawer.__waterCleanup === 'function') drawer.__waterCleanup();
-      drawer.__waterCleanup = renderWaterSurvivalView(drawer, {
-        onNavigateVerse: (ref) => {
-          window.dispatchEvent(new CustomEvent('app:open-bible', { detail: ref }));
-        }
-      });
-      return;
-    }
-
-    if (openDrawer === 'campo-visao') {
-      if (typeof drawer.__viewshedCleanup === 'function') drawer.__viewshedCleanup();
-      drawer.__viewshedCleanup = renderViewshedView(drawer, {
-        onNavigateVerse: (ref) => {
-          window.dispatchEvent(new CustomEvent('app:open-bible', { detail: ref }));
-        }
-      });
-      return;
-    }
-
-    if (openDrawer === 'pessoas-lugares') {
-      if (typeof drawer.__peoplePlacesCleanup === 'function') drawer.__peoplePlacesCleanup();
-      drawer.__peoplePlacesCleanup = renderPeoplePlacesView(drawer, {
-        onNavigateVerse: (ref) => {
-          window.dispatchEvent(new CustomEvent('app:open-bible', { detail: ref }));
-        },
-        onOpenMainMap: (place) => {
-          openDrawer = '';
-          renderDrawersAndResize();
-          focusPlaceOnMap({
-            name: place.placeName || place.name || '',
-            originalName: place.originalName || '',
-            nameEn: place.originalName || '',
-            lat: place.lat,
-            lng: place.lng,
-            lon: place.lng,
-            datasetIndex: place.datasetIndex
-          }, { openCard: true, resolveOverlays: false });
-        }
-      });
-      return;
-    }
-
-    if (openDrawer === 'folder') {
-      drawer.innerHTML = `
-        <div class="map-verse-tag">Configurações de Mapas — Pasta dos módulos visuais (mapas e fotos são separados automaticamente):</div>
-        <div class="map-path-box">${escapeHtml(dirPath || 'Nenhuma pasta configurada')}</div>
-        <div class="map-drawer-row">
-          <button type="button" class="primary-btn" id="map-pick-dir-btn">Escolher pasta (Android)</button>
-          <button type="button" class="secondary-btn" id="map-refresh-dir-btn">Reverificar (${modules.length} atlas • ${photoModules.length} fotos)</button>
-        </div>
-        <form class="map-drawer-row" id="map-manual-dir-form">
-          <input
-            type="text"
-            class="map-text-input"
-            id="map-manual-dir-input"
-            value="${escapeHtml(dirPath)}"
-            placeholder="/storage/emulated/0/mysword/books"
-            autocomplete="off"
-            spellcheck="false"
-          />
-          <button type="submit" class="secondary-btn">Salvar caminho</button>
-        </form>
-      `;
-
-      drawer.querySelector('#map-pick-dir-btn')?.addEventListener('click', async () => {
-        try {
-          const res = await pickMapDirectory();
-          if (res && res.path) {
-            dirPath = res.path;
-            eventBus.emit(EVENTS.TOAST, `Pasta de mapas definida: ${dirPath}`);
-            await reloadModules({ notifyParent: true });
-          }
-        } catch (err) {
-          eventBus.emit(EVENTS.TOAST, userErrorMessage(err, 'Não foi possível selecionar a pasta de mapas.'));
-        }
-      });
-
-      drawer.querySelector('#map-refresh-dir-btn')?.addEventListener('click', async () => {
-        await reloadModules({ notifyParent: true });
-        eventBus.emit(EVENTS.TOAST, `${modules.length} atlas e ${photoModules.length} coleção(ões) de fotos.`);
-      });
-
-      drawer.querySelector('#map-manual-dir-form')?.addEventListener('submit', async (ev) => {
-        ev.preventDefault();
-        const inp = drawer.querySelector('#map-manual-dir-input');
-        const nextPath = inp ? inp.value.trim() : '';
-        if (!nextPath) return;
-        try {
-          const res = await setMapDirectory(nextPath);
-          dirPath = (res && res.path) || nextPath;
-          eventBus.emit(EVENTS.TOAST, 'Pasta atualizada.');
-          await reloadModules({ notifyParent: true });
-        } catch (err) {
-          eventBus.emit(EVENTS.TOAST, userErrorMessage(err, 'Caminho de pasta inválido. Confira e tente de novo.'));
-        }
-      });
-      return;
-    }
-
-    if (openDrawer === 'places') {
-      const isAtlas = placesDrawerMode === 'atlas';
-      const featureTypes = getPlaceFeatureTypes();
-      const lettersList = getPlaceInitialLetters({ featureType: placeTypeFilter });
-      let currentFilteredPlaces = [];
-
-      // Busca existente (relevância/filtros) ou atlas (alfabético, todos os
-      // lugares, busca pt/en + filtro por livro). Nos dois modos a lista
-      // desenha só o lote visível e carrega mais ao rolar.
-      const queryPlacesSlice = () => {
-        if (isAtlas) {
-          const all = atlasFilteredPlaces();
-          return {
-            items: all.slice(0, visiblePlacesLimit),
-            hasMore: all.length > visiblePlacesLimit,
-            total: all.length
-          };
-        }
-        const raw = searchKnownPlaces(placeFilterText, {
-          featureType: placeTypeFilter,
-          letter: placeLetterFilter,
-          limit: visiblePlacesLimit + 1
-        });
-        const hasMore = raw.length > visiblePlacesLimit;
-        return {
-          items: hasMore ? raw.slice(0, visiblePlacesLimit) : raw,
-          hasMore,
-          total: null
-        };
-      };
-
-      const buildPlacesItemsHtml = (list, hasMore, total = null) => (
-        list.length
-          ? list.map((p, idx) => {
-              const isCur = focusedPin && normalizeAscii(focusedPin.name) === normalizeAscii(p.name);
-              const ftMeta = getFeatureTypeMeta(p.featureType);
-              const modernBit = (p.modernName && normalizeAscii(p.modernName) !== normalizeAscii(p.name))
-                ? `${p.modernName} • `
-                : '';
-              const confBit = (p.confidence !== null && p.confidence !== undefined)
-                ? `${Math.round(p.confidence / 10)}% • `
-                : '';
-              const enBit = (isAtlas && p.nameEn && normalizeAscii(p.nameEn) !== normalizeAscii(p.name))
-                ? `${p.nameEn} • `
-                : '';
-              const chaptersBit = (isAtlas && Array.isArray(p.atlasChapters) && p.atlasChapters.length)
-                ? `cap. ${p.atlasChapters.slice(0, 6).join(', ')}${p.atlasChapters.length > 6 ? '…' : ''} • `
-                : '';
-              const subText = `${enBit}${ftMeta.shortLabel} • ${chaptersBit}${modernBit}${confBit}${formatCoord(p.lat, p.lng)}`;
-              return (
-                `<button type="button" class="map-index-item${isCur ? ' is-active' : ''}" data-place-pos="${idx}">` +
-                  `<span>${escapeHtml(p.name)}</span>` +
-                  `<span class="map-index-sub">${escapeHtml(subText)}</span>` +
-                '</button>'
-              );
-            }).join('') + (hasMore ? buildAutoLoadSentinelHtml({
-              id: 'map-places-more',
-              text: total !== null
-                ? `Carregando mais lugares (${total - list.length} restantes)...`
-                : 'Carregando mais locais...'
-            }) : '')
-          : '<div style="font-size:14.5px;color:var(--text-muted);padding:8px;">Nenhum local encontrado para este filtro.</div>'
-      );
-
-      const typeChipsHtml = [
-        `<button type="button" class="map-type-chip${placeTypeFilter === 'all' ? ' is-active' : ''}" data-place-ftype="all">Todos (${allPlaces.length})</button>`,
-        ...featureTypes.map((ft) => (
-          `<button type="button" class="map-type-chip${placeTypeFilter === ft.code ? ' is-active' : ''}" data-place-ftype="${escapeHtml(ft.code)}">` +
-            `<span>${escapeHtml(ft.shortLabel)} (${ft.count})</span>` +
-          '</button>'
-        ))
-      ].join('');
-
-      const alphaChipsHtml = [
-        `<button type="button" class="map-alpha-chip${!placeLetterFilter ? ' is-active' : ''}" data-place-letter="">A–Z</button>`,
-        ...lettersList.map((item) => (
-          `<button type="button" class="map-alpha-chip${placeLetterFilter === item.letter ? ' is-active' : ''}" data-place-letter="${item.letter}" title="${item.count} locais com ${item.letter}">${item.letter}</button>`
-        ))
-      ].join('');
-
-      const bookCounts = isAtlas ? getBooksWithPlaceCounts() : [];
-      const atlasBookOptionsHtml = isAtlas ? [
-        `<option value="0"${atlasBookFilter === 0 ? ' selected' : ''}>Todos os livros (${allPlaces.length} lugares)</option>`,
-        ...bookCounts.map((item) => (
-          `<option value="${item.book}"${atlasBookFilter === item.book ? ' selected' : ''}>`
-          + `${escapeHtml(getBookName(item.book) || `Livro ${item.book}`)} (${item.count})</option>`
-        ))
-      ].join('') : '';
-
-      drawer.innerHTML = `
-        <div class="map-places-mode-bar" role="group" aria-label="Modo da lista de lugares">
-          <button type="button" class="map-places-mode-btn${!isAtlas ? ' is-active' : ''}" data-places-mode="search" aria-pressed="${!isAtlas}">Buscar locais</button>
-          <button type="button" class="map-places-mode-btn${isAtlas ? ' is-active' : ''}" data-places-mode="atlas" aria-pressed="${isAtlas}">Atlas de lugares</button>
-        </div>
-        <div class="map-drawer-row">
-          <input
-            type="search"
-            class="map-text-input"
-            id="map-place-search-input"
-            value="${escapeHtml(placeFilterText)}"
-            placeholder="${isAtlas
-              ? 'Buscar por nome em português ou inglês...'
-              : 'Buscar cidade, monte, rio, sítio arqueológico ou alias...'}"
-            autocomplete="off"
-          />
-        </div>
-        ${isAtlas ? `
-        <select class="map-select" id="map-atlas-book-select" aria-label="Filtrar lugares por livro">
-          ${atlasBookOptionsHtml}
-        </select>
-        <div class="map-atlas-count" id="map-atlas-count" aria-live="polite"></div>
-        ` : `
-        <div class="map-type-filter-bar" id="map-type-filter-bar">
-          ${typeChipsHtml}
-        </div>
-        <div class="map-alpha-bar" id="map-alpha-bar">
-          ${alphaChipsHtml}
-        </div>
-        `}
-        <div class="map-index-list" id="map-places-list"></div>
-      `;
-
-      const placeInput = drawer.querySelector('#map-place-search-input');
-      const placesListEl = drawer.querySelector('#map-places-list');
-      const typeBar = drawer.querySelector('#map-type-filter-bar');
-      const alphaBar = drawer.querySelector('#map-alpha-bar');
-      const atlasCountEl = drawer.querySelector('#map-atlas-count');
-
-      const paintPlacesList = ({ preserveScroll = false } = {}) => {
-        if (!placesListEl) return;
-        const prevScroll = preserveScroll ? placesListEl.scrollTop : 0;
-        const { items, hasMore, total } = queryPlacesSlice();
-        currentFilteredPlaces = items;
-        placesListEl.innerHTML = buildPlacesItemsHtml(currentFilteredPlaces, hasMore, total);
-        placesListEl.scrollTop = preserveScroll ? prevScroll : 0;
-        if (isAtlas) {
-          if (!preserveScroll) drawer.scrollTop = 0;
-          if (atlasCountEl && total !== null) {
-            const scopeBit = atlasBookFilter
-              ? ` em ${getBookName(atlasBookFilter) || ''}`
-              : '';
-            atlasCountEl.textContent = total
-              ? `${total} lugar(es)${scopeBit}, em ordem alfabética — mostrando ${currentFilteredPlaces.length}. Toque num lugar para abrir a ficha e centrar no mapa.`
-              : `Nenhum lugar${scopeBit} para esta busca.`;
-          }
-        }
-        if (hasMore) {
-          bindAutoLoadSentinel(placesListEl, '#map-places-more', () => {
-            visiblePlacesLimit += 100;
-            paintPlacesList({ preserveScroll: true });
-          }, { root: isAtlas ? drawer : placesListEl });
-        }
-      };
-
-      paintPlacesList({ preserveScroll: false });
-
-      drawer.querySelectorAll('[data-places-mode]').forEach((modeBtn) => {
-        modeBtn.addEventListener('click', () => {
-          const nextMode = modeBtn.getAttribute('data-places-mode') === 'atlas' ? 'atlas' : 'search';
-          if (nextMode === placesDrawerMode) return;
-          placesDrawerMode = nextMode;
-          visiblePlacesLimit = 100;
-          renderDrawer();
-        });
-      });
-
-      drawer.querySelector('#map-atlas-book-select')?.addEventListener('change', (ev) => {
-        atlasBookFilter = Number(ev.target.value) || 0;
-        visiblePlacesLimit = 100;
-        paintPlacesList({ preserveScroll: false });
-      });
-
-      placeInput?.addEventListener('input', () => {
-        placeFilterText = placeInput.value || '';
-        visiblePlacesLimit = 100;
-        paintPlacesList({ preserveScroll: false });
-      });
-
-      if (typeBar) {
-        if (placeTypeBarScrollLeft > 0) typeBar.scrollLeft = placeTypeBarScrollLeft;
-        typeBar.addEventListener('scroll', () => {
-          placeTypeBarScrollLeft = typeBar.scrollLeft;
-        }, { passive: true });
-        typeBar.addEventListener('click', (ev) => {
-          const chip = ev.target.closest('[data-place-ftype]');
-          if (!chip) return;
-          placeTypeBarScrollLeft = typeBar.scrollLeft;
-          placeTypeFilter = chip.getAttribute('data-place-ftype') || 'all';
-          visiblePlacesLimit = 100;
-          renderDrawer();
-        });
-      }
-
-      if (alphaBar) {
-        if (placeLetterBarScrollLeft > 0) alphaBar.scrollLeft = placeLetterBarScrollLeft;
-        alphaBar.addEventListener('scroll', () => {
-          placeLetterBarScrollLeft = alphaBar.scrollLeft;
-        }, { passive: true });
-        alphaBar.addEventListener('click', (ev) => {
-          const chip = ev.target.closest('[data-place-letter]');
-          if (!chip) return;
-          placeLetterBarScrollLeft = alphaBar.scrollLeft;
-          const nextLtr = chip.getAttribute('data-place-letter') || '';
-          placeLetterFilter = placeLetterFilter === nextLtr ? '' : nextLtr;
-          visiblePlacesLimit = 100;
-          renderDrawer();
-        });
-      }
-
-      placesListEl?.addEventListener('click', async (ev) => {
-        const btn = ev.target.closest('[data-place-pos]');
-        if (!btn) return;
-        const pos = Number(btn.getAttribute('data-place-pos'));
-        const place = currentFilteredPlaces[pos];
-        if (!place) return;
-
-        openDrawer = '';
-        renderDrawersAndResize();
-        await focusPlaceOnMap(place, {
-          openCard: true,
-          resolveOverlays: true,
-          zoom: 6,
-          replacePinsIfMissing: true
-        });
-      });
-      return;
-    }
-
-    // Drawer de mapas (usado apenas no modo não-encaixado)
-    if (!modules.length) {
-      drawer.innerHTML = `
-        <div class="map-verse-tag">Nenhum atlas cartográfico próprio encontrado. O mapa continua funcionando; para usar um atlas seu, escolha a pasta dele.</div>
-        <div class="map-drawer-row">
-          <button type="button" class="primary-btn" id="map-no-mod-folder">Escolher pasta de mapas</button>
-          <button type="button" class="secondary-btn" id="map-go-photos-btn">Abrir Fotos e Aéreas 1917–1925</button>
-        </div>
-      `;
-      drawer.querySelector('#map-no-mod-folder')?.addEventListener('click', () => {
-        openDrawer = 'folder';
-        renderDrawersAndResize();
-      });
-      drawer.querySelector('#map-go-photos-btn')?.addEventListener('click', openPhotosForFocusedPin);
-      return;
-    }
-
-    const atlasOptionsHtml = modules.map((m) => {
-      const geoTag = m.hasGeoBounds ? ' • Geo' : '';
-      const label = `${getModuleDisplayName(m)} (${m.mapCount || 0}${geoTag})`;
-      return `<option value="${escapeHtml(m.path)}"${m.path === activeModulePath ? ' selected' : ''}>${escapeHtml(label)}</option>`;
-    }).join('');
-
-    const cleanQ = normalizeAscii(mapFilterText).trim();
-    const allFiltered = Array.isArray(globalSearchResults)
-      ? globalSearchResults
-      : activeIndex
-          .filter((it) => it.hasImage !== false && !isTocTitle(it.title))
-          .filter((it) => !cleanQ || normalizeAscii(`${it.title} ${it.tags || ''}`).includes(cleanQ))
-          .map((it) => ({
-            ...it,
-            modulePath: activeModulePath,
-            moduleTitle: ''
-          }));
-
-    const listItems = allFiltered.slice(0, visibleMapListLimit);
-    const remainingCount = Math.max(0, allFiltered.length - listItems.length);
-
-    const itemsHtml = listItems.length
-      ? listItems.map((it, idx) => {
-          const isCur = Boolean(
-            currentOverlayEntry &&
-            currentOverlayEntry.modulePath === it.modulePath &&
-            Number(currentOverlayEntry.rowid) === Number(it.rowid)
-          );
-          const subTag = stripHtmlToPlainText(it.moduleTitle) || (isValidGeoBounds(it.bounds) ? 'Georreferenciado' : 'Atlas');
-          const cleanLabel = stripHtmlToPlainText(it.title || it.id || `Mapa ${it.rowid}`);
-          return (
-            `<button type="button" class="map-index-item${isCur ? ' is-active' : ''}" data-map-idx-pos="${idx}">` +
-              `<span>${escapeHtml(cleanLabel)}</span>` +
-              `<span class="map-index-sub">${escapeHtml(subTag)}</span>` +
-            '</button>'
-          );
-        }).join('')
-      : '<div style="font-size:14.5px;color:var(--text-muted);padding:10px 4px;">Nenhum mapa de imagem encontrado para este filtro.</div>';
-
-    drawer.innerHTML = `
-      <select class="map-select" id="map-atlas-select" aria-label="Escolher módulo de atlas">
-        ${atlasOptionsHtml}
-      </select>
-      <form class="map-drawer-row" id="map-idx-search-form">
-        <input
-          type="search"
-          class="map-text-input"
-          id="map-idx-search-input"
-          value="${escapeHtml(mapFilterText)}"
-          placeholder="Filtrar mapas ou buscar em todos os atlas..."
-          autocomplete="off"
-        />
-        <button type="submit" class="secondary-btn">Todos</button>
-        ${currentOverlayEntry ? '<button type="button" class="secondary-btn" id="map-clear-overlay-btn">Remover</button>' : ''}
-      </form>
-      <div class="map-index-list" id="map-index-list">${itemsHtml}${remainingCount > 0 ? buildAutoLoadSentinelHtml({ id: 'map-load-more-btn', text: `Carregando mais mapas (${remainingCount} restantes)...` }) : ''}</div>
-    `;
-
-    drawer.querySelector('#map-atlas-select')?.addEventListener('change', async (ev) => {
-      const nextPath = ev.target.value;
-      if (!nextPath || nextPath === activeModulePath) return;
-      activeModulePath = nextPath;
-      setSavedActiveMapModulePath(nextPath);
-      globalSearchResults = null;
-      visibleMapListLimit = MAP_LIST_PAGE_SIZE;
-      activeIndex = await getMapModuleIndex(nextPath);
-      if (!isClosed) {
-        persistMapState();
-        renderDrawer();
-      }
-    });
-
-    const mapIndexListEl = drawer.querySelector('#map-index-list');
-    let drawerVisibleItems = listItems;
-
-    const repaintDrawerMapList = ({ preserveScroll = false } = {}) => {
-      if (!mapIndexListEl) return;
-      const prevScroll = preserveScroll ? mapIndexListEl.scrollTop : 0;
-      const nextCleanQ = normalizeAscii(mapFilterText).trim();
-      const nextFiltered = Array.isArray(globalSearchResults)
-        ? globalSearchResults
-        : activeIndex
-            .filter((it) => it.hasImage !== false && !isTocTitle(it.title))
-            .filter((it) => !nextCleanQ || normalizeAscii(`${it.title} ${it.tags || ''}`).includes(nextCleanQ))
-            .map((it) => ({
-              ...it,
-              modulePath: activeModulePath,
-              moduleTitle: ''
-            }));
-      drawerVisibleItems = nextFiltered.slice(0, visibleMapListLimit);
-      const nextRem = Math.max(0, nextFiltered.length - drawerVisibleItems.length);
-      const nextHtml = drawerVisibleItems.length
-        ? drawerVisibleItems.map((it, idx) => {
-            const isCur = Boolean(
-              currentOverlayEntry &&
-              currentOverlayEntry.modulePath === it.modulePath &&
-              Number(currentOverlayEntry.rowid) === Number(it.rowid)
-            );
-            const subTag = stripHtmlToPlainText(it.moduleTitle) || (isValidGeoBounds(it.bounds) ? 'Georreferenciado' : 'Atlas');
-            const cleanLabel = stripHtmlToPlainText(it.title || it.id || `Mapa ${it.rowid}`);
-            return (
-              `<button type="button" class="map-index-item${isCur ? ' is-active' : ''}" data-map-idx-pos="${idx}">` +
-                `<span>${escapeHtml(cleanLabel)}</span>` +
-                `<span class="map-index-sub">${escapeHtml(subTag)}</span>` +
-              '</button>'
-            );
-          }).join('')
-        : '<div style="font-size:14.5px;color:var(--text-muted);padding:10px 4px;">Nenhum mapa de imagem encontrado para este filtro.</div>';
-      mapIndexListEl.innerHTML = `${nextHtml}${nextRem > 0 ? buildAutoLoadSentinelHtml({ id: 'map-load-more-btn', text: `Carregando mais mapas (${nextRem} restantes)...` }) : ''}`;
-      mapIndexListEl.scrollTop = preserveScroll ? prevScroll : 0;
-      if (nextRem > 0) {
-        bindAutoLoadSentinel(mapIndexListEl, '#map-load-more-btn', () => {
-          visibleMapListLimit += MAP_LIST_PAGE_SIZE;
-          repaintDrawerMapList({ preserveScroll: true });
-        }, { root: mapIndexListEl });
-      }
-    };
-
-    const searchInput = drawer.querySelector('#map-idx-search-input');
-    searchInput?.addEventListener('input', () => {
-      mapFilterText = searchInput.value || '';
-      globalSearchResults = null;
-      visibleMapListLimit = MAP_LIST_PAGE_SIZE;
-      repaintDrawerMapList({ preserveScroll: false });
-    });
-
-    drawer.querySelector('#map-idx-search-form')?.addEventListener('submit', async (ev) => {
-      ev.preventDefault();
-      const q = searchInput ? searchInput.value.trim() : '';
-      mapFilterText = q;
-      visibleMapListLimit = MAP_LIST_PAGE_SIZE;
-      if (!q) {
-        globalSearchResults = null;
-        repaintDrawerMapList({ preserveScroll: false });
-        return;
-      }
-      globalSearchResults = await searchMaps(q, { limit: 60, kind: 'map' });
-      if (!isClosed) repaintDrawerMapList({ preserveScroll: false });
-    });
-
-    drawer.querySelector('#map-clear-overlay-btn')?.addEventListener('click', () => {
-      openDrawer = '';
-      clearOverlay();
-      renderDrawersAndResize();
-    });
-
-    if (remainingCount > 0 && mapIndexListEl) {
-      bindAutoLoadSentinel(mapIndexListEl, '#map-load-more-btn', () => {
-        visibleMapListLimit += MAP_LIST_PAGE_SIZE;
-        repaintDrawerMapList({ preserveScroll: true });
-      }, { root: mapIndexListEl });
-    }
-
-    mapIndexListEl?.addEventListener('click', (ev) => {
-      const btn = ev.target.closest('[data-map-idx-pos]');
-      if (!btn) return;
-      const pos = Number(btn.getAttribute('data-map-idx-pos'));
-      const chosen = drawerVisibleItems[pos];
-      if (!chosen) return;
-      openDrawer = '';
-      renderDrawersAndResize();
-      loadOverlayEntry({
-        modulePath: chosen.modulePath || activeModulePath,
-        id: chosen.id,
-        rowid: chosen.rowid,
-        title: chosen.title,
-        userSelected: true
-      });
-    });
-  }
-
-  function renderDrawersAndResize() {
-    updateHeader();
-    renderVerseStrip();
-    renderDrawer();
-    renderLayersPopover();
-    window.requestAnimationFrame(() => {
-      if (leafletMap) leafletMap.invalidateSize();
-    });
-  }
-
-  function renderLayersPopover() {
-    const pop = document.getElementById('map-layers-popover');
-    const btn = document.getElementById('map-layers-btn');
-    if (btn) btn.classList.toggle('is-active', showLayersPopover);
-    syncUnifiedTopbar();
-    if (!pop) return;
-
-    if (!showLayersPopover) {
-      pop.classList.add('hidden');
-      pop.innerHTML = '';
-      return;
-    }
-
-    pop.classList.remove('hidden');
-    const baseBtns = BASE_MAP_LAYERS.map((layer) => (
-      `<button type="button" class="map-layer-opt${layer.id === uiPrefs.baseLayerId ? ' is-active' : ''}" data-base-layer="${layer.id}">` +
-        `<span>${escapeHtml(layer.name)}</span>` +
-      '</button>'
-    )).join('');
-
-    const waterOn = toolsCtrl.isWaterBodiesVisible();
-    const waterCats = toolsCtrl.getWaterCategoriesMeta();
-    const activeCatsCount = waterCats.filter((c) => c.enabled).length;
-
-    const waterSubBtns = waterCats.map((cat) => {
-      const lbl = cat.id === 'other' ? 'Outros (Ribeiros/Fontes)' : cat.shortLabel;
-      return (
-        `<button type="button" class="map-layer-opt map-layer-subopt${cat.enabled ? ' is-active' : ''}" data-water-cat="${escapeHtml(cat.id)}" title="${escapeHtml(cat.label)}">` +
-          `<span>${cat.enabled ? '&#9745;' : '&#9744;'}</span>` +
-          `<span class="map-water-dot" style="background:${escapeHtml(cat.color)};"></span>` +
-          `<span>${escapeHtml(lbl)} (${cat.count})</span>` +
-        '</button>'
-      );
-    }).join('');
-
-    const roadsOn = toolsCtrl.isRomanRoadsVisible();
-    const roadsStatus = toolsCtrl.getRomanRoadsStatus();
-    const roadsNoteHtml = roadsOn ? `
-      <div class="map-layer-note">
-        <div><span style="display:inline-block;width:22px;border-top:3px solid #92400e;vertical-align:middle;"></span>
-          Traçado certo</div>
-        <div><span style="display:inline-block;width:22px;border-top:3px dashed #d97706;vertical-align:middle;"></span>
-          Traçado conjecturado (a maioria dos segmentos da fonte)</div>
-        <div><span style="display:inline-block;width:22px;border-top:3px dotted #6b7280;vertical-align:middle;"></span>
-          Traçado hipotético</div>
-        <div>Estradas romanas: Itiner-e (CC BY 4.0), só nas camadas OpenStreetMap/Esri/DARE (Leaflet).
-        ${googleActive ? '<strong>No Google a camada fica ligada, mas só aparece ao voltar a uma camada Leaflet.</strong>' : ''}
-        ${roadsStatus.loading ? 'Carregando segmentos da área visível…'
-          : roadsStatus.error ? `<strong>${escapeHtml(roadsStatus.error)}</strong>`
-          : `${roadsStatus.count} segmento(s) desenhado(s) na área visível${roadsStatus.truncated
-              ? ` — <strong>limite de ${roadsStatus.limit} segmentos atingido: aproxime o mapa para ver o restante da área</strong>`
-              : ''}. Ao mover ou ampliar o mapa, a camada recarrega a nova área.`}
-        </div>
-      </div>
-    ` : '';
-
-    const googleExtrasHtml = googleActive ? `
-      <div class="map-layers-heading" style="margin-top:6px;">Google Maps</div>
-      <button type="button" class="map-layer-opt" id="map-google-streetview"><span>Street View no local focado</span></button>
-      <button type="button" class="map-layer-opt" id="map-google-route"><span>Rota e distância entre pinos</span></button>
-      <button type="button" class="map-layer-opt" id="map-google-nearby"><span>Lugares atuais próximos</span></button>
-      <button type="button" class="map-layer-opt" id="map-google-address"><span>Endereço moderno do local</span></button>
-    ` : '';
-
-    const altResult = showAllPossibilities ? collectAlternativePins() : null;
-    const possibilitiesNoteHtml = showAllPossibilities ? `
-      <div class="map-layer-note">
-        Pinos menores e translúcidos são identificações alternativas dos lugares do escopo atual
-        (versículo, capítulo ou livro). Toque num deles para ver a confiança e abrir a ficha do lugar.
-        ${altResult && altResult.truncated
-          ? `<strong>Mostrando ${altResult.entries.length} de ${altResult.total} pinos alternativos (limite de ${ALT_PIN_LIMIT}).</strong>`
-          : `${altResult ? altResult.total : 0} pino(s) alternativo(s) neste escopo.`}
-      </div>
-    ` : '';
-
-    pop.innerHTML = `
-      <div class="map-layers-heading">Mapa Base</div>
-      ${baseBtns}
-      ${googleExtrasHtml}
-      <div class="map-layers-heading" style="margin-top:6px;">Identificações dos Lugares</div>
-      <button type="button" class="map-layer-opt${!showAllPossibilities ? ' is-active' : ''}" id="map-possibilities-most-likely" aria-pressed="${!showAllPossibilities}">
-        <span>${!showAllPossibilities ? '&#9679;' : '&#9675;'}</span>
-        <span>Localização mais provável</span>
-      </button>
-      <button type="button" class="map-layer-opt${showAllPossibilities ? ' is-active' : ''}" id="map-possibilities-all" aria-pressed="${showAllPossibilities}">
-        <span>${showAllPossibilities ? '&#9679;' : '&#9675;'}</span>
-        <span>Todas as possibilidades</span>
-      </button>
-      ${possibilitiesNoteHtml}
-      <div class="map-layers-heading" style="margin-top:6px;">Marcadores e Água</div>
-      <button type="button" class="map-layer-opt${uiPrefs.showAllPins ? ' is-active' : ''}" id="map-toggle-all-pins">
-        <span>${uiPrefs.showAllPins ? '&#9745;' : '&#9744;'}</span>
-        <span>Mostrar todos os locais (${allPlaces.length})</span>
-      </button>
-      <button type="button" class="map-layer-opt${waterOn ? ' is-active' : ''}" id="map-toggle-water-bodies">
-        <span>${waterOn ? '&#9745;' : '&#9744;'}</span>
-        <span>Corpos d'Água bíblicos${waterOn ? ` (${activeCatsCount}/${waterCats.length})` : ''}</span>
-      </button>
-      <div class="map-water-sublist" id="map-water-sublist">
-        ${waterSubBtns}
-      </div>
-      <button type="button" class="map-layer-opt${roadsOn ? ' is-active' : ''}" id="map-toggle-roman-roads">
-        <span>${roadsOn ? '&#9745;' : '&#9744;'}</span>
-        <span>Estradas romanas (Itiner-e)</span>
-      </button>
-      ${roadsNoteHtml}
-    `;
-
-    pop.querySelectorAll('[data-base-layer]').forEach((optBtn) => {
-      optBtn.addEventListener('click', () => {
-        const nextId = optBtn.getAttribute('data-base-layer');
-        uiPrefs = saveMapUiPrefs({ baseLayerId: nextId });
-        applyBaseLayerToLeaflet();
-        updateAttributionBar();
-        renderLayersPopover();
-      });
-    });
-
-    pop.querySelector('#map-google-streetview')?.addEventListener('click', () => {
-      enterStreetView();
-    });
-
-    pop.querySelector('#map-google-route')?.addEventListener('click', async () => {
-      if (!googleEngine) return;
-      const pts = activePins.filter((pl) => Number.isFinite(Number(pl.lat)) && Number.isFinite(Number(pl.lng)));
-      const dest = focusedPin && Number.isFinite(Number(focusedPin.lat)) ? focusedPin : pts[pts.length - 1];
-      const orig = pts.find((pl) => dest && normalizeAscii(pl.name) !== normalizeAscii(dest.name));
-      if (!orig || !dest) {
-        eventBus.emit(EVENTS.TOAST, 'Mostre pelo menos dois pinos (capítulo/livro) para traçar a rota.');
-        return;
-      }
-      showLayersPopover = false;
-      renderLayersPopover();
-      eventBus.emit(EVENTS.TOAST, `Traçando rota de ${orig.name} até ${dest.name}...`);
-      const res = await googleEngine.directionsBetween(
-        { lat: Number(orig.lat), lng: Number(orig.lng) },
-        { lat: Number(dest.lat), lng: Number(dest.lng) },
-        { incluirCarro: true }
-      );
-      if (isClosed) return;
-      if (!res || !res.ok) {
-        eventBus.emit(EVENTS.TOAST, (res && res.reason) || 'Rota indisponível entre estes locais.');
-        return;
-      }
-      googleRouteCard = {
-        origem: orig.name,
-        destino: dest.name,
-        aPe: res.aPe || null,
-        deCarro: res.deCarro || null,
-        erroAPe: res.erroAPe || '',
-        erroDeCarro: res.erroDeCarro || '',
-        recolhido: false
-      };
-      renderGoogleRouteCard();
-    });
-
-    pop.querySelector('#map-google-nearby')?.addEventListener('click', async () => {
-      if (!googleEngine || !focusedPin) return;
-      showLayersPopover = false;
-      renderLayersPopover();
-      const res = await googleEngine.searchNearbyPlaces(focusedPin.lat, focusedPin.lng, 2000);
-      if (isClosed) return;
-      if (!res || !res.ok) {
-        eventBus.emit(EVENTS.TOAST, (res && res.reason) || 'Busca de lugares indisponível.');
-        return;
-      }
-      const names = (res.lugares || []).slice(0, 5).map((l) => l.nome).filter(Boolean);
-      eventBus.emit(EVENTS.TOAST, names.length
-        ? `Perto de ${focusedPin.name}: ${names.join(', ')}`
-        : `Nenhum lugar atual encontrado perto de ${focusedPin.name}.`);
-    });
-
-    pop.querySelector('#map-google-address')?.addEventListener('click', async () => {
-      if (!googleEngine || !focusedPin) return;
-      showLayersPopover = false;
-      renderLayersPopover();
-      const res = await googleEngine.reverseGeocode(focusedPin.lat, focusedPin.lng);
-      if (isClosed) return;
-      eventBus.emit(EVENTS.TOAST, res && res.ok
-        ? `${focusedPin.name} hoje: ${res.enderecoFormatado}`
-        : ((res && res.reason) || 'Endereço moderno indisponível.'));
-    });
-
-    pop.querySelector('#map-possibilities-most-likely')?.addEventListener('click', () => {
-      setShowAllPossibilities(false);
-    });
-
-    pop.querySelector('#map-possibilities-all')?.addEventListener('click', () => {
-      setShowAllPossibilities(true);
-    });
-
-    pop.querySelector('#map-toggle-all-pins')?.addEventListener('click', () => {
-      uiPrefs = saveMapUiPrefs({ showAllPins: !uiPrefs.showAllPins });
-      renderAllPlacesLayer();
-      renderLayersPopover();
-    });
-
-    pop.querySelector('#map-toggle-water-bodies')?.addEventListener('click', () => {
-      toolsCtrl.toggleWaterBodies();
-    });
-
-    pop.querySelector('#map-toggle-roman-roads')?.addEventListener('click', () => {
-      toolsCtrl.toggleRomanRoads();
-    });
-
-    pop.querySelectorAll('[data-water-cat]').forEach((catBtn) => {
-      catBtn.addEventListener('click', () => {
-        const catId = catBtn.getAttribute('data-water-cat') || '';
-        if (catId) toolsCtrl.toggleWaterCategory(catId);
-      });
-    });
-
-    routesCtrl.renderLayersMenuExtras(pop);
-  }
-
-  function syncOpacityBar() {
-    const bar = document.getElementById('map-opacity-bar');
-    const toggleBtn = document.getElementById('map-overlay-toggle');
-    const slider = document.getElementById('map-opacity-slider');
-    const valEl = document.getElementById('map-opacity-val');
-
-    const hasImg = Boolean(
-      currentOverlayEntry &&
-      Array.isArray(currentOverlayEntry.images) &&
-      currentOverlayEntry.images.length > 0
-    );
-
-    if (!bar) return;
-    bar.classList.toggle('hidden', !hasImg || viewMode !== 'geo' || streetViewActive);
-
-    const pct = Math.round(uiPrefs.overlayOpacity * 100);
-    if (toggleBtn) {
-      toggleBtn.textContent = uiPrefs.overlayVisible ? 'Mapa ON' : 'Mapa OFF';
-      toggleBtn.classList.toggle('is-active', uiPrefs.overlayVisible);
-    }
-    if (slider) slider.value = String(pct);
-    if (valEl) valEl.textContent = `${pct}%`;
-  }
-
-  function updateAttributionBar() {
-    const attribEl = document.getElementById('map-attrib-text');
-    const modeBtn = document.getElementById('map-mode-toggle');
-    const hasImg = Boolean(
-      currentOverlayEntry &&
-      Array.isArray(currentOverlayEntry.images) &&
-      currentOverlayEntry.images.length > 0
-    );
-
-    if (modeBtn) {
-      modeBtn.classList.toggle('hidden', !hasImg);
-      modeBtn.textContent = viewMode === 'geo' ? 'Imagem' : 'Mapa';
-      modeBtn.classList.toggle('is-active', viewMode === 'image');
-    }
-
-    if (!attribEl) return;
-
-    const baseCfg = getActiveBaseLayerConfig();
-    const parts = [];
-    if (currentOverlayEntry) {
-      const cleanAttrib = formatCleanOverlayAttribution(currentOverlayEntry.attribution);
-      const cleanTitle = stripHtmlToPlainText(currentOverlayEntry.title);
-      const srcLabel = cleanAttrib || cleanTitle || 'Sobreposição';
-      parts.push(`Sobreposição: ${escapeHtml(srcLabel)}`);
-      parts.push('<button type="button" class="map-attrib-link" data-info-open="map">(Mapa Info)</button>');
-    }
-    if (focusedPin) {
-      parts.push('<button type="button" class="map-attrib-link" data-info-open="location">(Ficha do local)</button>');
-    }
-    if (!leafletUnavailable && viewMode === 'geo' && baseCfg && baseCfg.attribution) {
-      parts.push(baseCfg.attribution);
-    }
-
-    attribEl.innerHTML = parts.join(' &bull; ');
-    attribEl.querySelectorAll('[data-info-open]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const nextMode = b.getAttribute('data-info-open');
-        infoCardMode = infoCardMode === nextMode ? '' : nextMode;
-        if (infoCardMode === 'location') {
-          loadFocusedPinRelations(false);
-        }
-        renderInfoCard();
-      });
-    });
-  }
-
-  function renderInfoCard() {
-    const card = document.getElementById('map-info-card');
-    if (!card) return;
-
-    if (!infoCardMode) {
-      card.classList.add('hidden');
-      card.innerHTML = '';
-      return;
-    }
-
-    if (infoCardMode === 'location' && focusedPin) {
-      const relKey = getPlaceRelationKey(focusedPin);
-      const activeRel = focusedRelations.key === relKey ? focusedRelations : null;
-
-      renderLocationInfoCard(card, {
-        place: focusedPin,
-        relations: activeRel,
-        showAllEvents: showAllPlaceEvents,
-        showAllPeople: showAllPlacePeople,
-        photoModulesCount: photoModules.length,
-        localPhotoCount: focusedPlacePhotoCount,
-        isShowingCandidates: toolsCtrl.isShowingCandidatesFor(focusedPin),
-        onClose: () => {
-          infoCardMode = '';
-          renderInfoCard();
-        },
-        onToggleCandidates: (place) => {
-          toolsCtrl.toggleCandidatesForPlace(place);
-          renderInfoCard();
-        },
-        onPanToCoords: (lat, lng, zoom) => {
-          if (leafletMap && viewMode === 'geo' && Number.isFinite(lat) && Number.isFinite(lng)) {
-            leafletMap.setView([lat, lng], Math.max(leafletMap.getZoom(), zoom || 10), { animate: true });
-          }
-        },
-        onOpenJourneyStop: (journeyId, stopIndex) => {
-          infoCardMode = '';
-          renderInfoCard();
-          routesCtrl.activateJourneyStop(journeyId, stopIndex, { fitStop: true });
-          openDrawer = 'routes';
-          renderDrawersAndResize();
-        },
-        onJumpPlace: (target) => {
-          focusPlaceOnMap(target, {
-            openCard: true,
-            resolveOverlays: true,
-            zoom: 6,
-            replacePinsIfMissing: true
-          });
-        },
-        onOpenEvent: (eventId) => {
-          if (typeof onOpenEvent === 'function') {
-            cleanupAndClose();
-            onOpenEvent({ eventId });
-          }
-        },
-        onOpenPerson: (personId) => {
-          if (typeof onOpenPerson === 'function') {
-            cleanupAndClose();
-            onOpenPerson({ personId });
-          }
-        },
-        onShowMoreEvents: () => {
-          showAllPlaceEvents = true;
-          renderInfoCard();
-        },
-        onShowMorePeople: () => {
-          showAllPlacePeople = true;
-          renderInfoCard();
-        },
-        onOpenLocalPhotos: () => openPhotosFromMap({ tab: 'local', place: focusedPin }),
-        onOpenAerialPlate: (plateId, placeObj) => openPhotosFromMap({
-          tab: 'aerial',
-          plateId,
-          place: placeObj || focusedPin
-        })
-      });
-      return;
-    }
-
-    if (infoCardMode === 'map' && currentOverlayEntry) {
-      const b = currentOverlayEntry.resolvedBounds;
-      const geoStatus = b && b.exact
-        ? 'Coordenadas geográficas exatas (tabela map do módulo)'
-        : 'Enquadramento estimado automaticamente pelo título do mapa';
-      const cleanAttrib = formatCleanOverlayAttribution(currentOverlayEntry.attribution);
-
-      card.classList.remove('hidden');
-      card.innerHTML = `
-        <div class="map-info-card-head">
-          <strong>${escapeHtml(stripHtmlToPlainText(currentOverlayEntry.title) || 'Informações do Mapa')}</strong>
-          <button type="button" class="map-ctrl-btn" id="map-info-close">&times;</button>
-        </div>
-        ${cleanAttrib ? `<div style="margin-bottom:4px;">${escapeHtml(cleanAttrib)}</div>` : ''}
-        <div style="font-size:13px;color:var(--text-muted);">${escapeHtml(geoStatus)}</div>
-        ${b ? `<div style="margin-top:4px;font-size:12.5px;color:var(--text-muted);">Limites: S ${b.south.toFixed(2)}° • O ${b.west.toFixed(2)}° • N ${b.north.toFixed(2)}° • L ${b.east.toFixed(2)}°</div>` : ''}
-      `;
-      card.querySelector('#map-info-close')?.addEventListener('click', () => {
-        infoCardMode = '';
-        renderInfoCard();
-      });
-      return;
-    }
-
-    card.classList.add('hidden');
-  }
-
-
   function isGoogleBaseLayer(cfg) {
     return Boolean(cfg && cfg.provider === 'google');
   }
@@ -2726,111 +1624,11 @@ function renderShell() {
   // Escopo = lugares visíveis agora (activePins: versículo/capítulo/livro).
   // Candidatas coladas no pino principal (< ~110 m) ficam de fora do desenho
   // — ficariam escondidas sob ele; continuam listadas na ficha do lugar.
-  function alternativeCandidatesOf(place) {
-    const cands = place && Array.isArray(place.candidates) ? place.candidates : [];
-    const pLat = Number(place && place.lat);
-    const pLng = Number(place && place.lng);
-    const seen = new Set();
-    return cands
-      .filter((c) => c && Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng)))
-      .filter((c) => {
-        if (Number.isFinite(pLat) && Number.isFinite(pLng)
-          && Math.hypot(Number(c.lat) - pLat, Number(c.lng) - pLng) < 0.001) return false;
-        const sig = `${Number(c.lat).toFixed(4)}|${Number(c.lng).toFixed(4)}`;
-        if (seen.has(sig)) return false;
-        seen.add(sig);
-        return true;
-      })
-      .slice()
-      .sort((a, b) => (Number(b.confidence) || 0) - (Number(a.confidence) || 0));
-  }
-
   // Coleta com teto: rodízio entre os lugares (1ª candidata de cada um,
   // depois a 2ª...) para o corte não apagar todas as alternativas de um
   // lugar só. Dentro de cada lugar, maior confiança primeiro.
-  function collectAlternativePins() {
-    if (!showAllPossibilities) return { entries: [], total: 0, truncated: false };
-    const groups = [];
-    const seenPlaces = new Set();
-    for (const place of activePins) {
-      if (!place || !place.name) continue;
-      const sig = `${normalizeAscii(place.name)}|${Number(place.lat).toFixed(2)}|${Number(place.lng).toFixed(2)}`;
-      if (seenPlaces.has(sig)) continue;
-      seenPlaces.add(sig);
-      const cands = alternativeCandidatesOf(place);
-      if (cands.length) groups.push({ place, cands });
-    }
-    const total = groups.reduce((sum, g) => sum + g.cands.length, 0);
-    const entries = [];
-    const maxRank = groups.reduce((max, g) => Math.max(max, g.cands.length), 0);
-    for (let rank = 0; rank < maxRank && entries.length < ALT_PIN_LIMIT; rank++) {
-      for (const g of groups) {
-        if (entries.length >= ALT_PIN_LIMIT) break;
-        if (g.cands[rank]) entries.push({ place: g.place, candidate: g.cands[rank] });
-      }
-    }
-    return { entries, total, truncated: total > entries.length };
-  }
-
-  function alternativePinTitle(entry) {
-    const candName = String((entry.candidate && entry.candidate.name) || '').trim();
-    const conf = Math.round((Number(entry.candidate && entry.candidate.confidence) || 0) / 10);
-    const altBit = candName && normalizeAscii(candName) !== normalizeAscii(entry.place.name)
-      ? `alternativa: ${candName}`
-      : 'identificação alternativa';
-    return `${entry.place.name} — ${altBit} • confiança ${conf}%`;
-  }
-
-  function maybeWarnAlternativeTruncation(result) {
-    if (!result || !result.truncated) {
-      altTruncationNoticeKey = '';
-      return;
-    }
-    const key = `${pinScopeMode}:${scopeBook}:${scopeChapter}:${activePins.length}:${result.total}`;
-    if (key === altTruncationNoticeKey) return;
-    altTruncationNoticeKey = key;
-    eventBus.emit(EVENTS.TOAST,
-      `Todas as possibilidades: mostrando ${result.entries.length} de ${result.total} pinos alternativos `
-      + `(limite de ${ALT_PIN_LIMIT} para não travar o mapa). Reduza o escopo para ver todos.`);
-  }
-
   // Toque num pino alternativo: abre a ficha do lugar (com as candidatas e
   // a confiança) sem tirar o ponto tocado da tela.
-  async function openAlternativePlace(entry) {
-    if (!entry || !entry.place || !entry.candidate) return;
-    const zoomBefore = currentCamera().zoom;
-    await focusPlaceOnMap(entry.place, {
-      openCard: true,
-      resolveOverlays: false,
-      replacePinsIfMissing: false
-    });
-    if (isClosed) return;
-    const lat = Number(entry.candidate.lat);
-    const lng = Number(entry.candidate.lng);
-    if (viewMode === 'geo' && Number.isFinite(lat) && Number.isFinite(lng)) {
-      const zoom = Number.isFinite(Number(zoomBefore)) ? Number(zoomBefore) : 6;
-      if (googleActive && googleEngine) googleEngine.setView(lat, lng, zoom);
-      else if (leafletMap) leafletMap.setView([lat, lng], zoom, { animate: true });
-    }
-    eventBus.emit(EVENTS.TOAST, alternativePinTitle(entry));
-  }
-
-  function setShowAllPossibilities(next) {
-    const value = Boolean(next);
-    if (value === showAllPossibilities) return;
-    showAllPossibilities = value;
-    altTruncationNoticeKey = '';
-    try { window.localStorage.setItem(ALT_PREF_KEY, value ? '1' : '0'); } catch (err) { /* sem persistência */ }
-    const result = collectAlternativePins();
-    renderActivePinsOnLeaflet(result);
-    renderLayersPopover();
-    if (value && !result.truncated) {
-      eventBus.emit(EVENTS.TOAST, result.total
-        ? `Todas as possibilidades: ${result.total} pino(s) alternativo(s) dos lugares do escopo atual.`
-        : 'Todas as possibilidades: nenhuma identificação alternativa nos lugares do escopo atual.');
-    }
-  }
-
   // -- Atlas de lugares: todos os lugares em ordem alfabética ---------------
   // Base em cache (ordenada + texto de busca pronto): a lista só desenha um
   // lote por vez (rolagem incremental), nunca os ~1.500 itens de uma vez.
@@ -2898,35 +1696,6 @@ function renderShell() {
       .filter((entry) => tokens.every((token) => entry.hay.includes(token)))
       .map((entry) => entry.place)
       .sort((a, b) => (rankOf(a) - rankOf(b)) || a.name.localeCompare(b.name, 'pt'));
-  }
-
-  function syncGooglePins(altResult) {
-    if (!googleEngine) return;
-    // labelPriority alimenta o declutter de nomes do motor Google:
-    // escopo 2 > todos os lugares 1 > candidato alternativo 0
-    // (o focado sempre vence dentro do motor).
-    const pins = activePins.map((pin) => ({ ...pin, labelPriority: 2 }));
-    if (uiPrefs.showAllPins) {
-      for (const pl of allPlaces) {
-        if (!activePins.some((a) => normalizeAscii(a.name) === normalizeAscii(pl.name))) {
-          pins.push({ ...pl, labelPriority: 1 });
-        }
-      }
-    }
-    const result = altResult || collectAlternativePins();
-    for (const entry of result.entries) {
-      pins.push({
-        name: entry.place.name,
-        lat: Number(entry.candidate.lat),
-        lng: Number(entry.candidate.lng),
-        labelPriority: 0,
-        isAlternativeCandidate: true,
-        alternativeTitle: alternativePinTitle(entry),
-        alternativePlace: entry.place,
-        alternativeCandidate: entry.candidate
-      });
-    }
-    googleEngine.setPins(pins, focusedPin ? focusedPin.name : '');
   }
 
   function syncGoogleOverlay() {
@@ -3101,231 +1870,17 @@ function renderShell() {
     }
   }
 
-  function createPinIcon(isSecondary = false) {
-    if (!window.L) return null;
-    return window.L.divIcon({
-      className: 'map-bible-pin',
-      html: `<div class="map-bible-pin-dot${isSecondary ? ' map-bible-pin-dot--secondary' : ''}"></div>`,
-      iconSize: isSecondary ? [11, 11] : [15, 15],
-      iconAnchor: isSecondary ? [5.5, 5.5] : [7.5, 7.5]
-    });
-  }
-
   // Pino alternativo: menor, translúcido e vazado, para não competir com o
   // pino da localização mais provável.
-  function createAlternativePinIcon() {
-    if (!window.L) return null;
-    return window.L.divIcon({
-      className: 'map-bible-pin',
-      html: '<div class="map-bible-pin-dot map-bible-pin-dot--alternative"></div>',
-      iconSize: [10, 10],
-      iconAnchor: [5, 5]
-    });
-  }
-
   // Liga o nome permanente ao pino e registra para o declutter.
   // priority: focado 100 (quem chama), escopo 2, todos os lugares 1,
   // candidato alternativo 0.
-  function bindPinNameLabel(marker, name, lat, lng, priority, extraClass = '') {
-    const label = String(name || '').trim();
-    if (!label) return;
-    marker.bindTooltip(escapeHtml(label), {
-      permanent: true,
-      direction: 'bottom',
-      offset: [0, 8],
-      className: `map-pin-tooltip${extraClass ? ` ${extraClass}` : ''}`
-    });
-    pinLabelEntries.push({ marker, name: label, lat: Number(lat), lng: Number(lng), priority });
-  }
-
-  function dropPinNameLabels(predicate) {
-    pinLabelEntries = pinLabelEntries.filter((entry) => !predicate(entry));
-  }
-
   /**
    * Declutter dos nomes permanentes: greedy por prioridade sobre a
    * caixa estimada do rótulo em pixels do contêiner (grade espacial,
    * "todos os lugares" pode passar de mil pinos). Nome escondido volta
    * ao aproximar o zoom; o pino e o clique nunca somem.
    */
-  function refreshPinLabels() {
-    if (!leafletMap || !pinLabelEntries.length) return;
-    const ranked = pinLabelEntries
-      .map((entry, index) => ({ entry, index }))
-      .sort((a, b) => (b.entry.priority - a.entry.priority) || (a.index - b.index));
-    const cell = 96;
-    const grid = new Map();
-    for (const { entry } of ranked) {
-      const tooltip = typeof entry.marker.getTooltip === 'function'
-        ? entry.marker.getTooltip()
-        : null;
-      const el = tooltip && typeof tooltip.getElement === 'function'
-        ? tooltip.getElement()
-        : null;
-      if (!el) continue;
-      let point = null;
-      try {
-        point = leafletMap.latLngToContainerPoint([entry.lat, entry.lng]);
-      } catch (err) { point = null; }
-      if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
-        el.style.display = '';
-        continue;
-      }
-      const width = Math.min(200, entry.name.length * 7 + 14);
-      const box = {
-        left: point.x - width / 2,
-        right: point.x + width / 2,
-        top: point.y + 9,
-        bottom: point.y + 9 + 20
-      };
-      const cellX = Math.floor(point.x / cell);
-      const cellY = Math.floor(point.y / cell);
-      let collides = false;
-      for (let dx = -2; dx <= 2 && !collides; dx += 1) {
-        for (let dy = -2; dy <= 2 && !collides; dy += 1) {
-          const placed = grid.get(`${cellX + dx}:${cellY + dy}`) || [];
-          for (const other of placed) {
-            if (box.left < other.right + 2 && box.right > other.left - 2
-              && box.top < other.bottom + 2 && box.bottom > other.top - 2) {
-              collides = true;
-              break;
-            }
-          }
-        }
-      }
-      el.style.display = collides ? 'none' : '';
-      if (collides) continue;
-      const key = `${cellX}:${cellY}`;
-      if (!grid.has(key)) grid.set(key, []);
-      grid.get(key).push(box);
-    }
-  }
-
-  function renderAlternativePinsOnLeaflet(result) {
-    if (!leafletMap || !window.L) return;
-    if (altPinsLayer) {
-      altPinsLayer.clearLayers();
-    } else {
-      altPinsLayer = window.L.layerGroup().addTo(leafletMap);
-    }
-    dropPinNameLabels((entry) => entry.priority === 0);
-    if (!showAllPossibilities || !result) {
-      refreshPinLabels();
-      return;
-    }
-    for (const entry of result.entries) {
-      const lat = Number(entry.candidate.lat);
-      const lng = Number(entry.candidate.lng);
-      const marker = window.L.marker([lat, lng], {
-        icon: createAlternativePinIcon(),
-        zIndexOffset: 320,
-        opacity: 0.85,
-        title: alternativePinTitle(entry)
-      });
-      // Nome permanente também no candidato (menor/âmbar, menor
-      // prioridade no declutter); a confiança segue no título/toque.
-      bindPinNameLabel(marker, entry.place && entry.place.name, lat, lng, 0,
-        'map-pin-tooltip--alternative');
-      marker.on('click', () => {
-        if (toolsCtrl.isRulerActive()) {
-          toolsCtrl.handleMapClick({ lat, lng });
-          return;
-        }
-        openAlternativePlace(entry);
-      });
-      marker.addTo(altPinsLayer);
-    }
-    refreshPinLabels();
-  }
-
-  function renderActivePinsOnLeaflet(altResult) {
-    const result = altResult || collectAlternativePins();
-    maybeWarnAlternativeTruncation(result);
-    if (!leafletMap || !window.L) {
-      syncGooglePins(result);
-      return;
-    }
-    if (activePinsLayer) {
-      activePinsLayer.clearLayers();
-    } else {
-      activePinsLayer = window.L.layerGroup().addTo(leafletMap);
-    }
-
-    const denseMode = activePins.length > 12;
-    dropPinNameLabels((entry) => entry.priority >= 2);
-
-    for (const loc of activePins) {
-      if (!Number.isFinite(Number(loc.lat)) || !Number.isFinite(Number(loc.lng))) continue;
-      const isFocused = Boolean(focusedPin && normalizeAscii(focusedPin.name) === normalizeAscii(loc.name));
-      const marker = window.L.marker([loc.lat, loc.lng], {
-        icon: createPinIcon(denseMode && !isFocused),
-        zIndexOffset: isFocused ? 560 : 500
-      });
-      // Nome permanente em todos (não só no focado nem só até 12 pinos);
-      // quem colidir com nome de maior prioridade some até aproximar.
-      bindPinNameLabel(marker, loc.name, loc.lat, loc.lng, isFocused ? 100 : 2,
-        isFocused ? 'map-pin-tooltip--focused' : '');
-      marker.on('click', () => {
-        if (toolsCtrl.isRulerActive()) {
-          toolsCtrl.handleMapClick({ lat: loc.lat, lng: loc.lng });
-          return;
-        }
-        focusPlaceOnMap(loc, {
-          openCard: true,
-          resolveOverlays: false,
-          replacePinsIfMissing: false
-        });
-      });
-      marker.addTo(activePinsLayer);
-    }
-    renderAlternativePinsOnLeaflet(result);
-    syncGooglePins(result);
-  }
-
-  function renderAllPlacesLayer() {
-    if (!leafletMap || !window.L) {
-      syncGooglePins();
-      return;
-    }
-    if (allPinsLayer) {
-      allPinsLayer.clearLayers();
-    } else {
-      allPinsLayer = window.L.layerGroup().addTo(leafletMap);
-    }
-
-    dropPinNameLabels((entry) => entry.priority === 1);
-    if (!uiPrefs.showAllPins) {
-      refreshPinLabels();
-      return;
-    }
-
-    const activeNames = new Set(activePins.map((p) => normalizeAscii(p.name)));
-    for (const place of allPlaces) {
-      if (activeNames.has(normalizeAscii(place.name))) continue;
-      const m = window.L.marker([place.lat, place.lng], {
-        icon: createPinIcon(true),
-        zIndexOffset: 100
-      });
-      // Nome permanente também em "todos os lugares" (prioridade abaixo
-      // do escopo; o declutter mantém só os que cabem no zoom atual).
-      bindPinNameLabel(m, place.name, place.lat, place.lng, 1);
-      m.on('click', () => {
-        if (toolsCtrl.isRulerActive()) {
-          toolsCtrl.handleMapClick({ lat: place.lat, lng: place.lng });
-          return;
-        }
-        focusPlaceOnMap(place, {
-          openCard: true,
-          resolveOverlays: false,
-          replacePinsIfMissing: false
-        });
-      });
-      m.addTo(allPinsLayer);
-    }
-    refreshPinLabels();
-    syncGooglePins();
-  }
-
   function applyOverlayToLeaflet() {
     if (!leafletMap || !window.L) return;
     if (imageOverlayLayer) {
