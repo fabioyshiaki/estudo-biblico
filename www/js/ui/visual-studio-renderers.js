@@ -248,7 +248,7 @@ export function ensureVisualStudioStyles() {
       overflow-y: auto;
     }
     .vs-custom-group-title {
-      font-size: 11px;
+      font-size: var(--fs-1, 12px);
       font-weight: 800;
       text-transform: uppercase;
       letter-spacing: 0.04em;
@@ -266,14 +266,14 @@ export function ensureVisualStudioStyles() {
       border: 1px solid var(--border, rgba(0, 0, 0, 0.15));
       background: var(--bg-surface, #ffffff);
       color: var(--text-main, #1f242b);
-      font-size: 11.8px;
+      font-size: var(--fs-1, 12px);
       font-weight: 600;
       cursor: pointer;
     }
     .vs-book-pill.is-picked {
       border-color: var(--accent, #2561a0);
       background: var(--accent, #2561a0);
-      color: #ffffff;
+      color: var(--accent-text, #ffffff);
     }
     .vs-kpi-grid {
       display: grid;
@@ -314,7 +314,7 @@ export function ensureVisualStudioStyles() {
       box-shadow: inset 3px 0 0 var(--accent, #2561a0);
     }
     .vs-kpi-label {
-      font-size: 10.8px;
+      font-size: var(--fs-1, 12px);
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.03em;
@@ -335,7 +335,7 @@ export function ensureVisualStudioStyles() {
       overflow: hidden;
     }
     .vs-kpi-sub {
-      font-size: 11px;
+      font-size: var(--fs-1, 12px);
       color: var(--text-muted, #626d7a);
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
@@ -411,11 +411,26 @@ export function ensureVisualStudioStyles() {
     .vs-cloud-word.tier-2 { color: #b45309; font-weight: 600; }
     .vs-cloud-word.tier-1 { color: var(--text-muted, #5c6672); font-weight: 500; }
 
-    [data-theme="dark"] .vs-cloud-word.tier-5 { color: #7cc4ff; }
-    [data-theme="dark"] .vs-cloud-word.tier-4 { color: #5eead4; }
-    [data-theme="dark"] .vs-cloud-word.tier-3 { color: #c4b5fd; }
-    [data-theme="dark"] .vs-cloud-word.tier-2 { color: #fcd34d; }
-    [data-theme="dark"] .vs-cloud-word.tier-1 { color: #9ca7b4; }
+    [data-theme="dark"] .vs-cloud-word.tier-5,
+    [data-theme="midnight"] .vs-cloud-word.tier-5,
+    [data-theme="oled"] .vs-cloud-word.tier-5,
+    [data-theme-mode="dark"] .vs-cloud-word.tier-5 { color: #8acbff; }
+    [data-theme="dark"] .vs-cloud-word.tier-4,
+    [data-theme="midnight"] .vs-cloud-word.tier-4,
+    [data-theme="oled"] .vs-cloud-word.tier-4,
+    [data-theme-mode="dark"] .vs-cloud-word.tier-4 { color: #4be3c8; }
+    [data-theme="dark"] .vs-cloud-word.tier-3,
+    [data-theme="midnight"] .vs-cloud-word.tier-3,
+    [data-theme="oled"] .vs-cloud-word.tier-3,
+    [data-theme-mode="dark"] .vs-cloud-word.tier-3 { color: #c4a8ff; }
+    [data-theme="dark"] .vs-cloud-word.tier-2,
+    [data-theme="midnight"] .vs-cloud-word.tier-2,
+    [data-theme="oled"] .vs-cloud-word.tier-2,
+    [data-theme-mode="dark"] .vs-cloud-word.tier-2 { color: #f7b963; }
+    [data-theme="dark"] .vs-cloud-word.tier-1,
+    [data-theme="midnight"] .vs-cloud-word.tier-1,
+    [data-theme="oled"] .vs-cloud-word.tier-1,
+    [data-theme-mode="dark"] .vs-cloud-word.tier-1 { color: var(--text-muted); }
 
     [data-theme="sepia"] .vs-cloud-word.tier-5 { color: #6b3410; }
     [data-theme="sepia"] .vs-cloud-word.tier-4 { color: #145a52; }
@@ -453,7 +468,7 @@ export function ensureVisualStudioStyles() {
       background: rgba(37, 97, 160, 0.1);
     }
     .vs-bar-rank {
-      font-size: 11px;
+      font-size: var(--fs-1, 12px);
       font-weight: 700;
       color: var(--text-muted, #626d7a);
       text-align: right;
@@ -482,10 +497,16 @@ export function ensureVisualStudioStyles() {
       min-width: 6px;
       transition: width 0.2s ease;
     }
-    [data-theme="dark"] .vs-bar-track {
+    [data-theme="dark"] .vs-bar-track,
+    [data-theme="midnight"] .vs-bar-track,
+    [data-theme="oled"] .vs-bar-track,
+    [data-theme-mode="dark"] .vs-bar-track {
       background: rgba(255, 255, 255, 0.12);
     }
-    [data-theme="dark"] .vs-bar-fill {
+    [data-theme="dark"] .vs-bar-fill,
+    [data-theme="midnight"] .vs-bar-fill,
+    [data-theme="oled"] .vs-bar-fill,
+    [data-theme-mode="dark"] .vs-bar-fill {
       background: linear-gradient(90deg, #5da9ff, #2dd4bf);
     }
     [data-theme="sepia"] .vs-bar-fill {
@@ -514,7 +535,7 @@ export function ensureVisualStudioStyles() {
       padding: 8px 10px;
       background: var(--bg-app, #f7f5f0);
       color: var(--text-muted, #626d7a);
-      font-size: 11px;
+      font-size: var(--fs-1, 12px);
       text-transform: uppercase;
       letter-spacing: 0.03em;
       border-bottom: 1px solid var(--border, rgba(0, 0, 0, 0.1));

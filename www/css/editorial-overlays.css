@@ -245,6 +245,16 @@ html[data-theme] body .verse-text .v-fn-btn {
   border: 1px solid var(--border) !important;
   font-size: 0.72em !important;
 }
+/* UX-2: badge * de nota de rodapé legível nos temas escuros (fora do SHEBANQ) */
+html[data-theme="dark"] body .verse-text .v-fn-btn:not(.shb-ognt-actions *),
+html[data-theme="midnight"] body .verse-text .v-fn-btn:not(.shb-ognt-actions *),
+html[data-theme="oled"] body .verse-text .v-fn-btn:not(.shb-ognt-actions *),
+html[data-theme-mode="dark"] body .verse-text .v-fn-btn:not(.shb-ognt-actions *) {
+  background: var(--accent-soft) !important;
+  color: #b7d7ff !important;
+  border-color: rgba(138, 190, 245, 0.42) !important;
+  font-weight: 700 !important;
+}
 
 html[data-theme] body .verse-text .il-header-orig,
 html[data-theme] body .verse-text .il-word {

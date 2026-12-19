@@ -68,7 +68,12 @@
 .is-active .ms-menu-ic svg,
 .active .ui-ic,
 button.is-active svg,
-.primary-btn .ui-ic {
+.primary-btn .ui-ic,
+.btn-primary .ui-ic,
+.is-primary .ui-ic,
+.ms-run-btn .ui-ic,
+.ev-btn--primary .ui-ic,
+.vs-btn-primary .ui-ic {
   color: currentColor !important;
 }
 

@@ -357,6 +357,16 @@
   line-height: 1.35;
   vertical-align: baseline;
 }
+/* UX-2: badge * de nota de rodapé legível nos temas escuros (fora do SHEBANQ) */
+:root[data-theme="dark"] .verse-text .v-fn-btn:not(.shb-ognt-actions *),
+:root[data-theme="midnight"] .verse-text .v-fn-btn:not(.shb-ognt-actions *),
+:root[data-theme="oled"] .verse-text .v-fn-btn:not(.shb-ognt-actions *),
+:root[data-theme-mode="dark"] .verse-text .v-fn-btn:not(.shb-ognt-actions *) {
+  background: var(--accent-soft) !important;
+  color: #b7d7ff !important;
+  border: 1px solid rgba(138, 190, 245, 0.42) !important;
+  font-weight: 700;
+}
 
 /* ============================================================================
    COMENTÁRIOS E RECURSOS EMBUTIDOS (BARRA DO CAPÍTULO + BANDEJA + MODAL)
