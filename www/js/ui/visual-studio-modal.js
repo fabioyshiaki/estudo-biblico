@@ -126,6 +126,7 @@ import { renderArgumentMapTab } from './visual-studio-argument-map.js';
 import { renderTempleTab } from './visual-studio-temple.js';
 import { renderHapaxTab } from './visual-studio-hapax.js';
 import { renderEchoesTab } from './visual-studio-echoes.js';
+import { renderDivergenceTab } from './visual-studio-divergence.js';
 import { renderHouseTab } from './visual-studio-house.js';
 import { renderMoneyTab } from './visual-studio-money.js';
 import { renderDemographyTab } from './visual-studio-demography.js';
@@ -151,7 +152,7 @@ const STATIC_CURATED_TABS = new Set([
   'feasts', 'converter', 'harmony', 'parables', 'miracles', 'prophecies', 'semantic',
   'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
   'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada', 'dinheiro-poder-compra', 'casa-cotidiano', 'templo-camadas', 'hapax-exclusivos', 'ecos-lexicais'
+  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada', 'dinheiro-poder-compra', 'casa-cotidiano', 'templo-camadas', 'hapax-exclusivos', 'ecos-lexicais', 'radar-divergencia'
 ]);
 
 const PLUGIN_TABS = new Set([
@@ -159,7 +160,7 @@ const PLUGIN_TABS = new Set([
   'harmony', 'parables', 'miracles', 'prophecies', 'sacrifices',
   'mandamentos', 'marmorto', 'consulta', 'sankey',
   'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada', 'dinheiro-poder-compra', 'casa-cotidiano', 'templo-camadas', 'hapax-exclusivos', 'ecos-lexicais'
+  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada', 'dinheiro-poder-compra', 'casa-cotidiano', 'templo-camadas', 'hapax-exclusivos', 'ecos-lexicais', 'radar-divergencia'
 ]);
 
 function getPreferredBibleLabel(bible) {
@@ -262,7 +263,7 @@ export function openVisualStudioModal({
     'harmony', 'parables', 'miracles', 'prophecies', 'feasts', 'converter', 'semantic',
     'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
     'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-    'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada', 'dinheiro-poder-compra', 'casa-cotidiano', 'templo-camadas', 'hapax-exclusivos', 'ecos-lexicais'
+    'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada', 'dinheiro-poder-compra', 'casa-cotidiano', 'templo-camadas', 'hapax-exclusivos', 'ecos-lexicais', 'radar-divergencia'
   ];
 
   const savedMem = restoreMemory ? getWorkspaceState('visual_studio') : null;
@@ -472,6 +473,7 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="templo-camadas" title="${tabHint}">Templo em Camadas</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="hapax-exclusivos" title="${tabHint}">Hapax e Exclusivos</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="ecos-lexicais" title="${tabHint}">Ecos Lexicais</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="radar-divergencia" title="${tabHint}">Radar de Divergência</button>
     </nav>
 
     <main class="vs-body" id="vs-body"></main>
@@ -1119,6 +1121,7 @@ function navigateFromPlugin(pos) {
       'templo-camadas': 'Templo em Camadas — Salomão, Herodes e plataforma na mesma escala',
       'hapax-exclusivos': 'Hapax e Exclusivos — vocabulário que só aparece aqui, contado no Texto Original',
       'ecos-lexicais': 'Ecos Lexicais — alusões e ecos por raridade de vocabulário, com escore',
+      'radar-divergencia': 'Radar de Divergência — onde as suas Bíblias mais diferem no capítulo',
       epigrafia: 'Epigrafia Antiga — inscrições do IIP (CC BY-NC) e do EDH (CC BY-SA), licença por item',
       'moedas-fotos': 'Moedas e Museus — ODbL e museus CC0',
       estradas: 'Estradas e Lugares Antigos — Itiner-e com certeza por segmento e lugares do Pleiades',
@@ -2546,6 +2549,16 @@ function navigateFromPlugin(pos) {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('ecos-lexicais')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+    }
+
+    if (activeHubTab === 'radar-divergencia') {
+      activePluginCleanup = renderDivergenceTab(bodyEl, {
+        initialBook, initialChapter, initialVerse,
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('radar-divergencia')
       }) || null;
       applyPendingScrollIfAny();
       return;

@@ -52,6 +52,7 @@ export const VS_TOOLS = Object.freeze([
   { id: 'templo-camadas', label: 'Templo em Camadas', hint: 'Mesma escala, Ezequiel separado' },
   { id: 'hapax-exclusivos', label: 'Hapax e Exclusivos', hint: 'Palavras que só aparecem aqui' },
   { id: 'ecos-lexicais', label: 'Ecos Lexicais', hint: 'Alusões por palavra rara' },
+  { id: 'radar-divergencia', label: 'Radar de Divergência', hint: 'Onde as Bíblias mais diferem' },
 ]);
 
 function escapeHtml(str) {
