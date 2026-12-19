@@ -45,6 +45,7 @@ export const VS_TOOLS = Object.freeze([
   { id: 'rede-catena', label: 'Rede da Catena', hint: 'Patrística × versículo × século' },
   { id: 'rede-pessoas', label: 'Rede de Pessoas', hint: 'Pessoas, eventos e caminhos' },
   { id: 'genealogia-comentarios', label: 'Genealogia dos Comentários', hint: 'Reutilização e linhagens' },
+  { id: 'agricultura-calendario', label: 'Agricultura e Calendário', hint: 'Roda do ano produtivo' },
 ]);
 
 function escapeHtml(str) {

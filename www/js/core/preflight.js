@@ -93,7 +93,8 @@ const EBAPP_KEYS = {
   'christian-pure': ['manifesto'],
   'sankey-secoes': ['manifesto'],
   'pericopes-pt': ['manifesto'],
-  'fundacao-semantica': ['manifesto']
+  'fundacao-semantica': ['manifesto'],
+  'clima-agricola': ['dados', 'manifesto']
 };
 
 /**
@@ -507,6 +508,7 @@ async function runStartupPreflightOnce(hooks) {
     ['rede-catena', 'Estúdio Visual · Rede da Catena'],
     ['rede-pessoas', 'Estúdio Visual · Rede de Pessoas'],
     ['genealogia-comentarios', 'Estúdio Visual · Genealogia dos Comentários'],
+    ['agricultura-calendario', 'Estúdio Visual · Agricultura e Calendário'],
   ]) nav(label, () => hooks.openVisualStudio(tab));
   nav('Mapas', () => hooks.openWorkspace('maps'));
   nav('Fotos e Ilustrações', () => hooks.openWorkspace('photos'));

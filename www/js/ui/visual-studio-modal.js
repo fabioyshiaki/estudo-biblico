@@ -123,6 +123,7 @@ import {
 import { renderSyntaxSearchTab } from './visual-studio-syntax-search.js';
 import { renderRhetoricTab } from './visual-studio-rhetoric.js';
 import { renderArgumentMapTab } from './visual-studio-argument-map.js';
+import { renderAgricultureTab } from './visual-studio-agriculture.js';
 import { renderCommentaryGenealogyTab } from './visual-studio-commentary-genealogy.js';
 import { renderPeopleNetworkTab } from './visual-studio-people-network.js';
 import { renderCatenaNetworkTab } from './visual-studio-catena-network.js';
@@ -144,7 +145,7 @@ const STATIC_CURATED_TABS = new Set([
   'feasts', 'converter', 'harmony', 'parables', 'miracles', 'prophecies', 'semantic',
   'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
   'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios'
+  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario'
 ]);
 
 const PLUGIN_TABS = new Set([
@@ -152,7 +153,7 @@ const PLUGIN_TABS = new Set([
   'harmony', 'parables', 'miracles', 'prophecies', 'sacrifices',
   'mandamentos', 'marmorto', 'consulta', 'sankey',
   'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios'
+  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario'
 ]);
 
 function getPreferredBibleLabel(bible) {
@@ -255,7 +256,7 @@ export function openVisualStudioModal({
     'harmony', 'parables', 'miracles', 'prophecies', 'feasts', 'converter', 'semantic',
     'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
     'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-    'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios'
+    'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario'
   ];
 
   const savedMem = restoreMemory ? getWorkspaceState('visual_studio') : null;
@@ -458,6 +459,7 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="rede-catena" title="${tabHint}">Rede da Catena</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="rede-pessoas" title="${tabHint}">Rede de Pessoas</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="genealogia-comentarios" title="${tabHint}">Genealogia dos Comentários</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="agricultura-calendario" title="${tabHint}">Agricultura e Calendário</button>
     </nav>
 
     <main class="vs-body" id="vs-body"></main>
@@ -1098,6 +1100,7 @@ function navigateFromPlugin(pos) {
       'rede-catena': 'Rede da Catena — autores, séculos e passagens associadas',
       'rede-pessoas': 'Rede de Pessoas — vizinhança, caminho entre duas e homônimos',
       'genealogia-comentarios': 'Genealogia dos Comentários — linhagens de reutilização no versículo',
+      'agricultura-calendario': 'Agricultura e Calendário — roda do ano, chuvas e culturas',
       epigrafia: 'Epigrafia Antiga — inscrições do IIP (CC BY-NC) e do EDH (CC BY-SA), licença por item',
       'moedas-fotos': 'Moedas e Museus — ODbL e museus CC0',
       estradas: 'Estradas e Lugares Antigos — Itiner-e com certeza por segmento e lugares do Pleiades',
@@ -2455,6 +2458,16 @@ function navigateFromPlugin(pos) {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('genealogia-comentarios')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+    }
+
+    if (activeHubTab === 'agricultura-calendario') {
+      activePluginCleanup = renderAgricultureTab(bodyEl, {
+        initialBook, initialChapter, initialVerse,
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('agricultura-calendario')
       }) || null;
       applyPendingScrollIfAny();
       return;
