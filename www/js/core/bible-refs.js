@@ -1,3 +1,5 @@
+import { getChapterMaxVerse } from './canon.js';
+
 const BREF_STYLE_ID = 'global-bible-refs-styles';
 
 const BREF_CSS = `
@@ -153,10 +155,12 @@ const MAX_CHAPTERS = [
   1, 4, 7, 3, 3, 3, 2, 14, 4,
   28, 16, 24, 21, 28, 16, 16, 13, 6, 6,
   4, 4, 5, 3, 6, 4, 3, 1, 13, 5,
-  5, 3, 5, 1, 1, 1, 22
+  5, 3, 5, 1, 1, 1, 22,
+  // Deuterocanônicos/apócrifos na numeração do aplicativo (67..81)
+  14, 16, 19, 51, 6, 16, 15, 9, 16, 1, 1, 6, 1, 1, 1
 ];
 
-const SINGLE_CHAPTER_BOOKS = new Set([31, 57, 63, 64, 65]);
+const SINGLE_CHAPTER_BOOKS = new Set([31, 57, 63, 64, 65, 76, 77, 79, 80, 81]);
 
 // Mapa amplo de nomes e abreviações nos idiomas Português, Inglês e Espanhol
 const BOOK_ALIAS_MAP = {
@@ -234,7 +238,24 @@ const BOOK_ALIAS_MAP = {
   '2jo': 63, '2jn': 63, '2joh': 63, '2jhn': 63, '2joao': 63, '2juan': 63, '2john': 63,
   '3jo': 64, '3jn': 64, '3joh': 64, '3jhn': 64, '3joao': 64, '3juan': 64, '3john': 64,
   jd: 65, jud: 65, jde: 65, judas: 65, jude: 65,
-  ap: 66, apoc: 66, re: 66, rev: 66, apocalipse: 66, apocalipsis: 66, revelation: 66, revelations: 66
+  ap: 66, apoc: 66, re: 66, rev: 66, apocalipse: 66, apocalipsis: 66, revelation: 66, revelations: 66,
+  // Deuterocanônicos/apócrifos (numeração do aplicativo 67..81; nunca
+  // confundir 1Mc com Marcos nem 1 Esdras com Esdras)
+  tb: 67, tob: 67, tobias: 67, tobit: 67,
+  jt: 68, judite: 68, judith: 68, jdt: 68,
+  sb: 69, sab: 69, sabedoria: 69, wisdom: 69, wis: 69,
+  eclo: 70, eclesiastico: 70, siracida: 70, sirach: 70, sir: 70,
+  br: 71, bar: 71, baruque: 71, baruch: 71,
+  '1mc': 72, '1mac': 72, '1macabeus': 72, '1maccabees': 72, '1macc': 72,
+  '2mc': 73, '2mac': 73, '2macabeus': 73, '2maccabees': 73, '2macc': 73,
+  '1ed': 74, '1esd': 74, '1esdras': 74, '1ezra': 74,
+  '2ed': 75, '2esd': 75, '2esdras': 75, '2ezra': 75,
+  mn: 76, oracaodemanasses: 76, prayerofmanasseh: 76, manasses: 76,
+  cjr: 77, cartadejeremias: 77, letterofjeremiah: 77,
+  adet: 78, acrescimosdester: 78, acrescimosaester: 78, estergrego: 78,
+  ct3j: 79, canticodostresjovens: 79, songofthethree: 79,
+  sus: 80, susana: 80, susanna: 80,
+  bel: 81, beleodragao: 81, belandthedragon: 81
 };
 
 // Prefixos de livros numerados em PT / EN / ES (algarismos, ordinais, romanos e por extenso)
@@ -246,8 +267,8 @@ const PLAIN_NUMBERED_BOOKS =
   `(?:${NUM_BOOK_PREFIX}` +
   '(?:Tessalonicenses|Tesalonicenses|Thessalonians|Cor[ií]ntios|Corintios|Corinthians|' +
   'Cr[oôó]nicas|Cronicas|Chronicles|Tim[oó]teo|Timothy|Samuel|Pedro|Peter|Reis|Reyes|Kings|Jo[aã]o|Juan|John|' +
-  'Thess|Thes|Tess|Tes|Chron|Chro|Cr[oôó]n|Cron|Cor|Chr|Cro|Sam|Kgs|Kin|Tim|Pet|Ped|Joh|Jhn|' +
-  'Sm|Sa|Rs|Rey|Re|Ki|Kg|Cr|Ch|Co|Ts|Th|Tm|Ti|Pe|Pt|Pd|Jo|Jn))';
+  'Macabeus|Maccabees|Esdras|Thess|Thes|Tess|Tes|Chron|Chro|Cr[oôó]n|Cron|Cor|Chr|Cro|Sam|Kgs|Kin|Tim|Pet|Ped|Joh|Jhn|' +
+  'Sm|Sa|Rs|Rey|Re|Ki|Kg|Cr|Ch|Co|Ts|Th|Tm|Ti|Pe|Pt|Pd|Jo|Jn|Mc|Mac|Ed|Esd))';
 
 // Nomes completos (sem abreviações curtas ambíguas) — aceitos também para capítulo único (ex.: Salmo 23)
 const FULL_SINGLE_BOOKS =
@@ -264,6 +285,9 @@ const FULL_SINGLE_BOOKS =
   'G[aá]latas|Galatians|Romanos|Romans|Hebreus|Hebreos|Hebrews|Filemo[mn]|Filem[oó]n|Philemon|' +
   'Mateus|Mateo|Matthew|Marcos|Lucas|Salmos?|Psalms?|Isa[ií]as|Isaiah|Daniel|Os[eé]ias|Oseas|Hosea|' +
   'Esdras|Ju[ií]zes|Jueces|Judges|Josu[eé]|Joshua|[EÊÉ]xodo|Exodus|Ester|Esther|Jonas|Jon[aá]s|Jonah|' +
+  'Tobias|Tobit|Judite|Judith|Sabedoria|Wisdom|Eclesi[aá]stico|Sir[aá]cida|Sirach|Baruque|Baruch|' +
+  'Carta\\s+de\\s+Jeremias|Letter\\s+of\\s+Jeremiah|Ora[cç][aã]o\\s+de\\s+Manass[eé]s|Prayer\\s+of\\s+Manasseh|' +
+  'Acr[eé]scimos\\s+a\\s+Ester|C[aâ]ntico\\s+dos\\s+Tr[eê]s\\s+Jovens|Susana|Susanna|Bel\\s+e\\s+o\\s+Drag[aã]o|' +
   'Tiago|Santiago|James|Judas|Hechos|Atos|Acts|Jo[aã]o|Juan|John|Rute|Ruth|Joel|Am[oó]s|Naum|Nah[uú]m|' +
   'Ageu|Hageo|Haggai|Tito|Titus|Mark|Luke|Jude|Ezra|Job|J[oó]|Qohelet)';
 
@@ -276,7 +300,8 @@ const PLAIN_SINGLE_BOOKS =
   'Miq|Mic|Nah|Nam|Hab|Hbq|Sof|Zep|Hag|Zac|Zec|Mal|Mat|Mar|Mrk|Luc|Luk|Joh|Jhn|Act|Hch|Rom|G[aá]l|Gal|' +
   'Eph|Fil|Flp|Php|Col|Tit|Flm|Phm|Heb|Tgo|Jas|Jam|Stg|Jud|Jde|Rev|' +
   'Gn|Ge|[EÊÉ]x|Lv|Le|Nm|Nu|Dt|Js|Jz|Rt|Ru|Ed|Ne|Et|Sl|Ps|Pv|Pr|Ec|Ct|SS|Is|Jr|Lm|La|Ez|Dn|Da|Os|Ho|' +
-  'Jl|Am|Ob|Ab|Jn|Mq|Mi|Na|Hc|Sf|Ag|Hg|Zc|Ml|Mt|Mc|Mr|Mk|Lc|Lu|Lk|Jo|At|Ac|Rm|Ro|Gl|Ga|Ef|Ep|Fp|Fl|Ph|Cl|Tt|Fm|Hb|He|Tg|Ja|Jd|Ap|Re)';
+  'Jl|Am|Ob|Ab|Jn|Mq|Mi|Na|Hc|Sf|Ag|Hg|Zc|Ml|Mt|Mc|Mr|Mk|Lc|Lu|Lk|Jo|At|Ac|Rm|Ro|Gl|Ga|Ef|Ep|Fp|Fl|Ph|Cl|Tt|Fm|Hb|He|Tg|Ja|Jd|Ap|Re|' +
+  'Tob|Jdt|Sab|Eclo|Sir|Bar|Sus|Bel|Tb|Jt|Sb|Br|Mn)';
 
 // Livros de capítulo único (aceitam "Jd 14", "Fm 6", "2Jo 5", "Ob v. 4")
 const SINGLE_CHAP_BOOK_PATTERN =
@@ -423,7 +448,9 @@ function parseNumericRef(txt) {
     const book = Number(sepMatch[1]);
     const chapter = Number(sepMatch[2]);
     const verse = Number(sepMatch[3]) || 1;
-    if (book >= 1 && book <= 66 && chapter >= 1 && chapter <= (MAX_CHAPTERS[book] || 151) && verse <= 200) {
+    const maxVerse = getChapterMaxVerse(book, chapter);
+    if (book >= 1 && book <= 66 && chapter >= 1 && chapter <= (MAX_CHAPTERS[book] || 151) && verse <= 200 &&
+        !(maxVerse > 0 && verse > maxVerse)) {
       return { book, chapter, verse };
     }
   }
@@ -464,6 +491,12 @@ function parseTextualRef(txt, allowChapterOnly) {
 
   const maxChap = MAX_CHAPTERS[book] || 151;
   if (chapter < 1 || chapter > maxChap || verse < 1 || verse > 200) {
+    return null;
+  }
+  // Versículo inexistente no capítulo (tabela ARC dos 66) não vira link:
+  // fica texto comum, sem abrir passagem que não existe (ex.: Ed 5:34).
+  const maxVerse = getChapterMaxVerse(book, chapter);
+  if (maxVerse > 0 && verse > maxVerse) {
     return null;
   }
 
@@ -562,7 +595,9 @@ export function findBibleReferencesInText(text, { includeChapterOnly = false } =
 
         const cCh = Number(chVs[1]);
         const cVs = Number(chVs[2]);
-        if (cCh < 1 || cCh > (MAX_CHAPTERS[parsed.book] || 151) || cVs < 1 || cVs > 200) {
+        const contMaxVerse = getChapterMaxVerse(parsed.book, cCh);
+        if (cCh < 1 || cCh > (MAX_CHAPTERS[parsed.book] || 151) || cVs < 1 || cVs > 200 ||
+            (contMaxVerse > 0 && cVs > contMaxVerse)) {
           break;
         }
 
