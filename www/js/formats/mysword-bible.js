@@ -1223,6 +1223,24 @@ export function formatMySwordScripture(rawText, options = {}) {
   };
 }
 
+/**
+ * Texto bruto (Scripture) de um versículo MySword, sem formatação.
+ * Movido do verse-actions-menu no lote A20b (SQL fora da UI).
+ * Entrada: caminho do módulo, livro, capítulo e versículo.
+ * Saída: texto bruto ou '' quando o versículo não existe.
+ * Erro de leitura propaga para quem chamou.
+ */
+export async function fetchMySwordVerseScriptureRaw(modulePath, book, chapter, verse) {
+  const res = await nativeBridge.queryModule(
+    modulePath,
+    'SELECT Verse, Scripture FROM Bible WHERE Book = ? AND Chapter = ? AND Verse = ? LIMIT 1',
+    [Number(book), Number(chapter), Number(verse)]
+  );
+  const rows = Array.isArray(res && res.rows) ? res.rows : [];
+  if (!rows.length) return '';
+  return String(getRowField(rows[0], 'scripture') || '');
+}
+
 export const myswordBibleAdapter = {
   formatId: 'mysword_bbl',
   resourceKind: 'bible',

@@ -19,9 +19,8 @@
 import { store } from '../core/store.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { formatReference } from '../core/canon.js';
-import { nativeBridge } from '../bridge/native-bridge.js';
 import { getAdapterForModule } from '../formats/format-registry.js';
-import { formatMySwordScripture } from '../formats/mysword-bible.js';
+import { formatMySwordScripture, fetchMySwordVerseScriptureRaw } from '../formats/mysword-bible.js';
 import {
   findCommentariesForPassage,
   getCachedCommentariesForPassage,
@@ -515,16 +514,7 @@ async function fetchSingleVersePlainText(mod, book, chapter, verse) {
   }
 
   if (mod.formatId === 'mysword_bbl') {
-    const res = await nativeBridge.queryModule(
-      mod.path,
-      'SELECT Verse, Scripture FROM Bible WHERE Book = ? AND Chapter = ? AND Verse = ? LIMIT 1',
-      [Number(book), Number(chapter), Number(verse)]
-    );
-    const rows = Array.isArray(res && res.rows) ? res.rows : [];
-    if (!rows.length) return { text: '', isEdited: false };
-    const row = rows[0];
-    const rawKey = Object.keys(row).find((k) => k.toLowerCase() === 'scripture');
-    const raw = rawKey ? String(row[rawKey] || '') : '';
+    const raw = await fetchMySwordVerseScriptureRaw(mod.path, book, chapter, verse);
     if (!raw) return { text: '', isEdited: false };
     const parsed = formatMySwordScripture(raw, {
       modulePath: mod.path,

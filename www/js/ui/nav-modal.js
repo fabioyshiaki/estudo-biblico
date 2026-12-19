@@ -11,6 +11,7 @@ import {
 import { getAdapterForModule } from '../formats/format-registry.js';
 import { myswordCommentaryAdapter } from '../formats/mysword-commentary.js';
 import { isWikipediaModule } from '../formats/wikipedia-service.js';
+import { detectModuleMixedDeuterocanon } from '../formats/deuterocanon-service.js';
 import { escapeHtml, normalizeAsciiFold as normalizeSearch } from '../core/html-utils.js';
 
 // Lote A19: quebra do ciclo nav-modal <-> reader-view. Quem conhece o
@@ -47,69 +48,8 @@ let activeKeyHandler = null;
 let activeCleanup = null;
 let modalAiQuickHandler = null;
 
-const mixedDcCache = new Map();
-
 export function setModalAiQuickHandler(fn) {
   modalAiQuickHandler = typeof fn === 'function' ? fn : null;
-}
-
-function getRowField(row, targetLower) {
-  if (!row || typeof row !== 'object') return undefined;
-  for (const key of Object.keys(row)) {
-    if (key.toLowerCase() === targetLower) return row[key];
-  }
-  return undefined;
-}
-
-async function detectModuleMixedDeuterocanon(bible, books) {
-  const empty = { hasDanielDc: false, hasEstherDc: false };
-  if (!bible || !bible.path || bible.formatId !== 'mysword_bbl') return empty;
-
-  const cacheKey = bible.path;
-  if (mixedDcCache.has(cacheKey)) {
-    return mixedDcCache.get(cacheKey);
-  }
-
-  const hasDn = Array.isArray(books) && books.includes(27);
-  const hasEt = Array.isArray(books) && books.includes(17);
-  if (!hasDn && !hasEt) {
-    mixedDcCache.set(cacheKey, empty);
-    return empty;
-  }
-
-  try {
-    const [dnRes, etRes] = await Promise.all([
-      hasDn
-        ? nativeBridge.queryModule(
-            bible.path,
-            'SELECT MAX(Chapter) AS maxC, MAX(CASE WHEN Chapter = 3 THEN Verse ELSE 0 END) AS maxV3 FROM Bible WHERE Book = 27'
-          ).catch(() => null)
-        : Promise.resolve(null),
-      hasEt
-        ? nativeBridge.queryModule(
-            bible.path,
-            'SELECT MAX(Chapter) AS maxC, MAX(CASE WHEN Chapter = 10 THEN Verse ELSE 0 END) AS maxV10 FROM Bible WHERE Book = 17'
-          ).catch(() => null)
-        : Promise.resolve(null)
-    ]);
-
-    const dnRow = Array.isArray(dnRes && dnRes.rows) && dnRes.rows[0] ? dnRes.rows[0] : null;
-    const etRow = Array.isArray(etRes && etRes.rows) && etRes.rows[0] ? etRes.rows[0] : null;
-
-    const maxDnC = dnRow ? (Number(getRowField(dnRow, 'maxc')) || 0) : 0;
-    const maxDnV3 = dnRow ? (Number(getRowField(dnRow, 'maxv3')) || 0) : 0;
-    const maxEtC = etRow ? (Number(getRowField(etRow, 'maxc')) || 0) : 0;
-    const maxEtV10 = etRow ? (Number(getRowField(etRow, 'maxv10')) || 0) : 0;
-
-    const result = {
-      hasDanielDc: maxDnC >= 13 || maxDnV3 > 33,
-      hasEstherDc: maxEtC >= 11 || maxEtV10 > 3
-    };
-    mixedDcCache.set(cacheKey, result);
-    return result;
-  } catch (err) {
-    return empty;
-  }
 }
 
 function ensureNavModalStyles() {

@@ -88,7 +88,77 @@ export async function isCatholicBibleForDeuterocanon(activeBible, nativeBooks = 
   return installed.some((it) => it.path === activeBible.path);
 }
 
+const mixedDcCache = new Map();
+
+function getMixedDcRowField(row, targetLower) {
+  if (!row || typeof row !== 'object') return undefined;
+  for (const key of Object.keys(row)) {
+    if (key.toLowerCase() === targetLower) return row[key];
+  }
+  return undefined;
+}
+
+/**
+ * Detecta acréscimos deuterocanônicos misturados numa Bíblia MySword
+ * (Daniel 13-14 / Dn 3 longo e Ester longo), para o seletor de
+ * passagens marcar os capítulos certos. Movido do nav-modal no lote
+ * A20b (SQL fora da UI), com as mesmas consultas e cache por caminho.
+ * Entrada: módulo Bíblia e lista de livros disponíveis.
+ * Saída: { hasDanielDc, hasEstherDc } (falso sem módulo/livro ou em erro).
+ */
+export async function detectModuleMixedDeuterocanon(bible, books) {
+  const empty = { hasDanielDc: false, hasEstherDc: false };
+  if (!bible || !bible.path || bible.formatId !== 'mysword_bbl') return empty;
+
+  const cacheKey = bible.path;
+  if (mixedDcCache.has(cacheKey)) {
+    return mixedDcCache.get(cacheKey);
+  }
+
+  const hasDn = Array.isArray(books) && books.includes(27);
+  const hasEt = Array.isArray(books) && books.includes(17);
+  if (!hasDn && !hasEt) {
+    mixedDcCache.set(cacheKey, empty);
+    return empty;
+  }
+
+  try {
+    const [dnRes, etRes] = await Promise.all([
+      hasDn
+        ? nativeBridge.queryModule(
+            bible.path,
+            'SELECT MAX(Chapter) AS maxC, MAX(CASE WHEN Chapter = 3 THEN Verse ELSE 0 END) AS maxV3 FROM Bible WHERE Book = 27'
+          ).catch(() => null)
+        : Promise.resolve(null),
+      hasEt
+        ? nativeBridge.queryModule(
+            bible.path,
+            'SELECT MAX(Chapter) AS maxC, MAX(CASE WHEN Chapter = 10 THEN Verse ELSE 0 END) AS maxV10 FROM Bible WHERE Book = 17'
+          ).catch(() => null)
+        : Promise.resolve(null)
+    ]);
+
+    const dnRow = Array.isArray(dnRes && dnRes.rows) && dnRes.rows[0] ? dnRes.rows[0] : null;
+    const etRow = Array.isArray(etRes && etRes.rows) && etRes.rows[0] ? etRes.rows[0] : null;
+
+    const maxDnC = dnRow ? (Number(getMixedDcRowField(dnRow, 'maxc')) || 0) : 0;
+    const maxDnV3 = dnRow ? (Number(getMixedDcRowField(dnRow, 'maxv3')) || 0) : 0;
+    const maxEtC = etRow ? (Number(getMixedDcRowField(etRow, 'maxc')) || 0) : 0;
+    const maxEtV10 = etRow ? (Number(getMixedDcRowField(etRow, 'maxv10')) || 0) : 0;
+
+    const result = {
+      hasDanielDc: maxDnC >= 13 || maxDnV3 > 33,
+      hasEstherDc: maxEtC >= 11 || maxEtV10 > 3
+    };
+    mixedDcCache.set(cacheKey, result);
+    return result;
+  } catch (err) {
+    return empty;
+  }
+}
+
 export function clearDeuterocanonCache() {
+  mixedDcCache.clear();
   installedScanCache = null;
   installedScanPromise = null;
 }
