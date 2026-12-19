@@ -2154,3 +2154,12 @@ html[data-theme] body .tfm-bm-chip {
 html[data-theme] body .pt-filter-group .pt-filter-chip {
   min-height: 44px !important;
 }
+
+
+/* Rodada 5, item 7: pílulas de fonte do Texto Original com alvo
+   de 44px e selo legível (medido: pílula de 38px, selo "Ausente"
+   a 9,8px). Vale também nas pílulas de fonte do painel da palavra. */
+html[data-theme] body .mac-src-pill {
+  min-height: 44px !important; font-size: 12.5px; padding: 6px 14px;
+}
+html[data-theme] body .mac-src-pill-tag { font-size: 12px; }
