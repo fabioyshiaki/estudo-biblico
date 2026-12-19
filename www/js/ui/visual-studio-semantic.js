@@ -5,7 +5,8 @@
  * embutido em www/data/nave-topicos-ptbr.json, sem download) no mesmo padrão
  * interativo das outras ferramentas do Estúdio Visual (Parábolas, Milagres,
  * Texto Original): letra A aprovada pelo Fabio em 18/12/2026 no padrão Festas:
- * cartão do versículo atual (texto ARC + tópicos em pílulas por peso),
+ * cartão do versículo atual (texto na versão de comparação escolhida
+ * pelo usuário + tópicos em pílulas por peso),
  * faixa de estatísticas, busca e modos sempre visíveis, grade 2 colunas
  * de cartões com barra de peso, régua de letras lateral, rolagem
  * incremental e
@@ -20,7 +21,11 @@
 
 import { getBookName, getBookAbbr, clampReference } from '../core/canon.js';
 import { store } from '../core/store.js';
-import { getAdapterForModule } from '../formats/format-registry.js';
+import {
+  getSelectedComparisonBiblePath, getComparisonBibleLabel,
+  renderComparisonBibleSelectHtml, bindComparisonBibleSelect,
+  readVersePlainText
+} from './comparison-version-picker.js';
 import { normalizeWordKey } from '../formats/analytics-service.js';
 import { getDataPackageRecords } from '../formats/data-packages-service.js';
 import { getDataPackageById, NAVE_BOOK_ABBR } from '../formats/data-packages-catalog.js';
@@ -684,52 +689,59 @@ export function renderSemanticExplorer(container, {
       .join('')}</div>`;
   }
 
-  // Texto exato da ARC do versículo atual, lido do módulo ARC registrado
-  // (nunca de outra tradução rotulada como ARC). Sem módulo ARC, aviso
-  // honesto em pt-BR no cartão.
-  // Estado do texto ARC: casos distintos, mensagens distintas. A frase
-  // "não encontrado nos módulos registrados" só vale quando de fato não
-  // há módulo ARC registrado — nunca para referência inválida (já
-  // limitada acima) nem para versículo sem texto no módulo.
-  let arcVerse = null; // null = ainda não tentou; {status, text}
-  async function loadArcVerseText() {
-    if (arcVerse !== null) return arcVerse;
-    arcVerse = { status: 'error', text: '' };
+  // Texto do versículo atual na versão de comparação ESCOLHIDA pelo
+  // usuário (lote A18b; regra do Fabio: comparação nunca é a ARC
+  // fixa — qualquer Bíblia instalada, padrão = versão de leitura).
+  // Os nomes dos tópicos continuam traduzidos no padrão ARC, que é
+  // regra de tradução, não de comparação. Sem Bíblia instalada ou
+  // sem texto do versículo na versão escolhida, aviso honesto.
+  const CMP_SCOPE = 'nave-topicos';
+  let cmpVerse = null; // null = ainda não tentou; {status, text, label}
+  let cmpSeq = 0;
+  async function loadComparisonVerseText() {
+    const mySeq = ++cmpSeq;
+    const path = getSelectedComparisonBiblePath(CMP_SCOPE);
+    const label = getComparisonBibleLabel(CMP_SCOPE);
+    if (!path) {
+      cmpVerse = { status: 'no-module', text: '', label };
+      return cmpVerse;
+    }
+    cmpVerse = { status: 'loading', text: '', label };
     try {
-      const bibles = store.getBibles ? store.getBibles() : [];
-      const arc = bibles.find((m) => {
-        const abbr = String(m.abbr || m.abbreviation || '').replace(/[^A-Za-z]/g, '').toUpperCase();
-        const name = String(m.name || m.title || '');
-        return abbr === 'ARC' || /Almeida Revista e Corrigida/i.test(name);
-      });
-      if (!arc) { arcVerse = { status: 'no-module', text: '' }; return arcVerse; }
-      const adapter = getAdapterForModule(arc);
-      if (!adapter || typeof adapter.getChapterVerses !== 'function') {
-        arcVerse = { status: 'error', text: '' }; return arcVerse;
-      }
-      const verses = await adapter.getChapterVerses(arc.path, book, chapter, { showStrongs: false, showMorph: false });
-      const found = (Array.isArray(verses) ? verses : []).find((v) => Number(v.verse) === Number(verse));
-      if (!found) { arcVerse = { status: 'no-verse', text: '' }; return arcVerse; }
-      const text = String(found.html || found.text || '')
-        .replace(/<[^>]*>/g, '').replace(/&nbsp;/gi, ' ')
-        .replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
-        .replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'")
-        .replace(/\s+/g, ' ').trim();
-      arcVerse = text ? { status: 'ok', text } : { status: 'no-text', text: '' };
-    } catch (err) { arcVerse = { status: 'error', text: '' }; }
-    return arcVerse;
+      const text = await readVersePlainText(path, book, chapter, verse);
+      if (mySeq !== cmpSeq) return cmpVerse;
+      cmpVerse = text
+        ? { status: 'ok', text, label }
+        : { status: 'no-verse', text: '', label };
+    } catch (err) {
+      if (mySeq !== cmpSeq) return cmpVerse;
+      cmpVerse = { status: 'error', text: '', label };
+    }
+    return cmpVerse;
   }
 
-  function arcVerseMessage(result) {
-    if (!result) return 'Carregando o texto da ARC…';
-    if (result.status === 'ok') return `“${result.text}” (ARC)`;
+  function comparisonVerseMessage(result) {
+    if (!result || result.status === 'loading') {
+      return 'Carregando o texto na versão escolhida…';
+    }
+    if (result.status === 'ok') return `“${result.text}” (${result.label})`;
     if (result.status === 'no-module') {
-      return 'Texto da ARC não encontrado nos módulos registrados neste aparelho.';
+      return 'Nenhuma Bíblia instalada para mostrar o texto deste versículo.';
     }
-    if (result.status === 'no-verse' || result.status === 'no-text') {
-      return 'Este versículo não tem texto no módulo ARC registrado neste aparelho.';
+    if (result.status === 'no-verse') {
+      return `Este versículo não tem texto na versão escolhida (${result.label}).`;
     }
-    return 'Não foi possível ler o texto da ARC agora.';
+    return 'Não foi possível ler o texto na versão escolhida agora.';
+  }
+
+  function refreshComparisonVerseLine() {
+    const el = container.querySelector('[data-nave-verse-text]');
+    if (el) el.textContent = comparisonVerseMessage(cmpVerse);
+    loadComparisonVerseText().then((result) => {
+      if (destroyed) return;
+      const line = container.querySelector('[data-nave-verse-text]');
+      if (line) line.textContent = comparisonVerseMessage(result);
+    });
   }
 
   function renderHome() {
@@ -786,7 +798,8 @@ export function renderSemanticExplorer(container, {
           <span class="vs-card-title">Comece pelo versículo — ${escapeHtml(getBookName(book))} ${chapter}:${verse}</span>
           <span style="color:var(--text-muted);">toque num tópico</span>
         </div>
-        <div class="vs-nave-verse-text" data-nave-verse-text>${escapeHtml(arcVerseMessage(arcVerse))}</div>
+        <div class="vs-nave-verse-text" data-nave-verse-text>${escapeHtml(comparisonVerseMessage(cmpVerse))}</div>
+        ${renderComparisonBibleSelectHtml(CMP_SCOPE, { label: 'Versão do texto do versículo' })}
         <div>${verseTopicIds.length
           ? verseTopicsHtml(verseTopicIds)
           : '<span class="vs-nave-muted">Nenhum tópico de Nave aponta para este versículo.</span>'}</div>
@@ -821,15 +834,14 @@ export function renderSemanticExplorer(container, {
         ${creditHtml()}
       </section>`;
 
-    // Texto ARC assíncrono: preenche só a linha do versículo, sem
-    // redesenhar a tela (preserva rolagem/foco da busca).
-    if (arcVerse === null) {
-      loadArcVerseText().then((result) => {
-        if (destroyed) return;
-        const el = container.querySelector('[data-nave-verse-text]');
-        if (el) el.textContent = arcVerseMessage(result);
-      });
-    }
+    // Texto na versão escolhida, assíncrono: preenche só a linha do
+    // versículo, sem redesenhar a tela (preserva rolagem/foco).
+    // Trocar a versão recarrega só essa linha.
+    bindComparisonBibleSelect(container, CMP_SCOPE, () => {
+      cmpVerse = null;
+      refreshComparisonVerseLine();
+    });
+    if (cmpVerse === null) refreshComparisonVerseLine();
     container.querySelector('[data-nave-book-pill]')?.addEventListener('click', () => {
       state.sort = state.sort === 'book' ? 'alpha' : 'book';
       state.visibleCount = PAGE_SIZE;

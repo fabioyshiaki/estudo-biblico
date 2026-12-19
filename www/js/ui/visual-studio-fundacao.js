@@ -27,6 +27,54 @@ import { searchEnrichedLibraryBooks } from '../formats/library-study-service.js'
 import { searchAcrossCommentaries } from '../formats/commentary-search.js';
 import { escapeHtml, formatIntBr } from './visual-studio-renderers.js';
 import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
+import {
+  getSelectedComparisonBiblePath, getComparisonBibleLabel,
+  renderComparisonBibleSelectHtml, bindComparisonBibleSelect,
+  createVerseTextLoader
+} from './comparison-version-picker.js';
+
+// Versão de comparação escolhível (lote A18b; regra do Fabio:
+// comparação nunca é a ARC fixa). O índice semântico continua sendo
+// o da ARC por construção — isso é declarado na tela como prova —
+// mas o texto exibido ao lado de cada passagem é o da versão que o
+// usuário escolher (qualquer Bíblia instalada; padrão = leitura).
+// Sem texto na versão escolhida, cai para o texto do índice,
+// rotulado como ARC (índice), nunca disfarçado de outra versão.
+function makeComparisonText(scopeKey, state, render) {
+  const loader = createVerseTextLoader({
+    getPath: () => state.cmpPath,
+    onBatchReady: () => { if (!state.destroyedFlag) render(); }
+  });
+  return {
+    loader,
+    pickerHtml: () => renderComparisonBibleSelectHtml(scopeKey, { label: 'Versão de comparação' }),
+    bindPicker: (root) => bindComparisonBibleSelect(root, scopeKey, (path) => {
+      state.cmpPath = path;
+      loader.clear();
+      render();
+    }),
+    // { text, label } para exibir: versão escolhida quando lida;
+    // senão o texto do índice ARC, rotulado como tal.
+    display(b, c, v, arcText) {
+      const chosen = state.cmpPath ? loader.textFor(b, c, v) : null;
+      if (chosen) return { text: chosen, label: getComparisonBibleLabel(scopeKey) };
+      return { text: arcText || '', label: 'ARC (índice)' };
+    }
+  };
+}
+
+// Preserva a rolagem do ancestral rolável (#vs-body) ao redesenhar
+// com innerHTML — sem isso cada render jogava a tela para o topo.
+function withPreservedScroll(container, paint) {
+  let scroller = container;
+  while (scroller && scroller !== document.body
+    && !(scroller.scrollHeight > scroller.clientHeight + 4)) {
+    scroller = scroller.parentElement;
+  }
+  const top = scroller ? scroller.scrollTop : 0;
+  paint();
+  if (scroller && top > 0) scroller.scrollTop = top;
+}
 
 function ensureStyles() {
   if (typeof document === 'undefined' || document.getElementById('vs-fundacao-styles')) return;
@@ -156,9 +204,12 @@ export function renderSentidoCitacaoTab(container, opts = {}) {
     text: '', scope: 'biblia', busy: false,
     sentido: null, extra: null, citacao: null, error: '',
     visibleSentido: 20, visibleCitacao: 12,
-    chains: {}, confirmed: loadConfirmedCitations()
+    chains: {}, confirmed: loadConfirmedCitations(),
+    cmpPath: getSelectedComparisonBiblePath('fundacao-sentido-citacao'),
+    destroyedFlag: false
   };
   let destroyed = false;
+  const cmp = makeComparisonText('fundacao-sentido-citacao', state, () => render());
   const isCitacao = () => state.mode === 'citacao';
 
   const controlsHtml = () => `
@@ -173,12 +224,13 @@ export function renderSentidoCitacaoTab(container, opts = {}) {
         ? 'Ex.: o amor cobre uma multidão de pecados'
         : 'Ex.: Deus consola quem sofre injustamente'}">${escapeHtml(state.text)}</textarea></div>
     <div class="fd-row" style="margin-top:8px;">
-      ${isCitacao() ? '' : [['biblia', 'Bíblia (ARC)'], ['comentarios', 'Comentários'], ['biblioteca', 'Biblioteca']]
+      ${isCitacao() ? '' : [['biblia', 'Bíblia'], ['comentarios', 'Comentários'], ['biblioteca', 'Biblioteca']]
         .map(([id, label]) => `<button type="button" class="fd-chip${state.scope === id ? ' is-active' : ''}" data-fd-scope="${id}">${label}</button>`).join('')}
       <button type="button" class="fd-btn" data-fd-run="1" ${state.busy ? 'disabled' : ''}>${state.busy
         ? (isCitacao() ? 'Identificando…' : 'Buscando…')
         : (isCitacao() ? 'Identificar citação' : 'Buscar por sentido')}</button>
-    </div>`;
+    </div>
+    ${cmp.pickerHtml()}`;
 
   function bindControls(root) {
     root.querySelectorAll('[data-fd-mode]').forEach((btn) => btn.addEventListener('click', () => {
@@ -192,6 +244,7 @@ export function renderSentidoCitacaoTab(container, opts = {}) {
       state.scope = btn.getAttribute('data-fd-scope'); render();
     }));
     root.querySelector('[data-fd-run]')?.addEventListener('click', run);
+    cmp.bindPicker(root);
   }
 
   function run() { return isCitacao() ? runIdentify() : runSearch(); }
@@ -263,7 +316,7 @@ export function renderSentidoCitacaoTab(container, opts = {}) {
     saveConfirmedCitations(state.confirmed);
     await saveExegesisNote({
       title: `Citação identificada — ${item.ref}`,
-      body: `Trecho: “${item.trecho}”\nPassagem candidata confirmada: ${item.ref} (ARC): “${hit.text}”\nSelo: ${hit.selo}.`,
+      body: `Trecho: “${item.trecho}”\nPassagem candidata confirmada: ${item.ref} (texto do índice ARC): “${hit.text}”\nSelo: ${hit.selo}.`,
       tags: ['citação disfarçada'],
       anchors: [{ type: 'verse', resourceKind: 'bible', book: hit.book, chapter: hit.chapter, verse: hit.verse }]
     }).catch(() => null);
@@ -277,7 +330,7 @@ export function renderSentidoCitacaoTab(container, opts = {}) {
       <div class="fd-card-head"><span class="fd-ref">${escapeHtml(formatReference(hit.book, hit.chapter, hit.verse))}</span>
         <span class="fd-score">${pct}%</span></div>
       <div class="fd-track"><div class="fd-fill" style="width:${pct}%"></div></div>
-      <p class="fd-verse">“${escapeHtml(hit.text)}” <span class="fd-muted">(ARC)</span></p>
+      ${(() => { const d = cmp.display(hit.book, hit.chapter, hit.verse, hit.text); return `<p class="fd-verse">“${escapeHtml(d.text)}” <span class="fd-muted">(${escapeHtml(d.label)})</span></p>`; })()}
       <p class="fd-muted">Por que este resultado? Termos próximos no índice: ${why || '—'} ${seloBadge('Inferência')}</p>
       <div class="fd-row"><button type="button" class="fd-btn small ghost" data-fd-open="${hit.book}:${hit.chapter}:${hit.verse}">Abrir passagem</button></div>
     </article>`;
@@ -292,13 +345,13 @@ export function renderSentidoCitacaoTab(container, opts = {}) {
       : `<div class="fd-group-body" style="padding:0;">${chain.items.length
         ? chain.items.map((c) => `<button type="button" class="fd-edge" data-fd-open="${c.book}:${c.chapter}:${c.verse}">
             <span class="rel">retoma</span><span><strong>${escapeHtml(refLabel(c.book, c.chapter, c.verse))}</strong>
-            ${c.text ? ` — “${escapeHtml(c.text.slice(0, 140))}”` : ''}</span></button>`).join('')
+            ${(() => { const d = cmp.display(c.book, c.chapter, c.verse, c.text); return d.text ? ` — “${escapeHtml(d.text.slice(0, 140))}” (${escapeHtml(d.label)})` : ''; })()}</span></button>`).join('')
         : '<p class="fd-muted">Sem referências cruzadas registradas para esta passagem.</p>'}</div>`;
     return `<article class="fd-card">
       <div class="fd-card-head"><span class="fd-ref">${escapeHtml(formatReference(hit.book, hit.chapter, hit.verse))}</span>
         <span class="fd-score">${pct}%</span></div>
       <div class="fd-track"><div class="fd-fill" style="width:${pct}%"></div></div>
-      <p class="fd-verse">“${escapeHtml(hit.text)}” <span class="fd-muted">(ARC)</span></p>
+      ${(() => { const d = cmp.display(hit.book, hit.chapter, hit.verse, hit.text); return `<p class="fd-verse">“${escapeHtml(d.text)}” <span class="fd-muted">(${escapeHtml(d.label)})</span></p>`; })()}
       <p class="fd-muted">${seloBadge(hit.selo)} literal: ${hit.literal.tri} sequência(s) de 3 palavras, ${hit.literal.shared} palavras em comum
         (cobertura ${Math.round(hit.coverage * 100)}%) · sentido: ${Math.round(hit.semantic * 100)}%</p>
       <div class="fd-row">
@@ -353,6 +406,7 @@ export function renderSentidoCitacaoTab(container, opts = {}) {
   }
 
   function render() {
+    withPreservedScroll(container, () => {
     container.innerHTML = `<div class="fd-wrap">
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">${isCitacao()
@@ -384,6 +438,7 @@ export function renderSentidoCitacaoTab(container, opts = {}) {
       render();
     });
     if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
+    });
   }
 
   topControls(opts, () => 'Sentido e Citação', controlsHtml, bindControls,
@@ -391,7 +446,7 @@ export function renderSentidoCitacaoTab(container, opts = {}) {
   const cleanupGate = mountEbAppGate(container, 'fundacao-semantica',
     async () => { await loadFundacaoSemantica(); },
     () => { render(); return () => {}; });
-  return () => { destroyed = true; if (typeof cleanupGate === 'function') cleanupGate(); };
+  return () => { destroyed = true; state.destroyedFlag = true; cmp.loader.dispose(); if (typeof cleanupGate === 'function') cleanupGate(); };
 }
 
 // Atalhos antigos: abrem a tela unida já no modo certo.
@@ -416,15 +471,19 @@ export function renderGrafoTab(container, opts = {}) {
   const state = {
     ...initialVerse(opts), busy: false, error: '', edges: [], centerText: '',
     sources: new Set(GRAPH_SOURCES.map(([id]) => id)), evidence: null,
-    personal: loadGraphPersonal(), manualTarget: '', manualWhy: '', view: { k: 1, x: 0, y: 0 }
+    personal: loadGraphPersonal(), manualTarget: '', manualWhy: '', view: { k: 1, x: 0, y: 0 },
+    cmpPath: getSelectedComparisonBiblePath('fundacao-grafo'),
+    destroyedFlag: false
   };
   let destroyed = false;
+  const cmp = makeComparisonText('fundacao-grafo', state, () => render());
   const centerKey = () => `${state.book}:${state.chapter}:${state.verse}`;
 
   const controlsHtml = () => `${versePickerHtml(state, 'fdg')}
     <div class="fd-row" style="margin-top:8px;">
       ${GRAPH_SOURCES.map(([id, label]) => `<button type="button" class="fd-chip${state.sources.has(id) ? ' is-active' : ''}" data-fdg-source="${id}">${label}</button>`).join('')}
-    </div>`;
+    </div>
+    ${cmp.pickerHtml()}`;
 
   function bindControls(root) {
     bindVersePicker(root, state, 'fdg', () => { loadGraph(); });
@@ -433,6 +492,7 @@ export function renderGrafoTab(container, opts = {}) {
       if (state.sources.has(id)) state.sources.delete(id); else state.sources.add(id);
       render();
     }));
+    cmp.bindPicker(root);
   }
 
   async function loadGraph() {
@@ -459,7 +519,7 @@ export function renderGrafoTab(container, opts = {}) {
         rel: 'relacionado a', label: refLabel(x.book, x.startChapter, x.startVerse),
         book: x.book, chapter: x.startChapter, verse: x.startVerse, selo: 'Fato',
         evidence: `Referência cruzada OpenBible (${formatIntBr(x.votes || 0)} votos).`
-          + (index ? ` “${arcVerseText(index, x.book, x.startChapter, x.startVerse)}” (ARC)` : '')
+          + (index ? ` “${arcVerseText(index, x.book, x.startChapter, x.startVerse)}” (ARC, índice)` : '')
       }));
       (people || []).forEach((p) => edges.push({
         id: `person:${p.id}`, source: 'pessoas', rel: 'citado em',
@@ -502,7 +562,7 @@ export function renderGrafoTab(container, opts = {}) {
             id: `sem:${h.book}:${h.chapter}:${h.verse}`, source: 'sentido',
             rel: 'mesmo sentido', label: refLabel(h.book, h.chapter, h.verse),
             book: h.book, chapter: h.chapter, verse: h.verse, selo: 'Inferência',
-            evidence: `Proximidade semântica ${Math.round(h.score * 100)}% (modelo LSA). “${h.text}” (ARC)`
+            evidence: `Proximidade semântica ${Math.round(h.score * 100)}% (modelo LSA sobre a ARC). “${h.text}” (ARC, índice)`
           }));
       }
       state.personal.links
@@ -554,6 +614,9 @@ export function renderGrafoTab(container, opts = {}) {
   }
 
   function render() {
+    withPreservedScroll(container, () => renderInner());
+  }
+  function renderInner() {
     const edges = state.edges.filter((e) => state.sources.has(e.source));
     const groups = GRAPH_SOURCES
       .map(([id, label]) => [id, label, edges.filter((e) => e.source === id)])
@@ -571,7 +634,7 @@ export function renderGrafoTab(container, opts = {}) {
       <section class="vs-card"><div class="vs-card-head"><span class="vs-card-title">Grafo de Conhecimento</span></div>
         ${opts.docked ? '' : controlsHtml()}
         <p class="fd-muted" style="margin-top:8px;">Centro: <strong>${escapeHtml(formatReference(state.book, state.chapter, state.verse))}</strong>
-        ${state.centerText ? `— “${escapeHtml(state.centerText)}” (ARC)` : ''}</p>
+        ${state.centerText ? (() => { const d = cmp.display(state.book, state.chapter, state.verse, state.centerText); return `— “${escapeHtml(d.text)}” (${escapeHtml(d.label)})`; })() : ''}</p>
         ${state.busy ? '<p class="fd-muted">Reunindo referências, pessoas, temas, notas e recepção…</p>'
           : state.error ? `<p class="fd-muted">${escapeHtml(state.error)}</p>`
             : edges.length ? graphSvg(edges) : '<p class="fd-muted">Nenhuma ligação nas fontes marcadas para este versículo.</p>'}
@@ -676,7 +739,7 @@ export function renderGrafoTab(container, opts = {}) {
       const lines = edges.map((e) => `- ${e.rel}: ${e.label} (${e.selo})`);
       await saveExegesisNote({
         title: `Grafo — ${formatReference(state.book, state.chapter, state.verse)}`,
-        body: `“${state.centerText}” (ARC)\n${lines.join('\n')}`,
+        body: `“${state.centerText}” (ARC, índice)\n${lines.join('\n')}`,
         tags: ['grafo'],
         anchors: [{ type: 'verse', resourceKind: 'bible', book: state.book, chapter: state.chapter, verse: state.verse }]
       }).catch(() => null);
@@ -689,7 +752,7 @@ export function renderGrafoTab(container, opts = {}) {
   topControls(opts, () => `Grafo · ${refLabel(state.book, state.chapter, state.verse)}`,
     controlsHtml, bindControls, () => loadGraph());
   loadGraph();
-  return () => { destroyed = true; };
+  return () => { destroyed = true; state.destroyedFlag = true; cmp.loader.dispose(); };
 }
 
 function parseReferenceInput(raw) {
@@ -711,9 +774,12 @@ export function renderConcordanciaBibliotecaTab(container, opts = {}) {
     ...initialVerse(opts), busy: false, scanning: false, cancel: false,
     error: '', verseText: '', summary: null, cache: null, enriched: [],
     groups: new Map(), scanned: 0, scanTotal: 0, scanOffset: 0,
-    filterType: 'todos', filterText: '', visibleGroups: 12
+    filterType: 'todos', filterText: '', visibleGroups: 12,
+    cmpPath: getSelectedComparisonBiblePath('fundacao-concordancia'),
+    destroyedFlag: false
   };
   let destroyed = false;
+  const cmp = makeComparisonText('fundacao-concordancia', state, () => render());
 
   const controlsHtml = () => `${versePickerHtml(state, 'fdb')}
     <div class="fd-row" style="margin-top:8px;">
@@ -721,7 +787,8 @@ export function renderConcordanciaBibliotecaTab(container, opts = {}) {
       ${state.scanning
         ? '<button type="button" class="fd-btn ghost" data-fdb-cancel="1">Parar varredura</button>'
         : '<button type="button" class="fd-btn ghost" data-fdb-scan="1">Varrer próximos 200 PDFs</button>'}
-    </div>`;
+    </div>
+    ${cmp.pickerHtml()}`;
 
   function bindControls(root) {
     bindVersePicker(root, state, 'fdb', () => {
@@ -731,6 +798,7 @@ export function renderConcordanciaBibliotecaTab(container, opts = {}) {
     root.querySelector('[data-fdb-search]')?.addEventListener('click', runQuick);
     root.querySelector('[data-fdb-scan]')?.addEventListener('click', runScan);
     root.querySelector('[data-fdb-cancel]')?.addEventListener('click', () => { state.cancel = true; });
+    cmp.bindPicker(root);
   }
 
   async function loadVerse() {
@@ -842,6 +910,9 @@ export function renderConcordanciaBibliotecaTab(container, opts = {}) {
   }
 
   function render() {
+    withPreservedScroll(container, () => renderInner());
+  }
+  function renderInner() {
     const totalBooks = state.summary
       ? Number(state.summary.totalBooks || state.summary.total || state.summary.books || 0) : 0;
     const cachedBooks = state.cache ? Number(state.cache.cachedBooks || 0) : 0;
@@ -859,7 +930,7 @@ export function renderConcordanciaBibliotecaTab(container, opts = {}) {
       <section class="vs-card"><div class="vs-card-head"><span class="vs-card-title">Concordância da Biblioteca</span></div>
         ${opts.docked ? '' : controlsHtml()}
         <p class="fd-muted" style="margin-top:8px;"><strong>${escapeHtml(formatReference(state.book, state.chapter, state.verse))}</strong>
-        ${state.verseText ? `— “${escapeHtml(state.verseText)}” (ARC)` : ''}</p>
+        ${state.verseText ? (() => { const d = cmp.display(state.book, state.chapter, state.verse, state.verseText); return `— “${escapeHtml(d.text)}” (${escapeHtml(d.label)})`; })() : ''}</p>
         <p class="fd-muted">Biblioteca: ${totalBooks ? `${formatIntBr(totalBooks)} livros registrados` : 'total não lido agora'}
         · PDFs com texto indexado: ${formatIntBr(cachedBooks)}${totalBooks ? ` de ${formatIntBr(totalBooks)}` : ''}
         · varridos nesta sessão: ${formatIntBr(state.scanned)}${state.scanTotal ? ` de ${formatIntBr(state.scanTotal)} PDFs` : ''}.
@@ -879,7 +950,7 @@ export function renderConcordanciaBibliotecaTab(container, opts = {}) {
           <p class="fd-snip">${escapeHtml(String(it.snippet || it.summary || '').replace(/<[^>]*>/g, ' ').slice(0, 340))}</p>
           ${seloBadge('Fato')}</article>`).join('')}</div></details>` : ''}
       ${groups.length ? `<p class="fd-muted">${formatIntBr(totalHits)} ocorrência(s) em ${formatIntBr(groups.length)} livro(s), agrupadas por livro. Toque num resultado para abrir o livro na página.</p>
-        ${groups.slice(0, state.visibleGroups).map((g, gi) => `<details class="fd-group" ${gi === 0 ? 'open' : ''}>
+        ${groups.slice(0, state.visibleGroups).map((g) => `<details class="fd-group">
           <summary><span>${escapeHtml(g.title)}</span><span>${g.hits.length}</span></summary>
           <div class="fd-group-body">
             <p class="fd-muted">${escapeHtml([g.author, g.year, g.language].filter(Boolean).join(' · '))}</p>
@@ -916,5 +987,5 @@ export function renderConcordanciaBibliotecaTab(container, opts = {}) {
   topControls(opts, () => `Biblioteca · ${refLabel(state.book, state.chapter, state.verse)}`,
     controlsHtml, bindControls, () => { state.summary = null; loadVerse(); });
   loadVerse();
-  return () => { destroyed = true; state.cancel = true; };
+  return () => { destroyed = true; state.destroyedFlag = true; state.cancel = true; cmp.loader.dispose(); };
 }

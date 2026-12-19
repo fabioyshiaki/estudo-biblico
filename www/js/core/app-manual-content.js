@@ -1,5 +1,5 @@
 /**
- * Manual Completo do Aplicativo — Estudo Bíblico Digital
+ * Manual Completo do Aplicativo — Go Bible
  * Exibido na aba "Manual" de Configurações, com busca e índice por área.
  * Mantido sincronizado a cada atualização junto ao Blueprint Técnico Oculto
  * exclusivo para IA (app-ai-blueprint.js).
@@ -14,7 +14,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     items: [
       {
         name: 'Botão Menu Principal (☰ + ícone da área ativa)',
-        desc: 'Abre a lista com todas as áreas do aplicativo: Bíblias, Comentários, Dicionários, Biblioteca, Estudo, Mapas e Atlas, Linha do Tempo, Personagens, Estúdio Visual, IA, Pesquisa Unificada e Configurações. O item ativo fica destacado e o ícone do botão acompanha a área aberta.'
+        desc: 'Abre a lista com todas as áreas do aplicativo: Bíblia, Comentários, Dicionário, Biblioteca, Estudo, Estúdio Visual, Mapas e Atlas, Pessoas e Genealogia, Linha do Tempo/Eventos, Ferramentas, Assistente IA, Harpa Cristã e Configurações. Os ícones são de uma cor só, seguindo o tema, sem caixas ao redor; o item ativo fica destacado por fundo suave, barra lateral e título na cor de destaque.'
       },
       {
         name: 'Setas < > e Seletor de Passagem / Termo',
@@ -34,7 +34,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Harpa Cristã (menu principal)',
-        desc: 'Hinos 1–640 com busca por número, título ou trecho da letra e rolagem infinita. Cada hino tem as abas Letra, Cifras e Partitura: a letra e as imagens de partitura vêm do módulo HarpaCrista.ebapp (baixar na conversa e mover para EstudoBiblico/Download; o PDF enviado não traz todos os hinos, e os que faltam aparecem marcados); as cifras são lidas no tablet do arquivo HARPACRISTA-cifrada.bok.mybible na pasta mysword/books, quando presente. Na Partitura dá para ampliar (botões, arrastar e pinça) e tocar: o aplicativo lê a partitura com a IA já configurada (Gemini, com a sua chave — a imagem é enviada só nessa leitura), guarda as notas no aparelho e depois toca offline com andamento, tom e metrônomo ajustáveis. A leitura é experimental e pode errar nota ou ritmo; confira com a imagem na tela e apague/releia se sair errada.'
+        desc: 'Hinos 1–640 com busca por número, título ou trecho da letra e rolagem infinita, preservando a posição da lista ao abrir um hino e voltar. Letra, Cifras e Partitura são escolhidas no menu da segunda caixa da barra superior: a letra e as imagens de partitura vêm do módulo HarpaCrista.ebapp (baixar na conversa e mover para EstudoBiblico/Download; o PDF enviado não traz todos os hinos — os que faltam aparecem marcados como sem partitura); as cifras são lidas no tablet do arquivo de cifras presente nas pastas do aplicativo, quando houver, com botão de procurar de novo se não for encontrado. Na Partitura e nas Cifras dá para ampliar com botões, arrastar e pinça, mantendo a rolagem vertical com um dedo. A Harpa é só leitura: não cria nem toca música.'
       },
       {
         name: 'Memória Unificada de Telas e Botão Voltar',
@@ -62,11 +62,11 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Ficha Introdutória do Livro (Capítulo 1)',
-        desc: 'Cartão recolhível no topo do capítulo 1 exibindo divisão literária, testamento, estatísticas, tema central e atalho de versículo-chave. Pode ser ocultada em Configurações → Leitura.'
+        desc: 'Introdução do livro (Ficha Introdutória) no menu de três pontos (⋮) da Bíblia, dentro de Texto: divisão literária, testamento, estatísticas, tema central e versículo-chave. Não fica em Configurações.'
       },
       {
-        name: 'Selos Interativos no Final do Versículo (7 no Leitor + 8º Selo Magenta no Estudo)',
-        desc: 'Cada categoria usa cor própria e ganha borda destacada quando o versículo é selecionado: Animais (Terracota), Plantas (Verde Folha), Objetos (Violeta), Referências Cruzadas (Petróleo/Teal), Mapa/Locais (Azul Cobalto), Pessoas/Genealogia (Carmesim), Eventos/Cronologia (Âmbar) e, dentro da réplica do Estudo, Notas do Estudo (Magenta Editorial). Podem ser ocultados em Configurações → Leitura.'
+        name: 'Etiquetas no Final do Versículo (D3)',
+        desc: 'No fim do versículo ficam só ícones monocromáticos de traço fino, na cor do tema, com a contagem pequena ao lado — sem bolinha colorida, sem palavra e sem realce, selecionado ou não. As palavras das etiquetas ficam na seção Etiquetas do menu de três pontos (⋮) do versículo, na fonte e tamanho do menu; Falante mantém o nome de quem fala. Tema, tipografia e informações nas palavras ficam só no menu ⋮ do leitor.'
       },
       {
         name: 'Menu Flutuante ao Tocar em Palavra',
@@ -168,29 +168,29 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
   },
   {
     id: 'exegesis',
-    title: '6. Estudo (Mesa Isolada v3, 4 Camadas, Notas Multi-Âncora e Catálogo)',
+    title: '6. Estudo (22 aplicações, Notas e Editor de Texto)',
     category: 'Ferramentas',
-    summary: 'Mesa de trabalho exegética 100% isolada com réplicas editáveis de Bíblia, Comentário, Dicionário e Biblioteca, marcações simultâneas em 4 camadas (HTML e PDF), notas multi-âncora com o 8º selo Magenta Editorial e Catálogo de Etiquetas (com Transliteração e novos recursos embutidos) oculto por padrão.',
+    summary: 'Área de estudo com 22 aplicações próprias (Texto Original, Frase e Discurso, Variantes, Notas, Editor de Texto e as demais), sem cópias de Bíblia, Comentário, Dicionário ou Biblioteca e sem janelas flutuantes dessas áreas: o clique abre na mesma tela ou, com a tela dividida, pela regra do painel.',
     items: [
       {
-        name: '4 Réplicas Independentes e Editáveis (Sem Alterar as Telas Padrão)',
-        desc: 'O Estudo reúne Texto Original, Fontes Originais, Renderizações, Frase e Discurso, Variantes e Versões, Referências, Notas e Editor de Texto. Tocar na etiqueta Referências de um versículo abre direto na aplicação Referências do Estudo, com a lista completa por relevância e conexões. Para ver duas coisas ao mesmo tempo, use a divisão de tela global: botão ao lado do menu ⋮ na barra superior, em qualquer lugar do aplicativo. Em pé, um lado fica em cima e o outro embaixo; deitado, um ao lado do outro. Cada lado abre qualquer aplicação, configuração ou janela, com navegação independente, e o divisor no meio ajusta a proporção, troca os lados e fecha a divisão sem perder o estado de nenhum dos dois.'
+        name: 'As 22 aplicações do Estudo (sem cópias e sem janela flutuante)',
+        desc: 'O Estudo reúne 22 aplicações, cada uma na sua tela: Texto Original, Fontes Originais, Renderizações, Frase e Discurso, Construções Gramaticais, Conectivos, Sintaxe e Pontuação, Variantes e Versões, Variantes e Impacto, História da Leitura, Leitor de Manuscrito, Biografia da Palavra, Perguntas de Tradução, Referências, Raízes e Jogos, Tempos e Aspecto, AT × LXX × NT, Perfil da Tradução, Dossiê da Passagem, Notas, Editor de Texto e Lousa Caneta. Troca-se de aplicação pelo menu da primeira caixa do topo, agrupado em Texto e língua, Análise e Escrita, com busca pelo nome e recentes; a passagem muda pela segunda caixa e a aplicação ativa é preservada. Não existem cópias de Bíblia, Comentário, Dicionário ou Biblioteca dentro do Estudo, nem janela flutuante dessas áreas em lugar nenhum: sem tela dividida, o clique abre na mesma tela; com a tela dividida global (menu ⋮ → Dividir a tela; em pé um lado em cima e outro embaixo, deitado lado a lado, divisor ajustável com troca de lados e cadeado de sincronização), clique no painel de cima/esquerda abre no outro painel e clique no de baixo/direita muda o próprio painel. Versículo e palavra selecionada são compartilhados entre as aplicações de texto. Nas ferramentas de comparação, a versão é escolhível entre qualquer Bíblia instalada — nunca uma versão fixa imposta.'
       },
       {
-        name: 'Seletor Filtrável pelas Etiquetas Anotadas (incl. Transliteração)',
-        desc: 'Dentro de cada réplica (Bíblia, Comentário ou Dicionário), toque no nome do módulo para filtrar rapidamente por Idioma, Perfil, Escopo, Idioma Original, Sistemas de Catalogação e Recursos Embutidos já anotados — incluindo Transliteração, Lema/Raiz, Glosa, Notas de Rodapé, Referências Cruzadas, Aparato/Variantes, Vogais/Cantilação, Sintaxe/Cláusulas, Títulos/Perícopes, Palavras de Jesus, Multi-versão e Imagens/Tabelas.'
+        name: 'Notas e Editor de Texto',
+        desc: 'Notas: toda nota nova, inclusive criada a partir de um versículo, já nasce com data e hora automáticas e lugar para título opcional antes do texto; apagar uma nota é definitivo e ela não volta ao sair e retornar. Editor de Texto: estudo novo sempre nasce em branco, com o título pedido na criação; renomear pelo lápis e excluir pelo × no cartão do estudo; busca de estudos no painel lateral filtra a lista sem perder o foco do campo. Modo Púlpito apresenta estudo ou nota em tela de leitura com avanço por toque lateral e caneta, cronômetro e versão de exibição escolhível nos ajustes.'
       },
       {
         name: 'Marcações Simultâneas em 4 Camadas Combináveis (HTML + PDF)',
-        desc: 'Ao selecionar qualquer trecho em Bíblia, Comentário, Dicionário ou Livro da Biblioteca (EPUB e PDF) dentro do Estudo, surge a barra flutuante com 4 camadas que podem ser usadas todas ao mesmo tempo sobre o mesmo trecho: (1) Realce marca-texto (8 cores), (2) Cor da letra (8 cores, inclusive sobre PDF via composição adaptativa), (3) Caixa em torno do texto (Contínua, Tracejada ou Dupla) e (4) Linha abaixo do texto (Simples, Dupla, Pontilhada ou Ondulada). Inclui 5 estilos rápidos prontos e permite salvar novas combinações personalizadas.'
+        desc: 'Ao selecionar qualquer trecho em Bíblia, Comentário, Dicionário ou Livro da Biblioteca (EPUB e PDF), surge a barra flutuante com 4 camadas que podem ser usadas todas ao mesmo tempo sobre o mesmo trecho: (1) Realce marca-texto (8 cores), (2) Cor da letra (8 cores, inclusive sobre PDF via composição adaptativa), (3) Caixa em torno do texto (Contínua, Tracejada ou Dupla) e (4) Linha abaixo do texto (Simples, Dupla, Pontilhada ou Ondulada). Inclui 5 estilos rápidos prontos e permite salvar novas combinações personalizadas.'
       },
       {
-        name: 'Notas Multi-Âncora e 8º Selo Magenta Editorial no Versículo',
-        desc: 'Crie notas ricas vinculadas simultaneamente a quantos locais quiser: versículo inteiro, intervalo de versículos, porção exata de versículo, capítulo inteiro, livro inteiro, termo de dicionário, código Strong/Lema, qualquer palavra/trecho no texto, seção de comentário, livro/página/capítulo da Biblioteca e vínculo entre notas (Nota ↔ Nota). Os versículos com nota exibem o 8º selo no final do versículo na cor exclusiva Magenta Editorial (com contagem quando houver mais de uma nota). O painel "Notas" reúne busca, filtros por tipo de vínculo, exportação em Markdown (.md); backup fica em Configurações → Dados & Offline.'
+        name: 'Notas vinculadas e etiqueta no versículo',
+        desc: 'Crie notas ricas vinculadas simultaneamente a quantos locais quiser: versículo inteiro, intervalo de versículos, porção exata de versículo, capítulo inteiro, livro inteiro, termo de dicionário, código Strong/Lema, qualquer palavra/trecho no texto, seção de comentário, livro/página/capítulo da Biblioteca e vínculo entre notas (Nota ↔ Nota). Os versículos com nota exibem a etiqueta de Notas no fim do versículo, no padrão D3 (ícone monocromático e contagem). O painel "Notas" reúne busca, filtros por tipo de vínculo, exportação em Markdown (.md); backup fica em Configurações → Dados & Offline.'
       },
       {
-        name: 'Catálogo & Etiquetas v3 (Oculto por Padrão no Botão "Catálogo")',
-        desc: 'Toque no botão "Catálogo" no topo do Estudo quando quiser gerenciar etiquetas de Bíblias, Comentários e Dicionários, executar varredura automática somente leitura (atualizando módulos antigos para detectar Transliteração e os novos recursos embutidos sem sobrescrever marcações manuais) ou ler 5 amostras reais antes de travar etiquetas manuais.'
+        name: 'Lousa Caneta',
+        desc: 'Pranchas vetoriais para a caneta do tablet, vinculadas à passagem, com desfazer/refazer e inserção no estudo pelo Editor de Texto. Desenhar não rola a página, e a prancha salva reabre com os traços restaurados.'
       },
       {
         name: 'Aplicações do original no Estudo',
@@ -410,7 +410,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     items: [
       {
         name: 'Estrela Pulsante, Tela Desligada (Foreground Service), Notificação e Detecção de Recarga',
-        desc: 'Sempre que houver tarefa rodando em segundo plano (Organizador IA da Biblioteca, Auditoria/OCR off-line de PDFs, Corretor de Orientação/Duplas ou Leitura Integral de Livro no Notebook), a estrela na barra superior pulsa com brilho (dourado = Pro, verde = Free) ou exibe ponto âmbar quando pausada, e o Android exibe uma notificação persistente com barra de progresso mantendo o processo ativo mesmo com a tela apagada ou em outro aplicativo. Ao tocar em Pausar (na estrela ou na notificação), o aplicativo libera CPU e WakeLock imediatamente para poupar bateria até você tocar em Retomar. Caso ocorra falha de rede ou o Android recarregue o WebView em segundo plano, o controlador registra o motivo nos logs, guarda o resumo da última execução e exibe um ponto vermelho na estrela para avisar no retorno. Para tarefas longas em segundo plano, recomenda-se deixar o app em Configurações do Android → Apps → Estudo Bíblico Digital → Bateria → Sem restrições.'
+        desc: 'Sempre que houver tarefa rodando em segundo plano (Organizador IA da Biblioteca, Auditoria/OCR off-line de PDFs, Corretor de Orientação/Duplas ou Leitura Integral de Livro no Notebook), a estrela na barra superior pulsa com brilho (dourado = Pro, verde = Free) ou exibe ponto âmbar quando pausada, e o Android exibe uma notificação persistente com barra de progresso mantendo o processo ativo mesmo com a tela apagada ou em outro aplicativo. Ao tocar em Pausar (na estrela ou na notificação), o aplicativo libera CPU e WakeLock imediatamente para poupar bateria até você tocar em Retomar. Caso ocorra falha de rede ou o Android recarregue o WebView em segundo plano, o controlador registra o motivo nos logs, guarda o resumo da última execução e exibe um ponto vermelho na estrela para avisar no retorno. Para tarefas longas em segundo plano, recomenda-se deixar o app em Configurações do Android → Apps → Go Bible → Bateria → Sem restrições.'
       },
       {
         name: 'Aba Traduzir (→ Português do Brasil)',
@@ -450,11 +450,11 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     id: 'settings_all',
     title: '16. Configurações (Todas as Abas)',
     category: 'Sistema',
-    summary: 'Painel unificado para ajustar leitura, gerenciar fontes autorizadas, prioridades, duas instâncias de IA, backup no Google Drive, armazenamento offline, diagnóstico e manual.',
+    summary: 'Painel unificado com as abas Fontes, Google Cloud, Dados & Offline, Prioridades, Sistema, Manual, Assistente IA e Módulos. Grupos recolhíveis nascem fechados, um aberto por vez depois do toque, com resumo ou contagem no título. Não há aba Leitura: tema, tipografia e informações nas palavras ficam no menu de três pontos (⋮) do leitor da Bíblia.',
     items: [
       {
-        name: 'Aba Leitura',
-        desc: 'Define tema visual (Papel, Claro, Sépia, Noturno), tamanho da fonte (14 a 32px), família (Serifa ou Sem serifa), espaçamento entre linhas, texto justificado, todas as 7 camadas de informação nas palavras, ordenação de módulos (Abreviação/Descrição), ficha introdutória do livro e selos no final do versículo.'
+        name: 'Sem aba Leitura (texto só no menu ⋮ do leitor)',
+        desc: 'Tema visual, tamanho e família da fonte, espaçamento, texto justificado, informações nas palavras e introdução do livro ficam no menu de três pontos (⋮) da Bíblia, dentro de Texto — não duplicados em Configurações.'
       },
       {
         name: 'Aba Fontes',
@@ -465,7 +465,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
         desc: 'Define o dicionário Principal e o Secundário para cada categoria de consulta ao tocar na Bíblia, com fallback automático para outros módulos compatíveis caso o verbete não exista nos preferidos.'
       },
       {
-        name: 'Aba IA (Instância Pro + Instância Free Tier)',
+        name: 'Aba Assistente IA (Instância Pro + Instância Free Tier)',
         desc: 'Configura os dois slots de chave de API (Projeto A Pro com trava mensal de segurança em US$ e Projeto B Free Tier sem billing), escolhe o modo de prioridade (Pro → Free automático, Economia inteligente, Somente Pro ou Somente Free), ajusta o ritmo máximo de RPM em segundo plano, testa cada chave separadamente exibindo o código HTTP e detalhe real em caso de falha (reativando a Pro automaticamente quando o teste passa), acompanha o consumo diário por instância e limpa estudos salvos.'
       },
       {
@@ -474,7 +474,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Aba Dados & Offline (incl. Backup Incremental no Google Drive)',
-        desc: 'Conecta sua conta Google via OAuth 2.0 (escopo mínimo drive.file) para backup incremental por hash SHA-256 na pasta EstudoBiblicoDigital/ cobrindo Biblioteca v6 (.eblib), Cadernos do Notebook, Traduções PT-BR, Preferências, Etiquetas manuais do Catálogo v3 e todas as anotações isoladas do Estudo v3 (marcações nas 4 camadas, notas multi-âncora, presets e edições da réplica) — nunca enviando chaves de API nem o cache local de OCR. Também mostra o espaço usado por pacotes geográficos e fotos aéreas de 1925 em cache offline, limpa históricos da Pesquisa Unificada e restaura a memória de telas.'
+        desc: 'Conecta sua conta Google via OAuth 2.0 (escopo mínimo drive.file) para backup incremental por hash SHA-256 na pasta EstudoBiblicoDigital/ cobrindo Biblioteca v6 (.eblib), Cadernos do Notebook, Traduções PT-BR, Preferências, notas, estudos do Editor de Texto, pranchas da Lousa e demais dados autorais — nunca enviando chaves de API nem o cache local de OCR. Também mostra o espaço usado por pacotes geográficos e fotos aéreas de 1925 em cache offline, limpa históricos da Pesquisa Unificada e restaura a memória de telas.'
       },
       {
         name: 'Aba Sistema',
@@ -483,6 +483,10 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       {
         name: 'Aba Manual',
         desc: 'Reúne este guia completo e pesquisável de todas as funcionalidades do aplicativo ponto a ponto para consulta offline a qualquer momento, sempre sincronizado com as atualizações do aplicativo.'
+      },
+      {
+        name: 'Aba Módulos',
+        desc: 'Lista tudo o que está registrado no aparelho (Bíblias, comentários, dicionários, livros da Biblioteca e módulos de Aplicações), com o estado primeiro e a descrição só ao tocar no item. Módulo novo de Aplicações entra pela pasta EstudoBiblico/Download: baixar na conversa, mover para essa pasta e abrir o aplicativo, que organiza e registra sozinho; o aplicativo não varre a pasta Downloads do Android.'
       }
     ]
   }

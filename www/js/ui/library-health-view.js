@@ -119,13 +119,27 @@ export async function openLibraryHealthDialog({
   const bookById = new Map();
   let sentinelCleanup = null;
 
+  function onKeyDown(ev) {
+    if (ev.key !== 'Escape' || closed) return;
+    // Escape fecha a confirmação de exclusão primeiro; sem
+    // confirmação aberta, fecha o painel (lote A18b).
+    if (confirmBook) {
+      confirmBook = null;
+      render();
+      return;
+    }
+    finishClose();
+  }
+
   function finishClose() {
     if (closed) return;
     closed = true;
     cancelRequested = true;
+    window.removeEventListener('keydown', onKeyDown);
     if (sentinelCleanup) sentinelCleanup();
     onClose();
   }
+  window.addEventListener('keydown', onKeyDown);
 
   function indexBooks() {
     bookById.clear();
@@ -295,10 +309,10 @@ export async function openLibraryHealthDialog({
       const pct = Math.max(0, Math.min(100, progress.pct || 0));
       return `<div class="lib-health-progress">
         <div class="lib-health-progress-row">
-          <span>Varrendo o catálogo (somente leitura)… ${progress.scanned.toLocaleString('pt-BR')}${progress.total ? ` de ${progress.total.toLocaleString('pt-BR')}` : ''} livros (${pct.toFixed(0)}%)</span>
+          <span data-health-progress-text>Varrendo o catálogo (somente leitura)… ${progress.scanned.toLocaleString('pt-BR')}${progress.total ? ` de ${progress.total.toLocaleString('pt-BR')}` : ''} livros (${pct.toFixed(0)}%)</span>
           <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-health-cancel">Cancelar varredura</button>
         </div>
-        <div class="ev-bar-track"><div class="ev-bar-fill" style="width:${pct.toFixed(1)}%"></div></div>
+        <div class="ev-bar-track"><div class="ev-bar-fill" data-health-progress-fill style="width:${pct.toFixed(1)}%"></div></div>
       </div>`;
     }
     if (errorMsg) {
@@ -444,7 +458,17 @@ export async function openLibraryHealthDialog({
       result = await scan({
         onProgress: (next) => {
           progress = next;
-          if (!closed && !isDestroyed()) render({ preserveScrollTop: 0 });
+          if (closed || isDestroyed()) return;
+          // Lote A18b: durante a varredura atualiza só o texto e a
+          // barra de progresso — redesenhar o painel inteiro a
+          // cada lote destruía o botão Cancelar (e o foco) dezenas
+          // de vezes nos ~24 mil livros.
+          const textEl = dialogHostEl.querySelector('[data-health-progress-text]');
+          const fillEl = dialogHostEl.querySelector('[data-health-progress-fill]');
+          if (!textEl || !fillEl) { render({ preserveScrollTop: 0 }); return; }
+          const pct = Math.max(0, Math.min(100, progress.pct || 0));
+          textEl.textContent = `Varrendo o catálogo (somente leitura)… ${progress.scanned.toLocaleString('pt-BR')}${progress.total ? ` de ${progress.total.toLocaleString('pt-BR')}` : ''} livros (${pct.toFixed(0)}%)`;
+          fillEl.style.width = `${pct.toFixed(1)}%`;
         },
         shouldCancel: () => cancelRequested || closed || isDestroyed()
       });

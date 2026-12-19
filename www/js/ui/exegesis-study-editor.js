@@ -1167,7 +1167,32 @@ export function mountExegesisStudyEditor({
     scopeEl.querySelector('[data-we-act="new-doc"]')?.addEventListener('click', () => handleAction('new-doc'));
     scopeEl.querySelector('#we-doc-search')?.addEventListener('input', (ev) => {
       searchDocsQuery = ev.target.value || '';
-      refreshLeftPane();
+      // Lote A18b: digitar filtra só os cartões já renderizados,
+      // sem recriar o <input> — foco e teclado não se perdem a
+      // cada tecla (antes refreshLeftPane() destruía o campo).
+      const fold = (t) => String(t || '').normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      const q = fold(searchDocsQuery.trim());
+      let visibleCount = 0;
+      scopeEl.querySelectorAll('.we-study-card').forEach((card) => {
+        const title = card.querySelector('strong')?.textContent || '';
+        const show = !q || fold(title).includes(q);
+        card.style.display = show ? '' : 'none';
+        if (show) visibleCount += 1;
+      });
+      let emptyEl = scopeEl.querySelector('[data-we-search-empty]');
+      if (!visibleCount && q) {
+        if (!emptyEl) {
+          emptyEl = document.createElement('div');
+          emptyEl.setAttribute('data-we-search-empty', '1');
+          emptyEl.style.cssText = 'font-size:12px;color:var(--we-muted);padding:8px;';
+          emptyEl.textContent = 'Nenhum estudo encontrado.';
+          scopeEl.querySelector('.we-pane-body')?.appendChild(emptyEl);
+        }
+        emptyEl.style.display = '';
+      } else if (emptyEl) {
+        emptyEl.style.display = 'none';
+      }
     });
     scopeEl.querySelectorAll('[data-we-open-doc]').forEach((b) => b.addEventListener('click', () => {
       persistNow(false);
