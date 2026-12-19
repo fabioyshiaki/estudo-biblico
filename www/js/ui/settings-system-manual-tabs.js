@@ -16,6 +16,7 @@ import { getXrefDatasetInfo } from '../formats/xref-service.js';
 import { getBiblePlacesStats } from '../formats/map-gazetteer.js';
 import { getGeoLayersStats } from '../formats/geo-layers-service.js';
 import { getAerialPhotosStats } from '../formats/aerial-photos-service.js';
+import { claimMenu, registerMenuCloser, markMenuPanelNested } from './menu-coordinator.js';
 
 const MANUAL_CATEGORIES = Object.freeze([
   'Todas',
@@ -89,6 +90,78 @@ export function createSystemManualTabs({
   let logVersionFilter = 'all';
   let checkingLogs = false;
   let showVersionHistory = false;
+  // Sistema opção B (Fabio, 19/12/2026): estado primeiro, grupos
+  // recolhíveis nascendo fechados, um aberto por vez (§4.23).
+  let openSystemGroup = '';
+  let systemMenuPanel = null;
+
+  function closeSystemMenu() {
+    if (systemMenuPanel) { systemMenuPanel.remove(); systemMenuPanel = null; }
+  }
+  registerMenuCloser('settings-system', closeSystemMenu, () => systemMenuPanel);
+
+  // Menu ⋮ das ações raras/perigosas: um por vez (coordenador),
+  // toque fora fecha, aninhado na folha (não fecha Configurações).
+  function openSystemMenu(anchor, items) {
+    const wasOpen = Boolean(systemMenuPanel);
+    closeSystemMenu();
+    if (wasOpen && anchor.dataset.systemMenuOpen === '1') {
+      anchor.dataset.systemMenuOpen = '';
+      return;
+    }
+    claimMenu('settings-system', anchor);
+    const panel = document.createElement('div');
+    panel.className = 'system-menu-panel';
+    panel.setAttribute('role', 'menu');
+    panel.style.cssText = 'position:fixed;z-index:10000;min-width:220px;max-width:min(320px,90vw);'
+      + 'background:var(--bg-app);border:1px solid var(--border);border-radius:12px;'
+      + 'box-shadow:0 12px 32px rgba(0,0,0,.22);padding:6px;';
+    items.forEach((item) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = item.label;
+      btn.disabled = Boolean(item.disabled);
+      btn.style.cssText = 'display:block;width:100%;text-align:left;background:none;border:none;'
+        + 'padding:11px 12px;border-radius:8px;font-size:14.5px;cursor:pointer;'
+        + `color:${item.danger ? '#dc2626' : 'var(--text-main)'};`
+        + (item.disabled ? 'opacity:.45;cursor:default;' : '');
+      btn.addEventListener('click', () => {
+        closeSystemMenu();
+        anchor.dataset.systemMenuOpen = '';
+        if (item.action) item.action();
+      });
+      panel.appendChild(btn);
+    });
+    document.body.appendChild(panel);
+    markMenuPanelNested(panel, anchor);
+    const rect = anchor.getBoundingClientRect();
+    const pw = panel.offsetWidth;
+    const ph = panel.offsetHeight;
+    panel.style.left = `${Math.max(8, Math.min(rect.right - pw, window.innerWidth - pw - 8))}px`;
+    panel.style.top = `${rect.bottom + ph + 8 > window.innerHeight
+      ? Math.max(8, rect.top - ph - 6) : rect.bottom + 6}px`;
+    systemMenuPanel = panel;
+    anchor.dataset.systemMenuOpen = '1';
+  }
+
+  function systemGroupHtml(id, title, summary, bodyHtml) {
+    const open = openSystemGroup === id;
+    return `
+      <div style="border:1px solid var(--border);border-radius:14px;margin-bottom:10px;overflow:hidden;
+        ${open ? 'background:var(--bg-soft);border-left:4px solid var(--accent);' : 'background:var(--bg-app);'}">
+        <button type="button" data-system-group="${id}" aria-expanded="${open}"
+          style="display:flex;align-items:center;gap:10px;width:100%;background:none;border:none;cursor:pointer;
+          padding:14px 16px;text-align:left;">
+          <span style="flex:1;min-width:0;">
+            <span style="display:block;font-weight:800;letter-spacing:.02em;font-size:14.5px;text-transform:uppercase;
+              color:${open ? 'var(--accent)' : 'var(--text-main)'};">${escapeHtml(title)}</span>
+            <span class="row-sub" style="display:block;margin-top:2px;font-size:13.5px;">${escapeHtml(summary)}</span>
+          </span>
+          <span style="color:var(--text-muted);font-size:15px;">${open ? '&#8743;' : '&#8744;'}</span>
+        </button>
+        ${open ? `<div style="padding:0 16px 14px;">${bodyHtml}</div>` : ''}
+      </div>`;
+  }
 
   let manualQuery = '';
   let manualCategory = 'Todas';
@@ -171,8 +244,6 @@ export function createSystemManualTabs({
       : '';
 
     const datasetsSummaryHtml = `
-      <div class="settings-card">
-        <div class="row-title" style="margin-bottom:8px;">Acervo e bancos embutidos</div>
         <div class="cfg-grid-3">
           <div class="cfg-stat-tile">
             <strong>Módulos locais</strong>
@@ -199,11 +270,9 @@ export function createSystemManualTabs({
             <div class="row-sub">${aerialInfo.loaded ? `${aerialInfo.totalPlates.toLocaleString('pt-BR')} pranchas (Dalman)` : 'Carregado sob demanda'}</div>
           </div>
         </div>
-      </div>
     `;
 
     const versionCardHtml = `
-      <div class="settings-card">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span class="row-title">Versão instalada</span>
@@ -218,13 +287,8 @@ export function createSystemManualTabs({
           ` : ''}
         </div>
         ${metaSubBits.length ? `<div class="row-sub" style="margin-top:4px;">${escapeHtml(metaSubBits.join(' • '))}</div>` : ''}
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;">
-          <button type="button" class="secondary-btn" id="btn-check-app-update">Verificar atualização</button>
-          <span id="app-update-status" class="row-sub" role="status"></span>
-        </div>
         ${currentChangesHtml}
         ${historyPanelHtml}
-      </div>
     `;
 
     const diagBoxHtml = diag
@@ -290,35 +354,57 @@ export function createSystemManualTabs({
         }).join('')
       : '<p class="row-sub" style="margin:8px 0;">Nenhum log registrado neste filtro. Quando ocorrer um erro no app, ele aparecerá salvo aqui com a versão correspondente.</p>';
 
-    modal.body.innerHTML = `
-      ${versionCardHtml}
-      ${datasetsSummaryHtml}
+    const statusTitle = stats.errors > 0 ? 'Há erros no registro' : 'Tudo funcionando';
+    const statusSummary = `${stats.errors.toLocaleString('pt-BR')} erro(s) \u00b7 ${stats.warns.toLocaleString('pt-BR')} aviso(s) no registro \u00b7 versão ${currentVerBadge}`;
+    const versionSummary = [currentVerBadge, buildInfo.buildDate ? `compilada em ${buildInfo.buildDate}` : '']
+      .filter(Boolean).join(' \u00b7 ');
+    const acervoSummary = `${store.getBibles().length.toLocaleString('pt-BR')} Bíblia(s) \u00b7 ${store.getCommentaries().length.toLocaleString('pt-BR')} comentários \u00b7 ${store.getDictionaries().length.toLocaleString('pt-BR')} dicionários`;
+    const registroSummary = `${stats.errors.toLocaleString('pt-BR')} erro(s) \u00b7 ${stats.warns.toLocaleString('pt-BR')} aviso(s)`;
 
-      <div class="settings-card">
+    const registroBodyHtml = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
-          <div class="row-title">Registro de erros e diagnóstico</div>
           <div class="cfg-segmented">
             <button type="button" class="cfg-seg-btn${logFilter === 'all' ? ' is-active' : ''}" data-log-filter="all">Todos (${stats.total.toLocaleString('pt-BR')})</button>
             <button type="button" class="cfg-seg-btn${logFilter === 'error' ? ' is-active' : ''}" data-log-filter="error">Erros (${stats.errors.toLocaleString('pt-BR')})</button>
             <button type="button" class="cfg-seg-btn${logFilter === 'warn' ? ' is-active' : ''}" data-log-filter="warn">Avisos (${stats.warns.toLocaleString('pt-BR')})</button>
           </div>
+          <button type="button" id="btn-system-logs-menu" aria-label="Mais ações do registro de erros"
+            style="border:none;background:none;box-shadow:none;padding:6px 10px;font-size:18px;line-height:1;color:var(--text-muted);">&#8942;</button>
         </div>
         <p class="row-sub" style="margin: 0 0 10px;font-variant-numeric:tabular-nums;">
-          Salvo automaticamente no dispositivo (${stats.total.toLocaleString('pt-BR')} registro(s) • ${stats.errors.toLocaleString('pt-BR')} erro(s) • ${stats.warns.toLocaleString('pt-BR')} aviso(s)).
+          Salvo automaticamente no dispositivo (${stats.total.toLocaleString('pt-BR')} registro(s) \u2022 ${stats.errors.toLocaleString('pt-BR')} erro(s) \u2022 ${stats.warns.toLocaleString('pt-BR')} aviso(s)).
         </p>
         <div class="browser-actions" style="margin:0;">
           <button type="button" class="primary-btn" id="btn-copy-logs" ${items.length ? '' : 'disabled'}>Copiar logs</button>
-          <button type="button" class="secondary-btn" id="btn-refresh-logs" ${checkingLogs ? 'disabled' : ''}>
-            ${checkingLogs ? 'Verificando...' : 'Atualizar'}
-          </button>
-          <button type="button" class="danger-btn" id="btn-clear-logs" ${stats.total && !checkingLogs ? '' : 'disabled'}>Limpar</button>
         </div>
         ${versionFilterHtml}
         ${diagBoxHtml}
-      </div>
-
-      <div id="logs-list-box">${listHtml}</div>
+        <div id="logs-list-box" style="margin-top:10px;">${listHtml}</div>
     `;
+
+    modal.body.innerHTML = `
+      <div class="settings-card" style="background:var(--accent-soft);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <div style="flex:1;min-width:200px;">
+            <div class="row-title" style="color:var(--accent);">${escapeHtml(statusTitle)}</div>
+            <div class="row-sub" style="margin-top:3px;">${escapeHtml(statusSummary)}</div>
+          </div>
+          <button type="button" class="primary-btn" id="btn-check-app-update">Verificar</button>
+        </div>
+        <div id="app-update-status" class="row-sub" role="status" style="margin-top:6px;"></div>
+      </div>
+      ${systemGroupHtml('versao', 'Versão instalada', versionSummary, versionCardHtml)}
+      ${systemGroupHtml('acervo', 'Acervo e bancos', acervoSummary, datasetsSummaryHtml)}
+      ${systemGroupHtml('registro', 'Registro de erros', registroSummary, registroBodyHtml)}
+    `;
+
+    modal.body.querySelectorAll('[data-system-group]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const gid = btn.getAttribute('data-system-group');
+        openSystemGroup = openSystemGroup === gid ? '' : gid;
+        renderSystemTab();
+      });
+    });
 
     modal.body.querySelector('#btn-check-app-update')?.addEventListener('click', async (ev) => {
       const btn = ev.currentTarget;
@@ -365,45 +451,58 @@ export function createSystemManualTabs({
       }
     });
 
-    modal.body.querySelector('#btn-refresh-logs')?.addEventListener('click', async () => {
-      if (checkingLogs) return;
-      checkingLogs = true;
-      renderSystemTab();
-      try {
-        const res = await appLogger.verifyAndPruneResolvedLogs();
-        if (res.removedCount > 0) {
-          eventBus.emit(
-            EVENTS.TOAST,
-            `Verificado (${res.passedChecks}/${res.totalChecks} OK): ${res.removedCount} erro(s) já resolvido(s) apagado(s).`
-          );
-        } else if (res.remainingErrors === 0) {
-          eventBus.emit(
-            EVENTS.TOAST,
-            `Tudo OK (${res.passedChecks}/${res.totalChecks} módulos verificados). Nenhum erro pendente.`
-          );
-        } else {
-          eventBus.emit(
-            EVENTS.TOAST,
-            `Verificado (${res.passedChecks}/${res.totalChecks} OK): ${res.remainingErrors} erro(s) ainda pendente(s).`
-          );
+    modal.body.querySelector('#btn-system-logs-menu')?.addEventListener('click', (ev) => {
+      openSystemMenu(ev.currentTarget, [
+        {
+          label: checkingLogs ? 'Verificando...' : 'Atualizar e verificar',
+          disabled: checkingLogs,
+          action: async () => {
+            if (checkingLogs) return;
+            checkingLogs = true;
+            renderSystemTab();
+            try {
+              const res = await appLogger.verifyAndPruneResolvedLogs();
+              if (res.removedCount > 0) {
+                eventBus.emit(
+                  EVENTS.TOAST,
+                  `Verificado (${res.passedChecks}/${res.totalChecks} OK): ${res.removedCount} erro(s) já resolvido(s) apagado(s).`
+                );
+              } else if (res.remainingErrors === 0) {
+                eventBus.emit(
+                  EVENTS.TOAST,
+                  `Tudo OK (${res.passedChecks}/${res.totalChecks} módulos verificados). Nenhum erro pendente.`
+                );
+              } else {
+                eventBus.emit(
+                  EVENTS.TOAST,
+                  `Verificado (${res.passedChecks}/${res.totalChecks} OK): ${res.remainingErrors} erro(s) ainda pendente(s).`
+                );
+              }
+            } catch (err) {
+              eventBus.emit(EVENTS.TOAST, err && err.message ? err.message : 'Falha ao verificar logs.');
+            } finally {
+              checkingLogs = false;
+              if (isModalOpen()) {
+                if (typeof syncTabs === 'function') syncTabs();
+                renderSystemTab();
+              }
+            }
+          }
+        },
+        {
+          label: 'Limpar registro...',
+          danger: true,
+          disabled: !stats.total || checkingLogs,
+          action: () => {
+            if (!window.confirm(`Limpar os ${stats.total.toLocaleString('pt-BR')} registro(s) de erro e aviso salvos no dispositivo?`)) return;
+            appLogger.clearLogs();
+            logVersionFilter = 'all';
+            if (typeof syncTabs === 'function') syncTabs();
+            renderSystemTab();
+            eventBus.emit(EVENTS.TOAST, 'Logs limpos.');
+          }
         }
-      } catch (err) {
-        eventBus.emit(EVENTS.TOAST, err && err.message ? err.message : 'Falha ao verificar logs.');
-      } finally {
-        checkingLogs = false;
-        if (isModalOpen()) {
-          if (typeof syncTabs === 'function') syncTabs();
-          renderSystemTab();
-        }
-      }
-    });
-
-    modal.body.querySelector('#btn-clear-logs')?.addEventListener('click', () => {
-      appLogger.clearLogs();
-      logVersionFilter = 'all';
-      if (typeof syncTabs === 'function') syncTabs();
-      renderSystemTab();
-      eventBus.emit(EVENTS.TOAST, 'Logs limpos.');
+      ]);
     });
 
     modal.body.querySelectorAll('[data-log-filter]').forEach((btn) => {
