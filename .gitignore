@@ -23,3 +23,15 @@ Thumbs.db
 *.db-journal
 *.db-wal
 *.db-shm
+
+# Binários gerados no postinstall (scripts/prepare-go-bible-assets.mjs)
+www/img/go-bible-splash.webp
+www/img/go-bible-icon.webp
+native-android/app/src/main/res/mipmap-*/ic_launcher.png
+native-android/app/src/main/res/mipmap-*/ic_launcher_round.png
+native-android/app/src/main/res/mipmap-*/ic_launcher_foreground.png
+native-android/app/src/main/res/drawable/splash.png
+native-android/app/src/main/res/drawable-port-*/splash.png
+native-android/app/src/main/res/drawable-land-*/splash.png
+www/build-info.js
+__pycache__/
