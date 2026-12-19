@@ -190,7 +190,7 @@ function buildBatchStartLabel(scope, limit, personalFilter) {
   if (scope === 'pending_and_ai') return `Organizar/Refazer até ${limit} livros${suffix}`;
   if (scope === 'split_masters') return `Analisar até ${limit} matriz(es) dividida(s)${suffix}`;
   if (scope === 'all') return `Refazer até ${limit} livros (todos)${suffix}`;
-  return `Organizar até ${limit} pendentes${suffix}`;
+  return `Preencher próximos ${limit}${suffix}`;
 }
 
 export function closeLibraryAiOrganizerModal() {
@@ -232,7 +232,7 @@ export async function openLibraryAiOrganizerModal({
     tab: 'pending',
     batchScope: initialBatch.scope || 'pending',
     overwriteAiSplitParts: true,
-    step1Open: false,
+    step1Open: true,
     step2Open: true,
     personalFilter: String(initialPersonal || ''),
     searchQuery: '',
@@ -588,26 +588,27 @@ export async function openLibraryAiOrganizerModal({
           ? (dual.isUsingFailoverToFree ? 'Free Tier (failover)' : 'Instância Free Tier')
           : 'Sem chave IA');
 
+    const quota = (getLibraryAiAutopilotState().quota) ||
+      { dailyLimit: 500, usedToday: 0 };
+    const quotaPct = quota.dailyLimit > 0
+      ? Math.min(100, Math.round((quota.usedToday / quota.dailyLimit) * 100)) : 0;
     statsEl.innerHTML = `
-      <div class="lib-ai-stat-card">
-        <span class="lib-ai-stat-label">Faltam preencher</span>
-        <strong class="lib-ai-stat-val">${formatNumber(pending)}</strong>
-        <span class="lib-ai-stat-sub">de ${formatNumber(total)} livros • ${escapeHtml(instBadge)}</span>
-      </div>
-      <div class="lib-ai-stat-card">
-        <span class="lib-ai-stat-label">Organizados (${pct}%)</span>
-        <strong class="lib-ai-stat-val">${formatNumber(organized)}</strong>
-        <span class="lib-ai-stat-sub">
-          <span class="lib-src-badge lib-src-badge--ai">IA ${formatNumber(aiCnt)}</span>
-          <span class="lib-src-badge lib-src-badge--human">Humano ${formatNumber(humanCnt)}</span>
-        </span>
-      </div>
-      <div class="lib-ai-stat-card">
-        <span class="lib-ai-stat-label">Campos preenchidos</span>
-        <strong class="lib-ai-stat-val" style="font-size:12.4px;">
-          Autor ${formatNumber(s.withAuthorCount || 0)} • Gên. ${formatNumber(s.withGenreCount || 0)} • Ass. ${formatNumber(s.withSubjectCount || 0)} • Ed. ${formatNumber(s.withPublisherCount || 0)} • Ano ${formatNumber(s.withYearCount || 0)}
-        </strong>
-        <span class="lib-ai-stat-sub">Tokens hoje: ${formatNumber(daily.totalTokens || 0)}${sessionTok > 0 ? ` • Lote: ${formatNumber(sessionTok)}` : ''}</span>
+      <div class="lib-ocr-e1-summary" style="margin:0;">
+        <div class="lib-ocr-e1-summary-title">${formatNumber(organized)} organizados
+          <span class="lib-ocr-a-state-rest">· ${formatNumber(pending)} faltam preencher
+          · ${formatNumber(total)} livros</span></div>
+        <div class="lib-ocr-a-state-note">IA preencheu ${formatNumber(aiCnt)} ·
+          você preencheu ${formatNumber(humanCnt)} · limite de hoje:
+          <strong>${formatNumber(quota.usedToday)} de ${formatNumber(quota.dailyLimit)}</strong>
+          usados (${escapeHtml(instBadge)}). Continua de onde parou, sem refazer os
+          ${formatNumber(organized)} já organizados. Campos: autor
+          ${formatNumber(s.withAuthorCount || 0)} · gênero ${formatNumber(s.withGenreCount || 0)}
+          · assunto ${formatNumber(s.withSubjectCount || 0)} · editora
+          ${formatNumber(s.withPublisherCount || 0)} · ano ${formatNumber(s.withYearCount || 0)}.
+          Tokens hoje: ${formatNumber(daily.totalTokens || 0)}${sessionTok > 0 ? ` • lote: ${formatNumber(sessionTok)}` : ''}.</div>
+        <div class="lib-shelf-progress-bar" style="height:5px;">
+          <div class="lib-shelf-progress-fill" style="width:${quotaPct}%;"></div>
+        </div>
       </div>
     `;
   }
@@ -656,7 +657,7 @@ export async function openLibraryAiOrganizerModal({
 
     const splitSummaryLine = snap.lastRunAt > 0
       ? `Última pré-análise (${formatNumber(snap.totalPdfsScanned || 0)} PDFs): <strong>${formatNumber(snap.clustersFound || 0)} obra(s) dividida(s)</strong> (${formatNumber(snap.partsLinked || 0)} partes • ${formatNumber(snap.partsPropagatedOffline || 0)} preenchidas off-line • ${formatNumber(snap.factoryMultiVolSkipped || 0)} coleções de fábrica preservadas).`
-      : 'Rode antes dos Metadados IA: verifica somente os PDFs candidatos na mesma pasta e mesmo grupo Pessoal para identificar PDFs divididos em partes (livros da Bíblia, letras A–Z), preservando volumes de fábrica.';
+      : 'Pré-análise no aparelho: junta as partes do mesmo livro na mesma pasta. Só a parte com capa vai para a IA e as outras herdam os dados. Volumes e tomos são tratados um a um. Não gasta o limite do dia.';
 
     const splitProgressCountLabel = sj.target > 0
       ? `${formatNumber(sj.done)}/${formatNumber(sj.target)} (${splitPct}%)${sj.totalPdfsInScope > 0 ? ` • de ${formatNumber(sj.totalPdfsInScope)} PDFs` : ''}`
@@ -672,7 +673,7 @@ export async function openLibraryAiOrganizerModal({
       <!-- PASSO 1: PRÉ-ANÁLISE OFF-LINE DE PDFs DIVIDIDOS EM PARTES (RECOLHÍVEL) -->
       <div style="display:flex;flex-direction:column;gap:7px;">
         <button type="button" class="lib-ai-step-head" id="lib-toggle-step1">
-          <span>Passo 1 — Pré-análise Off-line de PDFs Divididos (0 tokens IA)${isSplitRunning ? ` • ${splitPct}%` : ''}</span>
+          <span>1 · Agrupar PDFs divididos <span class="lib-ocr-a-badge lib-ocr-a-badge--green">sem IA · 0 tokens</span>${isSplitRunning ? ` • ${splitPct}%` : ''}</span>
           <span class="lib-ai-step-chevron">${state.step1Open ? '▾' : '▸'}</span>
         </button>
 
@@ -708,7 +709,7 @@ export async function openLibraryAiOrganizerModal({
                   id="lib-split-start-btn"
                   ${(isBatchRunning || totalBooks <= 0) ? 'disabled' : ''}
                 >
-                  ${snap.lastRunAt > 0 ? 'Refazer Pré-análise Off-line' : '1. Pré-analisar PDFs Divididos (Off-line)'}
+                  ${snap.lastRunAt > 0 ? 'Agrupar de novo' : 'Agrupar agora'}
                 </button>
               `}
             </div>
@@ -739,7 +740,7 @@ export async function openLibraryAiOrganizerModal({
       <!-- PASSO 2: METADADOS IA (RECOLHÍVEL) -->
       <div style="border-top:1px solid var(--border);margin-top:9px;padding-top:9px;">
         <button type="button" class="lib-ai-step-head" id="lib-toggle-step2" style="margin-bottom:${state.step2Open ? '7px' : '0'};">
-          <span>Passo 2 — Metadados IA (Preencher ou Refazer já analisados)${isBatchRunning ? ` • ${batchPct}%` : (state.autopilot && state.autopilot.enabled ? ' • Contínuo ativo' : '')}</span>
+          <span>2 · Preencher os dados com IA <span class="lib-ocr-a-badge lib-ocr-a-badge--amber">gasta o limite do dia</span>${isBatchRunning ? ` • ${batchPct}%` : (state.autopilot && state.autopilot.enabled ? ' • preenchendo sozinho' : '')}</span>
           <span class="lib-ai-step-chevron">${state.step2Open ? '▾' : '▸'}</span>
         </button>
 
@@ -754,20 +755,20 @@ export async function openLibraryAiOrganizerModal({
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
                   <div style="min-width:0;flex:1 1 220px;">
                     <div style="font-size:12.8px;font-weight:700;color:var(--text-main);">
-                      Trabalho contínuo automático ${isApOn ? '• Ativo' : '• Desativado'}
+                      Preencher sozinho durante o dia <span class="lib-ocr-a-badge ${isApOn ? 'lib-ocr-a-badge--blue' : 'lib-ocr-a-badge--grey'}">${isApOn ? 'ativado' : 'desativado'}</span>
                     </div>
                     <div style="font-size:11.9px;color:var(--text-muted);line-height:1.4;margin-top:2px;">
-                      Usa até <strong>50%</strong> do limite até <strong>12:00</strong> (${formatNumber(q.morningCap)} req) e divide o restante até <strong>95% às 23:00</strong> (${formatNumber(q.dayCap95)}/${formatNumber(q.dailyLimit)} req). Se outra aplicação usar a mesma IA, pausa por <strong>10 min</strong> (renovável).
+                      Até ${formatNumber(q.morningCap)} livros até 12:00 e até ${formatNumber(q.dayCap95)} até 23:00, dentro do limite de ${formatNumber(q.dailyLimit)}/dia. Pausa 10 min se outra aplicação usar a mesma IA.
                     </div>
                   </div>
                   <div style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0;">
                     ${isApOn ? `
                       <button type="button" class="lib-btn lib-btn--danger lib-btn--sm" id="lib-ai-autopilot-toggle">
-                        Desativar contínuo
+                        Desativar
                       </button>
                     ` : `
                       <button type="button" class="lib-btn lib-btn--primary lib-btn--sm" id="lib-ai-autopilot-toggle" ${(!hasKey || isSplitRunning) ? 'disabled' : ''}>
-                        Ativar trabalho contínuo
+                        Ativar
                       </button>
                     `}
                   </div>
@@ -791,7 +792,7 @@ export async function openLibraryAiOrganizerModal({
 
           <div class="lib-ai-ctrl-grid">
             <div class="lib-field">
-              <label class="lib-field-label" for="lib-ai-scope-sel">Quais livros processar neste lote</label>
+              <label class="lib-field-label" for="lib-ai-scope-sel">Quais livros</label>
               <select class="lib-ai-select" id="lib-ai-scope-sel" ${anyRunning ? 'disabled' : ''}>
                 <option value="pending"${state.batchScope === 'pending' ? ' selected' : ''}>Somente pendentes (${formatNumber(pendingTotal)})</option>
                 <option value="ai"${state.batchScope === 'ai' ? ' selected' : ''}>Refazer já analisados pela IA (${formatNumber(aiTotal)})</option>
@@ -802,7 +803,7 @@ export async function openLibraryAiOrganizerModal({
             </div>
 
             <div class="lib-field">
-              <label class="lib-field-label" for="lib-ai-limit-inp">Limite de livros nesta varredura</label>
+              <label class="lib-field-label" for="lib-ai-limit-inp">Quantos livros de cada vez <span style="font-weight:400;">(a escolha fica salva)</span></label>
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                 <input
                   type="number"
@@ -820,8 +821,10 @@ export async function openLibraryAiOrganizerModal({
               </div>
             </div>
 
+            <details class="lib-ocr-e1-how" style="grid-column:1/-1;">
+              <summary>Mais opções — modelo, página e refazer</summary>
             <div class="lib-field">
-              <label class="lib-field-label" for="lib-ai-model-sel">Modelo IA e leitura progressiva</label>
+              <label class="lib-field-label" for="lib-ai-model-sel">Modelo IA e ler até a página</label>
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                 <select class="lib-ai-select" id="lib-ai-model-sel" style="flex:1 1 170px;" ${anyRunning ? 'disabled' : ''}>
                   ${FREE_TIER_MODELS.map((m) => `
@@ -835,6 +838,11 @@ export async function openLibraryAiOrganizerModal({
                 </select>
               </div>
             </div>
+            <p style="font-size:12px;color:var(--text-muted);margin:6px 0 0;">
+              Refazer já organizados: escolha em “Quais livros” acima.
+              Deixar todos pendentes de novo: botão ao lado de preencher.
+              A classificação Pessoal nunca é alterada.</p>
+            </details>
           </div>
 
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px;">
@@ -862,7 +870,7 @@ export async function openLibraryAiOrganizerModal({
                     ${isSplitRunning ? 'disabled' : ''}
                     title="Volta os livros já organizados para a fila de pendentes sem apagar dados nem alterar Pessoal"
                   >
-                    <span>Deixar todos pendentes</span>
+                    <span>Deixar todos pendentes de novo</span>
                   </button>
                 ` : ''}
                 <button
