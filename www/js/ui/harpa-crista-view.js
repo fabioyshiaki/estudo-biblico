@@ -29,11 +29,19 @@ import {
   searchHarpaHinos,
   findHarpaCifrada,
   loadHarpaCifra,
-  getCachedHarpaNotas,
-  clearCachedHarpaNotas,
   readHarpaScoreWithAi,
-  playHarpaNotas
+  resolveHarpaScore
 } from '../formats/harpa-service.js';
+import {
+  normalizeHarpaScoreV2,
+  deleteStoredHarpaScore,
+  midiToPtName
+} from '../formats/harpa-score-schema.js';
+import {
+  createHarpaAudioPlayer,
+  HARPA_TIMBRES,
+  HARPA_VOICE_MIXES
+} from '../formats/harpa-audio-engine.js';
 import { resolveDictionaryImageUrl } from '../formats/media-cache.js';
 
 const BATCH = 60;
@@ -48,8 +56,33 @@ const viewState = {
   scrollTop: 0,
   andamento: 0,
   transposicao: 0,
-  metronomo: false
+  metronomo: false,
+  timbre: 'organ',
+  voiceMix: 'satb',
+  repeatAll: false
 };
+
+const PLAYER_PREFS_KEY = 'gobible_harpa_player_prefs_v1';
+let prefsLoaded = false;
+function loadPlayerPrefs() {
+  if (prefsLoaded) return;
+  prefsLoaded = true;
+  try {
+    const prefs = JSON.parse(window.localStorage.getItem(PLAYER_PREFS_KEY) || '{}');
+    if (['organ', 'piano', 'choir'].includes(prefs.timbre)) viewState.timbre = prefs.timbre;
+    if (HARPA_VOICE_MIXES.some(([id]) => id === prefs.voiceMix)) viewState.voiceMix = prefs.voiceMix;
+    viewState.metronomo = Boolean(prefs.metronomo);
+  } catch (err) { /* preferências padrão */ }
+}
+function savePlayerPrefs() {
+  try {
+    window.localStorage.setItem(PLAYER_PREFS_KEY, JSON.stringify({
+      timbre: viewState.timbre,
+      voiceMix: viewState.voiceMix,
+      metronomo: viewState.metronomo
+    }));
+  } catch (err) { /* sem guardar */ }
+}
 let stateLoaded = false;
 
 function loadSavedState() {
@@ -119,9 +152,23 @@ function ensureHarpaStyles() {
     .harpa-score-inner{transform-origin:0 0}
     .harpa-score-inner img{display:block;width:100%;height:auto}
     .harpa-score-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
-    .harpa-player{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-    .harpa-player label{font-size:13px;color:var(--text-muted);display:inline-flex;gap:6px;align-items:center}
-    .harpa-player input[type=range]{width:130px}
+    .harpa-player{display:flex;flex-direction:column;gap:10px}
+    .harpa-player-main{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    .harpa-player-main .harpa-btn{min-height:44px}
+    .harpa-player-time{font-variant-numeric:tabular-nums;color:var(--text-muted);font-size:var(--fs-3)}
+    .harpa-player-bar{font-weight:600;font-size:var(--fs-4)}
+    .harpa-progress{width:100%;min-height:32px;accent-color:var(--accent)}
+    .harpa-player-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    .harpa-player-row .harpa-row-label{font-size:var(--fs-2);color:var(--text-muted);min-width:52px}
+    .harpa-player label{font-size:var(--fs-3);color:var(--text-muted);display:inline-flex;gap:6px;align-items:center}
+    .harpa-player input[type=range]{width:150px;accent-color:var(--accent)}
+    .harpa-seal{display:inline-block;border:1px solid var(--border);border-radius:var(--radius-pill);padding:1px 9px;font-size:var(--fs-1);font-weight:700}
+    .harpa-seal.modelo{color:var(--ev-modelo);border-color:var(--ev-modelo)}
+    .harpa-seal.fato{color:var(--ev-fato);border-color:var(--ev-fato)}
+    .harpa-seal.inferencia{color:var(--ev-inferencia);border-color:var(--ev-inferencia)}
+    .harpa-settings{border:1px solid var(--border);border-radius:var(--radius-card);padding:0 12px}
+    .harpa-settings>summary{cursor:pointer;padding:11px 0;font-weight:700;font-size:var(--fs-4)}
+    .harpa-settings-body{display:flex;flex-direction:column;gap:10px;padding:0 0 12px}
     .harpa-end{text-align:center;color:var(--text-muted);font-size:13px;padding:14px 0 4px}
     .harpa-back{display:inline-flex;align-items:center;gap:4px;background:none;border:none;color:var(--accent);font-size:15px;font-weight:600;cursor:pointer;padding:6px 0}
   `;
@@ -165,7 +212,8 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
 
   const stopPlayer = () => {
     if (player) {
-      player.stop();
+      if (typeof player.destroy === 'function') player.destroy();
+      else player.stop();
       player = null;
     }
   };
@@ -449,7 +497,12 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
       tabBody.innerHTML = '<section class="harpa-card"><p class="harpa-muted">O módulo não traz imagem de partitura deste hino.</p></section>';
       return;
     }
-    const cached = getCachedHarpaNotas(hymn.n);
+    const [score, letra] = await Promise.all([
+      resolveHarpaScore(hymn.n).catch(() => null),
+      loadHarpaLetra(hymn.n).catch(() => null)
+    ]);
+    if (destroyed || mySeq !== seq) return;
+    const letraBlocos = letra && Array.isArray(letra.blocos) ? letra.blocos : null;
     tabBody.innerHTML = `
       <section class="harpa-card">
         <div class="harpa-card-title">Tocar a partitura</div>
@@ -468,7 +521,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
       </div>
       <p class="harpa-muted">Imagem separada do PDF enviado por você${data.paginasPdf ? ` (página(s) ${esc(String(data.paginasPdf))} do PDF)` : ''}, para uso no seu aparelho.</p>`;
     setupScoreZoom(tabBody);
-    renderPlayer(tabBody.querySelector('#harpa-player-zone'), hymn, imagens, cached);
+    renderPlayer(tabBody.querySelector('#harpa-player-zone'), hymn, imagens, score, letraBlocos);
   }
 
   function setupScoreZoom(tabBody) {
@@ -535,15 +588,30 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
     apply();
   }
 
-  function renderPlayer(zone, hymn, imagens, cached) {
+  function fmtTime(sec) {
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }
+
+  function originSeal(score) {
+    if (score.origem === 'usuario') return '<span class="harpa-seal fato">Conferido por você</span>';
+    if (score.origem === 'modulo_musica') return '<span class="harpa-seal fato">Música do módulo</span>';
+    if (score.origem === 'cifra') return '<span class="harpa-seal inferencia">Acompanhamento das cifras</span>';
+    return '<span class="harpa-seal modelo">Leitura por IA (experimental)</span>';
+  }
+
+  function renderPlayer(zone, hymn, imagens, score, letraBlocos = null) {
     if (!zone) return;
-    if (!cached) {
+    loadPlayerPrefs();
+    if (!score) {
       zone.innerHTML = `
         <p class="harpa-muted">O aplicativo lê a partitura abaixo com a IA já configurada
         (Gemini, com a sua chave — a imagem é enviada para a leitura) e guarda as notas
         no aparelho: depois, tocar é offline. A leitura é experimental e pode errar
         nota ou ritmo; confira ouvindo com a imagem na tela.</p>
-        <button type="button" class="harpa-btn is-primary" data-harpa-read="1">Ler partitura com IA e tocar</button>
+        <div class="harpa-player-row">
+          <button type="button" class="harpa-btn is-primary" data-harpa-read="1">Ler partitura com IA e tocar</button>
+        </div>
         <p class="harpa-muted" data-harpa-player-msg></p>`;
       zone.querySelector('[data-harpa-read]')?.addEventListener('click', async (ev) => {
         const btn = ev.currentTarget;
@@ -568,8 +636,9 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
             onStage: (txt) => { stageText = txt; tick(); }
           });
           window.clearInterval(timer);
-          renderPlayer(zone, hymn, imagens, entry);
-          startPlaying(zone, hymn, entry);
+          const newScore = normalizeHarpaScoreV2(entry, hymn.n);
+          renderPlayer(zone, hymn, imagens, newScore, letraBlocos);
+          if (newScore) startPlaying(zone, hymn, newScore);
         } catch (err) {
           window.clearInterval(timer);
           btn.disabled = false;
@@ -586,78 +655,250 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
       });
       return;
     }
-    if (!viewState.andamento) viewState.andamento = cached.andamento || 72;
+
+    if (!viewState.andamento) viewState.andamento = score.andamento || 72;
+    const totalNotas = score.compassos.reduce(
+      (acc, bar) => acc + ['s', 'a', 't', 'b'].reduce(
+        (a2, v) => a2 + (bar[v] || []).filter((x) => x.midi > 0).length, 0), 0);
+    const avisos = (score.validacao && score.validacao.avisos) || [];
+    const estrofes = Array.isArray(letraBlocos)
+      ? Math.max(1, letraBlocos.filter((b) => b && b.tipo !== 'coro').length)
+      : 1;
+    const temCoro = score.compassos.some((bar) => bar.secao === 'coro');
     zone.innerHTML = `
       <div class="harpa-player">
-        <button type="button" class="harpa-btn is-primary" data-harpa-play="1">Tocar</button>
-        <button type="button" class="harpa-btn" data-harpa-stop="1" disabled>Parar</button>
-        <label>Andamento <input type="range" min="40" max="160" step="1" value="${viewState.andamento}" data-harpa-bpm>
-          <span data-harpa-bpm-label>${viewState.andamento}</span></label>
-        <label>Tom
-          <button type="button" class="harpa-btn" data-harpa-transpose="-1" aria-label="Baixar meio tom">−</button>
-          <span data-harpa-transpose-label>${viewState.transposicao > 0 ? '+' : ''}${viewState.transposicao}</span>
-          <button type="button" class="harpa-btn" data-harpa-transpose="1" aria-label="Subir meio tom">+</button>
-        </label>
-        <label><input type="checkbox" data-harpa-metronome ${viewState.metronomo ? 'checked' : ''}> Metrônomo</label>
-      </div>
-      <p class="harpa-muted">${cached.notas.length} notas (melodia e baixo) de ${esc(cached.fonte || 'leitura guardada no aparelho')}${cached.compasso ? ` · compasso ${esc(cached.compasso)}` : ''}${cached.armadura ? ` · ${esc(cached.armadura)}` : ''}. Leitura experimental: se alguma nota sair errada, apague e leia de novo.
-        <button type="button" class="harpa-btn" data-harpa-reread="1">Apagar leitura e reler</button></p>
-      <p class="harpa-muted" data-harpa-player-msg></p>`;
-    zone.querySelector('[data-harpa-play]')?.addEventListener('click', () => startPlaying(zone, hymn, cached));
-    zone.querySelector('[data-harpa-stop]')?.addEventListener('click', () => {
+        <div class="harpa-player-main">
+          <button type="button" class="harpa-btn is-primary" data-harpa-play="1">Tocar</button>
+          <button type="button" class="harpa-btn" data-harpa-stop="1">Parar</button>
+          ${temCoro ? '<button type="button" class="harpa-btn" data-harpa-coro="1">Ir ao coro</button>' : ''}
+          <span class="harpa-player-time" data-harpa-time>0:00 / 0:00</span>
+          <span class="harpa-player-bar" data-harpa-bar-label></span>
+        </div>
+        <input type="range" class="harpa-progress" min="0" max="1000" step="1" value="0"
+          data-harpa-progress aria-label="Progresso do hino por compasso">
+        <div class="harpa-player-row"><span class="harpa-row-label">Timbre</span>
+          ${HARPA_TIMBRES.map(([id, label]) => `<button type="button" class="harpa-pill${viewState.timbre === id ? ' is-active' : ''}" data-harpa-timbre="${id}">${label}</button>`).join('')}
+        </div>
+        <div class="harpa-player-row"><span class="harpa-row-label">Vozes</span>
+          ${HARPA_VOICE_MIXES.map(([id, label]) => `<button type="button" class="harpa-pill${viewState.voiceMix === id ? ' is-active' : ''}" data-harpa-mix="${id}">${label}</button>`).join('')}
+        </div>
+        <details class="harpa-settings">
+          <summary>Ajustes (andamento, tom, estrofes, metrônomo)</summary>
+          <div class="harpa-settings-body">
+            <label>Andamento
+              <button type="button" class="harpa-btn" data-harpa-bpm-step="-2" aria-label="Diminuir andamento">−</button>
+              <input type="range" min="40" max="160" step="1" value="${viewState.andamento}" data-harpa-bpm>
+              <button type="button" class="harpa-btn" data-harpa-bpm-step="2" aria-label="Aumentar andamento">+</button>
+              <span data-harpa-bpm-label>${viewState.andamento}</span></label>
+            <label>Tom
+              <button type="button" class="harpa-btn" data-harpa-transpose="-1" aria-label="Baixar meio tom">−</button>
+              <span data-harpa-transpose-label></span>
+              <button type="button" class="harpa-btn" data-harpa-transpose="1" aria-label="Subir meio tom">+</button>
+            </label>
+            <div class="harpa-player-row"><span class="harpa-row-label">Repetir</span>
+              <button type="button" class="harpa-pill${!viewState.repeatAll ? ' is-active' : ''}" data-harpa-repeat="1">1 vez</button>
+              <button type="button" class="harpa-pill${viewState.repeatAll ? ' is-active' : ''}" data-harpa-repeat="all">Todas as estrofes (${estrofes}×)</button>
+            </div>
+            <label><input type="checkbox" data-harpa-metronome ${viewState.metronomo ? 'checked' : ''}> Metrônomo</label>
+          </div>
+        </details>
+        <p class="harpa-muted">${originSeal(score)}
+          ${score.compassos.length} compassos · ${totalNotas} notas${score.compasso ? ` · compasso ${esc(score.compasso)}` : ''}${score.armadura ? ` · ${esc(score.armadura)}` : ''}${avisos.length ? ` · ${avisos.length} aviso(s) da conferência automática` : ' · conferência automática sem avisos'}.
+          ${score.origem === 'usuario' ? '' : 'Se alguma nota sair errada, confira e corrija abaixo ou apague a leitura e leia de novo.'}
+          <button type="button" class="harpa-btn" data-harpa-reread="1">Apagar leitura e reler</button></p>
+        <p class="harpa-muted" data-harpa-player-msg></p>
+      </div>`;
+
+    const transposeLabel = () => {
+      const el = zone.querySelector('[data-harpa-transpose-label]');
+      if (!el) return;
+      const base = score.tonalidade || '';
+      const sinal = viewState.transposicao > 0 ? `+${viewState.transposicao}` : String(viewState.transposicao);
+      el.textContent = base
+        ? `${base} (${sinal})`
+        : `${sinal} semitom(ns)`;
+    };
+    transposeLabel();
+
+    const ensurePlayer = () => {
+      if (player && player.__harpaNumero === hymn.n) return player;
       stopPlayer();
-      syncPlayerButtons(zone, false);
+      player = createHarpaAudioPlayer(score, {
+        bpm: viewState.andamento || score.andamento,
+        transpose: viewState.transposicao,
+        timbre: viewState.timbre,
+        voiceMix: viewState.voiceMix,
+        metronome: viewState.metronomo,
+        repeatCount: viewState.repeatAll ? estrofes : 1,
+        onProgress: (p) => syncPlayerUi(zone, hymn, p),
+        onEnd: () => {
+          const msg = zone.querySelector('[data-harpa-player-msg]');
+          if (msg) msg.textContent = 'Fim do hino.';
+          syncPlayButton(zone, false);
+        }
+      });
+      player.__harpaNumero = hymn.n;
+      return player;
+    };
+    zone.__harpaEnsurePlayer = ensurePlayer;
+    zone.__harpaScore = score;
+
+    zone.querySelector('[data-harpa-play]')?.addEventListener('click', () => {
+      const p = ensurePlayer();
+      if (p.isPlaying()) {
+        p.pause();
+        syncPlayButton(zone, false, true);
+      } else {
+        p.play();
+        syncPlayButton(zone, true);
+        const msg = zone.querySelector('[data-harpa-player-msg]');
+        if (msg) msg.textContent = `Tocando o hino ${hymn.n}…`;
+      }
+    });
+    zone.querySelector('[data-harpa-stop]')?.addEventListener('click', () => {
+      if (player) player.stop();
+      syncPlayButton(zone, false);
+    });
+    zone.querySelector('[data-harpa-coro]')?.addEventListener('click', () => {
+      const p = ensurePlayer();
+      if (p.seekToCoro() && !p.isPlaying()) {
+        p.play();
+        syncPlayButton(zone, true);
+      }
+    });
+    const progress = zone.querySelector('[data-harpa-progress]');
+    progress?.addEventListener('input', () => {
+      const p = ensurePlayer();
+      p.seekToBeat((Number(progress.value) / 1000) * p.totalBeats());
+    });
+    zone.querySelectorAll('[data-harpa-timbre]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        viewState.timbre = btn.dataset.harpaTimbre;
+        savePlayerPrefs();
+        zone.querySelectorAll('[data-harpa-timbre]').forEach((b) =>
+          b.classList.toggle('is-active', b === btn));
+        if (player) player.setTimbre(viewState.timbre);
+      });
+    });
+    zone.querySelectorAll('[data-harpa-mix]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        viewState.voiceMix = btn.dataset.harpaMix;
+        savePlayerPrefs();
+        zone.querySelectorAll('[data-harpa-mix]').forEach((b) =>
+          b.classList.toggle('is-active', b === btn));
+        if (player) player.setVoiceMix(viewState.voiceMix);
+      });
     });
     const bpm = zone.querySelector('[data-harpa-bpm]');
-    bpm?.addEventListener('input', () => {
-      viewState.andamento = Number(bpm.value) || 72;
+    const applyBpm = (value) => {
+      viewState.andamento = Math.max(40, Math.min(160, Number(value) || 72));
+      if (bpm) bpm.value = String(viewState.andamento);
       const label = zone.querySelector('[data-harpa-bpm-label]');
       if (label) label.textContent = String(viewState.andamento);
+      if (player) player.setBpm(viewState.andamento);
+    };
+    bpm?.addEventListener('input', () => applyBpm(bpm.value));
+    zone.querySelectorAll('[data-harpa-bpm-step]').forEach((btn) => {
+      btn.addEventListener('click', () =>
+        applyBpm(viewState.andamento + Number(btn.dataset.harpaBpmStep)));
     });
     zone.querySelectorAll('[data-harpa-transpose]').forEach((btn) => {
       btn.addEventListener('click', () => {
         viewState.transposicao = Math.max(-6, Math.min(6,
           viewState.transposicao + Number(btn.dataset.harpaTranspose)));
-        const label = zone.querySelector('[data-harpa-transpose-label]');
-        if (label) label.textContent = `${viewState.transposicao > 0 ? '+' : ''}${viewState.transposicao}`;
+        transposeLabel();
+        if (player) player.setTranspose(viewState.transposicao);
+      });
+    });
+    zone.querySelectorAll('[data-harpa-repeat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        viewState.repeatAll = btn.dataset.harpaRepeat === 'all';
+        zone.querySelectorAll('[data-harpa-repeat]').forEach((b) =>
+          b.classList.toggle('is-active', b === btn));
+        if (player) player.setRepeatCount(viewState.repeatAll ? estrofes : 1);
       });
     });
     zone.querySelector('[data-harpa-metronome]')?.addEventListener('change', (ev) => {
       viewState.metronomo = Boolean(ev.currentTarget.checked);
+      savePlayerPrefs();
+      if (player) player.setMetronome(viewState.metronomo);
     });
-    zone.querySelector('[data-harpa-reread]')?.addEventListener('click', () => {
+    zone.querySelector('[data-harpa-reread]')?.addEventListener('click', async () => {
       stopPlayer();
-      clearCachedHarpaNotas(hymn.n);
-      renderPlayer(zone, hymn, imagens, null);
+      await deleteStoredHarpaScore(hymn.n);
+      renderPlayer(zone, hymn, imagens, null, letraBlocos);
     });
-  }
-
-  function syncPlayerButtons(zone, playing) {
-    const playBtn = zone.querySelector('[data-harpa-play]');
-    const stopBtn = zone.querySelector('[data-harpa-stop]');
-    if (playBtn) playBtn.disabled = playing;
-    if (stopBtn) stopBtn.disabled = !playing;
-  }
-
-  function startPlaying(zone, hymn, entry) {
-    stopPlayer();
-    const msg = zone.querySelector('[data-harpa-player-msg]');
-    try {
-      player = playHarpaNotas(entry, {
-        andamento: viewState.andamento || entry.andamento,
-        transposicao: viewState.transposicao,
-        metronomo: viewState.metronomo,
-        onEnd: () => {
-          player = null;
-          syncPlayerButtons(zone, false);
-          if (msg) msg.textContent = 'Fim do hino.';
-        }
-      });
-      syncPlayerButtons(zone, true);
-      if (msg) msg.textContent = `Tocando o hino ${hymn.n}…`;
-    } catch (err) {
-      if (msg) msg.textContent = err && err.message ? err.message : 'Não foi possível tocar.';
+    // Tempo total já visível antes de tocar.
+    const timeEl = zone.querySelector('[data-harpa-time]');
+    if (timeEl) {
+      const p = ensurePlayer();
+      timeEl.textContent = `0:00 / ${fmtTime(p.totalSec())}`;
+      const barEl = zone.querySelector('[data-harpa-bar-label]');
+      if (barEl) barEl.textContent = `Compasso 0/${score.compassos.length}`;
     }
+  }
+
+  function syncPlayButton(zone, playing, paused = false) {
+    const playBtn = zone.querySelector('[data-harpa-play]');
+    if (playBtn) playBtn.textContent = playing ? 'Pausar' : (paused ? 'Continuar' : 'Tocar');
+  }
+
+  function syncPlayerUi(zone, hymn, p) {
+    const timeEl = zone.querySelector('[data-harpa-time]');
+    if (timeEl) timeEl.textContent = `${fmtTime(p.elapsedSec)} / ${fmtTime(p.totalSec)}`;
+    const barEl = zone.querySelector('[data-harpa-bar-label]');
+    if (barEl) {
+      barEl.textContent = `Compasso ${p.barNumber}/${p.totalBars}`
+        + (p.totalVerses > 1 ? ` · Estrofe ${p.currentVerse}/${p.totalVerses}` : '')
+        + (p.secao === 'coro' ? ' · Coro' : '');
+    }
+    const progress = zone.querySelector('[data-harpa-progress]');
+    if (progress && document.activeElement !== progress) {
+      progress.value = String(Math.round((p.beat / Math.max(0.001, p.totalBeats)) * 1000));
+    }
+    syncPlayButton(zone, p.isPlaying, p.isPaused);
+    highlightScoreSystem(zone, p.sistemaIndex);
+  }
+
+  function highlightScoreSystem(zone, sistemaIndex) {
+    const wrap = zone.closest('#harpa-tab-body') || document;
+    const inner = wrap.querySelector('#harpa-score-inner');
+    if (!inner) return;
+    let faixa = inner.querySelector('.harpa-system-highlight');
+    const score = zone.__harpaScore;
+    const sistema = score && Array.isArray(score.sistemas)
+      ? score.sistemas[sistemaIndex]
+      : null;
+    if (!sistema) {
+      if (faixa) faixa.remove();
+      return;
+    }
+    const imgs = inner.querySelectorAll('img');
+    const img = imgs[sistema.imgIndex] || imgs[0];
+    if (!img) return;
+    if (!faixa) {
+      faixa = document.createElement('div');
+      faixa.className = 'harpa-system-highlight';
+      faixa.style.cssText = 'position:absolute;left:0;right:0;pointer-events:none;'
+        + 'background:var(--accent-soft);border-top:2px solid var(--accent);'
+        + 'border-bottom:2px solid var(--accent);box-sizing:border-box';
+      inner.style.position = 'relative';
+      inner.appendChild(faixa);
+    }
+    const top = img.offsetTop + sistema.y0 * img.offsetHeight;
+    const height = Math.max(8, (sistema.y1 - sistema.y0) * img.offsetHeight);
+    faixa.style.top = `${top}px`;
+    faixa.style.height = `${height}px`;
+  }
+
+  function startPlaying(zone, hymn, score) {
+    const ensure = zone.__harpaEnsurePlayer;
+    if (!ensure) return;
+    const p = ensure();
+    p.play();
+    syncPlayButton(zone, true);
+    const msg = zone.querySelector('[data-harpa-player-msg]');
+    if (msg) msg.textContent = `Tocando o hino ${hymn.n}…`;
   }
 
   bodyEl.addEventListener('scroll', () => {
