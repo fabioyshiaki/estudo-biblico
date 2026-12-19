@@ -94,7 +94,8 @@ const EBAPP_KEYS = {
   'sankey-secoes': ['manifesto'],
   'pericopes-pt': ['manifesto'],
   'fundacao-semantica': ['manifesto'],
-  'clima-agricola': ['dados', 'manifesto']
+  'clima-agricola': ['dados', 'manifesto'],
+  'casa-cotidiano': ['dados', 'manifesto']
 };
 
 /**
@@ -511,6 +512,7 @@ async function runStartupPreflightOnce(hooks) {
     ['agricultura-calendario', 'Estúdio Visual · Agricultura e Calendário'],
     ['demografia-estimada', 'Estúdio Visual · Demografia Estimada'],
     ['dinheiro-poder-compra', 'Estúdio Visual · Dinheiro e Poder de Compra'],
+    ['casa-cotidiano', 'Estúdio Visual · Casa e Cotidiano'],
   ]) nav(label, () => hooks.openVisualStudio(tab));
   nav('Mapas', () => hooks.openWorkspace('maps'));
   nav('Fotos e Ilustrações', () => hooks.openWorkspace('photos'));

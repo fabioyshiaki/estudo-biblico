@@ -53,7 +53,8 @@ export const EBAPP_SPECS = Object.freeze({
   'sankey-secoes': { fileName: 'SankeySecoes.ebapp', abbr: 'SankeySecoes', rotulo: 'o módulo do Sankey de Seções (perícopes)' },
   'pericopes-pt': { fileName: 'PericopesPT.ebapp', abbr: 'PericopesPT', rotulo: 'o módulo de períopes traduzidas (BSB + UST + Clássicas PT)' },
   'fundacao-semantica': { fileName: 'FundacaoSemantica.ebapp', abbr: 'FundacaoSem', rotulo: 'o módulo Fundação Semântica (índice LSA da ARC)' },
-  'clima-agricola': { fileName: 'ClimaAgricola.ebapp', abbr: 'ClimaAgricola', rotulo: 'o módulo de Clima e Agricultura Bíblica' }
+  'clima-agricola': { fileName: 'ClimaAgricola.ebapp', abbr: 'ClimaAgricola', rotulo: 'o módulo de Clima e Agricultura Bíblica' },
+  'casa-cotidiano': { fileName: 'CasaCotidiano.ebapp', abbr: 'CasaCotidiano', rotulo: 'o módulo de Casa e Cotidiano Bíblico' }
 });
 
 export function ebappMissingMessage(id) {

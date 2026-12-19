@@ -48,6 +48,7 @@ export const VS_TOOLS = Object.freeze([
   { id: 'agricultura-calendario', label: 'Agricultura e Calendário', hint: 'Roda do ano produtivo' },
   { id: 'demografia-estimada', label: 'Demografia Estimada', hint: 'Faixas por período' },
   { id: 'dinheiro-poder-compra', label: 'Dinheiro e Poder de Compra', hint: 'Compra da época, nunca em reais' },
+  { id: 'casa-cotidiano', label: 'Casa e Cotidiano', hint: 'Plantas e objetos com foto real' },
 ]);
 
 function escapeHtml(str) {
