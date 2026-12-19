@@ -25,7 +25,10 @@ const OPENTEXT_CSS = `
   --ot-fn-fg: #186a3b;
 }
 
-:root[data-theme="light"] {
+:root[data-theme="light"],
+:root[data-theme="classic"],
+:root[data-theme="blue"],
+:root[data-theme="green"] {
   --ot-clause-bg: #ffffff;
   --ot-clause-border: #d7dee8;
   --ot-clause-head-bg: #f4f7fb;
@@ -48,7 +51,8 @@ const OPENTEXT_CSS = `
   --ot-fn-fg: #146c43;
 }
 
-:root[data-theme="sepia"] {
+:root[data-theme="sepia"],
+:root[data-theme="parchment"] {
   --ot-clause-bg: #faf4e8;
   --ot-clause-border: #d2c2a8;
   --ot-clause-head-bg: #f1e6d2;
@@ -71,7 +75,9 @@ const OPENTEXT_CSS = `
   --ot-fn-fg: #1b5e36;
 }
 
-:root[data-theme="dark"] {
+:root[data-theme="dark"],
+:root[data-theme="midnight"],
+:root[data-theme="oled"] {
   --ot-clause-bg: #151921;
   --ot-clause-border: #2c3442;
   --ot-clause-head-bg: #1b212c;

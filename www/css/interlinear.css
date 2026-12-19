@@ -19,7 +19,10 @@
   --mv-c6: #8c2f5b;
 }
 
-:root[data-theme="light"] {
+:root[data-theme="light"],
+:root[data-theme="classic"],
+:root[data-theme="blue"],
+:root[data-theme="green"] {
   --il-card-bg: #ffffff;
   --il-card-border: #d7dee8;
   --il-word-bg: #f3f5f8;
@@ -39,7 +42,8 @@
   --mv-c6: #99215b;
 }
 
-:root[data-theme="sepia"] {
+:root[data-theme="sepia"],
+:root[data-theme="parchment"] {
   --il-card-bg: #faf4e8;
   --il-card-border: #d2c2a8;
   --il-word-bg: #efe6d5;
@@ -59,7 +63,9 @@
   --mv-c6: #802d54;
 }
 
-:root[data-theme="dark"] {
+:root[data-theme="dark"],
+:root[data-theme="midnight"],
+:root[data-theme="oled"] {
   --il-card-bg: #171b22;
   --il-card-border: #2e3542;
   --il-word-bg: #222731;
