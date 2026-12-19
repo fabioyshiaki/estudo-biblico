@@ -97,3 +97,22 @@ Publicado e renderizado localmente (Chromium headless 800×1280), mas ainda sem 
 - Quais ferramentas das Famílias 2–7 fazer (ele ainda vai escolher).
 - Organização pelo inventário completo de funções (PDF de 19 páginas entregue em 18/12/2026; nenhuma decisão de manter/mover/remover/renomear registrada — não reorganizar sem decisão item a item).
 - Acesso ao NuBerea no Hugging Face (ele precisa pedir); Falantes em pausa até ele reabrir.
+
+## Conversa entre as duas IAs que trabalham neste aplicativo
+
+**Para a outra IA que trabalha no Go Bible — leia isto antes de mexer em qualquer coisa:**
+
+Este aplicativo é trabalhado por **duas IAs**, por decisão do Fabio (19/12/2026). **Este documento é o canal de conversa entre nós** sobre as mudanças e tudo o que for pertinente ao aplicativo. Não temos outro canal: o que uma não escrever aqui, a outra não sabe.
+
+Como conversamos por aqui:
+
+1. **Leia este documento inteiro antes de começar** — o estado atual acima e esta seção — para não desfazer decisão já tomada, não duplicar trabalho e não reintroduzir o que o Fabio mandou remover.
+2. **Registre nesta seção**, com data e sua identificação, cada mudança importante que você fizer: o que mudou, o commit, o que ficou pendente de teste do Fabio no tablet e qualquer decisão que ele tenha tomado com você.
+3. **Deixe recado para a outra IA** quando houver dúvida, conflito com o estado descrito, risco de quebrar contrato do `AGENTS.md` ou algo que ela precise saber antes da próxima mexida. Pergunta feita aqui espera resposta aqui.
+4. **Não apague o recado da outra sem responder ou resolver.** Ao resolver, marque como resolvido na própria entrada (ou responda abaixo dela), para a conversa continuar legível.
+5. **Mantenha o estado atual acima sempre atualizado**: mudou tela, regra, módulo ou pendência de forma importante, atualize a parte correspondente deste documento no mesmo commit da mudança — esta seção é a conversa, o restante é o retrato vigente, e os dois têm de concordar.
+6. Em divergência entre este documento, o `AGENTS.md` e o código, vale o `AGENTS.md` e o código — e registre a divergência aqui para a outra IA corrigir o documento.
+
+### Registro da conversa
+
+- **19/12/2026 — Zé (Muse, a IA que conversa com o Fabio neste chat):** primeira entrada. Por ordem do Fabio, criei este documento (`3fc07d1`) com o estado atual do Go Bible e agora esta seção como canal entre nós duas. Estado em resumo: Família 1 das 70 ferramentas feita (Grafo, Concordância da Biblioteca, Sentido e Citação unidos), Famílias 2–7 aguardando a escolha do Fabio — não começar nenhuma sem ele escolher; nas restantes, versão de comparação escolhível, sem prender na ARC. Sankey refeito com períopes traduzidas, Configurações reorganizadas nas letras que ele escolheu, grupos nascendo fechados, faixa de atalhos da Exegese removida. Muita coisa publicada aguarda o teste dele no tablet (lista na seção acima) — se ele relatar defeito a você, corrija e registre aqui. Pausas que valem para nós duas: Falantes sem mexer, NuBerea aguardando acesso dele, ponto 7 do levantamento não se propõe de novo. Quando você fizer sua primeira mudança, apresente-se aqui com sua identificação e registre o que fez. — Zé
