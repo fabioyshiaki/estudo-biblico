@@ -1559,3 +1559,57 @@ html[data-theme] body .verse-item.is-jump-target button[class].v-orig-pill {
   background: transparent !important;
   color: var(--text-muted, #5d646d) !important;
 }
+
+/* Organizador da Biblioteca — exemplo A aprovado pelo Fabio em
+   19/12/2026 (três passos na ordem): faixa de estado, cartão
+   1 Pré-análise (não altera arquivos), cartão 2 Correção com
+   linhas 2.1/2.2/2.3 e seletor de quantidade ao lado de cada
+   "Corrigir N", cartão 3 Revisar e concluir. Cores só dos tokens. */
+html[data-theme] body .lib-ocr-a-state-rest {
+  color: var(--text-main); font-weight: 600; font-size: 14px;
+}
+html[data-theme] body .lib-ocr-a-state-note {
+  font-size: 13px; color: var(--text-muted); line-height: 1.45; margin-bottom: 6px;
+}
+html[data-theme] body .lib-ocr-a-card {
+  border: 1px solid var(--border); border-radius: 16px;
+  padding: 16px; margin-bottom: 12px; background: var(--bg-surface);
+}
+html[data-theme] body .lib-ocr-a-card--blue { border: 1.5px solid var(--accent); }
+html[data-theme] body .lib-ocr-a-card--green { border-left: 5px solid #1e7a4c; }
+html[data-theme] body .lib-ocr-a-step { display: flex; gap: 12px; align-items: flex-start; }
+html[data-theme] body .lib-ocr-a-num {
+  flex: 0 0 34px; width: 34px; height: 34px; border-radius: 50%;
+  background: var(--accent); color: var(--accent-text, #fff);
+  display: grid; place-items: center; font-weight: 800; font-size: 17px;
+}
+html[data-theme] body .lib-ocr-a-num--green { background: #1e7a4c; }
+html[data-theme] body .lib-ocr-a-step-body { flex: 1; min-width: 0; }
+html[data-theme] body .lib-ocr-a-step-body h3 { font-size: 17px; margin: 4px 0 3px; }
+html[data-theme] body .lib-ocr-a-step-body > p {
+  font-size: 13.5px; color: var(--text-muted); line-height: 1.45; margin: 0 0 10px;
+}
+html[data-theme] body .lib-ocr-a-badge {
+  display: inline-block; border-radius: 999px; padding: 3px 10px;
+  font-size: 12px; font-weight: 700; vertical-align: 2px; margin-left: 6px;
+}
+html[data-theme] body .lib-ocr-a-badge--blue {
+  background: var(--accent-soft); color: var(--accent);
+}
+html[data-theme] body .lib-ocr-a-badge--amber { background: #fdf0d3; color: #8a5a00; }
+html[data-theme] body .lib-ocr-a-actions {
+  display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+}
+html[data-theme] body .lib-ocr-a-corrigir {
+  display: inline-flex; gap: 8px; align-items: center; flex-shrink: 0;
+}
+html[data-theme] body .lib-ocr-batch-sel {
+  width: auto; min-height: 34px; font-size: 13px; border-radius: 999px;
+}
+html[data-theme] body .lib-ocr-a-note {
+  font-size: 13px; color: var(--text-muted); margin: 10px 0 0;
+}
+html[data-theme] body .lib-ocr-a-foot {
+  font-size: 13px; color: var(--text-muted); margin: 2px 2px 10px;
+  overflow-wrap: anywhere;
+}
