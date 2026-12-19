@@ -4,7 +4,11 @@
  * Banco IndexedDB próprio (gobible_stylus_boards_v1): cada prancha é
  * { id, title, refKey, refLabel, background, width, height,
  *   strokes: [{ id, color, width, tool, points: [[x,y,p],...] }],
+ *   texts: [{ id, x, y, text, color, size }],
  *   createdAt, updatedAt }.
+ * Textos digitados posicionados na prancha (exemplo D4 aprovado por
+ * Fabio em 19/12/2026, no lugar do marca-texto). Traços antigos de
+ * marca-texto continuam desenhando; ferramenta nova não os cria.
  * Traço vetorial (não imagem): reabre exatamente igual, exporta PNG
  * limpo para o Estudo e SVG. Cor 'ink' segue o tema na hora de
  * desenhar/exportar. Backup: export/import de snapshot, registrado
@@ -72,10 +76,11 @@ export function newStylusBoard({ title = '', refKey = '', refLabel = '' } = {}) 
     title: String(title || '').trim() || 'Prancha sem título',
     refKey: String(refKey || ''),
     refLabel: String(refLabel || ''),
-    background: 'blank',
+    background: 'grid',
     width: 1200,
     height: 800,
     strokes: [],
+    texts: [],
     createdAt: now,
     updatedAt: now
   };
@@ -173,6 +178,18 @@ export function drawStylusBoard(ctx, board, { bg = '#ffffff', ink = '#1f2328' } 
       ctx.stroke();
     }
   }
+  ctx.globalAlpha = 1;
+  for (const item of board.texts || []) {
+    const text = String(item.text || '');
+    if (!text.trim()) continue;
+    const size = Number(item.size) || 30;
+    ctx.fillStyle = stylusColorCss(item.color, ink);
+    ctx.font = `600 ${size}px system-ui, sans-serif`;
+    ctx.textBaseline = 'top';
+    text.split('\n').forEach((line, i) => {
+      ctx.fillText(line, Number(item.x) || 0, (Number(item.y) || 0) + i * size * 1.25);
+    });
+  }
   ctx.restore();
 }
 
@@ -193,7 +210,15 @@ export function exportBoardToSvgString(board, ink = '#1f2328') {
     const opacity = stroke.tool === 'highlighter' ? ' stroke-opacity="0.35"' : '';
     return `<polyline points="${pts}" fill="none" stroke="${stylusColorCss(stroke.color, ink)}" stroke-width="${stroke.width || 3}" stroke-linecap="round" stroke-linejoin="round"${opacity}/>`;
   }).join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${lines}</svg>`;
+  const escapeXml = (value) => String(value || '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const textLines = (board.texts || []).map((item) => {
+    const size = Number(item.size) || 30;
+    return String(item.text || '').split('\n').map((line, i) =>
+      `<text x="${Math.round(Number(item.x) || 0)}" y="${Math.round((Number(item.y) || 0) + size + i * size * 1.25)}" font-family="system-ui, sans-serif" font-size="${size}" font-weight="600" fill="${stylusColorCss(item.color, ink)}">${escapeXml(line)}</text>`
+    ).join('');
+  }).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${lines}${textLines}</svg>`;
 }
 
 /** Autoteste do pré-voo: exportação vetorial íntegra. */

@@ -1,15 +1,24 @@
 /**
- * Exegese → Lousa Caneta (N28, Fase 2): caderno vetorial para a
- * caneta stylus do Legion Y700 — esboçar quiasmos, diagramas e
- * anotações à mão vinculadas à passagem e inseríveis no Estudo.
+ * Exegese → Lousa Caneta: caderno vetorial para a caneta stylus do
+ * Legion Y700 — esboçar quiasmos, diagramas e anotações à mão
+ * vinculadas à passagem e inseríveis no Estudo.
+ *
+ * Layout D4 aprovado por Fabio em 19/12/2026 ("Esse está bom",
+ * captura 120-lousa-d4-borracha-por-traco.png; fonte em
+ * ~/workspace/layouts-lousa/lousa-d4-borracha-por-traco.html):
+ * prancha em tela cheia com barra de ferramentas flutuante em
+ * pílula escura embaixo, nomes embaixo das ferramentas, SEM
+ * marca-texto (não reintroduzir) — no lugar, Texto digitado
+ * posicionado na prancha (toca onde quer escrever, caixa tracejada
+ * com alças). Borracha por traço com o ícone D4 (traço que some).
  *
  * Caneta desenha sem rolar a página (touch-action:none); rejeição de
  * palma (toque de dedo logo após a caneta é ignorado; modo "Só
- * caneta" opcional); dois dedos movem/ampliam. Desfazer/refazer (40),
- * borracha por traço, marca-texto, 5 cores sóbrias (tinta segue o
- * tema), fundos liso/grade/pontilhado/pautado. Pranchas salvas em
- * gaveta recolhível (nasce fechada); excluir pede confirmação com o
- * título e oferece Desfazer por 5 s.
+ * caneta" opcional, no menu ⋮); dois dedos movem/ampliam.
+ * Desfazer/refazer (40, traços e textos), 5 cores sóbrias (tinta
+ * segue o tema), fundos liso/grade/pontilhado/pautado. Pranchas
+ * salvas no menu ⋮; excluir pede confirmação com o título e oferece
+ * Desfazer por 5 s.
  */
 import {
   STYLUS_COLORS, newStylusBoard, listStylusBoards, saveStylusBoard,
@@ -34,6 +43,23 @@ const BACKGROUNDS = [
   { id: 'dots', label: 'Pontilhado' },
   { id: 'lines', label: 'Pautado' }
 ];
+const TEXT_SIZE = 30;
+
+function toolIcon(id, active) {
+  const stroke = active ? '#ffffff' : '#cbd5e1';
+  if (id === 'pen') {
+    return `<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3.5 20.5 7 9 18.5H5.5V15Z"/><path d="m14.5 6 3.5 3.5"/></svg>`;
+  }
+  if (id === 'text') {
+    return `<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 5.5h16M12 5.5V19M9 19h6"/></svg>`;
+  }
+  // Borracha D4: borracha sobre o traço que some (tracejado).
+  return `<svg width="42" height="36" viewBox="0 0 28 24" fill="none" stroke="${stroke}" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2.5 19c4-3 7 2 10.5-.5"/><path d="M15.5 17.5c2.5-1.5 4 .5 6-.5" stroke-dasharray="2.5 2.5"/><path d="M14.5 2.5 22.5 9 16 15.5h-6L6.5 12Z"/></svg>`;
+}
+
+function undoIcon(redo) {
+  return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="${redo ? 'transform:scaleX(-1);' : ''}"><path d="M8 5 4 9l4 4"/><path d="M4 9h9a7 7 0 0 1 0 14h-3"/></svg>`;
+}
 
 export function mountExegesisStylusCanvas({
   containerEl, book = 1, chapter = 1, verse = 1,
@@ -49,10 +75,12 @@ export function mountExegesisStylusCanvas({
   });
   let boards = [];
   let loadError = '';
-  let tool = 'pen'; // pen | highlighter | eraser
+  let tool = 'pen'; // pen | text | eraser (sem marca-texto: D4)
   let color = 'ink';
   let widthId = 'media';
   let onlyPen = false;
+  let menuOpen = false;
+  let editingText = null; // { id|null, x, y, value }
   let undoStack = [];
   let redoStack = [];
   let view = { scale: 1, tx: 0, ty: 0 };
@@ -67,10 +95,20 @@ export function mountExegesisStylusCanvas({
     || getComputedStyle(document.documentElement).getPropertyValue('--bg-app').trim()
     || '#ffffff';
 
+  function snapshot() {
+    return JSON.stringify({ strokes: board.strokes, texts: board.texts || [] });
+  }
+
   function pushUndo() {
-    undoStack.push(JSON.stringify(board.strokes));
+    undoStack.push(snapshot());
     if (undoStack.length > 40) undoStack.shift();
     redoStack = [];
+  }
+
+  function restoreSnapshot(raw) {
+    const parsed = JSON.parse(raw);
+    board.strokes = parsed.strokes || [];
+    board.texts = parsed.texts || [];
   }
 
   function scheduleSave() {
@@ -96,35 +134,68 @@ export function mountExegesisStylusCanvas({
     if (rerender && !destroyed) render();
   }
 
+  // Prancha em tela cheia: a área útil inteira é o canvas; a prancha
+  // vetorial (1200×800) encaixa centralizada e dois dedos ampliam.
+  function fitTransform(canvas) {
+    const rect = canvas.getBoundingClientRect();
+    const base = Math.min(rect.width / board.width, rect.height / board.height);
+    return {
+      rect,
+      base,
+      ox: (rect.width - board.width * base) / 2,
+      oy: (rect.height - board.height * base) / 2
+    };
+  }
+
   function drawCanvas() {
     const canvas = containerEl.querySelector('#lousa-canvas');
     if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
+    // Prancha nova/vazia nasce na proporção da tela (tela cheia D4):
+    // sem isso, 1200×800 vira faixa no meio do tablet em retrato.
+    // Prancha com conteúdo mantém a altura salva.
+    if (!board.strokes.length && !(board.texts || []).length) {
+      const rect0 = canvas.getBoundingClientRect();
+      if (rect0.width > 0 && rect0.height > 0) {
+        board.height = Math.max(800, Math.min(2200,
+          Math.round(board.width * rect0.height / rect0.width)));
+      }
+    }
+    const { rect, base, ox, oy } = fitTransform(canvas);
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = Math.max(300, Math.round(rect.width));
-    const h = Math.round(w * (board.height / board.width));
+    const h = Math.max(300, Math.round(rect.height));
     if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
       canvas.width = w * dpr;
       canvas.height = h * dpr;
-      canvas.style.height = `${h}px`;
     }
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    ctx.translate(view.tx, view.ty);
-    ctx.scale(view.scale * (w / board.width), view.scale * (w / board.width));
+    ctx.fillStyle = bgCss();
+    ctx.fillRect(0, 0, w, h);
+    ctx.translate(ox + view.tx, oy + view.ty);
+    ctx.scale(view.scale * base, view.scale * base);
     drawStylusBoard(ctx, board, { bg: bgCss(), ink: inkCss() });
   }
 
   function toBoardPoint(ev) {
     const canvas = containerEl.querySelector('#lousa-canvas');
-    const rect = canvas.getBoundingClientRect();
-    const base = rect.width / board.width;
+    const { rect, base, ox, oy } = fitTransform(canvas);
     return [
-      Math.round(((ev.clientX - rect.left - view.tx) / (view.scale * base)) * 10) / 10,
-      Math.round(((ev.clientY - rect.top - view.ty) / (view.scale * base)) * 10) / 10,
+      Math.round(((ev.clientX - rect.left - ox - view.tx) / (view.scale * base)) * 10) / 10,
+      Math.round(((ev.clientY - rect.top - oy - view.ty) / (view.scale * base)) * 10) / 10,
       ev.pressure > 0 ? Math.round(ev.pressure * 100) / 100 : 0.5
     ];
+  }
+
+  function boardToScreen(x, y) {
+    const canvas = containerEl.querySelector('#lousa-canvas');
+    if (!canvas) return { left: 0, top: 0, scale: 1 };
+    const { base, ox, oy } = fitTransform(canvas);
+    return {
+      left: ox + view.tx + x * view.scale * base,
+      top: oy + view.ty + y * view.scale * base,
+      scale: view.scale * base
+    };
   }
 
   function distToSegment(p, a, b) {
@@ -136,7 +207,25 @@ export function mountExegesisStylusCanvas({
     return Math.hypot(p[0] - x, p[1] - y);
   }
 
+  function textAt(point) {
+    return (board.texts || []).find((item) => {
+      const lines = String(item.text || '').split('\n');
+      const size = Number(item.size) || TEXT_SIZE;
+      const width = Math.max(...lines.map((line) => line.length), 1) * size * 0.58;
+      return point[0] >= item.x - 10 && point[0] <= item.x + width + 10
+        && point[1] >= item.y - 10
+        && point[1] <= item.y + lines.length * size * 1.25 + 10;
+    }) || null;
+  }
+
   function eraseAt(point) {
+    const text = textAt(point);
+    if (text) {
+      board.texts = board.texts.filter((item) => item.id !== text.id);
+      drawCanvas();
+      scheduleSave();
+      return true;
+    }
     const idx = board.strokes.findIndex((stroke) => {
       const pts = stroke.points || [];
       if (pts.length === 1) return Math.hypot(point[0] - pts[0][0], point[1] - pts[0][1]) < 22;
@@ -154,9 +243,38 @@ export function mountExegesisStylusCanvas({
     return false;
   }
 
+  function commitEditingText() {
+    if (!editingText) return;
+    const value = String(editingText.value || '').trim();
+    const current = editingText;
+    editingText = null;
+    if (current.id) {
+      const item = (board.texts || []).find((entry) => entry.id === current.id);
+      if (item && value && value !== item.text) {
+        pushUndo();
+        item.text = value;
+        scheduleSave();
+      } else if (item && !value) {
+        pushUndo();
+        board.texts = board.texts.filter((entry) => entry.id !== current.id);
+        scheduleSave();
+      }
+    } else if (value) {
+      pushUndo();
+      board.texts = board.texts || [];
+      board.texts.push({
+        id: `text_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+        x: Math.round(current.x), y: Math.round(current.y),
+        text: value, color, size: TEXT_SIZE
+      });
+      scheduleSave();
+    }
+  }
+
   function insertIntoStudy() {
-    if (!board.strokes.length) {
-      onToast('Desenhe algo na prancha antes de inserir no Estudo.');
+    commitEditingText();
+    if (!board.strokes.length && !(board.texts || []).length) {
+      onToast('Desenhe ou escreva algo na prancha antes de inserir no Estudo.');
       return;
     }
     const png = exportBoardToPngDataUrl(board, bgCss(), inkCss());
@@ -178,74 +296,145 @@ export function mountExegesisStylusCanvas({
     if (typeof onOpenResource === 'function') onOpenResource('study', doc.id);
   }
 
+  function menuHtml() {
+    if (!menuOpen) return '';
+    return `
+    <div id="lousa-menu" style="position:absolute;top:64px;right:14px;z-index:6;width:min(430px,calc(100% - 28px));
+      max-height:calc(100% - 170px);overflow-y:auto;background:var(--bg-surface,#fff);color:var(--text-main,#17202b);
+      border:1px solid var(--border,#d3dde8);border-radius:16px;padding:14px;box-shadow:0 12px 32px rgba(0,0,0,.22);">
+      <div class="ev-row" style="align-items:center;">
+        <input class="ev-input" id="lousa-title" type="text" value="${esc(board.title)}"
+          aria-label="Título da prancha" style="flex:1;min-width:160px;">
+      </div>
+      <p class="ev-muted" style="margin:8px 0;">${board.refLabel ? `Vinculada a ${esc(board.refLabel)}` : 'Sem vínculo'}
+        · ${(board.strokes || []).length} traço(s) · ${(board.texts || []).length} texto(s)</p>
+      <div class="ev-row">
+        <button type="button" class="ev-chip" id="lousa-link">Vincular ${esc(formatReference(passage.book, passage.chapter, passage.verse))}</button>
+        <button type="button" class="ev-chip${onlyPen ? ' is-active' : ''}" id="lousa-only-pen"
+          aria-pressed="${onlyPen}">Só caneta</button>
+      </div>
+      <div class="ev-row" style="margin-top:8px;" role="group" aria-label="Fundo da prancha">
+        ${BACKGROUNDS.map((b) => `<button type="button" class="ev-chip${board.background === b.id ? ' is-active' : ''}" data-lousa-bg="${b.id}">${b.label}</button>`).join('')}
+      </div>
+      <div class="ev-row" style="margin-top:10px;">
+        <button type="button" class="ev-btn" id="lousa-new">Nova prancha</button>
+        <button type="button" class="ev-btn" id="lousa-insert">Inserir no Estudo</button>
+      </div>
+      ${deletedBoard ? `<div class="ev-note" style="margin-top:8px;">Prancha "${esc(deletedBoard.title)}" excluída.
+        <button type="button" class="ev-chip" id="lousa-undelete">Desfazer</button></div>` : ''}
+      <h3 style="margin:14px 0 6px;font-size:15px;">Pranchas salvas (${boards.length})</h3>
+      ${loadError ? renderStatusBox({ kind: 'error', title: 'Não foi possível ler as pranchas', message: loadError, copyableDetail: loadError })
+        : boards.length ? boards.map((b) => `
+        <div class="ev-row" style="align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);">
+          <span><strong>${esc(b.title)}</strong>
+            <span class="ev-muted">${b.refLabel ? ` · ${esc(b.refLabel)}` : ''} · ${(b.strokes || []).length} traço(s) ·
+            ${new Date(b.updatedAt).toLocaleString('pt-BR')}</span></span>
+          <span class="ev-row">
+            <button type="button" class="ev-chip" data-lousa-open="${esc(b.id)}">Abrir</button>
+            <button type="button" class="ev-chip" data-lousa-delete="${esc(b.id)}">Excluir</button>
+          </span>
+        </div>`).join('')
+        : '<p class="ev-muted">Nenhuma prancha salva ainda. Desenhe: o salvamento é automático.</p>'}
+    </div>`;
+  }
+
+  function editingTextHtml() {
+    if (!editingText) return '';
+    const pos = boardToScreen(editingText.x, editingText.y);
+    const fontPx = Math.max(15, TEXT_SIZE * pos.scale);
+    return `
+    <div style="position:absolute;left:${Math.max(8, pos.left - 12)}px;top:${Math.max(56, pos.top - 12)}px;z-index:7;
+      background:rgba(255,255,255,.94);border:2px dashed #174a7c;border-radius:10px;padding:8px 10px;
+      box-shadow:0 4px 14px rgba(23,32,43,.14);max-width:calc(100% - 24px);">
+      <span aria-hidden="true" style="position:absolute;left:-8px;top:-8px;width:14px;height:14px;border-radius:50%;background:#fff;border:2.5px solid #174a7c;"></span>
+      <span aria-hidden="true" style="position:absolute;right:-8px;top:-8px;width:14px;height:14px;border-radius:50%;background:#fff;border:2.5px solid #174a7c;"></span>
+      <span aria-hidden="true" style="position:absolute;left:-8px;bottom:-8px;width:14px;height:14px;border-radius:50%;background:#fff;border:2.5px solid #174a7c;"></span>
+      <span aria-hidden="true" style="position:absolute;right:-8px;bottom:-8px;width:14px;height:14px;border-radius:50%;background:#fff;border:2.5px solid #174a7c;"></span>
+      <textarea id="lousa-text-input" rows="2" aria-label="Texto digitado na prancha"
+        placeholder="Escreva aqui…"
+        style="border:0;outline:0;background:transparent;resize:both;min-width:min(320px,70vw);
+          font:600 ${fontPx.toFixed(1)}px system-ui,sans-serif;color:#17202b;">${esc(editingText.value)}</textarea>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:4px;">
+        ${editingText.id ? '<button type="button" class="ev-chip" id="lousa-text-delete">Excluir texto</button>' : ''}
+        <button type="button" class="ev-chip is-active" id="lousa-text-ok">Pronto</button>
+      </div>
+    </div>`;
+  }
+
   function render() {
     if (destroyed) return;
     const width = WIDTHS.find((w) => w.id === widthId) || WIDTHS[1];
+    const tools = [['pen', 'Caneta'], ['text', 'Texto'], ['eraser', 'Borracha']];
     containerEl.innerHTML = `
-    <div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Lousa Caneta</span></div>
-        <p class="ev-muted" style="margin:4px 0 8px;">Diagramação à mão com a caneta stylus:
-          quiasmos, fluxos e anotações vinculadas à passagem. Traços vetoriais salvos no aparelho.</p>
-        <div class="ev-row" style="align-items:center;">
-          <input class="ev-input" id="lousa-title" type="text" value="${esc(board.title)}"
-            aria-label="Título da prancha" style="flex:1;min-width:180px;">
-          <span class="ev-muted">${board.refLabel ? `Vinculada a ${esc(board.refLabel)}` : 'Sem vínculo'}</span>
-          <button type="button" class="ev-chip" id="lousa-link">Vincular ${esc(formatReference(passage.book, passage.chapter, passage.verse))}</button>
-        </div>
-        <div class="ev-row" style="margin-top:8px;">
-          ${[['pen', 'Caneta'], ['highlighter', 'Marca-texto'], ['eraser', 'Borracha por traço']]
-            .map(([id, label]) => `<button type="button" class="ev-chip${tool === id ? ' is-active' : ''}" data-lousa-tool="${id}">${label}</button>`).join('')}
-          <button type="button" class="ev-chip" id="lousa-undo" ${undoStack.length ? '' : 'disabled'}>Desfazer</button>
-          <button type="button" class="ev-chip" id="lousa-redo" ${redoStack.length ? '' : 'disabled'}>Refazer</button>
-          <button type="button" class="ev-chip${onlyPen ? ' is-active' : ''}" id="lousa-only-pen"
-            aria-pressed="${onlyPen}">Só caneta</button>
-        </div>
-        <div class="ev-row" style="margin-top:6px;align-items:center;">
-          ${STYLUS_COLORS.map((c) => `<button type="button" class="ev-chip${color === c.id ? ' is-active' : ''}"
-            data-lousa-color="${c.id}" title="${esc(c.label)}" aria-label="Cor ${esc(c.label)}">
-            <span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${c.css || 'var(--text-main)'};vertical-align:-2px;"></span></button>`).join('')}
-          ${WIDTHS.map((w) => `<button type="button" class="ev-chip${widthId === w.id ? ' is-active' : ''}" data-lousa-width="${w.id}">${w.label}</button>`).join('')}
-          ${BACKGROUNDS.map((b) => `<button type="button" class="ev-chip${board.background === b.id ? ' is-active' : ''}" data-lousa-bg="${b.id}">${b.label}</button>`).join('')}
-        </div>
-        <canvas id="lousa-canvas" aria-label="Prancha de desenho da Lousa Caneta"
-          style="width:100%;display:block;margin-top:10px;border:1px solid var(--border);border-radius:12px;touch-action:none;background:var(--bg-surface);"></canvas>
-        <div class="ev-row" style="margin-top:10px;">
-          <button type="button" class="ev-btn" id="lousa-new">Nova prancha</button>
-          <button type="button" class="ev-btn" id="lousa-save">Salvar</button>
-          <button type="button" class="ev-btn" id="lousa-insert">Inserir no Estudo</button>
-          <span class="ev-muted">${board.strokes.length} traço(s) · espessura ${esc(width.label.toLowerCase())}</span>
-        </div>
-        ${deletedBoard ? `<div class="ev-note" style="margin-top:8px;">Prancha "${esc(deletedBoard.title)}" excluída.
-          <button type="button" class="ev-chip" id="lousa-undelete">Desfazer</button></div>` : ''}
-      </section>
-      <details class="ev-group" style="margin-top:10px;">
-        <summary>Pranchas salvas (${boards.length})</summary>
-        <div style="padding:8px 2px;">
-        ${loadError ? renderStatusBox({ kind: 'error', title: 'Não foi possível ler as pranchas', message: loadError, copyableDetail: loadError })
-          : boards.length ? boards.map((b) => `
-          <div class="ev-row" style="align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);">
-            <span><strong>${esc(b.title)}</strong>
-              <span class="ev-muted">${b.refLabel ? ` · ${esc(b.refLabel)}` : ''} · ${(b.strokes || []).length} traço(s) ·
-              ${new Date(b.updatedAt).toLocaleString('pt-BR')}</span></span>
-            <span class="ev-row">
-              <button type="button" class="ev-chip" data-lousa-open="${esc(b.id)}">Abrir</button>
-              <button type="button" class="ev-chip" data-lousa-delete="${esc(b.id)}">Excluir</button>
-            </span>
-          </div>`).join('')
-          : '<p class="ev-muted">Nenhuma prancha salva ainda. Desenhe acima: o salvamento é automático.</p>'}
-        </div>
-      </details>
+    <div style="position:relative;width:100%;height:100%;min-height:560px;overflow:hidden;
+      background:var(--bg-surface,#fff);">
+      <canvas id="lousa-canvas" aria-label="Prancha de desenho da Lousa Caneta"
+        style="position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;"></canvas>
+      <div style="position:absolute;top:14px;left:16px;right:16px;z-index:5;display:flex;
+        align-items:center;justify-content:space-between;gap:10px;pointer-events:none;">
+        <span style="pointer-events:auto;background:var(--bg-surface,#fff);color:var(--text-main,#17202b);
+          border:1.5px solid var(--border,#c3d0de);border-radius:999px;padding:7px 14px;font-size:14px;font-weight:700;
+          max-width:62%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+          ${esc(board.title)}${board.refLabel ? ` · ${esc(board.refLabel)}` : ''}</span>
+        <span style="display:flex;gap:8px;pointer-events:auto;">
+          <button type="button" id="lousa-undo" aria-label="Desfazer" ${undoStack.length ? '' : 'disabled'}
+            style="width:40px;height:40px;border-radius:50%;border:1.5px solid var(--border,#c3d0de);
+            background:var(--bg-surface,#fff);color:var(--text-main,#17202b);display:grid;place-items:center;">${undoIcon(false)}</button>
+          <button type="button" id="lousa-redo" aria-label="Refazer" ${redoStack.length ? '' : 'disabled'}
+            style="width:40px;height:40px;border-radius:50%;border:1.5px solid var(--border,#c3d0de);
+            background:var(--bg-surface,#fff);color:var(--text-main,#17202b);display:grid;place-items:center;">${undoIcon(true)}</button>
+          <button type="button" id="lousa-menu-btn" aria-label="Menu da lousa" aria-expanded="${menuOpen}"
+            style="width:40px;height:40px;border-radius:50%;border:1.5px solid var(--border,#c3d0de);
+            background:var(--bg-surface,#fff);color:var(--text-main,#17202b);font-size:20px;font-weight:700;">⋮</button>
+        </span>
+      </div>
+      ${tool === 'text' && !editingText ? `<span style="position:absolute;left:16px;bottom:118px;z-index:5;
+        font-size:13px;font-weight:700;color:#174a7c;background:#e8f0f8;border-radius:999px;padding:5px 11px;">
+        Texto digitado: toque na prancha e escreva onde tocou</span>` : ''}
+      ${editingTextHtml()}
+      ${menuHtml()}
+      <div role="toolbar" aria-label="Ferramentas da lousa"
+        style="position:absolute;bottom:16px;left:50%;transform:translateX(-50%);z-index:6;
+        display:flex;align-items:center;gap:13px;background:#17202b;border-radius:999px;
+        padding:9px 16px;box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:calc(100% - 20px);
+        overflow-x:auto;">
+        ${tools.map(([id, label]) => `
+          <button type="button" data-lousa-tool="${id}" aria-pressed="${tool === id}"
+            style="display:flex;flex-direction:column;align-items:center;gap:2px;background:none;border:0;
+            color:${tool === id ? '#ffffff' : '#cbd5e1'};font-size:11px;font-weight:700;min-width:60px;cursor:pointer;">
+            ${toolIcon(id, tool === id)}<span>${label}</span></button>`).join('')}
+        <span aria-hidden="true" style="width:1px;height:34px;background:#475569;flex:0 0 auto;"></span>
+        ${STYLUS_COLORS.map((c) => `
+          <button type="button" data-lousa-color="${c.id}" title="${esc(c.label)}" aria-label="Cor ${esc(c.label)}"
+            style="width:28px;height:28px;flex:0 0 auto;border-radius:50%;cursor:pointer;
+            border:3px solid #fff;background:${c.css || '#17202b'};
+            box-shadow:0 0 0 ${color === c.id ? '3px #7fb2e0' : '1.5px #c3d0de'};"></button>`).join('')}
+        <span aria-hidden="true" style="width:1px;height:34px;background:#475569;flex:0 0 auto;"></span>
+        <button type="button" id="lousa-width" aria-label="Espessura da caneta: ${esc(width.label)}"
+          style="background:none;border:0;color:#fff;font-weight:700;font-size:15px;cursor:pointer;">${esc(width.label)}</button>
+        <button type="button" id="lousa-save"
+          style="background:none;border:0;color:#fff;font-weight:700;font-size:15px;cursor:pointer;">Salvar</button>
+      </div>
     </div>`;
     bind();
     drawCanvas();
+    const input = containerEl.querySelector('#lousa-text-input');
+    if (input) {
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
   }
 
   function bind() {
+    containerEl.querySelector('#lousa-menu-btn')?.addEventListener('click', () => {
+      commitEditingText();
+      menuOpen = !menuOpen;
+      render();
+    });
     const titleEl = containerEl.querySelector('#lousa-title');
     titleEl?.addEventListener('change', () => {
       board.title = titleEl.value.trim() || 'Prancha sem título';
-      scheduleSave();
+      scheduleSave(); render();
     });
     containerEl.querySelector('#lousa-link')?.addEventListener('click', () => {
       board.refKey = `${passage.book}:${passage.chapter}:${passage.verse}`;
@@ -254,35 +443,52 @@ export function mountExegesisStylusCanvas({
       onToast(`Prancha vinculada a ${board.refLabel}.`);
     });
     containerEl.querySelectorAll('[data-lousa-tool]').forEach((btn) =>
-      btn.addEventListener('click', () => { tool = btn.getAttribute('data-lousa-tool'); render(); }));
+      btn.addEventListener('click', () => {
+        commitEditingText();
+        tool = btn.getAttribute('data-lousa-tool');
+        menuOpen = false;
+        render();
+      }));
     containerEl.querySelectorAll('[data-lousa-color]').forEach((btn) =>
-      btn.addEventListener('click', () => { color = btn.getAttribute('data-lousa-color'); tool = tool === 'eraser' ? 'pen' : tool; render(); }));
-    containerEl.querySelectorAll('[data-lousa-width]').forEach((btn) =>
-      btn.addEventListener('click', () => { widthId = btn.getAttribute('data-lousa-width'); render(); }));
+      btn.addEventListener('click', () => {
+        color = btn.getAttribute('data-lousa-color');
+        if (tool === 'eraser') tool = 'pen';
+        render();
+      }));
+    containerEl.querySelector('#lousa-width')?.addEventListener('click', () => {
+      const idx = WIDTHS.findIndex((w) => w.id === widthId);
+      widthId = WIDTHS[(idx + 1) % WIDTHS.length].id;
+      render();
+    });
     containerEl.querySelectorAll('[data-lousa-bg]').forEach((btn) =>
       btn.addEventListener('click', () => { board.background = btn.getAttribute('data-lousa-bg'); scheduleSave(); render(); }));
     containerEl.querySelector('#lousa-only-pen')?.addEventListener('click', () => { onlyPen = !onlyPen; render(); });
     containerEl.querySelector('#lousa-undo')?.addEventListener('click', () => {
       if (!undoStack.length) return;
-      redoStack.push(JSON.stringify(board.strokes));
-      board.strokes = JSON.parse(undoStack.pop());
+      commitEditingText();
+      redoStack.push(snapshot());
+      restoreSnapshot(undoStack.pop());
       scheduleSave(); render();
     });
     containerEl.querySelector('#lousa-redo')?.addEventListener('click', () => {
       if (!redoStack.length) return;
-      undoStack.push(JSON.stringify(board.strokes));
-      board.strokes = JSON.parse(redoStack.pop());
+      commitEditingText();
+      undoStack.push(snapshot());
+      restoreSnapshot(redoStack.pop());
       scheduleSave(); render();
     });
     containerEl.querySelector('#lousa-new')?.addEventListener('click', () => {
+      commitEditingText();
       board = newStylusBoard({
         refKey: `${passage.book}:${passage.chapter}:${passage.verse}`,
         refLabel: formatReference(passage.book, passage.chapter, passage.verse)
       });
       undoStack = []; redoStack = []; view = { scale: 1, tx: 0, ty: 0 };
+      menuOpen = false;
       render();
     });
     containerEl.querySelector('#lousa-save')?.addEventListener('click', async () => {
+      commitEditingText();
       try {
         board = await saveStylusBoard(board);
         await refreshBoards(false);
@@ -307,8 +513,11 @@ export function mountExegesisStylusCanvas({
       btn.addEventListener('click', () => {
         const found = boards.find((b) => b.id === btn.getAttribute('data-lousa-open'));
         if (!found) return;
+        commitEditingText();
         board = JSON.parse(JSON.stringify(found));
+        board.texts = board.texts || [];
         undoStack = []; redoStack = []; view = { scale: 1, tx: 0, ty: 0 };
+        menuOpen = false;
         render();
       }));
     containerEl.querySelectorAll('[data-lousa-delete]').forEach((btn) =>
@@ -323,6 +532,19 @@ export function mountExegesisStylusCanvas({
         clearTimeout(deletedTimer);
         deletedTimer = setTimeout(() => { deletedBoard = null; if (!destroyed) render(); }, 5000);
       }));
+    const textInput = containerEl.querySelector('#lousa-text-input');
+    textInput?.addEventListener('input', () => {
+      if (editingText) editingText.value = textInput.value;
+    });
+    containerEl.querySelector('#lousa-text-ok')?.addEventListener('click', () => {
+      commitEditingText();
+      render();
+    });
+    containerEl.querySelector('#lousa-text-delete')?.addEventListener('click', () => {
+      if (editingText) editingText.value = '';
+      commitEditingText();
+      render();
+    });
 
     const canvas = containerEl.querySelector('#lousa-canvas');
     if (!canvas) return;
@@ -345,12 +567,23 @@ export function mountExegesisStylusCanvas({
       }
       const isPen = ev.pointerType === 'pen';
       if (isPen) lastPenAt = Date.now();
-      // Rejeição de palma: dedo logo depois da caneta, ou modo Só caneta.
-      if (!isPen && ev.pointerType === 'touch'
+      // Rejeição de palma: dedo logo depois da caneta, ou modo Só caneta
+      // (o Texto digitado aceita dedo: é toque para posicionar).
+      if (!isPen && ev.pointerType === 'touch' && tool !== 'text'
           && (onlyPen || Date.now() - lastPenAt < 600)) return;
       ev.preventDefault();
-      try { canvas.setPointerCapture(ev.pointerId); } catch (err) { /* sem captura */ }
+      menuOpen = false;
       const point = toBoardPoint(ev);
+      if (tool === 'text') {
+        commitEditingText();
+        const existing = textAt(point);
+        editingText = existing
+          ? { id: existing.id, x: existing.x, y: existing.y, value: existing.text }
+          : { id: null, x: point[0], y: point[1], value: '' };
+        render();
+        return;
+      }
+      try { canvas.setPointerCapture(ev.pointerId); } catch (err) { /* sem captura */ }
       if (tool === 'eraser') {
         pushUndo();
         if (!eraseAt(point)) undoStack.pop();
@@ -358,8 +591,7 @@ export function mountExegesisStylusCanvas({
         return;
       }
       pushUndo();
-      const width = (WIDTHS.find((w) => w.id === widthId) || WIDTHS[1]).value
-        * (tool === 'highlighter' ? 3 : 1);
+      const width = (WIDTHS.find((w) => w.id === widthId) || WIDTHS[1]).value;
       drawing = {
         id: `stroke_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
         color, width, tool, points: [point]
