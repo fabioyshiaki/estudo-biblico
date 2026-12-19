@@ -1461,11 +1461,18 @@ export function syncDictionaryModules(dicts) {
     emitMetaChange();
     return;
   }
-  if (!activeModulePath || !modulesList.some((m) => m.path === activeModulePath)) {
-    const stored = store.getActiveDictionary();
-    activeModulePath = stored && modulesList.some((m) => m.path === stored.path)
-      ? stored.path
-      : modulesList[0].path;
+  const stored = store.getActiveDictionary();
+  if (stored && modulesList.some((m) => m.path === stored.path)) {
+    // A vista segue o recurso ativo do store (escolha do usuário /
+    // padrão Aulete); sem isto ela ficava presa na Wikipédia.
+    if (activeModulePath !== stored.path) {
+      activeModulePath = stored.path;
+      if (currentEntry && currentEntry.modulePath !== stored.path) {
+        currentEntry = null;
+      }
+    }
+  } else if (!activeModulePath || !modulesList.some((m) => m.path === activeModulePath)) {
+    activeModulePath = modulesList[0].path;
   }
   emitMetaChange();
 }

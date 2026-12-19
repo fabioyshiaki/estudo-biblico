@@ -577,7 +577,7 @@ export function openDictionaryPickerModal({
         if (typeof onSelectDictionary === 'function') {
           onSelectDictionary(path, { matchedWord: '', keepFilterTerm: false });
         } else {
-          store.setActiveDictionary(path);
+          store.setActiveDictionary(path, { explicit: true });
         }
       },
       onOpenSources
@@ -932,7 +932,7 @@ export function openDictionaryPickerModal({
           keepFilterTerm: Boolean(filterEnabled && matchInfo)
         });
       } else {
-        store.setActiveDictionary(selectedPath);
+        store.setActiveDictionary(selectedPath, { explicit: true });
       }
       closeModal();
     }

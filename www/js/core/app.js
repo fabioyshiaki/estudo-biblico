@@ -828,6 +828,19 @@ async function enterReaderWorkspace(targetMode, { resetScroll = false } = {}) {
 
   markActiveWorkspace(next);
 
+  if (next === 'dictionary') {
+    // Abertura no recurso escolhido pelo usuário (padrão: Aulete se
+    // instalado) — nunca na Wikipédia por defeito de carga parcial.
+    const openingDict = store.applyDictionaryOpeningDefault();
+    const dState = getDictionaryViewState() || {};
+    if (openingDict && dState.activeModulePath !== openingDict.path) {
+      await setActiveDictionaryModule(openingDict.path, {
+        keepTerm: true,
+        render: false
+      });
+    }
+  }
+
   if (store.getActiveMode() !== next) {
     suppressModeAutoLoad = true;
     store.setActiveMode(next);
@@ -2118,7 +2131,7 @@ async function renderActiveMode({ resetScroll = false } = {}) {
     const savedDict = getWorkspaceState('dictionary');
     if (!dState.currentEntry && savedDict && savedDict.lastWord) {
       const opened = await openDictionaryEntry(savedDict.lastWord, {
-        modulePath: savedDict.lastModulePath || '',
+        modulePath: (store.getActiveDictionary() || {}).path || savedDict.lastModulePath || '',
         pushHistory: false,
         fallbackAll: true,
         silentNotFound: true
@@ -2504,7 +2517,7 @@ function bindShellEvents() {
       searchOptions: dState.searchOptions || null,
       onSelect: (modulePath, { matchedWord = '', keepFilterTerm = false } = {}) => {
         recordRecentModule('dictionary', modulePath);
-        store.setActiveDictionary(modulePath, { silent: true });
+        store.setActiveDictionary(modulePath, { silent: true, explicit: true });
         if (matchedWord) {
           setActiveDictionaryModule(modulePath, {
             matchedWord,

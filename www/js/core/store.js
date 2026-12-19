@@ -163,6 +163,7 @@ const DEFAULT_PREFS = Object.freeze({
   fillMissingEpigraphs: true,
   epigraphSource: 'auto',
   wikipediaFavorite: false,
+  dictionaryChosenPath: '', // recurso de dicionário escolhido pelo usuário (padrão de abertura)
   showStrongs: false,
   showMorph: false,
   showLemma: true,
@@ -196,6 +197,30 @@ function isBlockedDictionaryModule(mod) {
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '');
   return hay.includes('5catolicas') || hay.includes('5catolica');
+}
+
+function isAuleteDictionary(mod) {
+  if (!mod) return false;
+  const hay = `${mod.abbr || ''} ${mod.title || ''} ${mod.originalAbbr || ''} ${mod.originalTitle || ''} ${mod.fileName || ''} ${mod.path || ''}`
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  return hay.includes('aulete');
+}
+
+/**
+ * Dicionário padrão de abertura (pedido do Fabio, 19/12/2026): o
+ * Aulete quando instalado; sem ele, o primeiro dicionário local;
+ * a Wikipédia virtual só entra se não houver nenhum local. Antes,
+ * como a Wikipédia sempre existe na lista, uma carga parcial de
+ * módulos gravava ela como ativa e o Dicionário abria nela.
+ */
+function pickDefaultDictionary(dicts) {
+  const list = Array.isArray(dicts) ? dicts : [];
+  return list.find(isAuleteDictionary)
+    || list.find((m) => m && m.path !== WIKIPEDIA_DICT_PATH)
+    || list[0]
+    || null;
 }
 
 function loadPersisted() {
@@ -267,6 +292,9 @@ function mergePrefs(basePrefs, incoming = {}) {
     ? merged.epigraphSource.trim()
     : 'auto';
   merged.wikipediaFavorite = Boolean(merged.wikipediaFavorite);
+  merged.dictionaryChosenPath = typeof merged.dictionaryChosenPath === 'string'
+    ? merged.dictionaryChosenPath.trim()
+    : '';
 
   if (src.lineSpacing && LINE_SPACING_MAP[src.lineSpacing]) {
     merged.lineHeight = LINE_SPACING_MAP[src.lineSpacing];
@@ -614,9 +642,23 @@ export const store = {
 
     const dicts = this.getDictionaries();
     const dictExists = dicts.some((m) => m.path === state.activeDictionaryPath);
+    const chosenPath = String(state.prefs.dictionaryChosenPath || '');
+    const chosenExists = chosenPath && dicts.some((m) => m.path === chosenPath);
     if (!dictExists) {
-      state.activeDictionaryPath = dicts.length > 0 ? dicts[0].path : '';
+      const fallback = chosenExists
+        ? dicts.find((m) => m.path === chosenPath)
+        : pickDefaultDictionary(dicts);
+      state.activeDictionaryPath = fallback ? fallback.path : '';
       changed = true;
+    } else if (!chosenExists && state.activeDictionaryPath === WIKIPEDIA_DICT_PATH) {
+      // Migração do defeito: Wikipédia ativa sem escolha explícita do
+      // usuário (gravada numa carga parcial) não é escolha dele —
+      // volta para o padrão (Aulete, se instalado).
+      const fallback = pickDefaultDictionary(dicts);
+      if (fallback && fallback.path !== state.activeDictionaryPath) {
+        state.activeDictionaryPath = fallback.path;
+        changed = true;
+      }
     }
 
     const commentaries = this.getCommentaries();
@@ -685,14 +727,38 @@ export const store = {
   getActiveDictionary() {
     const dicts = this.getDictionaries();
     if (!dicts.length) return null;
-    if (state.activeDictionaryPath === WIKIPEDIA_DICT_PATH) {
-      return dicts.find((m) => m.path === WIKIPEDIA_DICT_PATH) || dicts[0];
-    }
-    return dicts.find((m) => m.path === state.activeDictionaryPath) || dicts[0];
+    return dicts.find((m) => m.path === state.activeDictionaryPath)
+      || pickDefaultDictionary(dicts);
   },
 
-  setActiveDictionary(modulePath, { silent = false } = {}) {
-    if (!modulePath || modulePath === state.activeDictionaryPath) return;
+  /**
+   * Abertura da área Dicionário: volta para o recurso que o usuário
+   * escolheu (persistido); sem escolha, para o padrão (Aulete se
+   * instalado, senão primeiro local; Wikipédia só sem nenhum local).
+   */
+  applyDictionaryOpeningDefault() {
+    const dicts = this.getDictionaries();
+    if (!dicts.length) return null;
+    const chosenPath = String(state.prefs.dictionaryChosenPath || '');
+    const target = (chosenPath && dicts.find((m) => m.path === chosenPath))
+      || pickDefaultDictionary(dicts);
+    if (target && target.path !== state.activeDictionaryPath) {
+      state.activeDictionaryPath = target.path;
+      persistNow();
+      eventBus.emit(EVENTS.DICT_CHANGED, target);
+    }
+    return target;
+  },
+
+  setActiveDictionary(modulePath, { silent = false, explicit = false } = {}) {
+    if (!modulePath) return;
+    if (explicit && state.prefs.dictionaryChosenPath !== modulePath) {
+      // Escolha do usuário no seletor: é o recurso em que o
+      // Dicionário abre nas próximas vezes.
+      state.prefs = { ...state.prefs, dictionaryChosenPath: modulePath };
+      if (modulePath === state.activeDictionaryPath) persistNow();
+    }
+    if (modulePath === state.activeDictionaryPath) return;
     state.activeDictionaryPath = modulePath;
     persistNow();
     if (!silent) {
