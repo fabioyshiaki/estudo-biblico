@@ -99,6 +99,7 @@ const EBAPP_KEYS = {
   'templo-camadas': ['dados', 'manifesto'],
   'elevacao-biblica': ['dados', 'manifesto'],
   'hidrologia-biblica': ['dados', 'manifesto'],
+  'metadados-manuscritos': ['dados', 'manifesto'],
   'harpa-crista': ['manifesto']
 };
 
@@ -491,6 +492,8 @@ async function runStartupPreflightOnce(hooks) {
     ['conectivos', 'Estudo · Conectivos'],
     ['sintaxe-pontuacao', 'Estudo · Sintaxe e Pontuação'],
     ['variantes-impacto', 'Estudo · Variantes e Impacto'],
+    ['historia-leitura', 'Estudo · História da Leitura'],
+    ['leitor-manuscrito', 'Estudo · Leitor de Manuscrito'],
     ['biografia-palavra', 'Estudo · Biografia da Palavra'],
     ['perguntas-traducao', 'Estudo · Perguntas de Tradução'],
     ['variantes-versoes', 'Estudo · Variantes e Versões'],
