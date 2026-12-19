@@ -58,6 +58,7 @@ export const VS_TOOLS = Object.freeze([
   { id: 'mapa-estudos', label: 'Mapa dos Meus Estudos', hint: 'Onde você já estudou' },
   { id: 'planos-leitura', label: 'Planos de Leitura', hint: 'Planos flexíveis, sem cobrança' },
   { id: 'pessoas-lugares', label: 'Pessoas e Lugares', hint: 'Onde passaram ↔ quem passou' },
+  { id: 'cronologia-paralela', label: 'Cronologia Paralela', hint: 'Reis × profetas × impérios' },
 ]);
 
 function escapeHtml(str) {
