@@ -264,18 +264,6 @@ button.v-orig-pill {
   background: #e6ebe8 !important;
   color: #47665a !important;
 }
-button.v-orig-pill[data-orig-source-id="clear_bible"] { background: #dff0e2 !important; color: #2e6b3e !important; }
-button.v-orig-pill[data-orig-source-id="centerblc_lxx"] { background: #e7e0f5 !important; color: #5b4a8a !important; }
-button.v-orig-pill[data-orig-source-id="stepbible_data"] { background: #d9f0ee !important; color: #1f6f6a !important; }
-button.v-orig-pill[data-orig-source-id="etcbc_peshitta"] { background: #f0e0ec !important; color: #7d4468 !important; }
-button.v-orig-pill[data-orig-source-id="bibcrit"] { background: #e9efd8 !important; color: #5c6b2f !important; }
-button.v-orig-pill[data-orig-source-id="etcbc_bhsa"] { background: #f7efcf !important; color: #7a651f !important; }
-button.v-orig-pill[data-orig-source-id="openscriptures_hebrew_lexicon"] { background: #e2ebe6 !important; color: #47665a !important; }
-button.v-orig-pill[data-orig-source-id="chjensen_semantic_roles"] { background: #e3e6f2 !important; color: #4c5578 !important; }
-button.v-orig-pill[data-orig-source-id="opentext_nt"] { background: #f3e5d8 !important; color: #7d5a36 !important; }
-button.v-orig-pill[data-orig-source-id="centerblc_n1904"] { background: #e6ddf0 !important; color: #654a85 !important; }
-button.v-orig-pill[data-orig-source-id="biblical_sacrifices"] { background: #f9e8d8 !important; color: #8a5a2b !important; }
-button.v-orig-pill[data-orig-source-id="nuberea_unified_grammar"] { background: #ddeee8 !important; color: #2f6b57 !important; }
 
 /* Etiquetas de categoria do versículo (Referências, Personagens,
    Eventos, Locais, Notas, Medidas, Animais, Plantas, Objetos) no
@@ -300,15 +288,6 @@ html[data-theme] body .v-companion-btn {
   font-weight: 700 !important;
   line-height: 1.35 !important;
 }
-html[data-theme] body .verse-xref-btn { background: #eef6fb !important; color: #2f6f9f !important; border-color: #b9d6e8 !important; }
-html[data-theme] body .verse-people-btn { background: #fbeeef !important; color: #a63d50 !important; border-color: #efc3cb !important; }
-html[data-theme] body .verse-event-btn { background: #fbf3e2 !important; color: #9a6a1f !important; border-color: #ecd9ae !important; }
-html[data-theme] body .v-map-pin-btn { background: #eef0fa !important; color: #4456a3 !important; border-color: #c3cbf0 !important; }
-html[data-theme] body .verse-note-btn { background: #eef1f4 !important; color: #54687a !important; border-color: #c8d3dd !important; }
-html[data-theme] body .verse-measure-btn { background: #f4eef9 !important; color: #7a4a9e !important; border-color: #dbc9ec !important; }
-html[data-theme] body .v-companion-btn--animals { background: #f7efe4 !important; color: #8a5f2f !important; border-color: #e8d3b5 !important; }
-html[data-theme] body .v-companion-btn--plants { background: #edf6e9 !important; color: #4a7a35 !important; border-color: #c9e2bd !important; }
-html[data-theme] body .v-companion-btn--objects { background: #f6ecec !important; color: #8f4a4a !important; border-color: #e6c8c8 !important; }
 
 /* Seletor de Bíblia, Comentário e Dicionário: sem a caixinha
    retangular atrás do campo de filtrar, a pedido de Fabio em
@@ -609,6 +588,35 @@ html[data-theme] body .verse-measure-btn { background: #e2d2f2 !important; color
 html[data-theme] body .v-companion-btn--animals { background: #eed9bc !important; color: #7f5525 !important; border-color: #dbbd90 !important; }
 html[data-theme] body .v-companion-btn--plants { background: #cde6c2 !important; color: #3f702c !important; border-color: #a6cf97 !important; }
 html[data-theme] body .v-companion-btn--objects { background: #ecccc9 !important; color: #844040 !important; border-color: #d6a8a3 !important; }
+
+/* Equivalentes escuros das etiquetas pastel acima (lote A15a,
+   19/12/2026): nos temas escuros (dark/midnight/oled, via
+   data-theme-mode) o fundo pastel claro ofuscava. Fundo escuro
+   tingido na mesma cor + texto claro da mesma família. O formato
+   D3 aprovado mais abaixo (ícone monocromático transparente)
+   continua vencendo no fim do versículo — isto só vale onde o
+   pastel ainda aparece. Claro e sépia não mudam. */
+html[data-theme-mode="dark"] body button.v-orig-pill[data-orig-source-id="clear_bible"] { background: #1d3a26 !important; color: #9fd8ae !important; }
+html[data-theme-mode="dark"] body button.v-orig-pill[data-orig-source-id="centerblc_lxx"] { background: #2e2650 !important; color: #c3b3ec !important; }
+html[data-theme-mode="dark"] body button.v-orig-pill[data-orig-source-id="stepbible_data"] { background: #173d3a !important; color: #8fd8d2 !important; }
+html[data-theme-mode="dark"] body button.v-orig-pill[data-orig-source-id="etcbc_peshitta"] { background: #40263a !important; color: #e0a9cd !important; }
+html[data-theme-mode="dark"] body button.v-orig-pill[data-orig-source-id="bibcrit"] { background: #2f3a1c !important; color: #c4d88f !important; }
+html[data-theme-mode="dark"] body button.v-orig-pill[data-orig-source-id="etcbc_bhsa"] { background: #3d3410 !important; color: #ecd27a !important; }
+html[data-theme-mode="dark"] body button.v-orig-pill[data-orig-source-id="openscriptures_hebrew_lexicon"] { background: #24382e !important; color: #a5c9b4 !important; }
+html[data-theme-mode="dark"] body button.v-orig-pill[data-orig-source-id="chjensen_semantic_roles"] { background: #272e4a !important; color: #aab6e0 !important; }
+html[data-theme-mode="dark"] body button.v-orig-pill[data-orig-source-id="opentext_nt"] { background: #3d2c1a !important; color: #e2bc8a !important; }
+html[data-theme-mode="dark"] body button.v-orig-pill[data-orig-source-id="centerblc_n1904"] { background: #33254d !important; color: #c9aee8 !important; }
+html[data-theme-mode="dark"] body button.v-orig-pill[data-orig-source-id="biblical_sacrifices"] { background: #3d2a16 !important; color: #eab078 !important; }
+html[data-theme-mode="dark"] body button.v-orig-pill[data-orig-source-id="nuberea_unified_grammar"] { background: #1c3830 !important; color: #93d4ba !important; }
+html[data-theme-mode="dark"] body .verse-xref-btn { background: #1a3247 !important; color: #9cc8e8 !important; border-color: #2c4f6e !important; }
+html[data-theme-mode="dark"] body .verse-people-btn { background: #40222a !important; color: #eba9b5 !important; border-color: #5e323d !important; }
+html[data-theme-mode="dark"] body .verse-event-btn { background: #3d2f12 !important; color: #eac97e !important; border-color: #5c481c !important; }
+html[data-theme-mode="dark"] body .v-map-pin-btn { background: #262c4d !important; color: #aab4ea !important; border-color: #39406e !important; }
+html[data-theme-mode="dark"] body .verse-note-btn { background: #2a333d !important; color: #b3c2d1 !important; border-color: #3f4c59 !important; }
+html[data-theme-mode="dark"] body .verse-measure-btn { background: #33244a !important; color: #cda9ea !important; border-color: #4a3568 !important; }
+html[data-theme-mode="dark"] body .v-companion-btn--animals { background: #3a2c18 !important; color: #e2bc85 !important; border-color: #57431f !important; }
+html[data-theme-mode="dark"] body .v-companion-btn--plants { background: #243d1c !important; color: #a9d48f !important; border-color: #375c2a !important; }
+html[data-theme-mode="dark"] body .v-companion-btn--objects { background: #3d2424 !important; color: #e0a9a3 !important; border-color: #5c3636 !important; }
 
 /* Etiquetas da Bíblia EXATAMENTE iguais em proporção, a pedido de
    Fabio em 16/12/2026: mesmo tamanho de texto, mesma altura de
@@ -1366,11 +1374,6 @@ html[data-theme] body .verse-item button[class].sn-chip {
   vertical-align: middle !important;
   white-space: nowrap !important;
 }
-html[data-theme] body .verse-item button[class].sn-chip {
-  display: inline-flex !important;
-  align-items: center !important;
-  gap: 0.3em !important;
-}
 /* Sem ícone no formato R1 aprovado: ponto, palavra e contagem. */
 html[data-theme] body button[class].v-companion-btn svg,
 html[data-theme] body button[class].verse-measure-btn svg,
@@ -1632,6 +1635,10 @@ html[data-theme] body .lib-ocr-a-badge--green { background: #dff2e6; color: #176
 html[data-theme] body .lib-ocr-a-badge--grey {
   background: var(--bg-subtle, #e7edf3); color: var(--text-muted);
 }
+/* Badges do Organizador nos temas escuros (lote A15a): âmbar e
+   verde pastéis claros viram fundo escuro tingido + texto claro. */
+html[data-theme-mode="dark"] body .lib-ocr-a-badge--amber { background: #3d2f10; color: #eac97e; }
+html[data-theme-mode="dark"] body .lib-ocr-a-badge--green { background: #1c3a28; color: #93d4a9; }
 /* Metadados IA exemplo A: faixa de estado em largura total. */
 html[data-theme] body #lib-ai-stats { display: block; }
 /* Metadados IA igual ao exemplo A aprovado (dois passos na ordem):

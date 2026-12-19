@@ -468,7 +468,17 @@ function getActiveDictionaryTerm(meta = null) {
 
 function applyVisualPrefs(prefs) {
   const root = document.documentElement;
-  root.setAttribute('data-theme', prefs.theme || 'paper');
+  const themeId = prefs.theme || 'paper';
+  root.setAttribute('data-theme', themeId);
+  // Polaridade do tema (lote A15a, 19/12/2026): data-theme-mode diz
+  // se o tema é escuro, sépia ou claro, para as folhas de estilo não
+  // precisarem enumerar dark/midnight/oled (nem sepia/parchment) em
+  // cada regra. Espelha isDark de READER_THEMES (store.js); tema
+  // desconhecido cai em claro, como já acontecia com os tokens.
+  root.setAttribute('data-theme-mode',
+    (themeId === 'dark' || themeId === 'midnight' || themeId === 'oled') ? 'dark'
+      : (themeId === 'sepia' || themeId === 'parchment') ? 'sepia'
+        : 'light');
 
   const fontEntry = READER_FONTS.find((f) => f.id === prefs.fontFamily) || READER_FONTS[0];
   const lineHeightVal = (prefs.lineSpacing && LINE_SPACING_MAP[prefs.lineSpacing])
