@@ -253,10 +253,8 @@ export function mountExegesisPassageDossierView({
       ? preserved.scrollTop : captureEvScroll(containerEl);
     firstRender = false;
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Dossiê da Passagem</span></div>
-        ${controlsHtml()}
-      </section>
+              ${controlsHtml()}
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(containerEl, prevScrollTop);

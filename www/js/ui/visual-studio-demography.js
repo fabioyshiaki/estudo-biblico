@@ -200,12 +200,11 @@ export function renderDemographyTab(container, opts = {}) {
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Demografia Estimada</span></div>
-        ${opts.docked ? '' : controlsHtml()}
-        <p class="ev-muted" style="margin-top:8px;">Quantas pessoas cabiam nesta cidade — sempre em faixa,
-          com as premissas à vista e editáveis. ${renderEvidenceBadge('Modelo')} método, faixa e incerteza.</p>
-      </section>
+              ${opts.docked ? '' : controlsHtml()}
+        <p class="ev-intro">Quantas pessoas cabiam nesta cidade — sempre em faixa, com as premissas à vista e editáveis.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Quantas pessoas cabiam nesta cidade — sempre em faixa,
+          com as premissas à vista e editáveis. ${renderEvidenceBadge('Modelo')} método, faixa e incerteza.</p></details>
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(container, prevScrollTop);

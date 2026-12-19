@@ -283,12 +283,11 @@ export function renderEchoesTab(container, opts = {}) {
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
     container.innerHTML = `<div class="ev-wrap" style="overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Ecos Lexicais</span></div>
-        ${opts.docked ? '' : controlsHtml()}
-        <p class="ev-muted" style="margin-top:8px;">Alusões e ecos por raridade lexical em
-          ${esc(getBookName(state.book))}: o escore soma a raridade (IDF) de cada lema compartilhado.</p>
-      </section>
+              ${opts.docked ? '' : controlsHtml()}
+        <p class="ev-intro">Alusões e ecos por raridade lexical em ${esc(getBookName(state.book))}: o escore soma a raridade (IDF) de cada lema compartilhado.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Alusões e ecos por raridade lexical em
+          ${esc(getBookName(state.book))}: o escore soma a raridade (IDF) de cada lema compartilhado.</p></details>
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(container, prevScrollTop);

@@ -225,13 +225,12 @@ export function renderViewshedView(container, opts = {}) {
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
     container.innerHTML = `<div class="ev-wrap" style="padding:4px 2px 12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Campo de Visão</span></div>
-        <p class="ev-muted" style="margin:6px 0;">Topografia e linha de visão:
+              <p class="ev-intro">Topografia e linha de visão: o que uma encosta via — e o que ficava escondido.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Topografia e linha de visão:
           o que uma encosta via — e o que ficava escondido.
-          ${renderEvidenceBadge('Modelo')} ${renderEvidenceBadge('Inferência')}</p>
+          ${renderEvidenceBadge('Modelo')} ${renderEvidenceBadge('Inferência')}</p></details>
         ${renderComparisonBibleSelectHtml(SCOPE_KEY, { label: 'Versão das passagens' })}
-      </section>
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(container, prevScrollTop);

@@ -455,13 +455,11 @@ export function mountExegesisConnectivesView({
     const prevScrollTop = captureEvScroll(containerEl);
     captureOpenGroups();
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:14px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Laboratório de Conectivos</span></div>
-        ${controlsHtml()}
-        <p class="ev-muted" style="margin-top:8px;">${renderEvidenceBadge('Fato')} presença do conectivo ·
+              ${controlsHtml()}
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">${renderEvidenceBadge('Fato')} presença do conectivo ·
           ${renderEvidenceBadge('Modelo')} função provável e omissão na versão escolhida ·
-          ${renderEvidenceBadge('Inferência')} intenção argumentativa.</p>
-      </section>
+          ${renderEvidenceBadge('Inferência')} intenção argumentativa.</p></details>
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(containerEl, prevScrollTop);

@@ -356,13 +356,12 @@ export function renderSyntaxSearchTab(container, opts = {}) {
     const prevScrollTop = captureEvScroll(container);
     captureOpenGroups();
     container.innerHTML = `<div class="ev-wrap" style="overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Busca por Construção</span></div>
-        ${opts.docked ? '' : controlsHtml()}
-        <p class="ev-muted" style="margin-top:8px;">Ação + objeto + voz + agente, agrupado pela construção real do Texto Original.
+              ${opts.docked ? '' : controlsHtml()}
+        <p class="ev-intro">Ação + objeto + voz + agente, agrupado pela construção real do Texto Original.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Ação + objeto + voz + agente, agrupado pela construção real do Texto Original.
           ${renderEvidenceBadge('Fato')} forma e ocorrências · ${renderEvidenceBadge('Inferência')} agente oculto ·
-          ${renderEvidenceBadge('Modelo')} complemento escolhido entre candidatos.</p>
-      </section>
+          ${renderEvidenceBadge('Modelo')} complemento escolhido entre candidatos.</p></details>
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(container, prevScrollTop);

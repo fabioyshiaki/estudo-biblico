@@ -437,12 +437,11 @@ export function renderDivergenceTab(container, opts = {}) {
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
     container.innerHTML = `<div class="ev-wrap" style="overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Radar de Divergência</span></div>
-        ${opts.docked ? '' : controlsHtml()}
-        <p class="ev-muted" style="margin-top:8px;">${esc(getBookName(state.book))} ${state.chapter}:
-          onde as suas Bíblias mais diferem, versículo a versículo.</p>
-      </section>
+              ${opts.docked ? '' : controlsHtml()}
+        <p class="ev-intro">${esc(getBookName(state.book))} ${state.chapter}: onde as suas Bíblias mais diferem, versículo a versículo.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">${esc(getBookName(state.book))} ${state.chapter}:
+          onde as suas Bíblias mais diferem, versículo a versículo.</p></details>
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(container, prevScrollTop);

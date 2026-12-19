@@ -279,10 +279,8 @@ export function mountExegesisOtLxxNtView({
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(containerEl);
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:14px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">AT × LXX × NT</span></div>
-        ${controlsHtml()}
-      </section>
+              ${controlsHtml()}
+      
       ${bodyHtml()}
       ${renderSourceLicenseFooter([
         { label: 'Texto Original (WLC/SBLGNT, análise Clear-Bible)', license: 'base local do aparelho' },

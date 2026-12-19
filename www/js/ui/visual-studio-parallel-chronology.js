@@ -592,14 +592,13 @@ export function renderParallelChronologyTab(container, opts = {}) {
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Cronologia Paralela</span></div>
-        ${opts.docked ? '' : controlsHtml()}
-        <p class="ev-muted" style="margin-top:8px;">Reis de Israel × Judá × Profetas × Impérios
+              ${opts.docked ? '' : controlsHtml()}
+        <p class="ev-intro">Reis de Israel × Judá × Profetas × Impérios na mesma régua de anos.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Reis de Israel × Judá × Profetas × Impérios
           na mesma régua de anos. Toque em Isaías: Uzias, Jotão, Acaz e Ezequias em Judá,
           a queda de Samaria no Norte e a Assíria nos Impérios acendem juntos.
-          ${renderEvidenceBadge('Fato')} ${renderEvidenceBadge('Modelo')}</p>
-      </section>
+          ${renderEvidenceBadge('Fato')} ${renderEvidenceBadge('Modelo')}</p></details>
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(container, prevScrollTop);

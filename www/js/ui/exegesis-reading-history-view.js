@@ -233,13 +233,12 @@ export function mountExegesisReadingHistoryView({
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(containerEl);
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">História da Leitura</span></div>
-        <p class="ev-muted" style="margin:6px 0;">A biografia material da leitura:
+              <p class="ev-intro">A biografia material da leitura: suporte, tempo, espaço, correções e sinais físicos.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">A biografia material da leitura:
           suporte, tempo, espaço, correções e sinais físicos.
-          ${renderEvidenceBadge('Fato')} ${renderEvidenceBadge('Inferência')}</p>
+          ${renderEvidenceBadge('Fato')} ${renderEvidenceBadge('Inferência')}</p></details>
         ${renderComparisonBibleSelectHtml(SCOPE_KEY, { label: 'Versão das passagens' })}
-      </section>
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(containerEl, prevScrollTop);

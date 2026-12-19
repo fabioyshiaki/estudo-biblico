@@ -252,10 +252,8 @@ export function mountExegesisWordplayView({
     const prevScrollTop = captureEvScroll(containerEl);
     captureOpenGroups();
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:14px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Raízes e Jogos</span></div>
-        ${controlsHtml()}
-      </section>
+              ${controlsHtml()}
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(containerEl, prevScrollTop);

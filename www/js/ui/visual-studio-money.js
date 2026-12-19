@@ -191,12 +191,11 @@ export function renderMoneyTab(container, opts = {}) {
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Dinheiro e Poder de Compra</span></div>
-        ${opts.docked ? '' : controlsHtml()}
-        <p class="ev-muted" style="margin-top:8px;">Quanto a quantia comprava na época — em faixa,
-          nunca em moeda de hoje. ${renderEvidenceBadge('Fato')} ${renderEvidenceBadge('Modelo')}</p>
-      </section>
+              ${opts.docked ? '' : controlsHtml()}
+        <p class="ev-intro">Quanto a quantia comprava na época — em faixa, nunca em moeda de hoje.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Quanto a quantia comprava na época — em faixa,
+          nunca em moeda de hoje. ${renderEvidenceBadge('Fato')} ${renderEvidenceBadge('Modelo')}</p></details>
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(container, prevScrollTop);

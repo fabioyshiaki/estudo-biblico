@@ -283,12 +283,11 @@ export function renderTempleTab(container, opts = {}) {
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Templo em Camadas</span></div>
-        ${opts.docked ? '' : controlsHtml()}
-        <p class="ev-muted" style="margin-top:8px;">Salomão, Pós-Exílio, Herodes e plataforma atual
-          na mesma escala; Ezequiel separado. ${renderEvidenceBadge('Modelo')} côvado ajustável.</p>
-      </section>
+              ${opts.docked ? '' : controlsHtml()}
+        <p class="ev-intro">Salomão, Pós-Exílio, Herodes e plataforma atual na mesma escala; Ezequiel separado.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Salomão, Pós-Exílio, Herodes e plataforma atual
+          na mesma escala; Ezequiel separado. ${renderEvidenceBadge('Modelo')} côvado ajustável.</p></details>
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(container, prevScrollTop);

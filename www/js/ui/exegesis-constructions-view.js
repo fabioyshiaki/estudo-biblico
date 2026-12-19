@@ -334,12 +334,11 @@ export function mountExegesisConstructionsView({
     const prevScrollTop = captureEvScroll(containerEl);
     captureOpenGroups();
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:14px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Construções Gramaticais</span></div>
-        ${controlsHtml()}
-        <p class="ev-note" style="margin-top:10px;">Diferenças de regência registram padrões de uso da palavra;
-          sozinhas, não provam distinção doutrinária. Confira sempre os versículos de cada construção.</p>
-      </section>
+              ${controlsHtml()}
+        <p class="ev-intro">Diferenças de regência registram padrões de uso da palavra; sozinhas, não provam distinção doutrinária.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Diferenças de regência registram padrões de uso da palavra;
+          sozinhas, não provam distinção doutrinária. Confira sempre os versículos de cada construção.</p></details>
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(containerEl, prevScrollTop);

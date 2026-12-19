@@ -377,13 +377,12 @@ export function renderTravelReachView(container, opts = {}) {
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
     container.innerHTML = `<div class="ev-wrap" style="padding:4px 2px 12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Viagem e Alcance</span></div>
-        <p class="ev-muted" style="margin:6px 0;">Quanto tempo levava, por onde o terreno
+              <p class="ev-intro">Quanto tempo levava, por onde o terreno deixava passar e até onde se chegava — com premissas editáveis.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Quanto tempo levava, por onde o terreno
           deixava passar e até onde se chegava — com premissas editáveis.
-          ${renderEvidenceBadge('Fato')} ${renderEvidenceBadge('Inferência')} ${renderEvidenceBadge('Modelo')}</p>
+          ${renderEvidenceBadge('Fato')} ${renderEvidenceBadge('Inferência')} ${renderEvidenceBadge('Modelo')}</p></details>
         ${renderComparisonBibleSelectHtml(SCOPE_KEY, { label: 'Versão das passagens' })}
-      </section>
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(container, prevScrollTop);

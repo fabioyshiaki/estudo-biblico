@@ -252,13 +252,12 @@ export function mountExegesisManuscriptReaderView({
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(containerEl);
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Leitor de Manuscrito</span></div>
-        <p class="ev-muted" style="margin:6px 0;">Leia o fólio com zoom, camada a camada;
+              <p class="ev-intro">Leia o fólio com zoom, camada a camada; treine escondendo a transcrição.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Leia o fólio com zoom, camada a camada;
           treine escondendo a transcrição.
-          ${renderEvidenceBadge('Fato')} ${renderEvidenceBadge('Inferência')}</p>
+          ${renderEvidenceBadge('Fato')} ${renderEvidenceBadge('Inferência')}</p></details>
         ${renderComparisonBibleSelectHtml(SCOPE_KEY, { label: 'Versão da camada de tradução' })}
-      </section>
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(containerEl, prevScrollTop);

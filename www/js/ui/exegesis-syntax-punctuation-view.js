@@ -320,13 +320,12 @@ export function mountExegesisSyntaxPunctuationView({
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(containerEl);
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Sintaxe e Pontuação</span></div>
-        ${controlsHtml()}
-        <p class="ev-muted" style="margin-top:8px;">A árvore muda quando muda a pontuação ou a variante.
+              ${controlsHtml()}
+        <p class="ev-intro">A árvore muda quando muda a pontuação ou a variante.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">A árvore muda quando muda a pontuação ou a variante.
           ${renderEvidenceBadge('Fato')} origem da pontuação · ${renderEvidenceBadge('Modelo')} árvore redesenhada ·
-          ${renderEvidenceBadge('Inferência')} consequência da leitura.</p>
-      </section>
+          ${renderEvidenceBadge('Inferência')} consequência da leitura.</p></details>
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(containerEl, prevScrollTop);

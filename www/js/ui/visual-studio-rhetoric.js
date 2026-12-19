@@ -355,13 +355,12 @@ export function renderRhetoricTab(container, opts = {}) {
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Estrutura Retórica</span></div>
-        ${opts.docked ? '' : controlsHtml()}
-        <p class="ev-muted" style="margin-top:8px;">Quiasmo, paralelismo, inclusio e fórmulas refrão em qualquer perícope.
+              ${opts.docked ? '' : controlsHtml()}
+        <p class="ev-intro">Quiasmo, paralelismo, inclusio e fórmulas refrão em qualquer perícope.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Quiasmo, paralelismo, inclusio e fórmulas refrão em qualquer perícope.
           ${renderEvidenceBadge('Fato')} repetições · ${renderEvidenceBadge('Modelo')} estrutura e escore ·
-          ${renderEvidenceBadge('Inferência')} intenção do autor.</p>
-      </section>
+          ${renderEvidenceBadge('Inferência')} intenção do autor.</p></details>
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(container, prevScrollTop);

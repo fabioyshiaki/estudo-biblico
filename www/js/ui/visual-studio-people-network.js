@@ -468,13 +468,12 @@ export function renderPeopleNetworkTab(container, opts = {}) {
     const body = state.mode === 'caminho' ? pathBodyHtml()
       : state.mode === 'homonimos' ? homonymBodyHtml() : personBodyHtml();
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Rede de Pessoas</span></div>
-        ${opts.docked ? '' : controlsHtml()}
-        <p class="ev-muted" style="margin-top:8px;">Pessoas, eventos e caminhos com os versículos de cada elo.
+              ${opts.docked ? '' : controlsHtml()}
+        <p class="ev-intro">Pessoas, eventos e caminhos com os versículos de cada elo.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Pessoas, eventos e caminhos com os versículos de cada elo.
           ${renderEvidenceBadge('Fato')} relação explícita · ${renderEvidenceBadge('Inferência')} mudança de relacionamento ·
-          ${renderEvidenceBadge('Modelo')} datas aproximadas e homônimos.</p>
-      </section>
+          ${renderEvidenceBadge('Modelo')} datas aproximadas e homônimos.</p></details>
+      
       ${body}
     </div>`;
     restoreEvScroll(container, prevScrollTop);

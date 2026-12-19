@@ -365,14 +365,13 @@ export function renderHapaxTab(container, opts = {}) {
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
     container.innerHTML = `<div class="ev-wrap" style="overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Hapax e Exclusivos</span></div>
-        ${opts.docked ? '' : controlsHtml()}
-        <p class="ev-muted" style="margin-top:8px;">Vocabulário que só aparece aqui:
+              ${opts.docked ? '' : controlsHtml()}
+        <p class="ev-intro">Vocabulário que só aparece aqui:</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Vocabulário que só aparece aqui:
           ${renderEvidenceBadge('Fato')} contagem de ocorrências na base ·
           ${renderEvidenceBadge('Inferência')} conjunto do autor.
-          Hapax não significa palavra inventada nem sentido especial — significa pouca evidência de uso.</p>
-      </section>
+          Hapax não significa palavra inventada nem sentido especial — significa pouca evidência de uso.</p></details>
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(container, prevScrollTop);

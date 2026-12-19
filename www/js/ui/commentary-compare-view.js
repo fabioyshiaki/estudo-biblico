@@ -361,10 +361,8 @@ export function renderCommentaryCompareTab(container, opts = {}) {
     });
     const prevScrollTop = captureEvScroll(container);
     container.innerHTML = `<div class="ev-wrap" style="overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Comentários Paralelos</span></div>
-        ${opts.docked ? '' : controlsHtml()}
-      </section>
+              ${opts.docked ? '' : controlsHtml()}
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(container, prevScrollTop);

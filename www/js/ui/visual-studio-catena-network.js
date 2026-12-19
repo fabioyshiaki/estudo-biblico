@@ -547,14 +547,13 @@ export function renderCatenaNetworkTab(container, opts = {}) {
     const body = state.mode === 'autor' ? authorBodyHtml()
       : state.mode === 'caminho' ? pathBodyHtml() : verseBodyHtml();
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Rede da Catena</span></div>
-        ${opts.docked ? '' : controlsHtml()}
-        <p class="ev-muted" style="margin-top:8px;">Quem citou este texto, em que século, e que
+              ${opts.docked ? '' : controlsHtml()}
+        <p class="ev-intro">Quem citou este texto, em que século, e que passagens esses autores associam.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Quem citou este texto, em que século, e que
           passagens esses autores associam. ${renderEvidenceBadge('Fato')} citações e fontes ·
           ${renderEvidenceBadge('Inferência')} atenção histórica ·
-          ${renderEvidenceBadge('Modelo')} agrupamento, ponte e caminho.</p>
-      </section>
+          ${renderEvidenceBadge('Modelo')} agrupamento, ponte e caminho.</p></details>
+      
       ${body}
     </div>`;
     restoreEvScroll(container, prevScrollTop);

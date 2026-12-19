@@ -108,6 +108,11 @@ export function ensureEvidenceUiStyles() {
       border-radius:999px; padding:3px 11px; font:inherit; font-size:12.5px;
       font-weight:800; cursor:pointer; white-space:nowrap; }
     .ev-ref-pill.is-active { background:var(--accent); color:var(--accent-text, #fff); }
+    .ev-about { font-size:12.5px; color:var(--text-muted); }
+    .ev-about summary { cursor:pointer; color:var(--accent); font-weight:700;
+      list-style:none; display:inline-block; }
+    .ev-about summary::-webkit-details-marker { display:none; }
+    .ev-intro { margin:0; color:var(--text-muted); font-size:13px; line-height:1.5; }
     .ev-source { color:var(--text-muted); font-size:11.5px; line-height:1.5;
       border-top:1px solid var(--border); padding-top:8px; }
     .ev-end { text-align:center; padding:10px 12px; color:var(--text-muted);

@@ -354,11 +354,10 @@ export function mountExegesisWordBiographyView({
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(containerEl);
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Biografia da Palavra</span></div>
-        ${controlsHtml()}
-        <p class="ev-muted" style="margin-top:8px;">A vida da palavra na Bíblia inteira, ocorrência por ocorrência.</p>
-      </section>
+              ${controlsHtml()}
+        <p class="ev-intro">A vida da palavra na Bíblia inteira, ocorrência por ocorrência.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">A vida da palavra na Bíblia inteira, ocorrência por ocorrência.</p></details>
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(containerEl, prevScrollTop);

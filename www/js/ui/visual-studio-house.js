@@ -257,13 +257,12 @@ export function renderHouseTab(container, opts = {}) {
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Casa e Cotidiano</span></div>
-        ${opts.docked ? '' : controlsHtml()}
-        <p class="ev-muted" style="margin-top:8px;">Como era a casa e os objetos do dia a dia —
+              ${opts.docked ? '' : controlsHtml()}
+        <p class="ev-intro">Como era a casa e os objetos do dia a dia — planta clicável, reconstruído tracejado, objeto só com foto real de museu.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Como era a casa e os objetos do dia a dia —
           planta clicável, reconstruído tracejado, objeto só com foto real de museu.
-          ${renderEvidenceBadge('Fato')} ${renderEvidenceBadge('Inferência')}</p>
-      </section>
+          ${renderEvidenceBadge('Fato')} ${renderEvidenceBadge('Inferência')}</p></details>
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(container, prevScrollTop);

@@ -308,14 +308,13 @@ export function renderCommentaryGenealogyTab(container, opts = {}) {
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Genealogia dos Comentários</span></div>
-        ${opts.docked ? '' : controlsHtml()}
-        <p class="ev-muted" style="margin-top:8px;">Quem reutiliza quem neste versículo — para não contar
+              ${opts.docked ? '' : controlsHtml()}
+        <p class="ev-intro">Quem reutiliza quem neste versículo — para não contar dez concordâncias quando nove derivam da primeira.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Quem reutiliza quem neste versículo — para não contar
           dez concordâncias quando nove derivam da primeira.
           ${renderEvidenceBadge('Fato')} semelhanças · ${renderEvidenceBadge('Inferência')} dependência direta ·
-          ${renderEvidenceBadge('Modelo')} linhagens.</p>
-      </section>
+          ${renderEvidenceBadge('Modelo')} linhagens.</p></details>
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(container, prevScrollTop);

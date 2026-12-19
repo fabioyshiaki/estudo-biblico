@@ -498,15 +498,14 @@ export function renderRealiaTab(container, opts = {}) {
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Realia do Capítulo</span></div>
-        ${opts.docked ? '' : controlsHtml()}
-        <p class="ev-muted" style="margin-top:8px;">Plantas, animais, minerais e pedras, objetos e vestes
+              ${opts.docked ? '' : controlsHtml()}
+        <p class="ev-intro">Plantas, animais, minerais e pedras, objetos e vestes e alimentos de <strong>${esc(chapterLabel())}</strong> (${esc(formatReference(state.book, state.chapter))}): verbetes UBS que citam o capítulo, cruzados com o Texto Original.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Plantas, animais, minerais e pedras, objetos e vestes
           e alimentos de <strong>${esc(chapterLabel())}</strong>
           (${esc(formatReference(state.book, state.chapter))}):
           verbetes UBS que citam o capítulo, cruzados com o Texto Original.
-          Versículo clicável abre na Bíblia pela regra do painel.</p>
-      </section>
+          Versículo clicável abre na Bíblia pela regra do painel.</p></details>
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(container, prevScrollTop);

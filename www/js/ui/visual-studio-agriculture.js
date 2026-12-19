@@ -234,14 +234,13 @@ export function renderAgricultureTab(container, opts = {}) {
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Agricultura e Calendário</span></div>
-        ${opts.docked ? '' : controlsHtml()}
-        <p class="ev-muted" style="margin-top:8px;">A roda do ano produtivo: chuvas iniciais e tardias,
+              ${opts.docked ? '' : controlsHtml()}
+        <p class="ev-intro">A roda do ano produtivo: chuvas iniciais e tardias, plantio, colheita, armazenamento e festas.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">A roda do ano produtivo: chuvas iniciais e tardias,
           plantio, colheita, armazenamento e festas.
           ${renderEvidenceBadge('Fato')} ciclos documentados ·
-          ${renderEvidenceBadge('Modelo')} médias regionais.</p>
-      </section>
+          ${renderEvidenceBadge('Modelo')} médias regionais.</p></details>
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(container, prevScrollTop);

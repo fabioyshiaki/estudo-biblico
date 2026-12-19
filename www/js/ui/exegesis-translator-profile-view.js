@@ -364,10 +364,8 @@ export function mountExegesisTranslatorProfileView({
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(containerEl);
     containerEl.innerHTML = `<div class="ev-wrap" style="overflow-y:auto;max-height:100%;box-sizing:border-box;padding:12px;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Perfil da Tradução</span></div>
-        ${controlsHtml()}
-      </section>
+              ${controlsHtml()}
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(containerEl, prevScrollTop);

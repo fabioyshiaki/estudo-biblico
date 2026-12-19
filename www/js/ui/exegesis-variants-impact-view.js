@@ -355,11 +355,10 @@ export function mountExegesisVariantsImpactView({
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(containerEl);
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Variantes e Impacto</span></div>
-        ${controlsHtml()}
-        <p class="ev-muted" style="margin-top:8px;">A famosa que pouco altera separada da pequena que muda a frase, com a fórmula à vista.</p>
-      </section>
+              ${controlsHtml()}
+        <p class="ev-intro">A famosa que pouco altera separada da pequena que muda a frase, com a fórmula à vista.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">A famosa que pouco altera separada da pequena que muda a frase, com a fórmula à vista.</p></details>
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(containerEl, prevScrollTop);

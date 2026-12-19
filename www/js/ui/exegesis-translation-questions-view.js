@@ -267,11 +267,10 @@ export function mountExegesisTranslationQuestionsView({
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(containerEl);
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Perguntas de Tradução</span></div>
-        ${controlsHtml()}
-        <p class="ev-muted" style="margin-top:8px;">Evidência primeiro, decisão depois — e nenhuma pergunta inventada.</p>
-      </section>
+              ${controlsHtml()}
+        <p class="ev-intro">Evidência primeiro, decisão depois — e nenhuma pergunta inventada.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Evidência primeiro, decisão depois — e nenhuma pergunta inventada.</p></details>
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(containerEl, prevScrollTop);

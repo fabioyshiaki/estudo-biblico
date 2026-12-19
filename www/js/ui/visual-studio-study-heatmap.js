@@ -546,13 +546,12 @@ export function renderStudyHeatmapTab(container, opts = {}) {
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
     container.innerHTML = `<div class="ev-wrap" style="overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Mapa dos Meus Estudos</span></div>
-        ${opts.docked ? '' : controlsHtml()}
-        <p class="ev-muted" style="margin-top:8px;">Onde você já estudou: cada livro ganha cor
+              ${opts.docked ? '' : controlsHtml()}
+        <p class="ev-intro">Onde você já estudou: cada livro ganha cor conforme suas notas, marcações, estudos e pranchas.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Onde você já estudou: cada livro ganha cor
           conforme suas notas, marcações, estudos e pranchas. Toque num livro para abrir os
-          capítulos e num capítulo para ver os registros.</p>
-      </section>
+          capítulos e num capítulo para ver os registros.</p></details>
+      
       ${bodyHtml()}
     </div>`;
     if (scrollToPanel) {

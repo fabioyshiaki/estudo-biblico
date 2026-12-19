@@ -258,13 +258,12 @@ export function renderArgumentMapTab(container, opts = {}) {
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Mapa de Argumento</span></div>
-        ${opts.docked ? '' : controlsHtml()}
-        <p class="ev-muted" style="margin-top:8px;">Progressão do livro em blocos com a evidência de cada um.
+              ${opts.docked ? '' : controlsHtml()}
+        <p class="ev-intro">Progressão do livro em blocos com a evidência de cada um.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Progressão do livro em blocos com a evidência de cada um.
           ${renderEvidenceBadge('Fato')} conectivos/perguntas/citações · ${renderEvidenceBadge('Modelo')} divisão e papel ·
-          ${renderEvidenceBadge('Inferência')} estratégia argumentativa.</p>
-      </section>
+          ${renderEvidenceBadge('Inferência')} estratégia argumentativa.</p></details>
+      
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(container, prevScrollTop);

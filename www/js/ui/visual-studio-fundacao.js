@@ -354,12 +354,14 @@ export function renderSentidoCitacaoTab(container, opts = {}) {
 
   function render() {
     container.innerHTML = `<div class="fd-wrap">
-      <section class="vs-card"><div class="vs-card-head"><span class="vs-card-title">Sentido e Citação</span></div>
-        ${opts.docked ? '' : controlsHtml()}
-        <p class="fd-muted" style="margin-top:8px;">${isCitacao()
+              ${opts.docked ? '' : controlsHtml()}
+        <p class="ev-intro">${isCitacao()
+          ? 'Reconhece citação ou eco bíblico sem referência.'
+          : 'Passagens ordenadas por sentido, com a prova — nenhuma resposta escrita por IA.'}</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">${isCitacao()
           ? 'Reconhece citação ou eco bíblico sem referência e reconstrói a cadeia pelas referências cruzadas (OpenBible).'
-          : 'Offline e auditável: índice LSA da ARC no módulo Fundação Semântica; nenhuma resposta é escrita por IA, só passagens ordenadas com a prova.'}</p>
-      </section>
+          : 'Offline e auditável: índice LSA da ARC no módulo Fundação Semântica; nenhuma resposta é escrita por IA, só passagens ordenadas com a prova.'}</p></details>
+      
       ${isCitacao() ? citacaoBody() : sentidoBody()}</div>`;
     bindControls(container);
     container.querySelectorAll('[data-fd-open]').forEach((btn) => btn.addEventListener('click', () => {
