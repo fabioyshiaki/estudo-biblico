@@ -31,6 +31,7 @@ import {
   updateGoogleCloudConfig
 } from '../ai/google-cloud-auth.js';
 import { fetchGoogleMapsRestJson } from '../ai/google-maps-rest.js';
+import { claimMenu, registerMenuCloser, markMenuPanelNested } from './menu-coordinator.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -253,8 +254,60 @@ export function createGoogleCloudSettingsTab({ modal, isModalOpen, isTabActive }
   let testingOAuth = false;
   let testingTts = false;
   let showGuide = false;
+  let showPaste = false;
   let showPublicKeyPlain = false;
-  const openResourceGroups = new Set();
+  // Opção A (Fabio, 2026-12-18): grupos recolhíveis, um aberto por vez;
+  // estado preservado em redesenho.
+  let openGroup = 'servicos';
+  let selectedResourceId = '';
+  let gcMenuPanel = null;
+
+  function closeGcMenu() {
+    if (gcMenuPanel) { gcMenuPanel.remove(); gcMenuPanel = null; }
+  }
+  registerMenuCloser('settings-gcloud', closeGcMenu, () => gcMenuPanel);
+
+  // Menu ⋮ aninhado na folha: um por vez (coordenador), toque fora fecha,
+  // sem fechar Configurações — mesmo padrão da aba Fontes.
+  function openGcMenu(anchor, items) {
+    const wasOpen = Boolean(gcMenuPanel);
+    closeGcMenu();
+    if (wasOpen && anchor.dataset.gcMenuOpen === '1') {
+      anchor.dataset.gcMenuOpen = '';
+      return;
+    }
+    claimMenu('settings-gcloud', anchor);
+    const panel = document.createElement('div');
+    panel.setAttribute('role', 'menu');
+    panel.style.cssText = 'position:fixed;z-index:10000;min-width:220px;max-width:min(320px,90vw);'
+      + 'background:var(--bg-app);border:1px solid var(--border);border-radius:12px;'
+      + 'box-shadow:0 12px 32px rgba(0,0,0,.22);padding:6px;';
+    items.forEach((item) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = item.label;
+      btn.disabled = Boolean(item.disabled);
+      btn.style.cssText = 'display:block;width:100%;text-align:left;background:none;border:none;'
+        + 'padding:11px 12px;border-radius:8px;font-size:14.5px;cursor:pointer;'
+        + `color:${item.danger ? '#dc2626' : 'var(--text-main)'};`;
+      btn.addEventListener('click', () => {
+        closeGcMenu();
+        anchor.dataset.gcMenuOpen = '';
+        if (item.action) item.action();
+      });
+      panel.appendChild(btn);
+    });
+    document.body.appendChild(panel);
+    markMenuPanelNested(panel, anchor);
+    const rect = anchor.getBoundingClientRect();
+    const pw = panel.offsetWidth;
+    const ph = panel.offsetHeight;
+    panel.style.left = `${Math.max(8, Math.min(rect.right - pw, window.innerWidth - pw - 8))}px`;
+    panel.style.top = `${rect.bottom + ph + 8 > window.innerHeight
+      ? Math.max(8, rect.top - ph - 6) : rect.bottom + 6}px`;
+    gcMenuPanel = panel;
+    anchor.dataset.gcMenuOpen = '1';
+  }
   const resourceTestMsg = {};
   let testingResourceId = '';
   // Texto digitado e ainda não salvo sobrevive às re-renderizações da aba.
@@ -326,18 +379,46 @@ export function createGoogleCloudSettingsTab({ modal, isModalOpen, isTabActive }
     const ttsCfg = getCloudTtsConfig();
     const ttsStatus = getCloudTtsStatusSnapshot();
 
-    modal.body.innerHTML = `
-      <div class="settings-card">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-          <div class="row-title">Autenticação Google Cloud (OAuth 2.0)</div>
-          <button type="button" class="secondary-btn" id="cfg-gc-toggle-guide" style="font-size:12px;padding:4px 10px;">
-            ${showGuide ? 'Ocultar passo a passo' : 'Ver passo a passo'}
-          </button>
-        </div>
-        <p class="row-sub" style="margin:0 0 10px;">
-          Um único arquivo <strong>Conta de Serviço (.json)</strong> do Projeto A libera o <strong>Google Cloud Text-to-Speech</strong>, <strong>Voz para Texto</strong>, <strong>Tradução Rápida</strong>, <strong>OCR Vision</strong> e <strong>Etiquetas</strong> usando as franquias mensais gratuitas — sem gastar requisições do Gemini.
-        </p>
+    // Opção A (Fabio, 2026-12-18): alerta de franquia cheia no topo e
+    // grupos recolhíveis, um aberto por vez, igual à aba Fontes.
+    const monthNames = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
+      'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+    const monthIdx = Number(String(summary.month || '').slice(5, 7)) - 1;
+    const monthName = monthNames[monthIdx] || summary.month;
+    const fullServices = summary.items.filter((it) => it.pct >= 95);
+    const alertHtml = fullServices.length ? `
+      <div role="alert" style="border:1px solid #f59e0b;background:#fffbeb;color:#92400e;
+        border-radius:12px;padding:13px 16px;margin-bottom:10px;font-weight:600;font-size:14px;">
+        ${fullServices.map((it) => `${escapeHtml(String(it.label).split(' (')[0])} em ${it.pct}% da franquia de ${escapeHtml(monthName)}`).join('<br/>')}
+      </div>` : '';
 
+    const groupHtml = (id, title, summaryLabel, bodyHtml) => {
+      const open = openGroup === id;
+      return `
+      <div style="border:1px solid var(--border);border-radius:14px;margin-bottom:10px;overflow:hidden;
+        ${open ? 'background:var(--bg-soft);border-left:4px solid var(--accent);' : 'background:var(--bg-app);'}">
+        <button type="button" data-gc-group="${id}" aria-expanded="${open}"
+          style="display:flex;align-items:center;gap:10px;width:100%;background:none;border:none;cursor:pointer;
+          padding:16px;text-align:left;">
+          <span style="flex:1;font-weight:800;letter-spacing:.02em;font-size:14.5px;
+            color:${open ? 'var(--accent)' : 'var(--text-main)'};">${title}</span>
+          <span class="row-sub" style="font-size:13.5px;">${summaryLabel}</span>
+          <span style="color:var(--text-muted);font-size:15px;">${open ? '&#8743;' : '&#8744;'}</span>
+        </button>
+        ${open ? `<div style="padding:0 16px 14px;">${bodyHtml}</div>` : ''}
+      </div>`;
+    };
+    const dotsBtn = (attrs, label) => `<button type="button" ${attrs} aria-label="${label}"
+      style="border:none;background:none;box-shadow:none;padding:6px 10px;font-size:18px;line-height:1;color:var(--text-muted);cursor:pointer;">&#8942;</button>`;
+
+    // ---- Conta Google Cloud ----
+    const contaBody = `
+        <div style="display:flex;align-items:flex-start;gap:8px;">
+          <p class="row-sub" style="margin:0 0 10px;flex:1;">
+            Um único arquivo <strong>Conta de Serviço (.json)</strong> do Projeto A libera o <strong>Google Cloud Text-to-Speech</strong>, <strong>Voz para Texto</strong>, <strong>Tradução Rápida</strong>, <strong>OCR Vision</strong> e <strong>Etiquetas</strong> usando as franquias mensais gratuitas — sem gastar requisições do Gemini.
+          </p>
+          ${dotsBtn('id="cfg-gc-conta-menu"', 'Opções da conta Google Cloud')}
+        </div>
         <div class="cfg-status-banner ${summary.hasServiceAccount ? 'is-ok' : 'is-warn'}" style="margin-bottom:10px;">
           <div>
             <strong>Status OAuth 2.0:</strong>
@@ -351,21 +432,9 @@ export function createGoogleCloudSettingsTab({ modal, isModalOpen, isTabActive }
             </div>
           ` : ''}
         </div>
-
-        <div class="browser-actions" style="margin-bottom:8px;">
-          <label class="primary-btn" style="display:inline-flex;align-items:center;cursor:pointer;">
-            <span>Importar arquivo .json</span>
-            <input type="file" id="cfg-gc-sa-file" accept=".json,application/json" style="display:none;" />
-          </label>
-          <button type="button" class="secondary-btn" id="cfg-gc-sa-test" ${testingOAuth || !summary.hasServiceAccount ? 'disabled' : ''}>
-            ${testingOAuth ? 'Testando OAuth2...' : 'Testar OAuth2'}
-          </button>
-          ${summary.hasServiceAccount ? '<button type="button" class="danger-btn" id="cfg-gc-sa-remove">Remover JSON</button>' : ''}
-        </div>
-
-        <details style="margin-bottom:6px;">
-          <summary style="font-size:12.4px;font-weight:600;cursor:pointer;color:var(--accent);">Ou colar o conteúdo do JSON manualmente</summary>
-          <div style="margin-top:6px;display:flex;flex-direction:column;gap:6px;">
+        <input type="file" id="cfg-gc-sa-file" accept=".json,application/json" style="display:none;" />
+        ${showPaste ? `
+          <div style="margin-bottom:6px;display:flex;flex-direction:column;gap:6px;">
             <textarea
               id="cfg-gc-sa-paste"
               class="map-text-input"
@@ -377,14 +446,12 @@ export function createGoogleCloudSettingsTab({ modal, isModalOpen, isTabActive }
               <button type="button" class="secondary-btn" id="cfg-gc-sa-save-paste">Salvar JSON colado</button>
             </div>
           </div>
-        </details>
-
+        ` : ''}
         ${saStatusMsg ? `
           <div style="margin-top:6px;font-size:12.5px;font-weight:600;line-height:1.45;word-break:break-word;color:${saStatusMsg.startsWith('Erro') ? '#c62828' : 'var(--accent)'};">
             ${escapeHtml(saStatusMsg)}
           </div>
         ` : ''}
-
         ${showGuide ? `
           <div style="margin-top:12px;padding:12px 14px;border-radius:10px;border:1px solid var(--border);background:var(--bg-app);font-size:12.5px;line-height:1.55;">
             <div style="font-size:13.6px;font-weight:700;margin-bottom:8px;">Passo a Passo: Configuração no Google Cloud (1 vez só)</div>
@@ -409,7 +476,7 @@ export function createGoogleCloudSettingsTab({ modal, isModalOpen, isTabActive }
 
             <div style="margin-bottom:9px;">
               <strong>3. Crie a Conta de Serviço e baixe o JSON</strong><br/>
-              Em <a href="https://console.cloud.google.com/iam-admin/serviceaccounts" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:600;">IAM → Contas de serviço ↗</a>, crie <code>biblia-estudo-app</code> com papel <strong>Editor</strong>, abra a aba <strong>Chaves → Adicionar chave → JSON</strong> e importe o arquivo acima.
+              Em <a href="https://console.cloud.google.com/iam-admin/serviceaccounts" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:600;">IAM → Contas de serviço ↗</a>, crie <code>biblia-estudo-app</code> com papel <strong>Editor</strong>, abra a aba <strong>Chaves → Adicionar chave → JSON</strong> e importe o arquivo pelo menu de opções acima.
             </div>
 
             <div style="margin-bottom:9px;">
@@ -419,15 +486,15 @@ export function createGoogleCloudSettingsTab({ modal, isModalOpen, isTabActive }
 
             <div>
               <strong>5. Chave por recurso (opcional, recomendado se o Maps for recusado)</strong><br/>
-              Em <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:600;">APIs e serviços → Credenciais ↗</a>, você pode criar uma chave para cada recurso, restrita só à API dele (por exemplo, uma só para Maps JavaScript, outra só para Places). Cole cada uma no campo do recurso em <strong>Serviços e Franquias → Chaves próprias</strong>, mais abaixo nesta aba. Campo vazio continua usando a chave geral e, sem ela, a chave Pro. Lembre: a API precisa estar <strong>ativada no mesmo projeto da chave</strong> (passo 2) — chave restrita a uma API não serve para outra.
+              Em <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:600;">APIs e serviços → Credenciais ↗</a>, você pode criar uma chave para cada recurso, restrita só à API dele (por exemplo, uma só para Maps JavaScript, outra só para Places). Cole cada uma no campo do recurso em <strong>Chaves de API</strong>, no grupo abaixo: toque no menu de três pontos do grupo (Mapas, Voz e texto ou Vídeos e livros) e escolha o recurso. Campo vazio continua usando a chave geral e, sem ela, a chave Pro. Lembre: a API precisa estar <strong>ativada no mesmo projeto da chave</strong> (passo 2) — chave restrita a uma API não serve para outra.
             </div>
           </div>
-        ` : ''}
-      </div>
+        ` : ''}`;
 
-      <div class="settings-card">
+    // ---- Leitura em Voz Alta ----
+    const vozBody = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;">
-          <div class="row-title">Leitura em Voz Alta — Google Cloud Text-to-Speech</div>
+          <div class="row-title" style="font-size:14px;">Google Cloud Text-to-Speech</div>
           <label style="display:inline-flex;align-items:center;gap:8px;font-size:12.6px;font-weight:600;cursor:pointer;">
             <span>${ttsCfg.enabled ? 'Ativo' : 'Desativado'}</span>
             <input type="checkbox" class="cfg-switch" id="cfg-tts-cloud-enabled" ${ttsCfg.enabled ? 'checked' : ''} />
@@ -436,7 +503,6 @@ export function createGoogleCloudSettingsTab({ modal, isModalOpen, isTabActive }
         <p class="row-sub" style="margin:0 0 10px;">
           Franquia mensal gratuita: <strong>4M caracteres (Standard e WaveNet)</strong> e <strong>1M (Neural2 e Chirp 3 HD)</strong>, sem gastar do Gemini. Se atingir o limite ou ficar offline, alterna para a <strong>voz local do Android</strong>.
         </p>
-
         <div class="cfg-status-banner ${ttsStatus.availableNow ? 'is-ok' : 'is-warn'}" style="margin-bottom:10px;">
           <div>
             <strong>Status:</strong>
@@ -451,21 +517,12 @@ export function createGoogleCloudSettingsTab({ modal, isModalOpen, isTabActive }
             Custo: <strong>US$ ${ttsStatus.cloudTtsUsd.toFixed(3)}</strong>
           </div>
         </div>
-
-        <div class="cfg-switch-row" style="margin-bottom:10px;">
-          <label for="cfg-tts-allow-pro" style="font-size:12.5px;">
-            Usar créditos Pro (até US$ ${gemCfg.proMonthlyBudgetUsd.toFixed(2)}) após 95% da franquia gratuita do Cloud TTS
-          </label>
-          <input type="checkbox" class="cfg-switch" id="cfg-tts-allow-pro" ${ttsCfg.allowProCreditsAfterFreeTier ? 'checked' : ''} />
-        </div>
-
         ${ttsStatus.pausedThisMonth ? `
           <div class="cfg-status-banner is-warn" style="margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
             <span><strong>Cloud TTS pausado:</strong> ${escapeHtml(ttsStatus.pausedReason || 'Limite atingido.')}</span>
             <button type="button" class="secondary-btn" id="cfg-tts-unpause">Reativar</button>
           </div>
         ` : ''}
-
         <div class="browser-actions" style="margin-bottom:0;">
           <button type="button" class="primary-btn" id="cfg-tts-test" ${testingTts ? 'disabled' : ''}>
             ${testingTts ? 'Testando Cloud TTS...' : 'Testar Cloud TTS'}
@@ -475,87 +532,105 @@ export function createGoogleCloudSettingsTab({ modal, isModalOpen, isTabActive }
           <div style="margin-top:8px;font-size:12.5px;font-weight:600;line-height:1.45;word-break:break-word;color:${ttsTestMsg.startsWith('Erro') ? '#c62828' : 'var(--accent)'};">
             ${escapeHtml(ttsTestMsg)}
           </div>
-        ` : ''}
-      </div>
+        ` : ''}`;
 
-      <div class="settings-card">
-        <div class="row-title" style="margin-bottom:4px;">Serviços e Franquias Gratuitas Mensais (${escapeHtml(summary.month)})</div>
-        <p class="row-sub" style="margin:0 0 10px;">
-          Controle individual de cada API integrada ao aplicativo. Trava automática em <strong>95% da franquia grátis</strong>.
+    // ---- Serviços e Franquias ----
+    const servicosBody = `
+        <p class="row-sub" style="margin:0 0 4px;">
+          Franquias gratuitas mensais (${escapeHtml(summary.month)}), controle individual de cada API.
+          Trava automática em <strong>95% da franquia grátis</strong>.
         </p>
-
-        <div class="cfg-grid-2" style="margin-bottom:12px;">
-          ${summary.items.map((it) => `
-            <div class="cfg-stat-tile">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                <strong style="margin:0;line-height:1.25;font-size:12.6px;">${escapeHtml(it.label)}</strong>
-                <input type="checkbox" class="cfg-switch" data-gc-svc-toggle="${escapeHtml(it.id)}" ${it.enabled ? 'checked' : ''} aria-label="Ativar ${escapeHtml(it.label)}" />
-              </div>
-              <div class="row-sub" style="margin-top:5px;">
-                Uso: <strong>${Math.round(it.used).toLocaleString('pt-BR')}</strong> / ${it.safeFree.toLocaleString('pt-BR')} ${escapeHtml(it.unit)} (${it.pct}%)
-              </div>
-              <div style="height:4px;border-radius:999px;background:rgba(100,116,139,0.2);margin-top:6px;overflow:hidden;">
-                <div style="height:100%;width:${it.pct}%;background:${it.pct >= 95 ? '#c62828' : 'var(--accent)'};"></div>
-              </div>
+        ${summary.items.map((it) => `
+          <div style="padding:10px 0 4px;border-top:1px solid var(--border);">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <strong style="flex:1;min-width:0;line-height:1.25;font-size:14px;">${escapeHtml(String(it.label).split(' (')[0])}</strong>
+              <span class="row-sub" style="font-size:12.6px;${it.pct >= 95 ? 'color:#c62828;font-weight:700;' : ''}">
+                ${Math.round(it.used).toLocaleString('pt-BR')} / ${it.safeFree.toLocaleString('pt-BR')} ${escapeHtml(it.unit)}${it.pct >= 95 ? ` (${it.pct}%)` : ''}
+              </span>
+              <input type="checkbox" class="cfg-switch" data-gc-svc-toggle="${escapeHtml(it.id)}" ${it.enabled ? 'checked' : ''} aria-label="Ativar ${escapeHtml(it.label)}" />
             </div>
-          `).join('')}
-        </div>
+            <div style="height:5px;border-radius:999px;background:rgba(100,116,139,0.2);margin-top:7px;overflow:hidden;">
+              <div style="height:100%;width:${it.pct}%;background:${it.pct >= 95 ? '#c62828' : 'var(--accent)'};"></div>
+            </div>
+          </div>
+        `).join('')}`;
 
-        <div class="cfg-switch-row" style="margin-bottom:12px;">
+    // ---- Chaves de API ----
+    const selectedMeta = selectedResourceId ? googleResourceApiKeyMeta(selectedResourceId) : null;
+    const chavesBody = `
+        <div class="row-sub" style="margin-bottom:8px;">
+          Uma chave <strong>restrita a uma API não serve para outra</strong> — é a causa provável quando o Google recusa o Maps mesmo com chave salva.
+          Por isso cada recurso pode ter a <strong>sua própria chave</strong>: campo <strong>vazio</strong> usa a <strong>chave geral</strong> abaixo e, sem ela, a <strong>chave Pro</strong>;
+          campo <strong>preenchido</strong> é usado <strong>só por aquele recurso</strong>. Remover a chave específica volta a usar a geral/Pro.
+          O botão <strong>Testar</strong> faz 1 chamada mínima real ao recurso (contada na franquia local), exceto Maps JavaScript e Voz para Texto, que só conferem a resolução da chave.
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <div style="flex:1;">
+            <div style="font-size:13px;font-weight:700;margin-bottom:3px;">Chave geral de API (reserva de todos os recursos)</div>
+            <div class="row-sub" style="margin-bottom:6px;">
+              ${gcfg.publicApiKey
+                ? 'Chave geral salva: é a reserva de todo recurso sem chave específica.'
+                : 'Sem chave geral: recurso sem chave específica usa a chave Pro (Projeto A).'}
+            </div>
+          </div>
+          ${gcfg.publicApiKey ? dotsBtn('id="cfg-gc-geral-menu"', 'Opções da chave geral') : ''}
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <input
+            type="${showPublicKeyPlain ? 'text' : 'password'}"
+            id="cfg-gc-pub-key"
+            class="cfg-input"
+            value="${escapeHtml(Object.prototype.hasOwnProperty.call(keyDrafts, '__general') ? keyDrafts.__general : gcfg.publicApiKey)}"
+            placeholder="Opcional: AIza... (vazio usa chave Pro)"
+            autocomplete="off"
+            spellcheck="false"
+            aria-label="Chave geral de API do Google Cloud"
+            style="flex:1;min-width:180px;"
+          />
+          <button type="button" class="secondary-btn" id="cfg-gc-pub-eye">${showPublicKeyPlain ? 'Ocultar' : 'Mostrar'}</button>
+          <button type="button" class="primary-btn" id="cfg-gc-pub-save">Salvar</button>
+        </div>
+        ${RESOURCE_KEY_GROUPS.map((group) => {
+          const metas = group.resourceIds.map((id) => googleResourceApiKeyMeta(id)).filter(Boolean);
+          const ownCount = metas.filter((m) => hasGoogleResourceApiKey(m.id)).length;
+          return `
+          <div style="display:flex;align-items:center;gap:8px;padding:11px 2px;border-top:1px solid var(--border);margin-top:10px;">
+            <div style="flex:1;min-width:0;">
+              <div class="row-title">Chaves próprias — ${escapeHtml(group.title)}</div>
+              <div class="row-sub">${ownCount} de ${metas.length} com chave própria; o resto usa geral/Pro</div>
+            </div>
+            ${dotsBtn(`data-gc-res-group-menu="${escapeHtml(group.id)}"`, `Escolher recurso de ${escapeHtml(group.title)}`)}
+          </div>`;
+        }).join('')}
+        ${selectedMeta ? renderResourceKeyField(selectedMeta, gcfg) : ''}`;
+
+    // ---- Créditos Pro ----
+    const creditosBody = `
+        <div class="cfg-switch-row" style="margin-bottom:10px;">
           <label for="cfg-gc-allow-pro" style="font-size:12.5px;">
             Permitir créditos Pro (até US$ ${gemCfg.proMonthlyBudgetUsd.toFixed(2)}) se algum serviço passar da franquia grátis. <strong>Desligado = custo R$ 0,00 garantido.</strong>
           </label>
           <input type="checkbox" class="cfg-switch" id="cfg-gc-allow-pro" ${gcfg.allowProCreditsAfterFreeTier ? 'checked' : ''} />
         </div>
+        <div class="cfg-switch-row">
+          <label for="cfg-tts-allow-pro" style="font-size:12.5px;">
+            Usar créditos Pro (até US$ ${gemCfg.proMonthlyBudgetUsd.toFixed(2)}) após 95% da franquia gratuita do Cloud TTS
+          </label>
+          <input type="checkbox" class="cfg-switch" id="cfg-tts-allow-pro" ${ttsCfg.allowProCreditsAfterFreeTier ? 'checked' : ''} />
+        </div>`;
 
-        <div style="padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg-app);">
-          <div style="font-size:12.8px;font-weight:700;margin-bottom:3px;">Chaves de API por recurso (opcional) e chave geral de reserva</div>
-          <div class="row-sub" style="margin-bottom:8px;">
-            Uma chave <strong>restrita a uma API não serve para outra</strong> — é a causa provável quando o Google recusa o Maps mesmo com chave salva.
-            Por isso cada recurso pode ter a <strong>sua própria chave</strong>: campo <strong>vazio</strong> usa a <strong>chave geral</strong> abaixo e, sem ela, a <strong>chave Pro</strong>;
-            campo <strong>preenchido</strong> é usado <strong>só por aquele recurso</strong>. Remover a chave específica volta a usar a geral/Pro.
-            O botão <strong>Testar</strong> faz 1 chamada mínima real ao recurso (contada na franquia local), exceto Maps JavaScript e Voz para Texto, que só conferem a resolução da chave.
-          </div>
-          <div style="font-size:12.6px;font-weight:700;margin-bottom:3px;">Chave geral de API (reserva de todos os recursos)</div>
-          <div class="row-sub" style="margin-bottom:6px;">
-            ${gcfg.publicApiKey
-              ? 'Chave geral salva: é a reserva de todo recurso sem chave específica.'
-              : 'Sem chave geral: recurso sem chave específica usa a chave Pro (Projeto A).'}
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            <input
-              type="${showPublicKeyPlain ? 'text' : 'password'}"
-              id="cfg-gc-pub-key"
-              class="cfg-input"
-              value="${escapeHtml(Object.prototype.hasOwnProperty.call(keyDrafts, '__general') ? keyDrafts.__general : gcfg.publicApiKey)}"
-              placeholder="Opcional: AIza... (vazio usa chave Pro)"
-              autocomplete="off"
-              spellcheck="false"
-              aria-label="Chave geral de API do Google Cloud"
-              style="flex:1;min-width:180px;"
-            />
-            <button type="button" class="secondary-btn" id="cfg-gc-pub-eye">${showPublicKeyPlain ? 'Ocultar' : 'Mostrar'}</button>
-            <button type="button" class="primary-btn" id="cfg-gc-pub-save">Salvar</button>
-            ${gcfg.publicApiKey ? '<button type="button" class="danger-btn" id="cfg-gc-pub-remove">Remover</button>' : ''}
-          </div>
-
-          ${RESOURCE_KEY_GROUPS.map((group) => {
-            const metas = group.resourceIds.map((id) => googleResourceApiKeyMeta(id)).filter(Boolean);
-            const ownCount = metas.filter((m) => hasGoogleResourceApiKey(m.id)).length;
-            return `
-              <details data-gc-res-group="${escapeHtml(group.id)}" ${openResourceGroups.has(group.id) ? 'open' : ''} style="margin-top:10px;">
-                <summary style="font-size:12.8px;font-weight:700;cursor:pointer;color:var(--accent);">
-                  Chaves próprias — ${escapeHtml(group.title)} (${ownCount} de ${metas.length} com chave própria; o resto usa geral/Pro)
-                </summary>
-                <div style="margin-top:4px;">
-                  ${metas.map((meta) => renderResourceKeyField(meta, gcfg)).join('')}
-                </div>
-              </details>
-            `;
-          }).join('')}
-        </div>
-      </div>
-    `;
+    modal.body.innerHTML = alertHtml
+      + groupHtml('conta', 'CONTA GOOGLE CLOUD',
+        summary.hasServiceAccount ? 'conectada' : 'não importada', contaBody)
+      + groupHtml('voz', 'LEITURA EM VOZ ALTA',
+        `${ttsCfg.enabled ? 'ativa' : 'desativada'} · ${ttsStatus.freeTierPct}%`, vozBody)
+      + groupHtml('servicos', 'SERVIÇOS E FRANQUIAS',
+        `${summary.items.length} serviços`, servicosBody)
+      + groupHtml('chaves', 'CHAVES DE API',
+        gcfg.publicApiKey ? 'geral salva' : 'sem chave geral', chavesBody)
+      + groupHtml('creditos', 'CRÉDITOS PRO',
+        (gcfg.allowProCreditsAfterFreeTier || ttsCfg.allowProCreditsAfterFreeTier) ? 'ligados' : 'desligados',
+        creditosBody);
 
     bindEvents();
   }
@@ -563,10 +638,69 @@ export function createGoogleCloudSettingsTab({ modal, isModalOpen, isTabActive }
   function bindEvents() {
     const rootEl = modal.body;
 
-    rootEl.querySelector('#cfg-gc-toggle-guide')?.addEventListener('click', () => {
-      showGuide = !showGuide;
-      render();
+    rootEl.querySelectorAll('[data-gc-group]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-gc-group');
+        openGroup = openGroup === id ? '' : id;
+        render();
+      });
     });
+
+    rootEl.querySelector('#cfg-gc-conta-menu')?.addEventListener('click', (ev) => {
+      const summary = getGoogleCloudStatusSummary();
+      openGcMenu(ev.currentTarget, [
+        { label: 'Importar arquivo .json', action: () => rootEl.querySelector('#cfg-gc-sa-file')?.click() },
+        { label: showPaste ? 'Ocultar colar JSON' : 'Colar o conteúdo do JSON manualmente',
+          action: () => { showPaste = !showPaste; render(); } },
+        { label: testingOAuth ? 'Testando OAuth2...' : 'Testar OAuth2',
+          disabled: testingOAuth || !summary.hasServiceAccount, action: () => testOAuth() },
+        { label: showGuide ? 'Ocultar passo a passo' : 'Ver passo a passo',
+          action: () => { showGuide = !showGuide; render(); } },
+        ...(summary.hasServiceAccount ? [{ label: 'Remover JSON', danger: true, action: () => {
+          if (!window.confirm('Remover a Conta de Serviço (JSON) deste aparelho? Os serviços OAuth param até importar de novo.')) return;
+          removeGoogleCloudServiceAccount();
+          saStatusMsg = 'Conta de Serviço removida deste aparelho.';
+          eventBus.emit(EVENTS.TOAST, saStatusMsg);
+          render();
+        } }] : [])
+      ]);
+    });
+
+    rootEl.querySelector('#cfg-gc-geral-menu')?.addEventListener('click', (ev) => {
+      openGcMenu(ev.currentTarget, [
+        { label: 'Remover chave geral', danger: true, action: () => {
+          if (!window.confirm('Remover a chave geral de API? Recursos sem chave própria voltam a usar a chave Pro.')) return;
+          updateGoogleCloudConfig({ publicApiKey: '' });
+          delete keyDrafts.__general;
+          skipHarvestOnce.add('__general');
+          eventBus.emit(EVENTS.TOAST, 'Chave geral removida: recursos sem chave própria voltam a usar a chave Pro.');
+          render();
+        } }
+      ]);
+    });
+
+    rootEl.querySelectorAll('[data-gc-res-group-menu]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const group = RESOURCE_KEY_GROUPS.find((g) => g.id === btn.getAttribute('data-gc-res-group-menu'));
+        if (!group) return;
+        const metas = group.resourceIds.map((id) => googleResourceApiKeyMeta(id)).filter(Boolean);
+        openGcMenu(btn, metas.map((meta) => ({
+          label: `${meta.label}${hasGoogleResourceApiKey(meta.id) ? ' · chave própria' : ''}`,
+          action: () => { selectedResourceId = meta.id; render(); }
+        })));
+      });
+    });
+
+    async function testOAuth() {
+      testingOAuth = true;
+      saStatusMsg = 'Gerando token OAuth 2.0 (RS256) e validando no Google Cloud...';
+      render();
+      const res = await testGoogleCloudServiceAccount();
+      if (!isModalOpen()) return;
+      testingOAuth = false;
+      saStatusMsg = res.ok ? res.message : `Erro: ${res.message}`;
+      if (isTabActive('gcloud')) render();
+    }
 
     rootEl.querySelector('#cfg-gc-sa-file')?.addEventListener('change', async (ev) => {
       const inp = ev.target;
@@ -598,24 +732,6 @@ export function createGoogleCloudSettingsTab({ modal, isModalOpen, isTabActive }
         saStatusMsg = `Erro: ${res.error}`;
       }
       render();
-    });
-
-    rootEl.querySelector('#cfg-gc-sa-remove')?.addEventListener('click', () => {
-      removeGoogleCloudServiceAccount();
-      saStatusMsg = 'Conta de Serviço removida deste aparelho.';
-      eventBus.emit(EVENTS.TOAST, saStatusMsg);
-      render();
-    });
-
-    rootEl.querySelector('#cfg-gc-sa-test')?.addEventListener('click', async () => {
-      testingOAuth = true;
-      saStatusMsg = 'Gerando token OAuth 2.0 (RS256) e validando no Google Cloud...';
-      render();
-      const res = await testGoogleCloudServiceAccount();
-      if (!isModalOpen()) return;
-      testingOAuth = false;
-      saStatusMsg = res.ok ? res.message : `Erro: ${res.message}`;
-      if (isTabActive('gcloud')) render();
     });
 
     rootEl.querySelector('#cfg-tts-cloud-enabled')?.addEventListener('change', (ev) => {
@@ -683,23 +799,6 @@ export function createGoogleCloudSettingsTab({ modal, isModalOpen, isTabActive }
       render();
     });
 
-    rootEl.querySelector('#cfg-gc-pub-remove')?.addEventListener('click', () => {
-      updateGoogleCloudConfig({ publicApiKey: '' });
-      delete keyDrafts.__general;
-      skipHarvestOnce.add('__general');
-      eventBus.emit(EVENTS.TOAST, 'Chave geral removida: recursos sem chave própria voltam a usar a chave Pro.');
-      render();
-    });
-
-    rootEl.querySelectorAll('[data-gc-res-group]').forEach((detailsEl) => {
-      detailsEl.addEventListener('toggle', () => {
-        const groupId = detailsEl.getAttribute('data-gc-res-group');
-        if (!groupId) return;
-        if (detailsEl.open) openResourceGroups.add(groupId);
-        else openResourceGroups.delete(groupId);
-      });
-    });
-
     rootEl.querySelectorAll('[data-gc-res-eye]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.getAttribute('data-gc-res-eye');
@@ -733,6 +832,7 @@ export function createGoogleCloudSettingsTab({ modal, isModalOpen, isTabActive }
         const id = btn.getAttribute('data-gc-res-remove');
         const meta = googleResourceApiKeyMeta(id);
         if (!meta) return;
+        if (!window.confirm(`Remover a chave específica de ${meta.label}? Este recurso volta a usar a chave geral/Pro.`)) return;
         updateGoogleCloudConfig({ resourceApiKeys: { [id]: '' } });
         delete keyDrafts[id];
         skipHarvestOnce.add(id);
