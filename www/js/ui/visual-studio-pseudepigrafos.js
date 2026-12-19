@@ -1,5 +1,6 @@
-import { mountEbAppGate } from '../formats/ebapp.js';
+import { mountEbAppGate } from './ebapp-gate.js';
 import { loadPseudepigrafos } from '../formats/pseudepigrafos-service.js';
+import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
 
 function esc(s) {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -41,9 +42,9 @@ export function renderPseudepigrafosTab(container) {
     container.innerHTML = `<section class="vs-card"><div class="vs-card-head"><span class="vs-card-title">${esc(w.titulo_pt)}</span></div>
       <p><small>${esc(w.titulo_original || '')} · ${esc(w.lingua || '')} · fonte: Online Critical Pseudepigrapha, CC BY 4.0${w.traduzida ? ' · tradução pt-BR a partir da tradução inglesa da fonte' : ' · texto no original, sem tradução pt-BR nesta obra'}</small></p>
       ${intros}${units}
-      ${w.unidades.length > limit ? `<button type="button" class="vs-chip-btn" data-ocp-more="1">Mostrar mais (${w.unidades.length - limit} restantes)</button>` : ''}
+      ${w.unidades.length > limit ? buildAutoLoadSentinelHtml({ attrs: 'data-ocp-more="1"', text: `Carregando mais unidades (${w.unidades.length - limit} restantes)…` }) : ''}
       <button type="button" class="vs-chip-btn" data-ocp-back="1">← Todas as obras</button></section>`;
-    container.querySelector('[data-ocp-more]')?.addEventListener('click', () => { limit += 120; render(); });
+    bindAutoLoadSentinel(container, '[data-ocp-more]', () => { const y = container.scrollTop; limit += 120; render(); container.scrollTop = y; });
     container.querySelector('[data-ocp-back]')?.addEventListener('click', () => { selected = null; render(); });
   }
   return mountEbAppGate(container, 'pseudepigrafos-ocp',

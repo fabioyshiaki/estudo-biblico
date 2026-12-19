@@ -11,7 +11,7 @@
  * Toque numa barra ou banda destaca o fluxo ligado e detalha abaixo.
  */
 
-import { mountEbAppGate } from '../formats/ebapp.js';
+import { mountEbAppGate } from './ebapp-gate.js';
 import { loadSankeySecoes, clearSankeySecoesCache } from '../formats/sankey-secoes-service.js';
 import { loadPericopesPt, clearPericopesPtCache, pericopesAtVerse } from '../formats/pericopes-pt-service.js';
 import { CANON_BOOKS, getBookMeta, getChapterMaxVerse } from '../core/canon.js';

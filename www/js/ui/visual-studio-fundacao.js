@@ -9,7 +9,7 @@
  */
 import { CANON_BOOKS, getBookMeta, formatReference, getChapterMaxVerse } from '../core/canon.js';
 import { store } from '../core/store.js';
-import { mountEbAppGate } from '../formats/ebapp.js';
+import { mountEbAppGate } from './ebapp-gate.js';
 import {
   loadFundacaoSemantica, clearFundacaoSemanticaCache, searchSemantic,
   identifyCitation, arcVerseText, referenceSearchForms,
