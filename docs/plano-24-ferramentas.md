@@ -82,7 +82,7 @@ Todas as novas aplicações devem parecer **parte nativa do Go Bible**, replican
 | 21 | **Lote 6** | `41` | **Campo de Visão** (topografia e linha de visão) | Mapas e Atlas | Reusa `ElevacaoBiblica` | `[x]` | `ab05ed0` |
 | 22 | **Lote 7** | `62` | **Modo Púlpito** (apresentação no tablet + cronômetro) | Estudo / Notas → "Modo púlpito" | Não | `[aguarda aprovação visual]` | — |
 | 23 | **Lote 8** | `11` | **História Física da Leitura** (suporte/tempo/espaço) | Exegese (+ Variantes e Versões) | Sim (`MetadadosManuscritos`) | `[x]` b3b222a (19/12/2026) | MetadadosManuscritos.ebapp |
-| 24 | **Lote 8** | `10` | **Leitor de Manuscrito** (fólio + camadas + treino) | Exegese (+ Variantes e Versões) | Depende de imagens licenciadas | `[ ]` (desbloqueado 19/12/2026: download automático + cache offline, nada embutido; fonte licenciada exigida) | — |
+| 24 | **Lote 8** | `10` | **Leitor de Manuscrito** (fólio + camadas + treino) | Exegese (+ Variantes e Versões) | Depende de imagens licenciadas | `[x]` f4dd448 (19/12/2026) | MetadadosManuscritos.ebapp |
 
 ---
 
