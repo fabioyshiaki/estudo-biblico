@@ -15,6 +15,9 @@ const entriesCache = new Map();
 const passagePresenceCache = new Map();
 
 const PRESENCE_CACHE_LIMIT = 40;
+const SCHEMA_CACHE_LIMIT = 260;
+const AVAILABLE_BOOKS_CACHE_LIMIT = 260;
+const BOOK_CHAPTERS_CACHE_LIMIT = 400;
 const UNINDEXED_MAP_LIMIT = 4;
 const BOOK_INTRO_CACHE_LIMIT = 240;
 const CHAPTER_SECTIONS_CACHE_LIMIT = 120;
@@ -268,8 +271,9 @@ function detectBookIndexFromMaster(masterRows, tableName, bookCol, pkCols) {
 }
 
 async function resolveCommentarySchema(modulePath) {
-  if (schemaCache.has(modulePath)) {
-    return schemaCache.get(modulePath);
+  const cachedSchema = getLruCache(schemaCache, modulePath);
+  if (cachedSchema !== undefined) {
+    return cachedSchema;
   }
   if (schemaInFlight.has(modulePath)) {
     return schemaInFlight.get(modulePath);
@@ -376,7 +380,7 @@ async function resolveCommentarySchema(modulePath) {
       numericKeys,
       hasBookIndex
     };
-    schemaCache.set(modulePath, schema);
+    setLruCache(schemaCache, modulePath, schema, SCHEMA_CACHE_LIMIT);
     return schema;
   })();
 
@@ -656,13 +660,14 @@ export const myswordCommentaryAdapter = {
   },
 
   async getAvailableBooks(modulePath) {
-    if (availableBooksCache.has(modulePath)) {
-      return availableBooksCache.get(modulePath);
+    const cachedBooks = getLruCache(availableBooksCache, modulePath);
+    if (cachedBooks !== undefined) {
+      return cachedBooks;
     }
     const s = await resolveCommentarySchema(modulePath);
     const unindexed = await ensureUnindexedModuleMap(modulePath, s);
     if (unindexed) {
-      availableBooksCache.set(modulePath, unindexed.availableBooks);
+      setLruCache(availableBooksCache, modulePath, unindexed.availableBooks, AVAILABLE_BOOKS_CACHE_LIMIT);
       return unindexed.availableBooks;
     }
 
@@ -673,15 +678,16 @@ export const myswordCommentaryAdapter = {
     const books = (Array.isArray(res && res.rows) ? res.rows : [])
       .map((r) => toInt(getRowField(r, 'book'), 0))
       .filter((b) => b > 0);
-    availableBooksCache.set(modulePath, books);
+    setLruCache(availableBooksCache, modulePath, books, AVAILABLE_BOOKS_CACHE_LIMIT);
     return books;
   },
 
   async getChaptersForBook(modulePath, book) {
     const b = Math.max(1, toInt(book, 1));
     const cacheKey = `${modulePath}|${b}`;
-    if (bookChaptersCache.has(cacheKey)) {
-      return bookChaptersCache.get(cacheKey);
+    const cachedChaps = getLruCache(bookChaptersCache, cacheKey);
+    if (cachedChaps !== undefined) {
+      return cachedChaps;
     }
     const s = await resolveCommentarySchema(modulePath);
     const unindexed = await ensureUnindexedModuleMap(modulePath, s);
@@ -695,7 +701,7 @@ export const myswordCommentaryAdapter = {
         }
       }
       const chaps = Array.from(chSet).sort((x, y) => x - y);
-      bookChaptersCache.set(cacheKey, chaps);
+      setLruCache(bookChaptersCache, cacheKey, chaps, BOOK_CHAPTERS_CACHE_LIMIT);
       return chaps;
     }
 
@@ -706,7 +712,7 @@ export const myswordCommentaryAdapter = {
     const chaps = (Array.isArray(res && res.rows) ? res.rows : [])
       .map((r) => toInt(getRowField(r, 'chapter'), 0))
       .filter((c) => c > 0);
-    bookChaptersCache.set(cacheKey, chaps);
+    setLruCache(bookChaptersCache, cacheKey, chaps, BOOK_CHAPTERS_CACHE_LIMIT);
     return chaps;
   },
 
@@ -1284,11 +1290,8 @@ function sortPresenceMatches(list, origOrderMap) {
 
 function storePresenceCache(commentaries, book, chapter, verse, finalSorted) {
   const key = buildPresenceCacheKey(commentaries, book, chapter, verse);
-  if (passagePresenceCache.size >= PRESENCE_CACHE_LIMIT) {
-    const oldestKey = passagePresenceCache.keys().next().value;
-    if (oldestKey !== undefined) passagePresenceCache.delete(oldestKey);
-  }
-  passagePresenceCache.set(
+  setLruCache(
+    passagePresenceCache,
     key,
     finalSorted.map((it) => ({
       path: it.module.path,
@@ -1296,7 +1299,8 @@ function storePresenceCache(commentaries, book, chapter, verse, finalSorted) {
       badge: it.badge,
       shortLabel: it.shortLabel,
       label: it.label
-    }))
+    })),
+    PRESENCE_CACHE_LIMIT
   );
 }
 
@@ -1356,9 +1360,8 @@ export function getCachedCommentariesForPassage(commentaries, book, chapter, ver
   if (!list.length) return [];
   const p = normalizePassage(book, chapter, verse);
   const key = buildPresenceCacheKey(list, p.book, p.chapter, p.verse);
-  if (!passagePresenceCache.has(key)) return null;
-
-  const cached = passagePresenceCache.get(key);
+  const cached = getLruCache(passagePresenceCache, key);
+  if (cached === undefined) return null;
   const byPath = new Map(list.map((m) => [m.path, m]));
   const origOrder = new Map(list.map((m, idx) => [m.path, idx]));
 

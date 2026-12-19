@@ -159,42 +159,155 @@ function createEmptySnapshot() {
   };
 }
 
+// Persistência no IndexedDB (o mapa de 24 mil livros não cabe bem no
+// localStorage e o JSON.stringify a cada cluster travava a WebView).
+// A API síncrona em memória continua a mesma; a gravação é agrupada
+// (debounce) e a leitura antiga do localStorage migra uma única vez.
+const SPLIT_IDB_NAME = 'gobible_split_pdf_map_v1';
+const SPLIT_IDB_STORE = 'snapshot';
+let splitIdbPromise = null;
+let splitHydrationPromise = null;
+let splitSaveTimer = null;
+let splitSavePending = null;
+let splitDirtySinceHydration = false;
+
+function openSplitIdb() {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  if (splitIdbPromise) return splitIdbPromise;
+  splitIdbPromise = new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(SPLIT_IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(SPLIT_IDB_STORE)) {
+          db.createObjectStore(SPLIT_IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch (err) {
+      resolve(null);
+    }
+  });
+  return splitIdbPromise;
+}
+
+async function idbReadSnapshot() {
+  const db = await openSplitIdb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const req = db.transaction(SPLIT_IDB_STORE, 'readonly')
+        .objectStore(SPLIT_IDB_STORE).get('current');
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    } catch (err) {
+      resolve(null);
+    }
+  });
+}
+
+async function idbWriteSnapshot(snap) {
+  const db = await openSplitIdb();
+  if (!db) return false;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(SPLIT_IDB_STORE, 'readwrite');
+      tx.objectStore(SPLIT_IDB_STORE).put(snap, 'current');
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    } catch (err) {
+      resolve(false);
+    }
+  });
+}
+
+async function idbClearSnapshot() {
+  const db = await openSplitIdb();
+  if (!db) return;
+  await new Promise((resolve) => {
+    try {
+      const tx = db.transaction(SPLIT_IDB_STORE, 'readwrite');
+      tx.objectStore(SPLIT_IDB_STORE).delete('current');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch (err) {
+      resolve();
+    }
+  });
+}
+
+function normalizeSnapshot(parsed) {
+  if (!parsed || typeof parsed !== 'object') return createEmptySnapshot();
+  return {
+    ...createEmptySnapshot(),
+    ...parsed,
+    analyzedFolders: parsed.analyzedFolders && typeof parsed.analyzedFolders === 'object' ? parsed.analyzedFolders : {},
+    clusters: Array.isArray(parsed.clusters) ? parsed.clusters : [],
+    byBookId: parsed.byBookId && typeof parsed.byBookId === 'object' ? parsed.byBookId : {}
+  };
+}
+
+function ensureSplitSnapshotHydrated() {
+  if (splitHydrationPromise) return splitHydrationPromise;
+  splitHydrationPromise = (async () => {
+    const stored = await idbReadSnapshot();
+    if (stored && !splitDirtySinceHydration) {
+      memorySnapshot = normalizeSnapshot(stored);
+      notifyJobListeners();
+    }
+  })().catch(() => {});
+  return splitHydrationPromise;
+}
+
 function loadStoredSnapshot() {
   if (memorySnapshot && typeof memorySnapshot === 'object') {
     return memorySnapshot;
   }
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      memorySnapshot = createEmptySnapshot();
+    if (raw) {
+      // Migração única: lê o mapa antigo, grava no IndexedDB e só
+      // apaga o localStorage depois da gravação confirmada.
+      memorySnapshot = normalizeSnapshot(JSON.parse(raw));
+      const toMigrate = memorySnapshot;
+      idbWriteSnapshot(toMigrate).then((ok) => {
+        if (ok) {
+          try { window.localStorage.removeItem(STORAGE_KEY); } catch (err) { /* noop */ }
+        }
+      }).catch(() => {});
+      splitHydrationPromise = Promise.resolve();
       return memorySnapshot;
     }
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') {
-      memorySnapshot = createEmptySnapshot();
-      return memorySnapshot;
-    }
-    memorySnapshot = {
-      ...createEmptySnapshot(),
-      ...parsed,
-      analyzedFolders: parsed.analyzedFolders && typeof parsed.analyzedFolders === 'object' ? parsed.analyzedFolders : {},
-      clusters: Array.isArray(parsed.clusters) ? parsed.clusters : [],
-      byBookId: parsed.byBookId && typeof parsed.byBookId === 'object' ? parsed.byBookId : {}
-    };
-    return memorySnapshot;
   } catch (err) {
-    memorySnapshot = createEmptySnapshot();
-    return memorySnapshot;
+    // localStorage ilegível: segue para o IndexedDB.
   }
+  memorySnapshot = createEmptySnapshot();
+  ensureSplitSnapshotHydrated();
+  return memorySnapshot;
 }
 
 function saveStoredSnapshot(snap) {
   memorySnapshot = snap;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snap));
-  } catch (err) {
-    appLogger.warn('SPLIT_PDF', 'Falha ao salvar mapa de PDFs divididos no localStorage (mantido em memória)', err);
-  }
+  splitDirtySinceHydration = true;
+  splitSavePending = snap;
+  // Agrupa gravações do laço de clusters: uma escrita por pausa/fim,
+  // nunca um JSON.stringify do mapa inteiro a cada cluster.
+  if (splitSaveTimer !== null) return;
+  splitSaveTimer = window.setTimeout(() => {
+    splitSaveTimer = null;
+    const pending = splitSavePending;
+    splitSavePending = null;
+    if (!pending) return;
+    idbWriteSnapshot(pending).then((ok) => {
+      if (!ok) {
+        appLogger.warn('SPLIT_PDF',
+          'Falha ao salvar mapa de PDFs divididos no IndexedDB (mantido em memória)');
+      }
+    }).catch(() => {});
+  }, 800);
 }
 
 export function getSplitPdfAnalysisSnapshot() {
@@ -219,9 +332,16 @@ export function getSplitClusterById(clusterId) {
 
 export function clearSplitPdfAnalysisCache() {
   memorySnapshot = createEmptySnapshot();
+  splitDirtySinceHydration = true;
+  splitSavePending = null;
+  if (splitSaveTimer !== null) {
+    window.clearTimeout(splitSaveTimer);
+    splitSaveTimer = null;
+  }
   try {
     window.localStorage.removeItem(STORAGE_KEY);
   } catch (err) { /* noop */ }
+  idbClearSnapshot().catch(() => {});
 }
 
 export function getSplitPdfJobState() {
@@ -1270,6 +1390,7 @@ export async function ensureSplitPdfMapForBooks(candidateBooks = [], {
   }
   if (!uniqueFolders.size) return { checkedFolders: 0, clustersFound: 0, propagated: 0 };
 
+  await ensureSplitSnapshotHydrated();
   const snap = loadStoredSnapshot();
   const analyzedFolders = { ...(snap.analyzedFolders || {}) };
   const clustersList = (snap.clusters || []).slice();
@@ -1550,10 +1671,17 @@ export async function startOfflineSplitPdfPreAnalysis({
     }
   });
 
+  if (bgTask.blocked) {
+    jobState.running = false;
+    jobState.statusMsg = `Não iniciou: já há uma tarefa em segundo plano ("${bgTask.blockedByTitle}").`;
+    notifyJobListeners();
+    return false;
+  }
   activeBgTask = bgTask;
   notifyJobListeners();
 
   (async () => {
+    await ensureSplitSnapshotHydrated();
     const prevSnap = loadStoredSnapshot();
     const isFilteredRun = Boolean(String(personalFilter || '').trim() || String(searchQuery || '').trim());
     const clustersList = isFilteredRun ? (prevSnap.clusters || []).slice() : [];

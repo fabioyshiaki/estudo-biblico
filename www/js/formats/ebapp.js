@@ -70,7 +70,54 @@ export function ebappMissingMessage(id) {
 }
 
 const pathCache = new Map();
+// LRU com teto de entradas e de bytes estimados: partituras e módulos
+// grandes não podem acumular na WebView até derrubar o aplicativo.
+// O despejado é relido do módulo quando pedido de novo.
 const dataCache = new Map();
+const DATA_CACHE_MAX_ENTRIES = 40;
+const DATA_CACHE_MAX_BYTES = 25 * 1024 * 1024;
+let dataCacheBytes = 0;
+
+function dataCacheGet(cacheKey) {
+  const entry = dataCache.get(cacheKey);
+  if (!entry) return undefined;
+  dataCache.delete(cacheKey);
+  dataCache.set(cacheKey, entry);
+  return entry.value;
+}
+
+function dataCacheSet(cacheKey, value, bytesEstimate) {
+  const bytes = Math.max(0, Number(bytesEstimate) || 0);
+  const previous = dataCache.get(cacheKey);
+  if (previous) {
+    dataCacheBytes -= previous.bytes;
+    dataCache.delete(cacheKey);
+  }
+  dataCache.set(cacheKey, { value, bytes });
+  dataCacheBytes += bytes;
+  while (dataCache.size > 1
+      && (dataCache.size > DATA_CACHE_MAX_ENTRIES
+        || dataCacheBytes > DATA_CACHE_MAX_BYTES)) {
+    const oldestKey = dataCache.keys().next().value;
+    if (oldestKey === undefined || oldestKey === cacheKey) break;
+    dataCacheBytes -= dataCache.get(oldestKey).bytes;
+    dataCache.delete(oldestKey);
+  }
+}
+
+function dataCacheClear(id = '') {
+  if (!id) {
+    dataCache.clear();
+    dataCacheBytes = 0;
+    return;
+  }
+  [...dataCache.keys()].forEach((k) => {
+    if (k.startsWith(`${id}:`)) {
+      dataCacheBytes -= dataCache.get(k).bytes;
+      dataCache.delete(k);
+    }
+  });
+}
 
 function rowField(row, name) {
   if (!row || typeof row !== 'object') return '';
@@ -135,19 +182,23 @@ async function organizeDownloadsOnce() {
   } catch (err) { /* sem permissão de arquivos: segue para o aviso honesto */ }
 }
 
-async function listAllModules() {
-  let modules = [];
-  try {
-    const res = await nativeBridge.listModules('application');
-    modules = res && Array.isArray(res.modules) ? res.modules : [];
-  } catch (err) { modules = []; }
-  try {
-    const res = await nativeBridge.listModules();
-    const all = res && Array.isArray(res.modules) ? res.modules : [];
-    const seen = new Set(modules.map((m) => String((m && m.path) || '')));
-    all.forEach((m) => { if (!seen.has(String((m && m.path) || ''))) modules.push(m); });
-  } catch (err) { /* mantém o que já veio */ }
-  return modules;
+let listModulesInFlight = null;
+function listAllModules() {
+  // Uma listagem por vez para todos os chamadores simultâneos; só a
+  // lista de aplicações (a lista geral trazia centenas de módulos e
+  // ainda disparava sincronizações de comentário/dicionário).
+  if (listModulesInFlight) return listModulesInFlight;
+  listModulesInFlight = (async () => {
+    try {
+      const res = await nativeBridge.listModules('application');
+      return res && Array.isArray(res.modules) ? res.modules : [];
+    } catch (err) {
+      return [];
+    } finally {
+      listModulesInFlight = null;
+    }
+  })();
+  return listModulesInFlight;
 }
 
 export async function findEbAppPath(id) {
@@ -215,7 +266,8 @@ export async function isEbAppInstalled(id) {
 /** Lê um JSON guardado em EbDados (chave, parte, dados) do módulo. */
 export async function loadEbAppJson(id, key = 'dados') {
   const cacheKey = `${id}:${key}`;
-  if (dataCache.has(cacheKey)) return dataCache.get(cacheKey);
+  const cached = dataCacheGet(cacheKey);
+  if (cached !== undefined) return cached;
   const path = await findEbAppPath(id);
   let res;
   try {
@@ -247,26 +299,24 @@ export async function loadEbAppJson(id, key = 'dados') {
     // danificado. Devolve como texto; dado de recurso continua JSON.
     if (key === 'manifesto' && text.trim()) {
       parsed = { texto: text };
-      dataCache.set(cacheKey, parsed);
+      dataCacheSet(cacheKey, parsed, text.length);
       return parsed;
     }
     const spec = EBAPP_SPECS[id] || {};
     throw new Error(`O módulo ${spec.fileName || id} está danificado (dados ilegíveis). Baixe o arquivo de novo na conversa e substitua o da pasta de Aplicações.`);
   }
-  dataCache.set(cacheKey, parsed);
+  dataCacheSet(cacheKey, parsed, text.length);
   return parsed;
 }
 
 export function clearEbAppCache(id = '') {
   if (!id) {
     pathCache.clear();
-    dataCache.clear();
+    dataCacheClear();
     return;
   }
   pathCache.delete(id);
-  [...dataCache.keys()].forEach((k) => {
-    if (k.startsWith(`${id}:`)) dataCache.delete(k);
-  });
+  dataCacheClear(id);
 }
 
 /**

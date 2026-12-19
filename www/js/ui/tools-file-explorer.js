@@ -37,8 +37,29 @@ const QUICK_BOOKMARKS = Object.freeze([
   { id: 'exports', label: 'Exportações', path: '/storage/emulated/0/EstudoBiblico/Exportacoes' }
 ]);
 
+// Miniaturas com teto LRU: navegar por pastas com milhares de livros
+// não acumula prévia de todos na memória da WebView.
 const previewCache = new Map();
+const PREVIEW_CACHE_LIMIT = 120;
 const previewInFlight = new Map();
+
+function previewCacheGet(key) {
+  if (!previewCache.has(key)) return undefined;
+  const value = previewCache.get(key);
+  previewCache.delete(key);
+  previewCache.set(key, value);
+  return value;
+}
+
+function previewCacheSet(key, value) {
+  if (previewCache.has(key)) previewCache.delete(key);
+  previewCache.set(key, value);
+  while (previewCache.size > PREVIEW_CACHE_LIMIT) {
+    const oldestKey = previewCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    previewCache.delete(oldestKey);
+  }
+}
 
 function escapeHtml(str) {
   return String(str || '')
@@ -977,8 +998,9 @@ export function ensureFileExplorerStyles() {
 
 function requestDocumentPreview(path, maxWidth = 260) {
   const key = `${path}::${maxWidth}`;
-  if (previewCache.has(key)) {
-    return Promise.resolve(previewCache.get(key));
+  const cachedPreview = previewCacheGet(key);
+  if (cachedPreview !== undefined) {
+    return Promise.resolve(cachedPreview);
   }
   if (previewInFlight.has(key)) {
     return previewInFlight.get(key);
@@ -986,7 +1008,7 @@ function requestDocumentPreview(path, maxWidth = 260) {
   const promise = nativeBridge.fmGetDocumentPreview(path, maxWidth)
     .then((res) => {
       if (res && res.ok) {
-        previewCache.set(key, res);
+        previewCacheSet(key, res);
       }
       return res || null;
     })
@@ -1310,7 +1332,7 @@ export function createToolsFileExplorer({
           ${items.map((e) => {
             const isSel = pane.selected.has(e.path);
             const isDoc = !e.isDirectory && (e.isPdf || e.isEpub);
-            const prev = isDoc ? previewCache.get(`${e.path}::260`) : null;
+            const prev = isDoc ? previewCacheGet(`${e.path}::260`) : null;
             const titleText = (prev && prev.title) || e.name;
             const subParts = [];
             if (e.isDirectory) {
@@ -1353,7 +1375,7 @@ export function createToolsFileExplorer({
         ${items.map((e) => {
           const isSel = pane.selected.has(e.path);
           const isDoc = !e.isDirectory && (e.isPdf || e.isEpub);
-          const prev = isDoc ? previewCache.get(`${e.path}::260`) : null;
+          const prev = isDoc ? previewCacheGet(`${e.path}::260`) : null;
           const titleText = (prev && prev.title) || e.name;
           const metaParts = e.isDirectory
             ? [`${e.itemCount || 0} ${(e.itemCount || 0) === 1 ? 'item' : 'itens'}`, formatDateBr(e.lastModified)]
@@ -1753,7 +1775,7 @@ export function createToolsFileExplorer({
     root.appendChild(el);
     activePaneId = paneId;
 
-    const prev = previewCache.get(`${entry.path}::260`) || null;
+    const prev = previewCacheGet(`${entry.path}::260`) || null;
     const book = {
       path: entry.path,
       format: entry.isEpub ? 'epub' : 'pdf',
@@ -2519,6 +2541,8 @@ export function createToolsFileExplorer({
     },
     destroy() {
       destroyed = true;
+      previewCache.clear();
+      previewInFlight.clear();
       closeReaderOverlay();
       clearDeleteArm();
       document.removeEventListener('visibilitychange', onVisibilityChange);

@@ -6,7 +6,70 @@ const IDB_STORE = 'images';
 const SQLITE_HEX_CHUNK = 250000;
 
 let idbPromise = null;
+// LRU com teto de entradas e de tamanho: data URL de imagem é texto
+// grande; sem teto, navegar por muitas capas estourava a WebView.
 const memoryUrlCache = new Map();
+const MEMORY_URL_MAX_ENTRIES = 80;
+const MEMORY_URL_MAX_CHARS = 20 * 1024 * 1024;
+let memoryUrlChars = 0;
+
+function memoryUrlGet(key) {
+  if (!memoryUrlCache.has(key)) return undefined;
+  const url = memoryUrlCache.get(key);
+  memoryUrlCache.delete(key);
+  memoryUrlSet(key, url);
+  return url;
+}
+
+function memoryUrlEvictOldest() {
+  const oldestKey = memoryUrlCache.keys().next().value;
+  if (oldestKey === undefined) return false;
+  const url = memoryUrlCache.get(oldestKey);
+  memoryUrlChars -= String(url || '').length;
+  memoryUrlCache.delete(oldestKey);
+  if (typeof url === 'string' && url.startsWith('blob:')
+      && typeof URL !== 'undefined' && URL.revokeObjectURL) {
+    try { URL.revokeObjectURL(url); } catch (err) { /* noop */ }
+  }
+  return true;
+}
+
+function memoryUrlSet(key, url) {
+  const value = String(url || '');
+  if (!value) return;
+  if (memoryUrlCache.has(key)) {
+    memoryUrlChars -= String(memoryUrlCache.get(key) || '').length;
+    memoryUrlCache.delete(key);
+  }
+  memoryUrlSet(key, value);
+  memoryUrlChars += value.length;
+  while (memoryUrlCache.size > 1
+      && (memoryUrlCache.size > MEMORY_URL_MAX_ENTRIES
+        || memoryUrlChars > MEMORY_URL_MAX_CHARS)) {
+    if (!memoryUrlEvictOldest()) break;
+  }
+}
+
+function memoryUrlClear(modulePath = '') {
+  if (!modulePath) {
+    while (memoryUrlCache.size) {
+      if (!memoryUrlEvictOldest()) break;
+    }
+    memoryUrlChars = 0;
+    return;
+  }
+  [...memoryUrlCache.keys()].forEach((k) => {
+    if (k.includes(modulePath)) {
+      const url = memoryUrlCache.get(k);
+      memoryUrlChars -= String(url || '').length;
+      memoryUrlCache.delete(k);
+      if (typeof url === 'string' && url.startsWith('blob:')
+          && typeof URL !== 'undefined' && URL.revokeObjectURL) {
+        try { URL.revokeObjectURL(url); } catch (err) { /* noop */ }
+      }
+    }
+  });
+}
 const schemaCache = new Map();
 const dataIndexCache = new Map();
 
@@ -384,8 +447,9 @@ async function fetchAndCacheExternalImage(rawUrl) {
   if (!downloadUrl) return { url: '', error: '' };
 
   const cacheKey = `ext::${downloadUrl}`;
-  if (memoryUrlCache.has(cacheKey)) {
-    return { url: memoryUrlCache.get(cacheKey), error: '' };
+  const cachedUrl = memoryUrlGet(cacheKey);
+  if (cachedUrl !== undefined) {
+    return { url: cachedUrl, error: '' };
   }
 
   // 1. Verifica cache salvo no dispositivo (IndexedDB)
@@ -398,7 +462,7 @@ async function fetchAndCacheExternalImage(rawUrl) {
       url = await blobToDataUrl(saved.blob);
     }
     if (url) {
-      memoryUrlCache.set(cacheKey, url);
+      memoryUrlSet(cacheKey, url);
       return { url, error: '' };
     }
   }
@@ -412,7 +476,7 @@ async function fetchAndCacheExternalImage(rawUrl) {
         const dataUrl = await blobToDataUrl(blob);
         if (dataUrl) {
           await writeIdbDataUrl(cacheKey, dataUrl);
-          memoryUrlCache.set(cacheKey, dataUrl);
+          memoryUrlSet(cacheKey, dataUrl);
           return { url: dataUrl, error: '' };
         }
       }
@@ -439,8 +503,9 @@ export async function resolveDictionaryImageUrl(modulePath, rawSrc, options = {}
 
   const baseName = src.split('/').pop().trim();
   const memKey = `mod::${modulePath}::${baseName.toLowerCase()}`;
-  if (memoryUrlCache.has(memKey)) {
-    return { url: memoryUrlCache.get(memKey), error: '' };
+  const cachedMemUrl = memoryUrlGet(memKey);
+  if (cachedMemUrl !== undefined) {
+    return { url: cachedMemUrl, error: '' };
   }
 
   let lastError = '';
@@ -472,7 +537,7 @@ export async function resolveDictionaryImageUrl(modulePath, rawSrc, options = {}
         try {
           const direct = await readEmbeddedImageDataUrl(modulePath, schema, candidate);
           if (direct.url) {
-            memoryUrlCache.set(memKey, direct.url);
+            memoryUrlSet(memKey, direct.url);
             return { url: direct.url, error: '' };
           }
           if (direct.error) lastError = direct.error;
@@ -487,15 +552,16 @@ export async function resolveDictionaryImageUrl(modulePath, rawSrc, options = {}
         const rescuedId = findRescuedDataId(baseName, idxInfo, options.contextRaw || '');
         if (rescuedId && rescuedId.toLowerCase() !== baseName.toLowerCase()) {
           const rescuedKey = `mod::${modulePath}::${rescuedId.toLowerCase()}`;
-          if (memoryUrlCache.has(rescuedKey)) {
-            const cached = memoryUrlCache.get(rescuedKey);
-            memoryUrlCache.set(memKey, cached);
+          const rescuedCached = memoryUrlGet(rescuedKey);
+          if (rescuedCached !== undefined) {
+            const cached = rescuedCached;
+            memoryUrlSet(memKey, cached);
             return { url: cached, error: '' };
           }
           const rescued = await readEmbeddedImageDataUrl(modulePath, schema, rescuedId);
           if (rescued.url) {
-            memoryUrlCache.set(rescuedKey, rescued.url);
-            memoryUrlCache.set(memKey, rescued.url);
+            memoryUrlSet(rescuedKey, rescued.url);
+            memoryUrlSet(memKey, rescued.url);
             return { url: rescued.url, error: '' };
           }
           if (rescued.error) lastError = rescued.error;
@@ -512,7 +578,7 @@ export async function resolveDictionaryImageUrl(modulePath, rawSrc, options = {}
   if (options.fallbackUrl) {
     const ext = await fetchAndCacheExternalImage(options.fallbackUrl);
     if (ext.url) {
-      memoryUrlCache.set(memKey, ext.url);
+      memoryUrlSet(memKey, ext.url);
       return ext;
     }
   }
@@ -524,8 +590,10 @@ export function clearMediaIndexCache(modulePath) {
   if (modulePath) {
     schemaCache.delete(modulePath);
     dataIndexCache.delete(modulePath);
+    memoryUrlClear(modulePath);
   } else {
     schemaCache.clear();
     dataIndexCache.clear();
+    memoryUrlClear();
   }
 }
