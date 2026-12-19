@@ -66,7 +66,7 @@ Todas as novas aplicações devem parecer **parte nativa do Go Bible**, replican
 | 5 | **Lote 2** | `12` | **Sintaxe e Pontuação** (sensível a variante/pontuação) | Exegese (+ Frase e Discurso) | Não | `[x]` | `07e4b66` |
 | 6 | **Lote 2** | `20` | **Estrutura Retórica** (quiasmo/paralelismo/inclusio) | Estúdio Visual (+ Frase e Discurso) | Não | `[x]` | `e9ef801` |
 | 7 | **Lote 2** | `22` | **Mapa de Argumento** (progressão do livro + roteiro) | Estúdio Visual | Não | `[x]` | `2e6d96f` |
-| 8 | **Lote 3** | `6` | **Variantes e Impacto** (ranking exegético) | Exegese (+ ⋮ do versículo) | Não | `[ ]` | — |
+| 8 | **Lote 3** | `6` | **Variantes e Impacto** (ranking exegético) | Exegese (+ ⋮ do versículo) | Não | `[x]` | `31eb213` |
 | 9 | **Lote 3** | `9` | **Biografia da Palavra** (controlada por ocorrências) | Exegese (+ Texto Original → palavra) | Não | `[ ]` | — |
 | 10 | **Lote 3** | `23` | **Perguntas de Tradução** (evidência primeiro + Estudo) | Exegese (+ ⋮ do versículo) | Não | `[ ]` | — |
 | 11 | **Lote 4** | `24` | **Rede da Catena** (patrística × versículo × século) | Estúdio Visual (+ ⋮ do versículo) | Não | `[ ]` | — |
