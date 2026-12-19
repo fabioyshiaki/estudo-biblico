@@ -143,7 +143,7 @@ export function ensureVisualNumqStyles() {
       text-overflow: ellipsis;
     }
     .vs-q-dot { display: inline-block; width: 9px; height: 9px; border-radius: 999px; flex-shrink: 0; }
-    .vs-q-list { display: flex; flex-direction: column; gap: 7px; max-height: 360px; overflow-y: auto; }
+    .vs-q-list { display: flex; flex-direction: column; gap: 7px; }
     .vs-q-item {
       display: flex;
       flex-direction: column;

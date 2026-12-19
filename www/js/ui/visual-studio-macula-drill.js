@@ -33,12 +33,9 @@ const DRILL_CSS = `
 }
 
 .vs-mac-chart-scroll {
-  max-height: clamp(250px, 52dvh, 520px);
-  overflow-y: auto;
+  /* EE-6: sem rolagem vertical interna — o conteúdo flui na
+     rolagem única do corpo do Estúdio Visual. */
   overflow-x: hidden;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-  touch-action: pan-y;
   padding-right: 6px;
   display: flex;
   flex-direction: column;
@@ -49,9 +46,6 @@ const DRILL_CSS = `
   flex: 0 0 auto;
 }
 
-.vs-mac-chart-scroll--compact {
-  max-height: clamp(210px, 38dvh, 360px);
-}
 
 .vs-mac-bar-btn {
   flex: 0 0 auto;

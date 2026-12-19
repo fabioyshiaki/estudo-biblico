@@ -116,8 +116,6 @@ export function ensureVisualArcsStyles() {
       display: flex;
       flex-direction: column;
       gap: 5px;
-      max-height: 310px;
-      overflow-y: auto;
       padding-right: 2px;
     }
     .vs-arc-bar-row {
@@ -209,7 +207,7 @@ export function ensureVisualArcsStyles() {
       grid-template-columns: 1fr 1fr;
       gap: 6px;
     }
-    .vs-arc-conn-list { display: flex; flex-direction: column; gap: 6px; max-height: 360px; overflow-y: auto; }
+    .vs-arc-conn-list { display: flex; flex-direction: column; gap: 6px; }
     .vs-arc-conn-row {
       display: flex;
       align-items: center;
@@ -241,8 +239,6 @@ export function ensureVisualArcsStyles() {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
       gap: 5px;
-      max-height: 195px;
-      overflow-y: auto;
       padding-right: 2px;
     }
     .vs-arc-ch-btn {

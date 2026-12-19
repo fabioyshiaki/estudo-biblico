@@ -670,7 +670,7 @@ export function renderAtlasTab(containerEl, {
             </div>
           `}
 
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:9px;max-height:440px;overflow-y:auto;">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:9px;">
             ${filtered.slice(0, 140).map((p) => {
               const cat = catMap.get(p.category) || GEO_CATEGORIES[1];
               const bookList = Array.from(p.books).slice(0, 5).map((b) => getBookShortAbbr(b)).join(', ');
