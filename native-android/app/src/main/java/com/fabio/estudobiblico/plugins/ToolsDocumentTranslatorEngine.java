@@ -10,6 +10,7 @@ import android.os.ParcelFileDescriptor;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
+import com.tom_roush.pdfbox.io.MemoryUsageSetting;
 import com.tom_roush.pdfbox.pdmodel.PDDocument;
 import com.tom_roush.pdfbox.text.PDFTextStripper;
 
@@ -370,7 +371,7 @@ public final class ToolsDocumentTranslatorEngine {
     private static PdfExtractBundle extractPdfIntoChapters(File pdfFile, int reqStart, int reqEnd) throws Exception {
         PdfExtractBundle bundle = new PdfExtractBundle();
 
-        try (PDDocument doc = PDDocument.load(pdfFile)) {
+        try (PDDocument doc = PDDocument.load(pdfFile, MemoryUsageSetting.setupTempFileOnly())) {
             int totalPages = doc.getNumberOfPages();
             bundle.totalPages = totalPages;
             if (totalPages <= 0) return bundle;

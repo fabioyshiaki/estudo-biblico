@@ -8,6 +8,7 @@ import android.database.sqlite.SQLiteDatabase;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
+import com.tom_roush.pdfbox.io.MemoryUsageSetting;
 import com.tom_roush.pdfbox.pdmodel.PDDocument;
 import com.tom_roush.pdfbox.text.PDFTextStripper;
 
@@ -331,7 +332,7 @@ public final class ToolsMySwordBuilderEngine {
     ) throws Exception {
         ensurePdfBoxReady(ctx);
 
-        try (PDDocument doc = PDDocument.load(pdfFile)) {
+        try (PDDocument doc = PDDocument.load(pdfFile, MemoryUsageSetting.setupTempFileOnly())) {
             int totalPages = doc.getNumberOfPages();
             if (totalPages <= 0) {
                 throw new IllegalStateException("Este PDF não possui páginas legíveis.");
