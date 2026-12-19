@@ -46,6 +46,7 @@ import {
 import { mountMaculaVersePanel } from './macula-verse-panel.js';
 import { mountXrefPanel } from './xref-modal.js';
 import { mountExegesisConstructionsView } from './exegesis-constructions-view.js';
+import { mountExegesisConnectivesView } from './exegesis-connectives-view.js';
 import { mountExegesisNotesApp } from './exegesis-notes-app.js';
 import { mountExegesisStudyEditor } from './exegesis-study-editor.js';
 import { openLocationPickerModal } from './nav-modal.js';
@@ -70,7 +71,7 @@ const EXEGESIS_LOCAL_MEM_KEY = 'estudo_biblico_exegesis_mem_v3';
 const LOCAL_SIMPLE_NOTES_KEY = 'estudo_biblico_exegesis_simple_notes_v1';
 const VALID_RESOURCES = new Set([
   'macula', 'fontes-originais', 'renderizacoes',
-  'frase-discurso', 'construcoes-gramaticais',
+  'frase-discurso', 'construcoes-gramaticais', 'conectivos',
   'variantes-versoes', 'referencias', 'notes', 'study'
 ]);
 // Design 1 (16/12/2026): Texto Original dividido em aplicações;
@@ -104,6 +105,7 @@ const RESOURCE_TABS = Object.freeze([
   { id: 'renderizacoes', label: 'Renderizações' },
   { id: 'frase-discurso', label: 'Frase e Discurso' },
   { id: 'construcoes-gramaticais', label: 'Construções Gramaticais' },
+  { id: 'conectivos', label: 'Conectivos' },
   { id: 'variantes-versoes', label: 'Variantes e Versões' },
   { id: 'referencias', label: 'Referências' },
   { id: 'notes', label: 'Notas' },
@@ -527,7 +529,7 @@ export function openExegesisModal({
       ? primaryCtrl.getTopbarInfo()
       : {};
     if (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias'
-      || exgState.activeResource === 'construcoes-gramaticais') {
+      || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos')) {
       return formatCompactRef(exgState.book, exgState.chapter, exgState.verse);
     }
     if (exgState.activeResource === 'notes') {
@@ -560,7 +562,7 @@ export function openExegesisModal({
       showPrevNext: false,
       secondaryLabel: getSecondaryBoxLabel(),
       secondaryTitle: (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias'
-        || exgState.activeResource === 'construcoes-gramaticais')
+        || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos'))
         ? 'Escolher Livro, Capítulo e Versículo'
         : `Opções de ${resLbl}`,
       secondaryActive: activeDropdown === 'secondary',
@@ -612,6 +614,7 @@ export function openExegesisModal({
       renderizacoes: refShort,
       'frase-discurso': refShort,
       'construcoes-gramaticais': refShort,
+      conectivos: refShort,
       'variantes-versoes': refShort,
       referencias: refShort,
       notes: 'Bloco de Notas',
@@ -657,7 +660,7 @@ export function openExegesisModal({
     const anchorEl = document.getElementById('btn-ws-top-secondary');
 
     if (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias'
-      || exgState.activeResource === 'construcoes-gramaticais') {
+      || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos')) {
       closeDropdowns();
       openNativeLocationPicker();
       return;
@@ -1086,6 +1089,12 @@ export function openExegesisModal({
           saveMem();
           mountPrimaryApp();
           syncUnifiedTopbar();
+        },
+        onOpenConnectives: () => {
+          exgState.activeResource = 'conectivos';
+          saveMem();
+          mountPrimaryApp();
+          syncUnifiedTopbar();
         }
       });
       return;
@@ -1101,6 +1110,25 @@ export function openExegesisModal({
         initialWord: macSharedState.selectedToken,
         // Referência abre na Bíblia pela regra do painel, sem popup,
         // e o versículo compartilhado acompanha.
+        onNavigateVerse: (parsed) => {
+          if (!parsed || !parsed.book) return;
+          exgState.book = Number(parsed.book) || exgState.book;
+          exgState.chapter = Number(parsed.chapter) || 1;
+          exgState.verse = Number(parsed.verse) || 1;
+          saveMem();
+          syncUnifiedTopbar();
+          openBibleResource(parsed);
+        }
+      });
+      return;
+    }
+
+    if (resId === 'conectivos') {
+      primaryCtrl = mountExegesisConnectivesView({
+        containerEl: primaryPaneEl,
+        book: exgState.book,
+        chapter: exgState.chapter,
+        verse: exgState.verse,
         onNavigateVerse: (parsed) => {
           if (!parsed || !parsed.book) return;
           exgState.book = Number(parsed.book) || exgState.book;

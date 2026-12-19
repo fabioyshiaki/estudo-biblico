@@ -1607,6 +1607,7 @@ export function openMaculaVersePanel({
   onAskAiWithGrounding = null,
   onOpenInboxSetup = null,
   onOpenConstructions = null, // inspetor -> Construções Gramaticais (Item 17)
+  onOpenConnectives = null,   // Frase e Discurso -> Laboratório de Conectivos (Item 18)
   sharedState = null          // { selectedTokenIdx, selectedToken } compartilhado entre as aplicações
 } = {}) {
   const isEmbedded = Boolean(hostEl);
@@ -3682,6 +3683,7 @@ export function openMaculaVersePanel({
             ${hasAnyDb && !isEmbedded && !isRetoricaActive ? `
               <button type="button" class="mac-btn${showTrDrawer ? ' mac-btn--ok' : ''}" id="mac-btn-toggle-tr" title="Traduzir e alternar exibição (PT-BR / Ambos / Original)">Traduzir PT-BR</button>
             ` : ''}
+            ${activeFunction === 'frase' && typeof onOpenConnectives === 'function' ? '<button type="button" class="mac-btn" id="mac-btn-connectives">Analisar conectivos</button>' : ''}
             ${activeSourceId === 'clear_bible' && isNT && hasClearBible ? `
               <button type="button" class="mac-btn${activeEdition === 'SBLGNT' ? ' mac-btn--primary' : ''}" data-mac-ed="SBLGNT">SBLGNT</button>
               <button type="button" class="mac-btn${activeEdition === 'N1904' ? ' mac-btn--primary' : ''}" data-mac-ed="N1904">N1904</button>
@@ -4113,6 +4115,9 @@ export function openMaculaVersePanel({
     });
     backdrop.querySelector('#mac-btn-synonyms')?.addEventListener('click', () => {
       if (curTok && curTok.lemma) loadSynonymsFor(curTok.lemma);
+    });
+    backdrop.querySelector('#mac-btn-connectives')?.addEventListener('click', () => {
+      if (typeof onOpenConnectives === 'function') onOpenConnectives();
     });
     backdrop.querySelector('#mac-btn-constructions')?.addEventListener('click', () => {
       if (!curTok || typeof onOpenConstructions !== 'function') return;
