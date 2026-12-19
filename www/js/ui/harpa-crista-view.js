@@ -430,6 +430,58 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
     }
   }
 
+  // H5A: acompanhamento offline quando a cifra é texto.
+  async function renderChordAccompaniment(zone, hymn, cifraHtml) {
+    if (!zone) return;
+    try {
+      const { parseHarpaChordsFromHtml, chordsToHarpaScoreV2 } =
+        await import('../formats/harpa-chord-engine.js');
+      const parsed = parseHarpaChordsFromHtml(cifraHtml);
+      if (!parsed.available) {
+        zone.innerHTML = `<p class="harpa-muted">${parsed.reason === 'cifra_em_imagem'
+          ? 'A cifra deste hino está como imagem no arquivo, então não dá para gerar o acompanhamento offline sem inventar acorde. A leitura da partitura continua na aba Partitura.'
+          : 'Não achei acordes suficientes em texto nesta cifra para gerar o acompanhamento.'}</p>`;
+        return;
+      }
+      let compasso = viewState.chordCompasso || '4/4';
+      const draw = () => {
+        zone.innerHTML = `
+          <p class="harpa-muted">${parsed.chords.length} acordes lidos da cifra
+          (${esc(parsed.chords.slice(0, 12).map((c) => c.token).join(' · '))}${parsed.chords.length > 12 ? '…' : ''}).
+          O acompanhamento é harmônico (baixo e vozes do acorde), não a melodia da partitura.</p>
+          <div class="harpa-player-row"><span class="harpa-row-label">Compasso</span>
+            ${['4/4', '3/4', '6/8'].map((c) => `<button type="button" class="harpa-pill${compasso === c ? ' is-active' : ''}" data-chord-compasso="${c}">${c}</button>`).join('')}
+          </div>
+          <div class="harpa-player-row">
+            <button type="button" class="harpa-btn is-primary" data-chord-play="1">Tocar acompanhamento das cifras (offline)</button>
+          </div>
+          <div data-chord-player></div>`;
+        zone.querySelectorAll('[data-chord-compasso]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            compasso = btn.dataset.chordCompasso;
+            viewState.chordCompasso = compasso;
+            draw();
+          });
+        });
+        zone.querySelector('[data-chord-play]')?.addEventListener('click', () => {
+          const score = chordsToHarpaScoreV2(parsed.chords, {
+            numero: hymn.n,
+            compasso,
+            andamento: viewState.andamento || 78
+          });
+          const playerZone = zone.querySelector('[data-chord-player]');
+          if (score && playerZone) {
+            renderPlayer(playerZone, hymn, [], score, null);
+            startPlaying(playerZone, hymn, score);
+          }
+        });
+      };
+      draw();
+    } catch (err) {
+      zone.innerHTML = `<p class="harpa-muted">Não foi possível preparar o acompanhamento: ${esc(err && err.message ? err.message : err)}</p>`;
+    }
+  }
+
   async function renderCifras(tabBody, hymn, mySeq, force = false) {
     tabBody.innerHTML = '<section class="harpa-card"><p class="harpa-muted">Procurando as cifras no tablet…</p></section>';
     const diag = await findHarpaCifrada(force).catch(() => ({ path: '', searched: [], candidates: [] }));
@@ -467,7 +519,13 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
         </section>`;
       return;
     }
-    tabBody.innerHTML = `<section class="harpa-card harpa-cifra">${cifra.html}</section>`;
+    tabBody.innerHTML = `
+      <section class="harpa-card">
+        <div class="harpa-card-title">Acompanhamento das cifras</div>
+        <div id="harpa-chord-zone"><p class="harpa-muted">Conferindo se a cifra está em texto…</p></div>
+      </section>
+      <section class="harpa-card harpa-cifra">${cifra.html}</section>`;
+    renderChordAccompaniment(tabBody.querySelector('#harpa-chord-zone'), hymn, cifra.html);
     // Imagem do hino cifrado guardada dentro do .bok: resolve pelo
     // mesmo caminho das imagens de dicionário/comentário.
     const imgs = Array.from(tabBody.querySelectorAll('img[data-dct-img-src]'));
@@ -631,8 +689,26 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
         </div>
         <div class="harpa-player-row">
           <button type="button" class="harpa-btn is-primary" data-harpa-read="1">Ler partitura com IA e tocar</button>
+          <button type="button" class="harpa-btn" data-harpa-chords="1">Tocar acompanhamento das cifras (offline)</button>
         </div>
+        <div data-harpa-chord-zone></div>
         <p class="harpa-muted" data-harpa-player-msg></p>`;
+      zone.querySelector('[data-harpa-chords]')?.addEventListener('click', async (ev) => {
+        const btn = ev.currentTarget;
+        btn.disabled = true;
+        btn.textContent = 'Procurando a cifra deste hino…';
+        const cifra = await loadHarpaCifra(hymn.n).catch(() => null);
+        btn.disabled = false;
+        btn.textContent = 'Tocar acompanhamento das cifras (offline)';
+        const chordZone = zone.querySelector('[data-harpa-chord-zone]');
+        if (!cifra || !cifra.html) {
+          if (chordZone) {
+            chordZone.innerHTML = `<p class="harpa-muted">Sem cifra deste hino no arquivo${cifra && cifra.error ? ` — motivo: ${esc(cifra.error)}` : ''}. Veja a aba Cifras.</p>`;
+          }
+          return;
+        }
+        renderChordAccompaniment(chordZone, hymn, cifra.html);
+      });
       zone.querySelectorAll('[data-harpa-read-mode]').forEach((pill) => {
         pill.addEventListener('click', () => {
           viewState.readMode = pill.dataset.harpaReadMode;
@@ -659,9 +735,20 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
           msg.querySelector('[data-harpa-read-cancel]')?.addEventListener('click', () => controller.abort());
         }
         try {
+          let cifraAcordes = null;
+          try {
+            const cifra = await loadHarpaCifra(hymn.n).catch(() => null);
+            if (cifra && cifra.html) {
+              const { parseHarpaChordsFromHtml } =
+                await import('../formats/harpa-chord-engine.js');
+              const parsed = parseHarpaChordsFromHtml(cifra.html);
+              if (parsed.available) cifraAcordes = parsed.chords.map((c) => c.token);
+            }
+          } catch (err) { /* sem cifra em texto: validação segue sem cruzar */ }
           const newScore = await readHarpaScoreBySystems(hymn.n, hymn.titulo, imagens, {
             modo: viewState.readMode === 'completo' ? 'completo' : 'rapido',
             letraBlocos,
+            cifraAcordes,
             signal: controller.signal,
             onStage: (txt) => { stageText = txt; tick(); }
           });
