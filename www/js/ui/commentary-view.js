@@ -414,7 +414,16 @@ async function mountCatenaSection(rootEl, book, chapter, verse) {
   rootEl.appendChild(host);
   const refPt = formatReference(book, chapter, verse);
   let offset = 0; let total = 0; const shown = [];
-  async function renderPage() {
+  // Fabio, 19/12/2026: "+ N autores" expande a lista completa ali mesmo,
+  // sem rolar a página; o estado sobrevive às páginas seguintes da catena.
+  let autoresExpandidos = false;
+  let paginaEmAndamento = null;
+  function renderPage() {
+    if (paginaEmAndamento) return paginaEmAndamento;
+    paginaEmAndamento = renderPageInner().finally(() => { paginaEmAndamento = null; });
+    return paginaEmAndamento;
+  }
+  async function renderPageInner() {
     try {
       const page = await getCatenaPage(book, chapter, verse, offset);
       total = page.total; shown.push(...page.items); offset += page.items.length;
@@ -437,9 +446,19 @@ async function mountCatenaSection(rootEl, book, chapter, verse) {
       // Rodada 3, proposta 2: comentário primeiro; catena resumida com
       // autores tocáveis e procedência atrás de toque, plural certo.
       const autores = total ? await getCatenaAuthors(book, chapter, verse).catch(() => []) : [];
-      const chips = autores.slice(0, 3).map((a) =>
-        '<button type="button" class="catena-author-chip" data-catena-author-jump="' + escapeHtml(a.autor) + '">' + escapeHtml(a.autor) + '</button>').join('')
-        + (autores.length > 3 ? '<button type="button" class="catena-author-chip" data-catena-more-authors="1">+ ' + (autores.length - 3) + ' autores</button>' : '');
+      const chipAutor = (a) =>
+        '<button type="button" class="catena-author-chip" data-catena-author-jump="' + escapeHtml(a.autor) + '">' + escapeHtml(a.autor) + '</button>';
+      const chipsHtml = () => {
+        if (!autores.length) return '';
+        if (autores.length <= 3) return autores.map(chipAutor).join('');
+        if (!autoresExpandidos) {
+          return autores.slice(0, 3).map(chipAutor).join('')
+            + '<button type="button" class="catena-author-chip" data-catena-more-authors="1" aria-expanded="false">+ ' + (autores.length - 3) + ' autores</button>';
+        }
+        return autores.map(chipAutor).join('')
+          + '<button type="button" class="catena-author-chip" data-catena-more-authors="1" aria-expanded="true">Mostrar menos</button>';
+      };
+      const chips = chipsHtml();
       const fmtNum = (n) => Number(n || 0).toLocaleString('pt-BR');
       host.innerHTML = '<div class="cmt-entry-head"><h2 class="cmt-entry-ref">Catena Patrística</h2>'
         + '<span class="cmt-scope-badge cmt-scope-badge--verse">' + fmtNum(total) + (total === 1 ? ' citação' : ' citações') + '</span></div>'
@@ -453,15 +472,27 @@ async function mountCatenaSection(rootEl, book, chapter, verse) {
         + (total ? cards.join('') : '<p>Sem citações da catena para este versículo.</p>')
         + (offset < total ? buildAutoLoadSentinelHtml({ attrs: 'data-catena-more="1"', text: 'Carregando mais citações (' + offset + ' de ' + total + ')…' }) : '')
         + '</div>';
-      host.querySelectorAll('[data-catena-author-jump]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const alvo = host.querySelector('[data-catena-author="' + CSS.escape(btn.getAttribute('data-catena-author-jump')) + '"]');
-          if (alvo) alvo.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        });
-      });
-      host.querySelector('[data-catena-more-authors]')?.addEventListener('click', () => {
-        const sentinel = host.querySelector('[data-catena-more]');
-        (sentinel || host.lastElementChild)?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      // "+ N autores" expande/recolhe no lugar, sem rolar; tocar num autor
+      // leva até a citação dele, carregando as páginas que faltarem.
+      const chipsBox = host.querySelector('.catena-author-chips');
+      chipsBox?.addEventListener('click', async (ev) => {
+        if (ev.target.closest('[data-catena-more-authors]')) {
+          autoresExpandidos = !autoresExpandidos;
+          chipsBox.innerHTML = chipsHtml();
+          return;
+        }
+        const btn = ev.target.closest('[data-catena-author-jump]');
+        if (!btn) return;
+        const nome = btn.getAttribute('data-catena-author-jump');
+        const buscar = () => host.querySelector('[data-catena-author="' + CSS.escape(nome) + '"]');
+        let alvo = buscar();
+        while (!alvo && offset < total) {
+          const antes = offset;
+          await renderPage();
+          if (offset === antes) break;
+          alvo = buscar();
+        }
+        if (alvo) alvo.scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
       // Rolagem infinita (Fabio, 18/12/2026): sem botão; o sentinela
       // carrega a próxima página ao rolar até perto do fim da lista.
