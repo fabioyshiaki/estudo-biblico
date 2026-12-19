@@ -16,6 +16,7 @@
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
+import { sanitizeUserMessage } from '../core/user-facing-error.js';
 
 export const EBAPP_FOLDER = '/storage/emulated/0/EstudoBiblico/Modulos/Aplicacoes/';
 
@@ -342,11 +343,11 @@ export function mountEbAppGate(containerEl, id, loadFn, renderFn) {
     containerEl.innerHTML = `
       <section class="ebapp-empty-screen" role="alert" style="min-height:55vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:12px;padding:32px 24px;box-sizing:border-box;">
         <div style="font-size:28px;" aria-hidden="true">◷</div>
-        <div style="font-size:var(--fs-5,20px);font-weight:800;">Falta o módulo de ${esc(spec.rotulo)}</div>
+        <div style="font-size:var(--fs-5,20px);font-weight:800;">Falta ${esc(spec.rotulo)}</div>
         <p style="margin:0;max-width:480px;color:var(--text-muted);line-height:1.55;">Com ele, esta tela mostra o conteúdo completo. Sem ele, nada mais aqui funciona.</p>
         <details style="font-weight:600;">
           <summary style="cursor:pointer;color:var(--accent);list-style:none;">Como instalar ▾</summary>
-          <p style="margin:8px 0;font-weight:400;max-width:520px;color:var(--text-muted);line-height:1.55;">${esc(err && err.message ? err.message : ebappMissingMessage(id))}</p>
+          <p style="margin:8px 0;font-weight:400;max-width:520px;color:var(--text-muted);line-height:1.55;">${esc(sanitizeUserMessage(err, { fallback: ebappMissingMessage(id) }))}</p>
         </details>
         <button type="button" class="vs-chip-btn" data-ebapp-retry="1" style="min-height:44px;padding:10px 22px;">Depois de instalar, tentar de novo</button>
       </section>`;

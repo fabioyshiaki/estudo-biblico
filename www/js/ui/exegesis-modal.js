@@ -1109,13 +1109,20 @@ export function openExegesisModal({
       exgState.book = Number(anchor.book);
       exgState.chapter = Number(anchor.chapter) || 1;
       exgState.verse = Number(anchor.verse) || 1;
-      if (!isMacAppResource(exgState.activeResource)
-        && exgState.activeResource !== 'referencias'
-        && exgState.activeResource !== 'construcoes-gramaticais') {
-        exgState.activeResource = 'macula';
-      }
       saveMem();
-      mountPrimaryApp();
+      // Lote A18a: a aplicação ativa é preservada ao navegar uma
+      // âncora bíblica — sem resetar para o Texto Original. Quem
+      // expõe navigateTo recebe a passagem sem remontar (estado e
+      // rolagem preservados); aplicação de passagem sem
+      // navigateTo remonta nela mesma já na passagem nova;
+      // Notas/Editor de Texto só atualizam a passagem guardada,
+      // sem destruir o que está aberto.
+      if (primaryCtrl && typeof primaryCtrl.navigateTo === 'function') {
+        primaryCtrl.navigateTo(exgState.book, exgState.chapter, exgState.verse);
+      } else if (exgState.activeResource !== 'notes'
+        && exgState.activeResource !== 'study') {
+        mountPrimaryApp();
+      }
       syncUnifiedTopbar();
     }
   }

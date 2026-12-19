@@ -52,7 +52,7 @@ function ensureStyles() {
     .sk-fonte { display: inline-flex; gap: 5px; align-items: center; padding: 5px 10px;
       border-radius: 999px; border: 1px solid var(--border, rgba(0,0,0,.18));
       font-size: 12px; cursor: pointer; }
-    .sk-fonte.on { background: var(--accent-soft, #e3ecf7); border-color: var(--accent, #4e79a7);
+    .sk-fonte.is-active { background: var(--accent-soft, #e3ecf7); border-color: var(--accent, #4e79a7);
       color: var(--accent, #33506e); font-weight: 700; }
     .sk-flow { cursor: pointer; }
     .sk-node { cursor: pointer; }
@@ -246,7 +246,7 @@ export function renderSankeyTab(container, opts = {}) {
     ];
     const fontesHtml = fonteDefs.map(([id, rotulo, contagem]) => {
       const on = state.fontes.includes(id);
-      return `<button type="button" class="sk-fonte${on ? ' on' : ''}" data-sk-fonte="${id}" aria-pressed="${on}">${on ? '✓ ' : ''}${rotulo} <span style="opacity:.75">· ${contagem}</span></button>`;
+      return `<button type="button" class="sk-fonte${on ? ' is-active' : ''}" data-sk-fonte="${id}" aria-pressed="${on}">${on ? '✓ ' : ''}${rotulo} <span style="opacity:.75">· ${contagem}</span></button>`;
     }).join('');
     return `<div class="sk-field" style="margin-bottom:10px;"><span>Fontes de períopes no gráfico</span>
       <div class="sk-fontes">${fontesHtml}</div></div>

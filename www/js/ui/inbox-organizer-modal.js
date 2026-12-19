@@ -930,6 +930,15 @@ export function openDownloadInboxModal({
     }
   }
 
+  // Nome interno da base nunca aparece na tela (regra do Fabio):
+  // rótulo/caminho vindos do nativo são exibidos como Texto Original.
+  function rotuloSemNomeInterno(texto) {
+    return String(texto || '')
+      .replace(/macula_bible\.db/gi, 'base do Texto Original')
+      .replace(/MACULA/g, 'Texto Original')
+      .replace(/macula/gi, 'Texto Original');
+  }
+
   function buildClearStatusSectionHtml() {
     if (!clearStatus || !Array.isArray(clearStatus.items) || !clearStatus.items.length) {
       return '';
@@ -946,8 +955,8 @@ export function openDownloadInboxModal({
         <div class="ibox-status-grid">
           <div class="ibox-status-row">
             <div>
-              <strong>Base do Texto Original (macula_bible.db)</strong>
-              <div style="font-size:11.5px;color:var(--text-muted);">EstudoBiblico/Bancos/MACULA/</div>
+              <strong>Base do Texto Original</strong>
+              <div style="font-size:11.5px;color:var(--text-muted);">Arquivo da base do Texto Original, organizado pelo aplicativo</div>
             </div>
             <span class="ibox-pill ${dbReady ? 'ibox-pill--ok' : 'ibox-pill--miss'}">
               ${dbReady ? `OK (${formatFileSize(clearStatus.maculaDbSizeBytes)})` : 'Aguardando'}
@@ -956,8 +965,8 @@ export function openDownloadInboxModal({
           ${clearStatus.items.map((it) => `
             <div class="ibox-status-row">
               <div style="min-width:0;">
-                <div style="font-weight:700;">${escapeHtml(it.label)}${it.required ? '' : ' <span style="font-weight:500;color:var(--text-muted);">(Opcional / Onda 3)</span>'}</div>
-                <div style="font-size:11.4px;color:var(--text-muted);">${escapeHtml(it.expectedRelPath || '')}</div>
+                <div style="font-weight:700;">${escapeHtml(rotuloSemNomeInterno(it.label))}${it.required ? '' : ' <span style="font-weight:500;color:var(--text-muted);">(Opcional / Onda 3)</span>'}</div>
+                <div style="font-size:11.4px;color:var(--text-muted);">${escapeHtml(rotuloSemNomeInterno(it.expectedRelPath || ''))}</div>
               </div>
               <span class="ibox-pill ${it.exists ? 'ibox-pill--ok' : 'ibox-pill--miss'}">
                 ${it.exists

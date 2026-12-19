@@ -265,7 +265,7 @@ export function renderHapaxTab(container, opts = {}) {
     } else if (info.dictError) {
       parts.push(`<div class="ev-muted"><strong>Dicionários:</strong> ${esc(info.dictError)}</div>`);
     }
-    return `<details class="ev-group" open>
+    return `<details class="ev-group">
       <summary><span>Septuaginta e dicionários</span></summary>
       <div class="ev-group-body">${parts.join('') || '<div class="ev-muted">Sem resultado.</div>'}</div>
     </details>`;
@@ -321,7 +321,7 @@ export function renderHapaxTab(container, opts = {}) {
     if (!result.available) {
       return renderStatusBox({
         kind: 'error', title: 'Base do Texto Original não encontrada',
-        message: `Esta tela lê a base do Texto Original já instalada no aparelho. Copie o arquivo macula_bible.db para ${result.expectedPath} (ou para EstudoBiblico/Download e reabra o aplicativo) e tente de novo.`,
+        message: 'Esta tela lê a base do Texto Original já instalada no aparelho. Copie o arquivo da base do Texto Original para EstudoBiblico/Download, reabra o aplicativo e tente de novo.',
         copyableDetail: `Arquivo esperado: ${result.expectedPath}`
       });
     }
