@@ -61,7 +61,7 @@ Todas as novas aplicações devem parecer **parte nativa do Go Bible**, replican
 |---:|---|---|---|---|---|---|---|
 | 1 | **Lote 0** | `0` | Kit Comum: Seletor de Versão + Kit Visual de Evidência | Infraestrutura (`www/js/ui/`) | Não | `[x]` | `8e7b044` |
 | 2 | **Lote 1** | `16` | **Busca por Construção** (padrão sintático-semântico) | Estúdio Visual | Não | `[x]` | `a84a3ab` |
-| 3 | **Lote 1** | `17` | **Construções Gramaticais** (concordância por construção) | Exegese (+ Texto Original → palavra) | Não | `[ ]` | — |
+| 3 | **Lote 1** | `17` | **Construções Gramaticais** (concordância por construção) | Exegese (+ Texto Original → palavra) | Não | `[x]` | `c19c834` |
 | 4 | **Lote 1** | `18` | **Laboratório de Conectivos** | Exegese (+ Frase e Discurso → trecho) | Não | `[ ]` | — |
 | 5 | **Lote 2** | `12` | **Sintaxe e Pontuação** (sensível a variante/pontuação) | Exegese (+ Frase e Discurso) | Não | `[ ]` | — |
 | 6 | **Lote 2** | `20` | **Estrutura Retórica** (quiasmo/paralelismo/inclusio) | Estúdio Visual (+ Frase e Discurso) | Não | `[ ]` | — |
