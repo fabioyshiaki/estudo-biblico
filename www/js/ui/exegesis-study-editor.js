@@ -14,6 +14,7 @@ import {
   openYouTubeStudyVideosDialog
 } from './google-cloud-tools-ui.js';
 import { escapeHtml } from './exegesis-study-export.js';
+import { openPulpitMode } from './pulpit-mode-view.js';
 import {
   PAPER_SIZES,
   MARGIN_PRESETS,
@@ -506,6 +507,19 @@ export function mountExegesisStudyEditor({
     if (act === 'redo') { refreshRibbonOnly(); engine.exec('redo'); return; }
     if (act === 'print') { refreshRibbonOnly(); persistNow(false); printOrExportPdf(doc, { onToast }); return; }
     if (act === 'exit-special-mode') { if (viewMode === 'reading') viewMode = 'print'; render(); return; }
+    if (act === 'pulpit-mode') {
+      // Modo Púlpito (Item 62, opção B): apresenta o estudo aberto em
+      // blocos grandes com roteiro ao lado; salva antes para o texto
+      // apresentado ser exatamente o que está na folha.
+      persistNow(false);
+      openPulpitMode({
+        title: doc.title || 'Estudo',
+        html: getEditorEl()?.innerHTML || doc.html || '',
+        sourceLabel: 'Estudo',
+        onToast
+      });
+      return;
+    }
     if (act === 'open-backstage') { persistNow(false); backstageOpen = true; render(); return; }
 
     // Área de transferência & Fonte

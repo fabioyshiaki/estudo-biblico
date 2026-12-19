@@ -181,6 +181,7 @@ export function renderStatusBarHtml({ stats, currentPage = 1, viewMode = 'print'
         <span>Português (Brasil)</span>
       </div>
       <div class="we-status-right">
+        <button type="button" class="we-status-btn" data-we-act="pulpit-mode" title="Apresentar este estudo em blocos grandes com roteiro e cronômetro">Modo púlpito</button>
         <button type="button" class="we-status-btn${viewMode === 'reading' ? ' is-active' : ''}" data-we-view="reading" title="Modo de Leitura">Leitura</button>
         <button type="button" class="we-status-btn${viewMode === 'print' ? ' is-active' : ''}" data-we-view="print" title="Layout de Impressão">Impressão</button>
         <button type="button" class="we-status-btn${viewMode === 'web' ? ' is-active' : ''}" data-we-view="web" title="Layout da Web">Web</button>

@@ -447,6 +447,13 @@ async function runStartupPreflightOnce(hooks) {
     },
     { name: 'Texto Original (estado da base)', run: async () => { await getMaculaStatus(); } },
     {
+      name: 'Modo Púlpito (conversão em blocos)',
+      run: async () => {
+        const mod = await import('../ui/pulpit-mode-view.js');
+        mod.pulpitSelfTest();
+      }
+    },
+    {
       name: 'Fontes e módulos registrados',
       run: async () => {
         if (nativeBridge.isNative()) await nativeBridge.listModules();

@@ -24,6 +24,7 @@ import {
 } from './google-cloud-tools-ui.js';
 import { analyzeEntitiesWithCloudNl } from '../ai/google-cloud-services.js';
 import { registerMenuCloser } from './menu-coordinator.js';
+import { openPulpitMode } from './pulpit-mode-view.js';
 
 const LOCAL_NOTES_KEY = 'estudo_biblico_exegesis_simple_notes_v1';
 
@@ -711,6 +712,7 @@ export function mountExegesisNotesApp({
             <button type="button" class="ena-menu-item" id="ena-toggle-list">${sidebarOpen ? 'Ocultar lista de notas' : `Lista de notas (${savedCount})`}</button>
             <button type="button" class="ena-menu-item" id="ena-set-open">${isReaderOpen ? '✓ Recebendo versículos' : 'Receber versículos nesta nota'}</button>
             <div class="ena-menu-sep"></div>
+            <button type="button" class="ena-menu-item" id="ena-pulpit-mode">Modo púlpito</button>
             <button type="button" class="ena-menu-item" id="ena-copy-note">Copiar nota</button>
             <button type="button" class="ena-menu-item" id="ena-export-txt">Exportar TXT</button>
             <div class="ena-menu-sep"></div>
@@ -978,6 +980,24 @@ export function mountExegesisNotesApp({
         onToast(`"${active.title}" definida como nota aberta para receber versículos.`);
       }
       render();
+    });
+
+    containerEl.querySelector('#ena-pulpit-mode')?.addEventListener('click', () => {
+      // Modo Púlpito (Item 62, opção B): apresenta a nota aberta em
+      // blocos grandes com roteiro ao lado, a partir do texto atual
+      // do editor (mesmo antes do salvamento automático).
+      const active = getActiveNote();
+      if (!active) return;
+      openMenu = null;
+      containerEl.querySelector('#ena-menu')?.remove();
+      containerEl.querySelector('#ena-menu-backdrop')?.remove();
+      openPulpitMode({
+        title: (titleInp && titleInp.value) || active.title || 'Nota',
+        html: (editorEl && editorEl.innerHTML) || active.html || '',
+        plainText: active.body || '',
+        sourceLabel: 'Notas',
+        onToast
+      });
     });
 
     containerEl.querySelector('#ena-copy-note')?.addEventListener('click', async () => {
