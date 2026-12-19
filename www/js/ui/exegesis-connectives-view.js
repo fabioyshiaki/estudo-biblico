@@ -32,6 +32,7 @@ import {
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills
   , captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
+import { preservedViewState } from './preserved-view-state.js';
 
 const SCOPE_KEY = 'conectivos';
 
@@ -42,6 +43,8 @@ function stripHtml(html) {
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+const preserved = preservedViewState('connectives');
 
 export function mountExegesisConnectivesView({
   containerEl,
@@ -58,8 +61,8 @@ export function mountExegesisConnectivesView({
     chapterEnd: Number(chapter) || 1,
     verseEnd: Math.min(maxVerse, (Number(verse) || 1) + 2),
     pericopeTitle: '',
-    busy: false, error: '', errorDetail: '', result: null,
-    overrides: {}, selectedConnId: '',
+    busy: false, error: '', errorDetail: '', result: preserved.result || null,
+    overrides: preserved.overrides || {}, selectedConnId: preserved.selectedConnId || '',
     verseTexts: new Map(), verseLoading: new Set(),
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY),
     comparisonLabel: getComparisonBibleLabel(SCOPE_KEY),
@@ -544,7 +547,7 @@ export function mountExegesisConnectivesView({
   runAnalysis();
 
   return {
-    destroy() { destroyed = true; runSeq += 1; },
+    destroy() { Object.assign(preserved, { result: state.result, overrides: state.overrides, selectedConnId: state.selectedConnId }); destroyed = true; runSeq += 1; },
     refresh() { render(); },
     getTopbarInfo() { return {}; },
     navigateTo(nextBook, nextChapter, nextVerse = 1) {

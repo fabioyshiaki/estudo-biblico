@@ -26,6 +26,7 @@ import {
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
+import { preservedViewState } from './preserved-view-state.js';
 
 const SCOPE_KEY = 'raizes-jogos';
 const PAGE_SIZE = 16;
@@ -43,6 +44,8 @@ const RECIPES = [
   { id: 'am8', label: 'Am 8 — qayits/qets (vv. 1–2)', book: 30, chapter: 8 }
 ];
 
+const preserved = preservedViewState('wordplay');
+
 export function mountExegesisWordplayView({
   containerEl,
   book = 23, chapter = 5, verse = 7,
@@ -54,10 +57,10 @@ export function mountExegesisWordplayView({
     book: Number(book) || 23,
     chapter: Number(chapter) || 1,
     verse: Number(verse) || 1,
-    filter: 'todas',
-    busy: false, error: '', errorDetail: '', result: null,
+    filter: preserved.filter || 'todas',
+    busy: false, error: '', errorDetail: '', result: preserved.result || null,
     visible: PAGE_SIZE,
-    openGroups: new Set(),
+    openGroups: new Set(preserved.openGroups || []),
     chapterTexts: new Map(),
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY),
     comparisonLabel: getComparisonBibleLabel(SCOPE_KEY)
@@ -302,7 +305,7 @@ export function mountExegesisWordplayView({
   runSearch();
 
   return {
-    destroy() { destroyed = true; runSeq += 1; },
+    destroy() { Object.assign(preserved, { filter: state.filter, result: state.result, openGroups: [...state.openGroups] }); destroyed = true; runSeq += 1; },
     refresh() { runSearch(); },
     getTopbarInfo() { return {}; },
     navigateTo(nextBook, nextChapter, nextVerse = 1) {

@@ -25,6 +25,7 @@ import {
   renderPassagePill, bindPassagePills, renderEndOfList,
   captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
+import { preservedViewState } from './preserved-view-state.js';
 
 const SCOPE_KEY = 'tempos-aspecto';
 const PAGE_SIZE = 10;
@@ -35,6 +36,8 @@ const RECIPES = [
   { id: 'gn1', label: 'Gn 1 — wayyiqtol', book: 1, chapter: 1, start: 0, end: 0 },
   { id: 'jo1', label: 'Jo 1:1–14 — imperfeito/perfeito', book: 43, chapter: 1, start: 1, end: 14 }
 ];
+
+const preserved = preservedViewState('verbal-aspect');
 
 export function mountExegesisVerbalAspectView({
   containerEl,
@@ -50,10 +53,10 @@ export function mountExegesisVerbalAspectView({
     verse: Number(verse) || 1,
     startVerse: 0,
     endVerse: 0,
-    busy: false, error: '', errorDetail: '', result: null,
+    busy: false, error: '', errorDetail: '', result: preserved.result || null,
     visible: PAGE_SIZE,
-    hiddenCategories: new Set(),
-    selectedVerb: null,
+    hiddenCategories: new Set(preserved.hiddenCategories || []),
+    selectedVerb: preserved.selectedVerb || null,
     chapterTexts: new Map(),
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY),
     comparisonLabel: getComparisonBibleLabel(SCOPE_KEY)
@@ -349,7 +352,7 @@ export function mountExegesisVerbalAspectView({
   runSearch();
 
   return {
-    destroy() { destroyed = true; runSeq += 1; },
+    destroy() { Object.assign(preserved, { result: state.result, hiddenCategories: [...state.hiddenCategories], selectedVerb: state.selectedVerb }); destroyed = true; runSeq += 1; },
     refresh() { runSearch(); },
     getTopbarInfo() { return {}; },
     navigateTo(nextBook, nextChapter, nextVerse = 1) {

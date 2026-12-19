@@ -28,6 +28,7 @@ import {
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
+import { preservedViewState } from './preserved-view-state.js';
 
 const SCOPE_KEY = 'construcoes-gramaticais';
 const PAGE_SIZE = 12;
@@ -48,6 +49,8 @@ function scopeForTerm(term, fallback) {
   return fallback || 'nt';
 }
 
+const preserved = preservedViewState('constructions');
+
 export function mountExegesisConstructionsView({
   containerEl,
   book = 43, chapter = 3, verse = 16,
@@ -65,10 +68,10 @@ export function mountExegesisConstructionsView({
       ? { ...initialWord }
       : (sharedState && sharedState.selectedToken
         ? { ...sharedState.selectedToken } : null),
-    term: '',
-    scope: 'nt',
-    busy: false, error: '', errorDetail: '', result: null,
-    visibleByGroup: {}, openGroups: new Set(), compareKeys: [],
+    term: preserved.term || '',
+    scope: preserved.scope || 'nt',
+    busy: false, error: '', errorDetail: '', result: preserved.result || null,
+    visibleByGroup: {}, openGroups: new Set(preserved.openGroups || []), compareKeys: preserved.compareKeys || [],
     verseTexts: new Map(), verseLoading: new Set(),
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY),
     comparisonLabel: getComparisonBibleLabel(SCOPE_KEY)
@@ -411,7 +414,7 @@ export function mountExegesisConstructionsView({
   })();
 
   return {
-    destroy() { destroyed = true; runSeq += 1; },
+    destroy() { Object.assign(preserved, { term: state.term, scope: state.scope, result: state.result, openGroups: [...state.openGroups], compareKeys: state.compareKeys }); destroyed = true; runSeq += 1; },
     refresh() { render(); },
     getTopbarInfo() { return {}; },
     async navigateTo(nextBook, nextChapter, nextVerse = 1) {

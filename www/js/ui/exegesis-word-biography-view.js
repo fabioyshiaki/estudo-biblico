@@ -27,6 +27,7 @@ import {
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
+import { preservedViewState } from './preserved-view-state.js';
 
 const SCOPE_KEY = 'biografia-palavra';
 const PAGE_SIZE = 15;
@@ -38,6 +39,8 @@ function stripHtml(html) {
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+const preserved = preservedViewState('word-biography');
 
 export function mountExegesisWordBiographyView({
   containerEl,
@@ -53,8 +56,8 @@ export function mountExegesisWordBiographyView({
     book: Number(book) || 19,
     chapter: Number(chapter) || 1,
     verse: Number(verse) || 1,
-    busy: false, error: '', errorDetail: '', result: null,
-    bookFilter: 0, visible: PAGE_SIZE,
+    busy: false, error: '', errorDetail: '', result: preserved.result || null,
+    bookFilter: preserved.bookFilter || 0, visible: PAGE_SIZE,
     groups: null, groupsLoading: false,
     catena: null, catenaLoading: false, catenaError: '',
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY),
@@ -426,7 +429,7 @@ export function mountExegesisWordBiographyView({
   render();
   run();
   return {
-    destroy() { destroyed = true; runSeq += 1; },
+    destroy() { Object.assign(preserved, { result: state.result, bookFilter: state.bookFilter }); destroyed = true; runSeq += 1; },
     refresh() { render(); },
     getTopbarInfo() { return {}; },
     setWord(nextStrong, nextLemma = '') {

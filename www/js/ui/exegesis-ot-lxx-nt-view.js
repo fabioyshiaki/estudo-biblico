@@ -23,6 +23,7 @@ import {
   renderEvidenceBadge, renderStatusBox, renderSourceLicenseFooter,
   renderPassagePill, bindPassagePills, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
+import { preservedViewState } from './preserved-view-state.js';
 
 const SCOPE_KEY = 'at-lxx-nt';
 
@@ -32,6 +33,8 @@ const RECIPES = [
   { id: 'at15', label: 'At 15:16–17 ↔ Am 9:11–12', book: 44, chapter: 15, verse: 16 },
   { id: 'rm10', label: 'Rm 10:13 ↔ Jl 2:32', book: 45, chapter: 10, verse: 13 }
 ];
+
+const preserved = preservedViewState('ot-lxx-nt');
 
 export function mountExegesisOtLxxNtView({
   containerEl,
@@ -45,7 +48,7 @@ export function mountExegesisOtLxxNtView({
     chapter: Number(chapter) || 1,
     verse: Number(verse) || 1,
     busy: false, error: '', errorDetail: '',
-    pairs: null, xrefAvailable: true, activePairId: '', detail: null,
+    pairs: preserved.pairs || null, xrefAvailable: true, activePairId: preserved.activePairId || '', detail: preserved.detail || null,
     verseTexts: new Map(), verseLoading: new Set(),
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY),
     comparisonLabel: getComparisonBibleLabel(SCOPE_KEY)
@@ -318,7 +321,7 @@ export function mountExegesisOtLxxNtView({
   runSearch();
 
   return {
-    destroy() { destroyed = true; runSeq += 1; },
+    destroy() { Object.assign(preserved, { pairs: state.pairs, activePairId: state.activePairId, detail: state.detail }); destroyed = true; runSeq += 1; },
     refresh() { runSearch(); },
     getTopbarInfo() { return {}; },
     navigateTo(nextBook, nextChapter, nextVerse = 1) {

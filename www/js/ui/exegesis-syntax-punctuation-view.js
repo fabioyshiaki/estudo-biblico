@@ -30,6 +30,7 @@ import {
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
+import { preservedViewState } from './preserved-view-state.js';
 
 const SCOPE_KEY = 'sintaxe-pontuacao';
 
@@ -100,6 +101,8 @@ function realTreeHtml(node, highlight, depth = 0) {
   </div>`;
 }
 
+const preserved = preservedViewState('syntax-punctuation');
+
 export function mountExegesisSyntaxPunctuationView({
   containerEl,
   book = 45, chapter = 9, verse = 5,
@@ -111,8 +114,8 @@ export function mountExegesisSyntaxPunctuationView({
     book: Number(book) || 45,
     chapter: Number(chapter) || 1,
     verse: Number(verse) || 1,
-    busy: false, error: '', errorDetail: '', result: null,
-    selectedId: '', compareId: '', compareMode: false,
+    busy: false, error: '', errorDetail: '', result: preserved.result || null,
+    selectedId: preserved.selectedId || '', compareId: preserved.compareId || '', compareMode: Boolean(preserved.compareMode),
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY),
     comparisonLabel: getComparisonBibleLabel(SCOPE_KEY),
     verseText: null
@@ -388,7 +391,7 @@ export function mountExegesisSyntaxPunctuationView({
   run();
 
   return {
-    destroy() { destroyed = true; runSeq += 1; },
+    destroy() { Object.assign(preserved, { result: state.result, selectedId: state.selectedId, compareId: state.compareId, compareMode: state.compareMode }); destroyed = true; runSeq += 1; },
     refresh() { render(); },
     getTopbarInfo() { return {}; },
     navigateTo(nextBook, nextChapter, nextVerse = 1) {

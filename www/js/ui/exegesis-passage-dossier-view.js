@@ -34,6 +34,15 @@ import {
 } from './word-editor/word-io.js';
 
 const SCOPE = 'dossie-passagem';
+
+// Dossiê montado e escolhas sobrevivem a sair da tela (seguir uma
+// referência e voltar remonta a vista): estado em nível de módulo,
+// como a Harpa. Mudar intervalo/versão/passagem NÃO apaga o dossiê
+// montado — ele continua visível com a referência dele até remontar.
+const preserved = {
+  book: 0, chapter: 0, startVerse: 0, endVerse: 0,
+  dossier: null, openGroups: [], scrollTop: 0
+};
 const SECTIONS_KEY = 'gobible_dossie_secoes_v1';
 
 const SECTION_SELO = {
@@ -59,16 +68,27 @@ export function mountExegesisPassageDossierView({
   ensureEvidenceUiStyles();
   let destroyed = false;
   let runSeq = 0;
+  const hasPreserved = Boolean(preserved.dossier);
   const state = {
-    book: Number(book) || 45,
-    chapter: Number(chapter) || 1,
-    startVerse: Number(verse) || 1,
-    endVerse: Math.min((Number(verse) || 1) + 7,
+    book: hasPreserved ? preserved.book : (Number(book) || 45),
+    chapter: hasPreserved ? preserved.chapter : (Number(chapter) || 1),
+    startVerse: hasPreserved ? preserved.startVerse : (Number(verse) || 1),
+    endVerse: hasPreserved ? preserved.endVerse : Math.min((Number(verse) || 1) + 7,
       getChapterMaxVerse(Number(book) || 45, Number(chapter) || 1) || (Number(verse) || 1)),
     sections: loadSections(),
-    busy: false, dossier: null, error: '', errorDetail: '',
-    openGroups: new Set()
+    busy: false, dossier: preserved.dossier, error: '', errorDetail: '',
+    openGroups: new Set(preserved.openGroups)
   };
+
+  function preserve() {
+    preserved.book = state.book;
+    preserved.chapter = state.chapter;
+    preserved.startVerse = state.startVerse;
+    preserved.endVerse = state.endVerse;
+    preserved.dossier = state.dossier;
+    preserved.openGroups = [...state.openGroups];
+    preserved.scrollTop = captureEvScroll(containerEl);
+  }
 
   function refLabel() {
     return state.startVerse === state.endVerse
@@ -213,7 +233,9 @@ export function mountExegesisPassageDossierView({
       </div>
       <p class="ev-muted">Dossiê de <strong>${esc(d.refLabel)}</strong>${d.bibleLabel
         ? ` · versão de comparação: ${esc(d.bibleLabel)}` : ''}.
-        Abra cada seção para conferir as fontes antes de citar.</p>
+        ${d.refLabel !== refLabel()
+          ? `Os controles estão em <strong>${esc(refLabel())}</strong> — toque em Montar Dossiê para remontar neste intervalo; o dossiê acima continua guardado até lá.`
+          : 'Abra cada seção para conferir as fontes antes de citar.'}</p>
       <div data-accordion-group="dossie" style="display:flex;flex-direction:column;gap:10px;">
         ${groups}
       </div>
@@ -224,9 +246,12 @@ export function mountExegesisPassageDossierView({
       ])}`;
   }
 
+  let firstRender = true;
   function render() {
     if (destroyed) return;
-    const prevScrollTop = captureEvScroll(containerEl);
+    const prevScrollTop = firstRender && preserved.scrollTop > 0
+      ? preserved.scrollTop : captureEvScroll(containerEl);
+    firstRender = false;
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
       <section class="vs-card">
         <div class="vs-card-head"><span class="vs-card-title">Dossiê da Passagem</span></div>
@@ -236,6 +261,7 @@ export function mountExegesisPassageDossierView({
     </div>`;
     restoreEvScroll(containerEl, prevScrollTop);
     bind(containerEl);
+    preserve();
   }
 
   async function run() {
@@ -299,7 +325,6 @@ export function mountExegesisPassageDossierView({
 
   function bind(root) {
     bindComparisonBibleSelect(root, SCOPE, () => {
-      state.dossier = null;
       render();
     });
     const startInput = root.querySelector('[data-doss-start]');
@@ -307,12 +332,10 @@ export function mountExegesisPassageDossierView({
     startInput?.addEventListener('change', () => {
       state.startVerse = Math.max(1, Number(startInput.value) || 1);
       if (state.endVerse < state.startVerse) state.endVerse = state.startVerse;
-      state.dossier = null;
       render();
     });
     endInput?.addEventListener('change', () => {
       state.endVerse = Math.max(state.startVerse, Number(endInput.value) || state.startVerse);
-      state.dossier = null;
       render();
     });
     root.querySelectorAll('[data-doss-section]').forEach((btn) => {
@@ -334,6 +357,7 @@ export function mountExegesisPassageDossierView({
         const id = details.id.replace('doss-group-', '');
         if (details.open) state.openGroups.add(id);
         else state.openGroups.delete(id);
+        preserve();
       });
     });
     root.querySelectorAll('[data-doss-book]').forEach((btn) => {
@@ -348,15 +372,23 @@ export function mountExegesisPassageDossierView({
 
   render();
   return {
-    destroy() { destroyed = true; runSeq += 1; },
+    destroy() { preserve(); destroyed = true; runSeq += 1; },
     refresh() { render(); },
     navigateTo(book, chapter, verse) {
-      state.book = Number(book) || state.book;
-      state.chapter = Number(chapter) || state.chapter;
-      state.startVerse = Number(verse) || 1;
+      const b = Number(book) || state.book;
+      const c = Number(chapter) || state.chapter;
+      const v = Number(verse) || 1;
+      if (b === state.book && c === state.chapter &&
+          v >= state.startVerse && v <= state.endVerse && state.dossier) {
+        render();
+        return;
+      }
+      state.book = b;
+      state.chapter = c;
+      state.startVerse = v;
       const maxVerse = getChapterMaxVerse(state.book, state.chapter) || state.startVerse;
       state.endVerse = Math.min(state.startVerse + 7, maxVerse);
-      state.dossier = null;
+      // O dossiê montado fica (com a referência dele) até remontar.
       render();
     },
     getTopbarInfo() { return {}; }

@@ -30,6 +30,7 @@ import {
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
+import { preservedViewState } from './preserved-view-state.js';
 
 const SCOPE_KEY = 'variantes-impacto';
 const PAGE_SIZE = 12;
@@ -54,6 +55,8 @@ function stripHtml(html) {
     .trim();
 }
 
+const preserved = preservedViewState('variants-impact');
+
 export function mountExegesisVariantsImpactView({
   containerEl,
   book = 45, chapter = 5, verse = 1,
@@ -65,9 +68,9 @@ export function mountExegesisVariantsImpactView({
     book: Number(book) || 45,
     chapter: Number(chapter) || 1,
     verse: Number(verse) || 1,
-    filter: 'todas',
-    busy: false, error: '', errorDetail: '', result: null,
-    selectedId: '', visible: PAGE_SIZE,
+    filter: preserved.filter || 'todas',
+    busy: false, error: '', errorDetail: '', result: preserved.result || null,
+    selectedId: preserved.selectedId || '', visible: PAGE_SIZE,
     detail: null, detailLoading: false,
     comments: null, commentsLoading: false, commentsError: '',
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY),
@@ -436,7 +439,7 @@ export function mountExegesisVariantsImpactView({
   render();
   run();
   return {
-    destroy() { destroyed = true; runSeq += 1; },
+    destroy() { Object.assign(preserved, { filter: state.filter, result: state.result, selectedId: state.selectedId }); destroyed = true; runSeq += 1; },
     refresh() { render(); },
     getTopbarInfo() { return {}; },
     navigateTo(nextBook, nextChapter, nextVerse = 1) {

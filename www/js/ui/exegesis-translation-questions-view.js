@@ -25,6 +25,7 @@ import {
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
+import { preservedViewState } from './preserved-view-state.js';
 
 const SCOPE_KEY = 'perguntas-traducao';
 const KIND_LABELS = {
@@ -32,6 +33,8 @@ const KIND_LABELS = {
   nota: 'Nota de tradução',
   observacao: 'Observação de tradução'
 };
+
+const preserved = preservedViewState('translation-questions');
 
 export function mountExegesisTranslationQuestionsView({
   containerEl,
@@ -45,8 +48,8 @@ export function mountExegesisTranslationQuestionsView({
     book: Number(book) || 1,
     chapter: Number(chapter) || 1,
     verse: Number(verse) || 1,
-    busy: false, error: '', errorDetail: '', result: null,
-    index: 0, decision: '', justification: '',
+    busy: false, error: '', errorDetail: '', result: preserved.result || null,
+    index: preserved.index || 0, decision: preserved.decision || '', justification: preserved.justification || '',
     saving: false, savedMessage: '', saveError: '',
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY),
     comparisonLabel: getComparisonBibleLabel(SCOPE_KEY),
@@ -386,7 +389,7 @@ export function mountExegesisTranslationQuestionsView({
   render();
   run();
   return {
-    destroy() { destroyed = true; runSeq += 1; },
+    destroy() { Object.assign(preserved, { result: state.result, index: state.index, decision: state.decision, justification: state.justification }); destroyed = true; runSeq += 1; },
     refresh() { render(); },
     getTopbarInfo() { return {}; },
     navigateTo(nextBook, nextChapter, nextVerse = 1) {
