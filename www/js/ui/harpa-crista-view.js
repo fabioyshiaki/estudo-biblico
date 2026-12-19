@@ -8,6 +8,11 @@
  * `HARPACRISTA-cifrada.bok.mybible` na pasta books do MySword.
  * Sem popup: lista e hino moram na mesma área acoplada; estado
  * (busca, hino, aba, rolagem) é preservado ao sair e voltar.
+ * Letra | Cifras | Partitura moram na segunda caixa da barra
+ * superior (pedido do Fabio, 19/12/2026): a caixa mostra a opção
+ * atual e abre menu ancorado nela; escolher troca o conteúdo na
+ * mesma tela, sem página separada. A lista continua no voltar
+ * "Todos os hinos" do corpo e tocando na primeira caixa.
  */
 
 import { renderUiIcon } from './ui-icons.js';
@@ -17,8 +22,10 @@ import {
 } from '../core/workspace-state.js';
 import {
   setWorkspaceTopbarConfig,
-  clearWorkspaceTopbarOwner
+  clearWorkspaceTopbarOwner,
+  getWorkspaceTopbarAnchorTop
 } from '../core/workspace-topbar-bridge.js';
+import { claimMenu, registerMenuCloser } from './menu-coordinator.js';
 import { clearEbAppCache } from '../formats/ebapp.js';
 import {
   HARPA_EBAPP_ID,
@@ -35,6 +42,12 @@ import {
 import { resolveDictionaryImageUrl } from '../formats/media-cache.js';
 
 const BATCH = 60;
+const ABAS = [['letra', 'Letra'], ['cifras', 'Cifras'], ['partitura', 'Partitura']];
+
+function abaLabel(id) {
+  const found = ABAS.find(([abaId]) => abaId === id);
+  return found ? found[1] : 'Letra';
+}
 let activeClose = null;
 
 // Estado vivo da área: sair para outra área e voltar não apaga
@@ -103,9 +116,12 @@ function ensureHarpaStyles() {
     .harpa-btn{display:inline-flex;align-items:center;gap:6px;min-height:40px;border:1px solid var(--border);border-radius:999px;background:var(--bg-elevated);color:var(--text-main);padding:0 16px;font-size:14px;font-weight:600;cursor:pointer}
     .harpa-btn.is-primary{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
     .harpa-btn:disabled{opacity:.55;cursor:default}
-    .harpa-pills{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
-    .harpa-pill{min-height:40px;border:1px solid var(--border);border-radius:999px;background:var(--bg-surface);color:var(--text-main);padding:0 18px;font-size:14px;font-weight:600;cursor:pointer}
-    .harpa-pill.is-active{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
+    .harpa-menu-backdrop{position:fixed;inset:0;z-index:1535;background:rgba(12,16,22,.34)}
+    .harpa-menu-panel{position:fixed;z-index:1540;width:min(280px,calc(100vw - 16px));border-radius:var(--v3-radius-card,10px);border:1px solid var(--border);background:var(--bg-elevated,var(--bg-surface));color:var(--text-main);box-shadow:0 16px 40px rgba(0,0,0,.34);padding:6px 0;box-sizing:border-box}
+    .harpa-menu-sec{padding:8px 14px 4px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted)}
+    .harpa-menu-item{width:100%;min-height:44px;padding:8px 14px;border:0;border-left:3px solid transparent;background:transparent;color:var(--text-main);font-family:inherit;font-size:15px;font-weight:600;text-align:left;cursor:pointer;display:flex;align-items:center;box-sizing:border-box}
+    .harpa-menu-item.is-active{border-left-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+    #harpa-tab-body{margin-top:12px}
     .harpa-hymn-title{font-size:24px;font-weight:700;margin:2px 0 2px}
     .harpa-hymn-sub{color:var(--text-muted);font-size:14px}
     .harpa-letra{font-size:18px;line-height:1.65}
@@ -120,8 +136,6 @@ function ensureHarpaStyles() {
     .harpa-score-inner{transform-origin:0 0}
     .harpa-score-inner img{display:block;width:100%;height:auto}
     .harpa-score-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
-    .harpa-pill.has-warning{border-color:var(--ev-inferencia);color:var(--ev-inferencia)}
-    .harpa-pill.has-warning.is-active{background:var(--ev-inferencia);color:#fff}
     .harpa-btn.is-active{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
     .harpa-end{text-align:center;color:var(--text-muted);font-size:13px;padding:14px 0 4px}
     .harpa-back{display:inline-flex;align-items:center;gap:4px;background:none;border:none;color:var(--accent);font-size:15px;font-weight:600;cursor:pointer;padding:6px 0}
@@ -151,11 +165,13 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-label', 'Harpa Cristã');
   overlay.setAttribute('data-bref-skip', '1');
-  overlay.innerHTML = '<div class="harpa-body" id="harpa-body"><div class="harpa-wrap" id="harpa-wrap"></div></div>';
+  overlay.innerHTML = '<div class="harpa-body" id="harpa-body"><div class="harpa-wrap" id="harpa-wrap"></div></div><div id="harpa-menu-host"></div>';
   document.body.appendChild(overlay);
 
   const bodyEl = overlay.querySelector('#harpa-body');
   const wrapEl = overlay.querySelector('#harpa-wrap');
+  const menuHostEl = overlay.querySelector('#harpa-menu-host');
+  let menuOpen = false;
   let destroyed = false;
   let seq = 0;
   let indice = null;
@@ -164,22 +180,91 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
   let shown = 0;
   let observer = null;
 
+  function voltarParaLista() {
+    closeAbaMenu(false);
+    viewState.numero = 0;
+    persistState();
+    renderList();
+  }
+
   function syncTopbar() {
     const hymn = indice && viewState.numero
       ? indice.hinos.find((h) => h.n === viewState.numero)
       : null;
     setWorkspaceTopbarConfig('harpa', {
       primaryLabel: hymn ? `${hymn.n}. ${hymn.titulo}` : 'Harpa Cristã',
-      primaryTitle: 'Harpa Cristã — hinos 1 a 640',
+      primaryTitle: hymn ? 'Voltar para todos os hinos' : 'Harpa Cristã — hinos 1 a 640',
+      onPrimaryClick: hymn ? voltarParaLista : null,
       showPrevNext: Boolean(hymn),
       prevDisabled: !hymn || hymn.n <= 1,
       nextDisabled: !hymn || hymn.n >= 640,
       onPrevClick: hymn ? () => openHymn(hymn.n - 1) : null,
       onNextClick: hymn ? () => openHymn(hymn.n + 1) : null,
-      secondaryLabel: hymn ? 'Todos os hinos' : '',
-      onSecondaryClick: hymn ? () => { viewState.numero = 0; persistState(); renderList(); } : null
+      secondaryLabel: hymn ? abaLabel(viewState.aba) : '',
+      secondaryTitle: 'Letra, cifras ou partitura',
+      secondaryActive: Boolean(hymn && menuOpen),
+      onSecondaryClick: hymn ? toggleAbaMenu : null
     });
   }
+
+  /* Menu da segunda caixa: Letra | Cifras | Partitura, ancorado
+   * nela, um só por vez (coordenador de menus), fecha ao tocar
+   * fora ou com Escape; escolher troca na mesma tela. */
+  function closeAbaMenu(sync = true) {
+    if (!menuOpen && !menuHostEl.innerHTML) return;
+    menuOpen = false;
+    menuHostEl.innerHTML = '';
+    if (sync && !destroyed) syncTopbar();
+  }
+
+  registerMenuCloser('harpa', () => closeAbaMenu(), () => menuHostEl,
+    { pruneWhenDisconnected: true });
+
+  function toggleAbaMenu() {
+    if (menuOpen) {
+      closeAbaMenu();
+      return;
+    }
+    claimMenu('harpa', document.getElementById('btn-ws-top-secondary'));
+    menuOpen = true;
+    const topPx = getWorkspaceTopbarAnchorTop();
+    const rect = document.getElementById('btn-ws-top-secondary')?.getBoundingClientRect();
+    const panelW = 280;
+    const leftPx = rect
+      ? Math.max(8, Math.min(window.innerWidth - panelW - 8, Math.round(rect.left)))
+      : 8;
+    menuHostEl.innerHTML = `
+      <div class="harpa-menu-backdrop" data-harpa-menu-bg="1" data-bref-skip="1"></div>
+      <div class="harpa-menu-panel" role="menu" aria-label="Letra, cifras ou partitura"
+        style="top:${topPx}px;left:${leftPx}px" data-bref-skip="1">
+        <div class="harpa-menu-sec">Mostrar</div>
+        ${ABAS.map(([id, label]) => `
+          <button type="button" class="harpa-menu-item${viewState.aba === id ? ' is-active' : ''}"
+            data-harpa-aba="${id}" role="menuitemradio" aria-checked="${viewState.aba === id}">${label}</button>`).join('')}
+      </div>`;
+    menuHostEl.querySelector('[data-harpa-menu-bg]')?.addEventListener('click', () => closeAbaMenu());
+    menuHostEl.querySelectorAll('[data-harpa-aba]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.dataset.harpaAba;
+        closeAbaMenu(false);
+        if (next && next !== viewState.aba) {
+          viewState.aba = next;
+          persistState();
+        }
+        renderHymn();
+      });
+    });
+    syncTopbar();
+  }
+
+  function onHarpaKeydown(ev) {
+    if (menuOpen && ev.key === 'Escape') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeAbaMenu();
+    }
+  }
+  document.addEventListener('keydown', onHarpaKeydown, true);
 
   function showError(err, retry) {
     wrapEl.innerHTML = `
@@ -204,6 +289,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
 
   async function renderList() {
     const mySeq = ++seq;
+    closeAbaMenu(false);
     syncTopbar();
     wrapEl.innerHTML = '<section class="harpa-card"><div class="harpa-card-title">Carregando a Harpa Cristã…</div></section>';
     try {
@@ -296,6 +382,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
   /* ---------------- Hino ---------------- */
 
   function openHymn(numero) {
+    closeAbaMenu(false);
     const n = Math.max(1, Math.min(640, Number(numero) || 1));
     viewState.numero = n;
     viewState.scrollTop = 0;
@@ -320,24 +407,8 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
       <button type="button" class="harpa-back" data-harpa-back="1">${renderUiIcon('chevronLeft', { size: 16 })} Todos os hinos</button>
       <div class="harpa-hymn-title">${hymn.n}. ${esc(hymn.titulo)}</div>
       <div class="harpa-hymn-sub">Harpa Cristã${hymn.temPartitura ? '' : ' · sem partitura no arquivo enviado'}</div>
-      <div class="harpa-pills" role="tablist" aria-label="Letra, cifras ou partitura">
-        ${[['letra', 'Letra'], ['cifras', 'Cifras'], ['partitura', 'Partitura']].map(([id, label]) => `
-          <button type="button" class="harpa-pill${viewState.aba === id ? ' is-active' : ''}"
-            data-harpa-tab="${id}" role="tab" aria-selected="${viewState.aba === id}">${label}</button>`).join('')}
-      </div>
       <div id="harpa-tab-body"></div>`;
-    wrapEl.querySelector('[data-harpa-back]')?.addEventListener('click', () => {
-      viewState.numero = 0;
-      persistState();
-      renderList();
-    });
-    wrapEl.querySelectorAll('[data-harpa-tab]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        viewState.aba = btn.dataset.harpaTab;
-        persistState();
-        renderHymn();
-      });
-    });
+    wrapEl.querySelector('[data-harpa-back]')?.addEventListener('click', voltarParaLista);
     bodyEl.scrollTop = 0;
     const tabBody = wrapEl.querySelector('#harpa-tab-body');
     if (viewState.aba === 'cifras') await renderCifras(tabBody, hymn, mySeq);
@@ -471,8 +542,8 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
           <div class="harpa-card-title">Sem partitura deste hino no arquivo enviado</div>
           <p class="harpa-muted">O PDF com partituras que você enviou não traz todos os hinos
           (ele salta faixas inteiras), e este hino não está nele — por isso não há imagem de
-          partitura no módulo. A letra está completa na aba Letra, e as cifras, se o arquivo
-          estiver no tablet, na aba Cifras.</p>
+          partitura no módulo. A letra está completa na opção Letra, e as cifras, se o arquivo
+          estiver no tablet, na opção Cifras — na segunda caixa da barra superior.</p>
         </section>`;
       return;
     }
@@ -580,6 +651,8 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
 
   activeClose = () => {
     destroyed = true;
+    closeAbaMenu(false);
+    document.removeEventListener('keydown', onHarpaKeydown, true);
     if (observer) observer.disconnect();
     persistState();
     clearWorkspaceTopbarOwner('harpa');
