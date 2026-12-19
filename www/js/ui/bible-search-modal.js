@@ -300,7 +300,7 @@ export function openUnifiedSearchModal({
     if (activeTopMenu) closeTopMenus();
   }, () => {
     const host = getTopMenuHost();
-    if (host && host.querySelector('[class*="-menu-panel"]')) return host;
+    if (host && host.querySelector('[class*="-menu-panel"], .us-top-panel')) return host;
     return document.getElementById('ms-history-dropdown');
   }, { pruneWhenDisconnected: true });
 

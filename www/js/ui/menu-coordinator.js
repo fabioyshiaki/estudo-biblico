@@ -47,16 +47,21 @@
  *    Fabio, 18/12/2026, folha de opções do leitor). Recolher ou
  *    expandir seção nunca fecha a folha; toque fora de verdade
  *    continua fechando.
- * 6. Divisão de tela: o segundo lado é um iframe (outro documento).
- *    Abrir menu num lado avisa o outro por postMessage para fechar
- *    os menus dele — nenhum lado fica com menu aberto por cima do
- *    outro nem os dois lados com menus ao mesmo tempo.
+ * 6. Divisão de tela: a regra vale POR PAINEL (Fabio, 19/12/2026):
+ *    abrir um menu fecha os outros do mesmo painel, sem fechar o
+ *    menu do outro painel. Por isso não há aviso entre os lados.
+ * 7. Painéis das caixas da barra superior da Busca Global e do
+ *    Estúdio Visual (.us-top-panel/.vs-top-panel, filtros inclusive)
+ *    escapavam dos seletores: o menu principal abria por cima do
+ *    painel de filtros sem fechá-lo (captura de 19/12/2026). Eles
+ *    entram como [class*="-top-panel"] em painel e toque-fora.
  */
 
 const PANEL_SELECTOR = [
   '.ms-popover-panel',
   '.ms-bottom-sheet',
   '[class*="-menu-panel"]',
+  '[class*="-top-panel"]',
   '.lib-dropdown-panel',
   '.lib-popover-panel',
   '.tsp-menu',
@@ -113,6 +118,7 @@ const BACKDROP_SELECTOR = [
   '[class*="-menu-backdrop"]',
   '.lib-menu-backdrop',
   '.vam-backdrop',
+  '[class*="-top-backdrop"]',
   '.fhp-backdrop',
   '.tsp-backdrop',
   '.ena-menu-backdrop'
@@ -125,6 +131,7 @@ const OUTSIDE_PANEL_SELECTOR = [
   '.ms-popover-panel',
   '.ms-bottom-sheet',
   '[class*="-menu-panel"]',
+  '[class*="-top-panel"]',
   '.lib-dropdown-panel',
   '.lib-popover-panel',
   '.tsp-menu',
@@ -214,7 +221,7 @@ function broadcastCloseMenus() {
   } catch (err) { /* segundo lado ainda carregando */ }
 }
 
-function closeOthers({ exceptOwner = '', exceptPanel = null, anchorEl = null, broadcast = true } = {}) {
+function closeOthers({ exceptOwner = '', exceptPanel = null, anchorEl = null, broadcast = false } = {}) {
   if (typeof document === 'undefined' || closing) return;
   closing = true;
   try {
@@ -303,8 +310,10 @@ function handleAddedPanels(mutations) {
       }
     }
   }
-  for (const panel of panels) {
-    if (!panel.isConnected) continue;
+  // Só o painel mais novo do lote manda: processar todos faria o
+  // primeiro fechar o dono do segundo, que acabou de abrir.
+  const panel = panels.filter((el) => el.isConnected).pop();
+  if (panel) {
     const anchorEl = nestedAnchors.get(panel) || null;
     closeOthers({ exceptPanel: panel, anchorEl });
   }
