@@ -2,6 +2,8 @@
 
 Este arquivo define a arquitetura, as regras obrigatórias, as convenções de interface e o fluxo de trabalho que todo agente de IA (Google Antigravity / Remote Agents) deve seguir rigorosamente ao ler, corrigir ou evoluir este repositório.
 
+> **Comece por [`docs/estado-atual.md`](docs/estado-atual.md)** — retrato do estado atual do Go Bible (telas/aplicações, regras vigentes, módulos e onde abrem, 70 ferramentas, commits recentes, testes pendentes), pedido pelo Fabio em 19/12/2026 para qualquer IA saber o que foi feito sem reconstruir o histórico. Atualize esse documento quando o estado mudar de forma importante; os contratos detalhados continuam neste `AGENTS.md`.
+
 ---
 
 ## 1. Visão Geral do Projeto
