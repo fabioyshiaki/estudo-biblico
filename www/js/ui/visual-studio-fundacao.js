@@ -78,6 +78,7 @@ function ensureStyles() {
     .fd-graph { width:100%; height:340px; border:1px solid var(--border,rgba(0,0,0,.11));
       border-radius:10px; background:var(--bg-app,#f7f5f0); touch-action:none; }
     .fd-snip { font-size:13px; line-height:1.5; }
+    .fd-end { text-align:center; padding:10px 12px; }
     .fd-snip mark { background:rgba(37,97,160,.22); color:inherit; border-radius:3px; padding:0 2px; }
   `;
   document.head.appendChild(style);
@@ -223,7 +224,8 @@ export function renderBuscaSentidoTab(container, opts = {}) {
       body = `<p class="fd-muted">Termos usados: ${used}${r.unknown.length ? ` · fora do índice: ${escapeHtml(r.unknown.join(', '))}` : ''}.
         Proximidade calculada por modelo local (LSA sobre a ARC) — indica onde olhar, não prova que a passagem “fala disso”. ${seloBadge('Modelo')}</p>
         <div class="fd-grid">${r.hits.slice(0, state.visible).map(hitCard).join('')}</div>
-        ${state.visible < r.hits.length ? buildAutoLoadSentinelHtml({ id: 'fd-sentido-sentinel' }) : ''}`;
+        ${state.visible < r.hits.length ? buildAutoLoadSentinelHtml({ id: 'fd-sentido-sentinel' })
+          : `<p class="fd-muted fd-end">Fim da lista — ${r.hits.length} de ${r.hits.length} passagem(ns).</p>`}`;
       if (state.extra) {
         const items = state.extra.items.slice(0, 25);
         body += `<details class="fd-group"><summary><span>${state.extra.kind === 'comentarios' ? 'Comentários' : 'Biblioteca'} pelos termos expandidos</span><span>${items.length}</span></summary>
@@ -246,7 +248,7 @@ export function renderBuscaSentidoTab(container, opts = {}) {
       if (typeof opts.onNavigateVerse === 'function') opts.onNavigateVerse({ book, chapter, verse });
     }));
     const sentinel = container.querySelector('#fd-sentido-sentinel');
-    if (sentinel) bindAutoLoadSentinel(sentinel, () => { state.visible += 20; render(); });
+    if (sentinel) bindAutoLoadSentinel(container, '#fd-sentido-sentinel', () => { state.visible += 20; render(); });
     if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
   }
 
@@ -361,7 +363,8 @@ export function renderCitacaoDisfarcadaTab(container, opts = {}) {
     else if (!r.hits.length) body = '<p class="fd-muted">Nenhuma candidata acima do limiar. O trecho pode ser paráfrase distante ou não bíblico.</p>';
     else body = `<p class="fd-muted">${r.hits.length} candidata(s). <strong>Fato</strong> só com correspondência literal verificável; o resto é <strong>Inferência</strong> com escore. Confirmar grava nota ligada às duas pontas.</p>
       <div class="fd-grid">${r.hits.slice(0, state.visible).map(hitCard).join('')}</div>
-      ${state.visible < r.hits.length ? buildAutoLoadSentinelHtml({ id: 'fd-citacao-sentinel' }) : ''}`;
+      ${state.visible < r.hits.length ? buildAutoLoadSentinelHtml({ id: 'fd-citacao-sentinel' })
+        : `<p class="fd-muted fd-end">Fim da lista — ${r.hits.length} de ${r.hits.length} candidata(s).</p>`}`;
     const confirmedHtml = state.confirmed.length ? `<details class="fd-group"><summary><span>Citações confirmadas</span><span>${state.confirmed.length}</span></summary>
       <div class="fd-group-body">${state.confirmed.map((c) => `<article class="fd-card">
         <div class="fd-ref">${escapeHtml(c.ref)} ${seloBadge(c.selo)}</div>
@@ -387,7 +390,7 @@ export function renderCitacaoDisfarcadaTab(container, opts = {}) {
       render();
     }));
     const sentinel = container.querySelector('#fd-citacao-sentinel');
-    if (sentinel) bindAutoLoadSentinel(sentinel, () => { state.visible += 12; render(); });
+    if (sentinel) bindAutoLoadSentinel(container, '#fd-citacao-sentinel', () => { state.visible += 12; render(); });
     if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
   }
 
@@ -884,7 +887,8 @@ export function renderConcordanciaBibliotecaTab(container, opts = {}) {
               <span class="rel">${escapeHtml(h.tipo)}</span>
               <span>${h.page ? `<strong>p. ${h.page}</strong> — ` : ''}<span class="fd-snip">${highlight(h.snippet)}</span> ${seloBadge(h.selo)}</span></button>`).join('')}
           </div></details>`).join('')}
-        ${state.visibleGroups < groups.length ? buildAutoLoadSentinelHtml({ id: 'fd-bib-sentinel' }) : ''}`
+        ${state.visibleGroups < groups.length ? buildAutoLoadSentinelHtml({ id: 'fd-bib-sentinel' })
+          : `<p class="fd-muted fd-end">Fim da lista — ${formatIntBr(groups.length)} de ${formatIntBr(groups.length)} livro(s).</p>`}`
         : '<p class="fd-muted">Nenhuma ocorrência ainda. Toque em “Onde aparece na Biblioteca” para a consulta rápida e varra os PDFs indexados em lotes.</p>'}
     </div>`;
     bindControls(container);
@@ -905,7 +909,7 @@ export function renderConcordanciaBibliotecaTab(container, opts = {}) {
       }));
     }));
     const sentinel = container.querySelector('#fd-bib-sentinel');
-    if (sentinel) bindAutoLoadSentinel(sentinel, () => { state.visibleGroups += 12; render(); });
+    if (sentinel) bindAutoLoadSentinel(container, '#fd-bib-sentinel', () => { state.visibleGroups += 12; render(); });
     if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
   }
 

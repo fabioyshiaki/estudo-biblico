@@ -230,7 +230,15 @@ export function attachAutoLoadMore(sentinelEl, onLoadMore, {
  */
 export function bindAutoLoadSentinel(container, selector, onLoadMore, options = {}) {
   if (!container || !selector) return () => {};
-  const el = container.querySelector(selector);
+  // Assinatura tolerante: bindAutoLoadSentinel(sentinela, callback) também
+  // funciona — passar o elemento e o callback direto era o defeito que
+  // lançava SyntaxError no querySelector e deixava o spinner eterno
+  // (Citação Disfarçada, 19/12/2026). Nunca lançar daqui.
+  if (typeof selector === 'function') {
+    return attachAutoLoadMore(container, selector, onLoadMore || {});
+  }
+  let el = null;
+  try { el = container.querySelector(selector); } catch { return () => {}; }
   if (!el) return () => {};
   return attachAutoLoadMore(el, onLoadMore, options);
 }
