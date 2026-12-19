@@ -172,7 +172,7 @@ export function renderRealiaTab(container, opts = {}) {
     } else if (!entry.matches.length) {
       body = `<p class="ev-muted" style="margin:0;">Nenhum dicionário instalado traz verbete para “${esc(term)}” — vazio, não erro.</p>`;
     } else {
-      body = `<p class="ev-muted" style="margin:0 0 6px;">${entry.matches.length} dicionário(s) com verbete para “${esc(term)}” (abra em Todos os Dicionários para ler):</p>`
+      body = `<p class="ev-muted" style="margin:0 0 6px;">${entry.matches.length} ${entry.matches.length === 1 ? 'dicionário' : 'dicionários'} com verbete para “${esc(term)}” (abra em Todos os Dicionários para ler):</p>`
         + entry.matches.slice(0, 12).map((m) => `<div class="ev-muted" style="margin:2px 0;">
             <strong style="color:var(--text-main);">${esc(m.label)}</strong> · ${esc(m.word)}</div>`).join('')
         + (entry.matches.length > 12 ? `<p class="ev-muted" style="margin:6px 0 0;">e mais ${entry.matches.length - 12}…</p>` : '');
@@ -297,7 +297,7 @@ export function renderRealiaTab(container, opts = {}) {
       const shownItems = items.slice(0, state.shown);
       const tail = items.length > shownItems.length
         ? buildAutoLoadSentinelHtml({ id: 'rl-list-sentinel', text: `Carregando mais… (${shownItems.length} de ${items.length})` })
-        : renderEndOfList(`Fim da lista · ${items.length} item(ns) em ${chapterLabel()}`);
+        : renderEndOfList(`Fim da lista · ${items.length} ${items.length === 1 ? 'item' : 'itens'} em ${chapterLabel()}`);
       list = `<div class="rl-grid">${shownItems.map(cardHtml).join('')}</div>${tail}`;
     }
     const gaps = [];
@@ -306,9 +306,9 @@ export function renderRealiaTab(container, opts = {}) {
     });
     return `
       ${degraded}
-      <p class="ev-muted" style="margin:0;">${data.ubsCount} verbete(s) UBS citando ${esc(chapterLabel())}
-        + ${data.candidateCount} candidato(s) só do Texto Original
-        (${data.tokenCount} tokens lidos${data.edition ? `, edição ${esc(data.edition)}` : ''}).
+      <p class="ev-muted" style="margin:0;">${data.ubsCount} ${data.ubsCount === 1 ? 'verbete' : 'verbetes'} UBS citando ${esc(chapterLabel())}
+        + ${data.candidateCount} ${data.candidateCount === 1 ? 'candidato' : 'candidatos'} só do Texto Original
+        (${data.tokenCount} ${data.tokenCount === 1 ? 'token lido' : 'tokens lidos'}${data.edition ? `, edição ${esc(data.edition)}` : ''}).
         ${gaps.length ? `Sem item neste capítulo: ${esc(gaps.join(', '))} — lacuna declarada, nada inventado.` : ''}
         ${renderEvidenceBadge('Fato')} ocorrência e verbete; ${renderEvidenceBadge('Inferência')} identificação debatida ou candidato por domínio.</p>
       ${list}
