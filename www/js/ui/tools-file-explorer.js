@@ -47,6 +47,7 @@ function escapeHtml(str) {
 
 function formatBytes(bytes) {
   const n = Math.max(0, Number(bytes) || 0);
+  if (n <= 0) return 'tamanho não informado';
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1).replace('.', ',')} KB`;
   if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
@@ -72,7 +73,11 @@ function formatDateBr(ts) {
 function getExtBadgeLabel(entry) {
   if (!entry) return 'ARQ';
   if (entry.isDirectory) return 'DIR';
-  const ext = String(entry.extension || '').toUpperCase();
+  let ext = String(entry.extension || '').replace(/^\./, '').toUpperCase();
+  if (!ext) {
+    const m = String(entry.name || '').match(/\.([A-Za-z0-9]{2,10})$/);
+    ext = m ? m[1].toUpperCase() : '';
+  }
   if (!ext) return 'ARQ';
   return ext.length > 5 ? ext.slice(0, 5) : ext;
 }
@@ -86,7 +91,7 @@ function normalizePath(p) {
 function normalizeViewLayout(raw, legacyViewMode = '') {
   if (raw === 'grid2' || raw === 'grid4' || raw === 'list') return raw;
   if (legacyViewMode === 'list') return 'list';
-  return 'grid2';
+  return 'list'; // rodada 3/7: linha compacta é o padrão
 }
 
 function buildBreadcrumbs(fullPath) {
@@ -129,6 +134,7 @@ function saveExplorerState(panes, viewLayout) {
   try {
     const payload = {
       viewLayout,
+      viewLayoutV2: true,
       left: {
         path: panes.left.path,
         sortBy: panes.left.sortBy,
@@ -908,10 +914,11 @@ export function createToolsFileExplorer({
   };
 
   const saved = loadSavedExplorerState();
-  let viewLayout = normalizeViewLayout(
-    saved && saved.viewLayout,
-    saved && saved.left && saved.left.viewMode
-  );
+  // Rodada 3, proposta 7: quem estava no cartão gigante passa para a
+  // linha compacta uma vez; depois a escolha dele volta a mandar.
+  let viewLayout = saved && saved.viewLayoutV2
+    ? normalizeViewLayout(saved.viewLayout, saved.left && saved.left.viewMode)
+    : 'list';
 
   function makePaneState(id, defaultPath) {
     const s = saved && saved[id] ? saved[id] : {};
@@ -1240,7 +1247,7 @@ export function createToolsFileExplorer({
             const titleText = (prev && prev.title) || e.name;
             const subParts = [];
             if (e.isDirectory) {
-              subParts.push(`${e.itemCount || 0} item(ns)`);
+              subParts.push(`${e.itemCount || 0} ${(e.itemCount || 0) === 1 ? 'item' : 'itens'}`);
             } else {
               if (viewLayout === 'grid2' && prev && prev.author) subParts.push(prev.author);
               if (prev && prev.pageCount > 0) subParts.push(`${prev.pageCount} pág.`);
@@ -1281,7 +1288,7 @@ export function createToolsFileExplorer({
           const prev = isDoc ? previewCache.get(`${e.path}::260`) : null;
           const titleText = (prev && prev.title) || e.name;
           const metaParts = e.isDirectory
-            ? [`${e.itemCount || 0} item(ns)`, formatDateBr(e.lastModified)]
+            ? [`${e.itemCount || 0} ${(e.itemCount || 0) === 1 ? 'item' : 'itens'}`, formatDateBr(e.lastModified)]
             : [
                 prev && prev.author ? prev.author : '',
                 prev && prev.pageCount > 0 ? `${prev.pageCount} pág.` : '',
@@ -1645,8 +1652,8 @@ export function createToolsFileExplorer({
       } else {
         notify(
           mode === 'move'
-            ? `${count} item(ns) movido(s) com sucesso.`
-            : `${count} item(ns) copiado(s) com sucesso.`
+            ? count === 1 ? '1 item movido com sucesso.' : `${count} itens movidos com sucesso.`
+            : count === 1 ? '1 item copiado com sucesso.' : `${count} itens copiados com sucesso.`
         );
       }
 
@@ -1694,7 +1701,7 @@ export function createToolsFileExplorer({
       notify(
         failed > 0
           ? `${deleted} apagado(s), ${failed} falha(s).`
-          : `${deleted} item(ns) apagado(s).`
+          : deleted === 1 ? '1 item apagado.' : `${deleted} itens apagados.`
       );
       activePane.selected.clear();
       syncLibraryCatalogChanges({ silent: true }).catch(() => {});
@@ -1915,7 +1922,7 @@ export function createToolsFileExplorer({
     if (action === 'clip_copy') {
       if (!selectedPaths.length) return;
       clipboard = { mode: 'copy', paths: selectedPaths, fromPane: activePaneId };
-      notify(`${selectedPaths.length} item(ns) copiado(s) para a área de transferência.`);
+      notify(selectedPaths.length === 1 ? '1 item copiado para a área de transferência.' : `${selectedPaths.length} itens copiados para a área de transferência.`);
       render();
       return;
     }
@@ -1923,7 +1930,7 @@ export function createToolsFileExplorer({
     if (action === 'clip_cut') {
       if (!selectedPaths.length) return;
       clipboard = { mode: 'cut', paths: selectedPaths, fromPane: activePaneId };
-      notify(`${selectedPaths.length} item(ns) recortado(s). Escolha a pasta e toque em Colar.`);
+      notify(selectedPaths.length === 1 ? '1 item recortado. Escolha a pasta e toque em Colar.' : `${selectedPaths.length} itens recortados. Escolha a pasta e toque em Colar.`);
       render();
       return;
     }
