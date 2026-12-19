@@ -2126,3 +2126,12 @@ html[data-theme] body .dct-entry-body *:not(h1):not(h2):not(h3):not(h4):not(sup)
   font-size: inherit !important;
   line-height: inherit !important;
 }
+
+
+/* Rodada 5, item 1: pílulas de era da Linha do Tempo quebram em
+   linha em vez de cortar na borda direita (a última era ficava
+   escondida atrás de rolagem horizontal sem sinal). */
+html[data-theme] body .ev-macro-era-strip {
+  flex-wrap: wrap; overflow-x: visible; row-gap: 6px;
+}
+html[data-theme] body .ev-macro-era-btn { font-size: 12.5px; }
