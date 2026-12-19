@@ -52,7 +52,7 @@
 | 10 | **Onda 2 (P1)** | **`A10a`** | Android Nativo — Concorrência SQLite, Serviços & Pools (`PdfTextCacheDb`, `Preflight`, `AiBackground`, `SqlReadOnlyPool`, `LibraryReader`) | `native-android` | 5 | `[x]` | `20fb4a1` |
 | 11 | **Onda 2 (P1)** | **`A10b`** | Android Nativo — Segurança, Vazamentos de FD/Bitmap e Erros Amigáveis (`Manifest`, `BibleCore`, `CoverPicker`, `PdfGeometry`, `AuditWorker`) | `native-android` | 5 | `[x]` | `913680d` |
 | 12 | **Onda 2 (P1)** | **`A11`** | Caches LRU & Escala 24.322 Livros (limitar `ebapp`, `media-cache`, `mysword-commentary`, `previewCache` e migrar mapa dividido p/ IDB) | `adapters`, `ui` | 5 | `[x]` | `06cdb68` |
-| 13 | **Onda 2 (P1)** | **`A12`** | Performance do Núcleo & TTS (memoizar `store.js`, otimizar `PREFS_CHANGED`/favorito/`logger.js`, corrigir `stopTts`/`resumeTts` e N29) | `state`, `ui` | 5 | `[ ]` | — |
+| 13 | **Onda 2 (P1)** | **`A12`** | Performance do Núcleo & TTS (memoizar `store.js`, otimizar `PREFS_CHANGED`/favorito/`logger.js`, corrigir `stopTts`/`resumeTts` e N29) | `state`, `ui` | 5 | `[x]` | `78e321c` |
 | 14 | **Onda 2 (P1)** | **`A13a`** | Performance & Corridas — Loader coalescido de `verseTextFor`, memoização SRTM/Viewshed e cancelamento em 158 Dics / 226 Coments | `adapters`, `ui` | 5 | `[ ]` | — |
 | 15 | **Onda 2 (P1)** | **`A13b`** | Corridas & Observers — `overlaySeq` Mapas, `timelineSeq` Linha do Tempo, `{ rebuildDropdown: false }` e `createSentinelTracker` | `state`, `ui` | 5 | `[ ]` | — |
 | 16 | **Onda 2 (P1)** | **`A14a`** | Segurança XSS — Sanitizar `innerHTML` em Dicionários internos, Editor de Texto, colagem, Notas ricas e `map-service.js` | `domain`, `adapters`, `ui` | 5 | `[ ]` | — |
