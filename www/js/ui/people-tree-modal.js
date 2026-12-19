@@ -994,7 +994,7 @@ export async function openPeopleTreeModal({
     syncUnifiedTopbar();
   }
 
-  function buildPersonCardHtml(p, { isFocus = false, roleTag = '' } = {}) {
+  function buildPersonCardHtml(p, { isFocus = false, roleTag = '', homonymNote = '' } = {}) {
     const sub = formatPersonSubtitle(p);
     const displayTitle = getPersonDisplayName(p);
     const genderCls = p.gender === 'M'
@@ -1009,6 +1009,7 @@ export async function openPeopleTreeModal({
             <span class="pt-person-name">${escapeHtml(displayTitle)}</span>
           </div>
           ${sub ? `<span class="pt-person-sub">${escapeHtml(sub)}</span>` : ''}
+          ${homonymNote ? `<span class="pt-person-homonym">${escapeHtml(homonymNote)}</span>` : ''}
         </div>
         <span class="pt-person-arrow">&rsaquo;</span>
       </button>
@@ -2468,9 +2469,27 @@ export async function openPeopleTreeModal({
       return;
     }
 
-    listBox.innerHTML = rows.map((p) => buildPersonCardHtml(p, {
-      isFocus: Number(p.id) === Number(state.activePersonId)
-    })).join('');
+    // Rodada 3, proposta 5: homônimo ganha o dado que o distingue.
+    const nameCounts = new Map();
+    rows.forEach((p) => {
+      const key = normalizeAscii(getPersonDisplayName(p));
+      nameCounts.set(key, (nameCounts.get(key) || 0) + 1);
+    });
+    listBox.innerHTML = rows.map((p) => {
+      const isHomonym = nameCounts.get(normalizeAscii(getPersonDisplayName(p))) > 1;
+      const groupName = Array.isArray(p.groups) && p.groups[0] ? p.groups[0].name : '';
+      const subText = formatPersonSubtitle(p);
+      const homonymParts = [groupName, p.birthPlace?.name]
+        .filter((x) => x && !subText.includes(x));
+      if (!homonymParts.length && p.lifespanLabel && !subText.includes(p.lifespanLabel)) {
+        homonymParts.push(p.lifespanLabel);
+      }
+      const homonymNote = isHomonym && !p.disambiguation ? homonymParts.join(' · ') : '';
+      return buildPersonCardHtml(p, {
+        isFocus: Number(p.id) === Number(state.activePersonId),
+        homonymNote
+      });
+    }).join('');
     bindPersonAndVerseClicks(listBox);
     applyPendingScrollIfAny();
   }
@@ -2510,18 +2529,19 @@ export async function openPeopleTreeModal({
               <button type="button" class="pt-mini-clear-btn" id="pt-clear-filters" style="${hasAnySearchFilter() ? '' : 'display:none;'}">Limpar filtros</button>
             </div>
 
-            <div class="pt-filter-chips-bar" id="pt-filter-chips-bar">
+            <div class="pt-filter-chips-bar pt-filter-groups" id="pt-filter-chips-bar">
+              <div class="pt-filter-group"><span class="pt-filter-group-label">Quem</span>
               <button type="button" class="pt-filter-chip${state.filterGender === '' ? ' is-active' : ''}" data-pt-fgender="">Todos</button>
               <button type="button" class="pt-filter-chip${state.filterGender === 'M' ? ' is-active' : ''}" data-pt-fgender="M">Homens</button>
-              <button type="button" class="pt-filter-chip${state.filterGender === 'F' ? ' is-active' : ''}" data-pt-fgender="F">Mulheres</button>
-              <span class="pt-filter-sep" aria-hidden="true"></span>
+              <button type="button" class="pt-filter-chip${state.filterGender === 'F' ? ' is-active' : ''}" data-pt-fgender="F">Mulheres</button></div>
+              <div class="pt-filter-group"><span class="pt-filter-group-label">Tipo</span>
               <button type="button" class="pt-filter-chip${state.filterProper === 'all' ? ' is-active' : ''}" data-pt-fproper="all">Qualquer tipo</button>
               <button type="button" class="pt-filter-chip${state.filterProper === 'proper' ? ' is-active' : ''}" data-pt-fproper="proper">Nomes próprios</button>
-              <button type="button" class="pt-filter-chip${state.filterProper === 'anonymous' ? ' is-active' : ''}" data-pt-fproper="anonymous">Anônimos</button>
-              <span class="pt-filter-sep" aria-hidden="true"></span>
+              <button type="button" class="pt-filter-chip${state.filterProper === 'anonymous' ? ' is-active' : ''}" data-pt-fproper="anonymous">Anônimos</button></div>
+              <div class="pt-filter-group"><span class="pt-filter-group-label">Ordenar por</span>
               <button type="button" class="pt-filter-chip${state.searchSort === 'mentions' ? ' is-active' : ''}" data-pt-fsort="mentions">Menções</button>
               <button type="button" class="pt-filter-chip${state.searchSort === 'name' ? ' is-active' : ''}" data-pt-fsort="name">A–Z</button>
-              <button type="button" class="pt-filter-chip${state.searchSort === 'chronological' ? ' is-active' : ''}" data-pt-fsort="chronological">Época</button>
+              <button type="button" class="pt-filter-chip${state.searchSort === 'chronological' ? ' is-active' : ''}" data-pt-fsort="chronological">Época</button></div>
             </div>
           </div>
 

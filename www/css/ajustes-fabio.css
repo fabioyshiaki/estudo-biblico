@@ -2027,3 +2027,20 @@ html[data-theme] body .lib-cover-tile-title {
 html[data-theme] body .lib-shelf-title { overflow-wrap: anywhere; }
 html[data-theme] body .lib-quick-btn { width: 44px; height: 44px; opacity: 0.85; }
 html[data-theme] body .lib-shelf-more { min-width: 44px; min-height: 44px; }
+
+
+/* Rodada 3, proposta 5: filtros de Personagens agrupados com nome e
+   homônimo distinguível. */
+html[data-theme] body .pt-filter-groups {
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px;
+}
+html[data-theme] body .pt-filter-group {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+}
+html[data-theme] body .pt-filter-group-label {
+  flex: 0 0 92px; font-size: 12.5px; font-weight: 700; color: var(--text-muted);
+}
+html[data-theme] body .pt-filter-group .pt-filter-chip { min-height: 44px; }
+html[data-theme] body .pt-person-homonym {
+  display: block; font-size: 12.5px; color: var(--text-muted);
+}
