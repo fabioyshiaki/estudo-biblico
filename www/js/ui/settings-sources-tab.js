@@ -31,6 +31,7 @@ import {
   restoreExcludedLibraryBooks
 } from '../formats/library-service.js';
 import { runDownloadInboxCheck } from './inbox-organizer-modal.js';
+import { claimMenu, registerMenuCloser, markMenuPanelNested } from './menu-coordinator.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -153,6 +154,58 @@ export function createSourcesSettingsTab({
   let libSummary = null;
   let libSummaryLoaded = false;
   let libDeriveSubgroups = true;
+  // Opção A (Fabio, 2026-12-18): grupos recolhíveis, um aberto por vez;
+  // estado preservado em redesenho.
+  let openGroup = 'mysword';
+  let srcMenuPanel = null;
+
+  function closeSrcMenu() {
+    if (srcMenuPanel) { srcMenuPanel.remove(); srcMenuPanel = null; }
+  }
+  registerMenuCloser('settings-sources', closeSrcMenu, () => srcMenuPanel);
+
+  // Menu ⋮ da linha/top: um por vez (coordenador), toque fora fecha,
+  // aninhado na folha de Configurações (não fecha a folha).
+  function openSrcMenu(anchor, items) {
+    const wasOpen = Boolean(srcMenuPanel);
+    closeSrcMenu();
+    if (wasOpen && anchor.dataset.srcMenuOpen === '1') {
+      anchor.dataset.srcMenuOpen = '';
+      return;
+    }
+    claimMenu('settings-sources', anchor);
+    const panel = document.createElement('div');
+    panel.className = 'src-menu-panel';
+    panel.setAttribute('role', 'menu');
+    panel.style.cssText = 'position:fixed;z-index:10000;min-width:220px;max-width:min(320px,90vw);'
+      + 'background:var(--bg-app);border:1px solid var(--border);border-radius:12px;'
+      + 'box-shadow:0 12px 32px rgba(0,0,0,.22);padding:6px;';
+    items.forEach((item) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = item.label;
+      btn.disabled = Boolean(item.disabled);
+      btn.style.cssText = 'display:block;width:100%;text-align:left;background:none;border:none;'
+        + 'padding:11px 12px;border-radius:8px;font-size:14.5px;cursor:pointer;'
+        + `color:${item.danger ? '#dc2626' : 'var(--text-main)'};`;
+      btn.addEventListener('click', () => {
+        closeSrcMenu();
+        anchor.dataset.srcMenuOpen = '';
+        if (item.action) item.action();
+      });
+      panel.appendChild(btn);
+    });
+    document.body.appendChild(panel);
+    markMenuPanelNested(panel, anchor);
+    const rect = anchor.getBoundingClientRect();
+    const pw = panel.offsetWidth;
+    const ph = panel.offsetHeight;
+    panel.style.left = `${Math.max(8, Math.min(rect.right - pw, window.innerWidth - pw - 8))}px`;
+    panel.style.top = `${rect.bottom + ph + 8 > window.innerHeight
+      ? Math.max(8, rect.top - ph - 6) : rect.bottom + 6}px`;
+    srcMenuPanel = panel;
+    anchor.dataset.srcMenuOpen = '1';
+  }
 
   async function ensureMapDirLoaded() {
     if (mapDirLoaded || !isMapReaderAvailable()) return;
@@ -329,51 +382,17 @@ export function createSourcesSettingsTab({
       `);
     }
 
+    // Opção A: + Adicionar fonte (pergunta o tipo) e ⋮ com
+    // Reverificar/Reindexar. Grupos recolhíveis logo abaixo.
     parts.push(`
-      <div class="settings-card" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-        <div style="min-width:0;flex:1;">
-          <div class="row-title">Pasta Download do aplicativo</div>
-          <div class="row-sub">EstudoBiblico/Download — o aplicativo só pega arquivos desta pasta (não usa o Downloads do Android) e organiza novos módulos, livros e arquivos automaticamente.</div>
-        </div>
-        <div class="browser-actions" style="margin:0;">
-          <button type="button" class="primary-btn" id="cfg-btn-check-inbox">Verificar pasta</button>
-          <button type="button" class="secondary-btn" id="cfg-btn-open-workspace">Abrir pasta</button>
-        </div>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+        <button type="button" class="primary-btn" id="btn-add-source" ${busy ? 'disabled' : ''}
+          style="padding:12px 22px;border-radius:12px;font-weight:700;">+ Adicionar fonte</button>
+        <button type="button" class="secondary-btn" id="btn-sources-menu" aria-label="Mais opções das fontes"
+          style="padding:10px 14px;border-radius:12px;font-size:17px;line-height:1;">&#8942;</button>
+        ${browserOpen ? `<button type="button" class="secondary-btn" id="btn-close-browser" ${busy ? 'disabled' : ''}>Fechar navegador</button>` : ''}
       </div>
-    `);
-
-    parts.push(`
-      <div class="settings-card">
-        <div class="row-title">Fontes autorizadas (Lista Branca)</div>
-        <p class="row-sub" style="margin: 4px 0 12px;">
-          O aplicativo lê apenas arquivos e pastas listados abaixo. Nenhum arquivo original é alterado.
-        </p>
-        <div class="browser-actions">
-          <button type="button" class="${browserOpen && browserKind === 'bible' ? 'primary-btn' : 'secondary-btn'}" id="btn-browse-bibles" ${busy ? 'disabled' : ''}>
-            + Bíblias (.bbl)
-          </button>
-          <button type="button" class="${browserOpen && browserKind === 'commentary' ? 'primary-btn' : 'secondary-btn'}" id="btn-browse-cmts" ${busy ? 'disabled' : ''}>
-            + Comentários (.cmt)
-          </button>
-          <button type="button" class="${browserOpen && browserKind === 'dictionary' ? 'primary-btn' : 'secondary-btn'}" id="btn-browse-dicts" ${busy ? 'disabled' : ''}>
-            + Dicionários (.dct)
-          </button>
-          ${hasLib ? `
-            <button type="button" class="${browserOpen && browserKind === 'library' ? 'primary-btn' : 'secondary-btn'}" id="btn-browse-library" ${busy ? 'disabled' : ''}>
-              + Biblioteca (PDF/EPUB)
-            </button>
-          ` : ''}
-          <button type="button" class="${browserOpen && browserKind === 'application' ? 'primary-btn' : 'secondary-btn'}" id="btn-browse-apps" ${busy ? 'disabled' : ''}>
-            + Aplicações (.ebapp)
-          </button>
-          <button type="button" class="${browserOpen && browserKind === 'people' ? 'primary-btn' : 'secondary-btn'}" id="btn-browse-people" ${busy ? 'disabled' : ''}>
-            + Pessoas (peopledata)
-          </button>
-          ${browserOpen ? `<button type="button" class="secondary-btn" id="btn-close-browser" ${busy ? 'disabled' : ''}>Fechar</button>` : ''}
-          ${(state.sources.length || hasLib) ? `<button type="button" class="secondary-btn" id="btn-refresh-sources" ${busy ? 'disabled' : ''}>Reverificar</button>` : ''}
-          ${isNative ? `<button type="button" class="secondary-btn" id="btn-reindex-search" ${reindexing ? 'disabled' : ''}>${reindexing ? 'Reindexando...' : 'Reindexar busca'}</button>` : ''}
-        </div>
-      </div>
+      <p class="row-sub" style="margin:0 0 12px;">O aplicativo lê apenas arquivos e pastas listados abaixo. Nenhum arquivo original é alterado.</p>
     `);
 
     if (browserOpen) {
@@ -444,31 +463,60 @@ export function createSourcesSettingsTab({
       `);
     }
 
-    if (isMapReaderAvailable()) {
-      parts.push(`
-        <div class="settings-card">
-          <div class="row-title">Pasta de Mapas e Fotos (.bok.mybible)</div>
-          <p class="row-sub" style="margin: 4px 0 10px;">
-            Usada por Mapas e Atlas e pelas coleções locais de Fotos e Ilustrações.
-          </p>
-          <form id="cfg-map-dir-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            <input
-              type="text"
-              class="cfg-input"
-              id="cfg-map-dir-input"
-              value="${escapeHtml(mapDirPath)}"
-              placeholder="/storage/emulated/0/mysword/books"
-              autocomplete="off"
-              spellcheck="false"
-              style="flex:1;min-width:200px;"
-            />
-            <button type="button" class="primary-btn" id="btn-cfg-pick-map-dir">Escolher pasta</button>
-            <button type="submit" class="secondary-btn">Salvar</button>
-          </form>
-        </div>
-      `);
-    }
+    // ---- Grupos recolhíveis (opção A) ----
+    const esc = escapeHtml;
+    const fmt = (n) => Number(n || 0).toLocaleString('pt-BR');
+    const kindName = { bible: 'Bíblias', commentary: 'Comentários', dictionary: 'Dicionários' };
+    const unitOf = (s) => s.resourceKind === 'application' ? 'Aplicação(ões)'
+      : s.resourceKind === 'dictionary' ? 'Dicionário(s)'
+      : s.resourceKind === 'commentary' ? 'Comentário(s)'
+      : s.resourceKind === 'mixed' ? 'Módulo(s)' : 'Bíblia(s)';
+    const modSources = state.sources.filter((x) => x.resourceKind === 'application' || x.resourceKind === 'mixed');
+    const myswordSources = state.sources.filter((x) => ['bible', 'commentary', 'dictionary'].includes(x.resourceKind));
+    const kindCounts = {};
+    myswordSources.forEach((x) => { kindCounts[x.resourceKind] = (kindCounts[x.resourceKind] || 0) + 1; });
 
+    const dotsBtn = (attrs) => `<button type="button" class="src-dots-btn" ${attrs} aria-label="Opções"
+      style="border:none;background:none;box-shadow:none;padding:6px 10px;font-size:18px;line-height:1;color:var(--text-muted);">&#8942;</button>`;
+    const rowHtml = (title, sub, count, menuAttrs) => `
+      <div style="display:flex;align-items:center;gap:8px;padding:11px 2px;border-top:1px solid var(--border);">
+        <div style="flex:1;min-width:0;">
+          <div class="row-title">${title}</div>
+          <div class="row-file" style="word-break:break-all;">${sub}</div>
+        </div>
+        ${count !== '' ? `<div style="font-weight:700;color:var(--accent);font-size:15px;">${count}</div>` : ''}
+        ${menuAttrs ? dotsBtn(menuAttrs) : ''}
+      </div>`;
+
+    const groupHtml = (id, title, countLabel, bodyHtml) => {
+      const open = openGroup === id;
+      return `
+      <div style="border:1px solid var(--border);border-radius:14px;margin-bottom:10px;overflow:hidden;
+        ${open ? 'background:var(--bg-soft);border-left:4px solid var(--accent);' : 'background:var(--bg-app);'}">
+        <button type="button" data-src-group="${id}" aria-expanded="${open}"
+          style="display:flex;align-items:center;gap:10px;width:100%;background:none;border:none;cursor:pointer;
+          padding:16px 16px;text-align:left;">
+          <span style="flex:1;font-weight:800;letter-spacing:.02em;font-size:14.5px;
+            color:${open ? 'var(--accent)' : 'var(--text-main)'};">${title}</span>
+          <span class="row-sub" style="font-size:13.5px;">${countLabel}</span>
+          <span style="color:var(--text-muted);font-size:15px;">${open ? '&#8743;' : '&#8744;'}</span>
+        </button>
+        ${open ? `<div style="padding:0 16px 8px;">${bodyHtml}</div>` : ''}
+      </div>`;
+    };
+
+    // Módulos do aplicativo
+    const modTotal = modSources.reduce((a, x) => a + (Number(x.moduleCount) || 0), 0);
+    const modBody = modSources.length
+      ? modSources.map((x) => rowHtml(esc(x.label),
+          `${x.sourceMode === 'folder' ? (x.recursive ? 'Pasta (+ subpastas)' : 'Pasta única') : 'Arquivo único'} • ${esc(x.path)}`,
+          fmt(x.moduleCount), `data-src-menu-source="${x.id}" data-src-name="${esc(x.label)}"`)).join('')
+      : '<p class="row-sub" style="padding:4px 0 10px;">Nenhum módulo registrado. Use + Adicionar fonte.</p>';
+    parts.push(groupHtml('modulos', 'MÓDULOS DO APLICATIVO', fmt(modTotal), modBody));
+
+    // Biblioteca
+    let libTotal = 0;
+    let libBody = '<p class="row-sub" style="padding:4px 0 10px;">Biblioteca não disponível neste aparelho.</p>';
     if (hasLib) {
       const libFolders = (libSummary && Array.isArray(libSummary.folders)) ? libSummary.folders : [];
       const excludedCount = Number(libSummary && libSummary.excludedCount) || 0;
@@ -476,105 +524,61 @@ export function createSourcesSettingsTab({
       const displayFolders = libFolders.length
         ? libFolders
         : [{ path: defaultLibPath, recursive: true, isDefault: true, bookCount: Number(libSummary && libSummary.totalBooks) || 0 }];
-
-      const libFoldersHtml = displayFolders.map((lf) => {
-        const folderName = shortFileName(lf.path) || lf.path;
-        const countNum = Number(lf.bookCount) || 0;
-        return `
-          <div class="source-card">
-            <div class="row-main">
-              <div class="row-title">
-                ${escapeHtml(lf.isDefault ? 'EstudoBiblico/Modulos/Biblioteca' : folderName)}
-                ${lf.isDefault ? '<span style="margin-left:6px;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px;background:var(--accent-soft);color:var(--accent);">Pasta padrão</span>' : ''}
-              </div>
-              <div class="row-sub">
-                ${lf.recursive ? 'Pasta (+ subpastas)' : 'Pasta única'} • ${countNum.toLocaleString('pt-BR')} livro(s)
-              </div>
-              <div class="row-file">${escapeHtml(lf.path)}</div>
-            </div>
-            <div style="display:flex;gap:6px;flex-shrink:0;align-items:center;">
-              <button type="button" class="secondary-btn" data-rescan-lib-folder="${escapeHtml(lf.path)}" data-rescan-lib-rec="${lf.recursive ? '1' : '0'}" ${busy ? 'disabled' : ''}>
-                Reescanear
-              </button>
-              ${!lf.isDefault ? `
-                <button type="button" class="danger-btn" data-remove-lib-folder="${escapeHtml(lf.path)}" ${busy ? 'disabled' : ''}>
-                  Remover
-                </button>
-              ` : ''}
-            </div>
-          </div>
-        `;
-      }).join('');
-
-      parts.push(`
-        <div class="section-label">Fontes da Biblioteca (${displayFolders.length})</div>
-        <p class="row-sub" style="margin: 0 0 8px;">
-          Somente livros dentro destas pastas aparecem na Biblioteca. Colocar ou retirar arquivos nelas atualiza a Biblioteca automaticamente.
-        </p>
-        <div class="source-list" style="margin-bottom: 12px;">
-          ${libFoldersHtml}
-          ${excludedCount > 0 ? `
-            <div class="source-card">
-              <div class="row-main">
-                <div class="row-title">Livros removidos da Biblioteca (${excludedCount.toLocaleString('pt-BR')})</div>
-                <div class="row-sub">Os arquivos continuam preservados no tablet e não voltam automaticamente.</div>
-              </div>
-              <button type="button" class="secondary-btn" id="btn-restore-lib-excluded" ${busy ? 'disabled' : ''}>
-                Restaurar
-              </button>
-            </div>
-          ` : ''}
-        </div>
-      `);
+      libTotal = displayFolders.reduce((a, x) => a + (Number(x.bookCount) || 0), 0);
+      libBody = '<p class="row-sub" style="margin:0 0 2px;">Somente livros dentro destas pastas aparecem na Biblioteca.</p>'
+        + displayFolders.map((lf) => {
+          const name = lf.isDefault ? 'EstudoBiblico/Modulos/Biblioteca' : (shortFileName(lf.path) || lf.path);
+          return rowHtml(`${esc(name)}${lf.isDefault ? ' <span style="font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px;background:var(--accent-soft);color:var(--accent);">Pasta padrão</span>' : ''}`,
+            `${lf.recursive ? 'Pasta (+ subpastas)' : 'Pasta única'} • ${esc(lf.path)}`,
+            fmt(lf.bookCount),
+            `data-src-menu-lib="${esc(lf.path)}" data-src-lib-rec="${lf.recursive ? '1' : '0'}" data-src-lib-default="${lf.isDefault ? '1' : '0'}" data-src-name="${esc(name)}"`);
+        }).join('')
+        + (excludedCount > 0 ? rowHtml(`Livros removidos da Biblioteca`,
+            'Os arquivos continuam preservados no tablet e não voltam automaticamente.',
+            fmt(excludedCount), 'data-src-menu-excluded="1"') : '');
     }
+    parts.push(groupHtml('biblioteca', 'BIBLIOTECA', `${fmt(libTotal)} livros`, libBody));
 
-    if (peopleDbPath) {
-      parts.push(`
-        <div class="section-label">Pessoas e Genealogia</div>
-        <div class="source-list" style="margin-bottom: 12px;">
-          <div class="source-card">
-            <div class="row-main">
-              <div class="row-title">${escapeHtml(shortFileName(peopleDbPath))}</div>
-              <div class="row-sub">Arquivo único • Marca pessoas no final dos versículos e exibe árvore genealógica</div>
-              <div class="row-file">${escapeHtml(peopleDbPath)}</div>
-            </div>
-            <button type="button" class="danger-btn" id="btn-remove-people-db" ${busy ? 'disabled' : ''}>
-              Remover
-            </button>
-          </div>
-        </div>
-      `);
-    }
+    // MySword
+    const myTotal = myswordSources.reduce((a, x) => a + (Number(x.moduleCount) || 0), 0);
+    const myBody = myswordSources.length
+      ? myswordSources.map((x) => rowHtml(
+          esc(kindCounts[x.resourceKind] > 1 ? x.label : (kindName[x.resourceKind] || x.label)),
+          esc(x.path), fmt(x.moduleCount),
+          `data-src-menu-source="${x.id}" data-src-name="${esc(x.label)}"`)).join('')
+      : '<p class="row-sub" style="padding:4px 0 10px;">Nenhuma fonte MySword. Use + Adicionar fonte.</p>';
+    parts.push(groupHtml('mysword', 'MYSWORD', fmt(myTotal), myBody));
 
-    if (state.sources.length) {
-      const listHtml = state.sources.map((s) => {
-        const unitLabel = s.resourceKind === 'application'
-          ? 'Aplicação(ões)'
-          : (s.resourceKind === 'dictionary'
-          ? 'Dicionário(s)'
-          : (s.resourceKind === 'commentary'
-            ? 'Comentário(s)'
-            : (s.resourceKind === 'mixed' ? 'Módulo(s)' : 'Bíblia(s)')));
-        return `
-          <div class="source-card">
-            <div class="row-main">
-              <div class="row-title">${escapeHtml(s.label)}</div>
-              <div class="row-sub">
-                ${s.sourceMode === 'folder' ? (s.recursive ? 'Pasta (+ subpastas)' : 'Pasta única') : 'Arquivo único'}
-                • ${s.moduleCount} ${unitLabel}
-              </div>
-              <div class="row-file">${escapeHtml(s.path)}</div>
-            </div>
-            <button type="button" class="danger-btn" data-remove-source="${s.id}" ${busy ? 'disabled' : ''}>
-              Remover
-            </button>
-          </div>
-        `;
-      }).join('');
-      parts.push(`<div class="section-label">Fontes ativas (${state.sources.length})</div><div class="source-list">${listHtml}</div>`);
-    } else if (!peopleDbPath && !hasLib) {
-      parts.push('<p class="row-sub">Nenhuma fonte adicionada ainda.</p>');
-    }
+    // Pessoas e Genealogia
+    const peopleBody = peopleDbPath
+      ? rowHtml(esc(shortFileName(peopleDbPath)),
+          `Marca pessoas no final dos versículos e exibe árvore genealógica • ${esc(peopleDbPath)}`,
+          '', `data-src-menu-people="1" data-src-name="${esc(shortFileName(peopleDbPath))}"`)
+      : '<p class="row-sub" style="padding:4px 0 10px;">Nenhum banco de pessoas. Use + Adicionar fonte.</p>';
+    parts.push(groupHtml('pessoas', 'PESSOAS E GENEALOGIA', peopleDbPath ? '1 arquivo' : '0', peopleBody));
+
+    // Mapas e Fotos
+    const mapBody = isMapReaderAvailable() ? `
+      <p class="row-sub" style="margin:0 0 8px;">Pasta de Mapas e Fotos (.bok.mybible) — usada por Mapas e Atlas e pelas coleções locais de Fotos e Ilustrações.</p>
+      <form id="cfg-map-dir-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding-bottom:8px;">
+        <input type="text" class="cfg-input" id="cfg-map-dir-input" value="${esc(mapDirPath)}"
+          placeholder="/storage/emulated/0/mysword/books" autocomplete="off" spellcheck="false"
+          style="flex:1;min-width:200px;" />
+        <button type="button" class="primary-btn" id="btn-cfg-pick-map-dir">Escolher pasta</button>
+        <button type="submit" class="secondary-btn">Salvar</button>
+      </form>`
+      : '<p class="row-sub" style="padding:4px 0 10px;">Mapas não disponíveis neste aparelho.</p>';
+    parts.push(groupHtml('mapas', 'MAPAS E FOTOS', mapDirPath ? '1 pasta' : '0', mapBody));
+
+    // Pasta Download do aplicativo
+    const dlBody = `
+      <p class="row-sub" style="margin:0 0 10px;">EstudoBiblico/Download — o aplicativo só pega arquivos desta pasta
+        (não usa o Downloads do Android) e organiza novos módulos, livros e arquivos automaticamente.</p>
+      <div class="browser-actions" style="margin:0 0 10px;">
+        <button type="button" class="primary-btn" id="cfg-btn-check-inbox">Verificar pasta</button>
+        <button type="button" class="secondary-btn" id="cfg-btn-open-workspace">Abrir pasta</button>
+      </div>`;
+    parts.push(groupHtml('download', 'PASTA DOWNLOAD DO APLICATIVO', 'EstudoBiblico/Download', dlBody));
 
     modal.body.innerHTML = parts.join('');
     bindEvents();
@@ -612,28 +616,73 @@ export function createSourcesSettingsTab({
       }
     });
 
-    modal.body.querySelector('#btn-browse-bibles')?.addEventListener('click', () => {
-      openBrowserAt(browserDir ? browserDir.currentPath : '', 'bible');
+    // + Adicionar fonte: pergunta o tipo, depois abre o navegador.
+    modal.body.querySelector('#btn-add-source')?.addEventListener('click', (ev) => {
+      const kinds = [
+        ['bible', 'Bíblias (.bbl)'], ['commentary', 'Comentários (.cmt)'],
+        ['dictionary', 'Dicionários (.dct)'],
+        ...(isLibraryReaderAvailable() ? [['library', 'Biblioteca (PDF/EPUB)']] : []),
+        ['application', 'Aplicações (.ebapp)'], ['people', 'Pessoas (peopledata)']
+      ];
+      openSrcMenu(ev.currentTarget, kinds.map(([kind, label]) => ({
+        label, action: () => openBrowserAt(browserDir ? browserDir.currentPath : '', kind)
+      })));
     });
 
-    modal.body.querySelector('#btn-browse-cmts')?.addEventListener('click', () => {
-      openBrowserAt(browserDir ? browserDir.currentPath : '', 'commentary');
+    // ⋮ do topo: Reverificar / Reindexar busca.
+    modal.body.querySelector('#btn-sources-menu')?.addEventListener('click', (ev) => {
+      openSrcMenu(ev.currentTarget, [
+        { label: 'Reverificar fontes', disabled: busy, action: () => doRefresh() },
+        ...(nativeBridge.isNative() ? [{
+          label: reindexing ? 'Reindexando...' : 'Reindexar busca',
+          disabled: reindexing, action: () => doReindex()
+        }] : [])
+      ]);
     });
 
-    modal.body.querySelector('#btn-browse-dicts')?.addEventListener('click', () => {
-      openBrowserAt(browserDir ? browserDir.currentPath : '', 'dictionary');
+    // Grupos recolhíveis: um aberto por vez; tocar no aberto recolhe.
+    modal.body.querySelectorAll('[data-src-group]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-src-group');
+        openGroup = openGroup === id ? '' : id;
+        render();
+      });
     });
 
-    modal.body.querySelector('#btn-browse-library')?.addEventListener('click', () => {
-      openBrowserAt(browserDir ? browserDir.currentPath : '', 'library');
+    // ⋮ de cada linha.
+    modal.body.querySelectorAll('[data-src-menu-source]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = Number(btn.getAttribute('data-src-menu-source'));
+        const name = btn.getAttribute('data-src-name') || 'esta fonte';
+        openSrcMenu(btn, [{ label: 'Remover da lista', danger: true, disabled: busy,
+          action: () => doRemoveSource(id, name) }]);
+      });
     });
-
-    modal.body.querySelector('#btn-browse-apps')?.addEventListener('click', () => {
-      openBrowserAt(browserDir ? browserDir.currentPath : '', 'application');
+    modal.body.querySelectorAll('[data-src-menu-lib]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const fPath = btn.getAttribute('data-src-menu-lib') || '';
+        const rec = btn.getAttribute('data-src-lib-rec') !== '0';
+        const isDefault = btn.getAttribute('data-src-lib-default') === '1';
+        const name = btn.getAttribute('data-src-name') || fPath;
+        openSrcMenu(btn, [
+          { label: 'Reescanear pasta', disabled: busy, action: () => doRescanLib(fPath, rec) },
+          ...(!isDefault ? [{ label: 'Remover da Biblioteca', danger: true, disabled: busy,
+            action: () => doRemoveLib(fPath, name) }] : [])
+        ]);
+      });
     });
-
-    modal.body.querySelector('#btn-browse-people')?.addEventListener('click', () => {
-      openBrowserAt(browserDir ? browserDir.currentPath : '', 'people');
+    modal.body.querySelectorAll('[data-src-menu-people]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const name = btn.getAttribute('data-src-name') || 'peopledata';
+        openSrcMenu(btn, [{ label: 'Remover da lista', danger: true, disabled: busy,
+          action: () => doRemovePeople(name) }]);
+      });
+    });
+    modal.body.querySelectorAll('[data-src-menu-excluded]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        openSrcMenu(btn, [{ label: 'Restaurar livros removidos', disabled: busy,
+          action: () => doRestoreExcluded() }]);
+      });
     });
 
     modal.body.querySelector('#btn-close-browser')?.addEventListener('click', () => {
@@ -641,7 +690,7 @@ export function createSourcesSettingsTab({
       render();
     });
 
-    modal.body.querySelector('#btn-reindex-search')?.addEventListener('click', async () => {
+    async function doReindex() {
       if (reindexing) return;
       reindexing = true;
       render();
@@ -661,7 +710,7 @@ export function createSourcesSettingsTab({
         reindexing = false;
         if (isModalOpen() && isTabActive('sources')) render();
       }
-    });
+    }
 
     modal.body.querySelector('#btn-cfg-pick-map-dir')?.addEventListener('click', async () => {
       try {
@@ -693,7 +742,8 @@ export function createSourcesSettingsTab({
       }
     });
 
-    modal.body.querySelector('#btn-remove-people-db')?.addEventListener('click', async () => {
+    async function doRemovePeople(name) {
+      if (!window.confirm(`Remover "${name}" da lista? O arquivo original continua no tablet.`)) return;
       busy = true;
       render();
       try {
@@ -711,9 +761,9 @@ export function createSourcesSettingsTab({
         busy = false;
         if (isModalOpen() && isTabActive('sources')) render();
       }
-    });
+    }
 
-    modal.body.querySelector('#btn-refresh-sources')?.addEventListener('click', async () => {
+    async function doRefresh() {
       busy = true;
       render();
       try {
@@ -739,12 +789,9 @@ export function createSourcesSettingsTab({
         busy = false;
         if (isModalOpen() && isTabActive('sources')) render();
       }
-    });
+    }
 
-    modal.body.querySelectorAll('[data-rescan-lib-folder]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const fPath = btn.getAttribute('data-rescan-lib-folder') || '';
-        const rec = btn.getAttribute('data-rescan-lib-rec') !== '0';
+    async function doRescanLib(fPath, rec) {
         if (!fPath) return;
         busy = true;
         render();
@@ -762,13 +809,11 @@ export function createSourcesSettingsTab({
           busy = false;
           if (isModalOpen() && isTabActive('sources')) render();
         }
-      });
-    });
+    }
 
-    modal.body.querySelectorAll('[data-remove-lib-folder]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const fPath = btn.getAttribute('data-remove-lib-folder') || '';
+    async function doRemoveLib(fPath, name) {
         if (!fPath) return;
+        if (!window.confirm(`Remover a pasta "${name}" da Biblioteca? Os arquivos continuam no tablet.`)) return;
         busy = true;
         render();
         try {
@@ -787,10 +832,9 @@ export function createSourcesSettingsTab({
           busy = false;
           if (isModalOpen() && isTabActive('sources')) render();
         }
-      });
-    });
+    }
 
-    modal.body.querySelector('#btn-restore-lib-excluded')?.addEventListener('click', async () => {
+    async function doRestoreExcluded() {
       busy = true;
       render();
       try {
@@ -806,7 +850,7 @@ export function createSourcesSettingsTab({
         busy = false;
         if (isModalOpen() && isTabActive('sources')) render();
       }
-    });
+    }
 
     modal.body.querySelectorAll('[data-root-path]').forEach((btn) => {
       btn.addEventListener('click', () => openBrowserAt(btn.dataset.rootPath));
@@ -838,12 +882,12 @@ export function createSourcesSettingsTab({
       btn.addEventListener('click', () => authorizeSource(btn.dataset.addFile, 'file'));
     });
 
-    modal.body.querySelectorAll('[data-remove-source]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
+    async function doRemoveSource(id, name) {
+        if (!window.confirm(`Remover "${name}" da lista? Os arquivos originais continuam no tablet.`)) return;
         busy = true;
         render();
         try {
-          const res = await nativeBridge.removeSource(Number(btn.dataset.removeSource));
+          const res = await nativeBridge.removeSource(id);
           store.clearStructureCache();
           store.setSourcesAndModules(res.sources, res.modules);
           eventBus.emit(EVENTS.TOAST, 'Fonte removida da lista (arquivos originais preservados).');
@@ -853,8 +897,7 @@ export function createSourcesSettingsTab({
           busy = false;
           if (isModalOpen() && isTabActive('sources')) render();
         }
-      });
-    });
+    }
   }
 
   return {

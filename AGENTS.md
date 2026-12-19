@@ -245,6 +245,9 @@ Ao mudar uma linha abaixo, conferir as superfícies ligadas — defeito real que
 ### 4.17. Texto somente no menu ⋮, sem duplicar em Configurações (pedido do Fabio, 18/12/2026)
 * **Um lugar só:** tema, tamanho/família da fonte, espaçamento, texto justificado e informações nas palavras (Strong, morfologia, lema, transliteração, glosa, códigos léxicos, notas) ficam **somente no menu ⋮ do leitor** (`shell-menus.js`, seções Texto/Informações) — fora de Configurações → Leitura (`settings-reading-prio-tabs.js` mantém só Estudo e exibição: organizar módulos, ficha introdutória e etiquetas do versículo). Não reintroduzir opção de texto duplicada em Configurações sem o Fabio pedir; as preferências salvas são as mesmas nos dois lugares e não são apagadas ao remover a duplicata.
 
+### 4.18. Configurações → Fontes agrupado recolhível — opção A (escolha do Fabio, 18/12/2026)
+* **Seis grupos, um aberto por vez** (`settings-sources-tab.js`): Módulos do aplicativo, Biblioteca, MySword, Pessoas e Genealogia, Mapas e Fotos e Pasta Download do aplicativo, contagem no título, estado recolhido preservado em redesenho. No topo, um só **+ Adicionar fonte** (pergunta o tipo) e ⋮ com Reverificar/Reindexar busca; Reescanear/Remover/Restaurar ficam no ⋮ de cada linha. **Remover sempre pede confirmação mostrando o nome** e nunca apaga arquivo original. Menu da linha é aninhado na folha (coordenador §4.13: um menu por vez, toque fora fecha, não fecha Configurações). Não voltar aos blocos empilhados com botão Remover visível sem o Fabio pedir.
+
 ### 4.6. Barra de Marcação da Caneta (`exegesis-markup-engine.js`)
 * A barra flutuante de formatação/marcação exibe letras **"A"** estilizadas (marca-texto, sublinhado, riscado, círculo/contorno) e ícone de **borracha** para remoção de marcações.
 
