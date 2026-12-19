@@ -25,6 +25,9 @@ import {
   orientaisDoVersiculo,
   lxxVersiculo
 } from '../formats/fontes-novas-service.js';
+import {
+  parseUbsJsonSafe, formatUbsVerbeteHtml
+} from './ubs-lexicon-format.js';
 
 // Fonte (pílula) de cada seção: rótulo próprio, nunca Clear-Bible.
 export const FONTES_NOVAS_SOURCES = Object.freeze({
@@ -69,26 +72,6 @@ export const FONTES_NOVAS_SECTIONS = Object.freeze({
 const MUTED = 'color:var(--text-muted);';
 const SMALL_MUTED = 'color:var(--text-muted);font-size:12px;';
 const ROW = 'padding:7px 0;border-bottom:1px solid var(--border, rgba(31,35,40,0.10));';
-
-function parseJson(text) {
-  if (!text) return null;
-  if (typeof text === 'object') return text;
-  try { return JSON.parse(text); } catch (err) { return null; }
-}
-
-// Limpa a marcação interna dos verbetes UBS sem despejar código:
-// {L:palavra<...>} vira a palavra; {S:códigos} (referências
-// codificadas) e {N:nnn} (nota) saem; {D:93.405} vira o domínio.
-function limparMarcacaoUbs(text) {
-  return String(text || '')
-    .replace(/\{L:([^<}]+)(?:<[^}]*>)?\}/g, '$1')
-    .replace(/\{D:([^}]+)\}/g, '(domínio $1)')
-    .replace(/\{[A-Z]:[^}]*\}/g, '')
-    .replace(/\s*\|\s*/g, ' ')
-    .replace(/\s+([,.;:!?])/g, '$1')
-    .replace(/[ \t]{2,}/g, ' ')
-    .trim();
-}
 
 // Rótulos pt-BR dos códigos da LXX (glossário do próprio módulo
 // LXXMorfologia.ebapp, chave "glossario"). Só rótulo de interface;
@@ -232,68 +215,10 @@ export function createFontesNovasSections({ escapeHtml, formatReference, onUpdat
       </div>`);
   }
 
+  // Formatação do verbete: módulo puro compartilhado (lote EE-1),
+  // mesma aparência e mesmo rodapé de licença de antes.
   function ubsVerbeteHtml(row) {
-    const dados = parseJson(row.dados_json) || {};
-    const lema = row.lema || dados.Lemma || '';
-    const lingua = row.lingua === 'grego' ? 'grego' : (row.lingua === 'hebraico' ? 'hebraico' : row.lingua || '');
-    const strongs = parseJson(row.strongs);
-    const codigos = Array.isArray(strongs) ? strongs.join(', ') : String(row.strongs || '');
-    const notas = (dados.Notes || [])
-      .filter((n) => n && n.Content && (!n.LanguageCode || n.LanguageCode === 'pt'))
-      .map((n) => `<div style="font-size:12.4px;margin-top:4px;">${escapeHtml(limparMarcacaoUbs(n.Content))}</div>`)
-      .join('');
-    const posPt = (pos) => String(pos || '')
-      .replace(/\bnoun\b/g, 'substantivo').replace(/\bverb\b/g, 'verbo')
-      .replace(/\badj\.?\b/g, 'adjetivo').replace(/\badv\.?\b/g, 'advérbio')
-      .replace(/\bprep\.?\b/g, 'preposição').replace(/\bpron\.?\b/g, 'pronome')
-      .replace(/\bpart\.?\b/g, 'partícula').replace(/\bsubst\./g, 'substantivo')
-      .replace(/\bf\./g, 'feminino').replace(/\bm\./g, 'masculino')
-      .replace(/\bf\b/g, 'feminino').replace(/\bm\b/g, 'masculino');
-    const formas = (dados.BaseForms || []).map((bf) => {
-      const pos = (bf.PartsOfSpeech || []).filter(Boolean).map(posPt).join(', ');
-      const relacionados = (bf.RelatedLemmas || [])
-        .map((r) => r && r.Word).filter(Boolean).join(', ');
-      const sentidos = (bf.LEXMeanings || []).map((m, idx) => ubsSentidoHtml(m, idx)).join('');
-      return `
-        ${pos ? `<div style="${SMALL_MUTED}margin-top:6px;">Classe: ${escapeHtml(pos)}</div>` : ''}
-        ${sentidos || `<div style="${MUTED}">Nenhum sentido registrado neste verbete.</div>`}
-        ${relacionados ? `<div style="${SMALL_MUTED}margin-top:4px;">Palavras relacionadas: ${escapeHtml(relacionados)}</div>` : ''}`;
-    }).join('');
-    return `
-      <div style="${ROW}">
-        <div><strong style="font-size:15px;">${escapeHtml(lema)}</strong>
-          <span style="${SMALL_MUTED}">${escapeHtml(lingua)}${codigos ? ` · ${escapeHtml(codigos)}` : ''}</span></div>
-        ${formas}
-        ${notas ? `<div style="${SMALL_MUTED}margin-top:8px;">Notas do verbete:</div>${notas}` : ''}
-      </div>`;
-  }
-
-  function ubsSentidoHtml(meaning, idx) {
-    const dominios = [...(meaning.LEXDomains || []), ...(meaning.LEXSubDomains || [])]
-      .map((d) => d && d.Domain).filter(Boolean);
-    const codigo = meaning.LEXEntryCode ? `domínio ${meaning.LEXEntryCode}` : '';
-    const cabecalho = [codigo, ...dominios].filter(Boolean).join(' · ');
-    const sentidosPt = (meaning.LEXSenses || [])
-      .filter((s) => s && (!s.LanguageCode || s.LanguageCode === 'pt'));
-    const corpo = sentidosPt.map((s) => {
-      const glosas = (s.Glosses || []).filter(Boolean);
-      const definicao = limparMarcacaoUbs(s.DefinitionLong || s.DefinitionShort || '');
-      const comentario = limparMarcacaoUbs(s.Comments || '');
-      return `
-        ${glosas.length ? `<div><strong>${escapeHtml(glosas.join('; '))}</strong></div>` : ''}
-        ${definicao ? `<div style="font-size:12.6px;">${escapeHtml(definicao)}</div>` : ''}
-        ${comentario ? `<div style="font-size:12.4px;${MUTED}margin-top:3px;">${escapeHtml(comentario)}</div>` : ''}`;
-    }).join('');
-    const colocacoes = (meaning.LEXCollocations || []).filter(Boolean);
-    const refs = meaning.LEXReferencesPt || [];
-    const refsUnicas = [...new Set(refs)];
-    return `
-      <div style="margin-top:8px;">
-        <div style="${SMALL_MUTED}">${idx + 1}.${cabecalho ? ` ${escapeHtml(cabecalho)}` : ''}</div>
-        ${corpo || `<div style="${MUTED}">Sentido sem definição em português neste módulo.</div>`}
-        ${colocacoes.length ? `<div style="${SMALL_MUTED}margin-top:3px;">Expressões: ${escapeHtml(colocacoes.join(' · '))}</div>` : ''}
-        ${refs.length ? `<div style="${SMALL_MUTED}margin-top:3px;">${refs.length} ocorrência(s) em ${refsUnicas.length} referência(s): ${escapeHtml(refsUnicas.join(', '))}</div>` : ''}
-      </div>`;
+    return formatUbsVerbeteHtml(row, escapeHtml);
   }
 
   /* 1b — UBS: HOTTP (crítica textual do AT) */
@@ -310,7 +235,7 @@ export function createFontesNovasSections({ escapeHtml, formatReference, onUpdat
       inner = `<div style="${MUTED}">Nenhuma observação do HOTTP registrada para este versículo.</div>`;
     } else {
       inner = estado.dados.map((row) => {
-        const alternativas = parseJson(row.alternativas_json) || [];
+        const alternativas = parseUbsJsonSafe(row.alternativas_json) || [];
         const altHtml = alternativas.map((alt) => {
           const versoes = (alt.versoes || [])
             .map((v) => `${v.versao}: “${v.texto}”`).join(' · ');

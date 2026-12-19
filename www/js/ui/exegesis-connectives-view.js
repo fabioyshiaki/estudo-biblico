@@ -9,7 +9,8 @@
  * omitido/fundido o conectivo (heurística declarada como Modelo) e
  * "testar leitura" com função alternativa em simulação temporária —
  * nunca altera dados salvos; "Restaurar análise original" desfaz.
- * Grupos recolhíveis fechados: comentários, Catena e LSJ/léxicos.
+ * Grupos recolhíveis fechados: comentários, Catena e Dicionário
+ * semântico UBS dos conectivos.
  * Sem popup; referência abre pela regra do painel.
  */
 import { CANON_BOOKS, formatReference, getChapterMaxVerse } from '../core/canon.js';
@@ -33,6 +34,7 @@ import {
   , captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
 import { preservedViewState } from './preserved-view-state.js';
+import { formatUbsVerbeteHtml } from './ubs-lexicon-format.js';
 
 const SCOPE_KEY = 'conectivos';
 
@@ -297,7 +299,7 @@ export function mountExegesisConnectivesView({
     }
     return group.items.map((item) => `<article class="ev-card">
       <div class="ev-title">${esc(item.title)}</div>
-      <div class="ev-muted">${esc(item.text)}</div>
+      ${item.html || `<div class="ev-muted">${esc(item.text)}</div>`}
       ${item.action ? `<div><button type="button" class="ev-btn ghost small" data-cn-dict="${esc(item.action)}">Abrir no Dicionário (${esc(item.action)})</button></div>` : ''}
     </article>`).join('');
   }
@@ -307,7 +309,7 @@ export function mountExegesisConnectivesView({
     const defs = [
       ['comentarios', 'O que dizem os comentários', ref],
       ['catena', 'Catena patrística', ref],
-      ['lexicos', 'LSJ e léxicos dos conectivos', 'por Strong']
+      ['lexicos', 'Dicionário semântico UBS', 'por Strong']
     ];
     return `<div data-accordion-group="conectivos-grupos" style="display:flex;flex-direction:column;gap:9px;">
       ${defs.map(([kind, title, summary]) => renderCollapsibleGroup({
@@ -358,7 +360,8 @@ export function mountExegesisConnectivesView({
       ${renderSourceLicenseFooter([
         { label: 'Texto Original (WLC/SBLGNT, análise Clear-Bible)', license: 'base local do aparelho' },
         { label: 'Perícopes', license: 'módulo PericopesPT no aparelho' },
-        { label: 'Texto de comparação', license: 'versão escolhida por você entre as Bíblias instaladas' }
+        { label: 'Texto de comparação', license: 'versão escolhida por você entre as Bíblias instaladas' },
+        { label: 'Dicionário semântico UBS (United Bible Societies)', license: 'CC BY-SA 4.0; português oficial da UBS, não necessariamente a ARC' }
       ])}`;
   }
 
@@ -412,21 +415,16 @@ export function mountExegesisConnectivesView({
           const conn = conns.find((c) => c.strong === strong);
           if (Array.isArray(rows) && rows.length) {
             rows.slice(0, 2).forEach((row) => {
-              let text = '';
-              try {
-                const data = JSON.parse(row.dados_json || '{}');
-                text = stripHtml(JSON.stringify(data)).slice(0, 500);
-              } catch (err) { text = stripHtml(row.dados_json).slice(0, 500); }
               items.push({
-                title: `${conn ? conn.lemma : strong} (${strong}) — léxico UBS`,
-                text: text || 'Verbete sem texto resumido.',
+                title: `${conn ? conn.lemma : strong} (${strong}) — Dicionário semântico UBS`,
+                html: formatUbsVerbeteHtml(row, esc, { compact: true }),
                 action: strong
               });
             });
           } else {
             items.push({
               title: `${conn ? conn.lemma : strong} (${strong})`,
-              text: 'Sem verbete resumido no léxico UBS instalado; o LSJ completo abre no Dicionário.',
+              text: 'Sem verbete no Dicionário semântico UBS instalado; o verbete completo abre no Dicionário.',
               action: strong
             });
           }

@@ -28,6 +28,7 @@ import {
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
 import { preservedViewState } from './preserved-view-state.js';
+import { formatUbsVerbeteHtml } from './ubs-lexicon-format.js';
 
 const SCOPE_KEY = 'biografia-palavra';
 const PAGE_SIZE = 15;
@@ -210,18 +211,11 @@ export function mountExegesisWordBiographyView({
           : 'Sem texto das versões orientais para as primeiras ocorrências amostradas.'}</p>`;
     const lexicosBody = !g ? loadBtn
       : `${g.ubs.length
-        ? g.ubs.map((row) => {
-          let text = '';
-          try {
-            text = stripHtml(JSON.stringify(JSON.parse(row.dados_json || '{}')))
-              .slice(0, 500);
-          } catch (err) { text = stripHtml(row.dados_json).slice(0, 500); }
-          return `<article class="ev-card"><div class="ev-title">${esc(state.strong)} — léxico UBS</div>
-            <div class="ev-muted">${esc(text || 'Verbete sem texto resumido.')}</div></article>`;
-        }).join('')
+        ? g.ubs.map((row) => `<article class="ev-card"><div class="ev-title">${esc(state.strong)} — Dicionário semântico UBS</div>
+            ${formatUbsVerbeteHtml(row, esc, { compact: true })}</article>`).join('')
         : `<p class="ev-muted">${g.ubsError
           ? 'Módulo UBSOpenLicense não encontrado no aparelho.'
-          : 'Sem verbete resumido no léxico UBS para este Strong.'}</p>`}
+          : 'Sem verbete no Dicionário semântico UBS para este Strong.'}</p>`}
         <div><button type="button" class="ev-btn ghost small" data-wb-dict="1">Abrir no Dicionário (${esc(state.strong)})</button></div>`;
     const catenaBody = state.catenaLoading
       ? '<p class="ev-muted">Carregando citações da Catena…</p>'
