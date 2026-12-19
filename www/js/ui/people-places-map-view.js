@@ -22,7 +22,7 @@
  * comparação (escopo próprio), nunca uma versão fixa.
  */
 import {
-  buildAutoLoadSentinelHtml, bindAutoLoadSentinel
+  buildAutoLoadSentinelHtml, bindAutoLoadSentinel, createSentinelTracker
 } from '../core/auto-load-more.js';
 import {
   ensurePeoplePlacesLoaded, resolveNotablePeople,
@@ -34,7 +34,7 @@ import { renderUiIcon } from './ui-icons.js';
 import {
   getSelectedComparisonBiblePath, getComparisonBibleLabel,
   renderComparisonBibleSelectHtml, bindComparisonBibleSelect,
-  readVersePlainText
+  createVerseTextLoader
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
@@ -113,6 +113,8 @@ export function renderPeoplePlacesView(container, opts = {}) {
     comparisonPath: getSelectedComparisonBiblePath(CMP_SCOPE)
   };
   let destroyed = false;
+  const sentinels = createSentinelTracker();
+  const searchTimers = new Set();
   let searchSeq = 0;
 
   const navigateVerse = (ref) => {
@@ -244,16 +246,15 @@ export function renderPeoplePlacesView(container, opts = {}) {
   // Texto do versículo na versão escolhida
   // -------------------------------------------------------------------
 
+  // UX-5: pedidos de texto coalescidos — 1 redesenho por lote.
+  const verseLoader = createVerseTextLoader({
+    getPath: () => state.comparisonPath,
+    onBatchReady: () => { if (!destroyed) render({ preserveScroll: true }); }
+  });
+
   function verseTextFor(ref) {
-    if (!ref || !state.comparisonPath) return null;
-    const key = `${state.comparisonPath}|${ref.book}|${ref.chapter}|${ref.verse}`;
-    if (state.verseTexts.has(key)) return state.verseTexts.get(key);
-    state.verseTexts.set(key, null);
-    readVersePlainText(state.comparisonPath, ref.book, ref.chapter, ref.verse)
-      .then((text) => { state.verseTexts.set(key, text || ''); })
-      .catch(() => { state.verseTexts.set(key, ''); })
-      .finally(() => { if (!destroyed) render({ preserveScroll: true }); });
-    return null;
+    if (!ref) return null;
+    return verseLoader.textFor(ref.book, ref.chapter, ref.verse);
   }
 
   function refsHtml(refs, visibleMap, keyPrefix) {
@@ -814,6 +815,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
   }
 
   function render({ preserveScroll = false } = {}) {
+    sentinels.clearAll();
     if (destroyed) return;
     const scrollTop = preserveScroll ? captureEvScroll(container) : 0;
     let body = '';
@@ -879,8 +881,12 @@ export function renderPeoplePlacesView(container, opts = {}) {
     let timer = null;
     input.addEventListener('input', () => {
       const value = input.value;
-      if (timer) window.clearTimeout(timer);
-      timer = window.setTimeout(() => onQuery(value), 220);
+      if (timer) { window.clearTimeout(timer); searchTimers.delete(timer); }
+      timer = window.setTimeout(() => {
+        searchTimers.delete(timer);
+        if (!destroyed) onQuery(value);
+      }, 220);
+      searchTimers.add(timer);
     });
   }
 
@@ -888,7 +894,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
     bindPassagePills(root, navigateVerse);
     bindComparisonBibleSelect(root, CMP_SCOPE, () => {
       state.comparisonPath = getSelectedComparisonBiblePath(CMP_SCOPE);
-      state.verseTexts.clear();
+      verseLoader.clear();
       render({ preserveScroll: true });
     });
 
@@ -1044,26 +1050,26 @@ export function renderPeoplePlacesView(container, opts = {}) {
       }
     );
 
-    bindAutoLoadSentinel(root, '[data-pp-stops-sentinel]', () => {
+    sentinels.track(bindAutoLoadSentinel(root, '[data-pp-stops-sentinel]', () => {
       state.person.visible += PAGE_SIZE;
       render({ preserveScroll: true });
-    }, { root: container.querySelector('.pp-wrap') || container });
-    bindAutoLoadSentinel(root, '[data-pp-entries-sentinel]', () => {
+    }, { root: container.querySelector('.pp-wrap') || container }));
+    sentinels.track(bindAutoLoadSentinel(root, '[data-pp-entries-sentinel]', () => {
       state.place.visible += PAGE_SIZE;
       render({ preserveScroll: true });
-    }, { root: container.querySelector('.pp-wrap') || container });
-    bindAutoLoadSentinel(root, '[data-pp-co-sentinel]', () => {
+    }, { root: container.querySelector('.pp-wrap') || container }));
+    sentinels.track(bindAutoLoadSentinel(root, '[data-pp-co-sentinel]', () => {
       state.place.visibleCo += PAGE_SIZE;
       render({ preserveScroll: true });
-    }, { root: container.querySelector('.pp-wrap') || container });
+    }, { root: container.querySelector('.pp-wrap') || container }));
     root.querySelectorAll('[data-pp-refs-sentinel]').forEach((sentinel) => {
       const key = sentinel.getAttribute('data-pp-refs-sentinel');
-      bindAutoLoadSentinel(root, `[data-pp-refs-sentinel="${key}"]`, () => {
+      sentinels.track(bindAutoLoadSentinel(root, `[data-pp-refs-sentinel="${key}"]`, () => {
         const map = key.startsWith('stop:')
           ? state.person.refsVisible : state.place.refsVisible;
         map.set(key, (map.get(key) || 10) + 30);
         render({ preserveScroll: true });
-      }, { root: container.querySelector('.pp-wrap') || container });
+      }, { root: container.querySelector('.pp-wrap') || container }));
     });
   }
 
@@ -1089,7 +1095,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
 
   render();
   init();
-  return () => { destroyed = true; };
+  return () => { destroyed = true; verseLoader.dispose(); sentinels.clearAll(); searchTimers.forEach((t) => window.clearTimeout(t)); searchTimers.clear(); };
 }
 
 /** Aba do Estúdio Visual (mesma tela dos outros dois caminhos). */

@@ -11,14 +11,14 @@
  * Sem popup: referência abre pelo onNavigateVerse (regra do painel).
  */
 import { CANON_BOOKS, formatReference } from '../core/canon.js';
-import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
+import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel, createSentinelTracker } from '../core/auto-load-more.js';
 import {
   searchSyntaxPattern, SYNTAX_SCOPES
 } from '../formats/syntax-pattern-service.js';
 import {
   getSelectedComparisonBiblePath, getComparisonBibleLabel,
   renderComparisonBibleSelectHtml, bindComparisonBibleSelect,
-  readVersePlainText
+  createVerseTextLoader
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
@@ -92,6 +92,7 @@ export function renderSyntaxSearchTab(container, opts = {}) {
     comparisonLabel: getComparisonBibleLabel(SCOPE_KEY)
   };
   let destroyed = false;
+  const sentinels = createSentinelTracker();
   let runSeq = 0;
 
   const selectHtml = (name, label, value, options) => `
@@ -171,7 +172,7 @@ export function renderSyntaxSearchTab(container, opts = {}) {
     bindComparisonBibleSelect(root, SCOPE_KEY, (path) => {
       state.comparisonPath = path;
       state.comparisonLabel = getComparisonBibleLabel(SCOPE_KEY);
-      state.verseTexts.clear();
+      verseLoader.clear();
       render();
     });
   }
@@ -213,21 +214,15 @@ export function renderSyntaxSearchTab(container, opts = {}) {
     }
   }
 
+  // UX-5: pedidos de texto coalescidos — 1 redesenho por lote.
+  const verseLoader = createVerseTextLoader({
+    getPath: () => state.comparisonPath,
+    onBatchReady: () => { if (!destroyed) render(); }
+  });
+
   function verseTextFor(item) {
-    if (!state.comparisonPath) return null;
-    const key = `${state.comparisonPath}|${item.book}|${item.chapter}|${item.verse}`;
-    if (state.verseTexts.has(key)) return state.verseTexts.get(key);
-    if (!state.verseLoading.has(key)) {
-      state.verseLoading.add(key);
-      readVersePlainText(state.comparisonPath, item.book, item.chapter, item.verse)
-        .then((text) => { state.verseTexts.set(key, text || ''); })
-        .catch(() => { state.verseTexts.set(key, ''); })
-        .finally(() => {
-          state.verseLoading.delete(key);
-          if (!destroyed) render();
-        });
-    }
-    return null;
+    if (!item) return null;
+    return verseLoader.textFor(item.book, item.chapter, item.verse);
   }
 
   function itemCard(item) {
@@ -352,6 +347,7 @@ export function renderSyntaxSearchTab(container, opts = {}) {
   }
 
   function render() {
+    sentinels.clearAll();
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
     captureOpenGroups();
@@ -377,11 +373,11 @@ export function renderSyntaxSearchTab(container, opts = {}) {
       });
     });
     container.querySelectorAll('[data-ss-group]').forEach((sentinel) => {
-      bindAutoLoadSentinel(container, `#${sentinel.id}`, () => {
+      sentinels.track(bindAutoLoadSentinel(container, `#${sentinel.id}`, () => {
         const key = sentinel.getAttribute('data-ss-group');
         state.visibleByGroup[key] = (state.visibleByGroup[key] || PAGE_SIZE) + PAGE_SIZE;
         render();
-      });
+      }));
     });
     if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
   }
@@ -396,5 +392,5 @@ export function renderSyntaxSearchTab(container, opts = {}) {
     });
   }
   render();
-  return () => { destroyed = true; runSeq += 1; };
+  return () => { destroyed = true; runSeq += 1; verseLoader.dispose(); sentinels.clearAll(); };
 }

@@ -13,7 +13,7 @@
 import { CANON_BOOKS, formatReference, getBookName } from '../core/canon.js';
 import { store } from '../core/store.js';
 import {
-  buildAutoLoadSentinelHtml, bindAutoLoadSentinel
+  buildAutoLoadSentinelHtml, bindAutoLoadSentinel, createSentinelTracker
 } from '../core/auto-load-more.js';
 import {
   analyzeHapax, authorForBook, lookupLxxLemma, LEXICON_AUTHORS
@@ -22,7 +22,7 @@ import { lookupExactAcrossDictionaries } from '../formats/dictionary-lookup.js';
 import {
   getSelectedComparisonBiblePath, getComparisonBibleLabel,
   renderComparisonBibleSelectHtml, bindComparisonBibleSelect,
-  readVersePlainText
+  createVerseTextLoader
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
@@ -76,6 +76,8 @@ export function renderHapaxTab(container, opts = {}) {
     comparisonLabel: getComparisonBibleLabel(SCOPE_KEY)
   };
   let destroyed = false;
+  const sentinels = createSentinelTracker();
+  let dictAbort = null;
   let runSeq = 0;
 
   function controlsHtml() {
@@ -144,7 +146,7 @@ export function renderHapaxTab(container, opts = {}) {
     bindComparisonBibleSelect(root, SCOPE_KEY, (path) => {
       state.comparisonPath = path;
       state.comparisonLabel = getComparisonBibleLabel(SCOPE_KEY);
-      state.verseTexts.clear();
+      verseLoader.clear();
       render();
     });
   }
@@ -177,21 +179,15 @@ export function renderHapaxTab(container, opts = {}) {
     }
   }
 
+  // UX-5: pedidos de texto coalescidos — 1 redesenho por lote.
+  const verseLoader = createVerseTextLoader({
+    getPath: () => state.comparisonPath,
+    onBatchReady: () => { if (!destroyed) render(); }
+  });
+
   function verseTextFor(item) {
-    if (!state.comparisonPath) return null;
-    const key = `${state.comparisonPath}|${item.book}|${item.chapter}|${item.verse}`;
-    if (state.verseTexts.has(key)) return state.verseTexts.get(key);
-    if (!state.verseLoading.has(key)) {
-      state.verseLoading.add(key);
-      readVersePlainText(state.comparisonPath, item.book, item.chapter, item.verse)
-        .then((text) => { state.verseTexts.set(key, text || ''); })
-        .catch(() => { state.verseTexts.set(key, ''); })
-        .finally(() => {
-          state.verseLoading.delete(key);
-          if (!destroyed) render();
-        });
-    }
-    return null;
+    if (!item) return null;
+    return verseLoader.textFor(item.book, item.chapter, item.verse);
   }
 
   async function enrichItem(item) {
@@ -217,7 +213,9 @@ export function renderHapaxTab(container, opts = {}) {
         return;
       }
       const term = item.strong || item.lemma;
-      const hit = await lookupExactAcrossDictionaries(dicts, term, {});
+      if (dictAbort) dictAbort.abort();
+      dictAbort = new AbortController();
+      const hit = await lookupExactAcrossDictionaries(dicts, term, { signal: dictAbort.signal });
       if (hit && hit.entry) {
         out.dict = {
           moduleLabel: String(hit.module.abbr || hit.module.title
@@ -362,6 +360,7 @@ export function renderHapaxTab(container, opts = {}) {
   }
 
   function render() {
+    sentinels.clearAll();
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
     container.innerHTML = `<div class="ev-wrap" style="overflow-y:auto;max-height:100%;box-sizing:border-box;">
@@ -389,10 +388,10 @@ export function renderHapaxTab(container, opts = {}) {
     });
     const sentinel = container.querySelector('#hx-sentinel');
     if (sentinel) {
-      bindAutoLoadSentinel(container, '#hx-sentinel', () => {
+      sentinels.track(bindAutoLoadSentinel(container, '#hx-sentinel', () => {
         state.visible += PAGE_SIZE;
         render();
-      });
+      }));
     }
     if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
   }
@@ -408,5 +407,5 @@ export function renderHapaxTab(container, opts = {}) {
   }
   render();
   runSearch();
-  return () => { destroyed = true; runSeq += 1; };
+  return () => { destroyed = true; runSeq += 1; verseLoader.dispose(); sentinels.clearAll(); if (dictAbort) dictAbort.abort(); };
 }
