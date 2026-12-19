@@ -884,6 +884,57 @@ export function formatMySwordDictionaryData(rawData) {
     return pushLinkToken({ kind: 'bible', target: ref, moduleHint: '', label: ref });
   });
 
+  // "Veja também" / "Veja" no começo do parágrafo (pedido do Fabio,
+  // 19/12/2026, verbete "A história de André" do AquiferPT): o módulo
+  // grava "*Veja também*André, o apóstolo*;* Apócrifos." — os
+  // asteriscos são marcação de itálico e os nomes apontados são
+  // verbetes. Vira "Veja também" em itálico + cada verbete como link
+  // tocável (mesmo botão dos demais links de verbete; quem abre é a
+  // tela do Dicionário, primeiro no mesmo módulo). Vale para qualquer
+  // dicionário com esse padrão, não só o AquiferPT. Frase corrida que
+  // só começa com "Veja" não vira link: parte longa demais ou com
+  // ponto interno fica como texto, só sem os asteriscos da marcação.
+  text = text.replace(
+    /(^|<p[^>]*>|<br\s*\/?>|\n)(\s*)\*?\s*(Veja(?:\s+também)?)(?:\s*\*\s*:?\s*|\s*:\s*|\s+)([^\n<]{2,400}?)(?=<\/p>|<p\b|<br\b|\n|$)/gi,
+    (full, prefix, _sp, label, restRaw) => {
+      const rest = String(restRaw || '').trim();
+      // Já tem link/imagem tokenizado: só limpa a marcação do rótulo.
+      if (/[\u0005\u0006]/.test(rest)) {
+        return `${prefix}<em>${label}</em> ${rest.replace(/\*/g, '')}`;
+      }
+      const cleanRest = rest.replace(/\*+/g, ' ').replace(/\s+/g, ' ').trim();
+      const parts = cleanRest
+        .replace(/\.\s*$/, '')
+        .split(/\s*;\s*/)
+        .map((part) => part.trim().replace(/\.\s*$/, '').trim())
+        .filter(Boolean);
+      const looksLikeEntries = parts.length > 0 && parts.every((part) => (
+        part.length <= 120
+        && part.split(/\s+/).length <= 12
+        && !/\.\s+\S/.test(part)
+      ));
+      if (!looksLikeEntries) {
+        return `${prefix}<em>${label}</em> ${cleanRest}`;
+      }
+      const linksHtml = parts
+        .map((part) => pushLinkToken({ kind: 'seealso', target: part, moduleHint: '', label: part }))
+        .join('; ');
+      return `${prefix}<span class="dct-seealso"><em>${label}</em> ${linksHtml}.</span>`;
+    }
+  );
+
+  // Itálico em marcação simples do módulo ("*Apis mellifica*",
+  // "*(Apis mellifica)*", "*.*"): vira itálico de verdade em vez de
+  // asterisco cru na tela. Asterisco solto (nota, multiplicação
+  // "2*3") não casa: exige abertura sem letra/número antes e fecho
+  // sem letra/número depois.
+  text = text
+    .replace(/\*\.\*/g, '.')
+    .replace(
+      /(?<![\p{L}\p{N}])\*([^*\n<>]{1,120})\*(?![\p{L}\p{N}])/gu,
+      '<em>$1</em>'
+    );
+
   text = text
     .replace(/<(p|div)\b[^>]*class\s*=\s*["'][^"']*\binfo\b[^"']*["'][^>]*>/gi, '\u0007INFO_OPEN\u0007')
     .replace(/<(p|div)\b[^>]*class\s*=\s*["'][^"']*\bdefinition\b[^"']*["'][^>]*>/gi, '\u0007DEF_OPEN\u0007');
@@ -946,7 +997,9 @@ export function formatMySwordDictionaryData(rawData) {
       ? 'dct-link--strong'
       : link.kind === 'morph'
         ? 'dct-link--morph'
-        : 'dct-link--term';
+        : link.kind === 'seealso'
+          ? 'dct-link--term dct-link--seealso'
+          : 'dct-link--term';
     return `<button type="button" class="dct-link ${extraCls}" data-dct-lookup="${escapeHtml(link.target)}"${modAttr}>${labelHtml}</button>`;
   });
 

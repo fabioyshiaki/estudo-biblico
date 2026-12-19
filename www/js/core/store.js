@@ -356,6 +356,127 @@ function compareModules(a, b, sortBy) {
   });
 }
 
+function normalizeModuleIdentityText(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    // Versão no nome não faz módulo diferente: "AquiferPT 1.1" e
+    // "AquiferPT" são o mesmo módulo em versões diferentes.
+    .replace(/\bv?\d+(?:\.\d+){1,3}\b/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+/**
+ * Módulo repetido aparece uma vez só (pedido do Fabio, 19/12/2026:
+ * AquiferPT duas vezes idêntico no seletor, contando 166 com a
+ * repetição). O registro nativo já esconde cópia de conteúdo
+ * idêntico (mesmo SHA-256); o que sobrava eram versões diferentes
+ * do mesmo módulo (mesma abreviação e mesmo título originais, ex.:
+ * Aquifer v1.0 e v1.1 no tablet) e qualquer repetição que o nativo
+ * não alcançou. Aqui a lista de cada área (Bíblias, Comentários,
+ * Dicionários — seletor e contagens saem dela) agrupa:
+ *   1. mesmo conteúdo (contentHash igual), ou
+ *   2. mesmo módulo (formato + abreviação + título originais +
+ *      idioma + Strong iguais),
+ * e mostra um só: o arquivo mais recente (a versão mais nova, pois
+ * o registro não expõe a versão do módulo); empatando a data,
+ * favorito e nome sem sufixo de download repetido. Favorito e nome
+ * personalizado da cópia escondida são herdados pelo mostrado.
+ * Nenhum arquivo é apagado nem o registro é mexido: os caminhos
+ * escondidos ficam anotados em duplicatePaths do módulo mostrado,
+ * e Configurações → Módulos continua listando os arquivos.
+ */
+function dedupeRepeatedModules(modules) {
+  const list = Array.isArray(modules) ? modules : [];
+  const keptByKey = new Map();
+  const ordered = [];
+
+  const identityKey = (mod) => {
+    if (!mod || !mod.path || mod.path === WIKIPEDIA_DICT_PATH) return '';
+    const hash = String(mod.contentHash || '').trim();
+    if (hash) return `hash|${mod.resourceKind || ''}|${mod.formatId || ''}|${hash}`;
+    const abbr = normalizeModuleIdentityText(mod.originalAbbr || mod.abbr);
+    const title = normalizeModuleIdentityText(mod.originalTitle || mod.title);
+    if (!abbr || !title) return '';
+    return [
+      'modulo',
+      mod.resourceKind || '',
+      mod.formatId || '',
+      abbr,
+      title,
+      String(mod.language || '').toLowerCase(),
+      mod.hasStrongs ? 'strong' : ''
+    ].join('|');
+  };
+
+  const preference = (mod) => {
+    let score = 0;
+    if (mod.isFavorite) score += 100;
+    const fileName = String(mod.fileName || mod.path || '');
+    if (!/\(\d+\)(\.[a-z0-9]+)+$/i.test(fileName)
+        && !/[_ -]\d+(\.[a-z0-9]+)+$/i.test(fileName)) score += 1;
+    return score;
+  };
+
+  const isPreferred = (candidate, current) => {
+    // Versão mais nova primeiro: a v1.1 baixada depois costuma vir
+    // com sufixo "(1)" no nome e mesmo assim é a que fica.
+    const modifiedDiff = (Number(candidate.lastModified) || 0)
+      - (Number(current.lastModified) || 0);
+    if (modifiedDiff !== 0) return modifiedDiff > 0;
+    const scoreDiff = preference(candidate) - preference(current);
+    if (scoreDiff !== 0) return scoreDiff > 0;
+    return String(candidate.path || '').length < String(current.path || '').length;
+  };
+
+  for (const mod of list) {
+    const key = identityKey(mod);
+    if (!key) {
+      ordered.push(mod);
+      continue;
+    }
+    const kept = keptByKey.get(key);
+    if (!kept) {
+      const entry = { ...mod, duplicatePaths: [...(mod.duplicatePaths || [])] };
+      keptByKey.set(key, entry);
+      ordered.push(entry);
+      continue;
+    }
+    const winner = isPreferred(mod, kept) ? mod : kept;
+    const loser = winner === mod ? kept : mod;
+    const duplicatePaths = [
+      ...(kept.duplicatePaths || []),
+      ...(mod.duplicatePaths || []),
+      loser.path
+    ].filter((path, idx, arr) => path && path !== winner.path && arr.indexOf(path) === idx);
+    const entry = {
+      ...winner,
+      isFavorite: Boolean(winner.isFavorite || loser.isFavorite),
+      ...(loser.hasCustomLabel && !winner.hasCustomLabel
+        ? { abbr: loser.abbr, title: loser.title, hasCustomLabel: true }
+        : {}),
+      duplicatePaths
+    };
+    keptByKey.set(key, entry);
+    ordered[ordered.indexOf(kept)] = entry;
+  }
+
+  return ordered;
+}
+
+/** Caminho mostrado que representa um caminho escondido como repetido. */
+function representativeModulePath(modules, path) {
+  if (!path) return '';
+  const list = Array.isArray(modules) ? modules : [];
+  if (list.some((m) => m && m.path === path)) return path;
+  const kept = list.find((m) => m && Array.isArray(m.duplicatePaths)
+    && m.duplicatePaths.includes(path));
+  return kept ? kept.path : '';
+}
+
 const persisted = loadPersisted();
 
 // Navegação inicial: no segundo lado, retoma a navegação dele nesta
@@ -634,6 +755,13 @@ export const store = {
     let changed = false;
 
     const bibles = this.getBibles();
+    // Ativo era a cópia repetida escondida: migra para a versão
+    // mostrada do mesmo módulo, sem trocar de Bíblia.
+    const bibleRepresentative = representativeModulePath(bibles, state.activeModulePath);
+    if (bibleRepresentative && bibleRepresentative !== state.activeModulePath) {
+      state.activeModulePath = bibleRepresentative;
+      changed = true;
+    }
     const bibleExists = bibles.some((m) => m.path === state.activeModulePath);
     if (!bibleExists) {
       state.activeModulePath = bibles.length > 0 ? bibles[0].path : '';
@@ -641,8 +769,16 @@ export const store = {
     }
 
     const dicts = this.getDictionaries();
+    const dictRepresentative = representativeModulePath(dicts, state.activeDictionaryPath);
+    if (dictRepresentative && dictRepresentative !== state.activeDictionaryPath) {
+      state.activeDictionaryPath = dictRepresentative;
+      changed = true;
+    }
     const dictExists = dicts.some((m) => m.path === state.activeDictionaryPath);
-    const chosenPath = String(state.prefs.dictionaryChosenPath || '');
+    const chosenPath = representativeModulePath(
+      dicts,
+      String(state.prefs.dictionaryChosenPath || '')
+    );
     const chosenExists = chosenPath && dicts.some((m) => m.path === chosenPath);
     if (!dictExists) {
       const fallback = chosenExists
@@ -662,6 +798,11 @@ export const store = {
     }
 
     const commentaries = this.getCommentaries();
+    const cmtRepresentative = representativeModulePath(commentaries, state.activeCommentaryPath);
+    if (cmtRepresentative && cmtRepresentative !== state.activeCommentaryPath) {
+      state.activeCommentaryPath = cmtRepresentative;
+      changed = true;
+    }
     const cmtExists = commentaries.some((m) => m.path === state.activeCommentaryPath);
     if (!cmtExists) {
       state.activeCommentaryPath = commentaries.length > 0 ? commentaries[0].path : '';
@@ -691,9 +832,9 @@ export const store = {
 
   getBibles() {
     const sortBy = this.getAreaModuleDisplay('bible');
-    return state.modules
+    return dedupeRepeatedModules(state.modules
       .filter((m) => m.resourceKind === 'bible')
-      .map(applyModuleOverride)
+      .map(applyModuleOverride))
       .sort((a, b) => compareModules(a, b, sortBy));
   },
 
@@ -721,7 +862,8 @@ export const store = {
       isFavorite: Boolean(state.prefs && state.prefs.wikipediaFavorite)
     });
 
-    return [...localDicts, wikiMod].sort((a, b) => compareModules(a, b, sortBy));
+    return dedupeRepeatedModules([...localDicts, wikiMod])
+      .sort((a, b) => compareModules(a, b, sortBy));
   },
 
   getActiveDictionary() {
@@ -739,7 +881,10 @@ export const store = {
   applyDictionaryOpeningDefault() {
     const dicts = this.getDictionaries();
     if (!dicts.length) return null;
-    const chosenPath = String(state.prefs.dictionaryChosenPath || '');
+    const chosenPath = representativeModulePath(
+      dicts,
+      String(state.prefs.dictionaryChosenPath || '')
+    );
     const target = (chosenPath && dicts.find((m) => m.path === chosenPath))
       || pickDefaultDictionary(dicts);
     if (target && target.path !== state.activeDictionaryPath) {
@@ -768,9 +913,9 @@ export const store = {
 
   getCommentaries() {
     const sortBy = this.getAreaModuleDisplay('commentary');
-    return state.modules
+    return dedupeRepeatedModules(state.modules
       .filter((m) => m.resourceKind === 'commentary')
-      .map(applyModuleOverride)
+      .map(applyModuleOverride))
       .sort((a, b) => compareModules(a, b, sortBy));
   },
 

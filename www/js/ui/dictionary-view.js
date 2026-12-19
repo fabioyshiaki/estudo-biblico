@@ -1279,7 +1279,9 @@ export async function openDictionaryEntry(
   if (!entry) {
     if (!silentNotFound) {
       currentEntry = null;
-      const searchedAll = Boolean(fallbackAll && !modulePath);
+      // Com fallbackAll a busca foi geral (mesmo começando pelo
+      // módulo do verbete, caso do "Veja também"): a mensagem diz isso.
+      const searchedAll = Boolean(fallbackAll);
       const targetName = getModuleOriginLabel(targetMod, modulePath || activeModulePath) || 'módulo selecionado';
       const notFoundMsg = searchedAll
         ? `Não foi encontrado verbete para "${term}" nos dicionários carregados.`
@@ -2361,7 +2363,15 @@ function bindReaderEvents() {
             resolvedHint = 'morph';
           }
         }
+        // "Veja também": o verbete apontado abre primeiro no mesmo
+        // dicionário do verbete atual; se não existir nele, a busca
+        // honesta nos demais continua (fallbackAll).
+        const isSeeAlso = dctLink.classList.contains('dct-link--seealso');
+        const sameModulePath = isSeeAlso
+          ? ((currentEntry && currentEntry.modulePath) || (active ? active.path : ''))
+          : '';
         openDictionaryEntry(term, {
+          modulePath: sameModulePath && !isWikipediaModule(sameModulePath) ? sameModulePath : '',
           moduleHint: resolvedHint,
           sourceModulePath: active ? active.path : '',
           pushHistory: true,
