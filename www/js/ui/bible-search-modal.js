@@ -1216,13 +1216,29 @@ export function openUnifiedSearchModal({
 
     if (!searchResult) {
       // Rodada 2, proposta 5: busca vazia sugere exemplos tocáveis.
-      const examples = ['amor -mundo', '"no princípio"', 'H430', 'graça'];
+      // Rodada 4: a tela inicial da busca explica os modos em linhas
+      // tocáveis, em vez de deixar a tela quase toda vazia.
+      const examples = [
+        ['graça', 'Palavra', 'Acha a palavra no texto'],
+        ['"no princípio"', 'Frase exata', 'Aspas: as palavras juntas, nesta ordem'],
+        ['amor -mundo', 'Excluir palavra', 'O sinal de menos tira resultados com essa palavra'],
+        ['H430', 'Strong', 'H para hebraico, G para grego, com o número'],
+      ];
       container.innerHTML = `
         <div class="ms-status-card">
-          <div class="ms-status-note">Experimente:</div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            ${examples.map((ex) => `<button type="button" class="secondary-btn" data-ms-example="${escapeHtml(ex)}" style="min-height:44px;border-radius:999px;">${escapeHtml(ex)}</button>`).join('')}
+          <div class="ms-status-note"><strong>Como buscar</strong> — toque num exemplo para pesquisar:</div>
+          <div style="display:flex;flex-direction:column;">
+            ${examples.map(([ex, rotulo, ajuda]) => `
+              <button type="button" data-ms-example="${escapeHtml(ex)}"
+                style="display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 4px;background:none;border:none;border-top:1px solid var(--border);color:var(--text-main);text-align:left;cursor:pointer;">
+                <span style="flex:1;min-width:0;">
+                  <span style="display:block;font-weight:700;">${escapeHtml(rotulo)}</span>
+                  <span style="display:block;color:var(--text-muted);font-size:13px;">${escapeHtml(ajuda)}</span>
+                </span>
+                <span style="border:1px solid var(--border);border-radius:999px;padding:6px 12px;font-weight:600;white-space:nowrap;">${escapeHtml(ex)}</span>
+              </button>`).join('')}
           </div>
+          <div class="ms-status-note" style="margin-top:10px;">A fonte e os filtros ficam na 2.ª caixa do topo.</div>
         </div>
       `;
       container.querySelectorAll('[data-ms-example]').forEach((btn) => {
