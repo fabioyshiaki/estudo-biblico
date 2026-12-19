@@ -32,6 +32,7 @@ import {
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
+import { preservedViewState } from './preserved-view-state.js';
 
 const SCOPE_KEY = 'genealogia-comentarios';
 const PAGE_SIZE = 12;
@@ -53,6 +54,25 @@ export function renderCommentaryGenealogyTab(container, opts = {}) {
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY),
     verseText: null
   };
+  // EE-7b: passagem/filtros/ligação selecionada/resultado
+  // preservados ao sair e voltar na mesma abertura.
+  const preserved = preservedViewState('vs-genealogia-comentarios');
+  const incomingKey = `${Number(opts.initialBook) || 0}:${Number(opts.initialChapter) || 0}:${Number(opts.initialVerse) || 0}`;
+  const canRestore = Boolean(preserved.snapshot && preserved.incomingKey === incomingKey);
+  if (canRestore) Object.assign(state, preserved.snapshot);
+  state.busy = false; state.progress = null;
+  state.comparisonPath = getSelectedComparisonBiblePath(SCOPE_KEY);
+  const restoredResult = canRestore && Boolean(state.result);
+  function savePreserved() {
+    preserved.incomingKey = incomingKey;
+    preserved.snapshot = {
+      book: state.book, chapter: state.chapter, verse: state.verse,
+      threshold: state.threshold, includeCatena: state.includeCatena,
+      sourceFilter: state.sourceFilter, result: state.result,
+      visible: state.visible, selectedLink: state.selectedLink,
+      selectedWorkId: state.selectedWorkId, verseText: state.verseText
+    };
+  }
   let destroyed = false;
   let runSeq = 0;
 
@@ -408,6 +428,6 @@ export function renderCommentaryGenealogyTab(container, opts = {}) {
     });
   }
   render();
-  run();
-  return () => { destroyed = true; runSeq += 1; };
+  if (!restoredResult) run();
+  return () => { savePreserved(); destroyed = true; runSeq += 1; };
 }

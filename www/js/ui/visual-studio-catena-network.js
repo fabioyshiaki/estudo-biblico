@@ -33,6 +33,7 @@ import {
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
+import { preservedViewState } from './preserved-view-state.js';
 
 const SCOPE_KEY = 'rede-catena';
 const PAGE_SIZE = 15;
@@ -62,6 +63,31 @@ export function renderCatenaNetworkTab(container, opts = {}) {
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY),
     verseText: null
   };
+  // EE-7b: modo/passagem/século/autor/rede preservados ao sair e
+  // voltar na mesma abertura; passagem nova explícita recarrega.
+  const preserved = preservedViewState('vs-rede-catena');
+  const incomingKey = `${Number(opts.initialBook) || 0}:${Number(opts.initialChapter) || 0}:${Number(opts.initialVerse) || 0}`;
+  const canRestore = Boolean(preserved.snapshot && preserved.incomingKey === incomingKey);
+  if (canRestore) Object.assign(state, preserved.snapshot);
+  state.busy = false; state.translating = false;
+  state.comparisonPath = getSelectedComparisonBiblePath(SCOPE_KEY);
+  const restoredResult = canRestore && Boolean(state.network || state.authorNetwork || state.pathResult);
+  function savePreserved() {
+    preserved.incomingKey = incomingKey;
+    preserved.snapshot = {
+      mode: state.mode, book: state.book, chapter: state.chapter,
+      verse: state.verse, century: state.century, network: state.network,
+      visible: state.visible, selectedAuthor: state.selectedAuthor,
+      authorCitations: state.authorCitations, citation: state.citation,
+      citationPt: state.citationPt, authorTerm: state.authorTerm,
+      authorResults: state.authorResults, authorNetwork: state.authorNetwork,
+      pathFrom: state.pathFrom, pathTo: state.pathTo,
+      pathResult: state.pathResult, pathTermFrom: state.pathTermFrom,
+      pathTermTo: state.pathTermTo, pathResultsFrom: state.pathResultsFrom,
+      pathResultsTo: state.pathResultsTo, zoom: state.zoom,
+      panX: state.panX, panY: state.panY, verseText: state.verseText
+    };
+  }
   let destroyed = false;
   const sentinels = createSentinelTracker();
   let runSeq = 0;
@@ -711,6 +737,6 @@ export function renderCatenaNetworkTab(container, opts = {}) {
     });
   }
   render();
-  runVerse();
-  return () => { destroyed = true; runSeq += 1; sentinels.clearAll(); window.clearTimeout(searchTimer); };
+  if (!restoredResult) runVerse();
+  return () => { savePreserved(); destroyed = true; runSeq += 1; sentinels.clearAll(); window.clearTimeout(searchTimer); };
 }

@@ -42,6 +42,7 @@ import {
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
+import { preservedViewState } from './preserved-view-state.js';
 
 const PAGE_SIZE = 12;
 const CMP_SCOPE = 'pessoas-lugares';
@@ -112,6 +113,40 @@ export function renderPeoplePlacesView(container, opts = {}) {
     verseTexts: new Map(),
     comparisonPath: getSelectedComparisonBiblePath(CMP_SCOPE)
   };
+  // EE-7b: modo/pessoa/lugar/buscas preservados ao sair e voltar.
+  // Abertura direta (initialPersonId/initialPlaceName, vindos de
+  // Personagens ou Mapas) SEMPRE tem prioridade sobre o preservado:
+  // só restaura se o alvo explícito for o mesmo já preservado.
+  const preserved = preservedViewState('vs-pessoas-lugares');
+  const explicitPersonId = Number(opts.initialPersonId) || 0;
+  const explicitPlaceName = String(opts.initialPlaceName || '');
+  const hasExplicitTarget = explicitPersonId > 0 || explicitPlaceName !== '';
+  const snap = preserved.snapshot || null;
+  const explicitMatchesSnapshot = Boolean(snap) && (
+    (explicitPersonId > 0 && snap.person && snap.person.id === explicitPersonId)
+    || (explicitPlaceName !== '' && snap.place
+      && String(snap.place.name || '').toLowerCase() === explicitPlaceName.toLowerCase())
+  );
+  const canRestore = Boolean(snap) && (!hasExplicitTarget || explicitMatchesSnapshot);
+  if (canRestore) {
+    state.mode = snap.mode;
+    state.status = snap.status;
+    state.notables = snap.notables || [];
+    state.person = snap.person;
+    state.place = snap.place;
+    state.cross = snap.cross;
+    state.loading = !(snap.person && snap.person.journey)
+      && !(snap.place && snap.place.timeline);
+    state.error = '';
+  }
+  state.comparisonPath = getSelectedComparisonBiblePath(CMP_SCOPE);
+  const restoredContent = canRestore && !state.loading;
+  function savePreserved() {
+    preserved.snapshot = {
+      mode: state.mode, status: state.status, notables: state.notables,
+      person: state.person, place: state.place, cross: state.cross
+    };
+  }
   let destroyed = false;
   const sentinels = createSentinelTracker();
   const searchTimers = new Set();
@@ -1094,8 +1129,8 @@ export function renderPeoplePlacesView(container, opts = {}) {
   }
 
   render();
-  init();
-  return () => { destroyed = true; verseLoader.dispose(); sentinels.clearAll(); searchTimers.forEach((t) => window.clearTimeout(t)); searchTimers.clear(); };
+  if (!restoredContent) init();
+  return () => { savePreserved(); destroyed = true; verseLoader.dispose(); sentinels.clearAll(); searchTimers.forEach((t) => window.clearTimeout(t)); searchTimers.clear(); };
 }
 
 /** Aba do Estúdio Visual (mesma tela dos outros dois caminhos). */

@@ -31,6 +31,7 @@ import {
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
+import { preservedViewState } from './preserved-view-state.js';
 import { renderUiIcon } from './ui-icons.js';
 import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel, createSentinelTracker } from '../core/auto-load-more.js';
 
@@ -111,6 +112,20 @@ export function renderParallelChronologyTab(container, opts = {}) {
     verseTexts: new Map(),
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY)
   };
+  // EE-7b: período/janela/busca/evento selecionado/dados
+  // preservados ao sair e voltar (sem recarregar os módulos).
+  const preserved = preservedViewState('vs-cronologia-paralela');
+  const canRestore = Boolean(preserved.snapshot);
+  if (canRestore) Object.assign(state, preserved.snapshot);
+  state.comparisonPath = getSelectedComparisonBiblePath(SCOPE_KEY);
+  const restoredData = canRestore && Boolean(state.data);
+  function savePreserved() {
+    preserved.snapshot = {
+      data: state.data, periodId: state.periodId, view: state.view,
+      selectedId: state.selectedId, query: state.query,
+      listShown: state.listShown
+    };
+  }
   let destroyed = false;
   const sentinels = createSentinelTracker();
   let sentinelCleanup = null;
@@ -617,8 +632,9 @@ export function renderParallelChronologyTab(container, opts = {}) {
     });
   }
   render();
-  load();
+  if (!restoredData) load();
   return () => {
+    savePreserved();
     destroyed = true;
     if (sentinelCleanup) sentinelCleanup(); verseLoader.dispose(); sentinels.clearAll(); };
 }

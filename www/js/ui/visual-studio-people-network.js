@@ -29,6 +29,7 @@ import {
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
+import { preservedViewState } from './preserved-view-state.js';
 
 const SCOPE_KEY = 'rede-pessoas';
 const PAGE_SIZE = 15;
@@ -67,6 +68,27 @@ export function renderPeopleNetworkTab(container, opts = {}) {
     zoom: 1, panX: 0, panY: 0,
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY)
   };
+  // EE-7b: pessoa/caminho/homônimos/filtros preservados ao sair e
+  // voltar; a abertura padrão (Paulo) só vale na primeira vez.
+  const preserved = preservedViewState('vs-rede-pessoas');
+  const canRestore = Boolean(preserved.snapshot);
+  if (canRestore) Object.assign(state, preserved.snapshot);
+  state.busy = false;
+  state.comparisonPath = getSelectedComparisonBiblePath(SCOPE_KEY);
+  function savePreserved() {
+    preserved.snapshot = {
+      mode: state.mode, term: state.term, results: state.results,
+      selected: state.selected, neighborhood: state.neighborhood,
+      kindFilter: state.kindFilter, bookFilter: state.bookFilter,
+      visible: state.visible, selectedNeighborId: state.selectedNeighborId,
+      edgeVerseText: state.edgeVerseText, fromTerm: state.fromTerm,
+      toTerm: state.toTerm, fromResults: state.fromResults,
+      toResults: state.toResults, pathFrom: state.pathFrom,
+      pathTo: state.pathTo, pathResult: state.pathResult,
+      homonymTerm: state.homonymTerm, homonymGroup: state.homonymGroup,
+      zoom: state.zoom, panX: state.panX, panY: state.panY
+    };
+  }
   let destroyed = false;
   let searchTimer = null;
 
@@ -656,7 +678,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
   }
   render();
   // Abertura padrão: Paulo (receita do critério de aceite fica a um toque).
-  searchNetworkPeople('Paulo', 5)
+  if (!canRestore) searchNetworkPeople('Paulo', 5)
     .then((results) => {
       if (destroyed || state.selected || !results[0]) return;
       state.term = 'Paulo';
@@ -669,5 +691,5 @@ export function renderPeopleNetworkTab(container, opts = {}) {
       state.errorDetail = state.error;
       render();
     });
-  return () => { destroyed = true; window.clearTimeout(searchTimer); };
+  return () => { savePreserved(); destroyed = true; window.clearTimeout(searchTimer); };
 }
