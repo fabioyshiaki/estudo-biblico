@@ -57,6 +57,7 @@ import { mountExegesisNotesApp } from './exegesis-notes-app.js';
 import { mountExegesisStudyEditor } from './exegesis-study-editor.js';
 import { mountExegesisStylusCanvas } from './exegesis-stylus-canvas.js';
 import { mountExegesisWordplayView } from './exegesis-wordplay-view.js';
+import { mountExegesisVerbalAspectView } from './exegesis-verbal-aspect-view.js';
 import { openLocationPickerModal } from './nav-modal.js';
 import { registerMenuCloser } from './menu-coordinator.js';
 import {
@@ -80,7 +81,7 @@ const LOCAL_SIMPLE_NOTES_KEY = 'estudo_biblico_exegesis_simple_notes_v1';
 const VALID_RESOURCES = new Set([
   'macula', 'fontes-originais', 'renderizacoes',
   'frase-discurso', 'construcoes-gramaticais', 'conectivos', 'sintaxe-pontuacao', 'variantes-impacto', 'historia-leitura', 'leitor-manuscrito', 'biografia-palavra', 'perguntas-traducao',
-  'variantes-versoes', 'referencias', 'notes', 'study', 'lousa-caneta', 'raizes-jogos'
+  'variantes-versoes', 'referencias', 'notes', 'study', 'lousa-caneta', 'raizes-jogos', 'tempos-aspecto'
 ]);
 // Design 1 (16/12/2026): Texto Original dividido em aplicações;
 // 18/12/2026: Fontes Originais e Renderizações saem de dentro do
@@ -125,7 +126,8 @@ const RESOURCE_TABS = Object.freeze([
   { id: 'notes', label: 'Notas' },
   { id: 'study', label: 'Estudo' },
   { id: 'lousa-caneta', label: 'Lousa Caneta' },
-  { id: 'raizes-jogos', label: 'Raízes e Jogos' }
+  { id: 'raizes-jogos', label: 'Raízes e Jogos' },
+  { id: 'tempos-aspecto', label: 'Tempos e Aspecto' }
 ]);
 
 let activeExegesisClose = null;
@@ -545,7 +547,7 @@ export function openExegesisModal({
       ? primaryCtrl.getTopbarInfo()
       : {};
     if (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias'
-      || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'leitor-manuscrito' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao' || exgState.activeResource === 'lousa-caneta' || exgState.activeResource === 'raizes-jogos')) {
+      || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'leitor-manuscrito' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao' || exgState.activeResource === 'lousa-caneta' || exgState.activeResource === 'raizes-jogos' || exgState.activeResource === 'tempos-aspecto')) {
       return formatCompactRef(exgState.book, exgState.chapter, exgState.verse);
     }
     if (exgState.activeResource === 'notes') {
@@ -578,7 +580,7 @@ export function openExegesisModal({
       showPrevNext: false,
       secondaryLabel: getSecondaryBoxLabel(),
       secondaryTitle: (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias'
-        || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'leitor-manuscrito' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao' || exgState.activeResource === 'lousa-caneta' || exgState.activeResource === 'raizes-jogos'))
+        || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'leitor-manuscrito' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao' || exgState.activeResource === 'lousa-caneta' || exgState.activeResource === 'raizes-jogos' || exgState.activeResource === 'tempos-aspecto'))
         ? 'Escolher Livro, Capítulo e Versículo'
         : `Opções de ${resLbl}`,
       secondaryActive: activeDropdown === 'secondary',
@@ -642,7 +644,8 @@ export function openExegesisModal({
       notes: 'Bloco de Notas',
       study: 'Editor Completo',
       'lousa-caneta': 'Caneta Stylus',
-      'raizes-jogos': refShort
+      'raizes-jogos': refShort,
+      'tempos-aspecto': refShort
     };
 
     // O menu da 1ª caixa abre direto na lista de aplicações em todas
@@ -684,7 +687,7 @@ export function openExegesisModal({
     const anchorEl = document.getElementById('btn-ws-top-secondary');
 
     if (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias'
-      || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'leitor-manuscrito' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao' || exgState.activeResource === 'lousa-caneta' || exgState.activeResource === 'raizes-jogos')) {
+      || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'leitor-manuscrito' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao' || exgState.activeResource === 'lousa-caneta' || exgState.activeResource === 'raizes-jogos' || exgState.activeResource === 'tempos-aspecto')) {
       closeDropdowns();
       openNativeLocationPicker();
       return;
@@ -1334,6 +1337,32 @@ export function openExegesisModal({
           saveMem();
           syncUnifiedTopbar();
           openBibleResource(parsed);
+        }
+      });
+      return;
+    }
+
+    if (resId === 'tempos-aspecto') {
+      primaryCtrl = mountExegesisVerbalAspectView({
+        containerEl: primaryPaneEl,
+        book: exgState.book,
+        chapter: exgState.chapter,
+        verse: exgState.verse,
+        onNavigateVerse: (parsed) => {
+          if (!parsed || !parsed.book) return;
+          exgState.book = Number(parsed.book) || exgState.book;
+          exgState.chapter = Number(parsed.chapter) || 1;
+          exgState.verse = Number(parsed.verse) || 1;
+          saveMem();
+          syncUnifiedTopbar();
+          openBibleResource(parsed);
+        },
+        onOpenResource: (resource) => {
+          if (!VALID_RESOURCES.has(resource)) return;
+          exgState.activeResource = resource;
+          saveMem();
+          mountPrimaryApp();
+          syncUnifiedTopbar();
         }
       });
       return;
