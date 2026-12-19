@@ -14,7 +14,7 @@
  * Inferência. Rolagem infinita; sem popup.
  */
 import { CANON_BOOKS, formatReference } from '../core/canon.js';
-import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
+import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel, createSentinelTracker } from '../core/auto-load-more.js';
 import {
   buildArgumentMap, exportArgumentMapToStudy,
   saveArgumentMapEdit, clearArgumentMapEdits, ARGUMENT_ROLES
@@ -22,7 +22,7 @@ import {
 import {
   getSelectedComparisonBiblePath, getComparisonBibleLabel,
   renderComparisonBibleSelectHtml, bindComparisonBibleSelect,
-  readVersePlainText
+  createVerseTextLoader
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
@@ -53,6 +53,7 @@ export function renderArgumentMapTab(container, opts = {}) {
     verseTexts: new Map(), verseLoading: new Set()
   };
   let destroyed = false;
+  const sentinels = createSentinelTracker();
   let runSeq = 0;
 
   async function run() {
@@ -85,21 +86,14 @@ export function renderArgumentMapTab(container, opts = {}) {
     }
   }
 
+  // UX-5: pedidos de texto coalescidos — 1 redesenho por lote.
+  const verseLoader = createVerseTextLoader({
+    getPath: () => state.comparisonPath,
+    onBatchReady: () => { if (!destroyed) render(); }
+  });
+
   function verseTextFor(book, chapter, verse) {
-    if (!state.comparisonPath) return null;
-    const key = `${state.comparisonPath}|${book}|${chapter}|${verse}`;
-    if (state.verseTexts.has(key)) return state.verseTexts.get(key);
-    if (!state.verseLoading.has(key)) {
-      state.verseLoading.add(key);
-      readVersePlainText(state.comparisonPath, book, chapter, verse)
-        .then((text) => { state.verseTexts.set(key, text || ''); })
-        .catch(() => { state.verseTexts.set(key, ''); })
-        .finally(() => {
-          state.verseLoading.delete(key);
-          if (!destroyed) render();
-        });
-    }
-    return null;
+    return verseLoader.textFor(book, chapter, verse);
   }
 
   function controlsHtml() {
@@ -255,6 +249,7 @@ export function renderArgumentMapTab(container, opts = {}) {
   }
 
   function render() {
+    sentinels.clearAll();
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
@@ -297,7 +292,7 @@ export function renderArgumentMapTab(container, opts = {}) {
     bindComparisonBibleSelect(root, SCOPE_KEY, (path) => {
       state.comparisonPath = path;
       state.comparisonLabel = getComparisonBibleLabel(SCOPE_KEY);
-      state.verseTexts.clear();
+      verseLoader.clear();
       render();
     });
   }
@@ -348,10 +343,10 @@ export function renderArgumentMapTab(container, opts = {}) {
     });
     const sentinel = root.querySelector('#am-sentinel');
     if (sentinel) {
-      bindAutoLoadSentinel(container, '#am-sentinel', () => {
+      sentinels.track(bindAutoLoadSentinel(container, '#am-sentinel', () => {
         state.visible += PAGE_SIZE;
         render();
-      });
+      }));
     }
     bindPassagePills(root, (ref) => {
       if (typeof opts.onNavigateVerse === 'function') opts.onNavigateVerse(ref);
@@ -369,5 +364,5 @@ export function renderArgumentMapTab(container, opts = {}) {
   }
   render();
   run();
-  return () => { destroyed = true; runSeq += 1; };
+  return () => { destroyed = true; runSeq += 1; verseLoader.dispose(); sentinels.clearAll(); };
 }

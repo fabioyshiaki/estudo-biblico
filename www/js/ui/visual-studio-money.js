@@ -15,7 +15,7 @@ import {
 } from '../formats/money-service.js';
 import {
   getSelectedComparisonBiblePath, renderComparisonBibleSelectHtml,
-  bindComparisonBibleSelect, readVersePlainText
+  bindComparisonBibleSelect, createVerseTextLoader
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
@@ -50,16 +50,14 @@ export function renderMoneyTab(container, opts = {}) {
     return MONEY_UNITS.find((u) => u.id === state.unitId) || MONEY_UNITS[2];
   }
 
+  // UX-5: pedidos de texto coalescidos — 1 redesenho por lote.
+  const verseLoader = createVerseTextLoader({
+    getPath: () => state.comparisonPath,
+    onBatchReady: () => { if (!destroyed) render(); }
+  });
+
   function verseTextFor(book, chapter, verse) {
-    if (!state.comparisonPath) return null;
-    const key = `${state.comparisonPath}|${book}|${chapter}|${verse}`;
-    if (state.verseTexts.has(key)) return state.verseTexts.get(key);
-    state.verseTexts.set(key, null);
-    readVersePlainText(state.comparisonPath, book, chapter, verse)
-      .then((text) => { state.verseTexts.set(key, text || ''); })
-      .catch(() => { state.verseTexts.set(key, ''); })
-      .finally(() => { if (!destroyed) render(); });
-    return null;
+    return verseLoader.textFor(book, chapter, verse);
   }
 
   function powerHtml(quantia, current) {
@@ -225,7 +223,7 @@ export function renderMoneyTab(container, opts = {}) {
     });
     bindComparisonBibleSelect(root, SCOPE_KEY, (path) => {
       state.comparisonPath = path;
-      state.verseTexts.clear();
+      verseLoader.clear();
       render();
     });
   }
@@ -255,5 +253,5 @@ export function renderMoneyTab(container, opts = {}) {
     });
   }
   render();
-  return () => { destroyed = true; };
+  return () => { destroyed = true; verseLoader.dispose(); };
 }

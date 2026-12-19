@@ -15,7 +15,7 @@
 import { loadHouseData } from '../formats/house-service.js';
 import {
   getSelectedComparisonBiblePath, renderComparisonBibleSelectHtml,
-  bindComparisonBibleSelect, readVersePlainText
+  bindComparisonBibleSelect, createVerseTextLoader
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
@@ -56,16 +56,14 @@ export function renderHouseTab(container, opts = {}) {
       || (state.data.casas || [])[0];
   }
 
+  // UX-5: pedidos de texto coalescidos — 1 redesenho por lote.
+  const verseLoader = createVerseTextLoader({
+    getPath: () => state.comparisonPath,
+    onBatchReady: () => { if (!destroyed) render(); }
+  });
+
   function verseTextFor(book, chapter, verse) {
-    if (!state.comparisonPath) return null;
-    const key = `${state.comparisonPath}|${book}|${chapter}|${verse}`;
-    if (state.verseTexts.has(key)) return state.verseTexts.get(key);
-    state.verseTexts.set(key, null);
-    readVersePlainText(state.comparisonPath, book, chapter, verse)
-      .then((text) => { state.verseTexts.set(key, text || ''); })
-      .catch(() => { state.verseTexts.set(key, ''); })
-      .finally(() => { if (!destroyed) render(); });
-    return null;
+    return verseLoader.textFor(book, chapter, verse);
   }
 
   function passagesHtml(passagens) {
@@ -283,7 +281,7 @@ export function renderHouseTab(container, opts = {}) {
     });
     bindComparisonBibleSelect(root, SCOPE_KEY, (path) => {
       state.comparisonPath = path;
-      state.verseTexts.clear();
+      verseLoader.clear();
       render();
     });
   }
@@ -334,5 +332,5 @@ export function renderHouseTab(container, opts = {}) {
   }
   render();
   load();
-  return () => { destroyed = true; };
+  return () => { destroyed = true; verseLoader.dispose(); };
 }

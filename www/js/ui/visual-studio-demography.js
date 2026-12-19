@@ -17,7 +17,7 @@ import {
 } from '../formats/demography-service.js';
 import {
   getSelectedComparisonBiblePath, renderComparisonBibleSelectHtml,
-  bindComparisonBibleSelect, readVersePlainText
+  bindComparisonBibleSelect, createVerseTextLoader
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
@@ -66,16 +66,14 @@ export function renderDemographyTab(container, opts = {}) {
     if (!destroyed) { state.occupation = phases; render(); }
   }
 
+  // UX-5: pedidos de texto coalescidos — 1 redesenho por lote.
+  const verseLoader = createVerseTextLoader({
+    getPath: () => state.comparisonPath,
+    onBatchReady: () => { if (!destroyed) render(); }
+  });
+
   function verseTextFor(book, chapter, verse) {
-    if (!state.comparisonPath) return null;
-    const key = `${state.comparisonPath}|${book}|${chapter}|${verse}`;
-    if (state.verseTexts.has(key)) return state.verseTexts.get(key);
-    state.verseTexts.set(key, null);
-    readVersePlainText(state.comparisonPath, book, chapter, verse)
-      .then((text) => { state.verseTexts.set(key, text || ''); })
-      .catch(() => { state.verseTexts.set(key, ''); })
-      .finally(() => { if (!destroyed) render(); });
-    return null;
+    return verseLoader.textFor(book, chapter, verse);
   }
 
   function rangeBarHtml(label, range, maxScale, color) {
@@ -230,7 +228,7 @@ export function renderDemographyTab(container, opts = {}) {
     });
     bindComparisonBibleSelect(root, SCOPE_KEY, (path) => {
       state.comparisonPath = path;
-      state.verseTexts.clear();
+      verseLoader.clear();
       render();
     });
   }
@@ -252,5 +250,5 @@ export function renderDemographyTab(container, opts = {}) {
   }
   render();
   loadOccupation();
-  return () => { destroyed = true; };
+  return () => { destroyed = true; verseLoader.dispose(); };
 }
