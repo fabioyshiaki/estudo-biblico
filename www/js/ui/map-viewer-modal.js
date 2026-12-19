@@ -3009,10 +3009,22 @@ function renderShell() {
     if (gHost) gHost.classList.toggle('hidden', !show || viewMode === 'image');
     if (lHost) lHost.classList.toggle('hidden', show || viewMode === 'image');
     if (!show && leafletMap && viewMode === 'geo') {
-      window.requestAnimationFrame(() => leafletMap.invalidateSize());
+      const mapAtSchedule = leafletMap;
+      window.requestAnimationFrame(() => {
+        // Fechar/trocar de área zera leafletMap antes do frame
+        // (pré-voo navegando rápido): sem guarda, o callback tardio
+        // lançava TypeError em invalidateSize de null.
+        if (!isClosed && leafletMap === mapAtSchedule) mapAtSchedule.invalidateSize();
+      });
     }
     if (show && googleEngine) {
-      window.requestAnimationFrame(() => googleEngine.resize());
+      const engineAtSchedule = googleEngine;
+      window.requestAnimationFrame(() => {
+        // Idem para o motor Google: destroyMapInstance zera
+        // googleEngine; o rAF pendente lia resize de null
+        // (relatório de logs v1.0.1668, 19/12/2026).
+        if (!isClosed && googleEngine === engineAtSchedule) engineAtSchedule.resize();
+      });
     }
   }
 
@@ -3567,7 +3579,10 @@ function renderShell() {
     const gHost = document.getElementById('map-google-host');
     if (gHost) gHost.classList.toggle('hidden', isImg || !googleActive);
     if (!isImg && googleActive && googleEngine) {
-      window.requestAnimationFrame(() => googleEngine.resize());
+      const engineAtSchedule = googleEngine;
+      window.requestAnimationFrame(() => {
+        if (!isClosed && googleEngine === engineAtSchedule) engineAtSchedule.resize();
+      });
     }
     if (rawStage) rawStage.classList.toggle('hidden', !isImg);
     if (rightCtrl) rightCtrl.classList.toggle('hidden', isImg);
@@ -3578,7 +3593,10 @@ function renderShell() {
       renderLayersPopover();
       renderRawImageStage();
     } else if (leafletMap) {
-      window.requestAnimationFrame(() => leafletMap.invalidateSize());
+      const mapAtSchedule = leafletMap;
+      window.requestAnimationFrame(() => {
+        if (!isClosed && leafletMap === mapAtSchedule) mapAtSchedule.invalidateSize();
+      });
     }
 
     syncOpacityBar();
