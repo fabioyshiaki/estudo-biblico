@@ -12,6 +12,7 @@
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { renderUiIcon } from './ui-icons.js';
+import { mountLibraryReader } from './library-reader-view.js';
 import {
   getPersonalCategoriesForPaths,
   assignPersonalCategoryToPaths,
@@ -829,6 +830,38 @@ export function ensureFileExplorerStyles() {
       border-color: #c62828;
       color: #ffffff;
     }
+    /* LEITOR INTERNO DE CONFERÊNCIA (PDF/EPUB dentro da tela do
+       Explorador, pedido do Fabio em 19/12/2026): cobre só a área do
+       Explorador; fechar volta à pasta, seleção e posição de antes. */
+    .tfm-reader-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 30;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-app, #f5f1e8);
+    }
+    .tfm-reader-overlay > .lib-reader-shell { flex: 1 1 auto; min-height: 0; }
+    /* Só conferência, sem registro na Biblioteca: sem favorito,
+       marcações nem leitura em voz alta neste leitor. */
+    .tfm-reader-overlay #lib-rd-fav,
+    .tfm-reader-overlay #lib-rd-bookmarks,
+    .tfm-reader-overlay #lib-rd-tts { display: none; }
+    .tfm-reader-error {
+      margin: auto;
+      max-width: 560px;
+      padding: 22px;
+      border-radius: 12px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background: var(--bg-surface, #fbf9f4);
+      color: var(--text-main, #1f2328);
+    }
+    .tfm-reader-error h3 { margin: 0 0 8px; font-size: 17px; }
+    .tfm-reader-error p { margin: 0 0 10px; font-size: 14px; line-height: 1.5; }
+    .tfm-reader-error .tfm-reader-error-detail {
+      font-size: 12px; color: var(--text-muted, #5a616a); word-break: break-all;
+    }
+    .tfm-reader-error-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
     /* DIÁLOGO INLINE */
     .tfm-dialog-backdrop {
       position: absolute;
@@ -1009,7 +1042,6 @@ export function createToolsFileExplorer({
       sortDir: s.sortDir === 'desc' ? 'desc' : 'asc',
       showHidden: Boolean(s.showHidden),
       selected: new Set(),
-      openedDoc: null,
       loadSeq: 0
     };
   }
@@ -1097,7 +1129,6 @@ export function createToolsFileExplorer({
     pane.permissionMissing = false;
     pane.restrictedByAndroid = false;
     pane.selected.clear();
-    pane.openedDoc = null;
     clearDeleteArm();
     render();
 
@@ -1229,57 +1260,7 @@ export function createToolsFileExplorer({
     });
   }
 
-  function renderDocViewerHtml(paneId, pane) {
-    const doc = pane.openedDoc;
-    if (!doc || !doc.entry) return '';
-    const entry = doc.entry;
-    const prev = doc.preview || previewCache.get(`${entry.path}::360`) || previewCache.get(`${entry.path}::260`) || null;
-    const title = (prev && prev.title) || entry.name;
-    const author = (prev && prev.author) || '';
-    const pages = (prev && prev.pageCount) ? `${prev.pageCount} páginas` : '';
-    const fmt = entry.isEpub ? 'EPUB' : 'PDF';
-    const coverHtml = prev && prev.coverDataUrl
-      ? `<img src="${prev.coverDataUrl}" alt="${escapeHtml(title)}" />`
-      : `<div style="font-size:18px;font-weight:800;color:var(--accent);">${doc.loading ? 'Carregando capa...' : fmt}</div>`;
-    const otherLabel = paneId === 'left' ? 'Tela 2' : 'Tela 1';
-
-    return `
-      <div class="tfm-doc-viewer">
-        <div class="tfm-doc-viewer-bar">
-          <button type="button" class="tfm-icon-btn" data-tfm-close-doc="${paneId}">
-            ${renderUiIcon('chevronLeft', { size: 14 })}
-            <span>Voltar à pasta</span>
-          </button>
-          <span class="tfm-pane-badge">${fmt}</span>
-        </div>
-
-        <div class="tfm-doc-cover-frame">${coverHtml}</div>
-
-        <div class="tfm-doc-meta-box">
-          <div class="tfm-doc-meta-title">${escapeHtml(title)}</div>
-          ${author ? `<div class="tfm-doc-meta-line"><strong>Autor:</strong> ${escapeHtml(author)}</div>` : ''}
-          <div class="tfm-doc-meta-line">
-            <strong>Formato:</strong> ${fmt} • <strong>Tamanho:</strong> ${formatBytes(entry.sizeBytes)}${pages ? ` • <strong>${pages}</strong>` : ''}
-          </div>
-          <div class="tfm-doc-meta-line"><strong>Arquivo:</strong> ${escapeHtml(entry.name)}</div>
-          <div class="tfm-doc-meta-line"><strong>Modificado:</strong> ${formatDateBr(entry.lastModified)}</div>
-        </div>
-
-        <div class="tfm-doc-actions">
-          <button type="button" class="tfm-act-btn tfm-act-btn--primary" data-tfm-doc-copy="${paneId}">Copiar &rarr; ${otherLabel}</button>
-          <button type="button" class="tfm-act-btn" data-tfm-doc-move="${paneId}">Mover &rarr; ${otherLabel}</button>
-          ${entry.isEpub ? `<button type="button" class="tfm-act-btn" data-tfm-send-tool="epub_pdf" data-tfm-send-path="${escapeHtml(entry.path)}">EPUB &rarr; PDF</button>` : ''}
-          <button type="button" class="tfm-act-btn" data-tfm-send-tool="translate" data-tfm-send-path="${escapeHtml(entry.path)}">Traduzir</button>
-          <button type="button" class="tfm-act-btn" data-tfm-send-tool="mysword" data-tfm-send-path="${escapeHtml(entry.path)}">Criar MySword</button>
-        </div>
-      </div>
-    `;
-  }
-
   function renderEntriesHtml(paneId, pane) {
-    if (pane.openedDoc) {
-      return renderDocViewerHtml(paneId, pane);
-    }
     if (pane.loading) {
       return '<div class="tfm-status-msg">Carregando pasta...</div>';
     }
@@ -1667,28 +1648,120 @@ export function createToolsFileExplorer({
     return '';
   }
 
-  async function openDocInPane(paneId, entry) {
-    const pane = panes[paneId];
-    if (!pane || !entry) return;
+  // Leitor interno de conferência: PDF/EPUB abre dentro da própria
+  // tela do Explorador (overlay sobre a área dele), reaproveitando o
+  // leitor da Biblioteca por caminho, sem registro no catálogo — sem
+  // id não grava progresso nem marcação. Fechar volta à mesma pasta,
+  // com seleção e rolagem preservadas (nada é redesenhado por baixo).
+  let readerOverlay = null;
+  let renderPendingWhileReading = false;
 
-    const cached = previewCache.get(`${entry.path}::360`) || previewCache.get(`${entry.path}::260`) || null;
-    pane.openedDoc = {
-      entry,
-      preview: cached,
-      loading: !cached
-    };
-    activePaneId = paneId;
-    render();
-
-    if (!cached || !cached.coverDataUrl) {
-      const prev = await requestDocumentPreview(entry.path, 360);
-      if (destroyed) return;
-      if (pane.openedDoc && pane.openedDoc.entry && pane.openedDoc.entry.path === entry.path) {
-        pane.openedDoc.preview = prev || cached;
-        pane.openedDoc.loading = false;
-        render();
-      }
+  function closeReaderOverlay() {
+    if (!readerOverlay) return;
+    const { handle, el, observer, scrolls } = readerOverlay;
+    readerOverlay = null;
+    if (observer) observer.disconnect();
+    try { if (handle && handle.destroy) handle.destroy(); } catch (err) { /* noop */ }
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+    if (renderPendingWhileReading) {
+      renderPendingWhileReading = false;
+      render();
     }
+    for (const [pid, top] of Object.entries(scrolls || {})) {
+      const body = hostEl && hostEl.querySelector(`[data-tfm-body="${pid}"]`);
+      if (body && top > 0) body.scrollTop = top;
+    }
+  }
+
+  function copyReaderErrorDetail(detail) {
+    const done = () => notify('Detalhe do erro copiado.');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(detail).then(done, () => notify(detail));
+    } else {
+      notify(detail);
+    }
+  }
+
+  function showReaderError(el, entry, err) {
+    const fmt = entry && entry.isEpub ? 'EPUB' : 'PDF';
+    const msg = String((err && err.message) || `Não foi possível abrir este ${fmt}.`);
+    const detail = `${fmt}: ${entry ? entry.name : ''}\n${entry ? entry.path : ''}\n${msg}`;
+    el.innerHTML = `
+      <div class="tfm-reader-error" role="alert">
+        <h3>Não foi possível abrir este ${fmt}</h3>
+        <p>O arquivo não pôde ser lido para conferência. Ele continua na pasta, sem alteração.</p>
+        <p class="tfm-reader-error-detail">${escapeHtml(detail)}</p>
+        <div class="tfm-reader-error-actions">
+          <button type="button" class="tfm-act-btn" data-tfm-reader-copy-error="1">Copiar detalhe do erro</button>
+          <button type="button" class="tfm-act-btn tfm-act-btn--primary" data-tfm-reader-close="1">Voltar ao Explorador</button>
+        </div>
+      </div>
+    `;
+    el.querySelector('[data-tfm-reader-copy-error]')?.addEventListener('click', () => copyReaderErrorDetail(detail));
+    el.querySelector('[data-tfm-reader-close]')?.addEventListener('click', () => closeReaderOverlay());
+  }
+
+  function openReaderInExplorer(paneId, entry) {
+    if (!hostEl || !entry || readerOverlay) return;
+    const root = hostEl.querySelector('.tfm-root') || hostEl;
+    const scrolls = {};
+    for (const pid of ['left', 'right']) {
+      const body = hostEl.querySelector(`[data-tfm-body="${pid}"]`);
+      scrolls[pid] = body ? body.scrollTop : 0;
+    }
+    const el = document.createElement('div');
+    el.className = 'tfm-reader-overlay';
+    el.setAttribute('data-tfm-reader', paneId);
+    root.appendChild(el);
+    activePaneId = paneId;
+
+    const prev = previewCache.get(`${entry.path}::260`) || null;
+    const book = {
+      path: entry.path,
+      format: entry.isEpub ? 'epub' : 'pdf',
+      title: (prev && prev.title) || entry.name,
+      fileName: entry.name,
+      totalPages: (prev && prev.pageCount) || 0,
+      currentPage: 0,
+      currentChapter: 0
+    };
+
+    let handle = null;
+    try {
+      handle = mountLibraryReader({
+        containerEl: el,
+        book,
+        onClose: () => closeReaderOverlay(),
+        onToast: notify
+      });
+    } catch (err) {
+      readerOverlay = { handle: null, el, observer: null, scrolls };
+      showReaderError(el, entry, err);
+      return;
+    }
+    const backBtn = el.querySelector('#lib-rd-back');
+    if (backBtn) {
+      backBtn.title = 'Voltar ao Explorador';
+      backBtn.setAttribute('aria-label', 'Voltar ao Explorador');
+    }
+    // Erro de leitura do leitor ganha botão de copiar o detalhe,
+    // nunca tela vazia silenciosa.
+    const observer = new MutationObserver(() => {
+      const card = el.querySelector('.lib-empty-card');
+      if (!card || card.querySelector('[data-tfm-reader-copy-error]')) return;
+      const h3 = card.querySelector('h3');
+      if (!h3) return;
+      const detail = `${book.format.toUpperCase()}: ${entry.name}\n${entry.path}\n${card.textContent.trim()}`;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tfm-act-btn';
+      btn.setAttribute('data-tfm-reader-copy-error', '1');
+      btn.textContent = 'Copiar detalhe do erro';
+      btn.addEventListener('click', () => copyReaderErrorDetail(detail));
+      card.appendChild(btn);
+    });
+    observer.observe(el, { childList: true, subtree: true });
+    readerOverlay = { handle, el, observer, scrolls };
   }
 
   async function runTransfer(mode, paths, destPath) {
@@ -2063,6 +2136,12 @@ export function createToolsFileExplorer({
 
   function render() {
     if (!hostEl || destroyed) return;
+    if (readerOverlay) {
+      // Leitor de conferência aberto: não redesenhar por baixo dele;
+      // aplica ao fechar, preservando pasta, seleção e rolagem.
+      renderPendingWhileReading = true;
+      return;
+    }
 
     const leftBody = hostEl.querySelector('[data-tfm-body="left"]');
     const rightBody = hostEl.querySelector('[data-tfm-body="right"]');
@@ -2172,50 +2251,6 @@ export function createToolsFileExplorer({
       return;
     }
 
-    const closeDocBtn = ev.target.closest('[data-tfm-close-doc]');
-    if (closeDocBtn) {
-      ev.stopPropagation();
-      const pid = closeDocBtn.getAttribute('data-tfm-close-doc');
-      if (panes[pid]) {
-        panes[pid].openedDoc = null;
-        render();
-      }
-      return;
-    }
-
-    const docCopyBtn = ev.target.closest('[data-tfm-doc-copy]');
-    if (docCopyBtn) {
-      ev.stopPropagation();
-      const pid = docCopyBtn.getAttribute('data-tfm-doc-copy');
-      const doc = panes[pid] && panes[pid].openedDoc;
-      if (doc && doc.entry) {
-        runTransfer('copy', [doc.entry.path], panes[otherPaneId(pid)].path);
-      }
-      return;
-    }
-
-    const docMoveBtn = ev.target.closest('[data-tfm-doc-move]');
-    if (docMoveBtn) {
-      ev.stopPropagation();
-      const pid = docMoveBtn.getAttribute('data-tfm-doc-move');
-      const doc = panes[pid] && panes[pid].openedDoc;
-      if (doc && doc.entry) {
-        runTransfer('move', [doc.entry.path], panes[otherPaneId(pid)].path);
-      }
-      return;
-    }
-
-    const sendToolBtn = ev.target.closest('[data-tfm-send-tool]');
-    if (sendToolBtn) {
-      ev.stopPropagation();
-      const toolId = sendToolBtn.getAttribute('data-tfm-send-tool') || '';
-      const filePath = sendToolBtn.getAttribute('data-tfm-send-path') || '';
-      if (typeof onOpenToolWithFile === 'function') {
-        onOpenToolWithFile({ toolId, path: filePath });
-      }
-      return;
-    }
-
     const upBtn = ev.target.closest('[data-tfm-up]');
     if (upBtn) {
       ev.stopPropagation();
@@ -2308,7 +2343,7 @@ export function createToolsFileExplorer({
       }
 
       if (entry.isPdf || entry.isEpub) {
-        openDocInPane(pid, entry);
+        openReaderInExplorer(pid, entry);
         return;
       }
 
@@ -2420,6 +2455,7 @@ export function createToolsFileExplorer({
     },
     destroy() {
       destroyed = true;
+      closeReaderOverlay();
       clearDeleteArm();
       document.removeEventListener('visibilitychange', onVisibilityChange);
       if (hostEl) {
