@@ -1161,7 +1161,7 @@ export async function openLocationPickerModal({
               spellcheck="false"
             />
             ${bookFilterQuery.trim() ? '<button type="button" class="secondary-btn" id="nav-loc-book-clear" style="min-height:38px;padding:0 12px !important;">Limpar</button>' : ''}
-            ${parsedDirect && parsedDirect.book > 0 ? `<button type="button" class="primary-btn" id="nav-loc-book-go" style="min-height:38px;padding:0 14px !important;">Ir</button>` : ''}
+            ${parsedDirect && parsedDirect.book > 0 && books.includes(parsedDirect.book) ? `<button type="button" class="primary-btn" id="nav-loc-book-go" style="min-height:38px;padding:0 14px !important;">Ir</button>` : ''}
           </div>
         </section>
         <div id="nav-loc-books-groups" class="nav-loc-stack">
@@ -1198,7 +1198,7 @@ export async function openLocationPickerModal({
     searchInp?.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter') {
         const direct = parseBibleReference((searchInp.value || '').trim(), { allowChapterOnly: true, allowNumeric: false });
-        if (direct && direct.book > 0) {
+        if (direct && direct.book > 0 && books.includes(direct.book)) {
           ev.preventDefault();
           commitLocation(direct.book, direct.chapter || 1, direct.verse || 1);
         }

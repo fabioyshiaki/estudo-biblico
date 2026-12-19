@@ -5,6 +5,10 @@
  *   Daniel (Dn 3:24–90, Dn 13–14) e Ester (Et 10:4–13, Et 11–16).
  * - Também suporta banco offline complementar em português (`www/data/deuterocanon-pt.json`,
  *   gerado automaticamente no build) quando a Bíblia ativa não contém a passagem.
+ * - Suplementar só entra em Bíblia católica (ordem do Fabio, 18/12/2026):
+ *   Bíblia protestante lista só os livros dela, sem opções católicas emprestadas.
+ *   Leitura deuterocanônica já aberta/explícita (ex.: Susana/Bel pela catena)
+ *   continua carregando o capítulo pedido — o que some é a opção na lista.
  * - Marca livros, capítulos e versículos deuterocanônicos com `isDeuterocanonical: true`
  *   para diferenciação visual imediata por cor no leitor e no seletor de passagens.
  */
@@ -52,6 +56,36 @@ function priorityScoreForCatholicBible(mod) {
   if (/matos\s*soares|cat[oó]lic/.test(hay)) return 75;
   if (/pt|br|portugu/.test(hay) || /^pt/i.test(mod.language || '')) return 60;
   return 20;
+}
+
+
+// Bíblias católicas da lista de módulos do Fabio (documento de 17/12/2026):
+// Jerusalém, Ave Maria, Aparecida, CNBB, Edição Pastoral, Difusora
+// Capuchinhos, Paulinas, Figueiredo, Vulgata/Nova Vulgata e Septuaginta.
+// Nome é só apoio: o critério principal é o módulo ter deuterocanônico
+// de verdade (livro 67+ ou acréscimo de Daniel/Ester) na varredura.
+const CATHOLIC_NAME_RE = /jerusal[eé]m|ave\s*maria|aparecida|\bcnbb\b|edi[cç][aã]o\s*pastoral|difusora|capuchinho|paulinas|matos\s*soares|figueiredo|vulgat|septuagint|douay|cat[oó]lic|\btob\b|et[ií]ope/i;
+
+export function bibleNameDeclaresCatholic(mod) {
+  if (!mod) return false;
+  const hay = `${mod.abbr || ''} ${mod.title || ''} ${mod.fileName || ''}`;
+  return CATHOLIC_NAME_RE.test(hay);
+}
+
+/**
+ * A Bíblia ativa é católica para fins de suplementar deuterocanônico?
+ * Sim se: já tem livro deuterocanônico na lista nativa, ou a varredura
+ * achou deuterocanônico/acréscimo dentro do próprio módulo, ou o nome é
+ * de edição católica conhecida. Protestante (ex.: JFA/ARC) = não.
+ */
+export async function isCatholicBibleForDeuterocanon(activeBible, nativeBooks = []) {
+  if (!activeBible) return false;
+  const native = Array.isArray(nativeBooks) ? nativeBooks.map((n) => Number(n)) : [];
+  if (native.some((n) => n >= 67)) return true;
+  if (bibleNameDeclaresCatholic(activeBible)) return true;
+  if (!activeBible.path) return false;
+  const installed = await scanInstalledCatholicBibles().catch(() => []);
+  return installed.some((it) => it.path === activeBible.path);
 }
 
 export function clearDeuterocanonCache() {
@@ -364,6 +398,8 @@ export async function getSupplementalBooksForBible(activeBible, nativeBooks = []
   if (prefs.showDeuterocanon === false) return [];
 
   const nativeSet = new Set((Array.isArray(nativeBooks) ? nativeBooks : []).map((n) => Number(n)));
+  // Bíblia protestante: nenhuma opção católica emprestada na lista.
+  if (!(await isCatholicBibleForDeuterocanon(activeBible, nativeBooks))) return [];
   const candidates = await resolveOrderedSourceCandidates(activeBible ? activeBible.path : '');
   if (!candidates.length) return [];
 
@@ -397,6 +433,11 @@ export async function getSupplementalChaptersForBook(activeBible, bookId, native
 
   if (!isDcBook && !extraChapters.length) return [];
   if (!isDcBook && extraChapters.every((ch) => nativeSet.has(ch))) return [];
+  // Capítulos extras de Daniel/Ester só em Bíblia católica. Livro
+  // deuterocanônico já selecionado/aberto continua com os capítulos dele
+  // (leitura explícita, ex.: Susana/Bel pela catena) — ele não entra na
+  // lista de livros de Bíblia protestante (getSupplementalBooksForBible).
+  if (!isDcBook && !(await isCatholicBibleForDeuterocanon(activeBible))) return [];
 
   const candidates = await resolveOrderedSourceCandidates(activeBible ? activeBible.path : '');
   if (!candidates.length) return [];
@@ -487,6 +528,12 @@ export async function enrichChapterWithDeuterocanon(activeBible, bookId, chapter
   }
 
   if (prefs.showDeuterocanon === false) return list;
+
+  // Acréscimo emprestado dentro de Daniel 3 / Ester 10 só em Bíblia
+  // católica; em protestante o capítulo fica como o módulo o traz.
+  if ((b === 27 && c === 3 && maxV <= 33) || (b === 17 && c === 10 && maxV <= 3)) {
+    if (!(await isCatholicBibleForDeuterocanon(activeBible))) return list;
+  }
 
   // Daniel 3: se a Bíblia ativa não tem o Cântico dos Três Jovens (cap. <= 33 versos), mescla 3:24–90
   if (b === 27 && c === 3 && maxV <= 33) {

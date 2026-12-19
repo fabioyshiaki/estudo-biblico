@@ -9,7 +9,7 @@ import {
   DEFAULT_ORIGINAL_BADGE_FILTERS
 } from './store.js';
 import { eventBus, EVENTS } from './events.js';
-import { getBookName, formatReference } from './canon.js';
+import { getBookName, formatReference, isDeuterocanonicalBook } from './canon.js';
 import { appLogger } from './logger.js';
 import { attachHorizontalSwipeNavigation } from './swipe-gestures.js';
 import {
@@ -57,7 +57,7 @@ import { clearMapServiceCache } from '../formats/map-service.js';
 import { clearAnalyticsCache } from '../formats/analytics-service.js';
 import { clearMaculaCache } from '../formats/macula-service.js';
 import { clearSacrificesCache } from '../formats/sacrifices-service.js';
-import { clearDeuterocanonCache } from '../formats/deuterocanon-service.js';
+import { clearDeuterocanonCache, scanInstalledCatholicBibles } from '../formats/deuterocanon-service.js';
 import { clearEpigraphsCache } from '../formats/epigraphs-service.js';
 import { isWikipediaModule } from '../formats/wikipedia-service.js';
 import { getLibraryStatsSnapshot, syncLibraryCatalogChanges } from '../formats/library-service.js';
@@ -1796,6 +1796,22 @@ async function findBibleContainingBook(bookId, preferredModulePath = '') {
     const activeBooks = await loadBooksForBible(active);
     if (activeBooks.includes(bookId)) {
       return { bible: active, books: activeBooks, switched: false };
+    }
+  }
+
+  // Referência deuterocanônica (ex.: Susana/Bel, Tobias pela catena):
+  // a Bíblia protestante ativa não a contém mais via suplementar, então
+  // procura direto nas católicas instaladas que têm o livro de verdade.
+  if (isDeuterocanonicalBook(bookId)) {
+    const catholic = await scanInstalledCatholicBibles().catch(() => []);
+    for (const hit of catholic) {
+      if (!(hit.dcBooks || []).includes(bookId)) continue;
+      const mod = allList.find((m) => m.path === hit.path);
+      if (!mod) continue;
+      const books = await loadBooksForBible(mod).catch(() => []);
+      if (books.includes(bookId)) {
+        return { bible: mod, books, switched: !active || active.path !== mod.path };
+      }
     }
   }
 

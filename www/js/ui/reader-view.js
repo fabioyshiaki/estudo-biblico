@@ -557,7 +557,7 @@ function resolveTappedFsCode(targetEl) {
 // a fonte não servir lista velha.
 function deuterocanonCacheSuffix() {
   const prefs = store.getPrefs();
-  return prefs.showDeuterocanon === false ? '::dc=off' : `::dc=${prefs.deuterocanonSource || 'auto'}`;
+  return prefs.showDeuterocanon === false ? '::dc2=off' : `::dc2=${prefs.deuterocanonSource || 'auto'}`;
 }
 
 export async function loadBooksForBible(bible) {
@@ -1530,9 +1530,9 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
   }
 
   try {
-    // 1. Livros reais deste módulo + deuterocanônicos suplementares da fonte
-    // escolhida (módulo DeuterocanonicosPT ou Bíblia católica instalada),
-    // só quando a preferência "mostrar deuterocanônicos" está ligada.
+    // 1. Livros reais deste módulo; deuterocanônico suplementar só entra
+    // se a Bíblia ativa for católica (protestante lista só os 66 dela) e
+    // a preferência "mostrar deuterocanônicos" estiver ligada.
     const books = await loadBooksForBible(bible);
     if (seq !== renderSeq || store.getActiveMode() !== 'bible') return;
 
@@ -1548,15 +1548,24 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
     }
 
     const genesisBook = books.includes(1) ? 1 : books[0];
-    const hasCurrentBook = books.includes(state.book);
+    // Deuterocanônico já aberto (leitura explícita, ex.: Susana/Bel pela
+    // catena) não é derrubado para Gênesis só porque a Bíblia ativa é
+    // protestante e a lista de livros não o mostra (Fabio, 18/12/2026).
+    const explicitDeuterocanonOpen =
+      isDeuterocanonicalBook(state.book) ||
+      isDeuterocanonicalChapter(state.book, state.chapter);
+    const hasCurrentBook = books.includes(state.book) || explicitDeuterocanonOpen;
     let targetBook = hasCurrentBook ? state.book : genesisBook;
     let fellBackToGenesis = !hasCurrentBook;
 
     let chapters = await loadChaptersForBible(bible, targetBook);
     if (seq !== renderSeq || store.getActiveMode() !== 'bible') return;
+    if (explicitDeuterocanonOpen && !chapters.includes(state.chapter)) {
+      chapters = [...chapters, state.chapter].sort((a, b) => a - b);
+    }
 
-    // Se o capítulo atual não existe neste módulo (ex.: Dn 13-14 ou Et 11-16 em módulo sem deuterocanônicos),
-    // redireciona imediatamente para Gênesis 1:1
+    // Se o capítulo atual não existe neste módulo, redireciona para Gênesis 1:1
+    // (exceto deuterocanônico já aberto, acima).
     if (!fellBackToGenesis && !chapters.includes(state.chapter)) {
       fellBackToGenesis = true;
       targetBook = genesisBook;
