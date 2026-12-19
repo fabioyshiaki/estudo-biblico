@@ -3,225 +3,40 @@ import {
   WIKIPEDIA_DICT_PATH,
   WIKIPEDIA_DICT_MODULE
 } from '../formats/wikipedia-service.js';
+import {
+  DEFAULT_PREFS,
+  mergePrefs,
+  normalizeMode
+} from './store-catalog.js';
+import {
+  isBlockedDictionaryModule,
+  pickDefaultDictionary,
+  compareModules,
+  dedupeRepeatedModules,
+  representativeModulePath,
+  applyModuleOverride,
+  sourcesSignature,
+  createAreaModulesCache
+} from './store-module-index.js';
+import {
+  SPLIT_PANE_NAV_KEY,
+  IN_SPLIT_PANE,
+  SPLIT_INSTANCE_ID,
+  splitSyncChannel,
+  broadcastSplitSync
+} from './store-split-sync.js';
+
+// API pública de catálogo reexportada (mesmos nomes de sempre).
+export {
+  READER_THEMES,
+  READER_FONTS,
+  LINE_SPACING_MAP,
+  DEFAULT_VERSE_BADGE_FILTERS,
+  DEFAULT_ORIGINAL_BADGE_FILTERS,
+  DEFAULT_AREA_CONFIG
+} from './store-catalog.js';
 
 const STORAGE_KEY = 'estudo_biblico_v1_state';
-// Divisão de tela: o segundo lado é o mesmo aplicativo (mesmas fontes,
-// configurações e dados), mas navega por conta própria. A navegação dele
-// (modo, módulo ativo de cada área, livro/capítulo/versículo) fica na
-// sessionStorage do próprio quadro; preferências e overrides de módulo
-// são compartilhados e sincronizados entre os lados.
-const SPLIT_PANE_NAV_KEY = 'estudo_biblico_split_pane_nav_v1';
-const SPLIT_SYNC_CHANNEL = 'estudo_biblico_split_sync_v1';
-
-function isInSplitPane() {
-  try {
-    return typeof window !== 'undefined' &&
-      window.parent && window.parent !== window;
-  } catch (err) {
-    return false;
-  }
-}
-
-const IN_SPLIT_PANE = isInSplitPane();
-const SPLIT_INSTANCE_ID = IN_SPLIT_PANE ? 'pane' : 'main';
-
-let splitSyncChannel = null;
-try {
-  if (typeof BroadcastChannel !== 'undefined') {
-    splitSyncChannel = new BroadcastChannel(SPLIT_SYNC_CHANNEL);
-  }
-} catch (err) {
-  splitSyncChannel = null;
-}
-
-function broadcastSplitSync(message) {
-  try {
-    if (splitSyncChannel) {
-      splitSyncChannel.postMessage({ ...message, from: SPLIT_INSTANCE_ID });
-    }
-  } catch (err) { /* sincronização é reforço; o storage compartilhado vale */ }
-}
-
-export const READER_THEMES = Object.freeze([
-  { id: 'light', label: 'Claro', isDark: false },
-  { id: 'paper', label: 'Papel', isDark: false },
-  { id: 'sepia', label: 'Sépia', isDark: false },
-  { id: 'parchment', label: 'Pergaminho', isDark: false },
-  { id: 'classic', label: 'Clássico', isDark: false },
-  { id: 'blue', label: 'Azul', isDark: false },
-  { id: 'green', label: 'Verde', isDark: false },
-  { id: 'midnight', label: 'Azul-noite', isDark: true },
-  { id: 'dark', label: 'Noturno', isDark: true },
-  { id: 'oled', label: 'Preto', isDark: true }
-]);
-
-export const READER_FONTS = Object.freeze([
-  { id: 'serif', label: 'Literata / Georgia (Serifa)', css: "'Literata', 'Newsreader', 'Noto Serif', Georgia, serif" },
-  { id: 'classic_serif', label: 'Clássica (Times / Garamond)', css: "'Times New Roman', 'Noto Serif', Garamond, Georgia, serif" },
-  { id: 'palatino', label: 'Editorial (Palatino / Book)', css: "'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif" },
-  { id: 'merriweather', label: 'Merriweather (Livro)', css: "'Merriweather', 'Noto Serif', Georgia, serif" },
-  { id: 'crimson', label: 'Crimson / Baskerville (Clássico)', css: "'Crimson Pro', 'Crimson Text', Baskerville, Georgia, serif" },
-  { id: 'gentium', label: 'Gentium / Acadêmica (Grego & Hebraico)', css: "'Gentium Plus', 'SBL BibLit', Cardo, 'Noto Serif', serif" },
-  { id: 'charter', label: 'Charter / Droid Serif (Leitura longa)', css: "Charter, 'Bitstream Charter', 'Droid Serif', Georgia, serif" },
-  { id: 'lora', label: 'Lora (Literária)', css: "'Lora', 'Noto Serif', Georgia, serif" },
-  { id: 'cambria', label: 'Cambria (Bíblia de Estudo)', css: "Cambria, 'Liberation Serif', 'Noto Serif', Georgia, serif" },
-  { id: 'sans', label: 'Inter / Sistema (Sem serifa)', css: "'Inter', 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" },
-  { id: 'roboto', label: 'Roboto (Android Nativa)', css: "Roboto, 'Noto Sans', 'Segoe UI', Arial, sans-serif" },
-  { id: 'noto_sans', label: 'Noto Sans (Multilíngue)', css: "'Noto Sans', Roboto, 'Droid Sans', sans-serif" },
-  { id: 'humanist', label: 'Humanista (Suave)', css: "'Trebuchet MS', 'Segoe UI', 'Noto Sans', sans-serif" },
-  { id: 'open_sans', label: 'Open Sans (Alta legibilidade)', css: "'Open Sans', 'Noto Sans', Roboto, sans-serif" },
-  { id: 'verdana', label: 'Verdana (Letras largas)', css: "Verdana, Geneva, 'Noto Sans', sans-serif" },
-  { id: 'source_sans', label: 'Source Sans (Editorial limpa)', css: "'Source Sans 3', 'Source Sans Pro', 'Noto Sans', sans-serif" },
-  { id: 'condensed', label: 'Roboto Condensed (Compacta)', css: "'Roboto Condensed', 'Arial Narrow', sans-serif" },
-  { id: 'mono', label: 'Monoespaçada (Estudo)', css: "'JetBrains Mono', 'Roboto Mono', 'Courier New', monospace" }
-]);
-
-export const LINE_SPACING_MAP = Object.freeze({
-  compact: 1.46,
-  normal: 1.72,
-  wide: 2.04
-});
-
-export const DEFAULT_VERSE_BADGE_FILTERS = Object.freeze({
-  people: true,
-  places: true,
-  events: true,
-  xrefs: true,
-  plants: true,
-  animals: true,
-  objects: true,
-  measures: true
-});
-
-export const DEFAULT_ORIGINAL_BADGE_FILTERS = Object.freeze({
-  palavra: true,
-  frase: true,
-  variantes: true,
-  biblical_sacrifices: true
-});
-
-// Migração das preferências antigas por fonte (18/12/2026): a função só
-// nasce oculta se TODAS as fontes que a alimentavam estavam ocultas.
-// Ocultar uma fonte isolada não esconde a função inteira, e nenhuma
-// etiqueta de fonte ressuscita — só as quatro funções são gravadas.
-const ORIGINAL_BADGE_FUNCTION_SOURCES = Object.freeze({
-  palavra: [
-    'clear_bible', 'centerblc_lxx', 'stepbible_data', 'etcbc_peshitta',
-    'etcbc_bhsa', 'opentext_nt', 'openscriptures_hebrew_lexicon',
-    'centerblc_n1904'
-  ],
-  frase: [
-    'clear_bible', 'stepbible_data', 'etcbc_bhsa', 'opentext_nt',
-    'chjensen_semantic_roles', 'centerblc_n1904'
-  ],
-  variantes: [
-    'clear_bible', 'centerblc_lxx', 'stepbible_data', 'bibcrit',
-    'centerblc_n1904'
-  ],
-  biblical_sacrifices: ['biblical_sacrifices']
-});
-
-function normalizeOriginalBadgeFilters(baseFilters, incomingFilters) {
-  const base = baseFilters && typeof baseFilters === 'object' ? baseFilters : {};
-  const incoming = incomingFilters && typeof incomingFilters === 'object' ? incomingFilters : {};
-  const normalized = {};
-  for (const [functionId, sourceIds] of Object.entries(ORIGINAL_BADGE_FUNCTION_SOURCES)) {
-    if (typeof incoming[functionId] === 'boolean') {
-      normalized[functionId] = incoming[functionId];
-    } else if (sourceIds.some((sourceId) => typeof incoming[sourceId] === 'boolean')) {
-      normalized[functionId] = !sourceIds.every((sourceId) => incoming[sourceId] === false);
-    } else if (typeof base[functionId] === 'boolean') {
-      normalized[functionId] = base[functionId];
-    } else {
-      normalized[functionId] = true;
-    }
-  }
-  return normalized;
-}
-
-export const DEFAULT_AREA_CONFIG = Object.freeze({
-  bible: { moduleDisplay: 'abbr' },
-  commentary: { moduleDisplay: 'abbr' },
-  dictionary: { moduleDisplay: 'abbr' }
-});
-
-const DEFAULT_PREFS = Object.freeze({
-  theme: 'paper',
-  fontSize: 19,
-  titleFontSize: 26,
-  epigraphFontSize: 18,
-  tagFontSize: 11,
-  lineHeight: 1.72,
-  lineSpacing: 'normal',
-  verseGap: 6,
-  fontFamily: 'serif',
-  justifyText: false,
-  titleAlign: 'left',
-  readerMargin: 'medium',
-  showDeuterocanon: true,
-  deuterocanonSource: 'auto',
-  fillMissingEpigraphs: true,
-  epigraphSource: 'auto',
-  wikipediaFavorite: false,
-  dictionaryChosenPath: '', // recurso de dicionário escolhido pelo usuário (padrão de abertura)
-  showStrongs: false,
-  showMorph: false,
-  showLemma: true,
-  showTranslit: true,
-  showGloss: true,
-  showLexCodes: true,
-  showLexLn: true,
-  showLexBdb: true,
-  showLexTwot: true,
-  showLexGk: true,
-  showLexFreq: true,
-  showJesusWords: true,
-  showSpeakers: false,
-  showSpeakerNames: false,
-  showFootnotes: true,
-  showUserNotes: true,
-  showBookIntro: true,
-  showVerseBadges: true,
-  verseBadgeFilters: DEFAULT_VERSE_BADGE_FILTERS,
-  showOriginalBadges: true,
-  originalBadgeFilters: DEFAULT_ORIGINAL_BADGE_FILTERS,
-  bibleSortBy: 'abbr',
-  areaConfig: DEFAULT_AREA_CONFIG
-});
-
-function isBlockedDictionaryModule(mod) {
-  if (!mod) return false;
-  const hay = `${mod.abbr || ''} ${mod.title || ''} ${mod.originalAbbr || ''} ${mod.originalTitle || ''} ${mod.fileName || ''} ${mod.path || ''}`
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, '');
-  return hay.includes('5catolicas') || hay.includes('5catolica');
-}
-
-function isAuleteDictionary(mod) {
-  if (!mod) return false;
-  const hay = `${mod.abbr || ''} ${mod.title || ''} ${mod.originalAbbr || ''} ${mod.originalTitle || ''} ${mod.fileName || ''} ${mod.path || ''}`
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-  return hay.includes('aulete');
-}
-
-/**
- * Dicionário padrão de abertura (pedido do Fabio, 19/12/2026): o
- * Aulete quando instalado; sem ele, o primeiro dicionário local;
- * a Wikipédia virtual só entra se não houver nenhum local. Antes,
- * como a Wikipédia sempre existe na lista, uma carga parcial de
- * módulos gravava ela como ativa e o Dicionário abria nela.
- */
-function pickDefaultDictionary(dicts) {
-  const list = Array.isArray(dicts) ? dicts : [];
-  return list.find(isAuleteDictionary)
-    || list.find((m) => m && m.path !== WIKIPEDIA_DICT_PATH)
-    || list[0]
-    || null;
-}
 
 function loadPersisted() {
   try {
@@ -234,252 +49,10 @@ function loadPersisted() {
   }
 }
 
-function normalizeMode(mode) {
-  if (mode === 'dictionary' || mode === 'commentary') return mode;
-  return 'bible';
-}
-
-function clampInt(val, min, max, fallback) {
-  const n = Number(val);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.max(min, Math.min(max, Math.round(n)));
-}
-
-function mergePrefs(basePrefs, incoming = {}) {
-  const src = incoming && typeof incoming === 'object' ? incoming : {};
-  const merged = {
-    ...basePrefs,
-    ...src,
-    verseBadgeFilters: {
-      ...DEFAULT_VERSE_BADGE_FILTERS,
-      ...(basePrefs.verseBadgeFilters || {}),
-      ...(src.verseBadgeFilters && typeof src.verseBadgeFilters === 'object' ? src.verseBadgeFilters : {})
-    },
-    originalBadgeFilters: normalizeOriginalBadgeFilters(
-      basePrefs.originalBadgeFilters,
-      src.originalBadgeFilters
-    ),
-    areaConfig: {
-      bible: {
-        ...DEFAULT_AREA_CONFIG.bible,
-        ...((basePrefs.areaConfig && basePrefs.areaConfig.bible) || {}),
-        ...((src.areaConfig && src.areaConfig.bible) || {})
-      },
-      commentary: {
-        ...DEFAULT_AREA_CONFIG.commentary,
-        ...((basePrefs.areaConfig && basePrefs.areaConfig.commentary) || {}),
-        ...((src.areaConfig && src.areaConfig.commentary) || {})
-      },
-      dictionary: {
-        ...DEFAULT_AREA_CONFIG.dictionary,
-        ...((basePrefs.areaConfig && basePrefs.areaConfig.dictionary) || {}),
-        ...((src.areaConfig && src.areaConfig.dictionary) || {})
-      }
-    }
-  };
-
-  merged.fontSize = clampInt(merged.fontSize, 13, 34, 19);
-  merged.titleFontSize = clampInt(merged.titleFontSize, 16, 44, 26);
-  merged.epigraphFontSize = clampInt(merged.epigraphFontSize, 12, 34, 18);
-  merged.tagFontSize = clampInt(merged.tagFontSize, 8, 16, 11);
-  merged.verseGap = clampInt(merged.verseGap, 0, 28, 6);
-  merged.showDeuterocanon = merged.showDeuterocanon !== false;
-  merged.deuterocanonSource = typeof merged.deuterocanonSource === 'string' && merged.deuterocanonSource.trim()
-    ? merged.deuterocanonSource.trim()
-    : 'auto';
-  merged.fillMissingEpigraphs = merged.fillMissingEpigraphs !== false;
-  merged.epigraphSource = typeof merged.epigraphSource === 'string' && merged.epigraphSource.trim()
-    ? merged.epigraphSource.trim()
-    : 'auto';
-  merged.wikipediaFavorite = Boolean(merged.wikipediaFavorite);
-  merged.dictionaryChosenPath = typeof merged.dictionaryChosenPath === 'string'
-    ? merged.dictionaryChosenPath.trim()
-    : '';
-
-  if (src.lineSpacing && LINE_SPACING_MAP[src.lineSpacing]) {
-    merged.lineHeight = LINE_SPACING_MAP[src.lineSpacing];
-  } else if (!LINE_SPACING_MAP[merged.lineSpacing]) {
-    const lh = Number(merged.lineHeight) || 1.72;
-    merged.lineSpacing = lh <= 1.55 ? 'compact' : (lh >= 1.9 ? 'wide' : 'normal');
-  }
-
-  if (
-    Object.prototype.hasOwnProperty.call(src, 'showLexLn') ||
-    Object.prototype.hasOwnProperty.call(src, 'showLexBdb') ||
-    Object.prototype.hasOwnProperty.call(src, 'showLexTwot') ||
-    Object.prototype.hasOwnProperty.call(src, 'showLexGk') ||
-    Object.prototype.hasOwnProperty.call(src, 'showLexFreq')
-  ) {
-    merged.showLexCodes = Boolean(
-      merged.showLexLn ||
-      merged.showLexBdb ||
-      merged.showLexTwot ||
-      merged.showLexGk ||
-      merged.showLexFreq
-    );
-  } else if (Object.prototype.hasOwnProperty.call(src, 'showLexCodes') && src.showLexCodes === false) {
-    merged.showLexLn = false;
-    merged.showLexBdb = false;
-    merged.showLexTwot = false;
-    merged.showLexGk = false;
-    merged.showLexFreq = false;
-  }
-
-  if (src.bibleSortBy === 'title' || src.bibleSortBy === 'abbr') {
-    if (!src.areaConfig || !src.areaConfig.bible) {
-      merged.areaConfig.bible.moduleDisplay = src.bibleSortBy;
-    }
-  } else {
-    merged.bibleSortBy = merged.areaConfig.bible.moduleDisplay === 'title' ? 'title' : 'abbr';
-  }
-
-  return merged;
-}
-
-function compareModules(a, b, sortBy) {
-  const favDiff = Number(Boolean(b.isFavorite)) - Number(Boolean(a.isFavorite));
-  if (favDiff !== 0) return favDiff;
-
-  const primaryA = sortBy === 'title' ? (a.title || a.abbr || '') : (a.abbr || a.title || '');
-  const primaryB = sortBy === 'title' ? (b.title || b.abbr || '') : (b.abbr || b.title || '');
-  const primaryDiff = String(primaryA).localeCompare(String(primaryB), 'pt-BR', {
-    sensitivity: 'base',
-    numeric: true
-  });
-  if (primaryDiff !== 0) return primaryDiff;
-
-  const secondaryA = sortBy === 'title' ? (a.abbr || '') : (a.title || '');
-  const secondaryB = sortBy === 'title' ? (b.abbr || '') : (b.title || '');
-  return String(secondaryA).localeCompare(String(secondaryB), 'pt-BR', {
-    sensitivity: 'base',
-    numeric: true
-  });
-}
-
-function normalizeModuleIdentityText(value) {
-  return String(value || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    // Versão no nome não faz módulo diferente: "AquiferPT 1.1" e
-    // "AquiferPT" são o mesmo módulo em versões diferentes.
-    .replace(/\bv?\d+(?:\.\d+){1,3}\b/g, ' ')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim()
-    .replace(/\s+/g, ' ');
-}
-
-/**
- * Módulo repetido aparece uma vez só (pedido do Fabio, 19/12/2026:
- * AquiferPT duas vezes idêntico no seletor, contando 166 com a
- * repetição). O registro nativo já esconde cópia de conteúdo
- * idêntico (mesmo SHA-256); o que sobrava eram versões diferentes
- * do mesmo módulo (mesma abreviação e mesmo título originais, ex.:
- * Aquifer v1.0 e v1.1 no tablet) e qualquer repetição que o nativo
- * não alcançou. Aqui a lista de cada área (Bíblias, Comentários,
- * Dicionários — seletor e contagens saem dela) agrupa:
- *   1. mesmo conteúdo (contentHash igual), ou
- *   2. mesmo módulo (formato + abreviação + título originais +
- *      idioma + Strong iguais),
- * e mostra um só: o arquivo mais recente (a versão mais nova, pois
- * o registro não expõe a versão do módulo); empatando a data,
- * favorito e nome sem sufixo de download repetido. Favorito e nome
- * personalizado da cópia escondida são herdados pelo mostrado.
- * Nenhum arquivo é apagado nem o registro é mexido: os caminhos
- * escondidos ficam anotados em duplicatePaths do módulo mostrado,
- * e Configurações → Módulos continua listando os arquivos.
- */
-function dedupeRepeatedModules(modules) {
-  const list = Array.isArray(modules) ? modules : [];
-  const keptByKey = new Map();
-  const orderedIndexByKey = new Map();
-  const ordered = [];
-
-  const identityKey = (mod) => {
-    if (!mod || !mod.path || mod.path === WIKIPEDIA_DICT_PATH) return '';
-    const hash = String(mod.contentHash || '').trim();
-    if (hash) return `hash|${mod.resourceKind || ''}|${mod.formatId || ''}|${hash}`;
-    const abbr = normalizeModuleIdentityText(mod.originalAbbr || mod.abbr);
-    const title = normalizeModuleIdentityText(mod.originalTitle || mod.title);
-    if (!abbr || !title) return '';
-    return [
-      'modulo',
-      mod.resourceKind || '',
-      mod.formatId || '',
-      abbr,
-      title,
-      String(mod.language || '').toLowerCase(),
-      mod.hasStrongs ? 'strong' : ''
-    ].join('|');
-  };
-
-  const preference = (mod) => {
-    let score = 0;
-    if (mod.isFavorite) score += 100;
-    const fileName = String(mod.fileName || mod.path || '');
-    if (!/\(\d+\)(\.[a-z0-9]+)+$/i.test(fileName)
-        && !/[_ -]\d+(\.[a-z0-9]+)+$/i.test(fileName)) score += 1;
-    return score;
-  };
-
-  const isPreferred = (candidate, current) => {
-    // Versão mais nova primeiro: a v1.1 baixada depois costuma vir
-    // com sufixo "(1)" no nome e mesmo assim é a que fica.
-    const modifiedDiff = (Number(candidate.lastModified) || 0)
-      - (Number(current.lastModified) || 0);
-    if (modifiedDiff !== 0) return modifiedDiff > 0;
-    const scoreDiff = preference(candidate) - preference(current);
-    if (scoreDiff !== 0) return scoreDiff > 0;
-    return String(candidate.path || '').length < String(current.path || '').length;
-  };
-
-  for (const mod of list) {
-    const key = identityKey(mod);
-    if (!key) {
-      ordered.push(mod);
-      continue;
-    }
-    const kept = keptByKey.get(key);
-    if (!kept) {
-      const entry = { ...mod, duplicatePaths: [...(mod.duplicatePaths || [])] };
-      keptByKey.set(key, entry);
-      orderedIndexByKey.set(key, ordered.length);
-      ordered.push(entry);
-      continue;
-    }
-    const winner = isPreferred(mod, kept) ? mod : kept;
-    const loser = winner === mod ? kept : mod;
-    const duplicatePaths = [
-      ...(kept.duplicatePaths || []),
-      ...(mod.duplicatePaths || []),
-      loser.path
-    ].filter((path, idx, arr) => path && path !== winner.path && arr.indexOf(path) === idx);
-    const entry = {
-      ...winner,
-      isFavorite: Boolean(winner.isFavorite || loser.isFavorite),
-      ...(loser.hasCustomLabel && !winner.hasCustomLabel
-        ? { abbr: loser.abbr, title: loser.title, hasCustomLabel: true }
-        : {}),
-      duplicatePaths
-    };
-    keptByKey.set(key, entry);
-    ordered[orderedIndexByKey.get(key)] = entry;
-  }
-
-  return ordered;
-}
-
-/** Caminho mostrado que representa um caminho escondido como repetido. */
-function representativeModulePath(modules, path) {
-  if (!path) return '';
-  const list = Array.isArray(modules) ? modules : [];
-  if (list.some((m) => m && m.path === path)) return path;
-  const kept = list.find((m) => m && Array.isArray(m.duplicatePaths)
-    && m.duplicatePaths.includes(path));
-  return kept ? kept.path : '';
-}
 
 const persisted = loadPersisted();
+
+const areaModulesCache = createAreaModulesCache(() => state.prefs);
 
 // Navegação inicial: no segundo lado, retoma a navegação dele nesta
 // sessão (fechar/reabrir a divisão); na primeira abertura, começa onde
@@ -524,28 +97,7 @@ let lastSharedSnapshot = {
   moduleOverrides: JSON.parse(JSON.stringify(state.moduleOverrides))
 };
 
-function applyModuleOverride(mod) {
-  if (!mod || !mod.path) return mod;
-  const ov = state.moduleOverrides[mod.path];
-  if (!ov || typeof ov !== 'object') {
-    return {
-      ...mod,
-      originalAbbr: mod.abbr || '',
-      originalTitle: mod.title || '',
-      hasCustomLabel: false
-    };
-  }
-  const customAbbr = typeof ov.abbr === 'string' ? ov.abbr.trim() : '';
-  const customTitle = typeof ov.title === 'string' ? ov.title.trim() : '';
-  return {
-    ...mod,
-    originalAbbr: mod.abbr || '',
-    originalTitle: mod.title || '',
-    abbr: customAbbr || mod.abbr || '',
-    title: customTitle || mod.title || '',
-    hasCustomLabel: Boolean(customAbbr || customTitle)
-  };
-}
+
 
 function navigationSnapshot() {
   return {
@@ -603,31 +155,6 @@ function persistNavigationOnly() {
 // sem memoização isso rodava a cada chamada (seletores, contagens,
 // chrome). A chave junta a versão da lista de módulos, a das
 // personalizações e as preferências que afetam ordem/favorito.
-let modulesListVersion = 0;
-let moduleOverridesVersion = 0;
-const areaModulesCache = new Map();
-
-function areaModulesCacheKey(area, sortBy) {
-  const prefs = state.prefs || {};
-  return [
-    area, modulesListVersion, moduleOverridesVersion, sortBy,
-    JSON.stringify(prefs.moduleDisplay || {}),
-    prefs.bibleSortBy || '',
-    prefs.wikipediaFavorite ? 1 : 0
-  ].join('|');
-}
-
-function memoizedAreaModules(area, sortBy, build) {
-  const key = areaModulesCacheKey(area, sortBy);
-  const hit = areaModulesCache.get(key);
-  if (hit) return hit.slice();
-  const built = build();
-  for (const oldKey of [...areaModulesCache.keys()]) {
-    if (oldKey.startsWith(`${area}|`)) areaModulesCache.delete(oldKey);
-  }
-  areaModulesCache.set(key, built);
-  return built.slice();
-}
 
 function mergeSharedFresh() {
   const shared = loadPersisted();
@@ -663,7 +190,7 @@ function mergeSharedFresh() {
   state.prefs = mergePrefs(DEFAULT_PREFS, mergedPrefs);
   state.moduleOverrides = mergedOverrides;
   if (JSON.stringify(state.moduleOverrides) !== prevOverridesJson) {
-    moduleOverridesVersion++;
+    areaModulesCache.bumpOverrides();
   }
   lastSharedSnapshot = {
     prefs: JSON.parse(JSON.stringify(state.prefs)),
@@ -724,7 +251,7 @@ function applyRemoteSharedState(shared) {
   try {
     state.prefs = nextPrefs;
     state.moduleOverrides = nextOverrides;
-    moduleOverridesVersion++;
+    areaModulesCache.bumpOverrides();
     lastSharedSnapshot = {
       prefs: JSON.parse(JSON.stringify(nextPrefs)),
       moduleOverrides: JSON.parse(JSON.stringify(nextOverrides))
@@ -735,16 +262,6 @@ function applyRemoteSharedState(shared) {
   }
 }
 
-function sourcesSignature(sources, modules) {
-  const src = Array.isArray(sources) ? sources : [];
-  const mods = Array.isArray(modules) ? modules : [];
-  if (!src.length && !mods.length) return '';
-  const srcPart = src.map((s) => String((s && (s.path || s.id)) || '')).join('|');
-  const modPart = mods
-    .map((m) => `${(m && m.path) || ''}:${(m && m.isFavorite) ? 1 : 0}`)
-    .join('|');
-  return `${srcPart}#${modPart}`;
-}
 
 function announceSharedStateChanged() {
   if (applyingRemotePrefs) return;
@@ -831,7 +348,7 @@ export const store = {
     } else {
       state.moduleOverrides[p] = { abbr: cleanAbbr, title: cleanTitle };
     }
-    moduleOverridesVersion++;
+    areaModulesCache.bumpOverrides();
     persistSharedPrefs();
     announceSharedStateChanged();
     eventBus.emit(EVENTS.PREFS_CHANGED, this.getPrefs());
@@ -841,7 +358,7 @@ export const store = {
     const p = String(modulePath || '').trim();
     if (!p || !state.moduleOverrides[p]) return;
     delete state.moduleOverrides[p];
-    moduleOverridesVersion++;
+    areaModulesCache.bumpOverrides();
     persistSharedPrefs();
     announceSharedStateChanged();
     eventBus.emit(EVENTS.PREFS_CHANGED, this.getPrefs());
@@ -878,7 +395,7 @@ export const store = {
     const prevSignature = sourcesSignature(state.sources, state.modules);
     state.sources = Array.isArray(sources) ? sources : [];
     state.modules = Array.isArray(modules) ? modules : [];
-    modulesListVersion++;
+    areaModulesCache.bumpModules();
     const nextSignature = sourcesSignature(state.sources, state.modules);
 
     let changed = false;
@@ -961,10 +478,10 @@ export const store = {
 
   getBibles() {
     const sortBy = this.getAreaModuleDisplay('bible');
-    return memoizedAreaModules('bible', sortBy, () =>
+    return areaModulesCache.memoized('bible', sortBy, () =>
       dedupeRepeatedModules(state.modules
         .filter((m) => m.resourceKind === 'bible')
-        .map(applyModuleOverride))
+        .map((m) => applyModuleOverride(m, state.moduleOverrides)))
         .sort((a, b) => compareModules(a, b, sortBy)));
   },
 
@@ -983,15 +500,15 @@ export const store = {
 
   getDictionaries() {
     const sortBy = this.getAreaModuleDisplay('dictionary');
-    return memoizedAreaModules('dictionary', sortBy, () => {
+    return areaModulesCache.memoized('dictionary', sortBy, () => {
     const localDicts = state.modules
       .filter((m) => m && m.resourceKind === 'dictionary' && !m.isWikipedia && !isBlockedDictionaryModule(m))
-      .map(applyModuleOverride);
+      .map((m) => applyModuleOverride(m, state.moduleOverrides));
 
     const wikiMod = applyModuleOverride({
       ...WIKIPEDIA_DICT_MODULE,
       isFavorite: Boolean(state.prefs && state.prefs.wikipediaFavorite)
-    });
+    }, state.moduleOverrides);
 
     return dedupeRepeatedModules([...localDicts, wikiMod])
       .sort((a, b) => compareModules(a, b, sortBy));
@@ -1056,10 +573,10 @@ export const store = {
 
   getCommentaries() {
     const sortBy = this.getAreaModuleDisplay('commentary');
-    return memoizedAreaModules('commentary', sortBy, () =>
+    return areaModulesCache.memoized('commentary', sortBy, () =>
       dedupeRepeatedModules(state.modules
         .filter((m) => m.resourceKind === 'commentary')
-        .map(applyModuleOverride))
+        .map((m) => applyModuleOverride(m, state.moduleOverrides)))
         .sort((a, b) => compareModules(a, b, sortBy)));
   },
 
