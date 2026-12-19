@@ -494,6 +494,49 @@ function foldDictWord(value) {
     .trim();
 }
 
+// Expressão SQL que dobra acentos latinos para ASCII: UPPER() e
+// COLLATE NOCASE do SQLite só dobram ASCII, então buscar
+// "jerusalem" (ou "Jerusalém") nunca casava com "Jerusalém"
+// gravado. Dobrando os dois lados, a busca do modal de termos
+// internos ignora acento e caixa, com paginação/contagem exatas.
+const DICT_FOLD_PAIRS = [
+  ['á', 'a'], ['à', 'a'], ['â', 'a'], ['ã', 'a'], ['ä', 'a'],
+  ['é', 'e'], ['è', 'e'], ['ê', 'e'], ['ë', 'e'],
+  ['í', 'i'], ['ì', 'i'], ['î', 'i'], ['ï', 'i'],
+  ['ó', 'o'], ['ò', 'o'], ['ô', 'o'], ['õ', 'o'], ['ö', 'o'],
+  ['ú', 'u'], ['ù', 'u'], ['û', 'u'], ['ü', 'u'],
+  ['ç', 'c'], ['ñ', 'n'], ['ý', 'y'], ['ÿ', 'y']
+];
+function dictFoldSqlChunk(columnSql, pairs) {
+  let expr = columnSql;
+  for (const [from, to] of pairs) {
+    expr = `REPLACE(REPLACE(${expr}, '${from}', '${to}'), '${from.toUpperCase()}', '${to.toUpperCase()}')`;
+  }
+  return expr;
+}
+// Dobra em 3 camadas de subconsulta (9 pares por camada): aninhar
+// os 27 pares numa expressão só estoura a pilha do parser do
+// SQLite ("parser stack overflow", conferido em teste local).
+function dictFoldedTermsSource() {
+  const chunks = [
+    DICT_FOLD_PAIRS.slice(0, 9),
+    DICT_FOLD_PAIRS.slice(9, 18),
+    DICT_FOLD_PAIRS.slice(18)
+  ];
+  const inner = 'SELECT rowid AS __rid, word, '
+    + dictFoldSqlChunk('TRIM(word)', chunks[0]) + ' AS __fw '
+    + 'FROM dictionary WHERE word IS NOT NULL AND TRIM(word) <> ""';
+  const mid = 'SELECT __rid, word, '
+    + dictFoldSqlChunk('__fw', chunks[1]) + ' AS __fw FROM (' + inner + ')';
+  return {
+    fromSql: '(' + mid + ')',
+    foldedWord: 'UPPER(' + dictFoldSqlChunk('__fw', chunks[2]) + ')'
+  };
+}
+function dictFoldedLikeParam(term) {
+  return foldDictWord(term).replace(/[%_\\]/g, '\\$&').toUpperCase();
+}
+
 function dictLikePattern(term) {
   return Array.from(foldDictWord(term)).map((ch) => {
     if (/[aeiou]/.test(ch)) return '_';
@@ -1885,20 +1928,23 @@ export async function openActiveDictionaryTerms() {
     if (isInternal) {
       const fetchLim = safeLimit + 1;
       if (cleanQ) {
-        const upperQ = cleanQ.toUpperCase();
+        // Busca sem acento/caixa (mesma dobra de queryInternalEntry):
+        // "jerusalem" e "Jerusalém" acham "Jerusalém".
+        const foldedQ = dictFoldedLikeParam(cleanQ);
+        const { fromSql, foldedWord } = dictFoldedTermsSource();
         const sql =
-          'SELECT rowid AS __rid, word FROM dictionary ' +
-          'WHERE word IS NOT NULL AND TRIM(word) <> "" AND UPPER(TRIM(word)) LIKE ? ' +
-          `ORDER BY CASE WHEN UPPER(TRIM(word)) LIKE ? THEN 0 ELSE 1 END, LENGTH(word) ASC, word COLLATE NOCASE ASC LIMIT ${fetchLim} OFFSET ${safeOffset}`;
-        const rows = extractRows(await nativeBridge.queryModule(active.path, sql, [`%${upperQ}%`, `${upperQ}%`]));
+          `SELECT __rid, word FROM ${fromSql} ` +
+          `WHERE ${foldedWord} LIKE ? ESCAPE '\\' ` +
+          `ORDER BY CASE WHEN ${foldedWord} LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END, LENGTH(word) ASC, word COLLATE NOCASE ASC LIMIT ${fetchLim} OFFSET ${safeOffset}`;
+        const rows = extractRows(await nativeBridge.queryModule(active.path, sql, [`%${foldedQ}%`, `${foldedQ}%`]));
         const hasMore = rows.length > safeLimit;
         const sliced = hasMore ? rows.slice(0, safeLimit) : rows;
         let total = null;
         if (safeOffset === 0) {
           const cRows = extractRows(await nativeBridge.queryModule(
             active.path,
-            'SELECT COUNT(*) AS total FROM dictionary WHERE word IS NOT NULL AND TRIM(word) <> "" AND UPPER(TRIM(word)) LIKE ?',
-            [`%${upperQ}%`]
+            `SELECT COUNT(*) AS total FROM ${fromSql} WHERE ${foldedWord} LIKE ? ESCAPE '\\'`,
+            [`%${foldedQ}%`]
           ));
           total = Number(cRows[0] && (cRows[0].total ?? cRows[0].TOTAL)) || sliced.length;
         }

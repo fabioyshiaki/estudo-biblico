@@ -1730,6 +1730,21 @@ export function openMaculaVersePanel({
   let trErrorText = '';
   let trAbort = null;
   let destroyed = false;
+  // Guardas de corrida (lote A17b): versículo/fonte lento anterior
+  // nunca sobrescreve o atual. bundleSeq protege a atribuição do
+  // pacote Clear-Bible; sourceSeq + fila serializam as cargas de
+  // fonte externa (pedido velho ainda na fila é descartado).
+  let bundleSeq = 0;
+  let sourceSeq = 0;
+  let sourceChain = Promise.resolve();
+  function queueSourceLoad(seq, fn) {
+    const run = sourceChain.then(async () => {
+      if (destroyed || seq !== sourceSeq) return;
+      await fn();
+    });
+    sourceChain = run.catch(() => {});
+    return run;
+  }
 
   const backdrop = document.createElement('div');
   if (isEmbedded) {
@@ -2132,13 +2147,15 @@ export function openMaculaVersePanel({
     const dbInfo = findExternalDbById(cleanId);
     if (!dbInfo) return;
     activeSourceId = dbInfo.projectId;
-    await extCtrl.loadSource(dbInfo, {
-      targetBook: b,
-      targetChapter: c,
-      targetVerse: v,
+    const mySeq = ++sourceSeq;
+    const reqB = b; const reqC = c; const reqV = v;
+    await queueSourceLoad(mySeq, () => extCtrl.loadSource(dbInfo, {
+      targetBook: reqB,
+      targetChapter: reqC,
+      targetVerse: reqV,
       subTab: entry.subTab || '',
       preserveSelection: true
-    });
+    }));
   }
 
   // Mantém a fonte atual se ela tem a subfunção; senão escolhe a
@@ -2207,6 +2224,8 @@ export function openMaculaVersePanel({
   async function loadBundle({ preserveSelection = false, forceRefreshExternal = false } = {}) {
     if (pendingOpenTranslation) { showTrDrawer = true; pendingOpenTranslation = false; }
     const prevIdx = selectedTokenIdx;
+    const mySeq = ++bundleSeq;
+    const reqB = b; const reqC = c; const reqV = v;
     loading = true;
     synonymState = { lemma: '', loading: false, data: null };
     occState = { label: '', loading: false, items: null, kind: '' };
@@ -2214,10 +2233,12 @@ export function openMaculaVersePanel({
 
     const [st, res, extList] = await Promise.all([
       getMaculaStatus(),
-      getMaculaVerseBundle(b, c, v, { edition: activeEdition }),
-      getExternalDbsForBook(b, { forceRefresh: forceRefreshExternal }).catch(() => [])
+      getMaculaVerseBundle(reqB, reqC, reqV, { edition: activeEdition }),
+      getExternalDbsForBook(reqB, { forceRefresh: forceRefreshExternal }).catch(() => [])
     ]);
-    if (destroyed) return;
+    // Resposta de versículo anterior: descarta sem tocar o estado
+    // (a carga mais nova já está a caminho e é quem pinta).
+    if (destroyed || mySeq !== bundleSeq) return;
 
     dbStatus = st;
     bundle = res;
@@ -2263,11 +2284,12 @@ export function openMaculaVersePanel({
         const initRec = pendingInitialRecension;
         pendingInitialSubTab = '';
         pendingInitialRecension = '';
-        await extCtrl.loadSource(targetExt, {
+        const mySourceSeq = ++sourceSeq;
+        await queueSourceLoad(mySourceSeq, () => extCtrl.loadSource(targetExt, {
           subTab: initSub,
           recension: initRec,
           preserveSelection
-        });
+        }));
         return;
       }
       activeSourceId = 'clear_bible';
@@ -2278,11 +2300,13 @@ export function openMaculaVersePanel({
       const initRec = pendingInitialRecension;
       pendingInitialSubTab = '';
       pendingInitialRecension = '';
-      await extCtrl.loadSource(findExternalDbById(activeSourceId), {
+      const mySourceSeq2 = ++sourceSeq;
+      const fallbackDb = findExternalDbById(activeSourceId);
+      await queueSourceLoad(mySourceSeq2, () => extCtrl.loadSource(fallbackDb, {
         subTab: initSub,
         recension: initRec,
         preserveSelection: false
-      });
+      }));
       return;
     }
 
@@ -2429,11 +2453,11 @@ export function openMaculaVersePanel({
     render();
     try {
       const data = await getGreekSynonymsForLemma(lemma);
-      if (destroyed) return;
+      if (destroyed || synonymState.lemma !== lemma) return;
       synonymState = { lemma, loading: false, data };
       render();
     } catch (err) {
-      if (destroyed) return;
+      if (destroyed || synonymState.lemma !== lemma) return;
       synonymState = { lemma, loading: false, data: { lemma, groups: [], members: [] } };
       render();
     }
@@ -2445,11 +2469,11 @@ export function openMaculaVersePanel({
     render();
     try {
       const items = await searchMaculaOccurrences({ ...filter, limit: 80 });
-      if (destroyed) return;
+      if (destroyed || occState.label !== label) return;
       occState = { label, loading: false, items, kind };
       render();
     } catch (err) {
-      if (destroyed) return;
+      if (destroyed || occState.label !== label) return;
       occState = { label, loading: false, items: [], kind };
       render();
     }
@@ -4201,6 +4225,9 @@ export function openMaculaVersePanel({
     },
     navigateTo(nextBook, nextChapter, nextVerse = 1) {
       if (destroyed) return;
+      // Invalida cargas em andamento da passagem anterior.
+      bundleSeq += 1;
+      sourceSeq += 1;
       const nb = Number(nextBook) || 1;
       const nc = Number(nextChapter) || 1;
       const nv = Number(nextVerse) || 1;
@@ -4239,7 +4266,8 @@ export function openMaculaVersePanel({
         extCtrl.state.viewVerse = nv;
       }
       if (activeSourceId !== 'clear_bible' && !isModuleSectionSource(activeSourceId) && extCtrl && typeof extCtrl.reloadCurrent === 'function') {
-        extCtrl.reloadCurrent({ preserveSelection: false });
+        const mySeq = ++sourceSeq;
+        queueSourceLoad(mySeq, () => extCtrl.reloadCurrent({ preserveSelection: false }));
       } else {
         loadBundle();
       }

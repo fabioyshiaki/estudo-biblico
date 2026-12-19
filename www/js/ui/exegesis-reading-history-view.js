@@ -31,6 +31,8 @@ export function mountExegesisReadingHistoryView({
   if (!containerEl) return { destroy() {} };
   ensureEvidenceUiStyles();
   const state = {
+    book: Number(book) || 41, chapter: Number(chapter) || 16,
+    verse: Number(verse) || 8,
     data: undefined, error: '',
     selected: 'B (03)', compare: 'א (01)',
     folioUrls: new Map(), folioFalhas: [],
@@ -282,7 +284,7 @@ export function mountExegesisReadingHistoryView({
             title: `História da leitura — ${t.nome}`,
             comment: `${t.material}, ${t.datacao}. Produção: ${t.localProducao}. `
               + `Hoje: ${t.localAtual}. Escribas: ${t.escribas}. Sinais: ${t.sinais}`,
-            book, chapter, verse,
+            book: state.book, chapter: state.chapter, verse: state.verse,
             refLabel: 'História da Leitura'
           });
           state.savedMsg = 'Salvo em Notas/Estudo.';
@@ -298,5 +300,19 @@ export function mountExegesisReadingHistoryView({
 
   render();
   load();
-  return { destroy() { destroyed = true; } };
+  return {
+    destroy() { destroyed = true; },
+    // Entrada: passagem escolhida na 2.ª caixa do Estudo.
+    // Saída: "Salvar em Estudo" grava a nota no versículo atual
+    // (não mais no versículo de quando a tela foi montada) e a
+    // tela redesenha preservando testemunha/comparação/rolagem.
+    navigateTo(nextBook, nextChapter, nextVerse = 1) {
+      if (destroyed) return;
+      state.book = Number(nextBook) || state.book;
+      state.chapter = Number(nextChapter) || 1;
+      state.verse = Number(nextVerse) || 1;
+      state.savedMsg = '';
+      render();
+    }
+  };
 }

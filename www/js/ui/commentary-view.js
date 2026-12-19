@@ -99,7 +99,12 @@ function openImageLightbox(src, altText) {
   if (typeof document === 'undefined' || !src) return;
 
   const existing = document.getElementById('dct-lightbox');
-  if (existing) existing.remove();
+  if (existing) {
+    // Fecha pelo caminho que remove o listener de teclado do
+    // lightbox anterior (antes ele vazava a cada troca de imagem).
+    if (typeof existing.__closeLightbox === 'function') existing.__closeLightbox();
+    else existing.remove();
+  }
 
   const overlay = document.createElement('div');
   overlay.id = 'dct-lightbox';
@@ -122,6 +127,7 @@ function openImageLightbox(src, altText) {
     if (ev.key === 'Escape') close();
   };
 
+  overlay.__closeLightbox = close;
   overlay.addEventListener('click', close);
   window.addEventListener('keydown', onKey);
   document.body.appendChild(overlay);
@@ -405,8 +411,12 @@ export function initCommentaryView(userCallbacks = {}) {
 
 
 /** Catena Patrística: fonte especial dentro de Comentários, paginada. */
+let catenaMountSeq = 0;
 async function mountCatenaSection(rootEl, book, chapter, verse) {
   if (!rootEl) return;
+  // Só a montagem mais nova pinta: versículo lento anterior não
+  // sobrescreve a Catena do versículo atual (lote A17b).
+  const mySeq = ++catenaMountSeq;
   const host = document.createElement('section');
   host.className = 'cmt-entry-card catena-section';
   host.innerHTML = '<div class="cmt-entry-head"><h2 class="cmt-entry-ref">Catena Patrística</h2></div>'
@@ -426,6 +436,7 @@ async function mountCatenaSection(rootEl, book, chapter, verse) {
   async function renderPageInner() {
     try {
       const page = await getCatenaPage(book, chapter, verse, offset);
+      if (mySeq !== catenaMountSeq || !host.isConnected) return;
       total = page.total; shown.push(...page.items); offset += page.items.length;
       const manifesto = await getCatenaManifesto().catch(() => null);
       const cards = [];
@@ -441,13 +452,15 @@ async function mountCatenaSection(rootEl, book, chapter, verse) {
           + '<div style="color:var(--text-muted);font-size:0.92em;">' + escapeHtml(c.obra || 'Obra não informada na fonte')
           + ' · ' + escapeHtml(refPt) + ' · fonte em inglês · domínio público</div>'
           + '<p class="catena-text" style="white-space:pre-wrap;">' + escapeHtml(cached || c.textoEn) + '</p>'
-          + '<button type="button" class="secondary-btn" data-catena-translate="' + escapeHtml(c.id) + '">'
+          + '<button type="button" class="secondary-btn" data-catena-translate="' + escapeHtml(c.id) + '"'
+          + (cached ? ' data-showing-pt="1"' : '') + '>'
           + (cached ? 'Ver original (inglês)' : 'Traduzir para português') + '</button>'
           + '</article>');
       }
       // Rodada 3, proposta 2: comentário primeiro; catena resumida com
       // autores tocáveis e procedência atrás de toque, plural certo.
       const autores = total ? await getCatenaAuthors(book, chapter, verse).catch(() => []) : [];
+      if (mySeq !== catenaMountSeq || !host.isConnected) return;
       const chipAutor = (a) =>
         '<button type="button" class="catena-author-chip" data-catena-author-jump="' + escapeHtml(a.autor) + '">' + escapeHtml(a.autor) + '</button>';
       const chipsHtml = () => {
@@ -518,6 +531,7 @@ async function mountCatenaSection(rootEl, book, chapter, verse) {
         });
       });
     } catch (err) {
+      if (mySeq !== catenaMountSeq || !host.isConnected) return;
       host.innerHTML = '<div class="cmt-entry-head"><h2 class="cmt-entry-ref">Catena Patrística</h2></div>'
         + '<div class="cmt-entry-body"><p>' + escapeHtml(ebappMissingMessage('catena-patristica')) + '</p></div>';
     }

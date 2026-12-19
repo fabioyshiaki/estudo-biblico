@@ -38,6 +38,8 @@ export function mountExegesisManuscriptReaderView({
   if (!containerEl) return { destroy() {} };
   ensureEvidenceUiStyles();
   const state = {
+    book: Number(book) || 43, chapter: Number(chapter) || 18,
+    verse: Number(verse) || 31,
     data: undefined, error: '',
     folioId: 'p52-recto', layer: 'diplomatica',
     zoom: 1, training: false, revealed: 0,
@@ -46,6 +48,9 @@ export function mountExegesisManuscriptReaderView({
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY)
   };
   let destroyed = false;
+  // Sequência da consulta CNTR: resposta lenta do fólio anterior
+  // nunca sobrescreve a do fólio/passagem atual (lote A17b).
+  let cntrSeq = 0;
 
   async function load() {
     state.data = undefined; state.error = '';
@@ -78,13 +83,17 @@ export function mountExegesisManuscriptReaderView({
   async function loadCntr() {
     const folio = currentFolio();
     if (!folio) return;
+    const mySeq = ++cntrSeq;
     const [b, c, v] = folio.passagem;
     try {
-      state.cntr = await cntrDoVersiculo(b, c, v);
+      const rows = await cntrDoVersiculo(b, c, v);
+      if (destroyed || mySeq !== cntrSeq) return;
+      state.cntr = rows;
     } catch (err) {
+      if (destroyed || mySeq !== cntrSeq) return;
       state.cntr = null;
     }
-    if (!destroyed) render();
+    render();
   }
 
   function currentFolio() {
@@ -253,6 +262,7 @@ export function mountExegesisManuscriptReaderView({
     const prevScrollTop = captureEvScroll(containerEl);
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
               <p class="ev-intro">Leia o fólio com zoom, camada a camada; treine escondendo a transcrição.</p>
+        <p class="ev-muted" style="margin:0;">Passagem atual: ${renderPassagePill(state.book, state.chapter, state.verse)}</p>
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Leia o fólio com zoom, camada a camada;
           treine escondendo a transcrição.
           ${renderEvidenceBadge('Fato')} ${renderEvidenceBadge('Inferência')}</p></details>
@@ -317,5 +327,32 @@ export function mountExegesisManuscriptReaderView({
 
   render();
   load();
-  return { destroy() { destroyed = true; } };
+  return {
+    destroy() { destroyed = true; cntrSeq += 1; },
+    // Entrada: passagem escolhida na 2.ª caixa do Estudo.
+    // Saída: passagem atual atualizada; se algum fólio cobre a
+    // passagem, ele é selecionado e a transcrição CNTR recarrega
+    // com guarda de sequência. Erro de consulta vira estado
+    // vazio declarado da seção CNTR, nunca tela quebrada.
+    navigateTo(nextBook, nextChapter, nextVerse = 1) {
+      if (destroyed) return;
+      state.book = Number(nextBook) || state.book;
+      state.chapter = Number(nextChapter) || 1;
+      state.verse = Number(nextVerse) || 1;
+      const folios = (state.data && state.data.folios) || [];
+      const match = folios.find((f) => Array.isArray(f.passagem)
+        && Number(f.passagem[0]) === state.book
+        && Number(f.passagem[1]) === state.chapter
+        && Number(f.passagem[2]) === state.verse);
+      if (match && match.id !== state.folioId) {
+        state.folioId = match.id;
+        state.revealed = 0;
+        state.cntr = undefined;
+        render();
+        loadCntr();
+        return;
+      }
+      render();
+    }
+  };
 }
