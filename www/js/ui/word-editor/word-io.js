@@ -11,6 +11,16 @@ import {
 } from '../exegesis-study-export.js';
 
 export const RICH_STUDIES_KEY = 'estudo_biblico_exegesis_studies_rich_v1';
+// Persistência principal dos estudos ricos (lote A4): IndexedDB
+// `gobible_rich_studies_v1`, store `kv`, chave `rich-studies-list`
+// -> { savedAt, studies: [...] } (o backup do lote A8 lê daqui).
+// O localStorage vira espelho síncrono: completo quando cabe; se a
+// cota estourar, espelho leve (sem imagens em base64 nem versões
+// antigas) e aviso explícito — nunca fingir que salvou.
+export const RICH_STUDIES_IDB_NAME = 'gobible_rich_studies_v1';
+const RICH_STUDIES_IDB_STORE = 'kv';
+const RICH_STUDIES_IDB_KEY = 'rich-studies-list';
+const RICH_STUDIES_MIRROR_META_KEY = 'estudo_biblico_exegesis_studies_rich_meta_v1';
 export const STUDY_FOLDERS_KEY = 'estudo_biblico_exegesis_study_folders_v1';
 const MAX_VERSIONS_PER_DOC = 12;
 
@@ -93,6 +103,9 @@ export function normalizeStudyDoc(raw) {
     pinned: Boolean(base.pinned),
     folderId: base.folderId ? String(base.folderId) : '',
     sourceStructuredId: base.sourceStructuredId ? String(base.sourceStructuredId) : '',
+    syncedStructuredItemIds: Array.isArray(base.syncedStructuredItemIds)
+      ? base.syncedStructuredItemIds.map(String)
+      : [],
     createdAt: Number(base.createdAt) || Date.now(),
     updatedAt: Number(base.updatedAt) || Date.now()
   };
@@ -110,53 +123,336 @@ export function createStudyDoc(title = 'Novo Estudo Bíblico') {
   });
 }
 
-function convertStructuredStudyToHtml(s) {
-  const parts = [];
-  if (s.description) parts.push(`<p><em>${escapeHtml(s.description)}</em></p>`);
-  const items = Array.isArray(s.items) ? s.items : [];
-  for (const it of items) {
-    if (it.heading) parts.push(`<h2>${escapeHtml(it.heading)}</h2>`);
-    if (it.ref || it.text) {
-      parts.push(`<blockquote><p>${it.ref ? `<strong>${escapeHtml(it.ref)}:</strong> ` : ''}${escapeHtml(it.text || '')}</p></blockquote>`);
-    }
-    if (it.note) parts.push(`<p>${escapeHtml(it.note)}</p>`);
-  }
-  return parts.length ? parts.join('') : '<p><br></p>';
+function structuredItemKey(it) {
+  if (it && it.id) return String(it.id);
+  return `legado:${(it && (it.refLabel || it.ref)) || ''}|${(it && it.text) || ''}`;
 }
 
-export function loadAndMergeRichStudies() {
-  let saved = [];
+function structuredItemHtml(it) {
+  const parts = [];
+  const ref = it.refLabel || it.ref || '';
+  const bible = it.bibleLabel ? ` (${it.bibleLabel})` : '';
+  if (ref || it.text) {
+    parts.push(`<blockquote><p>${ref ? `<strong>${escapeHtml(ref)}${escapeHtml(bible)}:</strong> ` : ''}${escapeHtml(it.text || '')}</p></blockquote>`);
+  }
+  const note = it.comment || it.note || '';
+  if (note) parts.push(`<p>${escapeHtml(note)}</p>`);
+  return parts.join('');
+}
+
+/**
+ * Converte estudo estruturado (verse-user-data.js:
+ * `sections[].items[]` com `{ refLabel, bibleLabel, text, comment }`,
+ * com fallback para `items[]` legado `{ heading, ref, text, note }`)
+ * em HTML do Editor de Texto.
+ * Entrada: estudo estruturado. Saída: HTML (nunca vazio).
+ */
+export function convertStructuredStudyToHtml(s) {
+  const parts = [];
+  if (s.description) parts.push(`<p><em>${escapeHtml(s.description)}</em></p>`);
+  const sections = Array.isArray(s.sections) ? s.sections : [];
+  if (sections.length) {
+    for (const sec of sections) {
+      const items = Array.isArray(sec && sec.items) ? sec.items : [];
+      if (!items.length) continue;
+      if (sec.title) parts.push(`<h2>${escapeHtml(sec.title)}</h2>`);
+      for (const it of items) parts.push(structuredItemHtml(it || {}));
+    }
+  } else {
+    const items = Array.isArray(s.items) ? s.items : [];
+    for (const it of items) {
+      if (it.heading) parts.push(`<h2>${escapeHtml(it.heading)}</h2>`);
+      parts.push(structuredItemHtml(it || {}));
+    }
+  }
+  const html = parts.filter(Boolean).join('');
+  return html || '<p><br></p>';
+}
+
+function allStructuredItems(s) {
+  const out = [];
+  const sections = Array.isArray(s.sections) ? s.sections : [];
+  if (sections.length) {
+    for (const sec of sections) {
+      for (const it of (Array.isArray(sec && sec.items) ? sec.items : [])) {
+        out.push({ sectionTitle: (sec && sec.title) || '', item: it || {} });
+      }
+    }
+  } else {
+    for (const it of (Array.isArray(s.items) ? s.items : [])) {
+      out.push({ sectionTitle: (it && it.heading) || '', item: it || {} });
+    }
+  }
+  return out;
+}
+
+function readMirrorStudies() {
   try {
     const raw = window.localStorage.getItem(RICH_STUDIES_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
-    if (Array.isArray(parsed)) saved = parsed.map(normalizeStudyDoc);
+    return Array.isArray(parsed) ? parsed.map(normalizeStudyDoc) : [];
   } catch (_) {
-    saved = [];
+    return [];
   }
+}
 
+function readMirrorMeta() {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(RICH_STUDIES_MIRROR_META_KEY) || 'null');
+    return parsed && typeof parsed === 'object' ? parsed : { savedAt: 0, full: true };
+  } catch (_) {
+    return { savedAt: 0, full: true };
+  }
+}
+
+/**
+ * Mescla os estudos estruturados na lista rica: cria o documento de
+ * quem ainda não migrou e ANEXA os itens novos de quem já migrou
+ * (versículo adicionado depois via Bíblia → ⋮ → "Adicionar a
+ * estudo" não some mais em silêncio), rastreando os itens já
+ * incorporados em `syncedStructuredItemIds`.
+ * Entrada: lista rica normalizada. Saída: { list, changed }.
+ */
+function mergeStructuredIntoRich(saved) {
+  let changed = false;
   try {
     const structured = listStudies();
-    const existingIds = new Set(saved.map((d) => d.sourceStructuredId).filter(Boolean));
+    const bySource = new Map(
+      saved.filter((d) => d.sourceStructuredId)
+        .map((d) => [d.sourceStructuredId, d])
+    );
     for (const s of structured) {
-      if (!s || !s.id || existingIds.has(s.id)) continue;
-      saved.push(normalizeStudyDoc({
-        id: genDocId(),
-        title: s.title || 'Estudo Importado',
-        subtitle: s.description || '',
-        html: convertStructuredStudyToHtml(s),
-        sourceStructuredId: s.id,
-        createdAt: Number(s.createdAt) || Date.now(),
-        updatedAt: Number(s.updatedAt) || Date.now()
-      }));
+      if (!s || !s.id) continue;
+      const entries = allStructuredItems(s);
+      const existing = bySource.get(s.id);
+      if (!existing) {
+        const doc = normalizeStudyDoc({
+          id: genDocId(),
+          title: s.title || 'Estudo Importado',
+          subtitle: s.description || '',
+          html: convertStructuredStudyToHtml(s),
+          sourceStructuredId: s.id,
+          syncedStructuredItemIds: entries.map(({ item }) => structuredItemKey(item)),
+          createdAt: Number(s.createdAt) || Date.now(),
+          updatedAt: Number(s.updatedAt) || Date.now()
+        });
+        saved.push(doc);
+        bySource.set(s.id, doc);
+        changed = true;
+        continue;
+      }
+      const synced = new Set(existing.syncedStructuredItemIds || []);
+      const fresh = entries.filter(({ item }) => !synced.has(structuredItemKey(item)));
+      if (!fresh.length) continue;
+      // Item já presente no HTML (migração antiga que funcionou ou
+      // colagem manual) não duplica; só marca como incorporado.
+      const toAppend = fresh.filter(({ item }) => {
+        const text = String(item.text || '').trim();
+        return !text || !String(existing.html || '').includes(escapeHtml(text.slice(0, 80)));
+      });
+      if (toAppend.length) {
+        const parts = ['<h2>Versículos adicionados</h2>'];
+        let lastSection = '';
+        for (const { sectionTitle, item } of toAppend) {
+          if (sectionTitle && sectionTitle !== lastSection) {
+            parts.push(`<h3>${escapeHtml(sectionTitle)}</h3>`);
+            lastSection = sectionTitle;
+          }
+          parts.push(structuredItemHtml(item));
+        }
+        const baseHtml = String(existing.html || '').replace(/<p><br><\/p>\s*$/, '');
+        existing.html = `${baseHtml}${parts.join('')}<p><br></p>`;
+        existing.updatedAt = Math.max(Number(existing.updatedAt) || 0, Number(s.updatedAt) || Date.now());
+      }
+      existing.syncedStructuredItemIds = entries.map(({ item }) => structuredItemKey(item));
+      changed = true;
     }
-  } catch (_) { /* noop */ }
+  } catch (_) { /* estruturados ilegíveis: lista rica continua */ }
+  return { list: saved, changed };
+}
 
-  if (!saved.length) {
-    saved.push(createStudyDoc('Novo Estudo Bíblico'));
-  }
-
+function sortRichStudies(saved) {
   saved.sort((a, b) => (Number(b.pinned) - Number(a.pinned)) || (b.updatedAt - a.updatedAt));
   return saved;
+}
+
+let mergingRichStudies = false;
+
+export function loadAndMergeRichStudies() {
+  const { list, changed } = mergeStructuredIntoRich(readMirrorStudies());
+  if (!list.length) list.push(createStudyDoc('Novo Estudo Bíblico'));
+  sortRichStudies(list);
+  if (changed && !mergingRichStudies) {
+    // Migração/anexação persiste na hora (IndexedDB + espelho), para
+    // não depender de um salvamento futuro do editor.
+    mergingRichStudies = true;
+    try { saveRichStudies(list); } finally { mergingRichStudies = false; }
+  }
+  return list;
+}
+
+/* ---------- IndexedDB (principal) + espelho localStorage ---------- */
+
+const saveErrorListeners = new Set();
+
+/**
+ * Registra ouvinte de falha ao salvar estudos ricos (cota/IndexedDB).
+ * Entrada: função que recebe mensagem em pt-BR. Saída: função para
+ * cancelar o registro.
+ */
+export function onRichStudiesSaveError(listener) {
+  if (typeof listener !== 'function') return () => {};
+  saveErrorListeners.add(listener);
+  return () => saveErrorListeners.delete(listener);
+}
+
+function notifySaveError(message) {
+  for (const fn of [...saveErrorListeners]) {
+    try { fn(message); } catch (_) { /* ouvinte quebrado não trava o save */ }
+  }
+}
+
+function openRichStudiesDb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB indisponível neste aparelho.'));
+      return;
+    }
+    const req = indexedDB.open(RICH_STUDIES_IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(RICH_STUDIES_IDB_STORE)) {
+        db.createObjectStore(RICH_STUDIES_IDB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('Não foi possível abrir o banco de estudos.'));
+  });
+}
+
+let idbWriteQueue = Promise.resolve();
+
+function writeRichStudiesToIdb(savedAt, list) {
+  const snapshot = JSON.parse(JSON.stringify(list));
+  idbWriteQueue = idbWriteQueue.then(async () => {
+    const db = await openRichStudiesDb();
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(RICH_STUDIES_IDB_STORE, 'readwrite');
+        tx.objectStore(RICH_STUDIES_IDB_STORE)
+          .put({ savedAt, studies: snapshot }, RICH_STUDIES_IDB_KEY);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error || new Error('Falha ao gravar estudos.'));
+        tx.onabort = () => reject(tx.error || new Error('Gravação de estudos interrompida.'));
+      });
+    } finally {
+      db.close();
+    }
+  });
+  return idbWriteQueue;
+}
+
+/**
+ * Lê a lista principal do IndexedDB.
+ * Saída: { savedAt, studies } normalizada, ou null se ainda não há
+ * registro (primeira abertura/migração) ou o banco falhar — nesse
+ * caso quem chamou usa o espelho, sem perder nada.
+ */
+export async function loadRichStudiesFromIdb() {
+  try {
+    const db = await openRichStudiesDb();
+    try {
+      const record = await new Promise((resolve, reject) => {
+        const tx = db.transaction(RICH_STUDIES_IDB_STORE, 'readonly');
+        const req = tx.objectStore(RICH_STUDIES_IDB_STORE).get(RICH_STUDIES_IDB_KEY);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error);
+      });
+      if (!record || !Array.isArray(record.studies)) return null;
+      return {
+        savedAt: Number(record.savedAt) || 0,
+        studies: record.studies.map(normalizeStudyDoc)
+      };
+    } finally {
+      db.close();
+    }
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * Carga completa e segura: IndexedDB (principal) × espelho, vence o
+ * mais recente; depois mescla os estruturados. Quem vai GRAVAR a
+ * lista (Lousa, Dossiê, Editor) deve usar esta, para nunca gravar
+ * por cima da principal a partir de um espelho leve.
+ * Saída: lista rica ordenada, nunca vazia.
+ */
+export async function loadRichStudiesMerged() {
+  const mirror = readMirrorStudies();
+  const meta = readMirrorMeta();
+  const fromIdb = await loadRichStudiesFromIdb();
+  let base = mirror;
+  if (fromIdb && fromIdb.studies.length
+    && (fromIdb.savedAt >= (Number(meta.savedAt) || 0) || !mirror.length)) {
+    base = fromIdb.studies;
+  }
+  const { list, changed } = mergeStructuredIntoRich(base);
+  if (!list.length) list.push(createStudyDoc('Novo Estudo Bíblico'));
+  sortRichStudies(list);
+  if (changed || !fromIdb) saveRichStudies(list);
+  return list;
+}
+
+function lightMirrorList(list) {
+  // Espelho leve: sem imagens em base64 e sem versões antigas (o
+  // conteúdo completo fica no IndexedDB). Só entra quando o espelho
+  // completo não cabe na cota do localStorage.
+  return list.map((doc) => ({
+    ...doc,
+    html: String(doc.html || '').replace(/src="data:[^"]*"/g, 'src="" data-imagem-no-banco="1"'),
+    versions: []
+  }));
+}
+
+/**
+ * Salva os estudos ricos: IndexedDB (principal, assíncrono e em fila)
+ * + espelho síncrono no localStorage (completo; leve se a cota
+ * estourar). Falha nunca é engolida: ouvinte registrado recebe aviso
+ * em pt-BR e o retorno diz o estado do espelho.
+ * Entrada: lista de documentos. Saída: { mirror: 'full'|'light'|'failed', idb: Promise }.
+ */
+export function saveRichStudies(list) {
+  const safeList = Array.isArray(list) ? list : [];
+  const savedAt = Date.now();
+  const idb = writeRichStudiesToIdb(savedAt, safeList).catch((err) => {
+    notifySaveError('Não foi possível salvar os estudos no banco do aplicativo. '
+      + 'O texto continua na tela; exporte o estudo para não perder nada e tente salvar de novo.');
+    throw err;
+  });
+  // Evita rejeição não tratada quando ninguém aguarda a promessa;
+  // quem aguarda continua vendo o erro.
+  idb.catch(() => {});
+  let mirror = 'full';
+  try {
+    window.localStorage.setItem(RICH_STUDIES_KEY, JSON.stringify(safeList));
+  } catch (_) {
+    try {
+      window.localStorage.setItem(RICH_STUDIES_KEY, JSON.stringify(lightMirrorList(safeList)));
+      mirror = 'light';
+    } catch (_) {
+      mirror = 'failed';
+    }
+  }
+  try {
+    window.localStorage.setItem(RICH_STUDIES_MIRROR_META_KEY,
+      JSON.stringify({ savedAt, full: mirror === 'full' }));
+  } catch (_) { /* meta é só desempate de recência */ }
+  if (mirror === 'failed') {
+    notifySaveError('O armazenamento local está cheio e o espelho dos estudos não coube. '
+      + 'Os estudos foram gravados no banco do aplicativo; libere espaço no aparelho.');
+  }
+  return { mirror, idb };
 }
 
 // Remove também a origem estruturada (se houver), senão a mesclagem de
@@ -191,12 +487,6 @@ export function saveStudyFolders(folders) {
 export function createStudyFolder(name) {
   return { id: `pasta_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
     name: String(name || '').trim() };
-}
-
-export function saveRichStudies(list) {
-  try {
-    window.localStorage.setItem(RICH_STUDIES_KEY, JSON.stringify(Array.isArray(list) ? list : []));
-  } catch (_) { /* noop */ }
 }
 
 export function pushDocumentSnapshot(doc, reason = 'Salvamento') {
@@ -274,9 +564,62 @@ async function inflateRawBytes(compressed) {
   return new Uint8Array(ab);
 }
 
-async function extractZipEntryText(arrayBuffer, targetPath) {
+/**
+ * Extrai um arquivo de dentro do ZIP (.docx) lendo o diretório
+ * central: em .docx com data descriptor o cabeçalho local traz
+ * compSize 0 e a leitura sequencial antiga quebrava. Sem diretório
+ * central legível, cai para a varredura local antiga.
+ * Entrada: ArrayBuffer do ZIP + caminho interno. Saída: texto UTF-8
+ * ou '' se o arquivo não estiver no ZIP. Erro: compressão não
+ * suportada lança Error em pt-BR.
+ */
+export async function extractZipEntryText(arrayBuffer, targetPath) {
   const bytes = new Uint8Array(arrayBuffer);
   const dv = new DataView(arrayBuffer);
+  const decodeName = (start, len) => new TextDecoder().decode(bytes.subarray(start, start + len));
+  const readEntry = async (method, dataStart, compSize) => {
+    const slice = bytes.subarray(dataStart, dataStart + compSize);
+    if (method === 0) return new TextDecoder('utf-8').decode(slice);
+    if (method === 8) {
+      const raw = await inflateRawBytes(slice);
+      return new TextDecoder('utf-8').decode(raw);
+    }
+    throw new Error('Compressão .docx não suportada.');
+  };
+  const localDataStart = (offset) => {
+    if (offset + 30 > bytes.length || dv.getUint32(offset, true) !== 0x04034b50) return -1;
+    return offset + 30 + dv.getUint16(offset + 26, true) + dv.getUint16(offset + 28, true);
+  };
+
+  // Fim do diretório central (EOCD), procurando de trás para frente
+  // (comentário do ZIP pode ter até 64 KB).
+  let eocd = -1;
+  const minPos = Math.max(0, bytes.length - 22 - 65536);
+  for (let i = bytes.length - 22; i >= minPos; i -= 1) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd >= 0) {
+    const total = dv.getUint16(eocd + 10, true);
+    let pos = dv.getUint32(eocd + 16, true);
+    for (let n = 0; n < total && pos + 46 <= bytes.length; n += 1) {
+      if (dv.getUint32(pos, true) !== 0x02014b50) break;
+      const method = dv.getUint16(pos + 10, true);
+      const compSize = dv.getUint32(pos + 20, true);
+      const nameLen = dv.getUint16(pos + 28, true);
+      const extraLen = dv.getUint16(pos + 30, true);
+      const commentLen = dv.getUint16(pos + 32, true);
+      const localOffset = dv.getUint32(pos + 42, true);
+      const name = decodeName(pos + 46, nameLen);
+      if (name === targetPath) {
+        const dataStart = localDataStart(localOffset);
+        if (dataStart < 0) return '';
+        return readEntry(method, dataStart, compSize);
+      }
+      pos += 46 + nameLen + extraLen + commentLen;
+    }
+    return '';
+  }
+
   let pos = 0;
   while (pos + 30 <= bytes.length) {
     if (dv.getUint32(pos, true) !== 0x04034b50) break;
@@ -284,19 +627,11 @@ async function extractZipEntryText(arrayBuffer, targetPath) {
     const compSize = dv.getUint32(pos + 18, true);
     const nameLen = dv.getUint16(pos + 26, true);
     const extraLen = dv.getUint16(pos + 28, true);
-    const name = new TextDecoder().decode(bytes.subarray(pos + 30, pos + 30 + nameLen));
+    const name = decodeName(pos + 30, nameLen);
     const dataStart = pos + 30 + nameLen + extraLen;
-    const dataEnd = dataStart + compSize;
-    if (name === targetPath) {
-      const slice = bytes.subarray(dataStart, dataEnd);
-      if (method === 0) return new TextDecoder('utf-8').decode(slice);
-      if (method === 8) {
-        const raw = await inflateRawBytes(slice);
-        return new TextDecoder('utf-8').decode(raw);
-      }
-      throw new Error('Compressão .docx não suportada.');
-    }
-    pos = dataEnd;
+    if (name === targetPath) return readEntry(method, dataStart, compSize);
+    if (!compSize) break;
+    pos = dataStart + compSize;
   }
   return '';
 }

@@ -29,7 +29,7 @@ import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc, renderStatusBox
 } from './evidence-ui.js';
 import {
-  loadAndMergeRichStudies, saveRichStudies, createStudyDoc
+  loadRichStudiesMerged, saveRichStudies, createStudyDoc
 } from './word-editor/word-io.js';
 
 const WIDTHS = [
@@ -271,14 +271,16 @@ export function mountExegesisStylusCanvas({
     }
   }
 
-  function insertIntoStudy() {
+  async function insertIntoStudy() {
     commitEditingText();
     if (!board.strokes.length && !(board.texts || []).length) {
       onToast('Desenhe ou escreva algo na prancha antes de inserir no Editor de Texto.');
       return;
     }
     const png = exportBoardToPngDataUrl(board, bgCss(), inkCss());
-    const studies = loadAndMergeRichStudies();
+    // Lista principal (IndexedDB), nunca o espelho leve: gravar a
+    // partir dele apagaria imagens/versões dos outros estudos.
+    const studies = await loadRichStudiesMerged();
     let doc = studies.find((s) => s.id === activeStudyId) || null;
     let created = false;
     if (!doc) {

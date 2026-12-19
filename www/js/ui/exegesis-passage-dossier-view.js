@@ -30,7 +30,7 @@ import {
   captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
 import {
-  loadAndMergeRichStudies, saveRichStudies, createStudyDoc
+  loadRichStudiesMerged, saveRichStudies, createStudyDoc
 } from './word-editor/word-io.js';
 
 const SCOPE = 'dossie-passagem';
@@ -297,9 +297,9 @@ export function mountExegesisPassageDossierView({
     }
   }
 
-  function createStudyFromDossier() {
+  async function createStudyFromDossier() {
     if (!state.dossier) return;
-    const studies = loadAndMergeRichStudies();
+    const studies = await loadRichStudiesMerged();
     const doc = createStudyDoc(`Dossiê — ${state.dossier.refLabel}`);
     doc.html = buildDossierHtml(state.dossier);
     doc.updatedAt = Date.now();

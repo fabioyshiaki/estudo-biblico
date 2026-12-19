@@ -24,6 +24,8 @@ import {
   DOC_THEMES,
   createStudyDoc,
   loadAndMergeRichStudies,
+  loadRichStudiesMerged,
+  onRichStudiesSaveError,
   saveRichStudies,
   deleteStructuredStudySource,
   pushDocumentSnapshot,
@@ -62,6 +64,27 @@ export function mountExegesisStudyEditor({
 }) {
   let destroyed = false;
   let studies = loadAndMergeRichStudies();
+  // A lista principal vive no IndexedDB (lote A4); a abertura usa o
+  // espelho síncrono e reconcilia assim que o banco responde — só se
+  // o Fabio ainda não editou nada nesta abertura, para nunca trocar
+  // o texto debaixo dele.
+  let editedSinceMount = false;
+  const offSaveError = onRichStudiesSaveError((message) => {
+    if (!destroyed) onToast(message);
+  });
+  loadRichStudiesMerged().then((fullList) => {
+    if (destroyed || editedSinceMount || !fullList.length) return;
+    const currentIds = studies.map((s) => s.id).join('|');
+    const fullIds = fullList.map((s) => s.id).join('|');
+    const currentMax = Math.max(0, ...studies.map((s) => Number(s.updatedAt) || 0));
+    const fullMax = Math.max(0, ...fullList.map((s) => Number(s.updatedAt) || 0));
+    if (currentIds === fullIds && fullMax <= currentMax
+      && JSON.stringify(fullList) === JSON.stringify(studies)) return;
+    studies = fullList;
+    if (!studies.some((s) => s.id === activeStudyId)) activeStudyId = studies[0].id;
+    onStateChange({ activeStudyId });
+    render();
+  }).catch(() => { /* espelho continua valendo */ });
   let activeStudyId = (state.activeStudyId && studies.some((s) => s.id === state.activeStudyId))
     ? state.activeStudyId
     : studies[0].id;
@@ -110,6 +133,7 @@ export function mountExegesisStudyEditor({
 
   const engine = createWordEngine(getEditorEl, {
     onMutate: () => {
+      editedSinceMount = true;
       scheduleSave();
       syncChromeState();
     },
@@ -142,8 +166,9 @@ export function mountExegesisStudyEditor({
     if (ftrEl) doc.pageConfig.footerText = ftrEl.innerText.replace(/^Rodapé\s*/i, '').trim();
     doc.updatedAt = Date.now();
     if (createSnapshot) pushDocumentSnapshot(doc, 'Salvamento manual');
-    saveRichStudies(studies);
+    const result = saveRichStudies(studies);
     onStateChange({ activeStudyId: doc.id });
+    return result;
   }
 
   function scheduleSave() {
@@ -496,13 +521,24 @@ export function mountExegesisStudyEditor({
     if (act === 'close-right') { rightPaneMode = ''; render(); return; }
     if (act === 'new-doc') { createBlankStudy(); return; }
     if (act === 'open-import') { refreshRibbonOnly(); containerEl.querySelector('#we-import-file')?.click(); return; }
-    if (act === 'save-now') { persistNow(true); refreshRibbonOnly(); onToast('Documento salvo.'); return; }
+    if (act === 'save-now') {
+      const result = persistNow(true);
+      refreshRibbonOnly();
+      // Nunca dizer "salvo" se nem o espelho coube: o aviso de falha
+      // do banco chega pelo ouvinte; aqui só confirma com espelho ok.
+      if (result && result.mirror !== 'failed') onToast('Documento salvo.');
+      return;
+    }
     if (act === 'save-as') {
       persistNow(false);
       const name = window.prompt('Salvar como:', doc.title);
       if (name && name.trim()) {
         const copy = JSON.parse(JSON.stringify(doc));
         copy.id = `stdoc_${Date.now().toString(36)}`;
+        // Cópia não herda a origem estruturada: excluir/mesclar uma
+        // nunca pode atingir a outra.
+        copy.sourceStructuredId = '';
+        copy.syncedStructuredItemIds = [];
         copy.title = name.trim();
         copy.createdAt = Date.now();
         copy.updatedAt = Date.now();
@@ -701,21 +737,26 @@ export function mountExegesisStudyEditor({
     if (act === 'insert-bible') {
       engine.saveSelection();
       openResourceInsertDialog({
-        onInsert: ({ html }) => { engine.insertHtml(`${html}<p><br></p>`); onToast('Trecho inserido no documento.'); }
+        onInsert: ({ htmlBlock, html }) => {
+          const block = htmlBlock || html || '';
+          if (!block) { onToast('Nada para inserir: o trecho veio vazio.'); return; }
+          engine.insertHtml(`${block}<p><br></p>`);
+          onToast('Trecho inserido no documento.');
+        }
       });
       return;
     }
     if (act === 'voice-dictation') {
       engine.saveSelection();
       openVoiceDictationDialog({
-        onInsert: (text) => { engine.insertHtml(`<p>${escapeHtml(text)}</p>`); onToast('Texto ditado inserido.'); }
+        onInsertText: (text) => { engine.insertHtml(`<p>${escapeHtml(text)}</p>`); onToast('Texto ditado inserido.'); }
       });
       return;
     }
     if (act === 'ocr-scan') {
       engine.saveSelection();
       openVisionOcrScannerDialog({
-        onInsert: (text) => { engine.insertHtml(`<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`); onToast('Texto OCR inserido.'); }
+        onInsertText: (text) => { engine.insertHtml(`<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`); onToast('Texto OCR inserido.'); }
       });
       return;
     }
@@ -723,7 +764,18 @@ export function mountExegesisStudyEditor({
       engine.saveSelection();
       openYouTubeStudyVideosDialog({
         initialQuery: doc.title || 'Estudo Bíblico',
-        onInsert: (text) => { engine.insertHtml(`<p>${escapeHtml(text)}</p>`); }
+        onInsertLink: (vid) => {
+          const item = vid && typeof vid === 'object' ? vid : {};
+          const url = String(item.url || '');
+          const title = String(item.title || 'Vídeo de estudo');
+          const channel = String(item.channelTitle || item.channel || '');
+          if (!/^https:\/\//i.test(url)) { onToast('Vídeo sem endereço válido para anexar.'); return; }
+          engine.insertHtml(
+            `<blockquote><p><a href="${escapeHtml(url)}">${escapeHtml(title)}</a>`
+            + `${channel ? ` — ${escapeHtml(channel)}` : ''}</p>`
+            + `<p>${escapeHtml(url)}</p></blockquote><p><br></p>`);
+          onToast('Vídeo anexado ao documento.');
+        }
       });
       return;
     }
@@ -1312,7 +1364,15 @@ export function mountExegesisStudyEditor({
           onToast('Metadados atualizados.');
           render();
         } else if (a === 'dup-doc') {
-          const copy = { ...doc, id: `stdoc_${Date.now().toString(36)}`, title: `${doc.title} (Cópia)`, createdAt: Date.now(), updatedAt: Date.now() };
+          // Cópia profunda: pageConfig/tags/comentários/notas/versões
+          // compartilhados faziam editar a cópia corromper o original.
+          const copy = JSON.parse(JSON.stringify(doc));
+          copy.id = `stdoc_${Date.now().toString(36)}`;
+          copy.title = `${doc.title} (Cópia)`;
+          copy.sourceStructuredId = '';
+          copy.syncedStructuredItemIds = [];
+          copy.createdAt = Date.now();
+          copy.updatedAt = Date.now();
           studies.unshift(copy);
           activeStudyId = copy.id;
           backstageOpen = false;
@@ -1552,7 +1612,15 @@ export function mountExegesisStudyEditor({
   render();
 
   return {
-    refresh: () => { studies = loadAndMergeRichStudies(); render(); },
+    refresh: () => {
+      persistNow(false);
+      loadRichStudiesMerged().then((fullList) => {
+        if (destroyed || !fullList.length) return;
+        studies = fullList;
+        if (!studies.some((s) => s.id === activeStudyId)) activeStudyId = studies[0].id;
+        render();
+      }).catch(() => { studies = loadAndMergeRichStudies(); render(); });
+    },
     createNewStudy() {
       if (createBlankStudy()) leftPaneOpen = false;
       render();
@@ -1570,6 +1638,7 @@ export function mountExegesisStudyEditor({
     },
     destroy() {
       destroyed = true;
+      offSaveError();
       closePopovers();
       window.removeEventListener('keydown', onGlobalKeyDown, true);
       document.removeEventListener('click', onGlobalClick);
