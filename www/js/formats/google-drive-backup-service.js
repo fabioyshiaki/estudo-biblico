@@ -46,7 +46,10 @@ const SAFE_LOCALSTORAGE_KEYS = Object.freeze([
   'estudo_biblico_module_caps_v2',
   'estudo_biblico_exegesis_mem_v3',
   // N19: planos de leitura e suas marcações (sem segredo nenhum).
-  'gobible_reading_plans_v1'
+  'gobible_reading_plans_v1',
+  // Pastas do Editor de Texto + os estudos (folderId mora no estudo).
+  'estudo_biblico_exegesis_study_folders_v1',
+  'estudo_biblico_exegesis_studies_rich_v1'
 ]);
 
 function getPlugin() {

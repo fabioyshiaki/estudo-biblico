@@ -11,6 +11,7 @@ import {
 } from '../exegesis-study-export.js';
 
 export const RICH_STUDIES_KEY = 'estudo_biblico_exegesis_studies_rich_v1';
+export const STUDY_FOLDERS_KEY = 'estudo_biblico_exegesis_study_folders_v1';
 const MAX_VERSIONS_PER_DOC = 12;
 
 export const PAPER_SIZES = Object.freeze({
@@ -90,6 +91,7 @@ export function normalizeStudyDoc(raw) {
     versions: Array.isArray(base.versions) ? base.versions : [],
     pageConfig: pageCfg,
     pinned: Boolean(base.pinned),
+    folderId: base.folderId ? String(base.folderId) : '',
     sourceStructuredId: base.sourceStructuredId ? String(base.sourceStructuredId) : '',
     createdAt: Number(base.createdAt) || Date.now(),
     updatedAt: Number(base.updatedAt) || Date.now()
@@ -162,6 +164,33 @@ export function loadAndMergeRichStudies() {
 export function deleteStructuredStudySource(sourceStructuredId) {
   if (!sourceStructuredId) return false;
   try { return deleteStudy(sourceStructuredId); } catch (_) { return false; }
+}
+
+// Pastas dos estudos (Fabio, 19/12/2026): lista própria; estudo
+// existente sem folderId fica "sem pasta", nada se perde. Excluir
+// pasta não apaga estudo nenhum — quem chama zera o folderId deles.
+export function loadStudyFolders() {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(STUDY_FOLDERS_KEY) || '[]');
+    if (Array.isArray(parsed)) {
+      return parsed
+        .filter((f) => f && f.id && f.name)
+        .map((f) => ({ id: String(f.id), name: String(f.name) }));
+    }
+  } catch (_) { /* sem pastas */ }
+  return [];
+}
+
+export function saveStudyFolders(folders) {
+  try {
+    window.localStorage.setItem(STUDY_FOLDERS_KEY,
+      JSON.stringify(Array.isArray(folders) ? folders : []));
+  } catch (_) { /* noop */ }
+}
+
+export function createStudyFolder(name) {
+  return { id: `pasta_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+    name: String(name || '').trim() };
 }
 
 export function saveRichStudies(list) {

@@ -1159,6 +1159,7 @@
 /* Cartão de estudo salvo: abrir à esquerda, lápis de renomear e × de excluir no canto */
 .we-study-card {
   flex-direction: row;
+  flex-wrap: wrap;
   align-items: stretch;
   gap: 2px;
   padding: 4px 4px 4px 10px;

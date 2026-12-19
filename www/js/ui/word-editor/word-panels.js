@@ -45,6 +45,8 @@ export function renderLeftPaneHtml({
   studies = [],
   activeStudyId = '',
   searchDocs = '',
+  folders = [],
+  folderFilter = 'all',
   headings = [],
   pageCount = 1,
   searchMatches = []
@@ -52,12 +54,31 @@ export function renderLeftPaneHtml({
   let body = '';
   if (tab === 'studies') {
     const q = searchDocs.trim().toLowerCase();
-    const list = q ? studies.filter((s) => (s.title || '').toLowerCase().includes(q)) : studies;
+    const byFolder = folderFilter === 'all' ? studies
+      : folderFilter === 'none' ? studies.filter((s) => !s.folderId)
+      : studies.filter((s) => s.folderId === folderFilter);
+    const list = q ? byFolder.filter((s) => (s.title || '').toLowerCase().includes(q)) : byFolder;
+    const countIn = (id) => studies.filter((s) => (s.folderId || '') === id).length;
+    const activeFolder = folders.find((f) => f.id === folderFilter) || null;
     body = `
       <div style="display:flex;gap:6px;">
         <input type="text" class="we-field" id="we-doc-search" value="${escapeHtml(searchDocs)}" placeholder="Buscar estudo..." />
         <button type="button" class="we-btn-primary" data-we-act="new-doc" title="Novo Estudo">+ Novo</button>
       </div>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <select class="we-field" id="we-folder-filter" aria-label="Filtrar por pasta" style="flex:1;">
+          <option value="all"${folderFilter === 'all' ? ' selected' : ''}>Todas as pastas (${studies.length})</option>
+          <option value="none"${folderFilter === 'none' ? ' selected' : ''}>Sem pasta (${countIn('')})</option>
+          ${folders.map((f) => `<option value="${escapeHtml(f.id)}"${folderFilter === f.id ? ' selected' : ''}>${escapeHtml(f.name)} (${countIn(f.id)})</option>`).join('')}
+        </select>
+        <button type="button" class="we-btn-ghost" data-we-act="new-folder" title="Nova pasta">+ Pasta</button>
+      </div>
+      ${activeFolder ? `
+      <div style="display:flex;gap:6px;align-items:center;font-size:12px;">
+        <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Pasta: <strong>${escapeHtml(activeFolder.name)}</strong></span>
+        <button type="button" class="we-btn-ghost" data-we-rename-folder="${escapeHtml(activeFolder.id)}">Renomear</button>
+        <button type="button" class="we-btn-ghost" data-we-del-folder="${escapeHtml(activeFolder.id)}" style="color:#dc2626;">Excluir pasta</button>
+      </div>` : ''}
       ${list.map((s) => `
         <div class="we-card-item we-study-card${s.id === activeStudyId ? ' is-active' : ''}">
           <button type="button" class="we-study-open" data-we-open-doc="${escapeHtml(s.id)}" title="Abrir estudo">
@@ -66,6 +87,10 @@ export function renderLeftPaneHtml({
           </button>
           <button type="button" class="we-study-rename" data-we-rename-doc="${escapeHtml(s.id)}" title="Renomear estudo" aria-label="Renomear estudo ${escapeHtml(s.title)}">&#9998;</button>
           <button type="button" class="we-study-del" data-we-del-doc="${escapeHtml(s.id)}" title="Excluir estudo" aria-label="Excluir estudo ${escapeHtml(s.title)}">&times;</button>
+          <select class="we-field" data-we-move-doc="${escapeHtml(s.id)}" aria-label="Mover ${escapeHtml(s.title)} para a pasta" title="Mover para a pasta" style="flex:1 1 100%;width:100%;font-size:11.5px;margin-top:4px;">
+            <option value=""${!s.folderId ? ' selected' : ''}>Sem pasta</option>
+            ${folders.map((f) => `<option value="${escapeHtml(f.id)}"${s.folderId === f.id ? ' selected' : ''}>${escapeHtml(f.name)}</option>`).join('')}
+          </select>
         </div>
       `).join('') || '<div style="font-size:12px;color:var(--we-muted);padding:8px;">Nenhum estudo encontrado.</div>'}
     `;

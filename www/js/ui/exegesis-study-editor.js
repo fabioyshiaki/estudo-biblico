@@ -33,7 +33,10 @@ import {
   exportDocToHtml,
   exportDocToMarkdown,
   exportDocToTxt,
-  printOrExportPdf
+  printOrExportPdf,
+  loadStudyFolders,
+  saveStudyFolders,
+  createStudyFolder
 } from './word-editor/word-io.js';
 import { createWordEngine } from './word-editor/word-engine.js';
 import {
@@ -80,6 +83,8 @@ export function mountExegesisStudyEditor({
   let leftPaneOpen = false;
   let leftPaneTab = 'studies';
   let searchDocsQuery = '';
+  let studyFolders = loadStudyFolders();
+  let folderFilter = 'all';
   let rightPaneMode = ''; // '' | 'find' | 'styles' | 'comments'
   let findQuery = '';
   let replaceQuery = '';
@@ -182,6 +187,7 @@ export function mountExegesisStudyEditor({
     if (!title) { onToast('Dê um título ao estudo para criá-lo.'); return false; }
     persistNow(true); // salva o estudo aberto antes de trocar
     const fresh = createStudyDoc(title);
+    if (folderFilter !== 'all' && folderFilter !== 'none') fresh.folderId = folderFilter;
     studies.unshift(fresh);
     activeStudyId = fresh.id;
     saveRichStudies(studies);
@@ -302,6 +308,8 @@ export function mountExegesisStudyEditor({
               studies,
               activeStudyId: doc.id,
               searchDocs: searchDocsQuery,
+              folders: studyFolders,
+              folderFilter,
               headings: [],
               pageCount: stats.pages,
               searchMatches
@@ -386,6 +394,8 @@ export function mountExegesisStudyEditor({
       studies,
       activeStudyId: doc.id,
       searchDocs: searchDocsQuery,
+      folders: studyFolders,
+      folderFilter,
       headings: collectHeadings(),
       pageCount: stats.pages,
       searchMatches
@@ -1120,6 +1130,63 @@ export function mountExegesisStudyEditor({
     scopeEl.querySelectorAll('[data-we-del-doc]').forEach((b) => b.addEventListener('click', (ev) => {
       ev.stopPropagation(); // o × exclui, não abre o estudo
       deleteStudyById(b.getAttribute('data-we-del-doc'));
+    }));
+    scopeEl.querySelector('#we-folder-filter')?.addEventListener('change', (ev) => {
+      folderFilter = ev.target.value || 'all';
+      refreshLeftPane();
+    });
+    scopeEl.querySelector('[data-we-act="new-folder"]')?.addEventListener('click', () => {
+      const name = window.prompt('Nome da nova pasta:', '');
+      if (name === null) return;
+      const clean = name.trim();
+      if (!clean) { onToast('Dê um nome à pasta para criá-la.'); return; }
+      if (studyFolders.some((f) => f.name.toLowerCase() === clean.toLowerCase())) {
+        onToast(`Já existe uma pasta chamada "${clean}".`);
+        return;
+      }
+      const folder = createStudyFolder(clean);
+      studyFolders.push(folder);
+      saveStudyFolders(studyFolders);
+      folderFilter = folder.id;
+      refreshLeftPane();
+      onToast(`Pasta "${clean}" criada.`);
+    });
+    scopeEl.querySelectorAll('[data-we-rename-folder]').forEach((b) => b.addEventListener('click', () => {
+      const folder = studyFolders.find((f) => f.id === b.getAttribute('data-we-rename-folder'));
+      if (!folder) return;
+      const name = window.prompt('Novo nome da pasta:', folder.name);
+      if (name === null) return;
+      const clean = name.trim();
+      if (!clean) { onToast('O nome da pasta não pode ficar vazio.'); return; }
+      folder.name = clean;
+      saveStudyFolders(studyFolders);
+      refreshLeftPane();
+      onToast(`Pasta renomeada para "${clean}".`);
+    }));
+    scopeEl.querySelectorAll('[data-we-del-folder]').forEach((b) => b.addEventListener('click', () => {
+      const folder = studyFolders.find((f) => f.id === b.getAttribute('data-we-del-folder'));
+      if (!folder) return;
+      const inside = studies.filter((s) => s.folderId === folder.id).length;
+      if (!window.confirm(`Excluir a pasta "${folder.name}"? Os ${inside} estudo(s) dela NÃO são apagados — ficam sem pasta.`)) return;
+      persistNow(false);
+      studies.forEach((s) => { if (s.folderId === folder.id) s.folderId = ''; });
+      studyFolders = studyFolders.filter((f) => f.id !== folder.id);
+      saveStudyFolders(studyFolders);
+      saveRichStudies(studies);
+      folderFilter = 'all';
+      refreshLeftPane();
+      onToast(`Pasta "${folder.name}" excluída; estudos preservados sem pasta.`);
+    }));
+    scopeEl.querySelectorAll('[data-we-move-doc]').forEach((sel) => sel.addEventListener('change', () => {
+      const target = studies.find((s) => s.id === sel.getAttribute('data-we-move-doc'));
+      if (!target) return;
+      persistNow(false);
+      target.folderId = sel.value || '';
+      saveRichStudies(studies);
+      const folder = studyFolders.find((f) => f.id === target.folderId);
+      onToast(folder ? `"${target.title}" movido para a pasta "${folder.name}".`
+        : `"${target.title}" ficou sem pasta.`);
+      refreshLeftPane();
     }));
     scopeEl.querySelectorAll('[data-we-jump-h]').forEach((b) => b.addEventListener('click', () => {
       const id = b.getAttribute('data-we-jump-h');
