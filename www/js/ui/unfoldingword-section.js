@@ -81,7 +81,7 @@ export function mountUnfoldingWordSection(rootEl, book, chapter, verse) {
   function render() {
     host.innerHTML = '<div class="cmt-entry-head"><h2 class="cmt-entry-ref">Notas e perguntas unfoldingWord — '
       + escapeHtml(refPt) + '</h2>'
-      + `<span class="cmt-scope-badge cmt-scope-badge--verse">${total} item(ns)</span></div>`
+      + `<span class="cmt-scope-badge cmt-scope-badge--verse">${total} ${total === 1 ? 'item' : 'itens'}</span></div>`
       + '<div class="cmt-entry-body">'
       + '<p style="color:var(--text-muted);">Notas de tradução e perguntas de compreensão da unfoldingWord '
       + '(CC BY-SA 4.0, unfoldingWord/Door43), português de 2017 primeiro e inglês v93 depois, com idioma e fonte '
