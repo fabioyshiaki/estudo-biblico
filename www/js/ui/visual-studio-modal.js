@@ -128,6 +128,7 @@ import { renderHapaxTab } from './visual-studio-hapax.js';
 import { renderEchoesTab } from './visual-studio-echoes.js';
 import { renderDivergenceTab } from './visual-studio-divergence.js';
 import { renderCommentaryCompareTab } from './commentary-compare-view.js';
+import { renderDictionaryHubTab } from './dictionary-hub-search-view.js';
 import { renderHouseTab } from './visual-studio-house.js';
 import { renderMoneyTab } from './visual-studio-money.js';
 import { renderDemographyTab } from './visual-studio-demography.js';
@@ -153,7 +154,7 @@ const STATIC_CURATED_TABS = new Set([
   'feasts', 'converter', 'harmony', 'parables', 'miracles', 'prophecies', 'semantic',
   'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
   'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada', 'dinheiro-poder-compra', 'casa-cotidiano', 'templo-camadas', 'hapax-exclusivos', 'ecos-lexicais', 'radar-divergencia', 'comentarios-paralelos'
+  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada', 'dinheiro-poder-compra', 'casa-cotidiano', 'templo-camadas', 'hapax-exclusivos', 'ecos-lexicais', 'radar-divergencia', 'comentarios-paralelos', 'todos-dicionarios'
 ]);
 
 const PLUGIN_TABS = new Set([
@@ -161,7 +162,7 @@ const PLUGIN_TABS = new Set([
   'harmony', 'parables', 'miracles', 'prophecies', 'sacrifices',
   'mandamentos', 'marmorto', 'consulta', 'sankey',
   'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada', 'dinheiro-poder-compra', 'casa-cotidiano', 'templo-camadas', 'hapax-exclusivos', 'ecos-lexicais', 'radar-divergencia', 'comentarios-paralelos'
+  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada', 'dinheiro-poder-compra', 'casa-cotidiano', 'templo-camadas', 'hapax-exclusivos', 'ecos-lexicais', 'radar-divergencia', 'comentarios-paralelos', 'todos-dicionarios'
 ]);
 
 function getPreferredBibleLabel(bible) {
@@ -264,7 +265,7 @@ export function openVisualStudioModal({
     'harmony', 'parables', 'miracles', 'prophecies', 'feasts', 'converter', 'semantic',
     'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
     'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-    'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada', 'dinheiro-poder-compra', 'casa-cotidiano', 'templo-camadas', 'hapax-exclusivos', 'ecos-lexicais', 'radar-divergencia', 'comentarios-paralelos'
+    'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada', 'dinheiro-poder-compra', 'casa-cotidiano', 'templo-camadas', 'hapax-exclusivos', 'ecos-lexicais', 'radar-divergencia', 'comentarios-paralelos', 'todos-dicionarios'
   ];
 
   const savedMem = restoreMemory ? getWorkspaceState('visual_studio') : null;
@@ -476,6 +477,7 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="ecos-lexicais" title="${tabHint}">Ecos Lexicais</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="radar-divergencia" title="${tabHint}">Radar de Divergência</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="comentarios-paralelos" title="${tabHint}">Comentários Paralelos</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="todos-dicionarios" title="${tabHint}">Todos os Dicionários</button>
     </nav>
 
     <main class="vs-body" id="vs-body"></main>
@@ -1125,6 +1127,7 @@ function navigateFromPlugin(pos) {
       'ecos-lexicais': 'Ecos Lexicais — alusões e ecos por raridade de vocabulário, com escore',
       'radar-divergencia': 'Radar de Divergência — onde as suas Bíblias mais diferem no capítulo',
       'comentarios-paralelos': 'Comentários Paralelos — 2 ou 3 comentários lado a lado no versículo',
+      'todos-dicionarios': 'Todos os Dicionários — um termo em todos os dicionários instalados',
       epigrafia: 'Epigrafia Antiga — inscrições do IIP (CC BY-NC) e do EDH (CC BY-SA), licença por item',
       'moedas-fotos': 'Moedas e Museus — ODbL e museus CC0',
       estradas: 'Estradas e Lugares Antigos — Itiner-e com certeza por segmento e lugares do Pleiades',
@@ -2572,6 +2575,16 @@ function navigateFromPlugin(pos) {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('comentarios-paralelos')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+    }
+
+    if (activeHubTab === 'todos-dicionarios') {
+      activePluginCleanup = renderDictionaryHubTab(bodyEl, {
+        initialBook, initialChapter, initialVerse,
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('todos-dicionarios')
       }) || null;
       applyPendingScrollIfAny();
       return;

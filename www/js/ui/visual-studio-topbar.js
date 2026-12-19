@@ -54,6 +54,7 @@ export const VS_TOOLS = Object.freeze([
   { id: 'ecos-lexicais', label: 'Ecos Lexicais', hint: 'Alusões por palavra rara' },
   { id: 'radar-divergencia', label: 'Radar de Divergência', hint: 'Onde as Bíblias mais diferem' },
   { id: 'comentarios-paralelos', label: 'Comentários Paralelos', hint: 'Lado a lado no versículo' },
+  { id: 'todos-dicionarios', label: 'Todos os Dicionários', hint: 'Um termo em todos' },
 ]);
 
 function escapeHtml(str) {

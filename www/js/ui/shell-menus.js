@@ -1890,6 +1890,9 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     if (ws === 'commentary') {
       return buildCommentarySectionsHtml();
     }
+    if (ws === 'dictionary') {
+      return buildDictionarySectionsHtml();
+    }
     return '';
   }
 
@@ -2148,6 +2151,28 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     });
   }
 
+  function buildDictionarySectionsHtml() {
+    return `
+      <section class="ms-ov-group">
+        <div class="ms-ov-group-body">
+          <button type="button" class="ms-ov-row" style="width:100%;border-left:0;border-right:0;border-top:0;background:transparent;cursor:pointer;text-align:left;" id="ov-open-dictionary-hub">
+            <span class="ms-ov-label">Buscar em todos os dicionários</span>
+            <span style="color:var(--text-muted);display:inline-flex;">${renderUiIcon('dictionary', { size: 16 })}</span>
+          </button>
+        </div>
+      </section>
+    `;
+  }
+
+  function bindDictionaryEvents() {
+    bodyEl.querySelector('#ov-open-dictionary-hub')?.addEventListener('click', () => {
+      close();
+      window.dispatchEvent(new CustomEvent('app:open-visual-studio', {
+        detail: { initialTab: 'todos-dicionarios' }
+      }));
+    });
+  }
+
   function bindCommentaryEvents() {
     bodyEl.querySelector('#ov-open-commentary-compare')?.addEventListener('click', () => {
       const st = store.getState();
@@ -2167,6 +2192,7 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     if (ws === 'bible') bindBibleEvents();
     else if (ws === 'library') bindLibraryEvents();
     else if (ws === 'commentary') bindCommentaryEvents();
+    else if (ws === 'dictionary') bindDictionaryEvents();
   }
 
   function render({ preserveScroll = true } = {}) {
