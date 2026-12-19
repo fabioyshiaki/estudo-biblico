@@ -36,6 +36,7 @@ import {
 } from '../core/auto-load-more.js';
 import { formatReference, getBookMeta, getBookName } from '../core/canon.js';
 import { appLogger } from '../core/logger.js';
+import { userErrorMessage } from '../core/user-facing-error.js';
 import {
   getWorkspaceState,
   patchWorkspaceState
@@ -300,6 +301,7 @@ export function openMapViewerModal({
   let activeModulePath = initialModulePath || (savedMem && savedMem.modulePath) || getSavedActiveMapModulePath();
   let activeIndex = [];
   let currentOverlayEntry = null;
+  let overlaySeq = 0; // lote A13b: só o pedido mais recente vale
   let overlayExplicitlyCleared = savedOverlayCleared;
   let recommendedMaps = [];
 
@@ -1985,7 +1987,7 @@ function renderShell() {
             await reloadModules({ notifyParent: true });
           }
         } catch (err) {
-          eventBus.emit(EVENTS.TOAST, err && err.message ? err.message : 'Seleção de pasta cancelada.');
+          eventBus.emit(EVENTS.TOAST, userErrorMessage(err, 'Não foi possível selecionar a pasta de mapas.'));
         }
       });
 
@@ -2005,7 +2007,7 @@ function renderShell() {
           eventBus.emit(EVENTS.TOAST, 'Pasta atualizada.');
           await reloadModules({ notifyParent: true });
         } catch (err) {
-          eventBus.emit(EVENTS.TOAST, err && err.message ? err.message : 'Caminho inválido.');
+          eventBus.emit(EVENTS.TOAST, userErrorMessage(err, 'Caminho de pasta inválido. Confira e tente de novo.'));
         }
       });
       return;
@@ -3679,17 +3681,25 @@ function renderShell() {
 
   async function loadOverlayEntry({ modulePath, id = '', rowid = -1, title = '', skipFocus = false, userSelected = false }) {
     if (!modulePath) return;
+    // Lote A13b: sequência do pedido — mapa lento pedido antes não
+    // sobrescreve o mapa novo que o Fabio escolheu depois.
+    const seq = ++overlaySeq;
+    const stale = () => isClosed || seq !== overlaySeq;
     try {
       if (modulePath !== activeModulePath) {
         activeModulePath = modulePath;
         setSavedActiveMapModulePath(modulePath);
-        activeIndex = await getMapModuleIndex(modulePath);
+        const index = await getMapModuleIndex(modulePath);
+        if (stale()) return;
+        activeIndex = index;
       } else if (!activeIndex.length) {
-        activeIndex = await getMapModuleIndex(modulePath);
+        const index = await getMapModuleIndex(modulePath);
+        if (stale()) return;
+        activeIndex = index;
       }
 
       const entry = await getMapEntry({ modulePath, id, rowid, title });
-      if (isClosed) return;
+      if (stale()) return;
 
       if (!entry || !Array.isArray(entry.images) || !entry.images.length) {
         eventBus.emit(EVENTS.TOAST, 'Esta entrada não contém imagem de mapa para sobrepor.');
@@ -3742,9 +3752,9 @@ function renderShell() {
       updateAttributionBar();
       if (infoCardMode === 'map') renderInfoCard();
     } catch (err) {
-      if (isClosed) return;
+      if (stale()) return;
       appLogger.error('MAP_OVERLAY', 'Falha ao carregar imagem de sobreposição', err);
-      eventBus.emit(EVENTS.TOAST, err && err.message ? err.message : 'Erro ao abrir mapa.');
+      eventBus.emit(EVENTS.TOAST, userErrorMessage(err, 'Não foi possível abrir este mapa agora. Tente de novo.'));
     }
   }
 
@@ -3988,7 +3998,7 @@ function renderShell() {
     }
   }).catch((err) => {
     appLogger.error('MAP_INIT', 'Erro ao inicializar aplicativo de mapas', err);
-    eventBus.emit(EVENTS.TOAST, err && err.message ? err.message : 'Erro ao inicializar mapas.');
+    eventBus.emit(EVENTS.TOAST, userErrorMessage(err, 'Não foi possível inicializar os mapas agora. Tente de novo.'));
   });
 }
 

@@ -155,16 +155,25 @@ export function attachAutoLoadMore(sentinelEl, onLoadMore, {
 
     if (!once) {
       if (res && typeof res.then === 'function') {
-        res.finally(() => {
+        // Lote A13b: .catch() antes do .finally() — rejeição do
+        // carregamento não vira erro não tratado no console nem
+        // trava o sentinela; quem chamou declara o erro na tela.
+        // Falha NÃO re-dispara sozinha (sentinela visível + erro
+        // instantâneo viraria loop de tentativas); sucesso com o
+        // sentinela ainda visível busca o lote seguinte.
+        let failed = false;
+        res.catch(() => { failed = true; }).finally(() => {
           inFlight = false;
-          if (!disposed && sentinelEl.isConnected) {
+          if (!failed && !disposed && sentinelEl.isConnected) {
             rafId = window.requestAnimationFrame(() => {
               if (!disposed && isNearViewport()) trigger();
             });
           }
         });
       } else {
-        window.requestAnimationFrame(() => {
+        // Lote A13b: guardar o rafId também no ramo síncrono, para
+        // o cleanup conseguir cancelar o quadro pendente.
+        rafId = window.requestAnimationFrame(() => {
           inFlight = false;
           if (!disposed && sentinelEl.isConnected && isNearViewport()) {
             // Evita loop infinito síncrono: só re-dispara no próximo frame se ainda visível
@@ -241,6 +250,30 @@ export function bindAutoLoadSentinel(container, selector, onLoadMore, options = 
   try { el = container.querySelector(selector); } catch { return () => {}; }
   if (!el) return () => {};
   return attachAutoLoadMore(el, onLoadMore, options);
+}
+
+/**
+ * Rastreador de sentinelas de uma tela (lote A13b).
+ * Entrada: nenhuma. Saída: { track(cleanup), clearAll() }.
+ * track registra a função de limpeza devolvida por
+ * attachAutoLoadMore/bindAutoLoadSentinel e a devolve; clearAll
+ * desliga todos os observers registrados de uma vez (troca de
+ * aba/fechamento da tela), sem vazar IntersectionObserver.
+ */
+export function createSentinelTracker() {
+  const cleanups = new Set();
+  return {
+    track(cleanup) {
+      if (typeof cleanup === 'function') cleanups.add(cleanup);
+      return cleanup;
+    },
+    clearAll() {
+      for (const cleanup of cleanups) {
+        try { cleanup(); } catch (err) { /* observer já desligado */ }
+      }
+      cleanups.clear();
+    }
+  };
 }
 
 // FIM auto-load-more.js

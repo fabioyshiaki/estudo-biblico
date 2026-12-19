@@ -634,9 +634,14 @@ export function openVisualStudioModal({
           refreshActiveControlsUi();
         }
       },
-      syncTopControls: ({ rebuildDropdown = true } = {}) => {
+      syncTopControls: ({ rebuildDropdown = false } = {}) => {
         if (destroyed || activeHubTab !== tabId) return;
         syncUnifiedTopbar();
+        // Lote A13b: com o dropdown da Caixa 2 aberto, sincronizar
+        // NÃO reconstrói o dropdown por padrão — reconstruir
+        // destruía o foco/teclado de quem digitava nos controles
+        // das 23 telas. Quem realmente precisa reconstruir pede
+        // { rebuildDropdown: true } explicitamente.
         if (docked && activeTopMenu === 'controls' && rebuildDropdown) {
           refreshActiveControlsUi();
         }

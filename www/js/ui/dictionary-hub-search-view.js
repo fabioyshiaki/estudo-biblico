@@ -176,6 +176,10 @@ export function renderDictionaryHubTab(container, opts = {}) {
     state.openGroups = new Set();
     state.visibleByGroup = new Map();
     state.expanded = new Set();
+    // Lote A13b: prévia da busca anterior não vaza para a nova
+    // (mesma chave módulo|palavra mostraria verbete velho).
+    state.previews = new Map();
+    state.previewLoading = new Set();
     render();
     try {
       const matches = await findDictionariesWithTerm(all, term, {
@@ -226,6 +230,9 @@ export function renderDictionaryHubTab(container, opts = {}) {
   }
 
   async function loadPreviews(items) {
+    // Lote A13b: prévia pedida numa busca não redesenha nem grava
+    // por cima da busca seguinte.
+    const seq = runSeq;
     const pending = items.filter((m) => !state.previews.has(previewKey(m))
       && !state.previewLoading.has(previewKey(m)));
     if (!pending.length) return;
@@ -239,16 +246,16 @@ export function renderDictionaryHubTab(container, opts = {}) {
           const entry = await myswordDictionaryAdapter.getEntry(
             match.module.path, match.word
           );
-          state.previews.set(previewKey(match), entry || null);
+          if (seq === runSeq) state.previews.set(previewKey(match), entry || null);
         } catch (err) {
-          state.previews.set(previewKey(match), null);
+          if (seq === runSeq) state.previews.set(previewKey(match), null);
         } finally {
           state.previewLoading.delete(previewKey(match));
         }
       }
     }
     await Promise.all([next(), next(), next()]);
-    if (!destroyed) render();
+    if (!destroyed && seq === runSeq) render();
   }
 
   function matchCard(match) {
@@ -357,7 +364,9 @@ export function renderDictionaryHubTab(container, opts = {}) {
     restoreEvScroll(container, prevScrollTop);
     if (!opts.docked) bindControls(container);
     bindBody(container);
-    if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
+    // Lote A13b: redesenho da lista não reconstrói o dropdown da
+    // Caixa 2 (destruía foco/teclado de quem digitava a busca).
+    if (typeof opts.syncTopControls === 'function') opts.syncTopControls({ rebuildDropdown: false });
   }
 
   function bindBody(root) {

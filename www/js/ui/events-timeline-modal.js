@@ -1,5 +1,5 @@
 import { formatReference } from '../core/canon.js';
-import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
+import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel, createSentinelTracker } from '../core/auto-load-more.js';
 import { appLogger } from '../core/logger.js';
 import { registerMenuCloser } from './menu-coordinator.js';
 import {
@@ -390,6 +390,7 @@ export async function openEventsTimelineModal({
     chartZoom: 1,
     chartCollapsed: savedMem && typeof savedMem.chartCollapsedV2 === 'boolean' ? savedMem.chartCollapsedV2 : true, // rodada 3/6: lista primeiro
     timelineItems: [],
+    timelineVisible: 80, // lote A13b: paginação da lista (rolagem infinita)
     timelineMacroWindow: null,
     rangesLimit: 18,
     loadSeq: 0,
@@ -460,6 +461,9 @@ export async function openEventsTimelineModal({
   const menuHostEl = overlay.querySelector('#ev-menu-host');
 
   let searchDebounce = null;
+  let destroyed = false; // lote A13b: callbacks tardios não tocam tela fechada
+  let timelineReqSeq = 0; // lote A13b: só o pedido mais recente vale
+  const sentinelTracker = createSentinelTracker();
 
   function getSelectedEraMeta() {
     if (!state.selectedEra || state.selectedEra === 'all') return null;
@@ -573,11 +577,17 @@ export async function openEventsTimelineModal({
   }
 
   async function ensureTimelineItemsLoadedForCurrentPeriod() {
+    // Lote A13b: troca rápida de era/busca não deixa a resposta
+    // antiga sobrescrever a lista do filtro novo.
+    const seq = ++timelineReqSeq;
+    const eraAtStart = state.selectedEra;
+    const queryAtStart = state.searchQuery;
     let items = await listEvents({
-      era: state.selectedEra,
-      query: state.searchQuery,
+      era: eraAtStart,
+      query: queryAtStart,
       limit: 1000
     });
+    if (destroyed || seq !== timelineReqSeq) return state.timelineItems;
     if (state.quickFilter === 'long') {
       items = items.filter((it) => (
         Number(it.durationYears) >= 2 ||
@@ -592,6 +602,7 @@ export async function openEventsTimelineModal({
       items = items.slice().reverse();
     }
     state.timelineItems = items;
+    state.timelineVisible = 80;
     return state.timelineItems;
   }
 
@@ -873,7 +884,7 @@ export async function openEventsTimelineModal({
         syncUnifiedTopbar();
         if (searchDebounce) window.clearTimeout(searchDebounce);
         searchDebounce = window.setTimeout(() => {
-          refreshTimelineData({ scrollToTop: true });
+          if (!destroyed) refreshTimelineData({ scrollToTop: true });
         }, 160);
       });
       mSearch?.addEventListener('keydown', (ev) => {
@@ -1107,6 +1118,7 @@ export async function openEventsTimelineModal({
     });
 
     window.requestAnimationFrame(() => {
+      if (destroyed) return;
       const actPick = menuHostEl.querySelector('#ev-menu-period-list .ev-menu-item.is-active');
       if (actPick && typeof actPick.scrollIntoView === 'function') {
         actPick.scrollIntoView({ behavior: 'auto', block: 'nearest' });
@@ -1161,6 +1173,9 @@ export async function openEventsTimelineModal({
   window.addEventListener('keydown', onKeyDown);
 
   activeCleanup = () => {
+    destroyed = true;
+    timelineReqSeq += 1;
+    sentinelTracker.clearAll();
     const activeScroll = bodyEl && (bodyEl.querySelector('#ev-timeline-scroll') || bodyEl.querySelector('.ev-detail-scroll'));
     persistTimelineState({
       scrollTop: activeScroll ? Math.round(activeScroll.scrollTop) : 0
@@ -1490,7 +1505,7 @@ export async function openEventsTimelineModal({
       if (pendingRestoreScroll > 0) {
         const y = pendingRestoreScroll;
         pendingRestoreScroll = 0;
-        window.requestAnimationFrame(() => { detScroll.scrollTop = y; });
+        window.requestAnimationFrame(() => { if (!destroyed) detScroll.scrollTop = y; });
       }
       detScroll.addEventListener('scroll', () => {
         persistTimelineState({ scrollTop: Math.round(detScroll.scrollTop) });
@@ -1613,7 +1628,7 @@ export async function openEventsTimelineModal({
         const activeBar = barsScroll.querySelector('[data-ev-bar-active="1"]');
         if (activeBar && (scrollToActive || !scrollToTop)) {
           window.requestAnimationFrame(() => {
-            centerElementInContainer(barsScroll, activeBar);
+            if (!destroyed) centerElementInContainer(barsScroll, activeBar);
           });
         } else {
           barsScroll.scrollTop = 0;
@@ -1621,11 +1636,25 @@ export async function openEventsTimelineModal({
       }
     }
 
+    // Lote A13b: lista paginada com rolagem infinita — montar até
+    // 1.000 botões de uma vez travava a abertura; o restante entra
+    // conforme rola (sentinela), sem botão "Mostrar mais". Se o
+    // evento ativo está além da página, a página cresce até ele.
+    if (scrollToActive && state.activeEventId > 0) {
+      const activeIdx = items.findIndex(
+        (it) => Number(it.id) === Number(state.activeEventId));
+      if (activeIdx >= state.timelineVisible) {
+        state.timelineVisible = activeIdx + 40;
+      }
+    }
+    const visibleItems = items.slice(0, state.timelineVisible);
+    const remainingItems = items.length - visibleItems.length;
+
     const erasById = new Map(getAllBiblicalEras().map((e) => [e.id, e]));
     const htmlParts = [];
     let lastEra = '';
 
-    for (const item of items) {
+    for (const item of visibleItems) {
       if (item.era !== lastEra) {
         lastEra = item.era;
         const eraMeta = erasById.get(item.era);
@@ -1661,29 +1690,47 @@ export async function openEventsTimelineModal({
       `);
     }
 
-    htmlParts.push(
-      '<div class="ev-source-foot">Fonte: Theographic Bible Metadata (CC BY-SA 4.0) • Cronologia tradicional</div>'
-    );
+    if (remainingItems > 0) {
+      htmlParts.push(buildAutoLoadSentinelHtml({
+        id: 'ev-more-events',
+        text: `Carregando mais eventos (${remainingItems.toLocaleString('pt-BR')} restantes)…`
+      }));
+    } else {
+      htmlParts.push(
+        '<div class="ev-source-foot">Fonte: Theographic Bible Metadata (CC BY-SA 4.0) • Cronologia tradicional</div>'
+      );
+    }
 
+    const prevListScroll = listBox.scrollTop;
     listBox.innerHTML = htmlParts.join('');
+    if (remainingItems > 0) {
+      sentinelTracker.track(bindAutoLoadSentinel(listBox, '#ev-more-events', () => {
+        if (destroyed) return;
+        state.timelineVisible += 80;
+        renderTimelineListItems({ scrollToActive: false, scrollToTop: false });
+      }));
+    }
 
     if (pendingRestoreScroll > 0) {
       const y = pendingRestoreScroll;
       pendingRestoreScroll = 0;
       window.requestAnimationFrame(() => {
-        listBox.scrollTop = y;
+        if (!destroyed) listBox.scrollTop = y;
       });
     } else if (scrollToActive && state.activeEventId > 0) {
       const actEl = listBox.querySelector(`.ev-rail-item[data-ev-open-id="${state.activeEventId}"]`);
       if (actEl) {
         window.requestAnimationFrame(() => {
-          centerElementInContainer(listBox, actEl);
+          if (!destroyed) centerElementInContainer(listBox, actEl);
         });
       } else if (scrollToTop) {
         listBox.scrollTop = 0;
       }
     } else if (scrollToTop) {
       listBox.scrollTop = 0;
+    } else if (prevListScroll > 0) {
+      // Paginação/redesenho sem salto: preserva onde o Fabio estava.
+      listBox.scrollTop = prevListScroll;
     }
   }
 
@@ -1751,7 +1798,7 @@ export async function openEventsTimelineModal({
         syncUnifiedTopbar();
         if (searchDebounce) window.clearTimeout(searchDebounce);
         searchDebounce = window.setTimeout(() => {
-          refreshTimelineData({ scrollToTop: true });
+          if (!destroyed) refreshTimelineData({ scrollToTop: true });
         }, 160);
       });
 
