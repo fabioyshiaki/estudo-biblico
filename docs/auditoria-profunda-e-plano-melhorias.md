@@ -40,7 +40,7 @@
 
 | Ordem | Onda | Lote | Título do Lote | Camadas | Qtde Arq. | Status | Commit |
 |---:|---|---|---|---|---:|---|---|
-| 1 | **Onda 1 (P0)** | **`A1`** | Tela Dividida: eliminar loop 60ms de `resize`, isolar `store.js` e `EXEGESIS_WS_FLAG_KEY` | `state`, `ui` | 3 | `[ ]` | — |
+| 1 | **Onda 1 (P0)** | **`A1`** | Tela Dividida: eliminar loop 60ms de `resize`, isolar `store.js` e `EXEGESIS_WS_FLAG_KEY` | `state`, `ui` | 3 | `[x]` | `179a66a` |
 | 2 | **Onda 1 (P0)** | **`A2`** | Boot & Pré-voo: erro fatal acima do splash, preservar `workspace-state` e eliminar espera fixa de 42s | `state`, `ui` | 4 | `[ ]` | — |
 | 3 | **Onda 1 (P0)** | **`A3`** | Estúdio Visual P0: mover `busca-construcao`/`realia-capitulo`, cancelar corridas ao trocar aba e destravar "Quem comenta" | `ui` | 2 | `[ ]` | — |
 | 4 | **Onda 1 (P0)** | **`A4`** | Editor de Texto P0: consertar 4 integrações quebradas, migração de "Adicionar a estudo", deep-copy e cota `localStorage`→IDB | `adapters`, `ui` | 3 | `[ ]` | — |

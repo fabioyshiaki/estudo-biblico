@@ -26,7 +26,9 @@ import {
   updateLastBibleRef,
   shouldCommentaryFollowBible,
   markCommentarySynced,
-  flushWorkspaceState
+  flushWorkspaceState,
+  setWorkspacePersistenceSuspended,
+  reloadWorkspaceStateFromStorage
 } from './workspace-state.js';
 import {
   initWorkspaceTopbarBridge,
@@ -3204,7 +3206,11 @@ async function bootstrap() {
   // outro aplicativo no meio, o serviço dedicado mantém a verificação
   // rodando em segundo plano e, ao voltar, a imagem continua até concluir
   // (ver preflight.js). Por isso o bootstrap aguarda o pré-voo.
+  let preflightStateRestored = false;
   const capturePreflightState = () => {
+    // A partir daqui a verificação navega por todas as áreas: a
+    // memória de áreas não grava nada até a restauração (lote A2).
+    setWorkspacePersistenceSuspended(true);
     const memSnapshot = new Map();
     try {
       for (let i = 0; i < window.localStorage.length; i += 1) {
@@ -3233,6 +3239,12 @@ async function bootstrap() {
         else window.localStorage.setItem(key, value);
       }
     } catch (err) { /* mantém o estado atual */ }
+    // `mem` em memória está sujo com as telas de teste: recarrega do
+    // snapshot restaurado antes de retomar a gravação, senão o próximo
+    // flush sobrescreve a restauração.
+    reloadWorkspaceStateFromStorage();
+    setWorkspacePersistenceSuspended(false);
+    preflightStateRestored = true;
     // O pré-voo navega por todas as áreas: a passagem do usuário é
     // restaurada ao pausar e ao fim, mesmo se alguma tela a tiver mexido.
     const nowLocation = store.getState();
@@ -3290,6 +3302,12 @@ async function bootstrap() {
     appLogger.warn('PREFLIGHT', 'verificação de abertura', err);
     hideSplash();
   } finally {
+    if (!preflightStateRestored) {
+      // Pré-voo falhou antes de restaurar: descarta a memória suja das
+      // telas de teste e retoma a gravação a partir do disco.
+      reloadWorkspaceStateFromStorage();
+      setWorkspacePersistenceSuspended(false);
+    }
     // Poda as abas criadas pela verificação (a restauração já
     // reabriu a área inicial, que fica como aba atual).
     pruneTabsToSnapshot(tabsBeforePreflight);

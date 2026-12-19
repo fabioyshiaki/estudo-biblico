@@ -298,12 +298,48 @@
 
     function showBootError(title, detail) {
       saveBootLog(title, detail);
+      // Erro fatal nunca fica escondido atrás da imagem de abertura:
+      // a imagem sai na hora e o erro aparece por cima de tudo.
+      var splash = document.getElementById('gb-splash');
+      if (splash) splash.remove();
       const box = document.getElementById('boot-error');
       if (!box) return;
+      var esc = function (s) {
+        return String(s == null ? '' : s)
+          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      };
+      var detailText = String(detail || 'Erro desconhecido');
       box.classList.remove('hidden');
       box.innerHTML =
-        '<strong>' + title + '</strong>' +
-        '<pre>' + String(detail || 'Erro desconhecido') + '</pre>';
+        '<strong>O aplicativo não conseguiu abrir.</strong>' +
+        '<p>' + esc(title) + '. Feche e abra o aplicativo de novo. ' +
+        'Se continuar, copie o detalhe técnico abaixo e envie na conversa.</p>' +
+        '<details><summary>Detalhe técnico</summary><pre>' + esc(detailText) + '</pre></details>' +
+        '<button type="button" id="boot-error-copy">Copiar detalhe técnico</button>' +
+        '<p id="boot-error-copy-status" role="status"></p>';
+      var btn = document.getElementById('boot-error-copy');
+      if (btn) btn.addEventListener('click', function () {
+        var status = document.getElementById('boot-error-copy-status');
+        var done = function (ok) {
+          if (status) status.textContent = ok
+            ? 'Detalhe copiado. É só colar na conversa.'
+            : 'Não foi possível copiar automaticamente. O detalhe continua aqui para ler ou fotografar.';
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(title + '\n' + detailText).then(
+            function () { done(true); }, function () { done(false); });
+        } else {
+          try {
+            var ta = document.createElement('textarea');
+            ta.value = title + '\n' + detailText;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed'; ta.style.opacity = '0';
+            document.body.appendChild(ta); ta.select();
+            var ok = document.execCommand('copy'); ta.remove(); done(ok);
+          } catch (e) { done(false); }
+        }
+      });
     }
 
     window.addEventListener('error', (ev) => {

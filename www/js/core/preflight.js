@@ -56,6 +56,7 @@ import { getLibrarySummary, getLibraryFacets } from '../formats/library-service.
 import { getMaculaStatus } from '../formats/macula-service.js';
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { appLogger } from './logger.js';
+import { sanitizeUserMessage } from './user-facing-error.js';
 
 const STEP_TIMEOUT_MS = 12000;
 const NAV_SETTLE_MS = 450;
@@ -110,6 +111,7 @@ const EBAPP_KEYS = {
  * e resolve ao voltar, sem reiniciar a verificação.
  */
 function createVisibilityClock(onVisibleAgain) {
+  let disposed = false;
   let visible = typeof document === 'undefined'
     || document.visibilityState !== 'hidden';
   let hiddenSince = visible ? null : Date.now();
@@ -118,6 +120,7 @@ function createVisibilityClock(onVisibleAgain) {
   const hiddenMsSoFar = () => totalHiddenMs
     + (hiddenSince === null ? 0 : Date.now() - hiddenSince);
   const setVisible = (next) => {
+    if (disposed) return;
     const wasVisible = visible;
     visible = Boolean(next);
     if (!visible && wasVisible) hiddenSince = Date.now();
@@ -143,11 +146,19 @@ function createVisibilityClock(onVisibleAgain) {
       && window.Capacitor.Plugins.App;
     if (capApp && typeof capApp.addListener === 'function') {
       const maybeHandle = capApp.addListener('appStateChange', (state) => {
+        if (disposed) return;
         setVisible(Boolean(state && state.isActive)
           && document.visibilityState !== 'hidden');
       });
       if (maybeHandle && typeof maybeHandle.then === 'function') {
-        maybeHandle.then((handle) => { appStateHandle = handle; }).catch(() => {});
+        maybeHandle.then((handle) => {
+          // dispose() pode ter rodado antes de o handle chegar.
+          if (disposed) {
+            try { if (handle && handle.remove) handle.remove(); } catch (err) { /* já removido */ }
+            return;
+          }
+          appStateHandle = handle;
+        }).catch(() => {});
       } else {
         appStateHandle = maybeHandle;
       }
@@ -155,19 +166,28 @@ function createVisibilityClock(onVisibleAgain) {
   } catch (err) { /* sem plugin App: visibilitychange basta */ }
   return {
     isVisible: () => visible,
-    waitUntilVisible() {
-      if (visible) return Promise.resolve();
-      return new Promise((resolve) => { waiters.add(resolve); });
+    waitUntilVisible(token) {
+      if (visible || (token && token.cancelled)) return Promise.resolve();
+      return new Promise((resolve) => {
+        waiters.add(resolve);
+        if (token) token.wake = () => { waiters.delete(resolve); resolve(); };
+      });
     },
     // Espera contada só com o aplicativo visível: esconder no meio pausa
     // com o restante guardado; voltar continua de onde parou.
-    async waitActive(ms) {
+    async waitActive(ms, token) {
       let remaining = Math.max(0, Number(ms) || 0);
       while (remaining > 0) {
-        await this.waitUntilVisible();
+        if (token && token.cancelled) return;
+        await this.waitUntilVisible(token);
+        if (token && token.cancelled) return;
         const startedAt = Date.now();
         const hiddenAtStart = hiddenMsSoFar();
-        await new Promise((resolve) => { window.setTimeout(resolve, remaining); });
+        await new Promise((resolve) => {
+          const id = window.setTimeout(resolve, remaining);
+          if (token) { token.timerId = id; token.wake = resolve; }
+        });
+        if (token && token.cancelled) return;
         // Timer suspenso em segundo plano pode disparar assim que volta:
         // desconta todo o tempo oculto antes de decidir que o prazo venceu.
         const activeElapsed = (Date.now() - startedAt)
@@ -177,6 +197,7 @@ function createVisibilityClock(onVisibleAgain) {
       }
     },
     dispose() {
+      disposed = true;
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('pageshow', onPageShow);
@@ -192,12 +213,18 @@ function createVisibilityClock(onVisibleAgain) {
 }
 
 function withActiveTimeout(clock, promise, ms, label) {
-  return Promise.race([
-    Promise.resolve(promise),
-    clock.waitActive(ms).then(() => {
-      throw new Error(`tempo limite (${Math.round(ms / 1000)}s) em ${label}`);
-    })
-  ]);
+  // O timer do prazo é cancelado quando o passo termina antes dele:
+  // sem isso cada passo deixava um timer vivo até o prazo inteiro.
+  const token = { cancelled: false, timerId: 0, wake: null };
+  const timeout = clock.waitActive(ms, token).then(() => {
+    if (token.cancelled) return undefined;
+    throw new Error(`tempo limite (${Math.round(ms / 1000)}s) em ${label}`);
+  });
+  return Promise.race([Promise.resolve(promise), timeout]).finally(() => {
+    token.cancelled = true;
+    if (token.timerId) window.clearTimeout(token.timerId);
+    if (typeof token.wake === 'function') token.wake();
+  });
 }
 
 function friendlyReason(err) {
@@ -205,7 +232,12 @@ function friendlyReason(err) {
   if (!raw) return 'falha sem detalhe';
   if (/no such table|sqlite|sql/i.test(raw)) return 'o arquivo do módulo não tem o formato esperado';
   if (/tempo limite/i.test(raw)) return raw;
-  return raw.length > 180 ? `${raw.slice(0, 180)}…` : raw;
+  // Exceção técnica crua/inglês nunca vai para o relatório: saneador
+  // único do aplicativo, com reserva em pt-BR. Detalhe fica no log.
+  const clean = sanitizeUserMessage(raw, {
+    fallback: 'esta verificação falhou. Tente de novo; se continuar, copie o relatório e envie na conversa.'
+  });
+  return clean.length > 240 ? `${clean.slice(0, 240)}…` : clean;
 }
 
 function setSplashProgress(done, total, label) {

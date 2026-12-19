@@ -39,7 +39,9 @@ export const VALID_WORKSPACES = Object.freeze([
   'sacrifices',
   'gemini_ai',
   'search',
-  'harpa'
+  'harpa',
+  'tools',
+  'exegesis'
 ]);
 
 const DEFAULT_WORKSPACE_DATA = Object.freeze({
@@ -138,11 +140,46 @@ const DEFAULT_WORKSPACE_DATA = Object.freeze({
     numero: 0,
     aba: 'letra',
     scrollTop: 0
-  }
+  },
+  tools: {},
+  exegesis: {}
 });
 
 let saveTimer = null;
 let mem = loadInitialState();
+// Suspensão de persistência durante o pré-voo (lote A2): a verificação
+// navega por todas as áreas e suja `mem`; sem suspender, o flush
+// (imediato ou 180 ms depois) sobrescrevia a memória restaurada do
+// Fabio com a última tela de teste.
+let persistenceSuspended = false;
+
+/**
+ * Suspende/retoma a gravação da memória de áreas.
+ * Entrada: booleano. Saída: nenhuma. Ao suspender, cancela o save
+ * agendado; `mem` continua mudando em memória (as telas de teste
+ * funcionam), só não grava.
+ */
+export function setWorkspacePersistenceSuspended(next) {
+  persistenceSuspended = Boolean(next);
+  if (persistenceSuspended && saveTimer) {
+    window.clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+}
+
+/**
+ * Recarrega `mem` do armazenamento (após restaurar o snapshot do
+ * pré-voo), descartando o estado sujo das telas de teste.
+ * Entrada: nenhuma. Saída: nenhuma. Erro de leitura: volta ao padrão
+ * (loadInitialState já trata), sem exceção para quem chamou.
+ */
+export function reloadWorkspaceStateFromStorage() {
+  if (saveTimer) {
+    window.clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  mem = loadInitialState();
+}
 
 function deepClone(obj) {
   try {
@@ -178,7 +215,8 @@ function loadInitialState() {
 
     for (const key of [
       'scroll', 'commentary', 'dictionary', 'library', 'maps', 'photos',
-      'timeline', 'people', 'visual_studio', 'sacrifices', 'search', 'gemini_ai', 'harpa'
+      'timeline', 'people', 'visual_studio', 'sacrifices', 'search', 'gemini_ai', 'harpa',
+      'tools', 'exegesis'
     ]) {
       base[key] = mergeSection(DEFAULT_WORKSPACE_DATA[key], parsed[key]);
     }
@@ -209,6 +247,7 @@ function loadInitialState() {
 }
 
 export function flushWorkspaceState() {
+  if (persistenceSuspended) return;
   if (saveTimer) {
     window.clearTimeout(saveTimer);
     saveTimer = null;
@@ -221,7 +260,7 @@ export function flushWorkspaceState() {
 }
 
 function scheduleSave() {
-  if (saveTimer) return;
+  if (persistenceSuspended || saveTimer) return;
   saveTimer = window.setTimeout(() => {
     saveTimer = null;
     flushWorkspaceState();

@@ -256,8 +256,21 @@ button {
   color: #ffdada;
   border: 1px solid #a83c3c;
   overflow: auto;
-  z-index: 999;
+  /* Acima da imagem de abertura (#gb-splash: 2147483000): erro fatal
+     de abertura nunca fica escondido atrás dela. */
+  z-index: 2147483600;
   font-size: 13px;
+}
+
+.boot-error button {
+  margin-top: 12px;
+  border: 1px solid #a83c3c;
+  background: transparent;
+  color: #ffdada;
+  border-radius: 999px;
+  padding: 9px 18px;
+  font: inherit;
+  cursor: pointer;
 }
 
 .boot-error pre {
