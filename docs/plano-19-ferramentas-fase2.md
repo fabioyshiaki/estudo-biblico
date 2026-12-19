@@ -37,7 +37,7 @@
 | 8 | **Lote 10** | `N6` | **Alusões e Ecos Lexicais** | Estúdio Visual → `Ecos Lexicais` (+ ⋮ do versículo) | `macula_bible.db`, `LXXMorfologia` | `[x]` | `5b7c3e2` |
 | 9 | **Lote 11** | `N7` | **Radar de Divergência entre Bíblias** | Estúdio Visual → `Radar de Divergência` | 234 Bíblias + `comparison-version-picker` | `[x]` | `6eb874c` |
 | 10 | **Lote 11** | `N10` | **Consistência do Tradutor** | Exegese → `Perfil da Tradução` | `macula_bible.db` + motor de N7 | `[x]` | `8f327f8` |
-| 11 | **Lote 11** | `N8` | **Comentários Lado a Lado** | Estúdio Visual → `Comentários Paralelos` (+ ⋮ Comentários) | 226 Comentários (`mysword-commentary.js`) | `[ ]` | — |
+| 11 | **Lote 11** | `N8` | **Comentários Lado a Lado** | Estúdio Visual → `Comentários Paralelos` (+ ⋮ Comentários) | 226 Comentários (`mysword-commentary.js`) | `[x]` | `6f7dee3` |
 | 12 | **Lote 11** | `N9` | **Busca Unificada nos Dicionários** | Estúdio Visual → `Todos os Dicionários` (+ barra Dicionário) | 158 Dicionários (`dictionary-lookup.js`) | `[ ]` | — |
 | 13 | **Lote 12** | `N11` | **Dossiê Automático de Passagem** | Exegese → `Dossiê da Passagem` (+ ⋮ do versículo) | Bíblia, Xrefs, Notas, Catena, Biblioteca | `[ ]` | — |
 | 14 | **Lote 12** | `N20` | **Mapa de Calor dos Meus Estudos** | Estúdio Visual → `Mapa dos Meus Estudos` | Notas, Marcações, Estudos, Lousa | `[ ]` | — |
