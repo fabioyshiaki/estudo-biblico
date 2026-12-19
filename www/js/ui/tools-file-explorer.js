@@ -685,6 +685,7 @@ export function ensureFileExplorerStyles() {
       justify-content: center;
     }
     /* BARRA INFERIOR DE OPERAÇÕES */
+    .tfm-action-hint { color:var(--text-muted); font-size:13px; align-self:center; }
     .tfm-action-bar {
       display: flex;
       align-items: center;
@@ -1336,7 +1337,7 @@ export function createToolsFileExplorer({
             <select class="tfm-sort-select" data-tfm-sort="${paneId}" aria-label="Ordenar">
               <option value="name" ${pane.sortBy === 'name' ? 'selected' : ''}>Nome</option>
               <option value="date" ${pane.sortBy === 'date' ? 'selected' : ''}>Data</option>
-              <option value="size" ${pane.sortBy === 'size' ? 'selected' : ''}>Tam.</option>
+              <option value="size" ${pane.sortBy === 'size' ? 'selected' : ''}>Tamanho</option>
               <option value="type" ${pane.sortBy === 'type' ? 'selected' : ''}>Tipo</option>
             </select>
             ${(() => {
@@ -1408,19 +1409,16 @@ export function createToolsFileExplorer({
     const selCount = activePane.selected.size;
     const epubSel = getSelectedEpubPaths(activePane);
     const fileSel = getSelectedFilePaths(activePane);
-    const otherLabel = activePaneId === 'left' ? 'Tela 2' : 'Tela 1';
     const disabled = Boolean(busyMessage);
 
-    return `
-      <div class="tfm-action-bar">
-        <div class="tfm-action-group">
-          <button type="button" class="tfm-act-btn" data-tfm-act="select_all" ${disabled ? 'disabled' : ''}>
-            ${selCount > 0 ? `Sel. (${selCount})` : 'Sel. todos'}
-          </button>
-          <button type="button" class="tfm-act-btn" data-tfm-act="mkdir" ${disabled ? 'disabled' : ''}>
-            ${renderUiIcon('plus', { size: 13 })}
-            <span>Pasta</span>
-          </button>
+    // Proposta 7 da auditoria de frontend (Fabio aprovou em 19/12/2026):
+    // ações de seleção só aparecem quando algo está selecionado — sem
+    // botão desativado ocupando a tela e sem "Apagar" vermelho à toa.
+    // Nenhuma função some: selecionar todos, nova pasta e colar (quando
+    // há algo copiado) continuam sempre visíveis.
+    const selectionActions = selCount === 0 ? `
+          <span class="tfm-action-hint">Nenhum arquivo selecionado — toque num arquivo para ver as ações.</span>
+        ` : `
           ${fileSel.length > 0 ? `
             <button type="button" class="tfm-act-btn" data-tfm-act="set_category" ${disabled ? 'disabled' : ''} title="Definir Categoria Pessoal para a Biblioteca">
               Categoria${fileSel.length > 1 ? ` (${fileSel.length})` : ''}
@@ -1431,27 +1429,39 @@ export function createToolsFileExplorer({
               EPUB &rarr; PDF${epubSel.length > 1 ? ` (${epubSel.length})` : ''}
             </button>
           ` : ''}
-          <button type="button" class="tfm-act-btn tfm-act-btn--primary" data-tfm-act="copy_other" ${disabled || selCount === 0 ? 'disabled' : ''}>
-            Copiar &rarr; ${otherLabel}
+          <button type="button" class="tfm-act-btn tfm-act-btn--primary" data-tfm-act="copy_other" ${disabled ? 'disabled' : ''}>
+            Copiar para o outro lado
           </button>
-          <button type="button" class="tfm-act-btn tfm-act-btn--primary" data-tfm-act="move_other" ${disabled || selCount === 0 ? 'disabled' : ''}>
-            Mover &rarr; ${otherLabel}
+          <button type="button" class="tfm-act-btn tfm-act-btn--primary" data-tfm-act="move_other" ${disabled ? 'disabled' : ''}>
+            Mover para o outro lado
           </button>
-        </div>
+          <button type="button" class="tfm-act-btn" data-tfm-act="clip_copy" ${disabled ? 'disabled' : ''}>Copiar</button>
+          <button type="button" class="tfm-act-btn" data-tfm-act="clip_cut" ${disabled ? 'disabled' : ''}>Cortar</button>
+          ${selCount === 1 ? `
+          <button type="button" class="tfm-act-btn" data-tfm-act="rename" ${disabled ? 'disabled' : ''}>Renomear</button>
+          <button type="button" class="tfm-act-btn" data-tfm-act="props" ${disabled ? 'disabled' : ''}>Informações</button>
+          ` : ''}
+          <button type="button" class="tfm-act-btn ${deleteArmed ? 'tfm-act-btn--danger-armed' : 'tfm-act-btn--danger'}" data-tfm-act="delete" ${disabled ? 'disabled' : ''}>
+            ${deleteArmed ? `Confirmar apagar (${selCount})?` : 'Apagar'}
+          </button>
+        `;
 
+    return `
+      <div class="tfm-action-bar">
         <div class="tfm-action-group">
-          <button type="button" class="tfm-act-btn" data-tfm-act="clip_copy" ${disabled || selCount === 0 ? 'disabled' : ''}>Copiar</button>
-          <button type="button" class="tfm-act-btn" data-tfm-act="clip_cut" ${disabled || selCount === 0 ? 'disabled' : ''}>Cortar</button>
+          <button type="button" class="tfm-act-btn" data-tfm-act="select_all" ${disabled ? 'disabled' : ''}>
+            ${selCount > 0 ? `Selecionados (${selCount})` : 'Selecionar todos'}
+          </button>
+          <button type="button" class="tfm-act-btn" data-tfm-act="mkdir" ${disabled ? 'disabled' : ''}>
+            ${renderUiIcon('plus', { size: 13 })}
+            <span>Nova pasta</span>
+          </button>
           ${clipboard ? `
             <button type="button" class="tfm-act-btn tfm-act-btn--primary" data-tfm-act="clip_paste" ${disabled ? 'disabled' : ''}>
               Colar (${clipboard.paths.length})
             </button>
           ` : ''}
-          <button type="button" class="tfm-act-btn" data-tfm-act="rename" ${disabled || selCount !== 1 ? 'disabled' : ''}>Renomear</button>
-          <button type="button" class="tfm-act-btn" data-tfm-act="props" ${disabled || selCount !== 1 ? 'disabled' : ''}>Info</button>
-          <button type="button" class="tfm-act-btn ${deleteArmed ? 'tfm-act-btn--danger-armed' : 'tfm-act-btn--danger'}" data-tfm-act="delete" ${disabled || selCount === 0 ? 'disabled' : ''}>
-            ${deleteArmed ? `Confirmar apagar (${selCount})?` : 'Apagar'}
-          </button>
+          ${selectionActions}
         </div>
       </div>
     `;
