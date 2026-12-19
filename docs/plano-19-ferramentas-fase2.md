@@ -45,7 +45,7 @@
 | 16 | **Lote 13** | `N24` | **Pessoas e Lugares (Onde Passaram)** | Mapas + Pessoas + Estúdio Visual → `Pessoas e Lugares` | `PessoasTheographic`, `Eventos`, `Geografia` | `[x]` | `a752766` |
 | 17 | **Lote 13** | `N21` | **Cronologia Paralela (Reis × Profetas × Impérios)** | Estúdio Visual → `Cronologia Paralela` | `EventosTheographic`, `Pessoas`, `Introducoes` | `[x]` | `990662d` |
 | 18 | **Lote 13** | `N25` | **Realia do Capítulo (Plantas, Animais e Objetos)** | Estúdio Visual → `Realia do Capítulo` (+ ⋮ versículo) | `UBSOpenLicense`, `MoedasFotosMuseus`, Macula | `[x]` | `baa82a7` |
-| 19 | **Lote 14** | `N30` | **Saúde da Biblioteca e Duplicatas Inteligentes** | Biblioteca (menu ⋮ → `Saúde da Biblioteca`) | `library-service.js`, `library-duplicates-dialog.js` | `[ ]` | — |
+| 19 | **Lote 14** | `N30` | **Saúde da Biblioteca e Duplicatas Inteligentes** | Biblioteca (menu ⋮ → `Saúde da Biblioteca`) | `library-service.js`, `library-duplicates-dialog.js` | `[x]` | `b6b9f68` |
 
 ---
 
