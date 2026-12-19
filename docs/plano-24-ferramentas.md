@@ -74,7 +74,7 @@ Todas as novas aplicações devem parecer **parte nativa do Go Bible**, replican
 | 13 | **Lote 4** | `27` | **Genealogia dos Comentários** (reutilização/linhagens) | Estúdio Visual (+ ⋮ do versículo) | Opcional (`GenealogiaComentarios`) | `[x]` | `457525a` |
 | 14 | **Lote 5** | `45` | **Agricultura e Calendário** (roda do ano produtivo) | Estúdio Visual | Sim (`ClimaAgricola`) | `[x]` | `2decb7c` |
 | 15 | **Lote 5** | `43` | **Demografia Estimada** (faixas por período) | Estúdio Visual (+ ficha do lugar em Mapas) | Não (reusa `OcupacaoArqueologica`) | `[x]` | `88aa1f8` |
-| 16 | **Lote 5** | `46` | **Dinheiro e Poder de Compra** (moedas e salários) | Estúdio Visual (+ toque em valor) | Opcional (`EconomiaBiblica` ou `MoedasFotosMuseus`) | `[ ]` | — |
+| 16 | **Lote 5** | `46` | **Dinheiro e Poder de Compra** (moedas e salários) | Estúdio Visual (+ toque em valor) | Opcional (`EconomiaBiblica` ou `MoedasFotosMuseus`) | `[x]` | `2a52687` |
 | 17 | **Lote 5** | `44` | **Casa e Cotidiano** (planta clicável + museu CC0) | Estúdio Visual | Sim (`CasaCotidiano`) | `[ ]` | — |
 | 18 | **Lote 5** | `48` | **Templo em Camadas** (Salomão/pós-exílio/Herodes/atual) | Estúdio Visual (+ Mapas) | Sim (`TemploCamadas`) | `[ ]` | — |
 | 19 | **Lote 6** | `34+35` | **Viagem e Alcance** (única fusão: dia a dia + isócronas) | Mapas e Atlas | Sim (`ElevacaoBiblica`) | `[ ]` | — |
