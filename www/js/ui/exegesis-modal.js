@@ -255,13 +255,18 @@ function ensureExegesisV4LayoutStyles() {
       font-family: var(--font-ui, system-ui, sans-serif);
     }
     .exg-menu-sec {
-      padding: 8px 14px 4px;
-      font-size: 11px;
+      padding: 10px 14px 4px;
+      font-size: 12px;
       font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
       color: var(--text-muted, #5a616a);
     }
+    .exg-menu-search { padding: 8px 12px 4px; position: sticky; top: 0;
+      background: var(--bg-elevated, var(--bg-surface, #fbf9f4)); z-index: 1; }
+    .exg-menu-search input { width: 100%; box-sizing: border-box; min-height: 44px;
+      border: 1px solid var(--border, rgba(31,35,40,.18)); border-radius: 999px;
+      padding: 8px 14px; font: inherit; font-size: 14px;
+      background: var(--bg-app, #f5f1e8); color: var(--text-main, #1f2328); }
+    .exg-menu-empty { padding: 14px; color: var(--text-muted, #5a616a); font-size: 13px; }
     .exg-menu-sep {
       height: 1px;
       background: var(--border, rgba(31, 35, 40, 0.12));
@@ -661,27 +666,65 @@ export function openExegesisModal({
     // elas: versículo muda só pela 2ª caixa nas três do Texto Original
     // e as opções de Notas/Estudo também moram na 2ª caixa (pedidos
     // do Fabio em 17/12/2026).
+    // Rodada 2, proposta 2 (Fabio aprovou em 19/12/2026): as 22
+    // aplicações agrupadas (Recentes, Texto e língua, Análise, Escrita),
+    // com busca pelo nome. Nenhuma aplicação some; a caixa do topo é a mesma.
+    const GROUPS = [
+      ['Texto e língua', ['macula', 'fontes-originais', 'renderizacoes', 'frase-discurso', 'construcoes-gramaticais', 'conectivos', 'sintaxe-pontuacao', 'raizes-jogos', 'tempos-aspecto', 'biografia-palavra']],
+      ['Análise', ['variantes-versoes', 'variantes-impacto', 'historia-leitura', 'leitor-manuscrito', 'perguntas-traducao', 'at-lxx-nt', 'perfil-traducao', 'dossie-passagem', 'referencias']],
+      ['Escrita', ['notes', 'study', 'lousa-caneta']]
+    ];
+    let recents = [];
+    try { recents = JSON.parse(window.localStorage.getItem('gobible_estudo_recentes_v1') || '[]'); } catch (e) { recents = []; }
+    recents = (Array.isArray(recents) ? recents : []).filter((id) => RESOURCE_TABS.some((t) => t.id === id)).slice(0, 2);
+    const itemHtml = (t) => `
+            <button type="button" class="exg-menu-item${exgState.activeResource === t.id ? ' is-active' : ''}" data-exg-pick-res="${t.id}" data-exg-label="${escapeHtml(t.label.toLowerCase())}">
+              <span>${escapeHtml(t.label)}</span>
+              <span class="exg-menu-badge">${escapeHtml(hints[t.id] || '')} ›</span>
+            </button>`;
+    const groupHtml = (title, ids) => `
+        <div class="exg-menu-group" data-exg-group="${escapeHtml(title)}">
+          <div class="exg-menu-sec">${escapeHtml(title)}</div>
+          ${ids.map((id) => RESOURCE_TABS.find((t) => t.id === id)).filter(Boolean).map(itemHtml).join('')}
+        </div>`;
     menuHostEl.innerHTML = `
       <div class="exg-menu-backdrop" id="exg-menu-bg"></div>
       <div class="exg-menu-panel" style="top:${topPx}px;left:${leftPx}px;">
-        <div class="exg-menu-sec">Aplicações no Estudo</div>
-        ${RESOURCE_TABS.map((t) => {
-          const isAct = exgState.activeResource === t.id;
-          return `
-            <button type="button" class="exg-menu-item${isAct ? ' is-active' : ''}" data-exg-pick-res="${t.id}">
-              <span>${escapeHtml(t.label)}</span>
-              <span class="exg-menu-badge">${escapeHtml(hints[t.id] || '')}</span>
-            </button>
-          `;
-        }).join('')}
+        <div class="exg-menu-search"><input type="search" id="exg-menu-search" placeholder="Buscar aplicação…" aria-label="Buscar aplicação no Estudo"></div>
+        ${recents.length ? groupHtml('Recentes', recents) : ''}
+        ${GROUPS.map(([title, ids]) => groupHtml(title, ids)).join('')}
+        <div class="exg-menu-empty" id="exg-menu-empty" hidden>Nenhuma aplicação com esse nome.</div>
       </div>
     `;
 
     menuHostEl.querySelector('#exg-menu-bg')?.addEventListener('click', closeDropdowns);
+    const searchEl = menuHostEl.querySelector('#exg-menu-search');
+    searchEl?.addEventListener('input', () => {
+      const q = searchEl.value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      let visible = 0;
+      menuHostEl.querySelectorAll('.exg-menu-group').forEach((group) => {
+        let groupVisible = 0;
+        group.querySelectorAll('[data-exg-pick-res]').forEach((btn) => {
+          const label = (btn.getAttribute('data-exg-label') || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+          const show = !q || label.includes(q);
+          btn.style.display = show ? '' : 'none';
+          if (show) groupVisible += 1;
+        });
+        group.style.display = groupVisible ? '' : 'none';
+        visible += groupVisible;
+      });
+      const emptyEl = menuHostEl.querySelector('#exg-menu-empty');
+      if (emptyEl) emptyEl.hidden = visible > 0;
+    });
 
     menuHostEl.querySelectorAll('[data-exg-pick-res]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        selectPrimaryResource(btn.getAttribute('data-exg-pick-res') || 'macula');
+        const id = btn.getAttribute('data-exg-pick-res') || 'macula';
+        try {
+          const next = [id, ...recents.filter((r) => r !== id)].slice(0, 2);
+          window.localStorage.setItem('gobible_estudo_recentes_v1', JSON.stringify(next));
+        } catch (e) { /* recentes são só conveniência */ }
+        selectPrimaryResource(id);
       });
     });
   }
