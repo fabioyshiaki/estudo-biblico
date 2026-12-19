@@ -391,15 +391,23 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
       });
       return;
     }
-    const cifra = await loadHarpaCifra(hymn.n).catch(() => null);
+    const cifra = await loadHarpaCifra(hymn.n, hymn.titulo).catch(() => null);
     if (destroyed || mySeq !== seq) return;
     if (!cifra || !cifra.html) {
+      const diagCifra = (cifra && cifra.diag) || {};
+      const vizinhos = (diagCifra.neighbors || [])
+        .map((v) => esc(v.title)).join('<br>');
       tabBody.innerHTML = `
         <section class="harpa-card">
           <div class="harpa-card-title">Sem cifra deste hino no arquivo</div>
           <p class="harpa-muted">O arquivo de cifras foi encontrado no tablet (${esc(path.split('/').pop() || path)}),
-          mas não traz o hino ${hymn.n} (ou ele está em formato que o aplicativo não conseguiu ler).</p>
+          mas não achei a cifra do hino ${hymn.n} nele. O que procurei:</p>
+          <p class="harpa-muted">${(diagCifra.searched || []).map((f) => esc(f)).join('<br>') || '—'}</p>
+          ${diagCifra.journal ? `<p class="harpa-muted">No arquivo, este hino está como “${esc(diagCifra.journal.title)}”.</p>` : ''}
+          ${vizinhos ? `<p class="harpa-muted">Hinos vizinhos que o arquivo traz:<br>${vizinhos}</p>` : ''}
           ${cifra && cifra.error ? `<p class="harpa-muted">Motivo: ${esc(cifra.error)}</p>` : ''}
+          <p class="harpa-muted">Se a cifra deste hino existe em outro arquivo, me mande uma captura
+          desta tela que eu ajusto a busca pelo formato dele.</p>
         </section>`;
       return;
     }

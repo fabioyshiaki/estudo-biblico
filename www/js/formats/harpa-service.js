@@ -272,6 +272,83 @@ async function ensureCifradaAuthorized(path) {
 }
 
 let cifraNumerosCache = null;
+let cifraJournalIndexCache = null;
+let cifraDataSchemaCache = null;
+
+function quoteIdent(name) {
+  return '"' + String(name || '').replace(/"/g, '""') + '"';
+}
+
+/** Número no começo do título ("2. SAUDOSA..." -> 2; "002" -> 2). */
+function hymnNumberFromTitle(title) {
+  const m = String(title || '').match(/^\s*0*(\d{1,3})\s*(?:[.\-–—:)]|\s|$)/);
+  return m ? Number(m[1]) : 0;
+}
+
+function hymnNameFromTitle(title) {
+  return foldText(String(title || '').replace(/^\s*0*\d{1,3}\s*[.\-–—:)]?\s*/, '')).trim();
+}
+
+/**
+ * Índice da tabela `journal` (id + título de cada linha, uma consulta
+ * só). No arquivo real do Fabio (19/12/2026) o título é
+ * "1. CHUVAS DE GRAÇA" e há 641 linhas para 640 hinos — o id pode
+ * estar deslocado (journalFTS mostra docid 2 para o hino 1), então
+ * quem manda é o número/nome no título, nunca o id sozinho.
+ */
+async function loadCifraJournalIndex(path) {
+  if (cifraJournalIndexCache && cifraJournalIndexCache.path === path) {
+    return cifraJournalIndexCache.rows;
+  }
+  const res = await nativeBridge.queryModule(path, 'SELECT id, title FROM journal', []);
+  const rows = (res && Array.isArray(res.rows) ? res.rows : []).map((row) => {
+    const title = String(rowField(row, 'title') || '');
+    return {
+      id: rowField(row, 'id'),
+      title,
+      numero: hymnNumberFromTitle(title),
+      nome: hymnNameFromTitle(title)
+    };
+  });
+  cifraJournalIndexCache = { path, rows };
+  return rows;
+}
+
+/** Colunas reais da tabela `data` (varia conforme o conversor). */
+async function loadCifraDataSchema(path) {
+  if (cifraDataSchemaCache && cifraDataSchemaCache.path === path) {
+    return cifraDataSchemaCache.cols;
+  }
+  let cols = [];
+  try {
+    const res = await nativeBridge.queryModule(path, 'PRAGMA table_info("data")', []);
+    cols = (res && Array.isArray(res.rows) ? res.rows : [])
+      .map((row) => String(rowField(row, 'name') || ''))
+      .filter(Boolean);
+  } catch (err) { cols = []; }
+  cifraDataSchemaCache = { path, cols };
+  return cols;
+}
+
+function cifraContentKind(raw) {
+  const text = String(raw || '');
+  if (!text.trim()) return 'vazio';
+  if (/^\[BLOB\b/i.test(text.trim())) return 'imagem';
+  if (/<img\b/i.test(text)) return 'imagem-html';
+  if (/\[[A-G][#b]?(?:m|maj|min|dim|aug|sus|add)?\d*(?:\/[A-G][#b]?)?\]/.test(text)) return 'cifra-texto';
+  if (/<(?:p|br|div|span|b|strong|i|em)\b/i.test(text)) return 'html';
+  if (text.trim().length > 1000 && !/\s/.test(text.trim().slice(0, 200))) return 'imagem';
+  return 'texto';
+}
+
+/** Números de imagem citados no HTML (src='2.jpg' -> 2). */
+function imgNumbersInHtml(raw) {
+  const nums = [];
+  const re = /<img\b[^>]*\bsrc\s*=\s*['"]?[^'">]*?0*(\d{1,3})\.(?:jpe?g|png|gif|webp)\b/gi;
+  let m;
+  while ((m = re.exec(String(raw || ''))) !== null) nums.push(Number(m[1]));
+  return nums;
+}
 
 /** Números de hino presentes no arquivo de cifras (para o selo da lista). */
 export async function loadHarpaCifraNumeros() {
@@ -279,51 +356,196 @@ export async function loadHarpaCifraNumeros() {
   const path = await findHarpaCifradaPath();
   if (!path) return null;
   await ensureCifradaAuthorized(path);
-  const res = await nativeBridge.queryModule(path, 'SELECT id, title FROM journal', []);
-  const rows = res && Array.isArray(res.rows) ? res.rows : [];
   const numeros = new Set();
-  for (const row of rows) {
-    const raw = String(rowField(row, 'title') || rowField(row, 'id') || '');
-    const m = raw.match(/^\s*(\d{1,3})\b/);
-    if (m) numeros.add(Number(m[1]));
-  }
+  const journal = await loadCifraJournalIndex(path).catch(() => []);
+  for (const row of journal) if (row.numero) numeros.add(row.numero);
+  // Imagens guardadas pelo nome na tabela data (ex.: id "2.jpg").
+  try {
+    const cols = await loadCifraDataSchema(path);
+    const idCol = cols.find((c) => /^(id|name|filename|file|path|src)$/i.test(c));
+    if (idCol) {
+      const res = await nativeBridge.queryModule(
+        path, `SELECT ${quoteIdent(idCol)} AS v FROM "data"`, []
+      );
+      for (const row of (res && Array.isArray(res.rows) ? res.rows : [])) {
+        const m = String(rowField(row, 'v') || '').match(/(?:^|\/)0*(\d{1,3})\.(?:jpe?g|png|gif|webp)$/i);
+        if (m) numeros.add(Number(m[1]));
+      }
+    }
+  } catch (err) { /* selo fica só pelo journal */ }
   cifraNumerosCache = numeros;
   return numeros;
 }
 
-export async function loadHarpaCifra(numero) {
+/**
+ * Cifra de um hino, busca robusta (Fabio, 19/12/2026, hino 2:
+ * "Sem cifra deste hino no arquivo" com o arquivo presente).
+ * A busca antiga só tentava id/título exatos ("002"/"2"), mas no
+ * arquivo real o título é "2. SAUDOSA LEMBRANÇA", o id pode estar
+ * deslocado e a página/imagem da cifra mora na tabela `data`
+ * (HTML terminando em <img src='2.jpg'/>). Agora, nesta ordem:
+ * 1) journal pelo número no título, depois pelo nome do hino, depois
+ *    id igual/deslocado somente se o título confirmar o hino;
+ * 2) data pela imagem citada no conteúdo ('2.jpg'/'002.jpg'), pelo
+ *    id/nome do arquivo e por título/relativeorder confirmados;
+ * 3) se nada servir, devolve diagnóstico (o que foi procurado e os
+ *    títulos vizinhos achados) para a tela mostrar — nunca inventa
+ *    cifra e nunca mostra a letra pura como se fosse cifra.
+ */
+export async function loadHarpaCifra(numero, titulo = '') {
   const n = Number(numero) || 0;
   const path = await findHarpaCifradaPath();
   if (!path) return null;
+  const diag = { searched: [], neighbors: [], journal: null };
   let registerError = '';
   try {
     await ensureCifradaAuthorized(path);
   } catch (err) {
     registerError = err && err.message ? err.message : String(err || '');
   }
-  const candidates = [pad3(n), String(n)];
-  for (const id of candidates) {
+  const nomeAlvo = foldText(titulo).trim();
+  const finish = (raw, origem) => {
+    const formatted = formatMySwordDictionaryData(raw);
+    return { html: formatted.html, modulePath: path, origem, diag };
+  };
+
+  // 1) journal: número no título manda; nome confirma; id só com título.
+  let journal = [];
+  let journalHtmlFallback = '';
+  try {
+    journal = await loadCifraJournalIndex(path);
+  } catch (err) {
+    if (!registerError && err && err.message) registerError = err.message;
+  }
+  diag.searched.push(`tabela journal (${journal.length} linhas) pelo título "${n}." e pelo nome do hino`);
+  for (const vizinho of [n - 1, n + 1]) {
+    const hit = journal.find((r) => r.numero === vizinho);
+    if (hit) diag.neighbors.push({ n: vizinho, title: hit.title });
+  }
+  let journalRow = journal.find((r) => r.numero === n) || null;
+  if (!journalRow && nomeAlvo) {
+    journalRow = journal.find((r) => r.nome && (r.nome === nomeAlvo || r.nome.includes(nomeAlvo))) || null;
+  }
+  if (!journalRow) {
+    journalRow = journal.find((r) =>
+      [n, n + 1, n - 1].includes(Number(r.id)) && r.numero === n) || null;
+  }
+  if (journalRow) {
+    diag.journal = { id: journalRow.id, title: journalRow.title };
     try {
       const res = await nativeBridge.queryModule(
-        path,
-        'SELECT id, title, content FROM journal WHERE id = ? OR title = ? LIMIT 1',
-        [id, id]
+        path, 'SELECT id, title, content FROM journal WHERE id = ? LIMIT 1', [journalRow.id]
       );
       const rows = res && Array.isArray(res.rows) ? res.rows : [];
-      if (rows.length) {
-        const raw = String(rowField(rows[0], 'content') || '');
-        if (raw.trim()) {
-          const formatted = formatMySwordDictionaryData(raw);
-          return { html: formatted.html, modulePath: path };
-        }
+      const raw = rows.length ? String(rowField(rows[0], 'content') || '') : '';
+      const kind = cifraContentKind(raw);
+      if (kind === 'imagem-html' || kind === 'cifra-texto') {
+        return finish(raw, 'journal');
+      }
+      if (kind === 'html') journalHtmlFallback = raw;
+      if (kind === 'imagem') return finish(`<p><img src='${n}.jpg'/></p>`, 'journal-imagem');
+      if (kind === 'texto') {
+        diag.searched.push('o journal traz só a letra deste hino, sem cifra nem imagem — procurei a cifra na tabela data');
       }
     } catch (err) {
-      // Tabela/formato diferente do esperado: tenta o próximo id e,
-      // no fim, a tela mostra o aviso honesto com o arquivo nomeado.
       if (!registerError && err && err.message) registerError = err.message;
     }
   }
-  return { html: '', modulePath: path, error: registerError };
+
+  // 2) data: página/imagem da cifra.
+  const cols = await loadCifraDataSchema(path).catch(() => []);
+  const col = (names) => cols.find((c) => names.includes(c.toLowerCase())) || '';
+  const contentCol = col(['content', 'conteudo', 'data', 'html', 'texto']);
+  const idCol = col(['id', 'name', 'filename', 'file', 'file_name', 'path', 'src', 'nome', 'arquivo']);
+  const titleCol = col(['title', 'titulo']);
+  const orderCol = col(['relativeorder', 'relative_order', 'ordem', 'position', 'posicao']);
+  diag.searched.push(
+    `tabela data (colunas: ${cols.join(', ') || 'não lidas'}) pela imagem "${n}.jpg"/"${pad3(n)}.jpg" no conteúdo, pelo nome do arquivo e pela ordem/título`
+  );
+  const acceptDataRaw = (raw, matchedBy) => {
+    const kind = cifraContentKind(raw);
+    if (kind === 'vazio') return null;
+    const imgNums = imgNumbersInHtml(raw);
+    // Página que cita imagem de outro hino não é a cifra deste.
+    if (imgNums.length && !imgNums.includes(n)) return null;
+    if (kind === 'imagem') return finish(`<p><img src='${n}.jpg'/></p>`, matchedBy);
+    if (kind === 'imagem-html' || kind === 'cifra-texto' || kind === 'html') {
+      return finish(raw, matchedBy);
+    }
+    return null;
+  };
+  if (contentCol) {
+    const qContent = quoteIdent(contentCol);
+    const selectCols = [idCol, titleCol, orderCol, contentCol].filter(Boolean)
+      .map(quoteIdent).join(', ');
+    const tryDataQuery = async (where, params, matchedBy, requireImg = false) => {
+      try {
+        const res = await nativeBridge.queryModule(
+          path, `SELECT ${selectCols} FROM "data" WHERE ${where} LIMIT 5`, params
+        );
+        for (const row of (res && Array.isArray(res.rows) ? res.rows : [])) {
+          const rawRow = String(rowField(row, contentCol) || '');
+          if (requireImg && !imgNumbersInHtml(rawRow).includes(n)) continue;
+          const hit = acceptDataRaw(rawRow, matchedBy);
+          if (hit) return hit;
+        }
+      } catch (err) {
+        if (!registerError && err && err.message) registerError = err.message;
+      }
+      return null;
+    };
+
+    // 2a) imagem citada no conteúdo da página (src='2.jpg' etc.).
+    const likePatterns = [];
+    for (const base of [`${n}.jpg`, `${pad3(n)}.jpg`, `${n}.jpeg`, `${pad3(n)}.jpeg`, `${n}.png`, `${pad3(n)}.png`]) {
+      likePatterns.push(`%'${base}'%`, `%"${base}"%`, `%/${base}'%`, `%/${base}"%`, `%= ${base}%`, `%=${base}%`);
+    }
+    let hit = await tryDataQuery(
+      likePatterns.map(() => `${qContent} LIKE ?`).join(' OR '),
+      likePatterns,
+      'data-imagem-no-conteudo'
+    );
+    if (hit) return hit;
+
+    // 2b) linha da imagem pelo nome/id do arquivo.
+    if (idCol) {
+      const names = [`${n}.jpg`, `${pad3(n)}.jpg`, `${n}.jpeg`, `${pad3(n)}.jpeg`,
+        `${n}.png`, `${pad3(n)}.png`, String(n), pad3(n)];
+      hit = await tryDataQuery(
+        `${quoteIdent(idCol)} IN (${names.map(() => '?').join(', ')}) COLLATE NOCASE`,
+        names,
+        'data-nome-do-arquivo'
+      );
+      if (hit) return hit;
+    }
+
+    // 2c) título da página começando com o número ou com o nome.
+    if (titleCol) {
+      const patterns = [`${n}.%`, `${n} %`, `${pad3(n)}%`];
+      if (titulo) patterns.push(`%${titulo}%`);
+      hit = await tryDataQuery(
+        patterns.map(() => `${quoteIdent(titleCol)} LIKE ?`).join(' OR '),
+        patterns,
+        'data-titulo'
+      );
+      if (hit) return hit;
+    }
+
+    // 2d) ordem da página, só aceitando se a página confirmar o hino
+    // (imagem citada é a deste hino — acceptDataRaw já barra outra).
+    if (orderCol) {
+      hit = await tryDataQuery(
+        `${quoteIdent(orderCol)} IN (?, ?, ?)`,
+        [n, n + 1, n - 1],
+        'data-ordem',
+        true
+      );
+      if (hit) return hit;
+    }
+  }
+
+  if (journalHtmlFallback) return finish(journalHtmlFallback, 'journal-html');
+  return { html: '', modulePath: path, error: registerError, diag };
 }
 
 /* ------------------------------------------------------------------ */
