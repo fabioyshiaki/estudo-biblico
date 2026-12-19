@@ -68,7 +68,7 @@ Todas as novas aplicações devem parecer **parte nativa do Go Bible**, replican
 | 7 | **Lote 2** | `22` | **Mapa de Argumento** (progressão do livro + roteiro) | Estúdio Visual | Não | `[x]` | `2e6d96f` |
 | 8 | **Lote 3** | `6` | **Variantes e Impacto** (ranking exegético) | Exegese (+ ⋮ do versículo) | Não | `[x]` | `31eb213` |
 | 9 | **Lote 3** | `9` | **Biografia da Palavra** (controlada por ocorrências) | Exegese (+ Texto Original → palavra) | Não | `[x]` | `3483a6d` |
-| 10 | **Lote 3** | `23` | **Perguntas de Tradução** (evidência primeiro + Estudo) | Exegese (+ ⋮ do versículo) | Não | `[ ]` | — |
+| 10 | **Lote 3** | `23` | **Perguntas de Tradução** (evidência primeiro + Estudo) | Exegese (+ ⋮ do versículo) | Não | `[x]` | `ef0ed34` |
 | 11 | **Lote 4** | `24` | **Rede da Catena** (patrística × versículo × século) | Estúdio Visual (+ ⋮ do versículo) | Não | `[ ]` | — |
 | 12 | **Lote 4** | `32` | **Rede de Pessoas** (pessoas, eventos e caminhos) | Pessoas e Genealogia (+ Estúdio Visual) | Não | `[ ]` | — |
 | 13 | **Lote 4** | `27` | **Genealogia dos Comentários** (reutilização/linhagens) | Estúdio Visual (+ ⋮ do versículo) | Opcional (`GenealogiaComentarios`) | `[ ]` | — |
