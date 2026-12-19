@@ -52,6 +52,8 @@ import { registerMenuCloser } from './menu-coordinator.js';
 import { getPdfReviewedBadge } from '../formats/library-pdf-ocr-service.js';
 import { createLibraryBookActionsDialog } from './library-book-actions-dialog.js';
 import { createLibraryNavDropdown } from './library-nav-dropdown.js';
+import { createLibraryFilterPopover } from './library-filter-popover.js';
+import { createLibraryShelfRenderer } from './library-shelf-renderer.js';
 
 const PAGE_SIZE = 80;
 const UI_REV = 6;
@@ -529,18 +531,18 @@ export async function openLibraryModal({
     getTriggerLabel,
     getTabSubtitle,
     syncLibraryTabEntry,
-    getFilterBoxLabel,
-    hasActiveSecondaryFilter,
-    hasAnyFilterChip,
-    disconnectCoverObserver,
-    disconnectInfiniteObserver,
+    getFilterBoxLabel: (...args) => getFilterBoxLabel(...args),
+    hasActiveSecondaryFilter: (...args) => hasActiveSecondaryFilter(...args),
+    hasAnyFilterChip: (...args) => hasAnyFilterChip(...args),
+    disconnectCoverObserver: (...args) => disconnectCoverObserver(...args),
+    disconnectInfiniteObserver: (...args) => disconnectInfiniteObserver(...args),
     captureNavScrollPositions,
     closeMenus,
     closeDialog,
     toggleSearchBar,
     closeActiveReader,
-    maybeTriggerInfiniteLoad,
-    refreshSingleCoverInShelfDom,
+    maybeTriggerInfiniteLoad: (...args) => maybeTriggerInfiniteLoad(...args),
+    refreshSingleCoverInShelfDom: (...args) => refreshSingleCoverInShelfDom(...args),
     openCoversManagerFromMenu,
     suspendLibrary,
     resumeLibrary,
@@ -550,18 +552,18 @@ export async function openLibraryModal({
     openCreateGroupModal,
     openManageGroupModal,
     openEditBookModal,
-    renderFilterPopover,
-    toggleFilterPopover,
-    hydrateCoverTarget,
-    attachLazyCovers,
-    attachInfiniteSentinel,
-    buildQuickActionsHtml,
-    buildSelectionBarHtml,
-    syncSelectionBarDom,
-    buildGridTileHtml,
-    buildShelfCardHtml,
-    appendBooksToShelfDom,
-    renderShelfContent,
+    renderFilterPopover: (...args) => renderFilterPopover(...args),
+    toggleFilterPopover: (...args) => toggleFilterPopover(...args),
+    hydrateCoverTarget: (...args) => hydrateCoverTarget(...args),
+    attachLazyCovers: (...args) => attachLazyCovers(...args),
+    attachInfiniteSentinel: (...args) => attachInfiniteSentinel(...args),
+    buildQuickActionsHtml: (...args) => buildQuickActionsHtml(...args),
+    buildSelectionBarHtml: (...args) => buildSelectionBarHtml(...args),
+    syncSelectionBarDom: (...args) => syncSelectionBarDom(...args),
+    buildGridTileHtml: (...args) => buildGridTileHtml(...args),
+    buildShelfCardHtml: (...args) => buildShelfCardHtml(...args),
+    appendBooksToShelfDom: (...args) => appendBooksToShelfDom(...args),
+    renderShelfContent: (...args) => renderShelfContent(...args),
     loadBooks,
     refreshAll,
     openBookInReader,
@@ -611,6 +613,11 @@ export async function openLibraryModal({
   const { getLibraryReaderPlugin, callBookAction, bookActionLossWarningsHtml, renderBookActionDialogShell, openBookActionDialog, openBookQuickMenu } = libraryBookActionsDialog;
   const libraryNavDropdown = createLibraryNavDropdown(libraryHost);
   const { getMenuAnchorTop, isGroupExpanded, toggleGroupExpansion, loadFacetsForNavSection, selectNavSection, buildPersonalTreeRowsHtml, buildNavRightRowsHtml, updateNavRightListOnly, renderNavDropdown, toggleNavDropdown } = libraryNavDropdown;
+
+  const libraryFilterPopover = createLibraryFilterPopover(libraryHost);
+  const { getFilterBoxLabel, hasActiveSecondaryFilter, hasAnyFilterChip, renderFilterPopover, toggleFilterPopover } = libraryFilterPopover;
+  const libraryShelfRenderer = createLibraryShelfRenderer(libraryHost);
+  const { disconnectCoverObserver, disconnectInfiniteObserver, maybeTriggerInfiniteLoad, refreshSingleCoverInShelfDom, hydrateCoverTarget, attachLazyCovers, attachInfiniteSentinel, buildQuickActionsHtml, buildSelectionBarHtml, syncSelectionBarDom, buildGridTileHtml, buildShelfCardHtml, appendBooksToShelfDom, renderShelfContent } = libraryShelfRenderer;
 
   function persistState(extra = {}) {
     const liveScroll = (!suspended && shelfScrollEl)
@@ -713,63 +720,6 @@ export async function openLibraryModal({
     });
   }
 
-  function getFilterBoxLabel() {
-    const viewMap = { shelf: 'Estante', grid: 'Grade', list: 'Lista' };
-    const viewLbl = viewMap[state.viewMode] || 'Estante';
-    if (state.query.trim()) {
-      return `Busca: "${state.query.trim()}" • ${viewLbl}`;
-    }
-    const tags = [];
-    if (state.format !== 'all') tags.push(state.format.toUpperCase());
-    if (state.tab === 'reading') tags.push('Lendo');
-    else if (state.tab === 'pinned') tags.push('Fixados');
-    else if (state.tab === 'uncategorized') tags.push('Sem Pessoal');
-    const extra = tags.length ? ` (${tags.join(', ')})` : '';
-    return `Filtros${extra} • ${viewLbl}`;
-  }
-
-  function hasActiveSecondaryFilter() {
-    return (
-      Boolean(state.query.trim()) ||
-      state.format !== 'all' ||
-      state.sortBy !== 'shelf' ||
-      state.tab === 'reading' ||
-      state.tab === 'pinned' ||
-      state.tab === 'uncategorized'
-    );
-  }
-
-  function hasAnyFilterChip() {
-    return Boolean(
-      state.categoryPath ||
-      state.titleFilter ||
-      state.author ||
-      state.bookGenre ||
-      state.subject ||
-      state.publisher ||
-      state.year !== 0 ||
-      state.folderPath ||
-      state.rating > 0 ||
-      state.tab !== 'all' ||
-      state.format !== 'all' ||
-      state.query.trim()
-    );
-  }
-
-  function disconnectCoverObserver() {
-    if (coverObserver) {
-      try { coverObserver.disconnect(); } catch (err) {}
-      coverObserver = null;
-    }
-  }
-
-  function disconnectInfiniteObserver() {
-    if (infiniteObserver) {
-      try { infiniteObserver.disconnect(); } catch (err) {}
-      infiniteObserver = null;
-    }
-  }
-
   function captureNavScrollPositions() {
     if (!menuHostEl) return;
     const leftEl = menuHostEl.querySelector('#lib-dd-left-col');
@@ -843,39 +793,6 @@ export async function openLibraryModal({
     if (typeof readerClosedCallback === 'function') {
       try { readerClosedCallback(); } catch (err) { /* noop */ }
     }
-  }
-
-  function maybeTriggerInfiniteLoad() {
-    if (destroyed || suspended || state.loadingBooks || state.activeReaderBook || !shelfScrollEl) return;
-    if (state.books.length >= state.totalBooksMatched) return;
-    const distBottom = shelfScrollEl.scrollHeight - (shelfScrollEl.scrollTop + shelfScrollEl.clientHeight);
-    if (distBottom < 560) {
-      loadBooks({ append: true, resetScroll: false });
-    }
-  }
-
-  function refreshSingleCoverInShelfDom(bookId, newCoverPath) {
-    const idx = state.books.findIndex((b) => b && b.id === bookId);
-    if (idx < 0) return;
-    const book = state.books[idx];
-    book.coverPath = String(newCoverPath || '');
-    invalidateBookCoverCache(book.path);
-
-    if (!shelfScrollEl) return;
-    const coverBtn = shelfScrollEl.querySelector(`[data-cover-book-idx="${idx}"]`);
-    if (!coverBtn) return;
-
-    coverBtn.dataset.coverRequested = '0';
-    const existingImg = coverBtn.querySelector('.lib-book-cover-img');
-    if (existingImg) {
-      const ph = document.createElement('div');
-      ph.className = 'lib-book-cover-placeholder';
-      ph.innerHTML =
-        `<span class="lib-cover-ph-title">${escapeHtml(book.title)}</span>` +
-        `<span class="lib-cover-ph-fmt">${escapeHtml(book.format || '')}</span>`;
-      existingImg.replaceWith(ph);
-    }
-    hydrateCoverTarget(coverBtn);
   }
 
   function openCoversManagerFromMenu(initialAction = 'overview') {
@@ -1316,586 +1233,9 @@ export async function openLibraryModal({
   // MENU LIMPO DA CAIXA 2: BUSCA + FILTROS + VISUALIZAÇÃO + ORDENAÇÃO
   // ==========================================================================
 
-  function renderFilterPopover() {
-    if (!menuHostEl) return;
-    const topPx = getMenuAnchorTop();
-    const panelW = Math.min(448, (window.innerWidth || 360) - 16);
-    const secRect = docked ? document.getElementById('btn-ws-top-secondary')?.getBoundingClientRect() : null;
-    const posStyle = secRect && window.innerWidth > 540
-      ? `top:${topPx}px;left:${Math.max(8, Math.min(window.innerWidth - panelW - 8, Math.round(secRect.left)))}px;width:${panelW}px;max-height:min(82dvh, 640px);`
-      : `top:${topPx}px;right:8px;width:${panelW}px;max-height:min(82dvh, 640px);`;
-
-    const s = state.summary || {};
-    const fmtNum = (n) => (Number(n) || 0).toLocaleString('pt-BR');
-    const pill = (n) => `<span class="ds-count-pill${Number(n || 0) === 0 ? ' ds-count-pill--zero' : ''}">${fmtNum(n)}</span>`;
-
-    const tabs = [
-      { id: 'all', label: 'Todos', count: s.totalBooks || 0 },
-      { id: 'favorites', label: 'Favoritos', count: s.favCount || 0 },
-      { id: 'pinned', label: 'Fixados', count: s.pinnedCount || 0 },
-      { id: 'reading', label: 'Lendo', count: s.readingCount || 0 },
-      { id: 'uncategorized', label: 'Sem Pessoal', count: s.uncategorizedCount || 0 }
-    ];
-
-    const formats = [
-      { id: 'all', label: 'Todos', count: null },
-      { id: 'pdf', label: 'PDF', count: s.pdfCount || 0 },
-      { id: 'epub', label: 'EPUB', count: s.epubCount || 0 }
-    ];
-
-    const views = [
-      { id: 'shelf', label: 'Estante (2 col.)' },
-      { id: 'grid', label: 'Grade' },
-      { id: 'list', label: 'Lista' }
-    ];
-
-    const sorts = [
-      { id: 'shelf', label: 'Ordem da Estante' },
-      { id: 'recent', label: 'Últimos Lidos' },
-      { id: 'title', label: 'Título (A–Z)' },
-      { id: 'author', label: 'Autor (A–Z)' },
-      { id: 'publisher', label: 'Editora (A–Z)' },
-      { id: 'year', label: 'Ano de publicação' },
-      { id: 'added', label: 'Recentes na pasta' }
-    ];
-
-    menuHostEl.innerHTML = `
-      <div class="lib-menu-backdrop" id="lib-menu-backdrop"></div>
-      <div class="lib-popover-panel" style="${posStyle}">
-        <div class="lib-flt-body">
-          <div class="ds-surface-group">
-            <div class="ds-surface-title">Buscar na Biblioteca</div>
-            <div style="display:flex;align-items:center;gap:6px;">
-              <input
-                type="search"
-                class="lib-search-input"
-                id="lib-pop-search-input"
-                placeholder="Título, autor, gênero, assunto ou editora..."
-                value="${escapeHtml(state.query)}"
-                autocomplete="off"
-                style="min-height:36px;font-size:13.2px;"
-              />
-              ${state.query.trim() ? '<button type="button" class="lib-btn lib-btn--sm" id="lib-pop-search-clear" title="Limpar busca">&times;</button>' : ''}
-            </div>
-          </div>
-
-          <div class="ds-surface-group">
-            <div class="ds-surface-title">Filtro rápido</div>
-            <div class="ds-chips-wrap">
-              ${tabs.map((t) => `
-                <button type="button" class="lib-chip${state.tab === t.id ? ' is-active' : ''}" data-flt-tab="${t.id}">
-                  <span>${t.label}</span>${pill(t.count)}
-                </button>
-              `).join('')}
-            </div>
-          </div>
-
-          <div class="ds-grid-2 ds-grid-2--stack-xs">
-            <div class="ds-surface-group">
-              <div class="ds-surface-title">Formato</div>
-              <div class="ds-chips-wrap">
-                ${formats.map((f) => `
-                  <button type="button" class="lib-chip${state.format === f.id ? ' is-active' : ''}" data-flt-fmt="${f.id}">
-                    <span>${f.label}</span>${f.count !== null ? pill(f.count) : ''}
-                  </button>
-                `).join('')}
-              </div>
-            </div>
-
-            <div class="ds-surface-group">
-              <div class="ds-surface-title">Visualização</div>
-              <div class="ds-chips-wrap">
-                ${views.map((v) => `
-                  <button type="button" class="lib-chip${state.viewMode === v.id ? ' is-active' : ''}" data-flt-view="${v.id}">
-                    <span>${v.label}</span>
-                  </button>
-                `).join('')}
-              </div>
-            </div>
-          </div>
-
-          <div class="ds-surface-group">
-            <div class="ds-surface-title">Ordenar por</div>
-            <div class="ds-sort-grid">
-              ${sorts.map((so) => `
-                <button type="button" class="ds-sort-btn${state.sortBy === so.id ? ' is-active' : ''}" data-flt-sort="${so.id}">
-                  <span>${so.label}</span>
-                </button>
-              `).join('')}
-            </div>
-          </div>
-
-          <label class="ds-toggle-card">
-            <span>Incluir subgrupos ao selecionar Pessoal</span>
-            <input type="checkbox" id="lib-flt-inc-sub" ${state.includeSubgroups ? 'checked' : ''} />
-          </label>
-
-          ${state.categoryPath ? `
-            <button type="button" class="ds-toggle-card" id="lib-more-manage-cur-group" style="width:100%;">
-              <span>Gerenciar "${escapeHtml(state.categoryPath)}"</span>
-              <span>${renderUiIcon('settings', { size: 16 })}</span>
-            </button>
-          ` : ''}
-        </div>
-      </div>
-    `;
-
-    menuHostEl.querySelector('#lib-menu-backdrop')?.addEventListener('click', closeMenus);
-
-    const popSearchInp = menuHostEl.querySelector('#lib-pop-search-input');
-    popSearchInp?.addEventListener('input', () => {
-      state.query = popSearchInp.value || '';
-      if (searchInpEl) searchInpEl.value = state.query;
-      savedShelfScrollTop = 0;
-      persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
-      if (searchDebounce) window.clearTimeout(searchDebounce);
-      searchDebounce = window.setTimeout(() => {
-        loadBooks({ append: false, resetScroll: true });
-      }, 180);
-    });
-    popSearchInp?.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter') {
-        ev.preventDefault();
-        if (searchDebounce) { window.clearTimeout(searchDebounce); searchDebounce = null; }
-        state.query = popSearchInp.value || '';
-        if (searchInpEl) searchInpEl.value = state.query;
-        savedShelfScrollTop = 0;
-        persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
-        closeMenus();
-        loadBooks({ append: false, resetScroll: true });
-      }
-    });
-
-    menuHostEl.querySelector('#lib-pop-search-clear')?.addEventListener('click', () => {
-      state.query = '';
-      if (searchInpEl) searchInpEl.value = '';
-      savedShelfScrollTop = 0;
-      persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
-      renderFilterPopover();
-      loadBooks({ append: false, resetScroll: true });
-    });
-
-    menuHostEl.querySelectorAll('[data-flt-tab]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const nextTab = btn.getAttribute('data-flt-tab') || 'all';
-        state.tab = nextTab;
-        if (nextTab === 'uncategorized') state.categoryPath = '';
-        savedShelfScrollTop = 0;
-        persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
-        renderFilterPopover();
-        loadBooks({ append: false, resetScroll: true });
-      });
-    });
-
-    menuHostEl.querySelectorAll('[data-flt-fmt]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        state.format = btn.getAttribute('data-flt-fmt') || 'all';
-        updateLibraryPrefs({ formatFilter: state.format });
-        savedShelfScrollTop = 0;
-        persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
-        renderFilterPopover();
-        loadBooks({ append: false, resetScroll: true });
-      });
-    });
-
-    menuHostEl.querySelectorAll('[data-flt-view]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const nextMode = btn.getAttribute('data-flt-view') || 'shelf';
-        state.viewMode = nextMode;
-        updateLibraryPrefs({ viewMode: nextMode });
-        persistState();
-        renderFilterPopover();
-        renderShelfContent({ preserveScrollTop: shelfScrollEl ? shelfScrollEl.scrollTop : 0 });
-      });
-    });
-
-    menuHostEl.querySelectorAll('[data-flt-sort]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        state.sortBy = btn.getAttribute('data-flt-sort') || 'shelf';
-        updateLibraryPrefs({ sortBy: state.sortBy });
-        savedShelfScrollTop = 0;
-        persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
-        closeMenus();
-        loadBooks({ append: false, resetScroll: true });
-      });
-    });
-
-    menuHostEl.querySelector('#lib-flt-inc-sub')?.addEventListener('change', (ev) => {
-      state.includeSubgroups = Boolean(ev.target.checked);
-      updateLibraryPrefs({ includeSubgroups: state.includeSubgroups });
-      savedShelfScrollTop = 0;
-      persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
-      loadBooks({ append: false, resetScroll: true });
-    });
-
-    menuHostEl.querySelector('#lib-more-manage-cur-group')?.addEventListener('click', () => {
-      const gp = state.categoryPath;
-      closeMenus();
-      if (gp) openManageGroupModal(gp);
-    });
-  }
-
-  function toggleFilterPopover() {
-    if (state.activeMenu === 'filter') {
-      closeMenus();
-      return;
-    }
-    closeMenus();
-    state.activeMenu = 'filter';
-    filterMenuBtn?.classList.add('is-active');
-    syncTopChrome();
-    renderFilterPopover();
-  }
-
   // ==========================================================================
   // RENDERIZAÇÃO DA ESTANTE
   // ==========================================================================
-
-  function hydrateCoverTarget(el) {
-    if (!el || el.dataset.coverRequested === '1') return;
-    el.dataset.coverRequested = '1';
-    const idx = Number(el.getAttribute('data-cover-book-idx'));
-    const book = state.books[idx];
-    if (!book) return;
-
-    const reqWidth = state.viewMode === 'list' ? 280 : 440;
-    getBookCoverDataUrl(book, { maxWidth: reqWidth }).then((coverUrl) => {
-      if (destroyed || !coverUrl || !el.isConnected) return;
-      const img = document.createElement('img');
-      img.className = 'lib-book-cover-img';
-      img.decoding = 'async';
-      img.loading = 'eager';
-      img.alt = book.title || book.fileName || 'Capa';
-      img.src = coverUrl;
-
-      const swap = () => {
-        if (destroyed || !el.isConnected) return;
-        const ph = el.querySelector('.lib-book-cover-placeholder');
-        if (ph) ph.replaceWith(img);
-        else {
-          const oldImg = el.querySelector('.lib-book-cover-img');
-          if (oldImg) oldImg.replaceWith(img);
-          else el.prepend(img);
-        }
-      };
-
-      if (typeof img.decode === 'function') img.decode().then(swap, swap);
-      else swap();
-    });
-  }
-
-  function attachLazyCovers(rootScope = shelfScrollEl, { resetObserver = true } = {}) {
-    if (!rootScope) return;
-    if (resetObserver) disconnectCoverObserver();
-
-    const targets = Array.from(rootScope.querySelectorAll('[data-cover-book-idx]'))
-      .filter((el) => el.dataset.coverRequested !== '1');
-    if (!targets.length) return;
-
-    if (typeof IntersectionObserver !== 'undefined') {
-      if (!coverObserver) {
-        coverObserver = new IntersectionObserver((entries) => {
-          if (destroyed || suspended) return;
-          for (const entry of entries) {
-            if (entry.isIntersecting) {
-              hydrateCoverTarget(entry.target);
-              coverObserver?.unobserve(entry.target);
-            }
-          }
-        }, { root: shelfScrollEl, rootMargin: '420px 0px' });
-      }
-      for (const el of targets) coverObserver.observe(el);
-    } else {
-      for (const el of targets.slice(0, 40)) hydrateCoverTarget(el);
-    }
-  }
-
-  function attachInfiniteSentinel() {
-    disconnectInfiniteObserver();
-    if (!shelfScrollEl) return;
-
-    const sentinel = shelfScrollEl.querySelector('#lib-infinite-sentinel');
-    if (!sentinel) return;
-
-    const remaining = Math.max(0, state.totalBooksMatched - state.books.length);
-    if (remaining <= 0) {
-      sentinel.style.display = 'none';
-      return;
-    }
-
-    sentinel.style.display = 'block';
-    sentinel.textContent = state.loadingBooks ? 'Carregando mais livros...' : '';
-
-    if (typeof IntersectionObserver !== 'undefined') {
-      infiniteObserver = new IntersectionObserver((entries) => {
-        if (destroyed || suspended) return;
-        for (const entry of entries) {
-          if (entry.isIntersecting && !state.loadingBooks && state.books.length < state.totalBooksMatched) {
-            loadBooks({ append: true, resetScroll: false });
-          }
-        }
-      }, { root: shelfScrollEl, rootMargin: '480px 0px' });
-      infiniteObserver.observe(sentinel);
-    }
-  }
-
-  function buildQuickActionsHtml(b, idx) {
-    return `
-      <span class="lib-quick-actions">
-        <button
-          type="button"
-          class="lib-quick-btn lib-quick-btn--pin${b.isPinned ? ' is-active' : ''}"
-          data-toggle-pin-idx="${idx}"
-          title="${b.isPinned ? 'Desafixar do topo' : 'Fixar no topo'}"
-          aria-label="${b.isPinned ? 'Desafixar do topo' : 'Fixar no topo'}"
-        >${renderPinSvg(Boolean(b.isPinned))}</button>
-        <button
-          type="button"
-          class="lib-quick-btn lib-quick-btn--star${b.isFavorite ? ' is-active' : ''}"
-          data-toggle-star-idx="${idx}"
-          title="${b.isFavorite ? 'Remover dos favoritos' : 'Marcar como favorito'}"
-          aria-label="${b.isFavorite ? 'Remover dos favoritos' : 'Marcar como favorito'}"
-        >${renderStarSvg(Boolean(b.isFavorite))}</button>
-      </span>
-    `;
-  }
-
-  function buildSelectionBarHtml() {
-    if (!state.selectionMode) return '';
-    const count = state.selectedBookIds.size;
-    return `
-      <div class="lib-sel-bar" id="lib-sel-bar">
-        <div class="lib-sel-bar-info">
-          <span class="lib-sel-bar-title" id="lib-sel-count">${count.toLocaleString('pt-BR')} livro(s) selecionado(s)</span>
-          <span class="lib-sel-bar-sub">Remove apenas da Biblioteca — os arquivos no tablet são preservados.</span>
-        </div>
-        <div class="lib-sel-bar-actions">
-          <button type="button" class="lib-btn lib-btn--sm" id="lib-sel-all-vis" ${state.removingBatch ? 'disabled' : ''}>Selecionar visíveis</button>
-          <button type="button" class="lib-btn lib-btn--sm" id="lib-sel-clear" ${count === 0 || state.removingBatch ? 'disabled' : ''}>Desmarcar</button>
-          <button type="button" class="lib-btn lib-btn--danger lib-btn--sm" id="lib-sel-remove" ${count === 0 || state.removingBatch ? 'disabled' : ''}>
-            ${state.removingBatch ? 'Removendo...' : `Remover da Biblioteca (${count.toLocaleString('pt-BR')})`}
-          </button>
-          <button type="button" class="lib-btn lib-btn--primary lib-btn--sm" id="lib-sel-done" ${state.removingBatch ? 'disabled' : ''}>Concluir</button>
-        </div>
-      </div>
-    `;
-  }
-
-  function syncSelectionBarDom() {
-    if (!shelfScrollEl || !state.selectionMode) return;
-    const count = state.selectedBookIds.size;
-    const cntEl = shelfScrollEl.querySelector('#lib-sel-count');
-    const clearBtn = shelfScrollEl.querySelector('#lib-sel-clear');
-    const remBtn = shelfScrollEl.querySelector('#lib-sel-remove');
-    if (cntEl) cntEl.textContent = `${count.toLocaleString('pt-BR')} livro(s) selecionado(s)`;
-    if (clearBtn) clearBtn.disabled = count === 0 || state.removingBatch;
-    if (remBtn) {
-      remBtn.disabled = count === 0 || state.removingBatch;
-      remBtn.textContent = state.removingBatch
-        ? 'Removendo...'
-        : `Remover da Biblioteca (${count.toLocaleString('pt-BR')})`;
-    }
-  }
-
-  function buildGridTileHtml(b, idx) {
-    const selMode = state.selectionMode;
-    const isSel = selMode && state.selectedBookIds.has(Number(b.id));
-    return `
-      <article class="lib-cover-tile${selMode ? ' is-selectable' : ''}${isSel ? ' is-selected' : ''}" data-book-card-id="${b.id}" data-book-card-idx="${idx}">
-        ${selMode ? `<span class="lib-sel-check" aria-hidden="true">${isSel ? '&#10003;' : ''}</span>` : ''}
-        <button type="button" class="lib-cover-tile-btn" data-open-book-idx="${idx}" data-cover-book-idx="${idx}" title="${selMode ? 'Selecionar' : 'Abrir'} ${escapeHtml(b.title)}">
-          <div class="lib-book-cover-placeholder">
-            <span class="lib-cover-ph-title">${escapeHtml(b.title)}</span>
-            <span class="lib-cover-ph-fmt">${escapeHtml(b.format || '')}</span>
-          </div>
-          ${correctedBadgeHtml(b)}
-        </button>
-        <div class="lib-cover-tile-meta">
-          <span class="lib-cover-tile-title" data-open-book-idx="${idx}">${escapeHtml(b.title)}</span>
-          ${Number(b.progressPct) > 0 ? `<div class="lib-shelf-progress-bar"><div class="lib-shelf-progress-fill" style="width:${Math.min(100, Math.round(Number(b.progressPct)))}%;"></div></div><span class="lib-shelf-progress-pct">${Math.min(100, Math.round(Number(b.progressPct)))}% lido</span>` : ''}
-          <div class="lib-cover-tile-bar">
-            ${buildQuickActionsHtml(b, idx)}
-            <button type="button" class="lib-shelf-more" data-edit-book-idx="${idx}" title="Opções do livro" aria-label="Opções do livro" style="width:44px;height:44px;margin:0;">
-              ${renderUiIcon('more', { size: 14 })}
-            </button>
-          </div>
-        </div>
-      </article>
-    `;
-  }
-
-  function buildShelfCardHtml(b, idx) {
-    const selMode = state.selectionMode;
-    const isSel = selMode && state.selectedBookIds.has(Number(b.id));
-    const pct = Math.max(0, Math.min(100, Math.round(Number(b.progressPct) || 0)));
-    const personalText = b.categoryPath || '';
-    const yearTxt = formatLibraryPubYear(b.pubYear);
-    const subMetaParts = [];
-    if (b.bookGenre) subMetaParts.push(b.bookGenre);
-    if (b.publisher) subMetaParts.push(b.publisher);
-    if (yearTxt) subMetaParts.push(yearTxt);
-    const subMetaLine = subMetaParts.join(' • ');
-
-    return `
-      <article class="lib-shelf-card${selMode ? ' is-selectable' : ''}${isSel ? ' is-selected' : ''}" data-book-card-id="${b.id}" data-book-card-idx="${idx}">
-        ${selMode ? `<span class="lib-sel-check" aria-hidden="true">${isSel ? '&#10003;' : ''}</span>` : ''}
-        <button type="button" class="lib-shelf-cover-btn" data-open-book-idx="${idx}" data-cover-book-idx="${idx}" title="${selMode ? 'Selecionar' : 'Abrir'} ${escapeHtml(b.title)}">
-          <div class="lib-book-cover-placeholder">
-            <span class="lib-cover-ph-title">${escapeHtml(b.title)}</span>
-            <span class="lib-cover-ph-fmt">${escapeHtml(b.format || '')}</span>
-          </div>
-          ${correctedBadgeHtml(b)}
-        </button>
-
-        <div class="lib-shelf-info" data-open-book-idx="${idx}">
-          <div class="lib-shelf-top">
-            <div class="lib-shelf-head">
-              <div class="lib-shelf-title">${escapeHtml(b.title)}</div>
-              <button type="button" class="lib-shelf-more" data-edit-book-idx="${idx}" title="Opções do livro" aria-label="Opções do livro">
-                ${renderUiIcon('more', { size: 16 })}
-              </button>
-            </div>
-            ${b.author ? `<div class="lib-shelf-author">${escapeHtml(b.author)}</div>` : ''}
-            ${subMetaLine ? `<div class="lib-shelf-submeta">${escapeHtml(subMetaLine)}</div>` : ''}
-            ${personalText ? `
-              <div class="lib-shelf-genre" title="Classificação Pessoal">
-                <span class="lib-genre-ic">${ICON_TAG_SVG}</span>
-                <span>${escapeHtml(personalText)}</span>
-              </div>
-            ` : ''}
-          </div>
-
-          <div class="lib-shelf-footer-row">
-            ${buildQuickActionsHtml(b, idx)}
-            ${pct > 0 ? `<div class="lib-shelf-progress-bar">
-              <div class="lib-shelf-progress-fill" style="width:${pct}%;"></div>
-            </div>
-            <span class="lib-shelf-progress-pct">${pct}% lido</span>` : ''}
-          </div>
-        </div>
-      </article>
-    `;
-  }
-
-  function appendBooksToShelfDom(startIdx) {
-    if (!shelfScrollEl) return false;
-    const listContainer = shelfScrollEl.querySelector('#lib-books-container');
-    if (!listContainer) return false;
-
-    const slice = state.books.slice(startIdx);
-    if (!slice.length) {
-      attachInfiniteSentinel();
-      return true;
-    }
-
-    const tpl = document.createElement('template');
-    tpl.innerHTML = slice.map((b, relIdx) => {
-      const absIdx = startIdx + relIdx;
-      return state.viewMode === 'grid'
-        ? buildGridTileHtml(b, absIdx)
-        : buildShelfCardHtml(b, absIdx);
-    }).join('');
-
-    listContainer.appendChild(tpl.content);
-    attachLazyCovers(listContainer, { resetObserver: false });
-    attachInfiniteSentinel();
-    syncTopChrome();
-    return true;
-  }
-
-  function renderShelfContent({ preserveScrollTop = null } = {}) {
-    if (!shelfScrollEl) return;
-    syncTopChrome();
-
-    if (!isLibraryReaderAvailable()) {
-      disconnectInfiniteObserver();
-      shelfScrollEl.innerHTML = `
-        <div class="lib-empty-card">
-          <h3>Leitor nativo disponível no aplicativo Android</h3>
-          <p>A Biblioteca utiliza o motor nativo Android em modo somente leitura quando executada no APK instalado.</p>
-        </div>
-      `;
-      return;
-    }
-
-    const s = state.summary;
-    if (!state.books.length && s !== null && (s.totalBooks || 0) === 0 && !state.loadingBooks) {
-      disconnectInfiniteObserver();
-      shelfScrollEl.innerHTML = `
-        <div class="lib-empty-card">
-          <h3>Sua Biblioteca está pronta</h3>
-          <p>Coloque seus arquivos PDF ou EPUB na pasta padrão (EstudoBiblico/Modulos/Biblioteca), adicione outras pastas em Configurações → Fontes.</p>
-          <div class="lib-toolbar-row" style="justify-content:center;margin-top:4px;">
-            <button type="button" class="lib-btn lib-btn--primary" id="lib-empty-scan">Pastas da Biblioteca</button>
-          </div>
-        </div>
-      `;
-      shelfScrollEl.querySelector('#lib-empty-scan')?.addEventListener('click', openFoldersAndAddModal);
-      return;
-    }
-
-    let booksHtml = '';
-    if (!state.books.length) {
-      if (state.loadingBooks) {
-        booksHtml = '<div class="lib-empty-card"><p>Carregando livros...</p></div>';
-      } else if (state.loadError) {
-        booksHtml = `
-          <div class="lib-empty-card">
-            <h3>Não foi possível carregar a Biblioteca</h3>
-            <p>${escapeHtml(state.loadError)}</p>
-            <div class="lib-toolbar-row" style="justify-content:center;margin-top:4px;">
-              <button type="button" class="lib-btn lib-btn--primary" id="lib-load-retry">Tentar de novo</button>
-            </div>
-          </div>
-        `;
-      } else if (state.tab === 'favorites') {
-        booksHtml = `
-          <div class="lib-empty-card">
-            <h3>Nenhum favorito marcado ainda</h3>
-            <p>Toque no ícone de estrela (★) em qualquer obra da estante ou dentro do leitor para guardá-la nos seus Favoritos.</p>
-          </div>
-        `;
-      } else {
-        booksHtml = '<div class="lib-empty-card"><p>Nenhum livro encontrado com os filtros atuais.</p></div>';
-      }
-    } else if (state.viewMode === 'grid') {
-      booksHtml = `<div class="lib-grid" id="lib-books-container">${state.books.map((b, idx) => buildGridTileHtml(b, idx)).join('')}</div>`;
-    } else if (state.viewMode === 'list') {
-      booksHtml = `<div class="lib-list" id="lib-books-container">${state.books.map((b, idx) => buildShelfCardHtml(b, idx)).join('')}</div>`;
-    } else {
-      booksHtml = `<div class="lib-shelf-grid" id="lib-books-container">${state.books.map((b, idx) => buildShelfCardHtml(b, idx)).join('')}</div>`;
-    }
-
-    const sentinelHtml =
-      '<div id="lib-infinite-sentinel" style="height:36px;display:none;text-align:center;font-size:12.5px;color:var(--text-muted);line-height:36px;"></div>';
-
-    shelfScrollEl.innerHTML = `${buildSelectionBarHtml()}${booksHtml}${sentinelHtml}`;
-
-    if (suspended) {
-      if (typeof preserveScrollTop === 'number' && preserveScrollTop > 0) savedShelfScrollTop = preserveScrollTop;
-      else if (state.pendingRestoreScroll > 0) savedShelfScrollTop = state.pendingRestoreScroll;
-    } else if (typeof preserveScrollTop === 'number' && preserveScrollTop > 0) {
-      savedShelfScrollTop = preserveScrollTop;
-      shelfScrollEl.scrollTop = preserveScrollTop;
-      window.requestAnimationFrame(() => {
-        if (!destroyed && !suspended && shelfScrollEl && shelfScrollEl.isConnected) shelfScrollEl.scrollTop = preserveScrollTop;
-      });
-    } else if (preserveScrollTop === 0) {
-      savedShelfScrollTop = 0;
-      shelfScrollEl.scrollTop = 0;
-    } else if (state.pendingRestoreScroll > 0) {
-      const targetTop = state.pendingRestoreScroll;
-      state.pendingRestoreScroll = 0;
-      savedShelfScrollTop = targetTop;
-      shelfScrollEl.scrollTop = targetTop;
-      window.requestAnimationFrame(() => {
-        if (!destroyed && !suspended && shelfScrollEl && shelfScrollEl.isConnected) shelfScrollEl.scrollTop = targetTop;
-      });
-    }
-
-    attachLazyCovers(shelfScrollEl, { resetObserver: true });
-    attachInfiniteSentinel();
-  }
 
   async function loadBooks({ append = false, resetScroll = false, initialLimit = 0 } = {}) {
     if (destroyed) return;
