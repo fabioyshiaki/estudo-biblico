@@ -14,6 +14,7 @@
  * infinita por grupo; histórico recente salvo.
  */
 import { store } from '../core/store.js';
+import { sanitizeHtmlAllowlist } from './word-editor/word-engine.js';
 import {
   findDictionariesWithTerm, detectLookupKind
 } from '../formats/dictionary-lookup.js';
@@ -276,7 +277,7 @@ export function renderDictionaryHubTab(container, opts = {}) {
         <span class="ev-badge">${esc(match.word || state.searchedTerm)}</span>
       </div>
       <div class="ev-verse" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${preview}</div>
-      ${expanded && entry ? `<div class="ev-verse"${entry.isRtl ? ' dir="rtl"' : ''}>${entry.html || ''}</div>` : ''}
+      ${expanded && entry ? `<div class="ev-verse"${entry.isRtl ? ' dir="rtl"' : ''}>${sanitizeHtmlAllowlist(entry.html || '')}</div>` : ''}
       <div class="ev-row">
         <button type="button" class="ev-btn ghost small" data-dh-expand="${esc(key)}" ${entry ? '' : 'disabled'}>
           ${expanded ? 'Recolher verbete' : 'Ler verbete aqui'}</button>

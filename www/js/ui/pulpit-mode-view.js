@@ -850,15 +850,21 @@ export function openPulpitMode({
     const stage = root.querySelector('.pulpit-stage');
     if (!stage) return;
     let touchStartX = null;
+    let touchStartY = null;
     stage.addEventListener('touchstart', (ev) => {
       touchStartX = ev.changedTouches?.[0]?.clientX ?? null;
+      touchStartY = ev.changedTouches?.[0]?.clientY ?? null;
     }, { passive: true });
     stage.addEventListener('touchend', (ev) => {
       const endX = ev.changedTouches?.[0]?.clientX ?? null;
+      const endY = ev.changedTouches?.[0]?.clientY ?? null;
       if (touchStartX === null || endX === null) return;
       const dx = endX - touchStartX;
+      const dy = (touchStartY === null || endY === null) ? 0 : endY - touchStartY;
       touchStartX = null;
-      if (Math.abs(dx) < 64) return;
+      touchStartY = null;
+      // Gesto diagonal de rolagem não troca de bloco na pregação.
+      if (Math.abs(dx) < 56 || Math.abs(dx) <= Math.abs(dy) * 1.4) return;
       goTo(index + (dx < 0 ? 1 : -1));
     }, { passive: true });
     // Caneta: toque no texto avança; botão/borracha da caneta volta.
@@ -894,9 +900,12 @@ export function openPulpitMode({
         wakeLockState = 'indisponível neste aparelho';
         return;
       }
-      wakeLock = await navigator.wakeLock.request('screen');
+      const lock = await navigator.wakeLock.request('screen');
+      if (closed) { try { await lock.release(); } catch (err) { /* já liberado */ } return; }
+      wakeLock = lock;
       wakeLockState = 'ativo';
       wakeLock.addEventListener?.('release', () => {
+        wakeLock = null;
         if (!closed) wakeLockState = 'liberado pelo sistema';
       });
     } catch (err) {

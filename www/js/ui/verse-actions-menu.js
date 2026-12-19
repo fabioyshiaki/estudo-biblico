@@ -327,7 +327,10 @@ export function ensureVerseActionsMenuStyles() {
   `;
 }
 
+let openMenuSeq = 0;
+
 export function closeVerseActionsMenu() {
+  openMenuSeq += 1;
   if (typeof activeMenuCleanup === 'function') {
     const fn = activeMenuCleanup;
     activeMenuCleanup = null;
@@ -951,7 +954,7 @@ async function handleAddToNoteAction({
           </div>
         ` : `
           <input type="search" id="vam-note-search" class="vam-input" value="${escapeHtml(searchQuery)}" placeholder="Buscar nota..." autocomplete="off" />
-          <div class="vam-form-stack" style="max-height:260px;overflow-y:auto;">
+          <div class="vam-form-stack" id="vam-note-list" style="max-height:260px;overflow-y:auto;">
             ${filtered.length
               ? filtered.map((n) => `
                   <button type="button" class="cmp-modal-item" data-pick-note-id="${escapeHtml(n.id)}">
@@ -978,8 +981,26 @@ async function handleAddToNoteAction({
     });
 
     modal.body.querySelector('#vam-note-search')?.addEventListener('input', (ev) => {
+      // UX-6: atualizar só a lista, sem redesenhar o modal e matar
+      // o foco/teclado do campo de busca a cada letra.
       searchQuery = ev.target.value || '';
-      render();
+      const q = searchQuery.trim().toLowerCase();
+      const filteredNow = allNotes.filter((n) => !q
+        || `${n.title || ''} ${n.body || ''}`.toLowerCase().includes(q));
+      const curOpenIdNow = getOpenNoteId();
+      const listEl = modal.body.querySelector('#vam-note-list');
+      if (!listEl) { render(); return; }
+      listEl.innerHTML = filteredNow.length
+        ? filteredNow.map((n) => `
+            <button type="button" class="cmp-modal-item" data-pick-note-id="${escapeHtml(n.id)}">
+              <span class="cmp-modal-item-text">
+                <span>${escapeHtml(n.title || 'Nota')}${n.id === curOpenIdNow ? ' (Aberta)' : ''}</span>
+                ${n.body ? `<span class="cmp-modal-item-sub">${escapeHtml(n.body.slice(0, 100))}</span>` : ''}
+              </span>
+              <span class="cmp-modal-arrow">&rsaquo;</span>
+            </button>`).join('')
+        : '<div class="picker-empty">Nenhuma nota encontrada.</div>';
+      bindPickNoteButtons();
     });
 
     modal.body.querySelector('#vam-note-new-title')?.addEventListener('input', (ev) => {
@@ -1008,6 +1029,10 @@ async function handleAddToNoteAction({
       eventBus.emit(EVENTS.TOAST, `Nota "${saved.title}" criada${keepOpen ? ' e mantida aberta' : ''}.`);
     });
 
+    bindPickNoteButtons();
+  }
+
+  function bindPickNoteButtons() {
     modal.body.querySelectorAll('[data-pick-note-id]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const nid = btn.getAttribute('data-pick-note-id') || '';
@@ -1348,11 +1373,13 @@ export async function openVerseActionsMenu({
   onOpenVerseTag = null
 } = {}) {
   closeVerseActionsMenu();
+  const mySeq = ++openMenuSeq;
   claimMenu('verse-actions', anchorEl);
   ensureVerseActionsMenuStyles();
 
   const refLabel = formatReference(book, chapter, verse);
   const openNote = await getActiveOpenNote().catch(() => null);
+  if (mySeq !== openMenuSeq) return; // toque duplo: só o último menu monta
 
   const backdrop = document.createElement('div');
   backdrop.className = 'vam-backdrop';

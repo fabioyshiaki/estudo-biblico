@@ -12,6 +12,7 @@ import { getAdapterForModule } from '../formats/format-registry.js';
 import { myswordCommentaryAdapter } from '../formats/mysword-commentary.js';
 import { myswordDictionaryAdapter } from '../formats/mysword-dictionary.js';
 import { loadBooksForBible, loadChaptersForBible } from './reader-view.js';
+import { sanitizeHtmlAllowlist } from './word-editor/word-engine.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -24,7 +25,7 @@ function escapeHtml(str) {
 function stripHtmlToPlain(rawHtml) {
   if (!rawHtml) return '';
   const tpl = document.createElement('template');
-  tpl.innerHTML = String(rawHtml);
+  tpl.innerHTML = sanitizeHtmlAllowlist(String(rawHtml));
   tpl.content.querySelectorAll('.v-fn-btn, sup, script, style, .verse-study-tray').forEach((n) => n.remove());
   return String(tpl.content.textContent || '')
     .replace(/\u00a0/g, ' ')
@@ -529,6 +530,12 @@ export function openResourceInsertDialog({
       let words = [];
       if (isInternalDict(mod)) {
         words = await searchInternalDictWords(mod.path, q);
+        if (!words.length && q) {
+          // Tolerante a acento/caixa: "jerusalem" acha "JERUSALÉM"
+          // trocando vogais por curinga do LIKE.
+          const wild = q.replace(/[aeiouáàâãéèêíìîóòôõúùûç]/gi, '_');
+          if (wild !== q) words = await searchInternalDictWords(mod.path, wild);
+        }
       } else {
         const res = await myswordDictionaryAdapter.searchEntries(mod.path, q || 'a', { limit: 40 }).catch(() => []);
         words = (Array.isArray(res) ? res : [])

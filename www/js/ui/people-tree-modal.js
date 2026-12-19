@@ -716,7 +716,7 @@ export async function openPeopleTreeModal({
     const targetTop = pendingRestoreScroll;
     pendingRestoreScroll = 0;
     window.requestAnimationFrame(() => {
-      bodyEl.scrollTop = targetTop;
+      if (bodyEl && bodyEl.isConnected) bodyEl.scrollTop = targetTop;
     });
     return true;
   }
@@ -1031,6 +1031,9 @@ export async function openPeopleTreeModal({
 
   renderVerseBar();
   syncModeButtons();
+  if (bodyEl && !bodyEl.innerHTML.trim()) {
+    bodyEl.innerHTML = '<div class="pt-empty" style="padding:18px;">Carregando personagens bíblicos…</div>';
+  }
 
   await ensureTheographicPeopleLoaded();
   if (activeOverlay !== overlay) return;
