@@ -993,6 +993,13 @@ body.eb-split-portrait ~ #eb-split-divider .eb-split-grip {
   cursor: pointer;
 }
 
+/* N29: versículo em leitura no audiolivro contínuo. */
+.verse-item.is-tts-reading {
+  border-left: 3px solid var(--accent, #2563eb);
+  background: var(--accent-soft, rgba(37, 99, 235, 0.14));
+  border-radius: 6px;
+}
+
 /* N27: cadeado de sincronização ativo no divisor (discreto, tema). */
 .eb-split-divider-btn.is-active {
   color: var(--accent, #2563eb);

@@ -41,11 +41,13 @@ function loadPrefs() {
       return {
         voiceName: voiceName || DEFAULT_CLOUD_TTS_VOICE,
         rate: Math.max(0.6, Math.min(2.0, Number(parsed.rate) || 1.0)),
-        pitch: Math.max(0.7, Math.min(1.4, Number(parsed.pitch) || 1.0))
+        pitch: Math.max(0.7, Math.min(1.4, Number(parsed.pitch) || 1.0)),
+        // N29: audiolivro contínuo ligado por padrão.
+        autoAdvance: parsed.autoAdvance !== false
       };
     }
   } catch (err) { /* noop */ }
-  return { voiceName: DEFAULT_CLOUD_TTS_VOICE, rate: 1.0, pitch: 1.0 };
+  return { voiceName: DEFAULT_CLOUD_TTS_VOICE, rate: 1.0, pitch: 1.0, autoAdvance: true };
 }
 
 let prefs = loadPrefs();
@@ -64,6 +66,57 @@ let lastFallbackToastReason = '';
 let activeUtteranceId = '';
 let nativeListenerBound = false;
 let playbackToken = 0;
+// N29 — audiolivro contínuo: âncora de cada trecho (versículo/parágrafo),
+// continuação ao fim da fila e temporizador de sono (sessão).
+let queueAnchors = [];
+let onQueueFinishedCb = null;
+let currentContext = null;
+let sleepTimerMode = 'off'; // 'off'|'15'|'30'|'45'|'60'|'end_of_unit'
+let sleepTimerEndsAt = 0;
+let sleepTimerInterval = 0;
+
+function emitChunkActive() {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent('app:tts-chunk-active', {
+    detail: {
+      index: currentIndex,
+      total: queueChunks.length,
+      text: queueChunks[currentIndex] || '',
+      anchor: queueAnchors[currentIndex] || null
+    }
+  }));
+}
+
+function emitChunkCleared() {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent('app:tts-chunk-active', {
+    detail: { index: -1, total: queueChunks.length, text: '', anchor: null }
+  }));
+}
+
+export function setTtsSleepTimer(mode) {
+  const valid = ['off', '15', '30', '45', '60', 'end_of_unit'];
+  sleepTimerMode = valid.includes(String(mode)) ? String(mode) : 'off';
+  sleepTimerEndsAt = ['15', '30', '45', '60'].includes(sleepTimerMode)
+    ? Date.now() + Number(sleepTimerMode) * 60 * 1000
+    : 0;
+  if (sleepTimerInterval) { clearInterval(sleepTimerInterval); sleepTimerInterval = 0; }
+  if (sleepTimerEndsAt) {
+    sleepTimerInterval = setInterval(() => {
+      if (!sleepTimerEndsAt || Date.now() < sleepTimerEndsAt) { notify(); return; }
+      sleepTimerMode = 'off';
+      sleepTimerEndsAt = 0;
+      clearInterval(sleepTimerInterval);
+      sleepTimerInterval = 0;
+      pauseTts();
+      emitChunkCleared();
+      emitTtsToast('Leitura pausada pelo temporizador de sono.');
+      notify();
+    }, 1000);
+  }
+  notify();
+  return sleepTimerMode;
+}
 
 // Estado do player de áudio HTML5 (usado pelo Google Cloud TTS)
 let activeAudio = null;
@@ -215,7 +268,13 @@ export function getTtsState() {
     elapsedSeconds: metrics.elapsedSeconds,
     totalEstimatedSeconds: metrics.totalEstimatedSeconds,
     cloudStatus: getCloudTtsStatusSnapshot(selectedCloudVoice),
-    isNative: isNativeTtsAvailable()
+    isNative: isNativeTtsAvailable(),
+    autoAdvance: prefs.autoAdvance !== false,
+    sleepTimerMode,
+    sleepTimerEndsAt,
+    sleepRemainingSec: sleepTimerEndsAt
+      ? Math.max(0, Math.ceil((sleepTimerEndsAt - Date.now()) / 1000)) : 0,
+    currentAnchor: queueAnchors[currentIndex] || null
   };
 }
 
@@ -233,6 +292,9 @@ export function updateTtsPrefs(partial = {}) {
   }
   if (typeof partial.pitch === 'number' && Number.isFinite(partial.pitch)) {
     prefs.pitch = Math.max(0.7, Math.min(1.4, partial.pitch));
+  }
+  if (typeof partial.autoAdvance === 'boolean') {
+    prefs.autoAdvance = partial.autoAdvance;
   }
   savePrefs();
 
@@ -383,15 +445,36 @@ function advanceChunkAfterDone() {
     chunkCurrentTime = 0;
     chunkDuration = 0;
     notify();
+    emitChunkActive();
     speakCurrentChunk();
-  } else {
-    cancelCloudRequestsAndAudio();
-    status = 'idle';
-    currentIndex = 0;
-    activeUtteranceId = '';
-    chunkCurrentTime = 0;
-    chunkDuration = 0;
+    return;
+  }
+  // Fim da fila (capítulo/página): sono "fim do capítulo" vence o
+  // auto-avançar; senão a continuação registrada assume (próximo
+  // capítulo/página), respeitando a trava de créditos no caminho normal.
+  const finishedTitle = currentTitle;
+  const finishedContext = currentContext;
+  const continuation = onQueueFinishedCb;
+  cancelCloudRequestsAndAudio();
+  status = 'idle';
+  currentIndex = 0;
+  activeUtteranceId = '';
+  chunkCurrentTime = 0;
+  chunkDuration = 0;
+  emitChunkCleared();
+  if (sleepTimerMode === 'end_of_unit') {
+    sleepTimerMode = 'off';
+    sleepTimerEndsAt = 0;
     notify();
+    emitTtsToast('Temporizador de sono concluído (fim do capítulo).');
+    return;
+  }
+  notify();
+  if (prefs.autoAdvance !== false && typeof continuation === 'function') {
+    try {
+      const res = continuation({ title: finishedTitle, currentContext: finishedContext });
+      if (res && typeof res.catch === 'function') res.catch(() => {});
+    } catch (err) { /* continuação falhou: leitura encerra aqui */ }
   }
 }
 
@@ -686,14 +769,36 @@ async function speakCurrentChunk() {
   await playCloudAudioUrl(url, resolvedVoiceMeta, token, chunkIdx);
 }
 
-export async function startTtsReading({ text = '', title = 'Leitura em voz alta' } = {}) {
-  const chunks = splitTextIntoChunks(text);
+export async function startTtsReading({
+  text = '', title = 'Leitura em voz alta',
+  chunkAnchors = [], segments = null,
+  onQueueFinished = null, currentContext: context = null
+} = {}) {
+  // segments: [{text, anchor}] — cada segmento vira 1+ trechos com a
+  // mesma âncora (versículo/parágrafo), para o destaque acompanhar.
+  let chunks = [];
+  let anchors = [];
+  if (Array.isArray(segments) && segments.length) {
+    for (const seg of segments) {
+      const parts = splitTextIntoChunks(seg && seg.text ? seg.text : '');
+      for (const part of parts) {
+        chunks.push(part);
+        anchors.push((seg && seg.anchor) || null);
+      }
+    }
+  } else {
+    chunks = splitTextIntoChunks(text);
+    anchors = chunks.map((_, i) => (Array.isArray(chunkAnchors) ? chunkAnchors[i] : null) || null);
+  }
   if (!chunks.length) return false;
 
   await stopTts({ keepQueue: false });
   await loadPortugueseTtsVoices().catch(() => {});
 
   queueChunks = chunks;
+  queueAnchors = anchors;
+  onQueueFinishedCb = typeof onQueueFinished === 'function' ? onQueueFinished : null;
+  currentContext = context;
   indexQueueLengths(chunks);
   currentIndex = 0;
   currentTitle = String(title || 'Leitura em voz alta');
@@ -701,12 +806,14 @@ export async function startTtsReading({ text = '', title = 'Leitura em voz alta'
   fallbackNotice = '';
   status = 'loading';
   notify();
+  emitChunkActive();
   await speakCurrentChunk();
   return true;
 }
 
 export function pauseTts() {
   if (status !== 'playing' && status !== 'loading') return;
+  emitChunkCleared();
 
   if (status === 'loading') {
     playbackToken++;
@@ -755,6 +862,7 @@ export function stepTtsChunk(delta) {
   chunkDuration = 0;
   status = 'playing';
   notify();
+  emitChunkActive();
   speakCurrentChunk();
 }
 
@@ -822,8 +930,12 @@ export async function stopTts({ keepQueue = false } = {}) {
   activeEngineBadge = '';
   fallbackNotice = '';
 
+  emitChunkCleared();
   if (!keepQueue) {
     queueChunks = [];
+    queueAnchors = [];
+    onQueueFinishedCb = null;
+    currentContext = null;
     chunkCumulativeChars = [];
     totalQueueChars = 0;
     currentIndex = 0;

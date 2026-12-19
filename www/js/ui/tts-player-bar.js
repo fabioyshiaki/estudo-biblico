@@ -22,7 +22,8 @@ import {
   stepTtsChunk,
   seekTtsBySeconds,
   seekTtsToChunk,
-  stopTts
+  stopTts,
+  setTtsSleepTimer
 } from '../core/tts-service.js';
 
 const SPEED_OPTIONS = [0.75, 0.9, 1.0, 1.15, 1.25, 1.5, 1.75, 2.0];
@@ -587,6 +588,11 @@ function ensureTtsPlayerStyles() {
       font-size: 12.5px;
       font-weight: 600;
     }
+    .tts-speed-pill.is-active {
+      background: var(--accent, #274c77);
+      border-color: var(--accent, #274c77);
+      color: var(--on-accent, #fff);
+    }
     .tts-quota-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -766,6 +772,26 @@ function extractFromSelectionToEnd(containerEl, range) {
   }
 }
 
+// N29: segmentos por versículo (âncora = número do versículo) para o
+// destaque acompanhar a leitura; do versículo selecionado em diante.
+function extractBibleSegments(bibleEl, fromVerse = 0) {
+  const items = Array.from(bibleEl.querySelectorAll('.verse-item[data-verse]'));
+  const segments = [];
+  for (const item of items) {
+    const verse = Number(item.dataset.verse) || 0;
+    if (!verse || (fromVerse && verse < fromVerse)) continue;
+    const text = cleanReadableTextFromNode(item);
+    if (text) segments.push({ text, anchor: { verse } });
+  }
+  return segments;
+}
+
+function bibleQueueFinished() {
+  // Auto-avançar: app.js passa ao próximo capítulo/livro e avisa
+  // quando a tela nova está pronta (app:tts-chapter-ready).
+  window.dispatchEvent(new CustomEvent('app:tts-advance-chapter'));
+}
+
 function extractBibleFromSelectedVerseOrAll(bibleEl, baseTitle) {
   const selectedVerseEl = bibleEl.querySelector('.verse-item.is-selected');
   if (selectedVerseEl) {
@@ -784,6 +810,9 @@ function extractBibleFromSelectedVerseOrAll(bibleEl, baseTitle) {
         return {
           title: vNum > 0 ? `${chName}:${vNum}` : chName,
           text: txt,
+          segments: extractBibleSegments(bibleEl, vNum),
+          onQueueFinished: bibleQueueFinished,
+          currentContext: { kind: 'bible' },
           contextKey: `bible:${chName}:v${vNum}`
         };
       }
@@ -795,6 +824,9 @@ function extractBibleFromSelectedVerseOrAll(bibleEl, baseTitle) {
   return {
     title: chName,
     text: cleanReadableTextFromNode(bibleEl),
+    segments: extractBibleSegments(bibleEl, 0),
+    onQueueFinished: bibleQueueFinished,
+    currentContext: { kind: 'bible' },
     contextKey: `bible:${chName}:all`
   };
 }
@@ -976,7 +1008,10 @@ function renderPlayerBar(st) {
     st.fallbackNotice,
     (st.voices || []).length,
     cs.freeTierPct || 0,
-    Math.round((cs.proSpentUsd || 0) * 100)
+    Math.round((cs.proSpentUsd || 0) * 100),
+    st.autoAdvance ? 'AA1' : 'AA0',
+    st.sleepTimerMode || 'off',
+    Math.ceil((st.sleepRemainingSec || 0) / 60)
   ].join('|');
 
   if (structuralKey === lastStructuralKey && barEl.firstElementChild) {
@@ -1037,7 +1072,7 @@ function renderPlayerBar(st) {
             <span class="tts-bar-title">${escapeHtml(st.title || 'Leitura em voz alta')}</span>
             <span class="tts-engine-badge${isLocalEngine ? ' is-local' : ''}">${escapeHtml(badgeLabel)}</span>
           </div>
-          <div class="tts-head-sub">${escapeHtml(getSelectedVoiceShortName(st))}</div>
+          <div class="tts-head-sub">${escapeHtml(getSelectedVoiceShortName(st))}${st.sleepRemainingSec ? ` · Sono em ${Math.ceil(st.sleepRemainingSec / 60)} min` : (st.sleepTimerMode === 'end_of_unit' ? ' · Sono no fim do capítulo' : '')}</div>
         </div>
         <div class="tts-head-actions">
           <button type="button" class="tts-icon-btn" id="tts-minimize" title="Minimizar player" aria-label="Minimizar player">
@@ -1114,6 +1149,19 @@ function renderPlayerBar(st) {
             </select>
           </div>
 
+          <label class="tts-drawer-label" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+            <input type="checkbox" id="tts-auto-advance" ${st.autoAdvance ? 'checked' : ''}>
+            Avançar capítulo/página automaticamente
+          </label>
+          <div>
+            <div class="tts-drawer-label">Temporizador de sono${st.sleepRemainingSec ? ` — faltam ${Math.ceil(st.sleepRemainingSec / 60)} min` : ''}</div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">
+              ${[['off', 'Desl.'], ['15', '15m'], ['30', '30m'], ['45', '45m'], ['60', '60m'], ['end_of_unit', 'Fim do cap.']]
+                .map(([mode, label]) => `<button type="button" class="tts-speed-pill${st.sleepTimerMode === mode ? ' is-active' : ''}"
+                  data-tts-sleep="${mode}" aria-pressed="${st.sleepTimerMode === mode}">${label}</button>`).join('')}
+            </div>
+          </div>
+
           <div class="tts-quota-grid">
             <div class="tts-quota-card">
               <div class="tts-quota-title">Franquia grátis Cloud (${escapeHtml(cs.tierLabel || 'Neural2')})</div>
@@ -1185,6 +1233,13 @@ function bindPlayerEvents(st) {
 
   barEl.querySelector('#tts-voice-sel')?.addEventListener('change', (ev) => {
     updateTtsPrefs({ voiceName: ev.target.value || '' });
+  });
+
+  barEl.querySelector('#tts-auto-advance')?.addEventListener('change', (ev) => {
+    updateTtsPrefs({ autoAdvance: Boolean(ev.target.checked) });
+  });
+  barEl.querySelectorAll('[data-tts-sleep]').forEach((btn) => {
+    btn.addEventListener('click', () => setTtsSleepTimer(btn.getAttribute('data-tts-sleep')));
   });
 
   const scrub = barEl.querySelector('#tts-scrubber');
@@ -1317,11 +1372,26 @@ export function initTtsPlayerBar() {
   loadPortugueseTtsVoices().catch(() => {});
 
   // Permite que qualquer módulo (Menu ⋮ do Versículo, IA, Biblioteca) dispare leitura TTS
+  window.addEventListener('app:tts-chapter-ready', () => {
+    const extracted = extractCurrentScreenReadableText();
+    if (extracted && extracted.text && extracted.currentContext
+        && extracted.currentContext.kind === 'bible') {
+      lastQuickContextKey = extracted.contextKey || '';
+      startTtsReading(extracted);
+    }
+  });
+
   window.addEventListener('app:tts-speak', (ev) => {
     const detail = (ev && ev.detail) || {};
     if (detail.text) {
       lastQuickContextKey = detail.contextKey || '';
-      startTtsReading({ text: detail.text, title: detail.title || 'Leitura em voz alta' });
+      startTtsReading({
+        text: detail.text, title: detail.title || 'Leitura em voz alta',
+        segments: detail.segments || null,
+        chunkAnchors: detail.chunkAnchors || [],
+        onQueueFinished: detail.onQueueFinished || null,
+        currentContext: detail.currentContext || null
+      });
     }
   });
 }

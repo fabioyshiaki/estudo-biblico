@@ -2748,6 +2748,41 @@ function bindStateEvents() {
     }
   });
 
+  // N29 — Audiolivro contínuo: destaque do versículo lido e avanço
+  // automático ao próximo capítulo/livro (para em Apocalipse 22, que
+  // é onde stepChapter já não avança).
+  window.addEventListener('app:tts-chunk-active', (ev) => {
+    const anchor = ev && ev.detail ? ev.detail.anchor : null;
+    document.querySelectorAll('.verse-item.is-tts-reading')
+      .forEach((el) => el.classList.remove('is-tts-reading'));
+    if (!anchor || !anchor.verse) return;
+    const el = document.querySelector(
+      `.verse-item[data-verse="${Number(anchor.verse)}"]`);
+    if (!el) return;
+    el.classList.add('is-tts-reading');
+    const rect = el.getBoundingClientRect();
+    if (rect.bottom < 0 || rect.top > window.innerHeight) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  });
+  window.addEventListener('app:tts-advance-chapter', async () => {
+    if (store.getActiveMode() !== 'bible') return;
+    const before = store.getState();
+    const beforeKey = `${before.book}:${before.chapter}`;
+    await stepChapter(1);
+    const after = store.getState();
+    if (`${after.book}:${after.chapter}` === beforeKey) {
+      showToast('Fim da leitura contínua (último capítulo).');
+      return;
+    }
+    // Aguarda o capítulo novo renderizar antes de continuar a leitura.
+    for (let i = 0; i < 30; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      if (document.querySelector('.verse-item[data-verse]')) break;
+    }
+    window.dispatchEvent(new CustomEvent('app:tts-chapter-ready'));
+  });
+
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState === 'hidden') {
       saveCurrentReaderScroll();

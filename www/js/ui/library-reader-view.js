@@ -368,6 +368,36 @@ export function mountLibraryReader({
       return;
     }
 
+    await startReadingCurrentUnit(false);
+  }
+
+  // N29 — audiolivro contínuo na Biblioteca: ao fim da página/capítulo,
+  // avança e continua (página sem texto é pulada, até 10 seguidas).
+  async function advanceLibraryUnitAndRead(skipsLeft = 10) {
+    if (destroyed) return;
+    if (isPdf) {
+      if (pdfPageIndex + 1 >= Math.max(1, pdfPageCount)) {
+        onToast('Fim do livro (última página).');
+        return;
+      }
+      goToPdfPage(pdfPageIndex + 1);
+    } else {
+      if (epubChapterIndex + 1 >= Math.max(1, epubChapterCount)) {
+        onToast('Fim do livro (último capítulo).');
+        return;
+      }
+      goToEpubChapter(epubChapterIndex + 1);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    if (destroyed) return;
+    const started = await startReadingCurrentUnit(true);
+    if (!started && skipsLeft > 0) {
+      await advanceLibraryUnitAndRead(skipsLeft - 1);
+    }
+  }
+
+  async function startReadingCurrentUnit(isAutoAdvance) {
+    const ctxKey = getCurrentTtsContextKey();
     // 3. Extrair texto da página (PDF) ou do capítulo (EPUB) atual
     ttsBusy = true;
     try {
@@ -382,7 +412,7 @@ export function mountLibraryReader({
           forceRefresh: false
         }).catch(() => null);
 
-        if (destroyed) return;
+        if (destroyed) return false;
 
         if (layout) {
           if (typeof layout.text === 'string' && layout.text.trim()) {
@@ -402,8 +432,10 @@ export function mountLibraryReader({
         }
 
         if (!textToRead) {
-          onToast('Nenhum texto extraível nesta página do PDF. Use a busca/OCR para indexar páginas escaneadas.');
-          return;
+          if (!isAutoAdvance) {
+            onToast('Nenhum texto extraível nesta página do PDF. Use a busca/OCR para indexar páginas escaneadas.');
+          }
+          return false;
         }
       } else {
         readTitle = `${bookTitle} — ${epubChapterTitle || `Cap. ${epubChapterIndex + 1}`}`;
@@ -419,17 +451,25 @@ export function mountLibraryReader({
         textToRead = extractReadableTextFromElement(artEl);
 
         if (!textToRead) {
-          onToast('Nenhum texto legível encontrado neste capítulo.');
-          return;
+          if (!isAutoAdvance) {
+            onToast('Nenhum texto legível encontrado neste capítulo.');
+          }
+          return false;
         }
       }
 
       lastTtsContextKey = ctxKey;
-      const started = await startTtsReading({ text: textToRead, title: readTitle });
-      if (!started) {
+      const started = await startTtsReading({
+        text: textToRead,
+        title: readTitle,
+        onQueueFinished: () => advanceLibraryUnitAndRead(),
+        currentContext: { kind: 'library' }
+      });
+      if (!started && !isAutoAdvance) {
         onToast('Não foi possível iniciar a leitura em voz alta.');
       }
       syncTtsButtonVisual();
+      return started;
     } finally {
       ttsBusy = false;
     }
