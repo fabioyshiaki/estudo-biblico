@@ -285,16 +285,20 @@ export function mountEbAppGate(containerEl, id, loadFn, renderFn) {
   function showError(err) {
     // Proposta 2 da auditoria de frontend (19/12/2026): uma linha +
     // "Como instalar" expansível; Tentar de novo continua visível.
+    // Rodada 2, proposta 1 (Fabio aprovou em 19/12/2026): tela inteira
+    // vazia sem módulo vira convite centrado — uma frase, uma ação e o
+    // detalhe técnico atrás de "Como instalar". (Aviso parcial continua
+    // de uma linha, proposta 2 da rodada 1.)
     containerEl.innerHTML = `
-      <section class="vs-card">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-weight:700;">
-          <span>⚠ Parte das fontes não está no tablet.</span>
-          <details style="font-weight:600;">
-            <summary style="cursor:pointer;">Como instalar ▾</summary>
-            <p style="margin:8px 0;font-weight:400;">${esc(err && err.message ? err.message : ebappMissingMessage(id))}</p>
-          </details>
-          <button type="button" class="vs-chip-btn" data-ebapp-retry="1">Tentar de novo</button>
-        </div>
+      <section class="ebapp-empty-screen" role="alert" style="min-height:55vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:12px;padding:32px 24px;box-sizing:border-box;">
+        <div style="font-size:28px;" aria-hidden="true">◷</div>
+        <div style="font-size:var(--fs-5,20px);font-weight:800;">Falta o módulo de ${esc(spec.rotulo)}</div>
+        <p style="margin:0;max-width:480px;color:var(--text-muted);line-height:1.55;">Com ele, esta tela mostra o conteúdo completo. Sem ele, nada mais aqui funciona.</p>
+        <details style="font-weight:600;">
+          <summary style="cursor:pointer;color:var(--accent);list-style:none;">Como instalar ▾</summary>
+          <p style="margin:8px 0;font-weight:400;max-width:520px;color:var(--text-muted);line-height:1.55;">${esc(err && err.message ? err.message : ebappMissingMessage(id))}</p>
+        </details>
+        <button type="button" class="vs-chip-btn" data-ebapp-retry="1" style="min-height:44px;padding:10px 22px;">Depois de instalar, tentar de novo</button>
       </section>`;
     containerEl.querySelector('[data-ebapp-retry]')?.addEventListener('click', () => {
       clearEbAppCache(id);
