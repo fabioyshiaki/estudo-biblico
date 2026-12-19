@@ -378,6 +378,16 @@ export function renderHapaxTab(container, opts = {}) {
       ])}`;
   }
 
+  // EE-8: atalho para a irmã Ecos Lexicais levando o livro atual
+  // (sem fundir; só com a ponte onOpenTab do EE-5 disponível).
+  function crossLinksHtml() {
+    if (typeof opts.onOpenTab !== 'function' || !state.book) return '';
+    return `<div class="ev-row" style="margin-top:4px;">
+        <span class="ev-muted">Ferramenta irmã:</span>
+        <button type="button" class="ev-btn ghost small" data-hx-cross-ecos="1">Ver Ecos Lexicais deste livro</button>
+      </div>`;
+  }
+
   function render() {
     sentinels.clearAll();
     if (destroyed) return;
@@ -391,11 +401,15 @@ export function renderHapaxTab(container, opts = {}) {
           Hapax não significa palavra inventada nem sentido especial — significa pouca evidência de uso.</p></details>
       
       ${bodyHtml()}
+      ${crossLinksHtml()}
     </div>`;
     restoreEvScroll(container, prevScrollTop);
     if (!opts.docked) bindControls(container);
     bindPassagePills(container, (ref) => {
       if (typeof opts.onNavigateVerse === 'function') opts.onNavigateVerse(ref);
+    });
+    container.querySelector('[data-hx-cross-ecos]')?.addEventListener('click', () => {
+      if (typeof opts.onOpenTab === 'function') opts.onOpenTab('ecos-lexicais', { book: state.book });
     });
     container.querySelectorAll('[data-hx-enrich]').forEach((btn) => {
       btn.addEventListener('click', () => {

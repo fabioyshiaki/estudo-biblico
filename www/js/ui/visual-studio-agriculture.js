@@ -228,6 +228,24 @@ export function renderAgricultureTab(container, opts = {}) {
       </div>`;
   }
 
+  // EE-8: atalhos para ferramentas irmãs (sem fundir nada; só
+  // aparece quando a ponte onOpenTab do EE-5 está disponível).
+  function crossLinksHtml() {
+    if (typeof opts.onOpenTab !== 'function') return '';
+    return `<div class="ev-row" style="margin-top:4px;">
+        <span class="ev-muted">Ferramentas irmãs:</span>
+        <button type="button" class="ev-btn ghost small" data-cross-tab="feasts">Ver Festas Bíblicas</button>
+        <button type="button" class="ev-btn ghost small" data-cross-tab="realia-capitulo">Ver Realia do Capítulo</button>
+      </div>`;
+  }
+  function bindCrossLinks(root) {
+    root.querySelectorAll('[data-cross-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (typeof opts.onOpenTab === 'function') opts.onOpenTab(btn.getAttribute('data-cross-tab'));
+      });
+    });
+  }
+
   function render() {
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
@@ -240,6 +258,7 @@ export function renderAgricultureTab(container, opts = {}) {
           ${renderEvidenceBadge('Modelo')} médias regionais.</p></details>
       
       ${bodyHtml()}
+      ${crossLinksHtml()}
     </div>`;
     restoreEvScroll(container, prevScrollTop);
     if (!opts.docked) bindControls(container);
@@ -262,6 +281,7 @@ export function renderAgricultureTab(container, opts = {}) {
   }
 
   function bindBody(root) {
+    bindCrossLinks(root);
     root.querySelector('[data-ag-retry]')?.addEventListener('click', load);
     root.querySelectorAll('[data-ag-month]').forEach((node) => {
       node.addEventListener('click', () => {

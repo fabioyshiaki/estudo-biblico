@@ -60,7 +60,8 @@ const preserved = preservedViewState('variants-impact');
 export function mountExegesisVariantsImpactView({
   containerEl,
   book = 45, chapter = 5, verse = 1,
-  onNavigateVerse = null
+  onNavigateVerse = null,
+  onOpenResource = null
 } = {}) {
   if (!containerEl) return { destroy() {}, refresh() {}, navigateTo() {} };
   ensureEvidenceUiStyles();
@@ -291,6 +292,11 @@ export function mountExegesisVariantsImpactView({
           : `<p class="ev-muted">${detail.hottpError
             ? 'Módulo UBSOpenLicense não encontrado no aparelho; sem nota HOTTP aqui.'
             : 'Sem nota HOTTP para este versículo.'}</p>`}` : ''}
+      ${typeof onOpenResource === 'function' ? `<div class="ev-row" style="margin-top:8px;">
+        <span class="ev-muted">Ferramentas irmãs neste versículo:</span>
+        <button type="button" class="ev-btn ghost small" data-vi-cross="variantes-versoes">Variantes e Versões</button>
+        <button type="button" class="ev-btn ghost small" data-vi-cross="leitor-manuscrito">Leitor de Manuscrito</button>
+      </div>` : ''}
       <div data-accordion-group="variantes-impacto" style="display:flex;flex-direction:column;gap:9px;margin-top:8px;">
         ${renderCollapsibleGroup({
           title: 'O que dizem os comentários instalados',
@@ -417,6 +423,18 @@ export function mountExegesisVariantsImpactView({
           && state.result.items.find((i) => i.id === id);
         if (item) loadDetail(item);
         else render();
+      });
+    });
+    containerEl.querySelectorAll('[data-vi-cross]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (typeof onOpenResource !== 'function') return;
+        const item = state.result
+          && state.result.items.find((i) => i.id === state.selectedId);
+        onOpenResource(btn.getAttribute('data-vi-cross'), {
+          book: item ? item.book : state.book,
+          chapter: item ? item.chapter : state.chapter,
+          verse: item ? item.verse : state.verse
+        });
       });
     });
     containerEl.querySelector('[data-vi-comments]')?.addEventListener('click', () => {

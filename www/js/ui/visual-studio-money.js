@@ -185,6 +185,24 @@ export function renderMoneyTab(container, opts = {}) {
       </div>`;
   }
 
+  // EE-8: atalhos para ferramentas irmãs (sem fundir nada; só
+  // aparece quando a ponte onOpenTab do EE-5 está disponível).
+  function crossLinksHtml() {
+    if (typeof opts.onOpenTab !== 'function') return '';
+    return `<div class="ev-row" style="margin-top:4px;">
+        <span class="ev-muted">Ferramentas irmãs:</span>
+        <button type="button" class="ev-btn ghost small" data-cross-tab="converter">Conversor de Medidas</button>
+        <button type="button" class="ev-btn ghost small" data-cross-tab="moedas-fotos">Moedas e Museus</button>
+      </div>`;
+  }
+  function bindCrossLinks(root) {
+    root.querySelectorAll('[data-cross-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (typeof opts.onOpenTab === 'function') opts.onOpenTab(btn.getAttribute('data-cross-tab'));
+      });
+    });
+  }
+
   function render() {
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
@@ -195,6 +213,7 @@ export function renderMoneyTab(container, opts = {}) {
           nunca em moeda de hoje. ${renderEvidenceBadge('Fato')} ${renderEvidenceBadge('Modelo')}</p></details>
       
       ${bodyHtml()}
+      ${crossLinksHtml()}
     </div>`;
     restoreEvScroll(container, prevScrollTop);
     if (!opts.docked) bindControls(container);
@@ -229,6 +248,7 @@ export function renderMoneyTab(container, opts = {}) {
   }
 
   function bindBody(root) {
+    bindCrossLinks(root);
     bindPassagePills(root, (ref) => {
       if (typeof opts.onNavigateVerse === 'function') opts.onNavigateVerse(ref);
     });

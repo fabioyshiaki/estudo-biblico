@@ -452,6 +452,7 @@ export function renderRealiaTab(container, opts = {}) {
   }
 
   function bindBody(root) {
+    bindCrossLinks(root);
     bindPassagePills(root, (ref) => {
       if (typeof opts.onNavigateVerse === 'function') opts.onNavigateVerse(ref);
     });
@@ -493,6 +494,24 @@ export function renderRealiaTab(container, opts = {}) {
     }));
   }
 
+  // EE-8: atalhos para ferramentas irmãs (sem fundir nada; só
+  // aparece quando a ponte onOpenTab do EE-5 está disponível).
+  function crossLinksHtml() {
+    if (typeof opts.onOpenTab !== 'function') return '';
+    return `<div class="ev-row" style="margin-top:4px;">
+        <span class="ev-muted">Ferramentas irmãs:</span>
+        <button type="button" class="ev-btn ghost small" data-cross-tab="lexicos-ubs">Léxicos da Natureza (UBS)</button>
+        <button type="button" class="ev-btn ghost small" data-cross-tab="casa-cotidiano">Casa e Cotidiano</button>
+      </div>`;
+  }
+  function bindCrossLinks(root) {
+    root.querySelectorAll('[data-cross-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (typeof opts.onOpenTab === 'function') opts.onOpenTab(btn.getAttribute('data-cross-tab'));
+      });
+    });
+  }
+
   function render() {
     sentinels.clearAll();
     if (destroyed) return;
@@ -507,6 +526,7 @@ export function renderRealiaTab(container, opts = {}) {
           Versículo clicável abre na Bíblia pela regra do painel.</p></details>
       
       ${bodyHtml()}
+      ${crossLinksHtml()}
     </div>`;
     restoreEvScroll(container, prevScrollTop);
     if (!opts.docked) bindControls(container);
