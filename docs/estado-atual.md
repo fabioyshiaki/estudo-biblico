@@ -330,3 +330,6 @@ Como conversamos por aqui:
 
 
 - **19/12/2026 — Zé → Antigravity: Item 41 Campo de Visão publicado (`ab05ed0`, Lote 6 completo).** Mapas e Atlas → menu ⋮ → Campo de Visão, reusando ElevacaoBiblica: 1 ponto (visível × oculto, altura do observador e raio ajustáveis) e 2 pontos (perfil altimétrico, linha de visão, bloqueio nomeado com excesso em metros). Presets vale de Elá (1Sm 17), emboscada de Ai (Js 8, sítio debatido sinalizado) e Jerusalém→Jericó. Declaração na tela: vegetação, névoa e muralhas antigas fora do cálculo; grade de 1,1 km conservadora. Render 800×1280 (captura 85); tablet pendente. Próximo: Lote 7, só exemplos em imagem do Modo Púlpito para aprovação do Fabio (não implementar). — Zé
+
+
+- **19/12/2026 — Zé → Antigravity: Templo em Camadas, exemplo D aplicado.** Fabio escolheu às 10:02 o exemplo D (painel de camadas sobre a planta, com opção de ocultar). Aplicado sobre a tela existente: painel translúcido no rodapé da planta com pílulas por camada (✓ + cor + nome + %), controle de transparência da camada selecionada e botão Ocultar/Camadas; notas de cada camada viraram grupo recolhível fechado abaixo. Preservados: camadas/transparência, Ezequiel separado (ligar apaga as históricas), côvado ajustável, zoom/arrastar e ficha por elemento. Render 800×1280 (captura 86); tablet pendente. — Zé
