@@ -189,3 +189,287 @@ export async function analyzeChapterDivergence({
   });
   return { cancelled: false, book: b, chapter: c, verses, missing };
 }
+
+/* ------------------------------------------------------------------ */
+/* N10 — Consistência do tradutor (Perfil da Tradução)                 */
+/* ------------------------------------------------------------------ */
+
+const PT_SUFFIXES = [
+  'mente', 'ando', 'endo', 'indo', 'ados', 'adas', 'ado', 'ada',
+  'ou', 'ei', 'am', 'ar', 'er', 'ir', 'a', 'e', 'o', 's'
+];
+
+/**
+ * Radical leve de palavra em português para agrupar formas da
+ * mesma renderização (ama/amou/amar/amado → am; graça → grac).
+ * É heurística declarada (Modelo), não lematizador.
+ */
+export function stemPtWord(word) {
+  let stem = normalizeCompareWord(word);
+  for (const suffix of PT_SUFFIXES) {
+    if (stem.length - suffix.length >= 2 && stem.endsWith(suffix)) {
+      stem = stem.slice(0, -suffix.length);
+      break;
+    }
+  }
+  return stem;
+}
+
+function normalizeStrongCode(value) {
+  const clean = String(value || '').trim().toUpperCase();
+  const match = /^([GH])0*(\d{1,5})$/.exec(clean);
+  return match ? `${match[1]}${Number(match[2])}` : '';
+}
+
+function isJfa11Label(label) {
+  return /1911|jfa\s*11/i.test(String(label || ''));
+}
+
+/**
+ * Agrupa superfícies candidatas (RenderizacoesPT/glosa) por
+ * radical: { stem -> { label, surfaces:Set } }.
+ */
+export function buildRenderingCandidates(surfaces) {
+  const byStem = new Map();
+  for (const surface of surfaces || []) {
+    const clean = String(surface || '').trim().toLowerCase();
+    if (!clean) continue;
+    for (const word of clean.split(/\s+/)) {
+      const norm = normalizeCompareWord(word);
+      if (norm.length < 2 || STOPWORDS.has(norm)) continue;
+      const stem = stemPtWord(norm);
+      if (!byStem.has(stem)) byStem.set(stem, { label: clean, surfaces: new Set() });
+      byStem.get(stem).surfaces.add(norm);
+    }
+  }
+  return byStem;
+}
+
+/**
+ * Renderização provável do lema neste versículo (Modelo):
+ * forma candidata exata vence; senão, radical igual.
+ * Devolve o rótulo do grupo ou ''.
+ */
+export function findRenderingInVerse(text, candidatesByStem) {
+  const tokens = tokenizeContentWords(text);
+  for (const token of tokens) {
+    for (const group of candidatesByStem.values()) {
+      if (group.surfaces.has(token)) return group.label;
+    }
+  }
+  for (const token of tokens) {
+    const group = candidatesByStem.get(stemPtWord(token));
+    if (group) return group.label;
+  }
+  return '';
+}
+
+function strideSample(items, size) {
+  if (items.length <= size) return items.slice();
+  const out = [];
+  const step = items.length / size;
+  for (let i = 0; i < size; i += 1) out.push(items[Math.floor(i * step)]);
+  return out;
+}
+
+async function defaultDeps() {
+  const [macula, renderizacoes, consulta] = await Promise.all([
+    import('./macula-service.js'),
+    import('./renderizacoes-pt-service.js'),
+    import('./consulta-ponto14-service.js')
+  ]);
+  return {
+    searchOccurrences: ({ strong, lemma, limit }) => macula.searchMaculaOccurrences({
+      strong, lemma: strong ? '' : lemma, limit
+    }),
+    getCandidates: async (strong) => {
+      if (!strong) return [];
+      const rows = await renderizacoes.getRenderizacoesDoStrong(strong)
+        .catch(() => []);
+      return (Array.isArray(rows) ? rows : [])
+        .map((row) => row.surface)
+        .filter(Boolean);
+    },
+    getAlignment: (book, chapter, verse) => consulta
+      .getAlinhamentosDoVersiculo(book, chapter, verse)
+      .catch(() => [])
+  };
+}
+
+/**
+ * Consistência de 1 a 3 Bíblias escolhidas para um lema/Strong.
+ * Ocorrências da base do Texto Original (amostra espaçada pelo
+ * cânon, até 120); leitura dos versículos em lotes com progresso
+ * e cancelar. Método por Bíblia, declarado no resultado:
+ * - 'alinhamento': só para Almeida 1911 (JFA11) no NT, usando o
+ *   AlinhamentosJFA11 (Fato para aquela edição, nunca ARC);
+ * - 'candidatos': formas conhecidas em português
+ *   (RenderizacoesPT + glosa) procuradas no versículo (Modelo);
+ * - 'frequencia': sem candidatas, radicais mais frequentes nos
+ *   versículos das ocorrências (Modelo fraco, declarado).
+ * Concordância = fatia da renderização mais usada; variedade =
+ * nº de renderizações distintas encontradas.
+ */
+export async function analyzeWordTranslationConsistency({
+  strong = '', lemma = '', bibles = [], scope = 'biblia',
+  book = 0, sampleSize = 80, readChapter,
+  deps = null, onProgress = null, isCancelled = null
+} = {}) {
+  const strongCode = normalizeStrongCode(strong);
+  const lemmaText = String(lemma || '').trim();
+  const list = (Array.isArray(bibles) ? bibles : []).slice(0, 3);
+  const size = Math.max(10, Math.min(120, Number(sampleSize) || 80));
+  const services = deps || await defaultDeps();
+
+  const found = await services.searchOccurrences({
+    strong: strongCode, lemma: lemmaText, limit: 500
+  }).catch(() => null);
+  if (found === null) {
+    return { available: false, cancelled: false, occurrences: [], bibles: [] };
+  }
+  let occurrences = Array.isArray(found) ? found : [];
+  const totalFound = occurrences.length;
+  const truncated = totalFound >= 500;
+  if (scope === 'livro' && Number(book) > 0) {
+    occurrences = occurrences.filter((o) => o.book === Number(book));
+  } else if (scope === 'testamento') {
+    const nt = strongCode.startsWith('G')
+      || (occurrences[0] && occurrences[0].book >= 40);
+    occurrences = occurrences.filter((o) => (nt ? o.book >= 40 : o.book <= 39));
+  }
+  const sampled = strideSample(occurrences, size);
+  const first = sampled[0] || occurrences[0] || {};
+  const glossWords = String(first.glossDisplay || '')
+    .split(/[^A-Za-zÀ-ÿ]+/).filter(Boolean);
+
+  let candidateSurfaces = [];
+  try {
+    candidateSurfaces = await services.getCandidates(strongCode);
+  } catch (err) { candidateSurfaces = []; }
+  const candidates = buildRenderingCandidates([
+    ...candidateSurfaces, ...glossWords
+  ]);
+
+  // Leitura dos capítulos necessários, Bíblia × capítulo em lotes.
+  const chapterKeys = [...new Set(sampled.map((o) => `${o.book}|${o.chapter}`))];
+  const tasks = [];
+  list.forEach((bible, bibleIdx) => {
+    chapterKeys.forEach((key) => tasks.push({ bible, bibleIdx, key }));
+  });
+  const chapterTexts = list.map(() => new Map());
+  let done = 0;
+  await runBatches(tasks, 3, async (task) => {
+    const [b, c] = task.key.split('|').map(Number);
+    try {
+      const map = await readChapter(task.bible.path, b, c);
+      chapterTexts[task.bibleIdx].set(task.key, map instanceof Map ? map : new Map());
+    } catch (err) {
+      chapterTexts[task.bibleIdx].set(task.key, new Map());
+    }
+    done += 1;
+    if (onProgress && !(isCancelled && isCancelled())) {
+      onProgress(done, tasks.length, task.bible.label || '');
+    }
+  }, isCancelled);
+  if (isCancelled && isCancelled()) {
+    return { available: true, cancelled: true, occurrences: sampled, bibles: [] };
+  }
+
+  const verseText = (bibleIdx, occ) => {
+    const map = chapterTexts[bibleIdx].get(`${occ.book}|${occ.chapter}`);
+    return (map && map.get(occ.verse)) || '';
+  };
+
+  const results = [];
+  for (let bibleIdx = 0; bibleIdx < list.length; bibleIdx += 1) {
+    const bible = list[bibleIdx];
+    const useAlignment = isJfa11Label(bible.label) && strongCode.startsWith('G');
+    let method = useAlignment ? 'alinhamento'
+      : candidates.size ? 'candidatos' : 'frequencia';
+    let effectiveCandidates = candidates;
+    if (method === 'frequencia') {
+      const stemCounts = new Map();
+      for (const occ of sampled) {
+        const stems = new Set(
+          tokenizeContentWords(verseText(bibleIdx, occ)).map(stemPtWord)
+        );
+        for (const stem of stems) {
+          stemCounts.set(stem, (stemCounts.get(stem) || 0) + 1);
+        }
+      }
+      const top = [...stemCounts.entries()]
+        .filter(([, count]) => sampled.length && count / sampled.length >= 0.15)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 12)
+        .map(([stem]) => stem);
+      effectiveCandidates = buildRenderingCandidates(top);
+      if (!effectiveCandidates.size) method = 'sem-metodo';
+    }
+
+    const groups = new Map();
+    let analyzed = 0;
+    let missingVerses = 0;
+    for (const occ of sampled) {
+      const text = verseText(bibleIdx, occ);
+      if (!text) { missingVerses += 1; continue; }
+      analyzed += 1;
+      let label = '';
+      if (method === 'alinhamento') {
+        const rows = await services.getAlignment(occ.book, occ.chapter, occ.verse)
+          .catch(() => []);
+        const hit = (Array.isArray(rows) ? rows : []).find(
+          (row) => normalizeStrongCode(row.strong) === strongCode
+        );
+        label = hit ? String(hit.portugues || '').trim().toLowerCase() : '';
+        if (isCancelled && isCancelled()) {
+          return { available: true, cancelled: true, occurrences: sampled, bibles: [] };
+        }
+      } else if (method !== 'sem-metodo') {
+        label = findRenderingInVerse(text, effectiveCandidates);
+      }
+      if (!label) continue;
+      if (!groups.has(label)) groups.set(label, { label, count: 0, examples: [] });
+      const group = groups.get(label);
+      group.count += 1;
+      if (group.examples.length < 8) {
+        group.examples.push({
+          book: occ.book, chapter: occ.chapter, verse: occ.verse, text
+        });
+      }
+    }
+    const withRendering = [...groups.values()]
+      .reduce((sum, g) => sum + g.count, 0);
+    const renderings = [...groups.values()]
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'pt-BR'))
+      .map((g) => ({
+        ...g,
+        share: withRendering ? g.count / withRendering : 0
+      }));
+    results.push({
+      path: bible.path,
+      label: bible.label || bible.path,
+      method,
+      analyzed,
+      missingVerses,
+      withRendering,
+      variety: renderings.length,
+      concordance: renderings.length ? renderings[0].share : 0,
+      renderings
+    });
+  }
+
+  return {
+    available: true,
+    cancelled: false,
+    strong: strongCode,
+    lemma: first.lemma || lemmaText,
+    translit: first.translit || '',
+    gloss: first.glossDisplay || '',
+    totalFound,
+    truncated,
+    scopeTotal: occurrences.length,
+    sampled: sampled.length,
+    candidateCount: candidates.size,
+    bibles: results
+  };
+}
