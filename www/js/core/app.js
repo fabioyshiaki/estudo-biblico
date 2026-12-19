@@ -2336,6 +2336,17 @@ function bindShellEvents() {
     openDownloadInboxDialog();
   });
 
+  window.addEventListener('app:open-exegesis', (ev) => {
+    const detail = (ev && ev.detail && typeof ev.detail === 'object') ? ev.detail : {};
+    openExegesisDialog({
+      initialTab: typeof detail.initialTab === 'string' ? detail.initialTab : '',
+      book: Number(detail.book) || 0,
+      chapter: Number(detail.chapter) || 0,
+      verse: Number(detail.verse) || 0,
+      restoreMemory: false
+    });
+  });
+
   window.addEventListener('app:open-visual-studio', (ev) => {
     const detail = (ev && ev.detail && typeof ev.detail === 'object') ? ev.detail : {};
     openVisualStudioDialog({

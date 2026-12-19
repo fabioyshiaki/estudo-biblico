@@ -48,6 +48,7 @@ import { mountXrefPanel } from './xref-modal.js';
 import { mountExegesisConstructionsView } from './exegesis-constructions-view.js';
 import { mountExegesisConnectivesView } from './exegesis-connectives-view.js';
 import { mountExegesisSyntaxPunctuationView } from './exegesis-syntax-punctuation-view.js';
+import { mountExegesisVariantsImpactView } from './exegesis-variants-impact-view.js';
 import { mountExegesisNotesApp } from './exegesis-notes-app.js';
 import { mountExegesisStudyEditor } from './exegesis-study-editor.js';
 import { openLocationPickerModal } from './nav-modal.js';
@@ -72,7 +73,7 @@ const EXEGESIS_LOCAL_MEM_KEY = 'estudo_biblico_exegesis_mem_v3';
 const LOCAL_SIMPLE_NOTES_KEY = 'estudo_biblico_exegesis_simple_notes_v1';
 const VALID_RESOURCES = new Set([
   'macula', 'fontes-originais', 'renderizacoes',
-  'frase-discurso', 'construcoes-gramaticais', 'conectivos', 'sintaxe-pontuacao',
+  'frase-discurso', 'construcoes-gramaticais', 'conectivos', 'sintaxe-pontuacao', 'variantes-impacto',
   'variantes-versoes', 'referencias', 'notes', 'study'
 ]);
 // Design 1 (16/12/2026): Texto Original dividido em aplicações;
@@ -108,6 +109,7 @@ const RESOURCE_TABS = Object.freeze([
   { id: 'construcoes-gramaticais', label: 'Construções Gramaticais' },
   { id: 'conectivos', label: 'Conectivos' },
   { id: 'sintaxe-pontuacao', label: 'Sintaxe e Pontuação' },
+  { id: 'variantes-impacto', label: 'Variantes e Impacto' },
   { id: 'variantes-versoes', label: 'Variantes e Versões' },
   { id: 'referencias', label: 'Referências' },
   { id: 'notes', label: 'Notas' },
@@ -531,7 +533,7 @@ export function openExegesisModal({
       ? primaryCtrl.getTopbarInfo()
       : {};
     if (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias'
-      || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao')) {
+      || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto')) {
       return formatCompactRef(exgState.book, exgState.chapter, exgState.verse);
     }
     if (exgState.activeResource === 'notes') {
@@ -564,7 +566,7 @@ export function openExegesisModal({
       showPrevNext: false,
       secondaryLabel: getSecondaryBoxLabel(),
       secondaryTitle: (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias'
-        || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao'))
+        || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto'))
         ? 'Escolher Livro, Capítulo e Versículo'
         : `Opções de ${resLbl}`,
       secondaryActive: activeDropdown === 'secondary',
@@ -618,6 +620,7 @@ export function openExegesisModal({
       'construcoes-gramaticais': refShort,
       conectivos: refShort,
       'sintaxe-pontuacao': refShort,
+      'variantes-impacto': refShort,
       'variantes-versoes': refShort,
       referencias: refShort,
       notes: 'Bloco de Notas',
@@ -663,7 +666,7 @@ export function openExegesisModal({
     const anchorEl = document.getElementById('btn-ws-top-secondary');
 
     if (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias'
-      || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao')) {
+      || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto')) {
       closeDropdowns();
       openNativeLocationPicker();
       return;
@@ -1163,6 +1166,25 @@ export function openExegesisModal({
 
     if (resId === 'sintaxe-pontuacao') {
       primaryCtrl = mountExegesisSyntaxPunctuationView({
+        containerEl: primaryPaneEl,
+        book: exgState.book,
+        chapter: exgState.chapter,
+        verse: exgState.verse,
+        onNavigateVerse: (parsed) => {
+          if (!parsed || !parsed.book) return;
+          exgState.book = Number(parsed.book) || exgState.book;
+          exgState.chapter = Number(parsed.chapter) || 1;
+          exgState.verse = Number(parsed.verse) || 1;
+          saveMem();
+          syncUnifiedTopbar();
+          openBibleResource(parsed);
+        }
+      });
+      return;
+    }
+
+    if (resId === 'variantes-impacto') {
+      primaryCtrl = mountExegesisVariantsImpactView({
         containerEl: primaryPaneEl,
         book: exgState.book,
         chapter: exgState.chapter,

@@ -1427,6 +1427,9 @@ export async function openVerseActionsMenu({
       <button type="button" class="vam-item" data-vam-act="commentary">
         <span>Comentário</span>
       </button>
+      <button type="button" class="vam-item" data-vam-act="variantes-impacto">
+        <span>Variantes e impacto</span>
+      </button>
       <button type="button" class="vam-item" data-vam-act="grafo">
         <span>Ver no grafo</span>
       </button>
@@ -1555,6 +1558,10 @@ export async function openVerseActionsMenu({
           initialFundacaoMode: act === 'citacao' ? 'citacao' : act === 'sentido' ? 'sentido' : '',
           initialBook: book, initialChapter: chapter, initialVerse: verse
         }
+      }));
+    } else if (act === 'variantes-impacto' || act === 'perguntas-traducao') {
+      window.dispatchEvent(new CustomEvent('app:open-exegesis', {
+        detail: { initialTab: act, book, chapter, verse }
       }));
     } else if (act === 'references') {
       onOpenReferences({ book, chapter, verse });

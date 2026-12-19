@@ -463,6 +463,7 @@ async function runStartupPreflightOnce(hooks) {
     ['construcoes-gramaticais', 'Exegese · Construções Gramaticais'],
     ['conectivos', 'Exegese · Conectivos'],
     ['sintaxe-pontuacao', 'Exegese · Sintaxe e Pontuação'],
+    ['variantes-impacto', 'Exegese · Variantes e Impacto'],
     ['variantes-versoes', 'Exegese · Variantes e Versões'],
     ['referencias', 'Exegese · Referências'],
     ['notes', 'Exegese · Notas'],
