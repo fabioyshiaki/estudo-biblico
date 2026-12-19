@@ -1264,6 +1264,7 @@ export async function searchPeople(query = '', limitOrOptions = 60) {
     : (limitOrOptions && typeof limitOrOptions === 'object' ? limitOrOptions : {});
 
   const maxItems = Math.max(5, Math.min(toInt(opts.limit, 60), 300));
+  const offsetItems = Math.max(0, toInt(opts.offset, 0));
   const gIdx = opts.groupIndex !== undefined && opts.groupIndex !== null ? toInt(opts.groupIndex, -1) : -1;
   const genderFilter = String(opts.gender || '').trim().toUpperCase();
   const properFilter = String(opts.properFilter || 'all').trim().toLowerCase();
@@ -1321,7 +1322,7 @@ export async function searchPeople(query = '', limitOrOptions = 60) {
     return (b.p.verseCount - a.p.verseCount) || a.p.name.localeCompare(b.p.name, 'pt');
   });
 
-  return scored.slice(0, maxItems).map((entry) => toPersonSummary(entry.p));
+  return scored.slice(offsetItems, offsetItems + maxItems).map((entry) => toPersonSummary(entry.p));
 }
 
 export async function getPeopleInGroup(groupIndex, { limit = 200 } = {}) {
