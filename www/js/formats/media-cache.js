@@ -41,7 +41,7 @@ function memoryUrlSet(key, url) {
     memoryUrlChars -= String(memoryUrlCache.get(key) || '').length;
     memoryUrlCache.delete(key);
   }
-  memoryUrlSet(key, value);
+  memoryUrlCache.set(key, value);
   memoryUrlChars += value.length;
   while (memoryUrlCache.size > 1
       && (memoryUrlCache.size > MEMORY_URL_MAX_ENTRIES
@@ -154,9 +154,8 @@ function hexToUint8Array(hexStr) {
 }
 
 function uint8ToBase64(bytes) {
-  // Pedaço pequeno de propósito: apply/spread com 0x8000 argumentos
-  // estoura a pilha da WebView do Android em imagem grande
-  // ("Maximum call stack size exceeded", cifra 5.jpg da Harpa).
+  // Pedaço pequeno de propósito, para o apply não receber argumentos
+  // demais de uma vez em imagem grande na WebView do Android.
   const chunkSize = 0x2000;
   const parts = [];
   for (let i = 0; i < bytes.length; i += chunkSize) {
