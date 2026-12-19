@@ -54,7 +54,8 @@ export const EBAPP_SPECS = Object.freeze({
   'pericopes-pt': { fileName: 'PericopesPT.ebapp', abbr: 'PericopesPT', rotulo: 'o módulo de períopes traduzidas (BSB + UST + Clássicas PT)' },
   'fundacao-semantica': { fileName: 'FundacaoSemantica.ebapp', abbr: 'FundacaoSem', rotulo: 'o módulo Fundação Semântica (índice LSA da ARC)' },
   'clima-agricola': { fileName: 'ClimaAgricola.ebapp', abbr: 'ClimaAgricola', rotulo: 'o módulo de Clima e Agricultura Bíblica' },
-  'casa-cotidiano': { fileName: 'CasaCotidiano.ebapp', abbr: 'CasaCotidiano', rotulo: 'o módulo de Casa e Cotidiano Bíblico' }
+  'casa-cotidiano': { fileName: 'CasaCotidiano.ebapp', abbr: 'CasaCotidiano', rotulo: 'o módulo de Casa e Cotidiano Bíblico' },
+  'templo-camadas': { fileName: 'TemploCamadas.ebapp', abbr: 'TemploCamadas', rotulo: 'o módulo do Templo em Camadas' }
 });
 
 export function ebappMissingMessage(id) {

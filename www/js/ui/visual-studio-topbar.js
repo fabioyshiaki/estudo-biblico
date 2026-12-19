@@ -49,6 +49,7 @@ export const VS_TOOLS = Object.freeze([
   { id: 'demografia-estimada', label: 'Demografia Estimada', hint: 'Faixas por período' },
   { id: 'dinheiro-poder-compra', label: 'Dinheiro e Poder de Compra', hint: 'Compra da época, nunca em reais' },
   { id: 'casa-cotidiano', label: 'Casa e Cotidiano', hint: 'Plantas e objetos com foto real' },
+  { id: 'templo-camadas', label: 'Templo em Camadas', hint: 'Mesma escala, Ezequiel separado' },
 ]);
 
 function escapeHtml(str) {

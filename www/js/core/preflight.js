@@ -95,7 +95,8 @@ const EBAPP_KEYS = {
   'pericopes-pt': ['manifesto'],
   'fundacao-semantica': ['manifesto'],
   'clima-agricola': ['dados', 'manifesto'],
-  'casa-cotidiano': ['dados', 'manifesto']
+  'casa-cotidiano': ['dados', 'manifesto'],
+  'templo-camadas': ['dados', 'manifesto']
 };
 
 /**
@@ -513,6 +514,7 @@ async function runStartupPreflightOnce(hooks) {
     ['demografia-estimada', 'Estúdio Visual · Demografia Estimada'],
     ['dinheiro-poder-compra', 'Estúdio Visual · Dinheiro e Poder de Compra'],
     ['casa-cotidiano', 'Estúdio Visual · Casa e Cotidiano'],
+    ['templo-camadas', 'Estúdio Visual · Templo em Camadas'],
   ]) nav(label, () => hooks.openVisualStudio(tab));
   nav('Mapas', () => hooks.openWorkspace('maps'));
   nav('Fotos e Ilustrações', () => hooks.openWorkspace('photos'));
