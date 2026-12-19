@@ -1866,6 +1866,19 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     `;
   }
 
+  function buildCommentarySectionsHtml() {
+    return `
+      <section class="ms-ov-group">
+        <div class="ms-ov-group-body">
+          <button type="button" class="ms-ov-row" style="width:100%;border-left:0;border-right:0;border-top:0;background:transparent;cursor:pointer;text-align:left;" id="ov-open-commentary-compare">
+            <span class="ms-ov-label">Comparar comentários lado a lado</span>
+            <span style="color:var(--text-muted);display:inline-flex;">${renderUiIcon('commentary', { size: 16 })}</span>
+          </button>
+        </div>
+      </section>
+    `;
+  }
+
   function buildStaticSectionsForWorkspace(ws, prefs) {
     if (ws === 'bible') {
       loadBibleExtrasOnce();
@@ -1873,6 +1886,9 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     }
     if (ws === 'library') {
       return buildLibrarySectionsHtml();
+    }
+    if (ws === 'commentary') {
+      return buildCommentarySectionsHtml();
     }
     return '';
   }
@@ -2132,9 +2148,25 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     });
   }
 
+  function bindCommentaryEvents() {
+    bodyEl.querySelector('#ov-open-commentary-compare')?.addEventListener('click', () => {
+      const st = store.getState();
+      close();
+      window.dispatchEvent(new CustomEvent('app:open-visual-studio', {
+        detail: {
+          initialTab: 'comentarios-paralelos',
+          initialBook: Number(st && st.book) || 0,
+          initialChapter: Number(st && st.chapter) || 0,
+          initialVerse: Number(st && st.verse) || 0
+        }
+      }));
+    });
+  }
+
   function bindStaticEventsForWorkspace(ws) {
     if (ws === 'bible') bindBibleEvents();
     else if (ws === 'library') bindLibraryEvents();
+    else if (ws === 'commentary') bindCommentaryEvents();
   }
 
   function render({ preserveScroll = true } = {}) {

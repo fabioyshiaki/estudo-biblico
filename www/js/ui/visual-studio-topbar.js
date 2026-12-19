@@ -53,6 +53,7 @@ export const VS_TOOLS = Object.freeze([
   { id: 'hapax-exclusivos', label: 'Hapax e Exclusivos', hint: 'Palavras que só aparecem aqui' },
   { id: 'ecos-lexicais', label: 'Ecos Lexicais', hint: 'Alusões por palavra rara' },
   { id: 'radar-divergencia', label: 'Radar de Divergência', hint: 'Onde as Bíblias mais diferem' },
+  { id: 'comentarios-paralelos', label: 'Comentários Paralelos', hint: 'Lado a lado no versículo' },
 ]);
 
 function escapeHtml(str) {
