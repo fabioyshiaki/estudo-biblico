@@ -778,6 +778,53 @@ export function openVisualStudioModal({
       },
       closeTopControls: () => {
         if (activeTopMenu === 'controls') closeTopMenus();
+      },
+      // Lote EE-5: ponte de atalhos entre ferramentas irmãs (regra do
+      // painel, sem popup), disponível para toda aba de plugin sem
+      // mexer nas entradas de TAB_MOUNTS. opts pode trazer
+      // book/chapter/verse para a aba de destino abrir na passagem.
+      onOpenTab: (nextTabId, opts = {}) => {
+        if (destroyed || !VALID_TABS.includes(nextTabId)) return;
+        const o = (opts && typeof opts === 'object') ? opts : {};
+        if (Number(o.book)) {
+          selectedBook = Number(o.book);
+          initialBook = Number(o.book);
+        }
+        if (Number(o.chapter)) {
+          selectedChapter = Number(o.chapter);
+          initialChapter = Number(o.chapter);
+        }
+        if (Number(o.verse)) initialVerse = Number(o.verse);
+        closeTopMenus();
+        if (nextTabId === activeHubTab) {
+          // Mesma aba com passagem nova: remonta nela mesma em vez de
+          // abrir a ajuda (comportamento de switchHubTab p/ mesma aba).
+          cancelAllEmbeddedRuns();
+          if (bodyEl) bodyEl.scrollTop = 0;
+          persistStudioState({ scrollTop: 0 });
+          syncHubTabs();
+          renderBody();
+          syncUnifiedTopbar();
+          return;
+        }
+        switchHubTab(nextTabId);
+        syncUnifiedTopbar();
+      },
+      onOpenExegesis: (resourceId, opts = {}) => {
+        if (destroyed || !resourceId) return;
+        const o = (opts && typeof opts === 'object') ? opts : {};
+        // O ouvinte de app:open-exegesis lê initialTab; resource vai
+        // junto pelo contrato do plano (EE-5) sem quebrar quem escuta.
+        window.dispatchEvent(new CustomEvent('app:open-exegesis', {
+          detail: {
+            initialTab: resourceId,
+            resource: resourceId,
+            book: Number(o.book) || selectedBook,
+            chapter: Number(o.chapter) || selectedChapter,
+            verse: Number(o.verse) || 1,
+            ...o
+          }
+        }));
       }
     };
   }
@@ -1036,6 +1083,13 @@ export function openVisualStudioModal({
       hostEl: menuHostEl,
       activeTab: activeHubTab,
       onSelectTool: (nextTab) => {
+        // Lote EE-5: até 2 Recentes da 1.ª caixa (só conveniência).
+        try {
+          const prev = JSON.parse(window.localStorage.getItem('gobible_vs_recentes_v1') || '[]');
+          const list = (Array.isArray(prev) ? prev : []).filter((id) => VALID_TABS.includes(id));
+          const next = [nextTab, ...list.filter((id) => id !== nextTab)].slice(0, 2);
+          window.localStorage.setItem('gobible_vs_recentes_v1', JSON.stringify(next));
+        } catch (e) { /* recentes são só conveniência */ }
         switchHubTab(nextTab);
       },
       onClose: () => {
