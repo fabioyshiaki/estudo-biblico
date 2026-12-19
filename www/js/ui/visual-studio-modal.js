@@ -123,6 +123,7 @@ import {
 import { renderSyntaxSearchTab } from './visual-studio-syntax-search.js';
 import { renderRhetoricTab } from './visual-studio-rhetoric.js';
 import { renderArgumentMapTab } from './visual-studio-argument-map.js';
+import { renderDemographyTab } from './visual-studio-demography.js';
 import { renderAgricultureTab } from './visual-studio-agriculture.js';
 import { renderCommentaryGenealogyTab } from './visual-studio-commentary-genealogy.js';
 import { renderPeopleNetworkTab } from './visual-studio-people-network.js';
@@ -145,7 +146,7 @@ const STATIC_CURATED_TABS = new Set([
   'feasts', 'converter', 'harmony', 'parables', 'miracles', 'prophecies', 'semantic',
   'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
   'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario'
+  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada'
 ]);
 
 const PLUGIN_TABS = new Set([
@@ -153,7 +154,7 @@ const PLUGIN_TABS = new Set([
   'harmony', 'parables', 'miracles', 'prophecies', 'sacrifices',
   'mandamentos', 'marmorto', 'consulta', 'sankey',
   'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario'
+  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada'
 ]);
 
 function getPreferredBibleLabel(bible) {
@@ -256,7 +257,7 @@ export function openVisualStudioModal({
     'harmony', 'parables', 'miracles', 'prophecies', 'feasts', 'converter', 'semantic',
     'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
     'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-    'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario'
+    'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada'
   ];
 
   const savedMem = restoreMemory ? getWorkspaceState('visual_studio') : null;
@@ -460,6 +461,7 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="rede-pessoas" title="${tabHint}">Rede de Pessoas</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="genealogia-comentarios" title="${tabHint}">Genealogia dos Comentários</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="agricultura-calendario" title="${tabHint}">Agricultura e Calendário</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="demografia-estimada" title="${tabHint}">Demografia Estimada</button>
     </nav>
 
     <main class="vs-body" id="vs-body"></main>
@@ -1101,6 +1103,7 @@ function navigateFromPlugin(pos) {
       'rede-pessoas': 'Rede de Pessoas — vizinhança, caminho entre duas e homônimos',
       'genealogia-comentarios': 'Genealogia dos Comentários — linhagens de reutilização no versículo',
       'agricultura-calendario': 'Agricultura e Calendário — roda do ano, chuvas e culturas',
+      'demografia-estimada': 'Demografia Estimada — população em faixa, residentes × multidões',
       epigrafia: 'Epigrafia Antiga — inscrições do IIP (CC BY-NC) e do EDH (CC BY-SA), licença por item',
       'moedas-fotos': 'Moedas e Museus — ODbL e museus CC0',
       estradas: 'Estradas e Lugares Antigos — Itiner-e com certeza por segmento e lugares do Pleiades',
@@ -2468,6 +2471,16 @@ function navigateFromPlugin(pos) {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('agricultura-calendario')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+    }
+
+    if (activeHubTab === 'demografia-estimada') {
+      activePluginCleanup = renderDemographyTab(bodyEl, {
+        initialBook, initialChapter, initialVerse,
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('demografia-estimada')
       }) || null;
       applyPendingScrollIfAny();
       return;

@@ -197,3 +197,27 @@ export function getOccupationForPlace(datasetIndex) {
   };
 }
 
+
+/**
+ * Fases de um sítio pelo nome de busca exato (Demografia Estimada,
+ * Item 43): conferência de área ocupada em hectares por fase.
+ * Nome exato apenas — proximidade/homônimo não vira identificação.
+ * Devolve null sem módulo ou sem sítio com esse nome.
+ */
+export function getOccupationSitePhases(nomeBusca) {
+  if (!ocupacaoBanco) return null;
+  const alvo = ponto6SearchKey(nomeBusca);
+  if (!alvo) return null;
+  const sitio = ocupacaoBanco.sitios.find(
+    (s) => ponto6SearchKey(s.nomeBusca) === alvo);
+  if (!sitio) return null;
+  const fases = (ocupacaoBanco.fasesBySitio.get(sitio.id) || [])
+    .map((fase) => decodeFase(ocupacaoBanco, fase));
+  return {
+    nome: sitio.nomeExibicao || '',
+    nomeAlt: sitio.nomeAltExibicao || '',
+    fases,
+    atribuicao: (ocupacaoBanco.resumo && ocupacaoBanco.resumo.atribuicao) || '',
+    fonte: (ocupacaoBanco.resumo && ocupacaoBanco.resumo.fonte) || ''
+  };
+}

@@ -1902,6 +1902,9 @@ export function renderLocationInfoCard(cardEl, {
     <div style="font-size:13px;line-height:1.45;">${escapeHtml(place.info || 'Localização bíblica cadastrada no atlas.')}</div>
     ${modernSiteHtml}
     ${coordRowHtml}
+    <div class="map-place-section">
+      <button type="button" class="map-mini-action" id="mpc-open-demography">Demografia estimada deste lugar</button>
+    </div>
     ${candidatesHtml}
     ${enrichmentSectionHtml(place)}
     <div id="mpc-occupation-slot"></div>
@@ -1930,6 +1933,12 @@ export function renderLocationInfoCard(cardEl, {
   });
 
   cardEl.querySelector('#map-info-close')?.addEventListener('click', onClose);
+
+  cardEl.querySelector('#mpc-open-demography')?.addEventListener('click', () => {
+    window.dispatchEvent(new CustomEvent('app:open-visual-studio', {
+      detail: { initialTab: 'demografia-estimada' }
+    }));
+  });
 
   cardEl.querySelector('#map-copy-coords')?.addEventListener('click', async (ev) => {
     const val = ev.currentTarget.getAttribute('data-copy-coord') || '';

@@ -46,6 +46,7 @@ export const VS_TOOLS = Object.freeze([
   { id: 'rede-pessoas', label: 'Rede de Pessoas', hint: 'Pessoas, eventos e caminhos' },
   { id: 'genealogia-comentarios', label: 'Genealogia dos Comentários', hint: 'Reutilização e linhagens' },
   { id: 'agricultura-calendario', label: 'Agricultura e Calendário', hint: 'Roda do ano produtivo' },
+  { id: 'demografia-estimada', label: 'Demografia Estimada', hint: 'Faixas por período' },
 ]);
 
 function escapeHtml(str) {

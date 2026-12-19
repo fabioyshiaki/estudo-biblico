@@ -509,6 +509,7 @@ async function runStartupPreflightOnce(hooks) {
     ['rede-pessoas', 'Estúdio Visual · Rede de Pessoas'],
     ['genealogia-comentarios', 'Estúdio Visual · Genealogia dos Comentários'],
     ['agricultura-calendario', 'Estúdio Visual · Agricultura e Calendário'],
+    ['demografia-estimada', 'Estúdio Visual · Demografia Estimada'],
   ]) nav(label, () => hooks.openVisualStudio(tab));
   nav('Mapas', () => hooks.openWorkspace('maps'));
   nav('Fotos e Ilustrações', () => hooks.openWorkspace('photos'));
