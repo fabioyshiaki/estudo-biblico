@@ -120,6 +120,7 @@ import { renderSankeyTab } from './visual-studio-sankey.js';
 import {
   renderGrafoTab, renderConcordanciaBibliotecaTab, renderSentidoCitacaoTab
 } from './visual-studio-fundacao.js';
+import { renderSyntaxSearchTab } from './visual-studio-syntax-search.js';
 import {
   renderEpigrafiaTab, renderMoedasFotosTab, renderEstradasTab,
   renderChristianPureTab, renderLexicosUbsTab
@@ -138,7 +139,7 @@ const STATIC_CURATED_TABS = new Set([
   'feasts', 'converter', 'harmony', 'parables', 'miracles', 'prophecies', 'semantic',
   'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
   'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-  'grafo', 'concordancia-biblioteca', 'sentido-citacao'
+  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao'
 ]);
 
 const PLUGIN_TABS = new Set([
@@ -146,7 +147,7 @@ const PLUGIN_TABS = new Set([
   'harmony', 'parables', 'miracles', 'prophecies', 'sacrifices',
   'mandamentos', 'marmorto', 'consulta', 'sankey',
   'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-  'grafo', 'concordancia-biblioteca', 'sentido-citacao'
+  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao'
 ]);
 
 function getPreferredBibleLabel(bible) {
@@ -249,7 +250,7 @@ export function openVisualStudioModal({
     'harmony', 'parables', 'miracles', 'prophecies', 'feasts', 'converter', 'semantic',
     'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
     'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-    'grafo', 'concordancia-biblioteca', 'sentido-citacao'
+    'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao'
   ];
 
   const savedMem = restoreMemory ? getWorkspaceState('visual_studio') : null;
@@ -446,6 +447,7 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="grafo" title="${tabHint}">Grafo de Conhecimento</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="concordancia-biblioteca" title="${tabHint}">Concordância da Biblioteca</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="sentido-citacao" title="${tabHint}">Sentido e Citação</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="busca-construcao" title="${tabHint}">Busca por Construção</button>
     </nav>
 
     <main class="vs-body" id="vs-body"></main>
@@ -611,6 +613,16 @@ export function openVisualStudioModal({
       if (scopeType === 'group') return `${getCanonGroupLabel(selectedGroupId)} • ${modeTag}`;
       return `Seleção (${customBooks.size}) • ${modeTag}`;
     }
+    if (activeHubTab === 'busca-construcao') {
+      activePluginCleanup = renderSyntaxSearchTab(bodyEl, {
+        initialBook, initialChapter, initialVerse,
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('busca-construcao')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+    }
+
     if (activeHubTab === 'compare') {
       if (currentCompareData) {
         return `${currentCompareData.sideA.scopeLabel} × ${currentCompareData.sideB.scopeLabel}`;
@@ -1070,6 +1082,7 @@ function navigateFromPlugin(pos) {
       grafo: 'Grafo de Conhecimento — ligações do versículo com evidência e selo',
       'concordancia-biblioteca': 'Concordância da Biblioteca — onde o versículo aparece nos seus livros',
       'sentido-citacao': 'Sentido e Citação — ideia ou trecho sem referência, com a prova',
+      'busca-construcao': 'Busca por Construção — ação, objeto, voz e agente no Texto Original',
       epigrafia: 'Epigrafia Antiga — inscrições do IIP (CC BY-NC) e do EDH (CC BY-SA), licença por item',
       'moedas-fotos': 'Moedas e Museus — ODbL e museus CC0',
       estradas: 'Estradas e Lugares Antigos — Itiner-e com certeza por segmento e lugares do Pleiades',

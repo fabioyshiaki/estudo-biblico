@@ -78,7 +78,7 @@ export function ensureEvidenceUiStyles() {
     .ev-group { border:1px solid var(--border); border-radius:10px;
       background:var(--bg-app); padding:0; box-sizing:border-box; }
     .ev-group > summary { cursor:pointer; padding:11px 12px; font-weight:800;
-      font-size:12px; text-transform:uppercase; letter-spacing:.04em;
+      font-size:13px;
       list-style:none; display:flex; justify-content:space-between;
       align-items:baseline; gap:8px; color:var(--text-main); }
     .ev-group > summary::-webkit-details-marker { display:none; }
