@@ -1430,6 +1430,9 @@ export async function openVerseActionsMenu({
       <button type="button" class="vam-item" data-vam-act="variantes-impacto">
         <span>Variantes e impacto</span>
       </button>
+      <button type="button" class="vam-item" data-vam-act="perguntas-traducao">
+        <span>Perguntas de tradução</span>
+      </button>
       <button type="button" class="vam-item" data-vam-act="grafo">
         <span>Ver no grafo</span>
       </button>
