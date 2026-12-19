@@ -85,6 +85,7 @@ import { LEAFLET_FALLBACK_CSS, LEAFLET_FALLBACK_JS, escapeHtml, stripHtmlToPlain
 import { createMapPinsLayer } from './map-pins-layer.js';
 import { createMapStreetViewController } from './map-streetview-controller.js';
 import { createMapDrawersView } from './map-drawers-view.js';
+import { createMapEngineController } from './map-engine-controller.js';
 
 const MAP_LIST_PAGE_SIZE = 120;
 // "Todas as possibilidades" (Camadas): teto de pinos alternativos desenhados
@@ -390,7 +391,7 @@ export function openMapViewerModal({
     toggleSecondaryDropdown,
     syncUnifiedTopbar,
     syncRulerButtonState,
-    destroyMapInstance,
+    destroyMapInstance: (...args) => destroyMapInstance(...args),
     cleanupAndClose,
     openPhotosFromMap,
     openPhotosForFocusedPin,
@@ -398,28 +399,28 @@ export function openMapViewerModal({
     loadFocusedPinRelations,
     applyPinScope,
     focusPlaceOnMap,
-    getActiveBaseLayerConfig,
-    refreshFocusedPinPhotoCount,
-    isGoogleBaseLayer,
-    currentCamera,
-    atlasBaseEntries,
-    atlasFilteredPlaces,
-    syncGoogleOverlay,
-    showGoogleHost,
-    activateGoogleEngine,
-    fallbackFromGoogle,
-    deactivateGoogleEngine,
-    applyBaseLayerToLeaflet,
-    applyOverlayToLeaflet,
-    focusMapOnPinsAndOverlay,
-    clearOverlay,
-    applyRawTransform,
-    setRawZoom,
-    resetRawTransform,
-    renderRawImageStage,
-    syncViewMode,
-    loadOverlayEntry,
-    initLeafletEngine,
+    getActiveBaseLayerConfig: (...args) => getActiveBaseLayerConfig(...args),
+    refreshFocusedPinPhotoCount: (...args) => refreshFocusedPinPhotoCount(...args),
+    isGoogleBaseLayer: (...args) => isGoogleBaseLayer(...args),
+    currentCamera: (...args) => currentCamera(...args),
+    atlasBaseEntries: (...args) => atlasBaseEntries(...args),
+    atlasFilteredPlaces: (...args) => atlasFilteredPlaces(...args),
+    syncGoogleOverlay: (...args) => syncGoogleOverlay(...args),
+    showGoogleHost: (...args) => showGoogleHost(...args),
+    activateGoogleEngine: (...args) => activateGoogleEngine(...args),
+    fallbackFromGoogle: (...args) => fallbackFromGoogle(...args),
+    deactivateGoogleEngine: (...args) => deactivateGoogleEngine(...args),
+    applyBaseLayerToLeaflet: (...args) => applyBaseLayerToLeaflet(...args),
+    applyOverlayToLeaflet: (...args) => applyOverlayToLeaflet(...args),
+    focusMapOnPinsAndOverlay: (...args) => focusMapOnPinsAndOverlay(...args),
+    clearOverlay: (...args) => clearOverlay(...args),
+    applyRawTransform: (...args) => applyRawTransform(...args),
+    setRawZoom: (...args) => setRawZoom(...args),
+    resetRawTransform: (...args) => resetRawTransform(...args),
+    renderRawImageStage: (...args) => renderRawImageStage(...args),
+    syncViewMode: (...args) => syncViewMode(...args),
+    loadOverlayEntry: (...args) => loadOverlayEntry(...args),
+    initLeafletEngine: (...args) => initLeafletEngine(...args),
     hydratePlacesMetadata,
     reloadModules,
     get MAP_LIST_PAGE_SIZE() { return MAP_LIST_PAGE_SIZE; },
@@ -467,6 +468,9 @@ export function openMapViewerModal({
   const { renderGoogleRouteCard, clearGoogleRoute, captureStreetViewReturnState, syncStreetViewUi, restoreAfterStreetView, enterStreetView, exitStreetView, handleStreetViewChanged } = mapStreetViewController;
   const mapDrawersView = createMapDrawersView(mapHost);
   const { updateHeader, renderVerseStrip, renderDrawer, renderDrawersAndResize, renderLayersPopover, syncOpacityBar, updateAttributionBar, renderInfoCard } = mapDrawersView;
+
+  const mapEngineController = createMapEngineController(mapHost);
+  const { destroyMapInstance, getActiveBaseLayerConfig, refreshFocusedPinPhotoCount, isGoogleBaseLayer, currentCamera, atlasBaseEntries, atlasFilteredPlaces, syncGoogleOverlay, showGoogleHost, activateGoogleEngine, fallbackFromGoogle, deactivateGoogleEngine, applyBaseLayerToLeaflet, applyOverlayToLeaflet, focusMapOnPinsAndOverlay, clearOverlay, applyRawTransform, setRawZoom, resetRawTransform, renderRawImageStage, syncViewMode, loadOverlayEntry, initLeafletEngine } = mapEngineController;
 
   function getTopMenuHost() {
     return document.getElementById('map-top-menu-host');
@@ -952,43 +956,6 @@ export function openMapViewerModal({
     }
   }
 
-  function destroyMapInstance() {
-    if (isClosed) return;
-    persistMapState();
-    isClosed = true;
-    unregisterOverflowAreaProvider('maps', mapsOverflowProvider);
-    closeMapPhotosDropdown(getTopMenuHost());
-    if (docked) clearWorkspaceTopbarOwner('maps');
-    routesCtrl.destroy();
-    toolsCtrl.destroy();
-    if (keyHandler) {
-      window.removeEventListener('keydown', keyHandler);
-      keyHandler = null;
-    }
-    if (unregisterBackInterceptor) {
-      unregisterBackInterceptor();
-      unregisterBackInterceptor = null;
-    }
-    streetViewActive = false;
-    streetViewReturnState = null;
-    googleRouteCard = null;
-    baseTileLayer = null;
-    baseOverlayTileLayer = null;
-    if (googleEngine) {
-      try { googleEngine.destroy(); } catch (err) { /* noop */ }
-      googleEngine = null;
-      googleActive = false;
-    }
-    if (leafletMap) {
-      try { leafletMap.remove(); } catch (err) { /* noop */ }
-      leafletMap = null;
-    }
-    root.classList.remove('is-ws-docked');
-    if (activeMapViewerClose === cleanupAndClose) {
-      activeMapViewerClose = null;
-    }
-  }
-
   function cleanupAndClose() {
     destroyMapInstance();
     closeModal();
@@ -1314,10 +1281,6 @@ export function openMapViewerModal({
   };
   window.addEventListener('keydown', keyHandler);
 
-  function getActiveBaseLayerConfig() {
-    return BASE_MAP_LAYERS.find((l) => l.id === uiPrefs.baseLayerId) || BASE_MAP_LAYERS[0];
-  }
-
 // === FIM DA PARTE 1 DE 2 — COLE A PARTE 2 DE 2 IMEDIATAMENTE ABAIXO ===
 function renderShell() {
     root.innerHTML = `
@@ -1576,50 +1539,6 @@ function renderShell() {
     });
   }
 
-  async function refreshFocusedPinPhotoCount() {
-    focusedPlaceAerialCount = focusedPin
-      ? getAerialPlatesForPlace(focusedPin, { limit: 25 }).length
-      : 0;
-
-    if (!photoModules.length || !focusedPin) {
-      focusedPlacePhotoCount = 0;
-      updateHeader();
-      return;
-    }
-    try {
-      const hits = await resolvePhotosForPlace(focusedPin, { limit: 25 });
-      if (isClosed) return;
-      focusedPlacePhotoCount = hits.length;
-      updateHeader();
-      if (infoCardMode === 'location') renderInfoCard();
-    } catch (err) {
-      focusedPlacePhotoCount = 0;
-      updateHeader();
-    }
-  }
-
-  function isGoogleBaseLayer(cfg) {
-    return Boolean(cfg && cfg.provider === 'google');
-  }
-
-  function currentCamera() {
-    if (googleActive && googleEngine) {
-      const cam = googleEngine.getCamera();
-      if (cam) return cam;
-    }
-    if (leafletMap) {
-      try {
-        const c = leafletMap.getCenter();
-        return { lat: c.lat, lng: c.lng, zoom: leafletMap.getZoom() };
-      } catch (err) { /* noop */ }
-    }
-    return {
-      lat: focusedPin && Number.isFinite(Number(focusedPin.lat)) ? Number(focusedPin.lat) : savedLat,
-      lng: focusedPin && Number.isFinite(Number(focusedPin.lng)) ? Number(focusedPin.lng) : savedLng,
-      zoom: savedZoom || 6
-    };
-  }
-
   // -- Todas as possibilidades: pinos das identificações alternativas -------
   // Escopo = lugares visíveis agora (activePins: versículo/capítulo/livro).
   // Candidatas coladas no pino principal (< ~110 m) ficam de fora do desenho
@@ -1634,242 +1553,6 @@ function renderShell() {
   // lote por vez (rolagem incremental), nunca os ~1.500 itens de uma vez.
   // Filtro por livro = união dos capítulos do livro, porque
   // getDatasetLocationsForBook corta em 400 e Josué tem 431 lugares.
-  function atlasBaseEntries() {
-    if (atlasBaseCache.source === allPlaces && atlasBaseCache.book === atlasBookFilter) {
-      return atlasBaseCache.entries;
-    }
-    let places;
-    if (atlasBookFilter >= 1 && atlasBookFilter <= 66) {
-      const meta = getBookMeta(atlasBookFilter);
-      const chapterCount = meta && Number(meta.chapters) > 0 ? Number(meta.chapters) : 0;
-      const bySig = new Map();
-      for (let chapter = 1; chapter <= chapterCount; chapter++) {
-        for (const rec of getDatasetLocationsForChapterUnique(atlasBookFilter, chapter)) {
-          const sig = `${normalizeAscii(rec.name)}|${Number(rec.lat).toFixed(2)}|${Number(rec.lng).toFixed(2)}`;
-          let item = bySig.get(sig);
-          if (!item) {
-            item = { place: { ...rec, atlasChapters: [] }, chapters: new Set() };
-            bySig.set(sig, item);
-          }
-          item.chapters.add(chapter);
-        }
-      }
-      places = Array.from(bySig.values()).map((item) => {
-        item.place.atlasChapters = Array.from(item.chapters).sort((a, b) => a - b);
-        return item.place;
-      });
-    } else {
-      places = allPlaces.slice();
-    }
-    const entries = places
-      .filter((p) => p && p.name && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)))
-      .map((place) => ({
-        place,
-        hay: normalizeAscii([
-          place.name,
-          place.nameEn || '',
-          place.modernName || '',
-          ...(Array.isArray(place.aliases) ? place.aliases : [])
-        ].join(' '))
-      }))
-      .sort((a, b) => a.place.name.localeCompare(b.place.name, 'pt')
-        || String(a.place.nameEn || '').localeCompare(String(b.place.nameEn || ''), 'en'));
-    atlasBaseCache = { source: allPlaces, book: atlasBookFilter, entries };
-    return entries;
-  }
-
-  function atlasFilteredPlaces() {
-    const query = normalizeAscii(placeFilterText).trim();
-    const tokens = query.split(/\s+/).filter(Boolean);
-    const entries = atlasBaseEntries();
-    if (!tokens.length) return entries.map((entry) => entry.place);
-    // Com busca, nome exato/prefixo (pt ou en) vem primeiro — senão
-    // "jerusalem" enterraria Jerusalém entre dezenas de aliases — e o
-    // restante continua em ordem alfabética.
-    const rankOf = (place) => {
-      const names = [normalizeAscii(place.name), normalizeAscii(place.nameEn || '')];
-      if (names.some((name) => name === query)) return 0;
-      if (names.some((name) => name.startsWith(query))) return 1;
-      return 2;
-    };
-    return entries
-      .filter((entry) => tokens.every((token) => entry.hay.includes(token)))
-      .map((entry) => entry.place)
-      .sort((a, b) => (rankOf(a) - rankOf(b)) || a.name.localeCompare(b.name, 'pt'));
-  }
-
-  function syncGoogleOverlay() {
-    if (!googleEngine) return;
-    const entry = currentOverlayEntry;
-    const img = entry && Array.isArray(entry.images) ? entry.images[0] : null;
-    const b = entry && entry.resolvedBounds;
-    if (!img || !img.url || !isValidGeoBounds(b)) {
-      googleEngine.setOverlay(null);
-      return;
-    }
-    googleEngine.setOverlay({
-      url: img.url,
-      bounds: b,
-      opacity: uiPrefs.overlayVisible ? uiPrefs.overlayOpacity : 0,
-      visible: uiPrefs.overlayVisible
-    });
-  }
-
-  function showGoogleHost(show) {
-    const gHost = document.getElementById('map-google-host');
-    const lHost = document.getElementById('map-leaflet-host');
-    if (gHost) gHost.classList.toggle('hidden', !show || viewMode === 'image');
-    if (lHost) lHost.classList.toggle('hidden', show || viewMode === 'image');
-    if (!show && leafletMap && viewMode === 'geo') {
-      const mapAtSchedule = leafletMap;
-      window.requestAnimationFrame(() => {
-        // Fechar/trocar de área zera leafletMap antes do frame
-        // (pré-voo navegando rápido): sem guarda, o callback tardio
-        // lançava TypeError em invalidateSize de null.
-        if (!isClosed && leafletMap === mapAtSchedule) mapAtSchedule.invalidateSize();
-      });
-    }
-    if (show && googleEngine) {
-      const engineAtSchedule = googleEngine;
-      window.requestAnimationFrame(() => {
-        // Idem para o motor Google: destroyMapInstance zera
-        // googleEngine; o rAF pendente lia resize de null
-        // (relatório de logs v1.0.1668, 19/12/2026).
-        if (!isClosed && googleEngine === engineAtSchedule) engineAtSchedule.resize();
-      });
-    }
-  }
-
-  async function activateGoogleEngine(cfg) {
-    if (googleActivating || isClosed) return;
-    const avail = isGoogleMapsAvailable();
-    if (!avail.ok) {
-      fallbackFromGoogle(avail.reason);
-      return;
-    }
-    googleActivating = true;
-    try {
-      if (!googleEngine) {
-        googleEngine = createGoogleMapsEngine({
-          host: document.getElementById('map-google-host'),
-          onPinClick: (pin) => {
-            if (pin && pin.isAlternativeCandidate && pin.alternativePlace) {
-              openAlternativePlace({ place: pin.alternativePlace, candidate: pin.alternativeCandidate });
-              return;
-            }
-            focusPlaceOnMap(pin, { openCard: true, resolveOverlays: false, replacePinsIfMissing: false });
-          },
-          onMapClick: () => {
-            if (activeTopMenu) { closeTopDropdowns(); return; }
-            if (showLayersPopover) { showLayersPopover = false; renderLayersPopover(); }
-            if (infoCardMode) { infoCardMode = ''; renderInfoCard(); }
-          },
-          onCameraChanged: () => { if (!isClosed && googleActive) persistMapState(); },
-          onStreetViewChanged: (visible) => handleStreetViewChanged(visible),
-          onError: (err) => {
-            if (!isClosed && googleActive) fallbackFromGoogle(err && err.reason);
-          }
-        });
-      }
-      const cam = currentCamera();
-      showGoogleHost(true);
-      const res = await googleEngine.init({ center: { lat: cam.lat, lng: cam.lng }, zoom: cam.zoom || 6, mapType: cfg.mapType || 'hybrid' });
-      if (isClosed) return;
-      if (!res || !res.ok) {
-        fallbackFromGoogle(res && res.reason);
-        return;
-      }
-      googleActive = true;
-      googleEngine.setMapType(cfg.mapType || 'hybrid');
-      googleEngine.setView(cam.lat, cam.lng, cam.zoom || 6);
-      syncGooglePins();
-      syncGoogleOverlay();
-      showGoogleHost(true);
-      updateAttributionBar();
-    } catch (err) {
-      fallbackFromGoogle('Não foi possível abrir o Google Maps; voltando ao mapa reserva.');
-    } finally {
-      googleActivating = false;
-    }
-  }
-
-  function fallbackFromGoogle(reason) {
-    clearGoogleRoute();
-    googleActive = false;
-    streetViewActive = false;
-    streetViewReturnState = null;
-    syncStreetViewUi();
-    showGoogleHost(false);
-    if (isGoogleBaseLayer(getActiveBaseLayerConfig())) {
-      uiPrefs = saveMapUiPrefs({ baseLayerId: 'osm' });
-    }
-    applyBaseLayerToLeaflet();
-    updateAttributionBar();
-    if (showLayersPopover) renderLayersPopover();
-    eventBus.emit(EVENTS.TOAST, reason || 'Google Maps indisponível; usando OpenStreetMap.');
-  }
-
-  function deactivateGoogleEngine() {
-    if (!googleActive) { showGoogleHost(false); return; }
-    const cam = currentCamera();
-    clearGoogleRoute();
-    googleActive = false;
-    streetViewActive = false;
-    streetViewReturnState = null;
-    if (googleEngine) googleEngine.closeStreetView();
-    syncStreetViewUi();
-    showGoogleHost(false);
-    if (leafletMap && cam) {
-      leafletMap.setView([cam.lat, cam.lng], cam.zoom || 6, { animate: false });
-    }
-  }
-
-  function applyBaseLayerToLeaflet() {
-    const activeCfg = getActiveBaseLayerConfig();
-    if (isGoogleBaseLayer(activeCfg)) {
-      if (googleActive && googleEngine) {
-        googleEngine.setMapType(activeCfg.mapType || 'hybrid');
-        showGoogleHost(true);
-      } else {
-        activateGoogleEngine(activeCfg);
-      }
-      return;
-    }
-    deactivateGoogleEngine();
-    if (!leafletMap || !window.L) return;
-    if (baseTileLayer) {
-      try { leafletMap.removeLayer(baseTileLayer); } catch (err) { /* noop */ }
-      baseTileLayer = null;
-    }
-    if (baseOverlayTileLayer) {
-      try { leafletMap.removeLayer(baseOverlayTileLayer); } catch (err) { /* noop */ }
-      baseOverlayTileLayer = null;
-    }
-
-    const cfg = getActiveBaseLayerConfig();
-    if (!cfg || !cfg.url) return;
-
-    const opts = {
-      maxZoom: cfg.maxZoom || 18,
-      attribution: cfg.attribution || ''
-    };
-    if (Number.isFinite(cfg.maxNativeZoom)) opts.maxNativeZoom = cfg.maxNativeZoom;
-    if (Number.isFinite(cfg.minNativeZoom)) opts.minNativeZoom = cfg.minNativeZoom;
-    if (cfg.subdomains) opts.subdomains = cfg.subdomains;
-    baseTileLayer = window.L.tileLayer(cfg.url, opts).addTo(leafletMap);
-
-    if (cfg.overlayUrl) {
-      const overlayOpts = {
-        maxZoom: cfg.maxZoom || 18,
-        zIndex: 210,
-        opacity: 0.92
-      };
-      if (Number.isFinite(cfg.maxNativeZoom)) overlayOpts.maxNativeZoom = cfg.maxNativeZoom;
-      if (cfg.subdomains) overlayOpts.subdomains = cfg.subdomains;
-      baseOverlayTileLayer = window.L.tileLayer(cfg.overlayUrl, overlayOpts).addTo(leafletMap);
-    }
-  }
-
   // Pino alternativo: menor, translúcido e vazado, para não competir com o
   // pino da localização mais provável.
   // Liga o nome permanente ao pino e registra para o declutter.
@@ -1881,377 +1564,6 @@ function renderShell() {
    * "todos os lugares" pode passar de mil pinos). Nome escondido volta
    * ao aproximar o zoom; o pino e o clique nunca somem.
    */
-  function applyOverlayToLeaflet() {
-    if (!leafletMap || !window.L) return;
-    if (imageOverlayLayer) {
-      try { leafletMap.removeLayer(imageOverlayLayer); } catch (err) { /* noop */ }
-      imageOverlayLayer = null;
-    }
-
-    if (!currentOverlayEntry || !Array.isArray(currentOverlayEntry.images) || !currentOverlayEntry.images.length) {
-      syncGoogleOverlay();
-      return;
-    }
-
-    const img = currentOverlayEntry.images[0];
-    const b = currentOverlayEntry.resolvedBounds;
-    if (!img || !img.url || !isValidGeoBounds(b)) return;
-
-    const bounds = [[b.south, b.west], [b.north, b.east]];
-    imageOverlayLayer = window.L.imageOverlay(img.url, bounds, {
-      opacity: uiPrefs.overlayVisible ? uiPrefs.overlayOpacity : 0,
-      interactive: false
-    }).addTo(leafletMap);
-    syncGoogleOverlay();
-  }
-
-  function focusMapOnPinsAndOverlay({ preferPin = false } = {}) {
-    if (!leafletMap || !window.L) return;
-
-    if (preferPin && focusedPin && Number.isFinite(Number(focusedPin.lat))) {
-      if (googleActive && googleEngine) googleEngine.setView(focusedPin.lat, focusedPin.lng, Math.max(currentCamera().zoom || 6, 6));
-      else if (leafletMap) leafletMap.setView([focusedPin.lat, focusedPin.lng], 6, { animate: true });
-      return;
-    }
-
-    const b = currentOverlayEntry && currentOverlayEntry.resolvedBounds;
-    if (b && isValidGeoBounds(b)) {
-      if (focusedPin && isPointInBounds(focusedPin.lat, focusedPin.lng, b)) {
-        const spanLat = b.north - b.south;
-        const spanLng = b.east - b.west;
-        if (spanLat > 16 || spanLng > 22) {
-          leafletMap.setView([focusedPin.lat, focusedPin.lng], 5, { animate: false });
-        } else {
-          leafletMap.fitBounds([[b.south, b.west], [b.north, b.east]], { padding: [18, 18], maxZoom: 9 });
-        }
-        return;
-      }
-      if (!markerInfo) {
-        leafletMap.fitBounds([[b.south, b.west], [b.north, b.east]], { padding: [18, 18], maxZoom: 9 });
-        return;
-      }
-    }
-
-    if (activePins.length > 1) {
-      const latLngs = activePins
-        .filter((p) => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)))
-        .map((p) => [p.lat, p.lng]);
-      if (latLngs.length > 1) {
-        leafletMap.fitBounds(latLngs, { padding: [46, 46], maxZoom: 8 });
-        return;
-      }
-    }
-
-    if (focusedPin && Number.isFinite(Number(focusedPin.lat))) {
-      leafletMap.setView([focusedPin.lat, focusedPin.lng], 6, { animate: false });
-    }
-  }
-
-  function clearOverlay() {
-    currentOverlayEntry = null;
-    overlayExplicitlyCleared = true;
-    applyOverlayToLeaflet();
-    if (viewMode === 'image' && !leafletUnavailable) {
-      viewMode = 'geo';
-    }
-    persistMapState();
-    syncViewMode();
-    updateHeader();
-    renderVerseStrip();
-    syncOpacityBar();
-    updateAttributionBar();
-    if (infoCardMode === 'map') {
-      infoCardMode = '';
-      renderInfoCard();
-    }
-  }
-
-  function applyRawTransform() {
-    const imgEl = document.getElementById('map-raw-img');
-    const stageEl = document.getElementById('map-raw-stage');
-    if (!imgEl || !stageEl) return;
-    if (rawZoom <= 1.02) {
-      rawZoom = 1;
-      rawPanX = 0;
-      rawPanY = 0;
-    } else {
-      const maxX = Math.max(0, (stageEl.clientWidth * (rawZoom - 1)) / 2 + 120);
-      const maxY = Math.max(0, (stageEl.clientHeight * (rawZoom - 1)) / 2 + 120);
-      rawPanX = Math.max(-maxX, Math.min(maxX, rawPanX));
-      rawPanY = Math.max(-maxY, Math.min(maxY, rawPanY));
-    }
-    imgEl.style.transform = `translate3d(${rawPanX.toFixed(1)}px, ${rawPanY.toFixed(1)}px, 0) scale(${rawZoom.toFixed(3)})`;
-  }
-
-  function setRawZoom(next) {
-    rawZoom = Math.max(1, Math.min(6, Number(next) || 1));
-    applyRawTransform();
-  }
-
-  function resetRawTransform() {
-    rawZoom = 1;
-    rawPanX = 0;
-    rawPanY = 0;
-    applyRawTransform();
-  }
-
-  function renderRawImageStage() {
-    const rawStage = document.getElementById('map-raw-stage');
-    if (!rawStage) return;
-    const img = currentOverlayEntry && currentOverlayEntry.images && currentOverlayEntry.images[0];
-    if (!img || !img.url) {
-      rawStage.innerHTML = '<div style="padding:20px;text-align:center;font-size:15px;color:var(--text-muted);">Selecione um mapa na segunda caixa da barra superior (<strong>Mapas</strong>).</div>';
-      return;
-    }
-    const cleanTitle = stripHtmlToPlainText(currentOverlayEntry.title) || 'Mapa';
-    rawStage.innerHTML = `<img id="map-raw-img" class="map-stage-img" src="${escapeHtml(img.url)}" alt="${escapeHtml(cleanTitle)}" draggable="false" />`;
-    resetRawTransform();
-
-    let dragging = false;
-    let pinching = false;
-    let dragStartX = 0;
-    let dragStartY = 0;
-    let startPanX = 0;
-    let startPanY = 0;
-    let pinchDist = 0;
-    let pinchScale = 1;
-    let lastTap = 0;
-
-    rawStage.ontouchstart = (ev) => {
-      if (ev.touches.length === 2) {
-        ev.preventDefault();
-        dragging = false;
-        pinching = true;
-        pinchDist = Math.hypot(
-          ev.touches[1].clientX - ev.touches[0].clientX,
-          ev.touches[1].clientY - ev.touches[0].clientY
-        );
-        pinchScale = rawZoom;
-      } else if (ev.touches.length === 1) {
-        const now = Date.now();
-        if (now - lastTap < 280) {
-          ev.preventDefault();
-          lastTap = 0;
-          setRawZoom(rawZoom > 1.2 ? 1 : 2.5);
-          return;
-        }
-        lastTap = now;
-        pinching = false;
-        dragging = true;
-        dragStartX = ev.touches[0].clientX;
-        dragStartY = ev.touches[0].clientY;
-        startPanX = rawPanX;
-        startPanY = rawPanY;
-      }
-    };
-
-    rawStage.ontouchmove = (ev) => {
-      if (pinching && ev.touches.length === 2) {
-        ev.preventDefault();
-        const dist = Math.hypot(
-          ev.touches[1].clientX - ev.touches[0].clientX,
-          ev.touches[1].clientY - ev.touches[0].clientY
-        );
-        if (pinchDist > 0) setRawZoom(pinchScale * (dist / pinchDist));
-      } else if (dragging && ev.touches.length === 1 && rawZoom > 1.02) {
-        ev.preventDefault();
-        rawPanX = startPanX + (ev.touches[0].clientX - dragStartX);
-        rawPanY = startPanY + (ev.touches[0].clientY - dragStartY);
-        applyRawTransform();
-      }
-    };
-
-    rawStage.ontouchend = () => {
-      dragging = false;
-      pinching = false;
-    };
-  }
-
-  function syncViewMode() {
-    const host = document.getElementById('map-leaflet-host');
-    const rawStage = document.getElementById('map-raw-stage');
-    const rightCtrl = document.getElementById('map-float-right');
-
-    const isImg = viewMode === 'image';
-    if (host) host.classList.toggle('hidden', isImg || googleActive);
-    const gHost = document.getElementById('map-google-host');
-    if (gHost) gHost.classList.toggle('hidden', isImg || !googleActive);
-    if (!isImg && googleActive && googleEngine) {
-      const engineAtSchedule = googleEngine;
-      window.requestAnimationFrame(() => {
-        if (!isClosed && googleEngine === engineAtSchedule) engineAtSchedule.resize();
-      });
-    }
-    if (rawStage) rawStage.classList.toggle('hidden', !isImg);
-    if (rightCtrl) rightCtrl.classList.toggle('hidden', isImg);
-
-    if (isImg) {
-      if (toolsCtrl.isRulerActive()) toolsCtrl.setRulerActive(false);
-      showLayersPopover = false;
-      renderLayersPopover();
-      renderRawImageStage();
-    } else if (leafletMap) {
-      const mapAtSchedule = leafletMap;
-      window.requestAnimationFrame(() => {
-        if (!isClosed && leafletMap === mapAtSchedule) mapAtSchedule.invalidateSize();
-      });
-    }
-
-    syncOpacityBar();
-    renderGoogleRouteCard();
-    updateAttributionBar();
-  }
-
-  async function loadOverlayEntry({ modulePath, id = '', rowid = -1, title = '', skipFocus = false, userSelected = false }) {
-    if (!modulePath) return;
-    // Lote A13b: sequência do pedido — mapa lento pedido antes não
-    // sobrescreve o mapa novo que o Fabio escolheu depois.
-    const seq = ++overlaySeq;
-    const stale = () => isClosed || seq !== overlaySeq;
-    try {
-      if (modulePath !== activeModulePath) {
-        activeModulePath = modulePath;
-        setSavedActiveMapModulePath(modulePath);
-        const index = await getMapModuleIndex(modulePath);
-        if (stale()) return;
-        activeIndex = index;
-      } else if (!activeIndex.length) {
-        const index = await getMapModuleIndex(modulePath);
-        if (stale()) return;
-        activeIndex = index;
-      }
-
-      const entry = await getMapEntry({ modulePath, id, rowid, title });
-      if (stale()) return;
-
-      if (!entry || !Array.isArray(entry.images) || !entry.images.length) {
-        eventBus.emit(EVENTS.TOAST, 'Esta entrada não contém imagem de mapa para sobrepor.');
-        return;
-      }
-
-      currentOverlayEntry = entry;
-      overlayExplicitlyCleared = false;
-      if (!uiPrefs.overlayVisible) {
-        uiPrefs = saveMapUiPrefs({ overlayVisible: true });
-      }
-
-      const hasGeoBounds = isValidGeoBounds(entry.resolvedBounds);
-      let switchedMode = false;
-      if (!hasGeoBounds && viewMode !== 'image') {
-        viewMode = 'image';
-        autoSwitchedToImage = true;
-        switchedMode = true;
-      } else if (hasGeoBounds && autoSwitchedToImage && !leafletUnavailable && viewMode === 'image') {
-        viewMode = 'geo';
-        autoSwitchedToImage = false;
-        switchedMode = true;
-      }
-
-      applyOverlayToLeaflet();
-      if (switchedMode) {
-        syncViewMode();
-      } else if (viewMode === 'image') {
-        renderRawImageStage();
-      }
-
-      if (viewMode !== 'image') {
-        if (userSelected) {
-          restoredCameraLock = false;
-          if (hasGeoBounds && leafletMap) {
-            const b = entry.resolvedBounds;
-            leafletMap.fitBounds([[b.south, b.west], [b.north, b.east]], { padding: [20, 20], maxZoom: 10 });
-          } else {
-            focusMapOnPinsAndOverlay({ preferPin: false });
-          }
-        } else if (!skipFocus && !restoredCameraLock) {
-          focusMapOnPinsAndOverlay({ preferPin: false });
-        }
-      }
-
-      persistMapState();
-      updateHeader();
-      renderVerseStrip();
-      syncOpacityBar();
-      updateAttributionBar();
-      if (infoCardMode === 'map') renderInfoCard();
-    } catch (err) {
-      if (stale()) return;
-      appLogger.error('MAP_OVERLAY', 'Falha ao carregar imagem de sobreposição', err);
-      eventBus.emit(EVENTS.TOAST, userErrorMessage(err, 'Não foi possível abrir este mapa agora. Tente de novo.'));
-    }
-  }
-
-  async function initLeafletEngine() {
-    const L = await ensureLeafletLoaded();
-    if (isClosed) return;
-
-    const host = document.getElementById('map-leaflet-host');
-    if (!L || !host) {
-      leafletUnavailable = true;
-      viewMode = 'image';
-      syncViewMode();
-      return;
-    }
-
-    const startCenter = hasSavedCamera
-      ? [savedLat, savedLng]
-      : [focusedPin.lat, focusedPin.lng];
-    const startZoom = hasSavedCamera ? savedZoom : 6;
-
-    leafletMap = L.map(host, {
-      center: startCenter,
-      zoom: startZoom,
-      minZoom: 2,
-      maxZoom: 18,
-      zoomControl: false,
-      attributionControl: false
-    });
-
-    leafletMap.on('moveend zoomend', () => {
-      if (!isClosed) {
-        restoredCameraLock = false;
-        persistMapState();
-        // Zoom mudou o espaço em pixels: nomes escondidos por colisão
-        // voltam (ou somem) conforme cabem agora.
-        refreshPinLabels();
-      }
-    });
-
-    leafletMap.on('click', (ev) => {
-      if (activeTopMenu) {
-        closeTopDropdowns();
-        return;
-      }
-      if (toolsCtrl.handleMapClick(ev && ev.latlng)) {
-        return;
-      }
-      if (showLayersPopover) {
-        showLayersPopover = false;
-        renderLayersPopover();
-      }
-      if (infoCardMode) {
-        infoCardMode = '';
-        renderInfoCard();
-      }
-    });
-
-    applyBaseLayerToLeaflet();
-    renderActivePinsOnLeaflet();
-    renderAllPlacesLayer();
-    applyOverlayToLeaflet();
-    routesCtrl.syncAllLeafletLayers();
-    toolsCtrl.showRadiusForPlace(focusedPin);
-    toolsCtrl.syncAllLayers();
-
-    if (!hasSavedCamera) {
-      focusMapOnPinsAndOverlay({ preferPin: false });
-    }
-    if (viewMode === 'image') {
-      syncViewMode();
-    }
-    updateAttributionBar();
-  }
-
   async function hydratePlacesMetadata() {
     await ensureBiblePlacesLoaded().catch(() => false);
     if (isClosed) return;
