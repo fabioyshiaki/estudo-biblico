@@ -484,7 +484,7 @@ async function runStartupPreflightOnce(hooks) {
     ['mandamentos', 'Estúdio Visual · 613 Mandamentos'],
     ['marmorto', 'Estúdio Visual · Mar Morto'],
     ['consulta', 'Estúdio Visual · Consulta e Alinhamentos'],
-    ['sankey', 'Estúdio Visual · Sankey de Seções']
+    ['sankey', 'Estúdio Visual · Sankey de Seções'],
     ['epigrafia', 'Estúdio Visual · Epigrafia Antiga'],
     ['moedas-fotos', 'Estúdio Visual · Moedas e Museus'],
     ['estradas', 'Estúdio Visual · Estradas e Lugares Antigos'],
