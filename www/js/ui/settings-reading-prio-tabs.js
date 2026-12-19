@@ -93,6 +93,7 @@ export function createReadingPrioDataTabs({
   // Opção A (Fabio, 18/12/2026): Dados & Offline agrupado recolhível,
   // um grupo aberto por vez; estado preservado em redesenho.
   let openDataGroup = ''; // nasce tudo fechado (Fabio, 18/12/2026)
+  let openPrioCat = ''; // Prioridades opção C: lista compacta, nasce fechada
   let dataMenuPanel = null;
   let dataPackagesSection = null;
 
@@ -292,26 +293,55 @@ export function createReadingPrioDataTabs({
       return html;
     };
 
+    const shortName = (path) => {
+      if (!path) return 'Automático';
+      const mod = allDicts.find((m) => m.path === path);
+      if (!mod) return 'Automático';
+      let name = String(mod.abbr || mod.title || '').trim();
+      name = name.replace(/^(Dicionário|Enciclopédia)\s+/i, '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+      return name || 'Automático';
+    };
+
+    // Opção C (Fabio, 19/12/2026): lista única compacta — linha por
+    // categoria com resumo "Principal · depois Secundário"; tocar abre
+    // os seletores Principal/Secundário. Nasce tudo fechado, um por vez.
     const cardsHtml = ROUTING_CATEGORIES.map((cat) => {
       const rec = prefsMap[cat.id] || { primary: '', secondary: '' };
+      const open = openPrioCat === cat.id;
+      const summary = rec.primary || rec.secondary
+        ? `${shortName(rec.primary)} · depois ${shortName(rec.secondary)}`
+        : 'Automático · Automático';
       return `
-        <div class="settings-card">
-          <div class="row-title">${escapeHtml(cat.label)}</div>
-          <p class="row-sub" style="margin: 3px 0 10px;">${escapeHtml(cat.description)}</p>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;">
-            <label style="display:flex;flex-direction:column;gap:4px;">
-              <span class="section-label" style="margin:0;">Principal</span>
-              <select class="map-select" data-prio-primary="${escapeHtml(cat.id)}" aria-label="Dicionário principal para ${escapeHtml(cat.label)}">
-                ${buildDictOptions(cat.id, rec.primary, '')}
-              </select>
-            </label>
-            <label style="display:flex;flex-direction:column;gap:4px;">
-              <span class="section-label" style="margin:0;">Secundário</span>
-              <select class="map-select" data-prio-secondary="${escapeHtml(cat.id)}" aria-label="Dicionário secundário para ${escapeHtml(cat.label)}">
-                ${buildDictOptions(cat.id, rec.secondary, rec.primary)}
-              </select>
-            </label>
-          </div>
+        <div style="border:1px solid var(--border);border-radius:14px;margin-bottom:10px;overflow:hidden;
+          ${open ? 'background:var(--bg-soft);border-left:4px solid var(--accent);' : 'background:var(--bg-app);'}">
+          <button type="button" data-prio-cat="${escapeHtml(cat.id)}" aria-expanded="${open}"
+            style="display:flex;align-items:center;gap:10px;width:100%;background:none;border:none;cursor:pointer;
+            padding:14px 16px;text-align:left;">
+            <span style="flex:1;min-width:0;">
+              <span style="display:block;font-weight:800;letter-spacing:.02em;font-size:14.5px;text-transform:uppercase;
+                color:${open ? 'var(--accent)' : 'var(--text-main)'};">${escapeHtml(cat.label)}</span>
+              <span class="row-sub" style="display:block;margin-top:2px;font-size:13.5px;">${escapeHtml(summary)}</span>
+            </span>
+            <span style="color:var(--text-muted);font-size:15px;">${open ? '&#8743;' : '&#8744;'}</span>
+          </button>
+          ${open ? `
+          <div style="padding:0 16px 14px;">
+            <p class="row-sub" style="margin:0 0 10px;">${escapeHtml(cat.description)}</p>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;">
+              <label style="display:flex;flex-direction:column;gap:4px;">
+                <span class="section-label" style="margin:0;">Principal</span>
+                <select class="map-select" data-prio-primary="${escapeHtml(cat.id)}" aria-label="Dicionário principal para ${escapeHtml(cat.label)}">
+                  ${buildDictOptions(cat.id, rec.primary, '')}
+                </select>
+              </label>
+              <label style="display:flex;flex-direction:column;gap:4px;">
+                <span class="section-label" style="margin:0;">Secundário</span>
+                <select class="map-select" data-prio-secondary="${escapeHtml(cat.id)}" aria-label="Dicionário secundário para ${escapeHtml(cat.label)}">
+                  ${buildDictOptions(cat.id, rec.secondary, rec.primary)}
+                </select>
+              </label>
+            </div>
+          </div>` : ''}
         </div>
       `;
     }).join('');
@@ -329,7 +359,16 @@ export function createReadingPrioDataTabs({
       ${cardsHtml}
     `;
 
+    modal.body.querySelectorAll('[data-prio-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const catId = btn.getAttribute('data-prio-cat');
+        openPrioCat = openPrioCat === catId ? '' : catId;
+        renderPrioritiesTab();
+      });
+    });
+
     modal.body.querySelector('#cfg-prio-clear-all')?.addEventListener('click', () => {
+      if (!window.confirm(`Limpar as ${configuredCount} prioridade(s) configurada(s) e voltar tudo para automático?`)) return;
       for (const cat of ROUTING_CATEGORIES) {
         setRoutingPreference(cat.id, { primary: '', secondary: '' });
       }
