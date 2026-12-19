@@ -80,7 +80,7 @@ Todas as novas aplicações devem parecer **parte nativa do Go Bible**, replican
 | 19 | **Lote 6** | `34+35` | **Viagem e Alcance** (única fusão: dia a dia + isócronas) | Mapas e Atlas | Sim (`ElevacaoBiblica`) | `[x]` | `4909b3e` |
 | 20 | **Lote 6** | `38` | **Água e Sobrevivência** (estruturas + cerco) | Mapas e Atlas | Sim (`HidrologiaBiblica`) | `[x]` | `2b876a0` |
 | 21 | **Lote 6** | `41` | **Campo de Visão** (topografia e linha de visão) | Mapas e Atlas | Reusa `ElevacaoBiblica` | `[x]` | `ab05ed0` |
-| 22 | **Lote 7** | `62` | **Modo Púlpito** (apresentação no tablet + cronômetro) | Estudo / Notas → "Modo púlpito" | Não | `[aguarda aprovação visual]` | — |
+| 22 | **Lote 7** | `62` | **Modo Púlpito** (apresentação no tablet + cronômetro) | Estudo / Notas → "Modo púlpito" | Não | `[x]` | `b673e15` |
 | 23 | **Lote 8** | `11` | **História Física da Leitura** (suporte/tempo/espaço) | Exegese (+ Variantes e Versões) | Sim (`MetadadosManuscritos`) | `[x]` b3b222a (19/12/2026) | MetadadosManuscritos.ebapp |
 | 24 | **Lote 8** | `10` | **Leitor de Manuscrito** (fólio + camadas + treino) | Exegese (+ Variantes e Versões) | Depende de imagens licenciadas | `[x]` f4dd448 (19/12/2026) | MetadadosManuscritos.ebapp |
 
@@ -378,10 +378,10 @@ Todas as novas aplicações devem parecer **parte nativa do Go Bible**, replican
 
 ---
 
-### LOTE 7 — Púlpito *(Aguarda Aprovação Visual do Fabio)*
+### LOTE 7 — Púlpito *(opção B aprovada pelo Fabio em 19/12/2026 às 10:12; publicado em `b673e15`)*
 
 #### Item 62 — Modo Púlpito no Tablet
-- **ATENÇÃO (regra obrigatória):** Layout de apresentação em tela cheia é mudança visual grande. **Antes de implementar**, o Zé deve gerar **3–4 exemplos em imagem** e obter aprovação do Fabio.
+- **ATENÇÃO (regra obrigatória):** Layout de apresentação em tela cheia é mudança visual grande. **Antes de implementar**, o Zé deve gerar **3–4 exemplos em imagem** e obter aprovação do Fabio. *(Cumprido: 4 exemplos gerados; Fabio escolheu a **opção B** — texto grande à esquerda, roteiro em cartões AGORA/DEPOIS/FECHO à direita, cronômetro no topo, "próxima fala" na base, fundo escuro — em 19/12/2026 às 10:12; implementado e publicado em `b673e15`.)*
 - **Onde abre:** Botão `"Modo púlpito"` na tela de **Estudo** (`exegesis-study-editor.js`) e **Notas** (`exegesis-notes-app.js`). Não depende da ferramenta 51 (que não foi escolhida): converte automaticamente os títulos/parágrafos/citações do Estudo ou Nota aberta em blocos grandes de apresentação.
 - **Tela a criar (após aprovação):** `www/js/ui/pulpit-mode-view.js`
   - Um bloco por vez em fonte grande legível à distância de braço (ajustável), prévia pequena do próximo bloco na base;
