@@ -1227,7 +1227,7 @@ export function openUnifiedSearchModal({
       container.innerHTML = `
         <div class="ms-status-card">
           <div class="ms-status-note"><strong>Como buscar</strong> — toque num exemplo para pesquisar:</div>
-          <div style="display:flex;flex-direction:column;">
+          <div style="display:flex;flex-direction:column;width:100%;">
             ${examples.map(([ex, rotulo, ajuda]) => `
               <button type="button" data-ms-example="${escapeHtml(ex)}"
                 style="display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 4px;background:none;border:none;border-top:1px solid var(--border);color:var(--text-main);text-align:left;cursor:pointer;">
