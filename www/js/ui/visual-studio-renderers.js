@@ -140,6 +140,16 @@ export function ensureVisualStudioStyles() {
       flex-direction: column;
       gap: 12px;
     }
+    /* Rolagem única (lote A24a): quem rola é o #vs-body. As abas de
+       plugin nascem com .ev-wrap overflow-y:auto inline, o que criava
+       uma segunda rolagem interna e quebrava a memória de rolagem e o
+       voltar ao topo do modal. Dentro do Estúdio Visual o .ev-wrap de
+       topo não rola; fora dele (Exegese) nada muda. */
+    #vs-body > .ev-wrap {
+      overflow: visible !important;
+      max-height: none !important;
+      flex: 0 0 auto;
+    }
     .vs-card {
       border-radius: 14px;
       border: 1px solid var(--border, rgba(0, 0, 0, 0.12));

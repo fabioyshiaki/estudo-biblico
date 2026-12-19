@@ -8,59 +8,11 @@
 
 import { getWorkspaceTopbarAnchorTop } from '../core/workspace-topbar-bridge.js';
 import { renderUiIcon } from './ui-icons.js';
+import { VS_TABS, getVisualStudioTabMeta } from './visual-studio-registry.js';
 
-export const VS_TOOLS = Object.freeze([
-  { id: 'words', label: 'Palavras & Nuvem', hint: 'Frequência e nuvem' },
-  { id: 'macula', label: 'Texto Original (AT/NT)', hint: 'Originais e sintaxe' },
-  { id: 'translations', label: 'Traduções', hint: 'Versículo a versículo' },
-  { id: 'atlas', label: 'Atlas', hint: 'Locais e distâncias' },
-  { id: 'arcs', label: 'Referências', hint: 'Ranking e capítulos' },
-  { id: 'compare', label: 'Comparar', hint: 'Vocabulário TF-IDF' },
-  { id: 'xray', label: 'Literário', hint: 'Divisões e proporção' },
-  { id: 'cooc', label: 'Conexões', hint: 'Rede semântica e Strong' },
-  { id: 'numq', label: 'Números & Perguntas', hint: 'Numerais e retórica' },
-  { id: 'harmony', label: 'Harmonia', hint: 'Sinótica dos Evangelhos' },
-  { id: 'parables', label: 'Parábolas', hint: 'Mapa das parábolas' },
-  { id: 'miracles', label: 'Milagres', hint: 'Catálogo AT e NT' },
-  { id: 'prophecies', label: 'Profecias', hint: 'Catálogo e cumprimentos' },
-  { id: 'feasts', label: 'Festas', hint: 'Calendário bíblico' },
-  { id: 'converter', label: 'Medidas', hint: 'Pesos, moedas e horas' },
-  { id: 'semantic', label: 'Tópicos de Nave', hint: 'Índice tópico: passagens por tema' },
-  { id: 'sacrifices', label: 'Sacrifícios', hint: 'Tipos, ritos e calculadora' },
-  { id: 'mandamentos', label: '613 Mandamentos', hint: 'Conceitos e texto da ARC' },
-  { id: 'marmorto', label: 'Mar Morto', hint: 'Rolos, variantes e glosa ARC' },
-  { id: 'consulta', label: 'Consulta e Alinhamentos', hint: 'JFA11 alinhada e ULT/UST de consulta' },
-  { id: 'sankey', label: 'Sankey de Seções', hint: 'Perícopes em 20 traduções' },
-  { id: 'epigrafia', label: 'Epigrafia Antiga', hint: 'Inscrições IIP e EDH' },
-  { id: 'moedas-fotos', label: 'Moedas e Museus', hint: 'Moedas e objetos CC0' },
-  { id: 'estradas', label: 'Estradas e Lugares Antigos', hint: 'Itiner-e e Pleiades' },
-  { id: 'christian-pure', label: 'Christian Pure', hint: 'Conjuntos com rótulo de modelo' },
-  { id: 'lexicos-ubs', label: 'Léxicos da Natureza (UBS)', hint: 'Fauna, flora e realia' },
-  { id: 'grafo', label: 'Grafo de Conhecimento', hint: 'Ligações com evidência' },
-  { id: 'concordancia-biblioteca', label: 'Concordância da Biblioteca', hint: 'Onde o versículo aparece' },
-  { id: 'sentido-citacao', label: 'Sentido e Citação', hint: 'Sentido ou eco sem referência' },
-  { id: 'busca-construcao', label: 'Busca por Construção', hint: 'Ação + objeto + voz + agente' },
-  { id: 'estrutura-retorica', label: 'Estrutura Retórica', hint: 'Quiasmo, paralelismo e inclusio' },
-  { id: 'mapa-argumento', label: 'Mapa de Argumento', hint: 'Progressão do livro e roteiro' },
-  { id: 'rede-catena', label: 'Rede da Catena', hint: 'Patrística × versículo × século' },
-  { id: 'rede-pessoas', label: 'Rede de Pessoas', hint: 'Pessoas, eventos e caminhos' },
-  { id: 'genealogia-comentarios', label: 'Genealogia dos Comentários', hint: 'Reutilização e linhagens' },
-  { id: 'agricultura-calendario', label: 'Agricultura e Calendário', hint: 'Roda do ano produtivo' },
-  { id: 'demografia-estimada', label: 'Demografia Estimada', hint: 'Faixas por período' },
-  { id: 'dinheiro-poder-compra', label: 'Dinheiro e Poder de Compra', hint: 'Compra da época, nunca em reais' },
-  { id: 'casa-cotidiano', label: 'Casa e Cotidiano', hint: 'Plantas e objetos com foto real' },
-  { id: 'templo-camadas', label: 'Templo em Camadas', hint: 'Mesma escala, Ezequiel separado' },
-  { id: 'hapax-exclusivos', label: 'Hapax e Exclusivos', hint: 'Palavras que só aparecem aqui' },
-  { id: 'ecos-lexicais', label: 'Ecos Lexicais', hint: 'Alusões por palavra rara' },
-  { id: 'radar-divergencia', label: 'Radar de Divergência', hint: 'Onde as Bíblias mais diferem' },
-  { id: 'comentarios-paralelos', label: 'Comentários Paralelos', hint: 'Lado a lado no versículo' },
-  { id: 'todos-dicionarios', label: 'Todos os Dicionários', hint: 'Um termo em todos' },
-  { id: 'mapa-estudos', label: 'Mapa dos Meus Estudos', hint: 'Onde você já estudou' },
-  { id: 'planos-leitura', label: 'Planos de Leitura', hint: 'Planos flexíveis, sem cobrança' },
-  { id: 'pessoas-lugares', label: 'Pessoas e Lugares', hint: 'Onde passaram ↔ quem passou' },
-  { id: 'cronologia-paralela', label: 'Cronologia Paralela', hint: 'Reis × profetas × impérios' },
-  { id: 'realia-capitulo', label: 'Realia do Capítulo', hint: 'Plantas, animais e objetos' },
-]);
+// As ferramentas vêm do registro único (visual-studio-registry.js,
+// lote A24a); reexportadas aqui com o nome antigo para compatibilidade.
+export const VS_TOOLS = VS_TABS;
 
 function escapeHtml(str) {
   return String(str || '')
@@ -71,7 +23,7 @@ function escapeHtml(str) {
 }
 
 export function getVisualStudioToolMeta(tabId) {
-  return VS_TOOLS.find((t) => t.id === tabId) || VS_TOOLS[0];
+  return getVisualStudioTabMeta(tabId);
 }
 
 export function ensureVisualStudioTopbarStyles() {

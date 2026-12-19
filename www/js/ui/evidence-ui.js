@@ -317,17 +317,24 @@ export function bindPassagePills(root, onNavigateVerse) {
  * innerHTML e o novo .ev-wrap nascia com scrollTop 0. Toda tela que
  * redesenha com innerHTML captura antes e restaura depois.
  */
+// Quem rola de verdade: no Estúdio Visual é o #vs-body (rolagem única,
+// lote A24a) e o .ev-wrap não tem rolagem própria; na Exegese é o
+// próprio .ev-wrap. Capturar/restaurar no elemento que rola preserva
+// a posição nos dois casos.
+function evScrollElement(container) {
+  const wrap = container.querySelector('.ev-wrap');
+  if (wrap && wrap.scrollHeight > wrap.clientHeight + 1) return wrap;
+  return container;
+}
+
 export function captureEvScroll(container) {
   if (!container || typeof container.querySelector !== 'function') return 0;
-  const wrap = container.querySelector('.ev-wrap');
-  return wrap ? wrap.scrollTop : (container.scrollTop || 0);
+  return evScrollElement(container).scrollTop || 0;
 }
 
 export function restoreEvScroll(container, scrollTop) {
-  if (!container || !scrollTop) return;
-  const wrap = container.querySelector('.ev-wrap');
-  if (wrap) wrap.scrollTop = scrollTop;
-  else container.scrollTop = scrollTop;
+  if (!container || !scrollTop || typeof container.querySelector !== 'function') return;
+  evScrollElement(container).scrollTop = scrollTop;
 }
 
 export function renderEndOfList(label = 'Fim da lista') {

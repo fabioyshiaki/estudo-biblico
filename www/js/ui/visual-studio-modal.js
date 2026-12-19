@@ -111,6 +111,9 @@ import {
   updateVisualStudioControlsSlot
 } from './visual-studio-topbar.js';
 import { renderUiIcon } from './ui-icons.js';
+import {
+  VS_TABS, VS_TAB_IDS, VS_PLUGIN_TAB_IDS, VS_STATIC_CURATED_TAB_IDS
+} from './visual-studio-registry.js';
 import { renderSemanticExplorer } from './visual-studio-semantic.js';
 import { renderSacrificesTab } from './sacrifices-panel-view.js';
 import { renderMandamentosTab } from './visual-studio-ponto5.js';
@@ -152,23 +155,12 @@ import {
 
 let activeModalClose = null;
 
-// 'sacrifices' entra aqui só para esconder o Atualizar do cabeçalho não
-// acoplado (remontaria a aba e perderia os filtros); acoplado, o Atualizar
-// da 2ª caixa continua aparecendo pelo onRefresh do plugin (recarrega a base).
-const STATIC_CURATED_TABS = new Set([
-  'feasts', 'converter', 'harmony', 'parables', 'miracles', 'prophecies', 'semantic',
-  'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
-  'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada', 'dinheiro-poder-compra', 'casa-cotidiano', 'templo-camadas', 'hapax-exclusivos', 'ecos-lexicais', 'radar-divergencia', 'comentarios-paralelos', 'todos-dicionarios', 'mapa-estudos', 'planos-leitura', 'pessoas-lugares', 'cronologia-paralela', 'realia-capitulo'
-]);
-
-const PLUGIN_TABS = new Set([
-  'macula', 'arcs', 'translations', 'atlas', 'feasts', 'converter', 'semantic',
-  'harmony', 'parables', 'miracles', 'prophecies', 'sacrifices',
-  'mandamentos', 'marmorto', 'consulta', 'sankey',
-  'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-  'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada', 'dinheiro-poder-compra', 'casa-cotidiano', 'templo-camadas', 'hapax-exclusivos', 'ecos-lexicais', 'radar-divergencia', 'comentarios-paralelos', 'todos-dicionarios', 'mapa-estudos', 'planos-leitura', 'pessoas-lugares', 'cronologia-paralela', 'realia-capitulo'
-]);
+// Conjuntos derivados do registro único (visual-studio-registry.js,
+// lote A24a). 'sacrifices' é staticCurated só para esconder o Atualizar
+// do cabeçalho não acoplado (remontaria a aba e perderia os filtros);
+// acoplado, o Atualizar da 2ª caixa continua pelo onRefresh do plugin.
+const STATIC_CURATED_TABS = VS_STATIC_CURATED_TAB_IDS;
+const PLUGIN_TABS = VS_PLUGIN_TAB_IDS;
 
 function getPreferredBibleLabel(bible) {
   if (!bible) return 'Sem Bíblia';
@@ -267,13 +259,7 @@ export function openVisualStudioModal({
   const bibles = store.getBibles();
   const defaultBible = store.getActiveBible() || bibles[0] || null;
 
-  const VALID_TABS = [
-    'words', 'macula', 'translations', 'atlas', 'arcs', 'compare', 'xray', 'cooc', 'numq',
-    'harmony', 'parables', 'miracles', 'prophecies', 'feasts', 'converter', 'semantic',
-    'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
-    'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
-    'grafo', 'concordancia-biblioteca', 'sentido-citacao', 'busca-construcao', 'estrutura-retorica', 'mapa-argumento', 'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada', 'dinheiro-poder-compra', 'casa-cotidiano', 'templo-camadas', 'hapax-exclusivos', 'ecos-lexicais', 'radar-divergencia', 'comentarios-paralelos', 'todos-dicionarios', 'mapa-estudos', 'planos-leitura', 'pessoas-lugares', 'cronologia-paralela', 'realia-capitulo'
-  ];
+  const VALID_TABS = VS_TAB_IDS;
 
   const savedMem = restoreMemory ? getWorkspaceState('visual_studio') : null;
   const savedSub = (savedMem && savedMem.sub && typeof savedMem.sub === 'object') ? savedMem.sub : {};
@@ -440,56 +426,7 @@ export function openVisualStudioModal({
     </header>
 
     <nav class="vs-hub-tabs${docked ? ' hidden' : ''}" id="vs-hub-tabs" aria-label="Módulos do Estúdio Visual">
-      <button type="button" class="vs-hub-tab is-active" data-vs-tab="words" title="${tabHint}">Palavras &amp; Nuvem</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="macula" title="${tabHint}">Texto Original (AT/NT)</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="translations" title="${tabHint}">Traduções</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="atlas" title="${tabHint}">Atlas</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="arcs" title="${tabHint}">Referências</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="compare" title="${tabHint}">Comparar</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="xray" title="${tabHint}">Literário</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="cooc" title="${tabHint}">Conexões</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="numq" title="${tabHint}">Números &amp; Perguntas</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="harmony" title="${tabHint}">Harmonia</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="parables" title="${tabHint}">Parábolas</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="miracles" title="${tabHint}">Milagres</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="prophecies" title="${tabHint}">Profecias</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="feasts" title="${tabHint}">Festas</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="converter" title="${tabHint}">Medidas</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="semantic" title="${tabHint}">Tópicos de Nave</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="sacrifices" title="${tabHint}">Sacrifícios</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="mandamentos" title="${tabHint}">613 Mandamentos</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="marmorto" title="${tabHint}">Mar Morto</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="consulta" title="${tabHint}">Consulta e Alinhamentos</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="sankey" title="${tabHint}">Sankey de Seções</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="epigrafia" title="${tabHint}">Epigrafia Antiga</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="moedas-fotos" title="${tabHint}">Moedas e Museus</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="estradas" title="${tabHint}">Estradas e Lugares Antigos</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="christian-pure" title="${tabHint}">Christian Pure</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="lexicos-ubs" title="${tabHint}">Léxicos da Natureza (UBS)</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="grafo" title="${tabHint}">Grafo de Conhecimento</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="concordancia-biblioteca" title="${tabHint}">Concordância da Biblioteca</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="sentido-citacao" title="${tabHint}">Sentido e Citação</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="busca-construcao" title="${tabHint}">Busca por Construção</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="estrutura-retorica" title="${tabHint}">Estrutura Retórica</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="mapa-argumento" title="${tabHint}">Mapa de Argumento</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="rede-catena" title="${tabHint}">Rede da Catena</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="rede-pessoas" title="${tabHint}">Rede de Pessoas</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="genealogia-comentarios" title="${tabHint}">Genealogia dos Comentários</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="agricultura-calendario" title="${tabHint}">Agricultura e Calendário</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="demografia-estimada" title="${tabHint}">Demografia Estimada</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="dinheiro-poder-compra" title="${tabHint}">Dinheiro e Poder de Compra</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="casa-cotidiano" title="${tabHint}">Casa e Cotidiano</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="templo-camadas" title="${tabHint}">Templo em Camadas</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="hapax-exclusivos" title="${tabHint}">Hapax e Exclusivos</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="ecos-lexicais" title="${tabHint}">Ecos Lexicais</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="radar-divergencia" title="${tabHint}">Radar de Divergência</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="comentarios-paralelos" title="${tabHint}">Comentários Paralelos</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="todos-dicionarios" title="${tabHint}">Todos os Dicionários</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="mapa-estudos" title="${tabHint}">Mapa dos Meus Estudos</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="planos-leitura" title="${tabHint}">Planos de Leitura</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="pessoas-lugares" title="${tabHint}">Pessoas e Lugares</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="cronologia-paralela" title="${tabHint}">Cronologia Paralela</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="realia-capitulo" title="${tabHint}">Realia do Capítulo</button>
+      ${VS_TABS.map((t) => `<button type="button" class="vs-hub-tab${t.id === 'words' ? ' is-active' : ''}" data-vs-tab="${t.id}" title="${tabHint}">${escapeHtml(t.label)}</button>`).join('')}
     </nav>
 
     <main class="vs-body" id="vs-body"></main>
@@ -2257,8 +2194,24 @@ function navigateFromPlugin(pos) {
   }
 
   function renderBodyInner() {
-
-    if (activeHubTab === 'semantic') {
+    // Despacho por tabela (lote A24a): uma entrada por aba do
+    // registro único; corpos idênticos aos ifs anteriores.
+    const mountFundacao = () => {
+      const renderFundacao = {
+        grafo: renderGrafoTab,
+        'concordancia-biblioteca': renderConcordanciaBibliotecaTab,
+        'sentido-citacao': renderSentidoCitacaoTab
+      }[activeHubTab];
+      activePluginCleanup = renderFundacao(bodyEl, {
+        initialBook, initialChapter, initialVerse, initialMode: fundacaoMode,
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge(activeHubTab)
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+        };
+    const TAB_MOUNTS = {
+      'semantic': () => {
       // Livro/capítulo vêm da memória do Estúdio Visual; o versículo só
       // pode vir do leitor se for do mesmo livro/capítulo — misturar as
       // fontes criava referência inexistente (Malaquias 1:18, 18/12/2026).
@@ -2273,8 +2226,8 @@ function navigateFromPlugin(pos) {
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-    if (activeHubTab === 'macula') {
+          },
+      'macula': () => {
       activePluginCleanup = renderMaculaTab(bodyEl, {
         initialBook: selectedBook,
         onNavigateVerse: navigateFromPlugin,
@@ -2283,8 +2236,8 @@ function navigateFromPlugin(pos) {
       });
       applyPendingScrollIfAny();
       return;
-    }
-    if (activeHubTab === 'arcs') {
+          },
+      'arcs': () => {
       activePluginCleanup = renderArcsTab(bodyEl, {
         initialBook: arcsFocusBook,
         initialChapter: arcsFocusChapter,
@@ -2293,8 +2246,8 @@ function navigateFromPlugin(pos) {
       });
       applyPendingScrollIfAny();
       return;
-    }
-    if (activeHubTab === 'translations') {
+          },
+      'translations': () => {
       activePluginCleanup = renderTranslationsTab(bodyEl, {
         selectedBiblePath,
         initialBook: selectedBook,
@@ -2304,8 +2257,8 @@ function navigateFromPlugin(pos) {
       });
       applyPendingScrollIfAny();
       return;
-    }
-    if (activeHubTab === 'atlas') {
+          },
+      'atlas': () => {
       activePluginCleanup = renderAtlasTab(bodyEl, {
         selectedBiblePath,
         initialBook: selectedBook,
@@ -2315,56 +2268,56 @@ function navigateFromPlugin(pos) {
       });
       applyPendingScrollIfAny();
       return;
-    }
-    if (activeHubTab === 'prophecies') {
+          },
+      'prophecies': () => {
       activePluginCleanup = renderPropheciesTab(bodyEl, {
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('prophecies')
       });
       applyPendingScrollIfAny();
       return;
-    }
-    if (activeHubTab === 'feasts') {
+          },
+      'feasts': () => {
       activePluginCleanup = renderFeastsTab(bodyEl, {
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('feasts')
       });
       applyPendingScrollIfAny();
       return;
-    }
-    if (activeHubTab === 'converter') {
+          },
+      'converter': () => {
       activePluginCleanup = renderConverterTab(bodyEl, {
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('converter')
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-    if (activeHubTab === 'harmony') {
+          },
+      'harmony': () => {
       activePluginCleanup = renderHarmonyTab(bodyEl, {
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('harmony')
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-    if (activeHubTab === 'parables') {
+          },
+      'parables': () => {
       activePluginCleanup = renderParablesTab(bodyEl, {
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('parables')
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-    if (activeHubTab === 'miracles') {
+          },
+      'miracles': () => {
       activePluginCleanup = renderMiraclesTab(bodyEl, {
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('miracles')
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-    if (activeHubTab === 'sacrifices') {
+          },
+      'sacrifices': () => {
       const initialSection = pendingSacrificesSection;
       pendingSacrificesSection = '';
       activePluginCleanup = renderSacrificesTab(bodyEl, {
@@ -2386,36 +2339,32 @@ function navigateFromPlugin(pos) {
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'mandamentos') {
+          },
+      'mandamentos': () => {
       activePluginCleanup = renderMandamentosTab(bodyEl, {
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('mandamentos')
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'marmorto') {
+          },
+      'marmorto': () => {
       activePluginCleanup = renderMarMortoTab(bodyEl, {
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('marmorto')
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'consulta') {
+          },
+      'consulta': () => {
       activePluginCleanup = renderConsultaTab(bodyEl, {
         initialBook, initialChapter, initialVerse,
         ...createPluginTopControlsBridge('consulta')
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'sankey') {
+          },
+      'sankey': () => {
       activePluginCleanup = renderSankeyTab(bodyEl, {
         initialBook,
         onNavigateVerse: navigateFromPlugin,
@@ -2423,70 +2372,51 @@ function navigateFromPlugin(pos) {
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'epigrafia') {
+          },
+      'epigrafia': () => {
       activePluginCleanup = renderEpigrafiaTab(bodyEl, {
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('epigrafia')
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'moedas-fotos') {
+          },
+      'moedas-fotos': () => {
       activePluginCleanup = renderMoedasFotosTab(bodyEl, {
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('moedas-fotos')
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'estradas') {
+          },
+      'estradas': () => {
       activePluginCleanup = renderEstradasTab(bodyEl, {
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('estradas')
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'christian-pure') {
+          },
+      'christian-pure': () => {
       activePluginCleanup = renderChristianPureTab(bodyEl, {
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('christian-pure')
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'lexicos-ubs') {
+          },
+      'lexicos-ubs': () => {
       activePluginCleanup = renderLexicosUbsTab(bodyEl, {
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('lexicos-ubs')
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'grafo' || activeHubTab === 'concordancia-biblioteca'
-      || activeHubTab === 'sentido-citacao') {
-      const renderFundacao = {
-        grafo: renderGrafoTab,
-        'concordancia-biblioteca': renderConcordanciaBibliotecaTab,
-        'sentido-citacao': renderSentidoCitacaoTab
-      }[activeHubTab];
-      activePluginCleanup = renderFundacao(bodyEl, {
-        initialBook, initialChapter, initialVerse, initialMode: fundacaoMode,
-        onNavigateVerse: navigateFromPlugin,
-        ...createPluginTopControlsBridge(activeHubTab)
-      }) || null;
-      applyPendingScrollIfAny();
-      return;
-    }
-
-    if (activeHubTab === 'estrutura-retorica') {
+          },
+      'grafo': mountFundacao,
+      'concordancia-biblioteca': mountFundacao,
+      'sentido-citacao': mountFundacao,
+      'estrutura-retorica': () => {
       activePluginCleanup = renderRhetoricTab(bodyEl, {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
@@ -2494,9 +2424,8 @@ function navigateFromPlugin(pos) {
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'mapa-argumento') {
+          },
+      'mapa-argumento': () => {
       activePluginCleanup = renderArgumentMapTab(bodyEl, {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
@@ -2504,9 +2433,8 @@ function navigateFromPlugin(pos) {
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'rede-catena') {
+          },
+      'rede-catena': () => {
       activePluginCleanup = renderCatenaNetworkTab(bodyEl, {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
@@ -2514,9 +2442,8 @@ function navigateFromPlugin(pos) {
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'rede-pessoas') {
+          },
+      'rede-pessoas': () => {
       activePluginCleanup = renderPeopleNetworkTab(bodyEl, {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
@@ -2524,9 +2451,8 @@ function navigateFromPlugin(pos) {
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'genealogia-comentarios') {
+          },
+      'genealogia-comentarios': () => {
       activePluginCleanup = renderCommentaryGenealogyTab(bodyEl, {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
@@ -2534,9 +2460,8 @@ function navigateFromPlugin(pos) {
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'agricultura-calendario') {
+          },
+      'agricultura-calendario': () => {
       activePluginCleanup = renderAgricultureTab(bodyEl, {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
@@ -2544,9 +2469,8 @@ function navigateFromPlugin(pos) {
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'demografia-estimada') {
+          },
+      'demografia-estimada': () => {
       activePluginCleanup = renderDemographyTab(bodyEl, {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
@@ -2554,9 +2478,8 @@ function navigateFromPlugin(pos) {
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'dinheiro-poder-compra') {
+          },
+      'dinheiro-poder-compra': () => {
       activePluginCleanup = renderMoneyTab(bodyEl, {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
@@ -2564,9 +2487,8 @@ function navigateFromPlugin(pos) {
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'casa-cotidiano') {
+          },
+      'casa-cotidiano': () => {
       activePluginCleanup = renderHouseTab(bodyEl, {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
@@ -2574,9 +2496,8 @@ function navigateFromPlugin(pos) {
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'templo-camadas') {
+          },
+      'templo-camadas': () => {
       activePluginCleanup = renderTempleTab(bodyEl, {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
@@ -2584,9 +2505,8 @@ function navigateFromPlugin(pos) {
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'hapax-exclusivos') {
+          },
+      'hapax-exclusivos': () => {
       activePluginCleanup = renderHapaxTab(bodyEl, {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
@@ -2594,9 +2514,8 @@ function navigateFromPlugin(pos) {
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'ecos-lexicais') {
+          },
+      'ecos-lexicais': () => {
       activePluginCleanup = renderEchoesTab(bodyEl, {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
@@ -2604,9 +2523,8 @@ function navigateFromPlugin(pos) {
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'radar-divergencia') {
+          },
+      'radar-divergencia': () => {
       activePluginCleanup = renderDivergenceTab(bodyEl, {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
@@ -2614,9 +2532,8 @@ function navigateFromPlugin(pos) {
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'comentarios-paralelos') {
+          },
+      'comentarios-paralelos': () => {
       activePluginCleanup = renderCommentaryCompareTab(bodyEl, {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
@@ -2624,9 +2541,8 @@ function navigateFromPlugin(pos) {
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'todos-dicionarios') {
+          },
+      'todos-dicionarios': () => {
       activePluginCleanup = renderDictionaryHubTab(bodyEl, {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
@@ -2634,9 +2550,8 @@ function navigateFromPlugin(pos) {
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'mapa-estudos') {
+          },
+      'mapa-estudos': () => {
       activePluginCleanup = renderStudyHeatmapTab(bodyEl, {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
@@ -2644,9 +2559,8 @@ function navigateFromPlugin(pos) {
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'planos-leitura') {
+          },
+      'planos-leitura': () => {
       activePluginCleanup = renderReadingPlansTab(bodyEl, {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
@@ -2654,9 +2568,8 @@ function navigateFromPlugin(pos) {
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'pessoas-lugares') {
+          },
+      'pessoas-lugares': () => {
       const pp = (initialPeoplePlaces && typeof initialPeoplePlaces === 'object')
         ? initialPeoplePlaces : {};
       activePluginCleanup = renderPeoplePlacesTab(bodyEl, {
@@ -2668,9 +2581,8 @@ function navigateFromPlugin(pos) {
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'cronologia-paralela') {
+          },
+      'cronologia-paralela': () => {
       activePluginCleanup = renderParallelChronologyTab(bodyEl, {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
@@ -2678,9 +2590,8 @@ function navigateFromPlugin(pos) {
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-
-    if (activeHubTab === 'busca-construcao') {
+          },
+      'busca-construcao': () => {
       activePluginCleanup = renderSyntaxSearchTab(bodyEl, {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
@@ -2688,8 +2599,8 @@ function navigateFromPlugin(pos) {
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-    if (activeHubTab === 'realia-capitulo') {
+          },
+      'realia-capitulo': () => {
       activePluginCleanup = renderRealiaTab(bodyEl, {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
@@ -2697,35 +2608,39 @@ function navigateFromPlugin(pos) {
       }) || null;
       applyPendingScrollIfAny();
       return;
-    }
-    if (activeHubTab === 'compare') {
+          },
+      'compare': () => {
       bodyEl.innerHTML = `${docked ? '' : buildCompareControlsHtml()}<div id="vs-cmp-results-slot" style="display:flex;flex-direction:column;gap:12px;">${buildCompareResultsHtml()}</div>`;
       if (!docked) bindCompareControlsEvents(bodyEl);
       bindCompareResultsEvents(bodyEl.querySelector('#vs-cmp-results-slot'));
       return;
-    }
-    if (activeHubTab === 'xray') {
+          },
+      'xray': () => {
       bodyEl.innerHTML = `${docked ? '' : buildXrayControlsHtml()}<div id="vs-xray-results-slot" style="display:flex;flex-direction:column;gap:12px;">${buildXrayResultsHtml()}</div>`;
       if (!docked) bindXrayControlsEvents(bodyEl);
       bindXrayResultsEvents(bodyEl.querySelector('#vs-xray-results-slot'));
       return;
-    }
-    if (activeHubTab === 'cooc') {
+          },
+      'cooc': () => {
       bodyEl.innerHTML = `${docked ? '' : buildCoocControlsHtml()}<div id="vs-cooc-results-slot" style="display:flex;flex-direction:column;gap:12px;">${buildCoocResultsHtml()}</div>`;
       if (!docked) bindCoocControlsEvents(bodyEl);
       bindCoocResultsEvents(bodyEl.querySelector('#vs-cooc-results-slot'));
       return;
-    }
-    if (activeHubTab === 'numq') {
+          },
+      'numq': () => {
       bodyEl.innerHTML = `${docked ? '' : buildNumqControlsHtml()}<div id="vs-numq-results-slot" style="display:flex;flex-direction:column;gap:12px;">${buildNumqResultsHtml()}</div>`;
       if (!docked) bindNumqControlsEvents(bodyEl);
       bindNumqResultsEvents(bodyEl.querySelector('#vs-numq-results-slot'));
       return;
-    }
-
+          },
+      'words': () => {
     bodyEl.innerHTML = `${docked ? '' : buildScopeControlsHtml()}<div id="vs-results-slot" style="display:flex;flex-direction:column;gap:12px;">${buildResultsSectionHtml()}</div>`;
     if (!docked) bindControlsEvents(bodyEl);
     bindResultsEvents(bodyEl.querySelector('#vs-results-slot'));
+  
+      }
+    };
+    (TAB_MOUNTS[activeHubTab] || TAB_MOUNTS.words)();
   }
 
   function bindControlsEvents(scopeRoot = bodyEl) {
