@@ -104,7 +104,7 @@ export function renderHouseTab(container, opts = {}) {
         const cy = room.y + room.h / 2;
         const startY = cy - ((lines.length - 1) * font * 1.22) / 2;
         return `<text x="${room.x + room.w / 2}" y="${startY.toFixed(2)}" text-anchor="middle"
-            dominant-baseline="middle" font-size="${font.toFixed(2)}" fill="var(--text)"
+            dominant-baseline="middle" font-size="${font.toFixed(2)}" fill="var(--text-main)"
             style="pointer-events:none;font-size:${font.toFixed(2)}px !important;">${lines.map((l, i) =>
               `<tspan x="${room.x + room.w / 2}" dy="${i === 0 ? 0 : (font * 1.22).toFixed(2)}">${esc(l)}</tspan>`).join('')}</text>`;
       }

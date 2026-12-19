@@ -57,7 +57,7 @@
 | 15 | **Onda 2 (P1)** | **`A13b`** | Corridas & Observers — `overlaySeq` Mapas, `timelineSeq` Linha do Tempo, `{ rebuildDropdown: false }` e `createSentinelTracker` | `state`, `ui` | 5 | `[x]` | `35353ea` |
 | 16 | **Onda 2 (P1)** | **`A14a`** | Segurança XSS — Sanitizar `innerHTML` em Dicionários internos, Editor de Texto, colagem, Notas ricas e `map-service.js` | `domain`, `adapters`, `ui` | 5 | `[x]` | `01772ae` |
 | 17 | **Onda 2 (P1)** | **`A14b`** | Cloud Auth, TTS & Tradutor — Retry 401, clock skew, remover side-effect de `getCloudTtsStatusSnapshot` e corrigir retry 429 do Tradutor | `adapters`, `ui` | 4 | `[x]` | `145676f` |
-| 18 | **Onda 3 (UX/Contratos)** | **`A15a`** | CSS Temas Escuro/Sépia/Midnight/OLED — polaridade `data-theme-mode="dark"` + corrigir 177 hex claros e duplicatas de `ajustes-fabio.css` | `css`, `state` | 4 | `[ ]` | — |
+| 18 | **Onda 3 (UX/Contratos)** | **`A15a`** | CSS Temas Escuro/Sépia/Midnight/OLED — polaridade `data-theme-mode="dark"` + corrigir 177 hex claros e duplicatas de `ajustes-fabio.css` | `css`, `state` | 4 | `[x]` | `d155ff6` |
 | 19 | **Onda 3 (UX/Contratos)** | **`A15b`** | CSS Vazamentos & SVG — remover lista negra `#vs-body svg text !important`, `article div !important`, global `select` e `var(--text)`→`var(--text-main)` | `css`, `ui` | 5 | `[ ]` | — |
 | 20 | **Onda 3 (UX/Contratos)** | **`A16`** | Harpa Cristã (Letra/Cifras/Partitura) — scroll além de 60 itens, tirar varredura de `Download`, cache negativo, zoom fluido e erros limpos | `adapters`, `ui` | 2 | `[ ]` | — |
 | 21 | **Onda 3 (UX/Contratos)** | **`A17a`** | Deuterocanônicos & Navegação — corrigir `canon.js` e `bible-refs.js` (Dn 3:31–90, Dn 13–14, Et 10:4–16, livros 67–81) + `app.js` 22 subáreas | `domain`, `state` | 3 | `[ ]` | — |
@@ -438,15 +438,3 @@ Executar somente após `A24`, um monólito por vez:
   1. Corrigir `SyntaxWarning: invalid escape sequence` em `scripts/build_stepbible_data.py:11` (`r"""`).
   2. Arquivar as entradas já concluídas/antigas da seção *Registro da conversa* de `docs/estado-atual.md` (hoje com `234 KB`) para `docs/historico-conversa-ias-2026-12.md`, mantendo em `docs/estado-atual.md` o retrato vigente + últimas entradas ativas + link para o arquivo histórico (reduz drasticamente o risco de truncamento de contexto das duas IAs, sem apagar uma linha do histórico!).
   3. Atualizar `ARCHITECTURE.md` conforme cada lote da Onda 4 for sendo concluído.
-
----
-
-## 5. Continuação Obrigatória Após o `A27` — Plano de Frontend, Design Tokens & Acessibilidade (`UX-1` → `UX-6`)
-
-Somente **depois de concluir toda a fila `A1` → `A27` acima**, siga automaticamente para **[`docs/plano-frontend-ux-tokens.md`](plano-frontend-ux-tokens.md)** (**Lotes `UX-1` a `UX-6`**, 8 commits curtos de 4–5 arquivos cada), que traz:
-- Fundação enxuta de tokens (`--space-1..5`, `--border-strong`, `--focus-ring`, piso `--fs-1: 12px`) e regra global `:focus-visible`;
-- Correção cirúrgica dos 3 defeitos de contraste medidos ao vivo no navegador (lupa do botão `"Pesquisar"` e `.ui-ic` em botões primários; Nuvem de Palavras em `midnight`/`oled`; badge `*` de nota de rodapé no escuro);
-- Piso `12px`, `:focus-visible` e suporte completo a `midnight`/`oled`/`sepia` nas folhas restantes;
-- Propagação de `createVerseTextLoader` + `createSentinelTracker` nas 15 telas restantes (`UX-5a`/`UX-5b`/`UX-5c`);
-- Polimento final de foco, XSS remanescente (`dictionary-hub-search-view` e `exegesis-resource-insert-dialog`), loading de Personagens e gesto/WakeLock do Modo Púlpito (`UX-6`).
-

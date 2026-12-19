@@ -144,7 +144,7 @@ export function renderTravelReachView(container, opts = {}) {
       aria-label="Terreno da região bíblica com o resultado do cálculo"
       style="width:100%;height:auto;display:block;border:1px solid var(--border);border-radius:12px;background:#7fb3d5;">
       ${cells}${overlayHtml}
-      <text x="${g.colunas - 22}" y="14" font-size="8" fill="var(--text)">N ↑</text>
+      <text x="${g.colunas - 22}" y="14" font-size="8" fill="var(--text-main)">N ↑</text>
     </svg>
     <p class="ev-muted" style="margin:6px 0 0;">Terreno da grade de elevação SRTM
       (azul = mar/lago; bege = depressão seca do Mar Morto/Jordão). O desenho é o
@@ -212,7 +212,7 @@ export function renderTravelReachView(container, opts = {}) {
           <circle cx="${x}" cy="${y}" r="${selected ? 5 : 3.4}" fill="${selected ? '#b45309' : '#047857'}"
             stroke="#fff" stroke-width="1.2"></circle>
           ${showLabel ? `<text x="${anchorEnd ? x - 5 : x + 5}" y="${y - 4}" font-size="7.5"
-            ${anchorEnd ? 'text-anchor="end"' : ''} fill="var(--text)">dia ${e.dia}</text>` : ''}</g>`;
+            ${anchorEnd ? 'text-anchor="end"' : ''} fill="var(--text-main)">dia ${e.dia}</text>` : ''}</g>`;
       }).join('');
       const o = xy(origem.lat, origem.lng);
       const d = xy(destino.lat, destino.lng);

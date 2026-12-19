@@ -144,7 +144,7 @@ export function renderViewshedView(container, opts = {}) {
           ${cells(result.hidden, '#8a8f98', 0.35)}
           ${cells(result.visible, '#047857', 0.55)}
           <circle cx="${ox}" cy="${oy}" r="1.6" fill="#b45309" stroke="#fff" stroke-width="0.5"></circle>
-          <text x="${ox + view / 2 - 8}" y="${oy - view / 2 + 5}" font-size="3.4" fill="var(--text)">N ↑</text>
+          <text x="${ox + view / 2 - 8}" y="${oy - view / 2 + 5}" font-size="3.4" fill="var(--text-main)">N ↑</text>
         </svg>
         <p class="ev-muted" style="margin:6px 0 0;">
           <span style="color:#047857;font-weight:800;">verde = visível</span> ·
@@ -190,9 +190,9 @@ export function renderViewshedView(container, opts = {}) {
             stroke-dasharray="2.4 1.6"></line>
           <circle cx="0" cy="${y(result.elevA)}" r="1.6" fill="#047857"></circle>
           <circle cx="${W}" cy="${y(result.elevB)}" r="1.6" fill="#6d28d9"></circle>
-          <text x="1" y="${Math.max(4, y(result.elevA) - 2)}" font-size="3.4" fill="var(--text)">${esc(a.nome.split(' (')[0])}</text>
+          <text x="1" y="${Math.max(4, y(result.elevA) - 2)}" font-size="3.4" fill="var(--text-main)">${esc(a.nome.split(' (')[0])}</text>
           <text x="${W - 1}" y="${Math.max(4, y(result.elevB) - 2)}" font-size="3.4"
-            text-anchor="end" fill="var(--text)">${esc(b.nome.split(' (')[0])}</text>
+            text-anchor="end" fill="var(--text-main)">${esc(b.nome.split(' (')[0])}</text>
         </svg>
         <p class="ev-muted" style="margin:6px 0 0;">Marrom = terreno (SRTM);
           tracejado = linha de visão. Exagero vertical para leitura.</p>

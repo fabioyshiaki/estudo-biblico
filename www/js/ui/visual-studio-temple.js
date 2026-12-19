@@ -112,7 +112,7 @@ export function renderTempleTab(container, opts = {}) {
               if (layer.id !== state.selectedLayer && !labelAllowed(layer, el)) return '';
               return `<text x="${el.x + el.w / 2}" y="${el.y + el.h / 2}"
               text-anchor="middle" dominant-baseline="middle" font-size="${font.toFixed(1)}"
-              fill="var(--text)" style="pointer-events:none;">${esc(el.nome)}</text>`;
+              fill="var(--text-main)" style="pointer-events:none;">${esc(el.nome)}</text>`;
             })()}
           </g>`;
         }).join('')}
@@ -128,11 +128,11 @@ export function renderTempleTab(container, opts = {}) {
         <line x1="0" y1="-380" x2="0" y2="380" stroke="var(--border)" stroke-width="0.7"></line>
         ${layerHtml}
         <g>
-          <rect x="${scaleX}" y="${scaleY}" width="100" height="5" fill="var(--text)"></rect>
-          <text x="${scaleX}" y="${scaleY - 6}" font-size="13" fill="var(--text)">
+          <rect x="${scaleX}" y="${scaleY}" width="100" height="5" fill="var(--text-main)"></rect>
+          <text x="${scaleX}" y="${scaleY - 6}" font-size="13" fill="var(--text-main)">
             100 côvados ≈ ${formatMeters(cubitsToMeters(100, state.cubitCm))}</text>
           <text x="${state.view.x + state.view.w - 44}" y="${state.view.y + 26}"
-            font-size="16" fill="var(--text)">N ↑</text>
+            font-size="16" fill="var(--text-main)">N ↑</text>
         </g>
       </svg>`;
   }

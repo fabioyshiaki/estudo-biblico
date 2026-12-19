@@ -96,13 +96,13 @@ export function renderWaterSurvivalView(container, opts = {}) {
         ${selected || estruturas.length <= 3 ? `<text
           x="${p.x > 68 ? p.x - 3.4 : p.x + 3.4}" y="${p.y + 1}" font-size="3.2"
           ${p.x > 68 ? 'text-anchor="end"' : ''}
-          fill="var(--text)">${esc(e.nome.split(' (')[0])}</text>` : ''}</g>`;
+          fill="var(--text-main)">${esc(e.nome.split(' (')[0])}</text>` : ''}</g>`;
     }).join('');
     return `<svg viewBox="0 0 ${W} ${H}" role="img"
       aria-label="Estruturas de água de ${esc(state.cidade)}"
       style="width:100%;height:auto;display:block;border:1px solid var(--border);border-radius:12px;background:var(--bg-surface);">
       ${trajetos}${pins}
-      <text x="${W - 10}" y="6" font-size="4" fill="var(--text)">N ↑</text>
+      <text x="${W - 10}" y="6" font-size="4" fill="var(--text-main)">N ↑</text>
     </svg>
     <p class="ev-muted" style="margin:6px 0 0;">
       <span style="color:#047857;font-weight:800;">● dentro das muralhas</span> ·
