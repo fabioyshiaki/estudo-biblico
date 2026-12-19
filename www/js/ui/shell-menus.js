@@ -1854,6 +1854,7 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
             </button>
             ${rowBtn('add_book', 'Pastas da Biblioteca', renderUiIcon('folder', { size: 16 }))}
             ${rowBtn('select_remove_books', 'Selecionar / Remover livros', renderUiIcon('notebook', { size: 16 }))}
+            ${rowBtn('library_health', 'Saúde da Biblioteca', renderUiIcon('library', { size: 16 }))}
           </div>
         ` : ''}
       </section>

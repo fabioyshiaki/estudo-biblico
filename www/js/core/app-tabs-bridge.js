@@ -176,8 +176,8 @@ function installDynamicPanelObservers() {
       removeTab('panel:download-inbox', { invokeOnClose: false, activatePrevious: false });
     }
 
-    // Configurações internas da Biblioteca (#lib-dlg-bg, #lib-dup-bg: Backup, Fontes, Grupos, Duplicatas)
-    const libDlgEl = document.querySelector('#lib-dlg-bg, #lib-dup-bg');
+    // Configurações internas da Biblioteca (#lib-dlg-bg, #lib-dup-bg, #lib-health-bg: Backup, Fontes, Grupos, Duplicatas, Saúde da Biblioteca)
+    const libDlgEl = document.querySelector('#lib-dlg-bg, #lib-dup-bg, #lib-health-bg');
     if (libDlgEl && libDlgEl.dataset.tabBound !== '1') {
       libDlgEl.dataset.tabBound = '1';
       const titleText =
@@ -191,20 +191,20 @@ function installDynamicPanelObservers() {
         icon: 'library',
         activate: true,
         onActivate: () => {
-          const cur = document.querySelector('#lib-dlg-bg, #lib-dup-bg');
+          const cur = document.querySelector('#lib-dlg-bg, #lib-dup-bg, #lib-health-bg');
           if (cur) unhideElementForTab(cur);
         },
         onClose: ({ keepTab = false } = {}) => {
-          const cur = document.querySelector('#lib-dlg-bg, #lib-dup-bg');
+          const cur = document.querySelector('#lib-dlg-bg, #lib-dup-bg, #lib-health-bg');
           if (keepTab && cur) {
             hideElementForTab(cur);
           } else if (cur) {
-            const closeBtn = cur.querySelector('.lib-dialog-close, #lib-dlg-close, #lib-dup-close');
+            const closeBtn = cur.querySelector('.lib-dialog-close, #lib-dlg-close, #lib-dup-close, #lib-health-close');
             if (closeBtn) closeBtn.click();
             else cur.remove();
           }
         },
-        getPreviewEl: () => document.querySelector('#lib-dlg-bg .lib-dialog-sheet, #lib-dup-bg .lib-dialog-sheet')
+        getPreviewEl: () => document.querySelector('#lib-dlg-bg .lib-dialog-sheet, #lib-dup-bg .lib-dialog-sheet, #lib-health-bg .lib-dialog-sheet')
       });
     } else if (!libDlgEl) {
       removeTab('panel:lib-internal-dialog', { invokeOnClose: false, activatePrevious: false });

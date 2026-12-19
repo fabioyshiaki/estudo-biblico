@@ -454,6 +454,13 @@ async function runStartupPreflightOnce(hooks) {
       }
     },
     {
+      name: 'Saúde da Biblioteca (duplicatas inteligentes)',
+      run: async () => {
+        const mod = await import('../formats/library-health-service.js');
+        mod.libraryHealthSelfTest();
+      }
+    },
+    {
       name: 'Lousa Caneta (exportação vetorial)',
       run: async () => {
         const mod = await import('../formats/stylus-canvas-store.js');

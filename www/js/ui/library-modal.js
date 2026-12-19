@@ -42,6 +42,7 @@ import {
   openEditBookDialog
 } from './library-dialogs.js';
 import { mountLibraryReader } from './library-reader-view.js';
+import { openLibraryHealthDialog } from './library-health-view.js';
 import {
   registerOrActivateTab,
   updateTabMeta
@@ -842,6 +843,27 @@ export async function openLibraryModal({
           refreshAll({ keepScroll: true, forceSummary: true });
         },
         onOpenBook: (book, options) => openBookInReader(book, options),
+        onToast: emitToast
+      });
+    } else if (action === 'library_health') {
+      // N30: diagnóstico somente leitura; excluir só pela confirmação
+      // explícita da tela + rotina oficial openBookActionDialog.
+      openLibraryHealthDialog({
+        dialogHostEl,
+        isDestroyed: () => destroyed,
+        onClose: closeDialog,
+        onOpenBook: (book) => openBookInReader(book),
+        onOpenOrganizer: (book) => {
+          openLibraryAiOrganizerModal({
+            initialPersonal: (book && book.categoryPath) || state.categoryPath || '',
+            onChanged: () => {
+              refreshAll({ keepScroll: true, forceSummary: true });
+            },
+            onOpenBook: (nextBook, options) => openBookInReader(nextBook, options),
+            onToast: emitToast
+          });
+        },
+        onDeleteBook: (book) => openBookActionDialog(book, 'delete'),
         onToast: emitToast
       });
     } else if (action === 'add_book') {
