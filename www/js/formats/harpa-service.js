@@ -868,7 +868,7 @@ export async function readHarpaScoreBySystems(numero, titulo, imagens, {
   // só aquele sistema em MEDIUM com o diagnóstico; substitui
   // somente se o total de avisos diminuir.
   try {
-    const per = beatsPerMeasure(score.compasso);
+    const { beats: per } = beatsPerMeasure(score.compasso);
     const badSystems = [];
     score.sistemas.forEach((sys, idx) => {
       for (let ci = sys.compassoInicio; ci <= sys.compassoFim; ci += 1) {

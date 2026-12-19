@@ -168,6 +168,20 @@ function ensureHarpaStyles() {
     .harpa-settings{border:1px solid var(--border);border-radius:var(--radius-card);padding:0 12px}
     .harpa-settings>summary{cursor:pointer;padding:11px 0;font-weight:700;font-size:var(--fs-4)}
     .harpa-settings-body{display:flex;flex-direction:column;gap:10px;padding:0 0 12px}
+    .harpa-editor-bars{display:flex;gap:6px;flex-wrap:wrap}
+    .harpa-editor-bars .harpa-pill{padding:0 12px}
+    .harpa-pill.has-warning{border-color:var(--ev-inferencia);color:var(--ev-inferencia)}
+    .harpa-pill.has-warning.is-active{background:var(--ev-inferencia);color:#fff}
+    .harpa-editor-warning{color:var(--ev-inferencia);font-size:var(--fs-3);line-height:1.5;margin:0}
+    .harpa-editor-notes{display:flex;flex-direction:column;gap:6px}
+    .harpa-editor-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    .harpa-editor-note-name{min-width:76px;font-weight:700;font-size:var(--fs-4)}
+    .harpa-editor-note .harpa-btn{min-height:44px;min-width:44px;justify-content:center}
+    .harpa-editor-note select{min-height:44px;border:1px solid var(--border);border-radius:var(--radius-pill);background:var(--bg-surface);color:var(--text-main);padding:0 10px;font-size:var(--fs-3)}
+    .harpa-editor-sum{font-weight:700;font-size:var(--fs-3)}
+    .harpa-editor-sum.is-ok{color:var(--ev-fato)}
+    .harpa-editor-sum.is-warn{color:var(--ev-inferencia)}
+    .harpa-btn.is-active{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
     .harpa-end{text-align:center;color:var(--text-muted);font-size:13px;padding:14px 0 4px}
     .harpa-back{display:inline-flex;align-items:center;gap:4px;background:none;border:none;color:var(--accent);font-size:15px;font-weight:600;cursor:pointer;padding:6px 0}
   `;
@@ -722,6 +736,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
           ${score.origem === 'usuario' ? '' : 'Se alguma nota sair errada, confira e corrija abaixo ou apague a leitura e leia de novo.'}
           <button type="button" class="harpa-btn" data-harpa-reread="1">Apagar leitura e reler</button></p>
         <p class="harpa-muted" data-harpa-player-msg></p>
+        <div data-harpa-editor></div>
       </div>`;
 
     const transposeLabel = () => {
@@ -735,10 +750,10 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
     };
     transposeLabel();
 
-    const ensurePlayer = () => {
-      if (player && player.__harpaNumero === hymn.n) return player;
+    const ensurePlayer = (scoreOverride = null) => {
+      if (!scoreOverride && player && player.__harpaNumero === hymn.n) return player;
       stopPlayer();
-      player = createHarpaAudioPlayer(score, {
+      player = createHarpaAudioPlayer(scoreOverride || score, {
         bpm: viewState.andamento || score.andamento,
         transpose: viewState.transposicao,
         timbre: viewState.timbre,
@@ -843,6 +858,23 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
       await deleteStoredHarpaScore(hymn.n);
       renderPlayer(zone, hymn, imagens, null, letraBlocos);
     });
+    // H4: conferência/correção nota a nota + MIDI, grupo fechado.
+    const editorZone = zone.querySelector('[data-harpa-editor]');
+    if (editorZone) {
+      import('./harpa-score-editor.js').then(({ mountHarpaScoreEditor }) => {
+        mountHarpaScoreEditor(editorZone, {
+          score,
+          hymn,
+          letraBlocos,
+          getTimbre: () => viewState.timbre,
+          ensurePlayer,
+          onSaved: (saved) => {
+            stopPlayer();
+            renderPlayer(zone, hymn, imagens, saved, letraBlocos);
+          }
+        });
+      }).catch(() => { /* editor é apoio; player segue sem ele */ });
+    }
     // Tempo total já visível antes de tocar.
     const timeEl = zone.querySelector('[data-harpa-time]');
     if (timeEl) {
