@@ -6,7 +6,7 @@
  *     • mysword   : Criador de Módulos MySword (.bbl/.cmt/.dct/.bok)
  *     • translate : Tradutor de PDF e EPUB por IA
  * - 2ª caixa da barra superior: controles dinâmicos por aplicação:
- *     • Explorador      → Exibição (2 ou 4 itens lado a lado em cada painel, ou Lista)
+ *     • Explorador      → Exibição (Capa grande, 2 ou 4 itens lado a lado em cada painel, ou Lista)
  *     • EPUB → PDF      → Barra de pesquisa e navegador com atalhos marcados para arquivos EPUB
  *     • Criador MySword → Projeto, Conteúdo, Validar e Compilar, Salvar
  *     • Tradutor        → Preparar, Traduzir, Remontar
@@ -468,13 +468,14 @@ function getSecondaryBoxDescriptor() {
       ? explorerInstance.getTopbarState()
       : { viewLayout: 'grid2' };
     const map = {
+      cover: 'Exibição: Capa grande',
       grid2: 'Exibição: 2 lado a lado',
       grid4: 'Exibição: 4 lado a lado',
       list: 'Exibição: Lista'
     };
     return {
       label: map[st.viewLayout] || 'Exibição: 2 lado a lado',
-      title: 'Escolher 2 ou 4 itens lado a lado em cada painel',
+      title: 'Escolher a exibição do Explorador: capa grande, 2 ou 4 lado a lado, ou lista',
       hasDot: false
     };
   }
@@ -827,6 +828,7 @@ function openSecondaryToolsDropdown() {
       : { viewLayout: 'grid2' };
 
     const layouts = [
+      { id: 'cover', label: 'Capa grande', desc: '4 colunas no retrato' },
       { id: 'grid2', label: '2 itens lado a lado', desc: 'Em cada painel' },
       { id: 'grid4', label: '4 itens lado a lado', desc: 'Em cada painel' },
       { id: 'list', label: 'Lista detalhada', desc: '1 por linha' }

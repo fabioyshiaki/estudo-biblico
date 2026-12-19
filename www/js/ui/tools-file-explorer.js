@@ -1,7 +1,9 @@
 /**
  * Explorador de Arquivos Dual-Pane (Fase 17A — atualizado).
  * - Duas janelas independentes lado a lado (Tela 1 e Tela 2).
- * - Exibição controlada pela 2ª caixa da barra superior: 2 itens lado a lado, 4 itens lado a lado ou Lista.
+ * - Exibição controlada pela 2ª caixa da barra superior: Capa grande (grade de
+ *   4 colunas no retrato, mais colunas deitado — exemplo aprovado pelo Fabio
+ *   em 19/12/2026), 2 ou 4 itens lado a lado ou Lista.
  * - Acesso direto às pastas do Android (Interno, Download, Documentos, Android, EstudoBiblico, Cartão SD)
  *   com verificação e solicitação de permissão de armazenamento quando necessário.
  * - Transferência direta entre painéis, área de transferência, prévia de capas PDF/EPUB e envio para ferramentas.
@@ -89,7 +91,7 @@ function normalizePath(p) {
 }
 
 function normalizeViewLayout(raw, legacyViewMode = '') {
-  if (raw === 'grid2' || raw === 'grid4' || raw === 'list') return raw;
+  if (raw === 'cover' || raw === 'grid2' || raw === 'grid4' || raw === 'list') return raw;
   if (legacyViewMode === 'list') return 'list';
   return 'list'; // rodada 3/7: linha compacta é o padrão
 }
@@ -641,6 +643,76 @@ export function ensureFileExplorerStyles() {
     .tfm-grid--4 .tfm-card-sub {
       font-size: 9.2px;
     }
+    /* CAPA GRANDE (exemplo tablet 1 aprovado pelo Fabio em 19/12/2026):
+       grade de 4 colunas no retrato; deitado os dois painéis lado a lado
+       somam mais colunas na tela, e painel largo abre 6. A largura do
+       painel manda (container), então tela dividida também se ajusta. */
+    .tfm-pane-body { container-type: inline-size; }
+    .tfm-grid--cover {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+    @container (max-width: 700px) {
+      .tfm-grid--cover { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    @container (max-width: 460px) {
+      .tfm-grid--cover { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @container (min-width: 1050px) {
+      .tfm-grid--cover { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    }
+    .tfm-card--cover {
+      border-radius: 12px;
+      padding: 8px;
+      background: var(--bg-surface, #ffffff);
+    }
+    .tfm-card--cover .tfm-card-cover {
+      aspect-ratio: 3 / 4.1;
+      border-radius: 5px 9px 9px 5px;
+      border-bottom: 0;
+      box-shadow: inset 4px 0 0 rgba(0, 0, 0, 0.18), 0 2px 6px rgba(20, 30, 45, 0.22);
+    }
+    .tfm-card--cover .tfm-card-cover--dir { aspect-ratio: 3 / 4.1; }
+    .tfm-card--cover .tfm-card-body { padding: 7px 0 0; }
+    .tfm-card--cover .tfm-card-title { font-size: 13.5px; line-height: 1.28; }
+    .tfm-card--cover .tfm-card-sub { font-size: 12.5px; white-space: normal; }
+    /* Caixa de seleção sobre a capa com alvo de toque de 44px,
+       no canto inferior direito como no exemplo aprovado. */
+    .tfm-card--cover .tfm-card-check-wrap {
+      top: auto;
+      left: auto;
+      right: 0;
+      bottom: 0;
+      width: 44px;
+      height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .tfm-card--cover .tfm-row-check {
+      width: 44px;
+      height: 44px;
+      border: 0;
+      background: transparent;
+      position: relative;
+    }
+    .tfm-card--cover .tfm-row-check::before {
+      content: '';
+      position: absolute;
+      inset: 11px;
+      border-radius: 8px;
+      border: 1.5px solid var(--border, rgba(31, 35, 40, 0.35));
+      background: rgba(255, 255, 255, 0.95);
+    }
+    .tfm-card--cover.is-selected .tfm-row-check { background: transparent; }
+    .tfm-card--cover.is-selected .tfm-row-check::before {
+      background: var(--accent, #274c77);
+      border-color: var(--accent, #274c77);
+    }
+    .tfm-card--cover .tfm-row-check span { position: relative; z-index: 1; }
+    /* Na capa grande o formato vai na linha de informações; a pílula
+       sobre a capa sairia embaixo da caixa de seleção. */
+    .tfm-card--cover .tfm-card-ext-pill { display: none; }
     /* VISUALIZADOR DE DOCUMENTO ABERTO NO PAINEL */
     .tfm-doc-viewer {
       display: flex;
@@ -1139,7 +1211,9 @@ export function createToolsFileExplorer({
         } else {
           const extPill = box.querySelector('.tfm-card-ext-pill');
           const pillHtml = extPill ? extPill.outerHTML : '';
-          box.innerHTML = `<img src="${prev.coverDataUrl}" alt="" loading="lazy" />${pillHtml}`;
+          const checkWrap = box.querySelector('.tfm-card-check-wrap');
+          const checkHtml = checkWrap ? checkWrap.outerHTML : '';
+          box.innerHTML = `<img src="${prev.coverDataUrl}" alt="" loading="lazy" />${pillHtml}${checkHtml}`;
         }
       }
     });
@@ -1232,8 +1306,11 @@ export function createToolsFileExplorer({
       return `${warningHtml}<div class="tfm-status-msg">${pane.filter ? 'Nenhum item corresponde ao filtro.' : 'Pasta vazia.'}</div>`;
     }
 
-    if (viewLayout === 'grid2' || viewLayout === 'grid4') {
-      const gridClass = viewLayout === 'grid4' ? 'tfm-grid tfm-grid--4' : 'tfm-grid tfm-grid--2';
+    if (viewLayout === 'cover' || viewLayout === 'grid2' || viewLayout === 'grid4') {
+      const isCover = viewLayout === 'cover';
+      const gridClass = isCover
+        ? 'tfm-grid tfm-grid--cover'
+        : (viewLayout === 'grid4' ? 'tfm-grid tfm-grid--4' : 'tfm-grid tfm-grid--2');
       const iconSize = viewLayout === 'grid4' ? 22 : 30;
       const extFontSize = viewLayout === 'grid4' ? '12px' : '15px';
 
@@ -1250,6 +1327,7 @@ export function createToolsFileExplorer({
               subParts.push(`${e.itemCount || 0} ${(e.itemCount || 0) === 1 ? 'item' : 'itens'}`);
             } else {
               if (viewLayout === 'grid2' && prev && prev.author) subParts.push(prev.author);
+              if (isCover && isDoc) subParts.push(e.isEpub ? 'EPUB' : 'PDF');
               if (prev && prev.pageCount > 0) subParts.push(`${prev.pageCount} pág.`);
               subParts.push(formatBytes(e.sizeBytes));
             }
@@ -1260,12 +1338,12 @@ export function createToolsFileExplorer({
                   : `<span style="font-size:${extFontSize};font-weight:800;color:var(--accent);">${getExtBadgeLabel(e)}</span><span class="tfm-card-ext-pill">${getExtBadgeLabel(e)}</span>`);
 
             return `
-              <div class="tfm-card${isSel ? ' is-selected' : ''}" data-tfm-item-pane="${paneId}" data-tfm-item-path="${escapeHtml(e.path)}">
-                <div class="tfm-card-check-wrap">
-                  <button type="button" class="tfm-row-check" data-tfm-check-pane="${paneId}" data-tfm-check-path="${escapeHtml(e.path)}" aria-label="Selecionar">${isSel ? '&#10003;' : ''}</button>
-                </div>
+              <div class="tfm-card${isCover ? ' tfm-card--cover' : ''}${isSel ? ' is-selected' : ''}" data-tfm-item-pane="${paneId}" data-tfm-item-path="${escapeHtml(e.path)}">
                 <div class="tfm-card-cover${e.isDirectory ? ' tfm-card-cover--dir' : ''}" ${isDoc ? `data-tfm-prev-path="${escapeHtml(e.path)}"` : ''}>
                   ${coverBody}
+                  <div class="tfm-card-check-wrap">
+                    <button type="button" class="tfm-row-check" data-tfm-check-pane="${paneId}" data-tfm-check-path="${escapeHtml(e.path)}" aria-label="Selecionar"><span>${isSel ? '&#10003;' : ''}</span></button>
+                  </div>
                 </div>
                 <div class="tfm-card-body">
                   <div class="tfm-card-title" ${isDoc ? `data-tfm-title-path="${escapeHtml(e.path)}"` : ''}>${escapeHtml(titleText)}</div>
