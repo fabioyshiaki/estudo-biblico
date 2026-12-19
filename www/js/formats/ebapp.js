@@ -56,7 +56,8 @@ export const EBAPP_SPECS = Object.freeze({
   'clima-agricola': { fileName: 'ClimaAgricola.ebapp', abbr: 'ClimaAgricola', rotulo: 'o módulo de Clima e Agricultura Bíblica' },
   'casa-cotidiano': { fileName: 'CasaCotidiano.ebapp', abbr: 'CasaCotidiano', rotulo: 'o módulo de Casa e Cotidiano Bíblico' },
   'templo-camadas': { fileName: 'TemploCamadas.ebapp', abbr: 'TemploCamadas', rotulo: 'o módulo do Templo em Camadas' },
-  'elevacao-biblica': { fileName: 'ElevacaoBiblica.ebapp', abbr: 'ElevacaoBiblica', rotulo: 'o módulo de Elevação Bíblica (terreno SRTM)' }
+  'elevacao-biblica': { fileName: 'ElevacaoBiblica.ebapp', abbr: 'ElevacaoBiblica', rotulo: 'o módulo de Elevação Bíblica (terreno SRTM)' },
+  'hidrologia-biblica': { fileName: 'HidrologiaBiblica.ebapp', abbr: 'HidrologiaBiblica', rotulo: 'o módulo de Hidrologia Bíblica (água e cerco)' }
 });
 
 export function ebappMissingMessage(id) {

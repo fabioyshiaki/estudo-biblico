@@ -97,7 +97,8 @@ const EBAPP_KEYS = {
   'clima-agricola': ['dados', 'manifesto'],
   'casa-cotidiano': ['dados', 'manifesto'],
   'templo-camadas': ['dados', 'manifesto'],
-  'elevacao-biblica': ['dados', 'manifesto']
+  'elevacao-biblica': ['dados', 'manifesto'],
+  'hidrologia-biblica': ['dados', 'manifesto']
 };
 
 /**
