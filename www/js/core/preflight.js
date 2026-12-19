@@ -92,7 +92,8 @@ const EBAPP_KEYS = {
   'lxx-morfologia': ['manifesto'],
   'christian-pure': ['manifesto'],
   'sankey-secoes': ['manifesto'],
-  'pericopes-pt': ['manifesto']
+  'pericopes-pt': ['manifesto'],
+  'fundacao-semantica': ['manifesto']
 };
 
 /**
@@ -490,7 +491,11 @@ async function runStartupPreflightOnce(hooks) {
     ['moedas-fotos', 'Estúdio Visual · Moedas e Museus'],
     ['estradas', 'Estúdio Visual · Estradas e Lugares Antigos'],
     ['christian-pure', 'Estúdio Visual · Christian Pure'],
-    ['lexicos-ubs', 'Estúdio Visual · Léxicos da Natureza (UBS)']
+    ['lexicos-ubs', 'Estúdio Visual · Léxicos da Natureza (UBS)'],
+    ['grafo', 'Estúdio Visual · Grafo de Conhecimento'],
+    ['concordancia-biblioteca', 'Estúdio Visual · Concordância da Biblioteca'],
+    ['busca-sentido', 'Estúdio Visual · Busca por Sentido'],
+    ['citacao-disfarcada', 'Estúdio Visual · Citação Disfarçada']
   ]) nav(label, () => hooks.openVisualStudio(tab));
   nav('Mapas', () => hooks.openWorkspace('maps'));
   nav('Fotos e Ilustrações', () => hooks.openWorkspace('photos'));

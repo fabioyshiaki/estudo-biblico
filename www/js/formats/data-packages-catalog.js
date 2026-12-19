@@ -275,6 +275,19 @@ export const DATA_PACKAGES_CATALOG = Object.freeze([
     format: 'ebapp',
     ebappId: 'pericopes-pt',
     sha256: '129b00076ea1bcb14f5ac981fe7fa9d12017e60a58c2dfaeeffecc17ebee553a'
+  },
+  {
+    id: 'fundacao-semantica',
+    title: 'Fundação Semântica (índice LSA da ARC)',
+    description: 'Índice semântico offline da ARC: 31.105 versículos, vocabulário de 13.987 radicais, 160 dimensões LSA (TF-IDF + SVD), vetores quantizados. Alimenta Estúdio Visual → Busca por Sentido, Citação Disfarçada e o Grafo de Conhecimento. Proximidade é modelo/inferência com prova visível, nunca fato; citação exibida é o texto exato da ARC. Módulo de Aplicações (.ebapp). SHA-256: a4c7250ad3df88139581fffe8cce6d4b77c7f9b8d5adfb575db2770aef91fb87',
+    sourceUrl: '',
+    license: 'Texto da ARC do arquivo do usuário; índice gerado localmente',
+    credit: 'Go Bible (índice local sobre a ARC)',
+    sizeBytes: 14225408,
+    recordCount: 31105,
+    format: 'ebapp',
+    ebappId: 'fundacao-semantica',
+    sha256: 'a4c7250ad3df88139581fffe8cce6d4b77c7f9b8d5adfb575db2770aef91fb87'
   }
 ]);
 
