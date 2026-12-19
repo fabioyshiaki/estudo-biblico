@@ -44,6 +44,7 @@
   --text-red-letter: #9e2626;
   --border: rgba(31, 35, 40, 0.12);
   --border-color: rgba(31, 35, 40, 0.12);
+  --border-strong: rgba(31, 35, 40, 0.34);
   --accent: #274c77;
   --accent-soft: rgba(39, 76, 119, 0.11);
   --accent-text: #ffffff;
@@ -83,6 +84,7 @@
   --text-red-letter: #b22222;
   --border: rgba(22, 27, 34, 0.11);
   --border-color: rgba(22, 27, 34, 0.11);
+  --border-strong: rgba(22, 27, 34, 0.34);
   --accent: #1f4b7a;
   --accent-soft: rgba(31, 75, 122, 0.10);
   --accent-text: #ffffff;
@@ -122,6 +124,7 @@
   --text-red-letter: #9b2c24;
   --border: rgba(45, 35, 24, 0.14);
   --border-color: rgba(45, 35, 24, 0.14);
+  --border-strong: rgba(45, 35, 24, 0.36);
   --accent: #6c4420;
   --accent-soft: rgba(108, 68, 32, 0.12);
   --accent-text: #ffffff;
@@ -161,6 +164,7 @@
   --text-red-letter: #9e2a2b;
   --border: rgba(74, 53, 30, 0.15);
   --border-color: rgba(74, 53, 30, 0.15);
+  --border-strong: rgba(74, 53, 30, 0.36);
   --accent: #7f4324;
   --accent-soft: rgba(127, 67, 36, 0.12);
   --accent-text: #ffffff;
@@ -200,6 +204,7 @@
   --text-red-letter: #991b1b;
   --border: rgba(34, 28, 28, 0.12);
   --border-color: rgba(34, 28, 28, 0.12);
+  --border-strong: rgba(34, 28, 28, 0.34);
   --accent: #7c2d36;
   --accent-soft: rgba(124, 45, 54, 0.11);
   --accent-text: #ffffff;
@@ -239,6 +244,7 @@
   --text-red-letter: #a62639;
   --border: rgba(20, 44, 76, 0.13);
   --border-color: rgba(20, 44, 76, 0.13);
+  --border-strong: rgba(20, 44, 76, 0.34);
   --accent: #1d5fa7;
   --accent-soft: rgba(29, 95, 167, 0.12);
   --accent-text: #ffffff;
@@ -278,6 +284,7 @@
   --text-red-letter: #a42a2a;
   --border: rgba(20, 56, 38, 0.13);
   --border-color: rgba(20, 56, 38, 0.13);
+  --border-strong: rgba(20, 56, 38, 0.34);
   --accent: #1e6b45;
   --accent-soft: rgba(30, 107, 69, 0.12);
   --accent-text: #ffffff;
@@ -317,6 +324,7 @@
   --text-red-letter: #f0847d;
   --border: rgba(164, 200, 245, 0.13);
   --border-color: rgba(164, 200, 245, 0.13);
+  --border-strong: rgba(226, 236, 248, 0.34);
   --accent: #68aaf7;
   --accent-soft: rgba(104, 170, 247, 0.17);
   --accent-text: #0b1320;
@@ -367,6 +375,7 @@
   --text-red-letter: #e67c73;
   --border: rgba(255, 255, 255, 0.10);
   --border-color: rgba(255, 255, 255, 0.10);
+  --border-strong: rgba(226, 236, 248, 0.34);
   --accent: #6da3e2;
   --accent-soft: rgba(109, 163, 226, 0.15);
   --accent-text: #0f1318;
@@ -406,6 +415,7 @@
   --text-red-letter: #ee7e75;
   --border: rgba(255, 255, 255, 0.12);
   --border-color: rgba(255, 255, 255, 0.12);
+  --border-strong: rgba(226, 236, 248, 0.34);
   --accent: #6aa8f0;
   --accent-soft: rgba(106, 168, 240, 0.16);
   --accent-text: #000000;
@@ -979,9 +989,22 @@ body .ev-search-input:focus,
 body .map-text-input:focus,
 body .map-select:focus,
 body .ms-line-input:focus {
-  outline: none !important;
+  /* UX-1: só oculta o anel no toque/clique; foco de teclado volta
+     pela regra :focus-visible logo abaixo. */
+  outline: none;
   border-color: var(--accent) !important;
   background: var(--bg-surface) !important;
+}
+
+body .vs-select:focus-visible,
+body .vs-cooc-input:focus-visible,
+body .ai-textarea:focus-visible,
+body .ev-search-input:focus-visible,
+body .map-text-input:focus-visible,
+body .map-select:focus-visible,
+body .ms-line-input:focus-visible {
+  outline: var(--focus-ring, 2px solid var(--accent)) !important;
+  outline-offset: var(--focus-offset, 2px);
 }
 
 body .vs-chip-btn,

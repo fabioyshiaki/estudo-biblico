@@ -46,8 +46,9 @@ const BREF_CSS = `
   --bref-pulse-bg: rgba(29, 91, 184, 0.16);
 }
 
-/* Temas escuros pela polaridade (lotes A15a/A17a): dark, midnight e
-   oled compartilham o verde legível no escuro. */
+/* Temas escuros pela polaridade (lotes A15a/A17a, conferido no UX-1):
+   dark, midnight e oled compartilham o verde legível no escuro —
+   subitem já coberto, sem duplicar regra por tema. */
 :root[data-theme-mode="dark"] {
   --bref-fg: #5cd48a;
   --bref-bg: rgba(92, 212, 138, 0.13);
@@ -72,6 +73,13 @@ const BREF_CSS = `
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   transition: opacity 0.12s ease;
+}
+
+.bref-link:focus-visible,
+.bref-back-main:focus-visible,
+.bref-back-close:focus-visible {
+  outline: var(--focus-ring, 2px solid var(--accent));
+  outline-offset: var(--focus-offset, 2px);
 }
 
 .bref-link:active,

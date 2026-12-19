@@ -1,18 +1,24 @@
+/* Lote UX-1 (19/12/2026): valores de paper/light/sepia/dark alinhados
+   aos de editorial-theme.css (que carrega depois e é a paleta aprovada
+   vigente) — fonte dupla sem divergência, sem mudar nenhuma cor na
+   tela. Tokens novos: --space-1..5, --border-strong,
+   --focus-ring/--focus-offset e piso --fs-1: 12px (bloco :root final). */
 :root,
 :root[data-theme="paper"] {
   color-scheme: light;
-  --bg-app: #f7f4ec;
-  --bg-surface: #ffffff;
+  --bg-app: #f5f1e8;
+  --bg-surface: #fbf9f4;
   --bg-elevated: #fdfcf9;
-  --bg-subtle: #ede8dc;
-  --text-main: #22201c;
-  --text-muted: #655e53;
-  --text-verse-num: #8c6b32;
+  --bg-subtle: #ebe5d8;
+  --text-main: #1f2328;
+  --text-muted: #5a616a;
+  --text-verse-num: #6e757e;
   --text-red-letter: #9e2626;
-  --accent: #2c5f8a;
+  --accent: #274c77;
   --accent-text: #ffffff;
-  --accent-soft: rgba(44, 95, 138, 0.12);
-  --border: #dfd8ca;
+  --accent-soft: rgba(39, 76, 119, 0.11);
+  --border: rgba(31, 35, 40, 0.12);
+  --border-strong: rgba(31, 35, 40, 0.34);
   --danger: #b53030;
   --danger-soft: rgba(181, 48, 48, 0.12);
   --shadow: 0 10px 28px rgba(24, 20, 14, 0.14);
@@ -20,18 +26,19 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg-app: #f8f9fb;
+  --bg-app: #f6f8fa;
   --bg-surface: #ffffff;
   --bg-elevated: #ffffff;
-  --bg-subtle: #edf0f4;
-  --text-main: #181c22;
-  --text-muted: #5a6472;
-  --text-verse-num: #2c5f8a;
+  --bg-subtle: #eaeef3;
+  --text-main: #161b22;
+  --text-muted: #555e68;
+  --text-verse-num: #6e7781;
   --text-red-letter: #b22222;
-  --accent: #1f5c99;
+  --accent: #1f4b7a;
   --accent-text: #ffffff;
-  --accent-soft: rgba(31, 92, 153, 0.12);
-  --border: #dce2ea;
+  --accent-soft: rgba(31, 75, 122, 0.10);
+  --border: rgba(22, 27, 34, 0.11);
+  --border-strong: rgba(22, 27, 34, 0.34);
   --danger: #c02d2d;
   --danger-soft: rgba(192, 45, 45, 0.12);
   --shadow: 0 10px 28px rgba(15, 23, 42, 0.14);
@@ -39,31 +46,43 @@
 
 :root[data-theme="sepia"] {
   color-scheme: light;
-  --bg-app: #efe6d5;
+  --bg-app: #efe5d1;
   --bg-surface: #f7f0e2;
   --bg-elevated: #faf4e8;
-  --bg-subtle: #e3d6be;
-  --text-main: #2f2419;
-  --text-muted: #6e5a44;
-  --text-verse-num: #8b5a2b;
+  --bg-subtle: #e4d7bd;
+  --text-main: #2d2318;
+  --text-muted: #665644;
+  --text-verse-num: #786652;
   --text-red-letter: #9b2c24;
-  --accent: #7a4b24;
-  --accent-text: #fffdf9;
-  --accent-soft: rgba(122, 75, 36, 0.14);
-  --border: #d5c5a8;
+  --accent: #6c4420;
+  --accent-text: #ffffff;
+  --accent-soft: rgba(108, 68, 32, 0.12);
+  --border: rgba(45, 35, 24, 0.14);
+  --border-strong: rgba(45, 35, 24, 0.36);
   --danger: #a82c2c;
   --danger-soft: rgba(168, 44, 44, 0.13);
   --shadow: 0 10px 28px rgba(47, 36, 25, 0.18);
 }
 
 /* Polaridade nativa dos temas definidos em editorial-theme.css
-   (lote A15a, 19/12/2026): sem isto, midnight/oled herdavam
-   color-scheme: light do :root e os controles nativos (rolagem,
-   campos, seletores) nasciam claros sobre fundo escuro. As cores
-   dos temas não mudam — só o esquema nativo. */
+   (lote A15a, 19/12/2026; bloco completado no UX-1): sem isto,
+   midnight/oled herdavam color-scheme: light do :root e os controles
+   nativos (rolagem, campos, seletores) nasciam claros sobre fundo
+   escuro. As cores dos temas não mudam — só o esquema nativo.
+   Selos de evidência no escuro: evidence-ui.js usa --ev-* como cor do
+   texto e da borda sobre --bg-surface (não é texto branco sobre fundo
+   --ev-*), por isso as variantes claras abaixo, com contraste >= 8:1
+   sobre as superfícies dark/midnight/oled; no claro ficam os valores
+   escuros do bloco :root final. */
+:root[data-theme="dark"],
 :root[data-theme="midnight"],
-:root[data-theme="oled"] {
+:root[data-theme="oled"],
+:root[data-theme-mode="dark"] {
   color-scheme: dark;
+  --border-strong: rgba(226, 236, 248, 0.34);
+  --ev-fato: #34d399;
+  --ev-inferencia: #fbbf24;
+  --ev-modelo: #c4b5fd;
 }
 
 :root[data-theme="parchment"],
@@ -75,18 +94,19 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg-app: #15181d;
-  --bg-surface: #1d2128;
-  --bg-elevated: #242933;
-  --bg-subtle: #2a303b;
-  --text-main: #e4e7ec;
-  --text-muted: #9aa3b2;
-  --text-verse-num: #7fb2e5;
+  --bg-app: #121417;
+  --bg-surface: #1b1f26;
+  --bg-elevated: #222730;
+  --bg-subtle: #262c36;
+  --text-main: #e4e8ee;
+  --text-muted: #98a1ac;
+  --text-verse-num: #828c98;
   --text-red-letter: #e67c73;
-  --accent: #5b9bd5;
-  --accent-text: #0f141a;
-  --accent-soft: rgba(91, 155, 213, 0.18);
-  --border: #313846;
+  --accent: #6da3e2;
+  --accent-text: #0f1318;
+  --accent-soft: rgba(109, 163, 226, 0.15);
+  --border: rgba(255, 255, 255, 0.10);
+  --border-strong: rgba(226, 236, 248, 0.34);
   --danger: #e26464;
   --danger-soft: rgba(226, 100, 100, 0.18);
   --shadow: 0 14px 32px rgba(0, 0, 0, 0.48);
@@ -105,8 +125,9 @@
   --radius-lg: 16px;
   /* Auditoria de frontend, proposta 8 (19/12/2026): escala curta de
      fonte e raio para as telas novas nascerem iguais sem copiar valor
-     de memória. Selos de evidência têm cor semântica fixa nos temas. */
-  --fs-1: 11.5px;
+     de memória. Selos de evidência: valores escuros no claro, variantes claras
+     no escuro (bloco de polaridade acima). */
+  --fs-1: 12px;
   --fs-2: 12.5px;
   --fs-3: 13.5px;
   --fs-4: 14.5px;
@@ -117,6 +138,18 @@
   --ev-fato: #047857;
   --ev-inferencia: #b45309;
   --ev-modelo: #6d28d9;
+  /* UX-1: fundação de tokens. --fs-2..5 e --radius-sm/md/lg ficam nos
+     valores vigentes de propósito: a escala maior do plano (fs-5 20px,
+     raios 6/10/14) mudaria telas aprovadas e fere a invariante de
+     aparência idêntica deste lote; só o piso --fs-1 subiu a 12px. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --border-strong: rgba(31, 35, 40, 0.34);
+  --focus-ring: 2px solid var(--accent);
+  --focus-offset: 2px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 }

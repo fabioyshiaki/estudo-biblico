@@ -30,6 +30,22 @@ button {
   background: none;
 }
 
+/* UX-1: foco acessível global de baixa especificidade. Só
+   :focus-visible (teclado/leitor de tela); toque e clique no tablet
+   não exibem anel. Tokens em tokens.css. */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible,
+[role="button"]:focus-visible,
+[role="tab"]:focus-visible {
+  outline: var(--focus-ring, 2px solid var(--accent));
+  outline-offset: var(--focus-offset, 2px);
+}
+
 .hidden {
   display: none !important;
 }
