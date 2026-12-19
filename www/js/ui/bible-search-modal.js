@@ -1190,9 +1190,19 @@ export function openUnifiedSearchModal({
     }
 
     if (errorText) {
+      // Rodada 2, proposta 5 (Fabio aprovou em 19/12/2026): primeira
+      // frase em português dizendo o que houve e o que fazer; erro
+      // técnico atrás de "Detalhe técnico" e guardado no registro.
+      const isTableError = /Tabela .* não encontrada no módulo/i.test(errorText);
+      const human = isTableError
+        ? 'Não consegui buscar nesta fonte. O módulo selecionado não tem o texto pesquisável. Troque a fonte nos filtros ou instale o módulo de novo.'
+        : 'Não consegui concluir a busca. Confira os filtros e tente de novo; se continuar, abra os logs.';
       container.innerHTML = `
         <div class="ms-status-card">
-          <div class="ms-status-note" style="color:var(--text-red-letter, #c62828);">${escapeHtml(errorText)}</div>
+          <div class="ms-status-note"><strong>${escapeHtml(human)}</strong></div>
+          <details><summary style="cursor:pointer;font-weight:700;">Detalhe técnico</summary>
+            <div class="ms-status-note">${escapeHtml(errorText)} (código guardado para o registro)</div>
+          </details>
           <button type="button" class="secondary-btn" id="ms-err-logs">Abrir Logs</button>
         </div>
       `;
@@ -1204,9 +1214,26 @@ export function openUnifiedSearchModal({
       return;
     }
 
-    // Sem caixa informativa abaixo da caixa de pesquisa em Bíblia, Comentário e Dicionário
     if (!searchResult) {
-      container.innerHTML = '';
+      // Rodada 2, proposta 5: busca vazia sugere exemplos tocáveis.
+      const examples = ['amor -mundo', '"no princípio"', 'H430', 'graça'];
+      container.innerHTML = `
+        <div class="ms-status-card">
+          <div class="ms-status-note">Experimente:</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            ${examples.map((ex) => `<button type="button" class="secondary-btn" data-ms-example="${escapeHtml(ex)}" style="min-height:44px;border-radius:999px;">${escapeHtml(ex)}</button>`).join('')}
+          </div>
+        </div>
+      `;
+      container.querySelectorAll('[data-ms-example]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const q = btn.getAttribute('data-ms-example') || '';
+          const input = document.getElementById('ms-query-input');
+          if (input) input.value = q;
+          queryText = q;
+          runSearch();
+        });
+      });
       syncSelectionBar();
       return;
     }
