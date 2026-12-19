@@ -35,8 +35,10 @@ const TRANSLATIONS_DB = 'estudo_biblico_ai_translations_v1';
 const TRANSLATIONS_STORE = 'translations';
 const TRANSLATIONS_FALLBACK_KEY = 'estudo_biblico_ai_tr_fallback_v1';
 
-// Somente chaves de preferências seguras — chaves de API (estudo_biblico_gemini_ai_v1) ficam estritamente de fora
-const SAFE_LOCALSTORAGE_KEYS = Object.freeze([
+// Somente chaves seguras — chaves de API (estudo_biblico_gemini_ai_v1 e
+// segredos do Google Cloud) ficam estritamente de fora, sempre.
+// Preferências: restauradas só com "Preferências" marcado.
+const SAFE_PREF_KEYS = Object.freeze([
   'estudo_biblico_v1_state',
   'estudo_biblico_workspace_mem_v1',
   'estudo_biblico_library_prefs_v1',
@@ -47,10 +49,41 @@ const SAFE_LOCALSTORAGE_KEYS = Object.freeze([
   'estudo_biblico_exegesis_mem_v3',
   // N19: planos de leitura e suas marcações (sem segredo nenhum).
   'gobible_reading_plans_v1',
-  // Pastas do Editor de Texto + os estudos (folderId mora no estudo).
+  'estudo_biblico_tts_prefs_v2',
+  'estudo_biblico_vs_nave_state_v1',
+  'estudo_biblico_pdf_reviewed_v1',
+  'gobible_cmp_bible_v1',
+  'gobible_pulpit_v1'
+]);
+
+// Dados autorais do Fabio (A8): entram no backup e voltam com a parte
+// de Exegese/estudos. Na restauração são MESCLADOS (união), nunca
+// sobrescrevem apagando o que só existe neste aparelho.
+const AUTHORIAL_LOCALSTORAGE_KEYS = Object.freeze([
+  // HTML rico das notas simples + edições de versículo + estudos estruturados
+  'estudo_biblico_exegesis_simple_notes_v1',
+  'estudo_biblico_reader_verse_edits_v1',
+  'estudo_biblico_studies_v1',
+  // Caneta sobre o texto (traços, marcações e preferências da caneta)
+  'estudo_biblico_exegesis_pen_strokes_v1',
+  'estudo_biblico_exegesis_pen_text_marks_v1',
+  'estudo_biblico_exegesis_pen_prefs_v1',
+  // Fundação semântica do usuário + mapa de argumentos
+  'go_bible_fundacao_grafo_v1',
+  'go_bible_fundacao_citacoes_v1',
+  'gobible_arg_map_user_v1',
+  // Conversas salvas do Assistente IA (sem chave: a chave mora em outra)
+  'estudo_biblico_gemini_sessions_v1',
+  // Pastas do Editor de Texto + espelho dos estudos ricos (a fonte
+  // principal é o IndexedDB gobible_rich_studies_v1, abaixo)
   'estudo_biblico_exegesis_study_folders_v1',
   'estudo_biblico_exegesis_studies_rich_v1'
 ]);
+
+// Estudos ricos (A4): fonte principal no IndexedDB, store kv.
+const RICH_STUDIES_DB = 'gobible_rich_studies_v1';
+const RICH_STUDIES_STORE = 'kv';
+const RICH_STUDIES_KEY = 'rich-studies-list';
 
 function getPlugin() {
   if (typeof window === 'undefined') return null;
@@ -95,7 +128,9 @@ function readAllFromIndexedDb(dbName, storeName, fallbackKey) {
     }
 
     try {
-      const req = window.indexedDB.open(dbName, 1);
+      // Sem versão fixa: banco já migrado para versão maior não pode
+      // falhar com VersionError e cair no fallback antigo.
+      const req = window.indexedDB.open(dbName);
       req.onupgradeneeded = (ev) => {
         const db = ev.target.result;
         if (!db.objectStoreNames.contains(storeName)) {
@@ -115,7 +150,9 @@ function readAllFromIndexedDb(dbName, storeName, fallbackKey) {
           getReq.onsuccess = () => {
             const rows = Array.isArray(getReq.result) ? getReq.result : [];
             db.close();
-            resolve(rows.length ? rows : readFallback());
+            // Lista vazia no banco é verdade (apagou tudo): nunca
+            // ressuscitar cadernos/traduções do fallback antigo.
+            resolve(rows);
           };
           getReq.onerror = () => {
             db.close();
@@ -151,7 +188,7 @@ function writeAllToIndexedDb(dbName, storeName, fallbackKey, items = []) {
     }
 
     try {
-      const req = window.indexedDB.open(dbName, 1);
+      const req = window.indexedDB.open(dbName);
       req.onupgradeneeded = (ev) => {
         const db = ev.target.result;
         if (!db.objectStoreNames.contains(storeName)) {
@@ -204,9 +241,127 @@ function writeAllToIndexedDb(dbName, storeName, fallbackKey, items = []) {
   });
 }
 
-async function collectSafePreferencesAndExegesisPayload({ includeExegesis = true } = {}) {
+function openRichStudiesDb() {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined' || !window.indexedDB) { resolve(null); return; }
+    try {
+      const req = window.indexedDB.open(RICH_STUDIES_DB);
+      req.onupgradeneeded = (ev) => {
+        const db = ev.target.result;
+        if (!db.objectStoreNames.contains(RICH_STUDIES_STORE)) {
+          db.createObjectStore(RICH_STUDIES_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch (err) { resolve(null); }
+  });
+}
+
+async function readRichStudiesSnapshot() {
+  const db = await openRichStudiesDb();
+  if (!db) return null;
+  try {
+    if (!db.objectStoreNames.contains(RICH_STUDIES_STORE)) return null;
+    const value = await new Promise((resolve) => {
+      const tx = db.transaction(RICH_STUDIES_STORE, 'readonly');
+      const getReq = tx.objectStore(RICH_STUDIES_STORE).get(RICH_STUDIES_KEY);
+      getReq.onsuccess = () => resolve(getReq.result || null);
+      getReq.onerror = () => resolve(null);
+    });
+    if (value && Array.isArray(value.studies)) {
+      return { savedAt: Number(value.savedAt) || 0, studies: value.studies };
+    }
+    if (Array.isArray(value)) return { savedAt: 0, studies: value };
+    return null;
+  } catch (err) {
+    return null;
+  } finally {
+    try { db.close(); } catch (err) { /* noop */ }
+  }
+}
+
+// União por id: o que só existe de um lado fica; em conflito vence o
+// updatedAt maior (sem carimbo, fica o deste aparelho). Nunca apaga.
+function mergeAuthorialLists(localList, backupList) {
+  const byId = new Map();
+  const noId = [];
+  const put = (item, fromBackup) => {
+    if (!item || typeof item !== 'object') return;
+    const id = item.id !== undefined && item.id !== null ? String(item.id) : '';
+    if (!id) { if (!fromBackup) noId.push(item); return; }
+    const prev = byId.get(id);
+    if (!prev) { byId.set(id, item); return; }
+    if (fromBackup) {
+      const prevTs = Number(prev.updatedAt) || Number(prev.createdAt) || 0;
+      const nextTs = Number(item.updatedAt) || Number(item.createdAt) || 0;
+      if (nextTs > prevTs) byId.set(id, item);
+    }
+  };
+  (Array.isArray(localList) ? localList : []).forEach((item) => put(item, false));
+  (Array.isArray(backupList) ? backupList : []).forEach((item) => put(item, true));
+  return [...byId.values(), ...noId];
+}
+
+function mergeAuthorialRaw(localRaw, backupRaw) {
+  if (!localRaw) return backupRaw;
+  let local;
+  let backup;
+  try { local = JSON.parse(localRaw); } catch (err) { return backupRaw; }
+  try { backup = JSON.parse(backupRaw); } catch (err) { return localRaw; }
+  if (Array.isArray(local) && Array.isArray(backup)) {
+    return JSON.stringify(mergeAuthorialLists(local, backup));
+  }
+  if (local && backup && typeof local === 'object' && typeof backup === 'object') {
+    // Objeto: backup completa o que falta; conflito fica o do aparelho.
+    return JSON.stringify({ ...backup, ...local });
+  }
+  return localRaw;
+}
+
+async function restoreRichStudiesSnapshot(snapshot) {
+  if (!snapshot || !Array.isArray(snapshot.studies)) return 0;
+  const current = await readRichStudiesSnapshot();
+  const merged = mergeAuthorialLists(
+    current && Array.isArray(current.studies) ? current.studies : [],
+    snapshot.studies
+  );
+  const db = await openRichStudiesDb();
+  if (!db) return 0;
+  try {
+    if (!db.objectStoreNames.contains(RICH_STUDIES_STORE)) return 0;
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(RICH_STUDIES_STORE, 'readwrite');
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('cancelado'));
+      tx.objectStore(RICH_STUDIES_STORE).put(
+        { savedAt: Date.now(), studies: merged },
+        RICH_STUDIES_KEY
+      );
+    });
+    // Espelho leve acompanha, se couber (sem apagar o que já estava).
+    try {
+      window.localStorage.setItem(
+        'estudo_biblico_exegesis_studies_rich_v1',
+        JSON.stringify(merged)
+      );
+    } catch (err) { /* cota: o IndexedDB já gravou a lista completa */ }
+    return merged.length;
+  } catch (err) {
+    return 0;
+  } finally {
+    try { db.close(); } catch (err) { /* noop */ }
+  }
+}
+
+export async function collectSafePreferencesAndExegesisPayload({ includePrefs = true, includeExegesis = true } = {}) {
   const entries = {};
-  for (const key of SAFE_LOCALSTORAGE_KEYS) {
+  const wantedKeys = [
+    ...(includePrefs ? SAFE_PREF_KEYS : []),
+    ...(includeExegesis ? AUTHORIAL_LOCALSTORAGE_KEYS : [])
+  ];
+  for (const key of wantedKeys) {
     try {
       const raw = window.localStorage.getItem(key);
       if (raw !== null && raw !== undefined) {
@@ -241,18 +396,23 @@ async function collectSafePreferencesAndExegesisPayload({ includeExegesis = true
     stylusBoards = await exportStylusBoardsSnapshot().catch(() => null);
   }
 
+  const richStudies = includeExegesis
+    ? await readRichStudiesSnapshot().catch(() => null)
+    : null;
+
   return {
     schema: 'estudo_biblico_prefs_backup_v2',
     excludesApiKeys: true,
     entries,
     exegesisAnnotations,
-    stylusBoards
+    stylusBoards,
+    richStudies
   };
 }
 
-async function restoreSafePreferencesAndExegesisPayload(jsonStr, { restoreExegesis = true } = {}) {
+export async function restoreSafePreferencesAndExegesisPayload(jsonStr, { restorePrefs = true, restoreExegesis = true } = {}) {
   if (!jsonStr || !String(jsonStr).trim()) {
-    return { prefsCount: 0, exegesisRestored: null };
+    return { prefsCount: 0, authorialCount: 0, richStudiesCount: 0, exegesisRestored: null };
   }
   try {
     const parsed = JSON.parse(jsonStr);
@@ -261,14 +421,33 @@ async function restoreSafePreferencesAndExegesisPayload(jsonStr, { restoreExeges
       : null;
 
     let prefsCount = 0;
+    let authorialCount = 0;
     if (entries) {
-      for (const key of SAFE_LOCALSTORAGE_KEYS) {
-        if (Object.prototype.hasOwnProperty.call(entries, key) && typeof entries[key] === 'string') {
-          try {
-            window.localStorage.setItem(key, entries[key]);
-            prefsCount++;
-          } catch (err) {
-            // ignora
+      // Preferências só voltam se marcadas (restorePrefs:false é
+      // respeitado de verdade, não só zerado no relatório).
+      if (restorePrefs) {
+        for (const key of SAFE_PREF_KEYS) {
+          if (Object.prototype.hasOwnProperty.call(entries, key) && typeof entries[key] === 'string') {
+            try {
+              window.localStorage.setItem(key, entries[key]);
+              prefsCount++;
+            } catch (err) {
+              // ignora
+            }
+          }
+        }
+      }
+      // Dados autorais voltam com a Exegese, mesclados (união).
+      if (restoreExegesis) {
+        for (const key of AUTHORIAL_LOCALSTORAGE_KEYS) {
+          if (Object.prototype.hasOwnProperty.call(entries, key) && typeof entries[key] === 'string') {
+            try {
+              const localRaw = window.localStorage.getItem(key);
+              window.localStorage.setItem(key, mergeAuthorialRaw(localRaw, entries[key]));
+              authorialCount++;
+            } catch (err) {
+              // ignora cota de uma chave sem perder as outras
+            }
           }
         }
       }
@@ -287,9 +466,14 @@ async function restoreSafePreferencesAndExegesisPayload(jsonStr, { restoreExeges
       await importStylusBoardsSnapshot(parsed.stylusBoards).catch(() => null);
     }
 
-    return { prefsCount, exegesisRestored };
+    let richStudiesCount = 0;
+    if (restoreExegesis && parsed && parsed.richStudies) {
+      richStudiesCount = await restoreRichStudiesSnapshot(parsed.richStudies).catch(() => 0);
+    }
+
+    return { prefsCount, authorialCount, richStudiesCount, exegesisRestored };
   } catch (err) {
-    return { prefsCount: 0, exegesisRestored: null };
+    return { prefsCount: 0, authorialCount: 0, richStudiesCount: 0, exegesisRestored: null };
   }
 }
 
@@ -385,11 +569,9 @@ export async function runGoogleDriveBackup({
 
   if (includePrefs || includeExegesis) {
     const payload = await collectSafePreferencesAndExegesisPayload({
+      includePrefs: Boolean(includePrefs),
       includeExegesis: Boolean(includeExegesis)
     });
-    if (!includePrefs) {
-      payload.entries = {};
-    }
     prefsJson = JSON.stringify(payload);
   }
 
@@ -424,6 +606,8 @@ export async function runGoogleDriveRestore({
   let notebooksCount = 0;
   let translationsCount = 0;
   let prefsCount = 0;
+  let authorialCount = 0;
+  let richStudiesCount = 0;
   let exegesisRestored = null;
 
   if (res && res.libraryRestored) {
@@ -453,9 +637,12 @@ export async function runGoogleDriveRestore({
 
   if ((restorePrefs || restoreExegesis) && res && res.prefsJson) {
     const outPrefs = await restoreSafePreferencesAndExegesisPayload(res.prefsJson, {
+      restorePrefs: Boolean(restorePrefs),
       restoreExegesis: Boolean(restoreExegesis)
     });
-    prefsCount = restorePrefs ? outPrefs.prefsCount : 0;
+    prefsCount = outPrefs.prefsCount;
+    authorialCount = outPrefs.authorialCount || 0;
+    richStudiesCount = outPrefs.richStudiesCount || 0;
     exegesisRestored = outPrefs.exegesisRestored;
   }
 
@@ -466,6 +653,8 @@ export async function runGoogleDriveRestore({
     notebooksCount,
     translationsCount,
     prefsCount,
+    authorialCount,
+    richStudiesCount,
     exegesisRestored,
     appFiles: (res && res.appFiles) || null
   };

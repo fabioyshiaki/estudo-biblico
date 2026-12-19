@@ -6,6 +6,7 @@
 
 import { store } from '../core/store.js';
 import { eventBus, EVENTS } from '../core/events.js';
+import { userErrorMessage } from '../core/user-facing-error.js';
 import {
   setActiveWorkspace,
   setWorkspaceScroll,
@@ -597,7 +598,7 @@ export function createReadingPrioDataTabs({
         eventBus.emit(EVENTS.TOAST, 'Google Drive conectado com sucesso!');
         await ensureDriveStatusLoaded(true);
       } catch (err) {
-        driveError = (err && err.message) || 'Falha ao conectar com o Google Drive.';
+        driveError = userErrorMessage(err, 'Falha ao conectar com o Google Drive.');
       } finally {
         driveBusy = false;
         driveBusyLabel = '';
@@ -636,7 +637,7 @@ export function createReadingPrioDataTabs({
         eventBus.emit(EVENTS.TOAST, `Backup no Google Drive concluído: ${(res && res.summary) || 'OK'}.`);
         await ensureDriveStatusLoaded(true);
       } catch (err) {
-        driveError = (err && err.message) || 'Erro ao enviar backup para o Google Drive.';
+        driveError = userErrorMessage(err, 'Erro ao enviar backup para o Google Drive.');
       } finally {
         driveBusy = false;
         driveBusyLabel = '';
@@ -674,6 +675,10 @@ export function createReadingPrioDataTabs({
         if (res.notebooksCount > 0) parts.push(`${res.notebooksCount} caderno(s)`);
         if (res.translationsCount > 0) parts.push(`${res.translationsCount} tradução(ões)`);
         if (res.prefsCount > 0) parts.push('Preferências');
+        if (res.authorialCount > 0 || res.richStudiesCount > 0) {
+          parts.push('Notas, estudos e dados autorais (mesclados, sem apagar os deste aparelho)');
+        }
+        if (res.exegesisRestored) parts.push('Anotações do Estudo e Lousa');
         if (res.appFiles && res.appFiles.manifestFound) {
           parts.push(`${Number(res.appFiles.restoredCount || 0).toLocaleString('pt-BR')} arquivo(s) das pastas conferido(s) por SHA-256`);
         }
@@ -681,11 +686,12 @@ export function createReadingPrioDataTabs({
           ? `Restaurado do Google Drive: ${parts.join(', ')}.`
           : 'Backup restaurado do Google Drive.';
         eventBus.emit(EVENTS.TOAST, msg);
-        if (res.prefsCount > 0 && window.confirm('Preferências e dados restaurados! Deseja recarregar o aplicativo agora para aplicar tudo?')) {
+        const restoredSomething = parts.length > 0;
+        if (restoredSomething && window.confirm('Dados restaurados! Deseja recarregar o aplicativo agora para aplicar tudo (notas, estudos, Lousa, cadernos e preferências)?')) {
           window.location.reload();
         }
       } catch (err) {
-        driveError = (err && err.message) || 'Erro ao restaurar backup do Google Drive.';
+        driveError = userErrorMessage(err, 'Erro ao restaurar backup do Google Drive.');
       } finally {
         driveBusy = false;
         driveBusyLabel = '';
@@ -704,7 +710,7 @@ export function createReadingPrioDataTabs({
         eventBus.emit(EVENTS.TOAST, 'Google Drive desconectado.');
         await ensureDriveStatusLoaded(true);
       } catch (err) {
-        driveError = (err && err.message) || 'Erro ao desconectar.';
+        driveError = userErrorMessage(err, 'Erro ao desconectar.');
       }
       if (isModalOpen() && isTabActive('data')) renderDataTab();
     };

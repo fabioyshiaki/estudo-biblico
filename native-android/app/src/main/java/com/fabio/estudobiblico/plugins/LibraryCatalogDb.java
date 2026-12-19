@@ -47,7 +47,12 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
     private static final int DB_VERSION = 11;
 
     private final Context appContext;
-    private final Object dbFileLock = new Object();
+
+    // Lock compartilhado entre TODAS as instâncias (leitor da Biblioteca,
+    // backup local e restauração do Drive): exportar/restaurar o arquivo
+    // do banco é escrita exclusiva; leituras podem compartilhar.
+    private static final java.util.concurrent.locks.ReentrantReadWriteLock DB_FILE_RW_LOCK =
+        new java.util.concurrent.locks.ReentrantReadWriteLock();
 
     private static final String BOOK_SELECT_COLS =
         "id, path, file_name, title, author, description, format, category_path, group_name, subgroup_name, " +
@@ -688,7 +693,8 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
     // =========================================================================
 
     public JSObject exportLocalBackup(String targetDirPath, String customFileName) throws Exception {
-        synchronized (dbFileLock) {
+        DB_FILE_RW_LOCK.writeLock().lock();
+        try {
             SQLiteDatabase db = getWritableDatabase();
             int totalBooks = 0;
             try (Cursor c = db.rawQuery("SELECT COUNT(*) FROM library_books WHERE is_hidden = 0", null)) {
@@ -750,11 +756,14 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             out.put("totalBooks", totalBooks);
             out.put("savedAt", now);
             return out;
+        } finally {
+            DB_FILE_RW_LOCK.writeLock().unlock();
         }
     }
 
     public JSObject restoreLocalBackup(String backupFilePath) throws Exception {
-        synchronized (dbFileLock) {
+        DB_FILE_RW_LOCK.writeLock().lock();
+        try {
             File srcFile = resolveReadableFile(backupFilePath);
             if (srcFile == null || !srcFile.exists() || !srcFile.isFile()) {
                 throw new IllegalArgumentException("Arquivo de backup não encontrado: " + backupFilePath);
@@ -810,6 +819,8 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             out.put("pinnedCount", summary.optInt("pinnedCount", 0));
             out.put("groupsCount", summary.optJSONArray("groups") != null ? summary.optJSONArray("groups").length() : 0);
             return out;
+        } finally {
+            DB_FILE_RW_LOCK.writeLock().unlock();
         }
     }
 

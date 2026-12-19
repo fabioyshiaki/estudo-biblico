@@ -242,7 +242,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
                     call.reject("Código de autorização não recebido do navegador.");
                     return;
                 }
-                if (returnedState != null && !returnedState.equals(state)) {
+                if (returnedState == null || !state.equals(returnedState)) {
                     call.reject("Falha de verificação de segurança (state inválido). Tente novamente.");
                     return;
                 }
@@ -360,11 +360,12 @@ public class GoogleDriveBackupPlugin extends Plugin {
                                 skipped++;
                                 report.put(makeReportItem(FILE_LIBRARY, "skipped", snapshot.length()));
                             } else {
-                                byte[] bytes = readFileBytes(snapshot);
-                                upsertDriveFile(token, FILE_LIBRARY, "application/octet-stream", libFolderId, bytes);
+                                // Streaming: banco de 24k livros nunca inteiro na RAM.
+                                String existingId = findFileIdByName(token, FILE_LIBRARY, libFolderId);
+                                upsertDriveFileStream(token, FILE_LIBRARY, libFolderId, snapshot, existingId);
                                 sp.edit().putString("hash_library", sha).apply();
                                 uploaded++;
-                                report.put(makeReportItem(FILE_LIBRARY, "uploaded", bytes.length));
+                                report.put(makeReportItem(FILE_LIBRARY, "uploaded", snapshot.length()));
                             }
                         } finally {
                             //noinspection ResultOfMethodCallIgnored
@@ -456,10 +457,21 @@ public class GoogleDriveBackupPlugin extends Plugin {
                     if (libFolderId != null) {
                         String fileId = findFileIdByName(token, FILE_LIBRARY, libFolderId);
                         if (fileId != null) {
-                            byte[] dbBytes = downloadDriveFileBytes(token, fileId);
-                            if (dbBytes != null && dbBytes.length > 0) {
-                                replaceLocalLibraryDb(dbBytes);
-                                libraryRestored = true;
+                            File tmpDb = new File(getContext().getCacheDir(),
+                                "drive_lib_restore_" + System.currentTimeMillis() + ".db");
+                            try {
+                                downloadDriveFileToFile(token, fileId, tmpDb);
+                                if (tmpDb.length() > 0) {
+                                    // Troca coordenada pelo LibraryCatalogDb
+                                    // (lock de escrita + fechar/reabrir + migrações),
+                                    // nunca sobrescrever o arquivo com o banco aberto.
+                                    new LibraryCatalogDb(getContext())
+                                        .restoreLocalBackup(tmpDb.getAbsolutePath());
+                                    libraryRestored = true;
+                                }
+                            } finally {
+                                //noinspection ResultOfMethodCallIgnored
+                                tmpDb.delete();
                             }
                         }
                     }
@@ -794,6 +806,10 @@ public class GoogleDriveBackupPlugin extends Plugin {
     }
 
     private String upsertDriveFileStream(String token, String name, String parentId, File file, String existingId) throws Exception {
+        return upsertDriveFileStream(token, name, parentId, file, existingId, false);
+    }
+
+    private String upsertDriveFileStream(String token, String name, String parentId, File file, String existingId, boolean retried401) throws Exception {
         String id = existingId;
         if (id == null || id.isEmpty()) {
             JSONObject meta = new JSONObject();
@@ -817,17 +833,34 @@ public class GoogleDriveBackupPlugin extends Plugin {
             while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
             os.flush();
         }
+        int code = conn.getResponseCode();
+        if (code == 401 && !retried401) {
+            // Token venceu no meio de um envio longo: renova e tenta 1 vez.
+            conn.disconnect();
+            String fresh = ensureValidAccessToken(true);
+            return upsertDriveFileStream(fresh, name, parentId, file, id, true);
+        }
         readResponseOrThrow(conn);
         return id;
     }
 
     private void downloadDriveFileToFile(String token, String fileId, File dest) throws Exception {
+        downloadDriveFileToFile(token, fileId, dest, false);
+    }
+
+    private void downloadDriveFileToFile(String token, String fileId, File dest, boolean retried401) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(DRIVE_FILES_API + "/" + fileId + "?alt=media").openConnection();
         conn.setRequestMethod("GET");
         conn.setRequestProperty("Authorization", "Bearer " + token);
         conn.setConnectTimeout(30_000);
         conn.setReadTimeout(300_000);
         int code = conn.getResponseCode();
+        if (code == 401 && !retried401) {
+            conn.disconnect();
+            String fresh = ensureValidAccessToken(true);
+            downloadDriveFileToFile(fresh, fileId, dest, true);
+            return;
+        }
         if (code < 200 || code >= 300) throw new IllegalStateException("Erro HTTP " + code + " ao baixar arquivo do Google Drive.");
         try (InputStream is = conn.getInputStream(); OutputStream os = new FileOutputStream(dest)) {
             byte[] buf = new byte[65536]; int n;
@@ -872,10 +905,14 @@ public class GoogleDriveBackupPlugin extends Plugin {
     }
 
     private String ensureValidAccessToken() throws Exception {
+        return ensureValidAccessToken(false);
+    }
+
+    private String ensureValidAccessToken(boolean forceRefresh) throws Exception {
         SharedPreferences sp = prefs();
         String access = sp.getString("access_token", "");
         long expiresAt = sp.getLong("expires_at", 0L);
-        if (!access.isEmpty() && System.currentTimeMillis() < expiresAt) {
+        if (!forceRefresh && !access.isEmpty() && System.currentTimeMillis() < expiresAt) {
             return access;
         }
 
@@ -894,17 +931,39 @@ public class GoogleDriveBackupPlugin extends Plugin {
         form.append("&refresh_token=").append(urlEnc(refresh));
         form.append("&grant_type=refresh_token");
 
-        JSONObject resp = postFormJson(TOKEN_URL, form.toString());
+        JSONObject resp;
+        try {
+            resp = postFormJson(TOKEN_URL, form.toString());
+        } catch (Exception e) {
+            String msg = e.getMessage() != null ? e.getMessage() : "";
+            if (msg.contains("invalid_grant")) {
+                // Autorização revogada/expirada: limpa os tokens para a
+                // tela parar de mostrar "Conectado" zumbi e orienta reconectar.
+                sp.edit()
+                    .remove("access_token")
+                    .remove("refresh_token")
+                    .remove("expires_at")
+                    .apply();
+                throw new IllegalStateException(
+                    "A autorização do Google Drive expirou ou foi revogada. Toque em Conectar Google Drive para autorizar de novo; nenhum backup foi apagado da nuvem.");
+            }
+            throw e;
+        }
         String nextAccess = resp.optString("access_token", "");
         long expiresIn = resp.optLong("expires_in", 3500L);
         if (nextAccess.isEmpty()) {
             throw new IllegalStateException("Não foi possível renovar o acesso ao Google Drive.");
         }
 
-        sp.edit()
+        SharedPreferences.Editor editor = sp.edit()
             .putString("access_token", nextAccess)
-            .putLong("expires_at", System.currentTimeMillis() + (expiresIn * 1000L) - 60_000L)
-            .apply();
+            .putLong("expires_at", System.currentTimeMillis() + (expiresIn * 1000L) - 60_000L);
+        // Se o Google rotacionar o refresh_token, guarda o novo.
+        String rotatedRefresh = resp.optString("refresh_token", "");
+        if (!rotatedRefresh.isEmpty()) {
+            editor.putString("refresh_token", rotatedRefresh);
+        }
+        editor.apply();
         return nextAccess;
     }
 
@@ -1054,51 +1113,6 @@ public class GoogleDriveBackupPlugin extends Plugin {
         return tmp;
     }
 
-    private void replaceLocalLibraryDb(byte[] dbBytes) throws Exception {
-        File tmp = new File(getContext().getCacheDir(), "drive_lib_restore_" + System.currentTimeMillis() + ".db");
-        try {
-            try (FileOutputStream fos = new FileOutputStream(tmp)) {
-                fos.write(dbBytes);
-                fos.flush();
-            }
-
-            SQLiteDatabase checkDb = null;
-            try {
-                checkDb = SQLiteDatabase.openDatabase(tmp.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY);
-                try (Cursor c = checkDb.rawQuery(
-                    "SELECT name FROM sqlite_master WHERE type='table' AND name='library_books'", null
-                )) {
-                    if (!c.moveToFirst()) {
-                        throw new IllegalArgumentException("O arquivo do Google Drive não é um banco válido da Biblioteca.");
-                    }
-                }
-            } finally {
-                if (checkDb != null) try { checkDb.close(); } catch (Exception ignored) {}
-            }
-
-            File internalDb = getContext().getDatabasePath(LIBRARY_DB_NAME);
-            File parent = internalDb.getParentFile();
-            if (parent != null && !parent.exists()) parent.mkdirs();
-
-            //noinspection ResultOfMethodCallIgnored
-            new File(internalDb.getAbsolutePath() + "-wal").delete();
-            //noinspection ResultOfMethodCallIgnored
-            new File(internalDb.getAbsolutePath() + "-shm").delete();
-            //noinspection ResultOfMethodCallIgnored
-            new File(internalDb.getAbsolutePath() + "-journal").delete();
-
-            try (InputStream in = new FileInputStream(tmp); OutputStream out = new FileOutputStream(internalDb)) {
-                byte[] buf = new byte[32768];
-                int n;
-                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                out.flush();
-            }
-        } finally {
-            //noinspection ResultOfMethodCallIgnored
-            tmp.delete();
-        }
-    }
-
     private static JSObject makeReportItem(String name, String status, long sizeBytes) {
         JSObject obj = new JSObject();
         obj.put("name", name);
@@ -1220,15 +1234,6 @@ public class GoogleDriveBackupPlugin extends Plugin {
     private static String sha256Bytes(byte[] data) throws Exception {
         MessageDigest md = MessageDigest.getInstance("SHA-256");
         return toHex(md.digest(data));
-    }
-
-    private static byte[] readFileBytes(File f) throws Exception {
-        try (InputStream in = new FileInputStream(f); ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
-            byte[] buf = new byte[32768];
-            int n;
-            while ((n = in.read(buf)) > 0) baos.write(buf, 0, n);
-            return baos.toByteArray();
-        }
     }
 
     private static String toHex(byte[] bytes) {
