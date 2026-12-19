@@ -438,3 +438,15 @@ Executar somente após `A24`, um monólito por vez:
   1. Corrigir `SyntaxWarning: invalid escape sequence` em `scripts/build_stepbible_data.py:11` (`r"""`).
   2. Arquivar as entradas já concluídas/antigas da seção *Registro da conversa* de `docs/estado-atual.md` (hoje com `234 KB`) para `docs/historico-conversa-ias-2026-12.md`, mantendo em `docs/estado-atual.md` o retrato vigente + últimas entradas ativas + link para o arquivo histórico (reduz drasticamente o risco de truncamento de contexto das duas IAs, sem apagar uma linha do histórico!).
   3. Atualizar `ARCHITECTURE.md` conforme cada lote da Onda 4 for sendo concluído.
+
+---
+
+## 5. Continuação Obrigatória Após o `A27` — Plano de Frontend, Design Tokens & Acessibilidade (`UX-1` → `UX-6`)
+
+Somente **depois de concluir toda a fila `A1` → `A27` acima**, siga automaticamente para **[`docs/plano-frontend-ux-tokens.md`](plano-frontend-ux-tokens.md)** (**Lotes `UX-1` a `UX-6`**, 8 commits curtos de 4–5 arquivos cada), que traz:
+- Fundação enxuta de tokens (`--space-1..5`, `--border-strong`, `--focus-ring`, piso `--fs-1: 12px`) e regra global `:focus-visible`;
+- Correção cirúrgica dos 3 defeitos de contraste medidos ao vivo no navegador (lupa do botão `"Pesquisar"` e `.ui-ic` em botões primários; Nuvem de Palavras em `midnight`/`oled`; badge `*` de nota de rodapé no escuro);
+- Piso `12px`, `:focus-visible` e suporte completo a `midnight`/`oled`/`sepia` nas folhas restantes;
+- Propagação de `createVerseTextLoader` + `createSentinelTracker` nas 15 telas restantes (`UX-5a`/`UX-5b`/`UX-5c`);
+- Polimento final de foco, XSS remanescente (`dictionary-hub-search-view` e `exegesis-resource-insert-dialog`), loading de Personagens e gesto/WakeLock do Modo Púlpito (`UX-6`).
+
