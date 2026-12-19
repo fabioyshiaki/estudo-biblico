@@ -43,6 +43,21 @@ export async function ubsTematicoBusca(colecao, termo, limit = 30, offset = 0) {
     [colecao, like, like, limit, offset]);
 }
 
+/**
+ * Verbetes temáticos UBS que citam um capítulo (N25 Realia do
+ * Capítulo): o código de referência gravado em dados_json começa por
+ * livro(3)+capítulo(3); o LIKE traz candidatos e quem chama confere
+ * livro/capítulo exatos ao ler as referências (falso positivo fora).
+ */
+export async function ubsTematicoDoCapitulo(book, chapter) {
+  const prefixo = String(Number(book) || 0).padStart(3, '0')
+    + String(Number(chapter) || 0).padStart(3, '0');
+  if (!Number(book) || !Number(chapter)) return [];
+  return query('ubs-open-license',
+    'SELECT colecao, chave, titulo_pt, titulo_en, dados_json FROM UbsTematico WHERE dados_json LIKE ? ORDER BY colecao, chave',
+    [`%${prefixo}%`]);
+}
+
 /* 2 — CNTR manuscritos pré-400 */
 export async function cntrDoVersiculo(book, chapter, verse) {
   return query('cntr-manuscritos',

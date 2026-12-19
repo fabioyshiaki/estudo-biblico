@@ -1300,6 +1300,39 @@ export async function getMaculaVerseBundle(book, chapter, verse, { edition = '' 
   return bundle;
 }
 
+/**
+ * Tokens de um capítulo inteiro (N25 Realia do Capítulo, 19/12/2026):
+ * mesma edição padrão do bundle de versículo, sem árvores/falantes.
+ * Sem o banco, available=false (a tela declara a degradação).
+ */
+export async function getMaculaChapterTokens(book, chapter) {
+  const b = sanitizeBook(book);
+  const c = sanitizePosInt(chapter, 1);
+  if (!b) return { available: false, book: 0, chapter: c, edition: '', tokens: [] };
+  await initMaculaPtCache();
+  const st = await getMaculaStatus();
+  if (!st || !st.available) {
+    return { available: false, book: b, chapter: c, edition: '', tokens: [] };
+  }
+  let edition = resolveDefaultEdition(b, '');
+  let rows = await runQuery(
+    `SELECT * FROM tokens
+     WHERE edition = ? AND book = ? AND chapter = ?
+     ORDER BY verse ASC, pos_idx ASC`,
+    [edition, b, c]
+  );
+  if (!rows.length && b >= 40 && edition === 'SBLGNT') {
+    const alt = await runQuery(
+      `SELECT * FROM tokens
+       WHERE edition = 'N1904' AND book = ? AND chapter = ?
+       ORDER BY verse ASC, pos_idx ASC`,
+      [b, c]
+    );
+    if (alt.length) { edition = 'N1904'; rows = alt; }
+  }
+  return { available: true, book: b, chapter: c, edition, tokens: rows.map(enrichToken) };
+}
+
 // =============================================================================
 // 2. RESUMO POR CAPÍTULO (ETIQUETA CLEAR-BIBLE, VOZES DOS FALANTES E DISPONIBILIDADE)
 // =============================================================================

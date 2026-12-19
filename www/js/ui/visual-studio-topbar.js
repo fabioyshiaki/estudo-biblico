@@ -59,6 +59,7 @@ export const VS_TOOLS = Object.freeze([
   { id: 'planos-leitura', label: 'Planos de Leitura', hint: 'Planos flexíveis, sem cobrança' },
   { id: 'pessoas-lugares', label: 'Pessoas e Lugares', hint: 'Onde passaram ↔ quem passou' },
   { id: 'cronologia-paralela', label: 'Cronologia Paralela', hint: 'Reis × profetas × impérios' },
+  { id: 'realia-capitulo', label: 'Realia do Capítulo', hint: 'Plantas, animais e objetos' },
 ]);
 
 function escapeHtml(str) {

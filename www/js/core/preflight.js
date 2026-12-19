@@ -546,6 +546,7 @@ async function runStartupPreflightOnce(hooks) {
     ['planos-leitura', 'Estúdio Visual · Planos de Leitura'],
     ['pessoas-lugares', 'Estúdio Visual · Pessoas e Lugares'],
     ['cronologia-paralela', 'Estúdio Visual · Cronologia Paralela'],
+    ['realia-capitulo', 'Estúdio Visual · Realia do Capítulo'],
   ]) nav(label, () => hooks.openVisualStudio(tab));
   nav('Mapas', () => hooks.openWorkspace('maps'));
   nav('Fotos e Ilustrações', () => hooks.openWorkspace('photos'));

@@ -1442,6 +1442,9 @@ export async function openVerseActionsMenu({
       <button type="button" class="vam-item" data-vam-act="ecos-lexicais">
         <span>Ecos lexicais</span>
       </button>
+      <button type="button" class="vam-item" data-vam-act="realia-capitulo">
+        <span>Realia do capítulo</span>
+      </button>
       <button type="button" class="vam-item" data-vam-act="rede-catena">
         <span>Rede da Catena</span>
       </button>
@@ -1572,6 +1575,13 @@ export async function openVerseActionsMenu({
       window.dispatchEvent(new CustomEvent('app:open-visual-studio', {
         detail: {
           initialTab: 'ecos-lexicais',
+          initialBook: book, initialChapter: chapter, initialVerse: verse
+        }
+      }));
+    } else if (act === 'realia-capitulo') {
+      window.dispatchEvent(new CustomEvent('app:open-visual-studio', {
+        detail: {
+          initialTab: 'realia-capitulo',
           initialBook: book, initialChapter: chapter, initialVerse: verse
         }
       }));
