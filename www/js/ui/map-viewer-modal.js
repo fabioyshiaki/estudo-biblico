@@ -1468,6 +1468,7 @@ function renderShell() {
                 <polyline points="2 17 12 22 22 17"></polyline>
                 <polyline points="2 12 12 17 22 12"></polyline>
               </svg>
+              <span>Camadas</span>
             </button>
             <button type="button" class="map-float-single" id="map-ruler-btn" aria-label="Régua de distância bíblica" title="Medir distância e tempo de viagem bíblico">
               <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1476,6 +1477,7 @@ function renderShell() {
                 <line x1="9" y1="9" x2="11" y2="11"></line>
                 <line x1="6" y1="12" x2="8" y2="14"></line>
               </svg>
+              <span>Régua</span>
             </button>
           </div>
 
@@ -1511,6 +1513,7 @@ function renderShell() {
             </button>
           ` : ''}
 
+          <div class="map-context-strip" id="map-context-strip">Carregando mapa… Sem rede, o desenho pode não carregar; pinos e fichas continuam.</div>
           <div class="map-attrib-text" id="map-attrib-text">OpenStreetMap</div>
 
           <button type="button" class="map-ctrl-btn hidden" id="map-mode-toggle" title="Alternar entre Mapa Interativo e Imagem Pura">Imagem</button>
@@ -1695,6 +1698,12 @@ function renderShell() {
       }
     }
 
+    const stripEl = document.getElementById('map-context-strip');
+    if (stripEl) {
+      const place = focusedPin && focusedPin.name ? focusedPin.name : (titleEl ? titleEl.textContent : 'Mapas');
+      const ref = markerInfo && markerInfo.book ? formatReference(markerInfo.book, markerInfo.chapter || 1, markerInfo.verse || 1) : '';
+      stripEl.textContent = `${place}${ref ? ` · ${ref}` : ''} · ${activePins.length} local(is) no mapa. Sem rede, o desenho pode não carregar; pinos e fichas continuam.`;
+    }
     if (subEl) {
       const parts = [];
       if (markerInfo && markerInfo.book && pinScopeMode === 'verse') {

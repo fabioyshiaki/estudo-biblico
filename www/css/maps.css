@@ -608,9 +608,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 8px;
+  gap: 6px;
+  min-width: 42px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
   border: 1px solid var(--map-float-border);
   background: var(--map-float-bg);
   color: var(--map-float-fg);
@@ -1213,3 +1218,7 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+/* Rodada 2, proposta 6: faixa de contexto do mapa. */
+.map-context-strip { flex: 1 1 auto; min-width: 0; font-size: 13px; line-height: 1.4;
+  color: var(--map-text); overflow: hidden; text-overflow: ellipsis; }
