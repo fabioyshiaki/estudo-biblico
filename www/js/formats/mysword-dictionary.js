@@ -165,6 +165,38 @@ function stripTagsPlain(str) {
     .trim();
 }
 
+/**
+ * O texto é predominantemente de escrita da direita para a esquerda
+ * (hebraico, aramaico/siríaco, árabe)? Conta letras dos blocos RTL
+ * contra as demais letras: verbete em português com uma palavra
+ * hebraica continua LTR; texto hebraico com glosa curta vira RTL.
+ * Sem esta função, formatMySwordDictionaryData quebrava com
+ * ReferenceError em todo verbete/comentário que passa por ela
+ * (logs v1.0.1744, 19/12/2026: comentário CNCL em Jo 1:1 e verbete
+ * JERUSALÉM na Concordância Joshua).
+ */
+export function isRtlPredominant(text) {
+  const plain = String(text || '');
+  if (!plain) return false;
+  let rtl = 0;
+  let ltr = 0;
+  for (const ch of plain) {
+    const code = ch.codePointAt(0);
+    if ((code >= 0x0590 && code <= 0x05ff) || // hebraico
+        (code >= 0x0600 && code <= 0x06ff) || // árabe
+        (code >= 0x0700 && code <= 0x074f) || // siríaco
+        (code >= 0x0750 && code <= 0x077f) || // árabe suplementar
+        (code >= 0x08a0 && code <= 0x08ff) || // árabe estendido
+        (code >= 0xfb1d && code <= 0xfdff) || // formas de apresentação
+        (code >= 0xfe70 && code <= 0xfeff)) {
+      rtl += 1;
+    } else if (/\p{L}/u.test(ch)) {
+      ltr += 1;
+    }
+  }
+  return rtl > 0 && rtl > ltr;
+}
+
 function getRowField(row, targetLower) {
   if (!row || typeof row !== 'object') return undefined;
   for (const key of Object.keys(row)) {

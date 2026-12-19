@@ -1,7 +1,8 @@
 import { nativeBridge } from '../bridge/native-bridge.js';
 import {
   normalizeLookupTerm,
-  buildLookupCandidates
+  buildLookupCandidates,
+  isRtlPredominant
 } from './mysword-dictionary.js';
 import { appLogger } from '../core/logger.js';
 
