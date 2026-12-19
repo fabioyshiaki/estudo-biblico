@@ -16,12 +16,14 @@ import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -182,9 +184,21 @@ public class GoogleImagesCoverPickerDialog {
             webView.setWebChromeClient(new WebChromeClient());
             webView.setWebViewClient(new WebViewClient() {
                 @Override
+                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                    // A ponte EbCoverBridge só pode existir em página do
+                    // Google: qualquer navegação para outro domínio é
+                    // bloqueada aqui, nunca carrega com a ponte ativa.
+                    String target = request != null && request.getUrl() != null
+                        ? request.getUrl().toString() : "";
+                    return !isGoogleSearchUrl(target);
+                }
+
+                @Override
                 public void onPageFinished(WebView view, String url) {
                     super.onPageFinished(view, url);
-                    view.evaluateJavascript(INJECT_JS, null);
+                    if (isGoogleSearchUrl(url)) {
+                        view.evaluateJavascript(INJECT_JS, null);
+                    }
                 }
             });
 
@@ -232,32 +246,86 @@ public class GoogleImagesCoverPickerDialog {
         return Math.round(value * ctx.getResources().getDisplayMetrics().density);
     }
 
+    private static boolean isGoogleSearchUrl(String url) {
+        if (url == null) return false;
+        try {
+            Uri uri = Uri.parse(url);
+            String host = uri.getHost();
+            if (host == null || !"https".equalsIgnoreCase(uri.getScheme())) return false;
+            String h = host.toLowerCase(java.util.Locale.US);
+            return h.equals("google.com") || h.endsWith(".google.com");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    // Teto de bytes da imagem de capa: acima disso é recusada antes de
+    // decodificar, para uma imagem gigante não derrubar o aplicativo.
+    private static final int MAX_COVER_BYTES = 12 * 1024 * 1024;
+    private static final int MAX_DECODE_PX = 1200;
+
+    private static Bitmap decodeCoverBytes(byte[] bytes) {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+        int sample = 1;
+        while (bounds.outWidth / (sample * 2) >= MAX_DECODE_PX
+                || bounds.outHeight / (sample * 2) >= MAX_DECODE_PX) {
+            sample *= 2;
+        }
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inSampleSize = sample;
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+    }
+
     private static String downloadAndSaveCover(Context ctx, long bookId, String imageUrl, int maxWidth) throws Exception {
         Bitmap bmp;
         if (imageUrl.startsWith("data:image/")) {
             int comma = imageUrl.indexOf(',');
-            if (comma < 0) throw new IllegalArgumentException("Imagem base64 inválida.");
+            if (comma < 0) throw new IllegalArgumentException("Imagem inválida. Tente outra imagem.");
             byte[] decoded = Base64.decode(imageUrl.substring(comma + 1), Base64.DEFAULT);
-            bmp = BitmapFactory.decodeByteArray(decoded, 0, decoded.length);
-        } else {
-            HttpURLConnection conn = (HttpURLConnection) new URL(imageUrl).openConnection();
-            conn.setConnectTimeout(12000);
-            conn.setReadTimeout(15000);
-            conn.setInstanceFollowRedirects(true);
-            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36");
-            int code = conn.getResponseCode();
-            if (code < 200 || code >= 300) {
-                throw new IllegalStateException("Servidor retornou HTTP " + code);
+            if (decoded.length > MAX_COVER_BYTES) {
+                throw new IllegalStateException("Imagem grande demais para capa. Tente outra imagem.");
             }
-            try (InputStream is = conn.getInputStream()) {
-                bmp = BitmapFactory.decodeStream(is);
+            bmp = decodeCoverBytes(decoded);
+        } else {
+            URL target = new URL(imageUrl);
+            String protocol = target.getProtocol();
+            if (!"https".equalsIgnoreCase(protocol) && !"http".equalsIgnoreCase(protocol)) {
+                throw new IllegalArgumentException("Endereço de imagem não permitido. Tente outra imagem.");
+            }
+            HttpURLConnection conn = (HttpURLConnection) target.openConnection();
+            try {
+                conn.setConnectTimeout(12000);
+                conn.setReadTimeout(15000);
+                conn.setInstanceFollowRedirects(true);
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36");
+                int code = conn.getResponseCode();
+                if (code < 200 || code >= 300) {
+                    throw new IllegalStateException("Não foi possível baixar esta imagem (servidor respondeu " + code + "). Tente outra imagem.");
+                }
+                ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+                try (InputStream is = conn.getInputStream()) {
+                    byte[] chunk = new byte[32 * 1024];
+                    int read;
+                    while ((read = is.read(chunk)) > 0) {
+                        if (buffer.size() + read > MAX_COVER_BYTES) {
+                            throw new IllegalStateException("Imagem grande demais para capa. Tente outra imagem.");
+                        }
+                        buffer.write(chunk, 0, read);
+                    }
+                }
+                bmp = decodeCoverBytes(buffer.toByteArray());
             } finally {
+                // Fecha sempre, inclusive em HTTP não-2xx.
                 conn.disconnect();
             }
         }
 
         if (bmp == null || bmp.getWidth() < 30 || bmp.getHeight() < 30) {
-            throw new IllegalStateException("Não foi possível decodificar esta imagem.");
+            if (bmp != null) bmp.recycle();
+            throw new IllegalStateException("Não foi possível decodificar esta imagem. Tente outra imagem.");
         }
 
         Bitmap finalBmp = bmp;

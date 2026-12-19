@@ -49,7 +49,7 @@
 | 7 | **Onda 1 (P0)** | **`A7`** | Seletor MySword quebrado + OOM Nativo (`MapReader`, `PDDocument`) + Guarda Read-Only no Explorador | `native-android`, `ui` | 5 | `[x]` | `585cddb` + `95dd4aa` |
 | 8 | **Onda 1 (P0)** | **`A8`** | Backup Consolidado Google Drive: cobrir dados autorais faltantes, tratar `invalid_grant`/CSRF e usar streaming + lock SQLite | `adapters`, `native-android`, `ui` | 4 | `[x]` | `7a06f5b` |
 | 9 | **Onda 2 (P1)** | **`A9`** | Tarefas em 2.º Plano & Watchdogs: eliminar morte silenciosa de tarefa ativa, sequestro EPUB e falta de timeout em PDF/OCR | `state`, `adapters`, `ui` | 5 | `[x]` | `71f8bd5` |
-| 10 | **Onda 2 (P1)** | **`A10a`** | Android Nativo — Concorrência SQLite, Serviços & Pools (`PdfTextCacheDb`, `Preflight`, `AiBackground`, `SqlReadOnlyPool`, `LibraryReader`) | `native-android` | 5 | `[ ]` | — |
+| 10 | **Onda 2 (P1)** | **`A10a`** | Android Nativo — Concorrência SQLite, Serviços & Pools (`PdfTextCacheDb`, `Preflight`, `AiBackground`, `SqlReadOnlyPool`, `LibraryReader`) | `native-android` | 5 | `[x]` | `20fb4a1` |
 | 11 | **Onda 2 (P1)** | **`A10b`** | Android Nativo — Segurança, Vazamentos de FD/Bitmap e Erros Amigáveis (`Manifest`, `BibleCore`, `CoverPicker`, `PdfGeometry`, `AuditWorker`) | `native-android` | 5 | `[ ]` | — |
 | 12 | **Onda 2 (P1)** | **`A11`** | Caches LRU & Escala 24.322 Livros (limitar `ebapp`, `media-cache`, `mysword-commentary`, `previewCache` e migrar mapa dividido p/ IDB) | `adapters`, `ui` | 5 | `[ ]` | — |
 | 13 | **Onda 2 (P1)** | **`A12`** | Performance do Núcleo & TTS (memoizar `store.js`, otimizar `PREFS_CHANGED`/favorito/`logger.js`, corrigir `stopTts`/`resumeTts` e N29) | `state`, `ui` | 5 | `[ ]` | — |

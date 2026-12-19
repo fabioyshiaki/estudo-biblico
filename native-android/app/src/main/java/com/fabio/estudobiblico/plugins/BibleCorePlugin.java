@@ -14,6 +14,7 @@ import android.os.Build;
 import android.os.Environment;
 import android.provider.DocumentsContract;
 import android.provider.Settings;
+import android.util.Log;
 
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
@@ -219,7 +220,7 @@ public class BibleCorePlugin extends Plugin {
                 }
                 call.resolve(ret);
             } catch (Exception e) {
-                call.reject("Erro ao criar pastas em EstudoBiblico: " + e.getMessage());
+                call.reject(userFacingReject(e, "Não foi possível criar as pastas em EstudoBiblico."));
             }
         });
     }
@@ -852,7 +853,7 @@ public class BibleCorePlugin extends Plugin {
                 JSObject result = StorageBrowser.listDirectory(path, extensions);
                 call.resolve(result);
             } catch (Exception e) {
-                call.reject("Erro ao listar pasta: " + e.getMessage());
+                call.reject(userFacingReject(e, "Não foi possível listar esta pasta."));
             }
         });
     }
@@ -1650,7 +1651,7 @@ public class BibleCorePlugin extends Plugin {
                 JSObject ret = ToolsFileManagerEngine.listDirectory(path, showHidden, sortBy, sortDir);
                 call.resolve(ret);
             } catch (Exception e) {
-                call.reject("Erro ao listar pasta: " + e.getMessage());
+                call.reject(userFacingReject(e, "Não foi possível listar esta pasta."));
             }
         });
     }
@@ -1669,7 +1670,7 @@ public class BibleCorePlugin extends Plugin {
                 JSObject ret = ToolsFileManagerEngine.createFolder(parentPath, folderName);
                 call.resolve(ret);
             } catch (Exception e) {
-                call.reject("Erro ao criar pasta: " + e.getMessage());
+                call.reject(userFacingReject(e, "Não foi possível criar a pasta."));
             }
         });
     }
@@ -1688,7 +1689,7 @@ public class BibleCorePlugin extends Plugin {
                 JSObject ret = ToolsFileManagerEngine.renameItem(path, newName);
                 call.resolve(ret);
             } catch (Exception e) {
-                call.reject("Erro ao renomear: " + e.getMessage());
+                call.reject(userFacingReject(e, "Não foi possível renomear o item."));
             }
         });
     }
@@ -1707,7 +1708,7 @@ public class BibleCorePlugin extends Plugin {
                 JSObject ret = ToolsFileManagerEngine.deleteItems(paths);
                 call.resolve(ret);
             } catch (Exception e) {
-                call.reject("Erro ao apagar itens: " + e.getMessage());
+                call.reject(userFacingReject(e, "Não foi possível apagar os itens selecionados."));
             }
         });
     }
@@ -1728,7 +1729,7 @@ public class BibleCorePlugin extends Plugin {
                 JSObject ret = ToolsFileManagerEngine.copyItems(paths, destDirPath, overwrite);
                 call.resolve(ret);
             } catch (Exception e) {
-                call.reject("Erro ao copiar itens: " + e.getMessage());
+                call.reject(userFacingReject(e, "Não foi possível copiar os itens selecionados."));
             }
         });
     }
@@ -1749,7 +1750,7 @@ public class BibleCorePlugin extends Plugin {
                 JSObject ret = ToolsFileManagerEngine.moveItems(paths, destDirPath, overwrite);
                 call.resolve(ret);
             } catch (Exception e) {
-                call.reject("Erro ao mover itens: " + e.getMessage());
+                call.reject(userFacingReject(e, "Não foi possível mover os itens selecionados."));
             }
         });
     }
@@ -1767,7 +1768,7 @@ public class BibleCorePlugin extends Plugin {
                 JSObject ret = ToolsFileManagerEngine.getProperties(path);
                 call.resolve(ret);
             } catch (Exception e) {
-                call.reject("Erro ao ler propriedades: " + e.getMessage());
+                call.reject(userFacingReject(e, "Não foi possível ler as propriedades do item."));
             }
         });
     }
@@ -3091,13 +3092,19 @@ public class BibleCorePlugin extends Plugin {
     // WebView do Capacitor não gera arquivo visível no Android.
     private File writeVisibleTextDocument(String fileName, String content) throws Exception {
         String safeName = fileName == null ? "" : fileName.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
-        if (safeName.isEmpty()) safeName = "documento.md";
+        if (safeName.isEmpty() || safeName.equals(".") || safeName.equals("..")) {
+            safeName = "documento.md";
+        }
         File docs = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS);
         File dir = new File(docs, "EstudoBiblico");
         if (!dir.exists() && !dir.mkdirs()) {
             throw new Exception("não foi possível criar a pasta " + dir.getAbsolutePath());
         }
         File out = new File(dir, safeName);
+        // O destino final tem que ficar dentro da pasta do aplicativo.
+        if (!out.getCanonicalPath().startsWith(dir.getCanonicalPath() + File.separator)) {
+            throw new Exception("nome de documento inválido");
+        }
         try (OutputStreamWriter writer = new OutputStreamWriter(
                 new FileOutputStream(out), StandardCharsets.UTF_8)) {
             writer.write(content == null ? "" : content);
@@ -3123,7 +3130,7 @@ public class BibleCorePlugin extends Plugin {
                 ret.put("sizeBytes", out.length());
                 call.resolve(ret);
             } catch (Exception e) {
-                call.reject("Não foi possível salvar o documento: " + e.getMessage());
+                call.reject(userFacingReject(e, "Não foi possível salvar o documento."));
             }
         });
     }
@@ -3162,7 +3169,7 @@ public class BibleCorePlugin extends Plugin {
                     }
                 });
             } catch (Exception e) {
-                call.reject("Não foi possível compartilhar o documento: " + e.getMessage());
+                call.reject(userFacingReject(e, "Não foi possível compartilhar o documento."));
             }
         });
     }
@@ -3227,6 +3234,15 @@ public class BibleCorePlugin extends Plugin {
             call.reject("Endereço de download inválido.");
             return;
         }
+        try {
+            if (!isAllowedApkHost(new URL(url).getHost())) {
+                call.reject("Endereço de download não permitido: a atualização só baixa do GitHub oficial.");
+                return;
+            }
+        } catch (Exception e) {
+            call.reject("Endereço de download inválido.");
+            return;
+        }
         String safeName = fileName == null ? "go-bible.apk"
                 : fileName.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
         if (safeName.isEmpty() || !safeName.toLowerCase(Locale.US).endsWith(".apk")) {
@@ -3238,12 +3254,35 @@ public class BibleCorePlugin extends Plugin {
             try {
                 File out = new File(apkUpdateDir(), finalName);
                 File part = new File(apkUpdateDir(), finalName + ".part");
-                conn = (HttpURLConnection) new URL(url).openConnection();
-                conn.setConnectTimeout(15000);
-                conn.setReadTimeout(60000);
-                conn.setInstanceFollowRedirects(true);
-                conn.setRequestProperty("User-Agent", "GoBible-Android");
-                int status = conn.getResponseCode();
+                // Redirecionamento manual, conferindo o host de cada
+                // salto: seguir automaticamente aceitaria destino
+                // qualquer indicado por um servidor comprometido.
+                String currentUrl = url;
+                int status = 0;
+                for (int hop = 0; hop <= 5; hop++) {
+                    URL target = new URL(currentUrl);
+                    if (!"https".equalsIgnoreCase(target.getProtocol())
+                            || !isAllowedApkHost(target.getHost())) {
+                        throw new Exception("endereço de download não permitido");
+                    }
+                    conn = (HttpURLConnection) target.openConnection();
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(60000);
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setRequestProperty("User-Agent", "GoBible-Android");
+                    status = conn.getResponseCode();
+                    if (status >= 300 && status < 400) {
+                        String location = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        conn = null;
+                        if (location == null || location.trim().isEmpty()) {
+                            throw new Exception("o GitHub respondeu " + status + " sem destino");
+                        }
+                        currentUrl = new URL(target, location.trim()).toString();
+                        continue;
+                    }
+                    break;
+                }
                 if (status < 200 || status >= 300) {
                     throw new Exception("o GitHub respondeu " + status);
                 }
@@ -3293,7 +3332,7 @@ public class BibleCorePlugin extends Plugin {
                 ret.put("sizeBytes", out.length());
                 call.resolve(ret);
             } catch (Exception e) {
-                call.reject("Não foi possível baixar a atualização: " + e.getMessage());
+                call.reject(userFacingReject(e, "Não foi possível baixar a atualização. Confira a conexão e tente de novo."));
             } finally {
                 if (conn != null) conn.disconnect();
             }
@@ -3307,7 +3346,7 @@ public class BibleCorePlugin extends Plugin {
             try {
                 File apk = new File(path == null ? "" : path);
                 String dirPath = apkUpdateDir().getCanonicalPath();
-                if (!apk.isFile() || !apk.getCanonicalPath().startsWith(dirPath)) {
+                if (!apk.isFile() || !apk.getCanonicalPath().startsWith(dirPath + File.separator)) {
                     call.reject("Arquivo de atualização não encontrado. Baixe de novo.");
                     return;
                 }
@@ -3318,9 +3357,38 @@ public class BibleCorePlugin extends Plugin {
                 ret.put("path", apk.getAbsolutePath());
                 call.resolve(ret);
             } catch (Exception e) {
-                call.reject("Não foi possível abrir o instalador: " + e.getMessage());
+                call.reject(userFacingReject(e, "Não foi possível abrir o instalador da atualização."));
             }
         });
+    }
+
+    // Erro para a tela sempre em pt-BR: mensagem nossa conhecida passa,
+    // exceção técnica crua vai só para o log.
+    private static String userFacingReject(Throwable e, String fallbackPtBr) {
+        String m = e == null ? null : e.getMessage();
+        if (m != null) {
+            String t = m.trim();
+            String[] prefixes = {
+                "Não foi possível", "Falha ", "Erro ", "Arquivo ",
+                "Pasta ", "A pasta", "Permissão", "Informe ",
+                "Tempo limite", "Nenhum ", "Nenhuma "
+            };
+            for (String prefix : prefixes) {
+                if (t.startsWith(prefix)) return t;
+            }
+        }
+        Log.e("BibleCore", fallbackPtBr + " [detalhe técnico: " + e + "]", e);
+        return fallbackPtBr;
+    }
+
+    // Atualização só baixa APK do GitHub oficial (inclui o destino do
+    // redirecionamento da Release). Qualquer outro host é recusado.
+    private static boolean isAllowedApkHost(String host) {
+        if (host == null) return false;
+        String h = host.trim().toLowerCase(Locale.US);
+        return h.equals("github.com")
+            || h.equals("objects.githubusercontent.com")
+            || h.equals("release-assets.githubusercontent.com");
     }
 
     private boolean hasStorageAccess() {

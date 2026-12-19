@@ -2,6 +2,7 @@ package com.fabio.estudobiblico.plugins;
 
 import android.content.Context;
 import android.os.Process;
+import android.util.Log;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -177,8 +178,25 @@ public class NativePdfAuditWorker {
         synchronized (pauseMonitor) {
             pauseMonitor.notifyAll();
         }
+        // Cancelamento cooperativo primeiro: a flag faz o laço parar
+        // entre livros sem interromper I/O no meio (interrupt imediato
+        // gerava ClosedByInterruptException no PdfTextCacheDb/PDFBox).
+        // Só se o livro atual não sair em 3s é que interrompe.
         if (toInterrupt != null) {
-            try { toInterrupt.interrupt(); } catch (Exception ignored) {}
+            final Thread stuck = toInterrupt;
+            Thread grace = new Thread(() -> {
+                try {
+                    Thread.sleep(3000L);
+                } catch (InterruptedException ignored) {
+                    return;
+                }
+                synchronized (stateLock) {
+                    if (!running || !stopRequested || workerThread != stuck) return;
+                }
+                try { stuck.interrupt(); } catch (Exception ignored) {}
+            }, "NativePdfAuditStopGrace");
+            grace.setDaemon(true);
+            grace.start();
         }
         return true;
     }
@@ -259,9 +277,8 @@ public class NativePdfAuditWorker {
                     }
                     String errMsg = isOom
                         ? "PDF muito grande/complexo (memória insuficiente)"
-                        : ((itemErr.getMessage() != null && !itemErr.getMessage().trim().isEmpty())
-                            ? itemErr.getMessage().trim()
-                            : "Falha na verificação off-line");
+                        : friendlyError(itemErr,
+                            "Não foi possível verificar este PDF; ele foi encaminhado para a correção local.");
                     String errNote = "Erro na verificação off-line: " + errMsg;
 
                     try {
@@ -292,9 +309,8 @@ public class NativePdfAuditWorker {
                 emitProgress(false);
             }
         } catch (Throwable fatal) {
-            fatalErr = (fatal.getMessage() != null && !fatal.getMessage().trim().isEmpty())
-                ? fatal.getMessage().trim()
-                : "Erro inesperado na auditoria off-line nativa.";
+            fatalErr = friendlyError(fatal,
+                "A auditoria off-line parou por um erro inesperado. Os livros já verificados foram mantidos; tente de novo.");
         } finally {
             if (geoEngine != null) {
                 try { geoEngine.close(); } catch (Exception ignored) {}
@@ -491,6 +507,25 @@ public class NativePdfAuditWorker {
         snap.put("recentLogs", logsArr);
         return snap;
     }
+    // Erro para a tela sempre em pt-BR: mensagem nossa conhecida passa,
+    // exceção técnica crua vai só para o log.
+    private static String friendlyError(Throwable e, String fallbackPtBr) {
+        String m = e == null ? null : e.getMessage();
+        if (m != null) {
+            String t = m.trim();
+            String[] prefixes = {
+                "PDF ", "Arquivo PDF", "Não foi possível", "Tempo limite",
+                "Falha ", "Erro ", "Nenhum ", "Nenhuma ", "Página ",
+                "PDF muito grande", "PDF protegido", "PDF sem páginas"
+            };
+            for (String prefix : prefixes) {
+                if (t.startsWith(prefix)) return t;
+            }
+        }
+        Log.e("NativePdfAudit", fallbackPtBr + " [detalhe técnico: " + e + "]", e);
+        return fallbackPtBr;
+    }
+
 }
 
 // FIM NativePdfAuditWorker.java

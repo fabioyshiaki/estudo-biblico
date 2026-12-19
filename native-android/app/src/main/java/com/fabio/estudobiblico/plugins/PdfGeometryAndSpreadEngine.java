@@ -281,7 +281,7 @@ public class PdfGeometryAndSpreadEngine {
                 if (useOcrFallback && renderer == null && ("ocr".equals(res.method) || "failed".equals(res.method))) {
                     try {
                         pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
-                        renderer = new PdfRenderer(pfd);
+                        renderer = openPdfRenderer(pfd);
                     } catch (Exception ignored) {}
                 }
 
@@ -405,7 +405,7 @@ public class PdfGeometryAndSpreadEngine {
                 if (boxesRenderer == null) {
                     boxesPfd = ParcelFileDescriptor.open(
                         file, ParcelFileDescriptor.MODE_READ_ONLY);
-                    boxesRenderer = new PdfRenderer(boxesPfd);
+                    boxesRenderer = openPdfRenderer(boxesPfd);
                 }
                 PageExtraction ocrBoxes = runOcrLayoutOnPage(
                     boxesRenderer, pageNum1Based - 1, targetOcrW);
@@ -437,7 +437,7 @@ public class PdfGeometryAndSpreadEngine {
         try {
             if (localRenderer == null) {
                 localPfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
-                localRenderer = new PdfRenderer(localPfd);
+                localRenderer = openPdfRenderer(localPfd);
             }
             PageExtraction ocr = runOcrLayoutOnPage(localRenderer, pageNum1Based - 1, targetOcrW);
             if ("ocr".equals(ocr.method) && countNonSpace(ocr.text) > countNonSpace(digital.text)) {
@@ -1117,7 +1117,7 @@ public class PdfGeometryAndSpreadEngine {
                 if ((orientRes == null || !orientRes.confident) && visualOrientChecks < MAX_AUDIT_VISUAL_ORIENT_SAMPLES) {
                     if (renderer == null) {
                         pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
-                        renderer = new PdfRenderer(pfd);
+                        renderer = openPdfRenderer(pfd);
                     }
                     TextRecognizer rec;
                     synchronized (ocrLock) {
@@ -1145,7 +1145,7 @@ public class PdfGeometryAndSpreadEngine {
                 int probePage = samplePages.size() >= 2 ? samplePages.get(1) : samplePages.get(0);
                 try {
                     pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
-                    renderer = new PdfRenderer(pfd);
+                    renderer = openPdfRenderer(pfd);
                     TextRecognizer rec;
                     synchronized (ocrLock) {
                         rec = getRecognizerLocked();
@@ -1248,7 +1248,7 @@ public class PdfGeometryAndSpreadEngine {
                             && visualOrientChecks < MAX_AUDIT_VISUAL_ORIENT_SAMPLES + 4) {
                             if (renderer == null) {
                                 pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
-                                renderer = new PdfRenderer(pfd);
+                                renderer = openPdfRenderer(pfd);
                             }
                             TextRecognizer rec;
                             synchronized (ocrLock) {
@@ -1284,7 +1284,7 @@ public class PdfGeometryAndSpreadEngine {
                         try {
                             if (renderer == null) {
                                 pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
-                                renderer = new PdfRenderer(pfd);
+                                renderer = openPdfRenderer(pfd);
                             }
                             TextRecognizer rec;
                             synchronized (ocrLock) {
@@ -1342,7 +1342,7 @@ public class PdfGeometryAndSpreadEngine {
                 try {
                     if (renderer == null) {
                         pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
-                        renderer = new PdfRenderer(pfd);
+                        renderer = openPdfRenderer(pfd);
                     }
                     // Girar primeiro (addCW), confirmar/separar depois.
                     PdfOrientationAndLayoutHelper.SpreadContentResult content =
@@ -1732,7 +1732,7 @@ public class PdfGeometryAndSpreadEngine {
                     try {
                         if (renderer == null) {
                             pfd = ParcelFileDescriptor.open(srcFile, ParcelFileDescriptor.MODE_READ_ONLY);
-                            renderer = new PdfRenderer(pfd);
+                            renderer = openPdfRenderer(pfd);
                         }
                         TextRecognizer rec;
                         synchronized (ocrLock) {
@@ -1896,7 +1896,7 @@ public class PdfGeometryAndSpreadEngine {
                             try {
                                 if (renderer == null) {
                                     pfd = ParcelFileDescriptor.open(srcFile, ParcelFileDescriptor.MODE_READ_ONLY);
-                                    renderer = new PdfRenderer(pfd);
+                                    renderer = openPdfRenderer(pfd);
                                 }
                                 TextRecognizer rec;
                                 synchronized (ocrLock) {
@@ -1925,7 +1925,7 @@ public class PdfGeometryAndSpreadEngine {
                             try {
                                 if (renderer == null) {
                                     pfd = ParcelFileDescriptor.open(srcFile, ParcelFileDescriptor.MODE_READ_ONLY);
-                                    renderer = new PdfRenderer(pfd);
+                                    renderer = openPdfRenderer(pfd);
                                 }
                                 TextRecognizer rec;
                                 synchronized (ocrLock) {
@@ -2051,7 +2051,7 @@ public class PdfGeometryAndSpreadEngine {
                 try {
                     if (renderer == null) {
                         pfd = ParcelFileDescriptor.open(srcFile, ParcelFileDescriptor.MODE_READ_ONLY);
-                        renderer = new PdfRenderer(pfd);
+                        renderer = openPdfRenderer(pfd);
                     }
                 } catch (Exception e) {
                     uncertainCount++;
@@ -4183,7 +4183,7 @@ public class PdfGeometryAndSpreadEngine {
             }
             st.pages = total;
             pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
-            renderer = new PdfRenderer(pfd);
+            renderer = openPdfRenderer(pfd);
 
             float[] effW = new float[total];
             float[] effH = new float[total];
@@ -4906,7 +4906,7 @@ public class PdfGeometryAndSpreadEngine {
             int totalPages = srcDoc.getNumberOfPages();
             if (totalPages <= 0) throw new IllegalStateException("PDF sem páginas legíveis.");
             pfd = ParcelFileDescriptor.open(srcFile, ParcelFileDescriptor.MODE_READ_ONLY);
-            renderer = new PdfRenderer(pfd);
+            renderer = openPdfRenderer(pfd);
 
             outDoc = new PDDocument(MemoryUsageSetting.setupTempFileOnly());
             PDFont layerFont = loadLayerFont(outDoc);
@@ -5686,11 +5686,26 @@ public class PdfGeometryAndSpreadEngine {
         }
     }
 
+    // Se o PdfRenderer recusar o arquivo, o descritor fecha aqui:
+    // sem isto, cada nova tentativa sobrescrevia o pfd e vazava FD.
+    private static PdfRenderer openPdfRenderer(ParcelFileDescriptor pfd) throws IOException {
+        try {
+            return new PdfRenderer(pfd);
+        } catch (Throwable t) {
+            try { pfd.close(); } catch (Exception ignored) {}
+            if (t instanceof IOException) throw (IOException) t;
+            if (t instanceof RuntimeException) throw (RuntimeException) t;
+            if (t instanceof Error) throw (Error) t;
+            throw new IOException(t);
+        }
+    }
+
     private Bitmap renderPageBitmap(PdfRenderer renderer, int pageIdx0Based, int targetWidth) {
         if (renderer == null || pageIdx0Based < 0 || pageIdx0Based >= renderer.getPageCount()) {
             return null;
         }
         PdfRenderer.Page page = null;
+        Bitmap bmp = null;
         try {
             page = renderer.openPage(pageIdx0Based);
             int ptW = Math.max(1, page.getWidth());
@@ -5704,12 +5719,15 @@ public class PdfGeometryAndSpreadEngine {
                 bmpW = Math.max(1, Math.round(bmpW * down));
                 bmpH = maxH;
             }
-            Bitmap bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888);
+            bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(bmp);
             canvas.drawColor(Color.WHITE);
             page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
-            return bmp;
+            Bitmap out = bmp;
+            bmp = null;
+            return out;
         } catch (Exception e) {
+            if (bmp != null) bmp.recycle();
             return null;
         } finally {
             if (page != null) try { page.close(); } catch (Exception ignored) {}
@@ -5726,6 +5744,7 @@ public class PdfGeometryAndSpreadEngine {
         Bitmap full = renderPageBitmap(renderer, pageIdx0Based, 2400);
         if (full == null) return out;
         Bitmap crop = null;
+        Bitmap work = null;
         try {
             int x = Math.round(region[0] * full.getWidth());
             int y = Math.round(region[1] * full.getHeight());
@@ -5737,14 +5756,13 @@ public class PdfGeometryAndSpreadEngine {
             h = Math.min(full.getHeight() - y, h);
             crop = Bitmap.createBitmap(full, x, y, w, h);
             // Região pequena: amplia para o ML Kit enxergar os caracteres.
-            Bitmap work = crop;
+            work = crop;
             if (w < 1100) {
                 float up = Math.min(3f, 1100f / (float) w);
                 work = Bitmap.createScaledBitmap(crop,
                     Math.round(w * up), Math.round(h * up), true);
             }
             OcrPageResult res = ocrBitmapMultiPass(work);
-            if (work != crop) work.recycle();
             for (PdfOrientationAndLayoutHelper.TextBox b : res.boxes) {
                 PdfOrientationAndLayoutHelper.TextBox mapped =
                     new PdfOrientationAndLayoutHelper.TextBox();
@@ -5759,6 +5777,7 @@ public class PdfGeometryAndSpreadEngine {
         } catch (Exception e) {
             return out;
         } finally {
+            if (work != null && work != crop) work.recycle();
             if (crop != null) crop.recycle();
             full.recycle();
         }
