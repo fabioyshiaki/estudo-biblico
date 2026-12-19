@@ -496,6 +496,17 @@ async function queryInternalExactEntry(modulePath, exactWord) {
   return rows.length > 0 ? mapInternalRow(rows[0], modulePath, raw.trim()) : null;
 }
 
+async function queryInternalEntryByRowId(modulePath, rowId) {
+  const rid = Math.trunc(Number(rowId) || 0);
+  if (!rid) return null;
+  const rows = extractRows(await nativeBridge.queryModule(
+    modulePath,
+    'SELECT word, data FROM dictionary WHERE rowid = ? LIMIT 1',
+    [rid]
+  ));
+  return rows.length > 0 ? mapInternalRow(rows[0], modulePath) : null;
+}
+
 async function queryInternalEntry(modulePath, rawWord, delta = 0) {
   const cleanWord = String(rawWord || '').trim();
 
@@ -787,6 +798,7 @@ export async function openDictionaryEntry(
     pushHistory = true,
     fallbackAll = true,
     directWord = false,
+    entryRowid = 0,
     sourceModulePath = '',
     silentNotFound = false
   } = {}
@@ -896,9 +908,18 @@ export async function openDictionaryEntry(
   // Abertura direta de verbete da própria lista do dicionário local
   if (directWord && targetMod && targetMod.path && !isWikipediaModule(targetMod)) {
     try {
-      const exactHit = isInternalDictModule(targetMod)
-        ? await queryInternalExactEntry(targetMod.path, rawExact)
-        : await myswordDictionaryAdapter.getEntryByExactWord(targetMod.path, rawExact);
+      // Termo escolhido na lista abre pela linha (rowid) que a lista
+      // mostrou: refazer a busca por texto pode falhar com acento/
+      // caixa/forma gravada diferente (ex.: "água" no Priberam
+      // aparecia na lista e dava "verbete não encontrado").
+      const exactHit = (entryRowid
+        ? (isInternalDictModule(targetMod)
+          ? await queryInternalEntryByRowId(targetMod.path, entryRowid)
+          : await myswordDictionaryAdapter.getEntryByRowId(targetMod.path, entryRowid))
+        : null)
+        || (isInternalDictModule(targetMod)
+          ? await queryInternalExactEntry(targetMod.path, rawExact)
+          : await myswordDictionaryAdapter.getEntryByExactWord(targetMod.path, rawExact));
       if (seq !== renderSeq) return null;
       if (exactHit) {
         const readyEntry = {
@@ -1738,7 +1759,7 @@ export async function openActiveDictionaryTerms() {
       if (cleanQ) {
         const upperQ = cleanQ.toUpperCase();
         const sql =
-          'SELECT word FROM dictionary ' +
+          'SELECT rowid AS __rid, word FROM dictionary ' +
           'WHERE word IS NOT NULL AND TRIM(word) <> "" AND UPPER(TRIM(word)) LIKE ? ' +
           `ORDER BY CASE WHEN UPPER(TRIM(word)) LIKE ? THEN 0 ELSE 1 END, LENGTH(word) ASC, word COLLATE NOCASE ASC LIMIT ${fetchLim} OFFSET ${safeOffset}`;
         const rows = extractRows(await nativeBridge.queryModule(active.path, sql, [`%${upperQ}%`, `${upperQ}%`]));
@@ -1754,7 +1775,7 @@ export async function openActiveDictionaryTerms() {
           total = Number(cRows[0] && (cRows[0].total ?? cRows[0].TOTAL)) || sliced.length;
         }
         return {
-          items: sliced.map((r) => ({ word: String(r.word || r.WORD || '') })).filter((it) => Boolean(it.word.trim())),
+          items: sliced.map((r) => ({ word: String(r.word || r.WORD || ''), rowid: Number(r.__rid ?? r.__RID) || 0 })).filter((it) => Boolean(it.word.trim())),
           hasMore,
           total
         };
@@ -1762,7 +1783,7 @@ export async function openActiveDictionaryTerms() {
 
       const rows = extractRows(await nativeBridge.queryModule(
         active.path,
-        `SELECT word FROM dictionary WHERE word IS NOT NULL AND TRIM(word) <> "" ORDER BY word COLLATE NOCASE ASC LIMIT ${fetchLim} OFFSET ${safeOffset}`,
+        `SELECT rowid AS __rid, word FROM dictionary WHERE word IS NOT NULL AND TRIM(word) <> "" ORDER BY word COLLATE NOCASE ASC LIMIT ${fetchLim} OFFSET ${safeOffset}`,
         []
       ));
       const hasMore = rows.length > safeLimit;
@@ -1777,7 +1798,7 @@ export async function openActiveDictionaryTerms() {
         total = Number(cRows[0] && (cRows[0].total ?? cRows[0].TOTAL)) || sliced.length;
       }
       return {
-        items: sliced.map((r) => ({ word: String(r.word || r.WORD || '') })).filter((it) => Boolean(it.word.trim())),
+        items: sliced.map((r) => ({ word: String(r.word || r.WORD || ''), rowid: Number(r.__rid ?? r.__RID) || 0 })).filter((it) => Boolean(it.word.trim())),
         hasMore,
         total
       };
@@ -1826,6 +1847,7 @@ export async function openActiveDictionaryTerms() {
     btn.type = 'button';
     btn.className = isAct ? 'dct-terms-item is-active' : 'dct-terms-item';
     btn.__dictWord = rawWord;
+    btn.__dictRowid = Number(item.rowid) || 0;
     btn.innerHTML =
       `<span class="dct-terms-item-text">${escapeHtml(displayWord)}</span>` +
       (isAct ? '<span class="dct-terms-item-badge">Atual</span>' : '');
@@ -2033,7 +2055,8 @@ export async function openActiveDictionaryTerms() {
       sourceModulePath: isInternal ? active.path : '',
       pushHistory: true,
       fallbackAll: false,
-      directWord: true
+      directWord: true,
+      entryRowid: Number(btn.__dictRowid) || 0
     });
   });
 

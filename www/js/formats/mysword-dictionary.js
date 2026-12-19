@@ -1111,6 +1111,33 @@ export const myswordDictionaryAdapter = {
     };
   },
 
+  async getEntryByRowId(modulePath, rowId) {
+    const rid = Math.trunc(Number(rowId) || 0);
+    if (!rid) return null;
+    const s = await resolveSchema(modulePath);
+    const selectCols = s.qAlt
+      ? `${s.qWord} AS word, ${s.qData} AS data, ${s.qAlt} AS altWords`
+      : `${s.qWord} AS word, ${s.qData} AS data`;
+    const res = await nativeBridge.queryModule(
+      modulePath,
+      `SELECT ${selectCols} FROM ${s.qTable} WHERE rowid = ? LIMIT 1`,
+      [rid]
+    );
+    const row = res && Array.isArray(res.rows) ? res.rows[0] : null;
+    if (!row) return null;
+    const word = String(getRowField(row, 'word') || '');
+    const raw = String(getRowField(row, 'data') || '');
+    const parsed = formatMySwordDictionaryData(raw);
+    return {
+      word,
+      raw,
+      html: parsed.html,
+      footnotes: parsed.footnotes,
+      hasImages: parsed.hasImages,
+      isRtl: parsed.isRtl
+    };
+  },
+
   async getEntryInitials(modulePath) {
     if (initialsCache.has(modulePath)) {
       return initialsCache.get(modulePath);
@@ -1182,8 +1209,8 @@ export const myswordDictionaryAdapter = {
 
     const whereSql = whereParts.length ? `WHERE ${whereParts.join(' AND ')}` : '';
     const selectCols = s.qAlt
-      ? `${s.qWord} AS word, ${s.qAlt} AS altWords`
-      : `${s.qWord} AS word`;
+      ? `rowid AS __rid, ${s.qWord} AS word, ${s.qAlt} AS altWords`
+      : `rowid AS __rid, ${s.qWord} AS word`;
 
     const orderSql = search
       ? `ORDER BY LENGTH(${s.qWord}) ASC, ${s.qWord} COLLATE NOCASE ASC`
@@ -1204,7 +1231,7 @@ export const myswordDictionaryAdapter = {
         if (!w) continue;
         const kind = matchEntryTitle(w, alt, search, searchOpts);
         if (!kind) continue;
-        matched.push({ word: w, altWords: alt, kind });
+        matched.push({ word: w, altWords: alt, kind, rowid: Number(getRowField(r, '__rid')) || 0 });
       }
 
       const pri = { exact: 0, prefix: 1, title: 2 };
@@ -1215,7 +1242,7 @@ export const myswordDictionaryAdapter = {
         return a.word.localeCompare(b.word, 'pt-BR');
       });
 
-      const sliced = matched.slice(offset, offset + limit).map(({ word, altWords }) => ({ word, altWords }));
+      const sliced = matched.slice(offset, offset + limit).map(({ word, altWords, rowid }) => ({ word, altWords, rowid }));
       return {
         items: sliced,
         total: matched.length,
@@ -1236,7 +1263,8 @@ export const myswordDictionaryAdapter = {
     const items = sliced
       .map((r) => ({
         word: String(getRowField(r, 'word') || ''),
-        altWords: s.qAlt ? String(getRowField(r, 'altwords') || '').trim() : ''
+        altWords: s.qAlt ? String(getRowField(r, 'altwords') || '').trim() : '',
+        rowid: Number(getRowField(r, '__rid')) || 0
       }))
       .filter((it) => Boolean(it.word.trim()));
 
@@ -1367,7 +1395,7 @@ export const myswordDictionaryAdapter = {
       const pre = buildTitlePreFilterSql(s, clean, opts);
       const foldRes = await nativeBridge.queryModule(
         modulePath,
-        `SELECT ${selectCols} FROM ${s.qTable} WHERE ${pre.sql} ORDER BY LENGTH(${s.qWord}) ASC LIMIT 40`,
+        `SELECT ${selectCols} FROM ${s.qTable} WHERE ${pre.sql} ORDER BY LENGTH(${s.qWord}) ASC, ${s.qWord} COLLATE NOCASE ASC LIMIT 300`,
         pre.params
       );
       for (const row of (foldRes && foldRes.rows) || []) {
