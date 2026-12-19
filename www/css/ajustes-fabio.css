@@ -2146,3 +2146,11 @@ html[data-theme] body .tfm-bookmarks-row {
 html[data-theme] body .tfm-bm-chip {
   min-height: 44px !important; padding: 6px 14px; font-size: 12.5px;
 }
+
+
+/* Rodada 5, item 3: filtros de Personagens (Quem/Tipo/Ordenar)
+   com 44px de verdade. A regra da rodada 3 perdia para o
+   min-height com !important do sistema v3 (medido: 34px). */
+html[data-theme] body .pt-filter-group .pt-filter-chip {
+  min-height: 44px !important;
+}
