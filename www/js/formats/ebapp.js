@@ -57,6 +57,7 @@ export const EBAPP_SPECS = Object.freeze({
   'casa-cotidiano': { fileName: 'CasaCotidiano.ebapp', abbr: 'CasaCotidiano', rotulo: 'o módulo de Casa e Cotidiano Bíblico' },
   'templo-camadas': { fileName: 'TemploCamadas.ebapp', abbr: 'TemploCamadas', rotulo: 'o módulo do Templo em Camadas' },
   'elevacao-biblica': { fileName: 'ElevacaoBiblica.ebapp', abbr: 'ElevacaoBiblica', rotulo: 'o módulo de Elevação Bíblica (terreno SRTM)' },
+  'metadados-manuscritos': { fileName: 'MetadadosManuscritos.ebapp', abbr: 'MetadadosManuscritos', rotulo: 'o módulo de Metadados de Manuscritos (história da leitura)' },
   'hidrologia-biblica': { fileName: 'HidrologiaBiblica.ebapp', abbr: 'HidrologiaBiblica', rotulo: 'o módulo de Hidrologia Bíblica (água e cerco)' }
 });
 
