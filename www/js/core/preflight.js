@@ -454,6 +454,13 @@ async function runStartupPreflightOnce(hooks) {
       }
     },
     {
+      name: 'Lousa Caneta (exportação vetorial)',
+      run: async () => {
+        const mod = await import('../formats/stylus-canvas-store.js');
+        mod.stylusCanvasSelfTest();
+      }
+    },
+    {
       name: 'Fontes e módulos registrados',
       run: async () => {
         if (nativeBridge.isNative()) await nativeBridge.listModules();
@@ -481,7 +488,8 @@ async function runStartupPreflightOnce(hooks) {
     ['variantes-versoes', 'Exegese · Variantes e Versões'],
     ['referencias', 'Exegese · Referências'],
     ['notes', 'Exegese · Notas'],
-    ['study', 'Exegese · Estudo']
+    ['study', 'Exegese · Estudo'],
+    ['lousa-caneta', 'Exegese · Lousa Caneta']
   ]) nav(label, () => hooks.openExegesis(tab));
   for (const [tab, label] of [
     ['words', 'Estúdio Visual · Palavras e Nuvem'],

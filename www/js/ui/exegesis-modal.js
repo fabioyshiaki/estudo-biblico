@@ -55,6 +55,7 @@ import { mountExegesisWordBiographyView } from './exegesis-word-biography-view.j
 import { mountExegesisTranslationQuestionsView } from './exegesis-translation-questions-view.js';
 import { mountExegesisNotesApp } from './exegesis-notes-app.js';
 import { mountExegesisStudyEditor } from './exegesis-study-editor.js';
+import { mountExegesisStylusCanvas } from './exegesis-stylus-canvas.js';
 import { openLocationPickerModal } from './nav-modal.js';
 import { registerMenuCloser } from './menu-coordinator.js';
 import {
@@ -78,7 +79,7 @@ const LOCAL_SIMPLE_NOTES_KEY = 'estudo_biblico_exegesis_simple_notes_v1';
 const VALID_RESOURCES = new Set([
   'macula', 'fontes-originais', 'renderizacoes',
   'frase-discurso', 'construcoes-gramaticais', 'conectivos', 'sintaxe-pontuacao', 'variantes-impacto', 'historia-leitura', 'leitor-manuscrito', 'biografia-palavra', 'perguntas-traducao',
-  'variantes-versoes', 'referencias', 'notes', 'study'
+  'variantes-versoes', 'referencias', 'notes', 'study', 'lousa-caneta'
 ]);
 // Design 1 (16/12/2026): Texto Original dividido em aplicações;
 // 18/12/2026: Fontes Originais e Renderizações saem de dentro do
@@ -121,7 +122,8 @@ const RESOURCE_TABS = Object.freeze([
   { id: 'variantes-versoes', label: 'Variantes e Versões' },
   { id: 'referencias', label: 'Referências' },
   { id: 'notes', label: 'Notas' },
-  { id: 'study', label: 'Estudo' }
+  { id: 'study', label: 'Estudo' },
+  { id: 'lousa-caneta', label: 'Lousa Caneta' }
 ]);
 
 let activeExegesisClose = null;
@@ -541,7 +543,7 @@ export function openExegesisModal({
       ? primaryCtrl.getTopbarInfo()
       : {};
     if (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias'
-      || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'leitor-manuscrito' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao')) {
+      || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'leitor-manuscrito' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao' || exgState.activeResource === 'lousa-caneta')) {
       return formatCompactRef(exgState.book, exgState.chapter, exgState.verse);
     }
     if (exgState.activeResource === 'notes') {
@@ -574,7 +576,7 @@ export function openExegesisModal({
       showPrevNext: false,
       secondaryLabel: getSecondaryBoxLabel(),
       secondaryTitle: (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias'
-        || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'leitor-manuscrito' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao'))
+        || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'leitor-manuscrito' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao' || exgState.activeResource === 'lousa-caneta'))
         ? 'Escolher Livro, Capítulo e Versículo'
         : `Opções de ${resLbl}`,
       secondaryActive: activeDropdown === 'secondary',
@@ -636,7 +638,8 @@ export function openExegesisModal({
       'variantes-versoes': refShort,
       referencias: refShort,
       notes: 'Bloco de Notas',
-      study: 'Editor Completo'
+      study: 'Editor Completo',
+      'lousa-caneta': 'Caneta Stylus'
     };
 
     // O menu da 1ª caixa abre direto na lista de aplicações em todas
@@ -678,7 +681,7 @@ export function openExegesisModal({
     const anchorEl = document.getElementById('btn-ws-top-secondary');
 
     if (isMacAppResource(exgState.activeResource) || exgState.activeResource === 'referencias'
-      || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'leitor-manuscrito' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao')) {
+      || (exgState.activeResource === 'construcoes-gramaticais' || exgState.activeResource === 'conectivos' || exgState.activeResource === 'sintaxe-pontuacao' || exgState.activeResource === 'variantes-impacto' || exgState.activeResource === 'historia-leitura' || exgState.activeResource === 'leitor-manuscrito' || exgState.activeResource === 'biografia-palavra' || exgState.activeResource === 'perguntas-traducao' || exgState.activeResource === 'lousa-caneta')) {
       closeDropdowns();
       openNativeLocationPicker();
       return;
@@ -1366,6 +1369,26 @@ export function openExegesisModal({
         onStateChange: (patch) => {
           if (patch && patch.activeStudyId) exgState.activeStudyId = patch.activeStudyId;
           saveMem();
+          syncUnifiedTopbar();
+        },
+        onToast: toast
+      });
+      return;
+    }
+
+    if (resId === 'lousa-caneta') {
+      primaryCtrl = mountExegesisStylusCanvas({
+        containerEl: primaryPaneEl,
+        book: exgState.book,
+        chapter: exgState.chapter,
+        verse: exgState.verse,
+        activeStudyId: exgState.activeStudyId,
+        onOpenResource: (resource, studyId) => {
+          if (!VALID_RESOURCES.has(resource)) return;
+          if (studyId) exgState.activeStudyId = studyId;
+          exgState.activeResource = resource;
+          saveMem();
+          mountPrimaryApp();
           syncUnifiedTopbar();
         },
         onToast: toast

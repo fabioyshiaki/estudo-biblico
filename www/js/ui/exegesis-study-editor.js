@@ -16,6 +16,9 @@ import {
 import { escapeHtml } from './exegesis-study-export.js';
 import { openPulpitMode } from './pulpit-mode-view.js';
 import {
+  listStylusBoards, exportBoardToPngDataUrl
+} from '../formats/stylus-canvas-store.js';
+import {
   PAPER_SIZES,
   MARGIN_PRESETS,
   DOC_THEMES,
@@ -507,6 +510,45 @@ export function mountExegesisStudyEditor({
     if (act === 'redo') { refreshRibbonOnly(); engine.exec('redo'); return; }
     if (act === 'print') { refreshRibbonOnly(); persistNow(false); printOrExportPdf(doc, { onToast }); return; }
     if (act === 'exit-special-mode') { if (viewMode === 'reading') viewMode = 'print'; render(); return; }
+    if (act === 'insert-lousa') {
+      // N28: inserir prancha da Lousa Caneta no estudo aberto.
+      listStylusBoards().then((boards) => {
+        if (!boards.length) {
+          onToast('Nenhuma prancha na Lousa ainda. Abra Exegese → Lousa Caneta e desenhe.');
+          return;
+        }
+        const overlay = document.createElement('div');
+        overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+        overlay.innerHTML = `<div style="background:var(--bg-surface,#fff);color:var(--text-main,#111);border-radius:14px;padding:16px;max-width:520px;width:100%;max-height:80%;overflow-y:auto;">
+          <h3 style="margin:0 0 10px;">Inserir da Lousa</h3>
+          ${boards.map((b) => `<button type="button" data-lousa-pick="${escapeHtml(b.id)}"
+            style="display:block;width:100%;text-align:left;padding:10px;border:1px solid var(--border,#ccc);border-radius:10px;background:transparent;color:inherit;margin-bottom:8px;cursor:pointer;">
+            <strong>${escapeHtml(b.title)}</strong>${b.refLabel ? ` · ${escapeHtml(b.refLabel)}` : ''}
+            <span style="opacity:.7;"> · ${(b.strokes || []).length} traço(s)</span></button>`).join('')}
+          <button type="button" data-lousa-cancel style="padding:8px 14px;border-radius:999px;cursor:pointer;">Cancelar</button>
+        </div>`;
+        document.body.appendChild(overlay);
+        overlay.addEventListener('click', (ev) => {
+          if (ev.target === overlay || ev.target.closest('[data-lousa-cancel]')) {
+            overlay.remove();
+            return;
+          }
+          const pick = ev.target.closest('[data-lousa-pick]');
+          if (!pick) return;
+          const board = boards.find((b) => b.id === pick.getAttribute('data-lousa-pick'));
+          overlay.remove();
+          if (!board) return;
+          const bg = getComputedStyle(document.documentElement)
+            .getPropertyValue('--bg-surface').trim() || '#ffffff';
+          const ink = getComputedStyle(document.documentElement)
+            .getPropertyValue('--text-main').trim() || '#1f2328';
+          engine.insertImageFromSrc(exportBoardToPngDataUrl(board, bg, ink), board.title);
+          persistNow(false);
+          onToast(`Prancha "${board.title}" inserida no estudo.`);
+        });
+      }).catch(() => onToast('Não foi possível ler as pranchas da Lousa.'));
+      return;
+    }
     if (act === 'pulpit-mode') {
       // Modo Púlpito (Item 62, opção B): apresenta o estudo aberto em
       // blocos grandes com roteiro ao lado; salva antes para o texto

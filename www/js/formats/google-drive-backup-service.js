@@ -22,6 +22,10 @@ import {
   exportExegesisAnnotationsSnapshot,
   importExegesisAnnotationsSnapshot
 } from './exegesis-annotations-store.js';
+import {
+  exportStylusBoardsSnapshot,
+  importStylusBoardsSnapshot
+} from './stylus-canvas-store.js';
 
 const NOTEBOOKS_DB = 'estudo_biblico_ai_notebooks_v1';
 const NOTEBOOKS_STORE = 'notebooks';
@@ -226,11 +230,18 @@ async function collectSafePreferencesAndExegesisPayload({ includeExegesis = true
     }
   }
 
+  // N28: pranchas da Lousa Caneta entram no backup consolidado.
+  let stylusBoards = null;
+  if (includeExegesis) {
+    stylusBoards = await exportStylusBoardsSnapshot().catch(() => null);
+  }
+
   return {
     schema: 'estudo_biblico_prefs_backup_v2',
     excludesApiKeys: true,
     entries,
-    exegesisAnnotations
+    exegesisAnnotations,
+    stylusBoards
   };
 }
 
@@ -265,6 +276,10 @@ async function restoreSafePreferencesAndExegesisPayload(jsonStr, { restoreExeges
       } catch (err) {
         exegesisRestored = null;
       }
+    }
+
+    if (restoreExegesis && parsed && parsed.stylusBoards) {
+      await importStylusBoardsSnapshot(parsed.stylusBoards).catch(() => null);
     }
 
     return { prefsCount, exegesisRestored };
