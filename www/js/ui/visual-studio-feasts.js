@@ -10,7 +10,8 @@ import {
   renderInlinePassageBox,
   parseInlinePassageRefs
 } from './inline-passage-preview.js';
-import { loadEbAppJson, mountEbAppGate } from '../formats/ebapp.js';
+import { loadEbAppJson } from '../formats/ebapp.js';
+import { mountEbAppGate } from './ebapp-gate.js';
 
 // Conteúdo no módulo de Aplicações ConteudoVisual.ebapp (fora do app).
 let JEWISH_MONTHS = null;

@@ -6,7 +6,8 @@ import {
 } from '../formats/analytics-service.js';
 import { escapeHtml } from './visual-studio-renderers.js';
 import { renderInlinePassageBox } from './inline-passage-preview.js';
-import { loadEbAppJson, mountEbAppGate } from '../formats/ebapp.js';
+import { loadEbAppJson } from '../formats/ebapp.js';
+import { mountEbAppGate } from './ebapp-gate.js';
 
 // Conteúdo no módulo de Aplicações ConteudoVisual.ebapp (fora do app).
 let MIRACLE_DOMAINS = null;
