@@ -1127,66 +1127,105 @@ export function openUserNoteQuickEditor(note, { onSaved = () => {}, onDeleted = 
   let bodyVal = note.body || '';
   let isOpen = getOpenNoteId() === note.id;
 
-  modal.body.innerHTML = `
-    <div class="vam-form-stack">
-      <input type="text" id="vam-qnote-title" class="vam-input" value="${escapeHtml(titleVal)}" placeholder="Título da nota" />
-      <textarea id="vam-qnote-body" class="vam-textarea" style="min-height:190px;" placeholder="Texto da nota...">${escapeHtml(bodyVal)}</textarea>
-      <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;cursor:pointer;">
-        <input type="checkbox" id="vam-qnote-open" ${isOpen ? 'checked' : ''} />
-        Manter esta nota aberta para receber versículos diretamente
-      </label>
-      <div class="vam-row-inline" style="justify-content:space-between;">
-        <button type="button" class="secondary-btn" id="vam-qnote-delete" style="color:#c62828;">Excluir nota</button>
-        <span style="display:inline-flex;gap:8px;">
-          <button type="button" class="secondary-btn" id="vam-qnote-cancel">Cancelar</button>
-          <button type="button" class="primary-btn" id="vam-qnote-save">Salvar nota</button>
-        </span>
-      </div>
-    </div>
-  `;
-
-  modal.body.querySelector('#vam-qnote-title')?.addEventListener('input', (ev) => {
-    titleVal = ev.target.value || '';
-  });
-  modal.body.querySelector('#vam-qnote-body')?.addEventListener('input', (ev) => {
-    bodyVal = ev.target.value || '';
-  });
-  modal.body.querySelector('#vam-qnote-open')?.addEventListener('change', (ev) => {
-    isOpen = Boolean(ev.target.checked);
-  });
-  modal.body.querySelector('#vam-qnote-cancel')?.addEventListener('click', closeModal);
-  modal.body.querySelector('#vam-qnote-delete')?.addEventListener('click', async () => {
-    const title = titleVal.trim() || note.title || 'Sem título';
-    if (!window.confirm(`Excluir permanentemente a nota "${title}"?`)) return;
-    if (getOpenNoteId() === note.id) clearOpenNoteId();
-    try {
-      const raw = window.localStorage.getItem('estudo_biblico_exegesis_simple_notes_v1');
-      const list = raw ? JSON.parse(raw) : [];
-      if (Array.isArray(list)) {
-        window.localStorage.setItem(
-          'estudo_biblico_exegesis_simple_notes_v1',
-          JSON.stringify(list.filter((n) => n && n.id !== note.id))
-        );
-      }
-    } catch (err) { /* cache local é só espelho; o banco exclui */ }
-    await deleteExegesisNote(note.id).catch(() => {});
-    closeModal();
-    onDeleted(note.id);
-    onSaved(null);
-    eventBus.emit(EVENTS.TOAST, 'Nota excluída permanentemente.');
-  });
-  modal.body.querySelector('#vam-qnote-save')?.addEventListener('click', async () => {
-    const saved = await saveExegesisNote({
-      ...note,
-      title: titleVal.trim() || 'Nota',
-      body: bodyVal.trim()
+  const createdLabel = (() => {
+    const when = new Date(Number(note.createdAt) || 0);
+    if (!Number(note.createdAt) || Number.isNaN(when.getTime())) return '';
+    return when.toLocaleString('pt-BR', {
+      day: 'numeric', month: 'long', year: 'numeric',
+      hour: '2-digit', minute: '2-digit'
     });
-    if (isOpen) setOpenNoteId(saved.id);
-    else if (getOpenNoteId() === saved.id) clearOpenNoteId();
-    closeModal();
-    onSaved(saved);
-    eventBus.emit(EVENTS.TOAST, 'Nota atualizada.');
-  });
+  })();
+
+  function bindDelete() {
+    modal.body.querySelector('#vam-qnote-delete')?.addEventListener('click', async () => {
+      const title = titleVal.trim() || note.title || 'Sem título';
+      if (!window.confirm(`Excluir permanentemente a nota "${title}"?`)) return;
+      if (getOpenNoteId() === note.id) clearOpenNoteId();
+      try {
+        const raw = window.localStorage.getItem('estudo_biblico_exegesis_simple_notes_v1');
+        const list = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(list)) {
+          window.localStorage.setItem(
+            'estudo_biblico_exegesis_simple_notes_v1',
+            JSON.stringify(list.filter((n) => n && n.id !== note.id))
+          );
+        }
+      } catch (err) { /* cache local é só espelho; o banco exclui */ }
+      await deleteExegesisNote(note.id).catch(() => {});
+      closeModal();
+      onDeleted(note.id);
+      onSaved(null);
+      eventBus.emit(EVENTS.TOAST, 'Nota excluída permanentemente.');
+    });
+  }
+
+  // Tocar na etiqueta da nota abre em leitura (20/12/2026, ordem do Fabio);
+  // Editar passa para o formulário, sem perder nenhuma função dele.
+  function renderRead() {
+    modal.body.innerHTML = `
+      <div class="vam-form-stack">
+        ${createdLabel ? `<div style="font-size:13px;color:var(--text-muted);">${escapeHtml(createdLabel)}</div>` : ''}
+        <div class="vam-preview-box" style="max-height:52vh;font-size:var(--reader-font-size, 19px);line-height:1.6;">${bodyVal.trim() ? escapeHtml(bodyVal) : '<span style="color:var(--text-muted);">Nota sem texto.</span>'}</div>
+        <div class="vam-row-inline" style="justify-content:space-between;">
+          <button type="button" class="secondary-btn" id="vam-qnote-delete" style="color:#c62828;">Excluir nota</button>
+          <span style="display:inline-flex;gap:8px;">
+            <button type="button" class="secondary-btn" id="vam-qnote-close">Fechar</button>
+            <button type="button" class="primary-btn" id="vam-qnote-edit">Editar</button>
+          </span>
+        </div>
+      </div>
+    `;
+    modal.body.querySelector('#vam-qnote-close')?.addEventListener('click', closeModal);
+    modal.body.querySelector('#vam-qnote-edit')?.addEventListener('click', renderEdit);
+    bindDelete();
+  }
+
+  function renderEdit() {
+    modal.body.innerHTML = `
+      <div class="vam-form-stack">
+        <input type="text" id="vam-qnote-title" class="vam-input" value="${escapeHtml(titleVal)}" placeholder="Título da nota" />
+        <textarea id="vam-qnote-body" class="vam-textarea" style="min-height:190px;" placeholder="Texto da nota...">${escapeHtml(bodyVal)}</textarea>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;cursor:pointer;">
+          <input type="checkbox" id="vam-qnote-open" ${isOpen ? 'checked' : ''} />
+          Manter esta nota aberta para receber versículos diretamente
+        </label>
+        <div class="vam-row-inline" style="justify-content:space-between;">
+          <button type="button" class="secondary-btn" id="vam-qnote-delete" style="color:#c62828;">Excluir nota</button>
+          <span style="display:inline-flex;gap:8px;">
+            <button type="button" class="secondary-btn" id="vam-qnote-cancel">Cancelar</button>
+            <button type="button" class="primary-btn" id="vam-qnote-save">Salvar nota</button>
+          </span>
+        </div>
+      </div>
+    `;
+
+    modal.body.querySelector('#vam-qnote-title')?.addEventListener('input', (ev) => {
+      titleVal = ev.target.value || '';
+    });
+    modal.body.querySelector('#vam-qnote-body')?.addEventListener('input', (ev) => {
+      bodyVal = ev.target.value || '';
+    });
+    modal.body.querySelector('#vam-qnote-open')?.addEventListener('change', (ev) => {
+      isOpen = Boolean(ev.target.checked);
+    });
+    modal.body.querySelector('#vam-qnote-cancel')?.addEventListener('click', closeModal);
+    bindDelete();
+    modal.body.querySelector('#vam-qnote-save')?.addEventListener('click', async () => {
+      const saved = await saveExegesisNote({
+        ...note,
+        title: titleVal.trim() || 'Nota',
+        body: bodyVal.trim()
+      });
+      if (isOpen) setOpenNoteId(saved.id);
+      else if (getOpenNoteId() === saved.id) clearOpenNoteId();
+      closeModal();
+      onSaved(saved);
+      eventBus.emit(EVENTS.TOAST, 'Nota atualizada.');
+    });
+    modal.body.querySelector('#vam-qnote-body')?.focus();
+  }
+
+  renderRead();
 }
 
 // ============================================================================
