@@ -298,7 +298,7 @@ export function renderHapaxTab(container, opts = {}) {
         <strong>${esc(item.surface)}</strong>
         <span class="ev-muted">· lema ${esc(item.lemma)}${item.translit ? ` · ${esc(item.translit)}` : ''}${item.strong ? ` · ${esc(item.strong)}` : ''}</span>
       </div>
-      <div class="ev-muted">${esc(item.kindLabel)} · neste escopo: ${item.scopeCount} vez(es)
+      <div class="ev-muted">${esc(item.kindLabel)} · neste escopo: ${item.scopeCount} ${item.scopeCount === 1 ? 'vez' : 'vezes'}
         · livros onde aparece: ${esc(item.bookNames.join(', ') || '—')}
         ${item.morphPt ? `<br>${esc(item.morphPt)}` : ''}${item.gloss ? ` · “${esc(item.gloss)}”` : ''}</div>
       <div class="ev-verse">${verseText === null
@@ -319,7 +319,7 @@ export function renderHapaxTab(container, opts = {}) {
     }
     if (state.error) {
       return renderStatusBox({
-        kind: 'error', title: 'Hapax e Exclusivos',
+        kind: 'error', title: 'Não foi possível contar as palavras',
         message: state.error, copyableDetail: state.errorDetail
       });
     }
@@ -343,9 +343,9 @@ export function renderHapaxTab(container, opts = {}) {
         ? getBookName(state.book)
         : result.author.label;
     const summary = `<p class="ev-muted"><strong>${result.counts.hapax}</strong> hapax ·
-      <strong>${result.counts.book}</strong> exclusivo(s) de ${esc(getBookName(state.book))} ·
-      <strong>${result.counts.author}</strong> exclusivo(s) do conjunto ${esc(result.author.label)}
-      — entre ${result.scopeLemmas} lema(s) de ${esc(scopeLabel)}.
+      <strong>${result.counts.book}</strong> ${result.counts.book === 1 ? 'exclusivo' : 'exclusivos'} de ${esc(getBookName(state.book))} ·
+      <strong>${result.counts.author}</strong> ${result.counts.author === 1 ? 'exclusivo' : 'exclusivos'} do conjunto ${esc(result.author.label)}
+      — entre ${result.scopeLemmas} ${result.scopeLemmas === 1 ? 'lema' : 'lemas'} de ${esc(scopeLabel)}.
       Contagem no ${esc(result.testamentLabel)} da base do Texto Original
       (${result.edition === 'WLC' ? 'texto hebraico' : 'texto grego'}).
       ${state.filter === 'author'
@@ -364,7 +364,7 @@ export function renderHapaxTab(container, opts = {}) {
       <div class="ev-grid">${shown.map(itemCard).join('')}</div>
       ${state.visible < result.items.length
         ? buildAutoLoadSentinelHtml({ id: 'hx-sentinel' })
-        : renderEndOfList(`Fim da lista — ${result.items.length} palavra(s) neste filtro.`)}
+        : renderEndOfList(`Fim da lista — ${result.items.length} ${result.items.length === 1 ? 'palavra' : 'palavras'} neste filtro.`)}
       ${renderSourceLicenseFooter([
         { label: 'Texto Original (WLC/SBLGNT, análise Clear-Bible)', license: 'base local do aparelho' },
         { label: 'Septuaginta de Rahlfs (lxx-morph)', license: 'CC BY 4.0, módulo LXXMorfologia quando instalado' },
@@ -390,10 +390,7 @@ export function renderHapaxTab(container, opts = {}) {
     container.innerHTML = `<div class="ev-wrap" style="box-sizing:border-box;">
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Vocabulário que só aparece aqui:</p>
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Vocabulário que só aparece aqui:
-          contagem de ocorrências na base ·
-          conjunto do autor.
-          Hapax não significa palavra inventada nem sentido especial — significa pouca evidência de uso.</p></details>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">A contagem é feita nos lemas da base do Texto Original instalada (texto hebraico ou grego, conforme o livro); o conjunto do autor é atribuição tradicional, declarada na tela, não dado do texto. Hapax não significa palavra inventada nem sentido especial — significa pouca evidência de uso, e a Septuaginta e os dicionários são consultados sob demanda em cada cartão.</p></details>
       
       ${bodyHtml()}
       ${crossLinksHtml()}
