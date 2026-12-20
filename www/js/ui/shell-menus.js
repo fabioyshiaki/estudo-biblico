@@ -41,6 +41,10 @@ import {
   toggleSplitScreen
 } from './global-split-screen.js';
 import { openStudyDesksPanel } from './study-desks-panel.js';
+import {
+  renderExegesisMarkupMenuSection,
+  getPenMarkupState
+} from './exegesis-markup-engine.js';
 
 const RECENT_STORAGE_KEY = 'estudo_biblico_recent_mods_v1';
 const MAX_RECENT = 14;
@@ -1369,6 +1373,7 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
   let configExpanded = true;
   let libraryExpanded = true;
   let libraryCoversExpanded = true;
+  let markupExpanded = true;
   let ctxBadgesOpen = false;
   let origBadgesOpen = false;
   let dcDiagOpen = false;
@@ -1738,6 +1743,7 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
             ${boolToggleRow('showSpeakerNames', 'Nome do falante', false)}
             ${boolToggleRow('showFootnotes', 'Notas do módulo', true)}
             ${boolToggleRow('showUserNotes', 'Notas', true)}
+            ${boolToggleRow('showMarkupMarks', 'Marcações', true)}
 
             <div class="ms-ov-row">
               <button type="button" class="ms-ov-expand-btn" id="ov-open-ctx-badges">
@@ -1884,6 +1890,56 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     return { infoHtml, restHtml };
   }
 
+  // Marcações (caneta) fora do Estudo (Fabio, 20/12/2026): mesma seção
+  // do ⋮ do Estudo, nas quatro áreas, com mostrar/ocultar no topo.
+  function buildMarkupSectionHtml(prefs) {
+    const show = prefs.showMarkupMarks !== false;
+    return `
+      <section class="ms-ov-group">
+        <button type="button" class="ms-ov-group-head" id="ov-toggle-sec-markup">
+          <span>Marcações (Caneta)</span>
+          <span class="ms-ov-group-chevron">${markupExpanded ? '▾' : '▸'}</span>
+        </button>
+        ${markupExpanded ? `
+          <div class="ms-ov-group-body">
+            <div class="ms-ov-row">
+              <span class="ms-ov-label">Marcações no texto</span>
+              <button type="button" class="ms-ov-pill ms-ov-pill--soft${show ? ' is-active' : ''}" id="ov-toggle-markup-marks" aria-pressed="${show ? 'true' : 'false'}">
+                ${show ? 'Mostrar' : 'Ocultar'}
+              </button>
+            </div>
+            <div id="ov-markup-menu-host"></div>
+          </div>
+        ` : ''}
+      </section>
+    `;
+  }
+
+  function bindMarkupEvents() {
+    bodyEl.querySelector('#ov-toggle-sec-markup')?.addEventListener('click', () => {
+      markupExpanded = !markupExpanded;
+      render({ preserveScroll: true });
+    });
+    bodyEl.querySelector('#ov-toggle-markup-marks')?.addEventListener('click', () => {
+      const show = store.getPrefs().showMarkupMarks === false;
+      store.updatePrefs({ showMarkupMarks: show });
+      render({ preserveScroll: true });
+    });
+    const host = bodyEl.querySelector('#ov-markup-menu-host');
+    if (host) {
+      renderExegesisMarkupMenuSection(host, {
+        onChanged: () => {
+          // Escolher ferramenta/cor com marcações ocultas mostra de novo:
+          // marcar sem ver o traço não faz sentido.
+          if (getPenMarkupState().active && store.getPrefs().showMarkupMarks === false) {
+            store.updatePrefs({ showMarkupMarks: true });
+            render({ preserveScroll: true });
+          }
+        }
+      });
+    }
+  }
+
   function buildLibrarySectionsHtml() {
     const rowBtn = (act, label, iconHtml) => `
       <button type="button" class="ms-ov-row" style="width:100%;border-left:0;border-right:0;border-top:0;background:transparent;cursor:pointer;text-align:left;" data-ov-lib-act="${act}">
@@ -1950,13 +2006,13 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
       return buildBibleSectionsHtml(prefs);
     }
     if (ws === 'library') {
-      return buildLibrarySectionsHtml();
+      return buildLibrarySectionsHtml() + buildMarkupSectionHtml(prefs);
     }
     if (ws === 'commentary') {
-      return buildCommentarySectionsHtml();
+      return buildCommentarySectionsHtml() + buildMarkupSectionHtml(prefs);
     }
     if (ws === 'dictionary') {
-      return buildDictionarySectionsHtml();
+      return buildDictionarySectionsHtml() + buildMarkupSectionHtml(prefs);
     }
     return '';
   }
@@ -2264,6 +2320,9 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     else if (ws === 'library') bindLibraryEvents();
     else if (ws === 'commentary') bindCommentaryEvents();
     else if (ws === 'dictionary') bindDictionaryEvents();
+    if (['bible', 'library', 'commentary', 'dictionary'].includes(ws)) {
+      bindMarkupEvents();
+    }
   }
 
   function render({ preserveScroll = true } = {}) {
@@ -2282,7 +2341,7 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
       bodyEl.innerHTML =
         '<div class="ms-ov-cols">' +
           '<div class="ms-ov-col">' + buildSplitSectionHtml() + buildTextSectionHtml(prefs) + '</div>' +
-          '<div class="ms-ov-col">' + staticSections.infoHtml + '</div>' +
+          '<div class="ms-ov-col">' + staticSections.infoHtml + buildMarkupSectionHtml(prefs) + '</div>' +
         '</div>' +
         staticSections.restHtml +
         '<div id="ov-dynamic-provider-host"></div>';

@@ -726,7 +726,7 @@ export function mountExegesisNotesPanel({
     });
 
     if (!filtered.length) {
-      return '<div class="exg-empty-box">Nenhuma marcação salva ainda. Selecione qualquer trecho em Bíblia, Comentário, Dicionário ou Biblioteca dentro do Estudo.</div>';
+      return '<div class="exg-empty-box">Nenhuma marcação salva ainda. Marque com a caneta em Bíblia, Comentários, Dicionário, Biblioteca ou Estudo (menu ⋮ → Marcações (Caneta)).</div>';
     }
 
     return filtered.slice(0, 80).map((m) => {

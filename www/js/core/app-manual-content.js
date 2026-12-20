@@ -182,7 +182,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Marcações Simultâneas em 4 Camadas Combináveis (HTML + PDF)',
-        desc: 'Ao selecionar qualquer trecho em Bíblia, Comentário, Dicionário ou Livro da Biblioteca (EPUB e PDF), surge a barra flutuante com 4 camadas que podem ser usadas todas ao mesmo tempo sobre o mesmo trecho: (1) Realce marca-texto (8 cores), (2) Cor da letra (8 cores, inclusive sobre PDF via composição adaptativa), (3) Caixa em torno do texto (Contínua, Tracejada ou Dupla) e (4) Linha abaixo do texto (Simples, Dupla, Pontilhada ou Ondulada). Inclui 5 estilos rápidos prontos e permite salvar novas combinações personalizadas.'
+        desc: 'A ferramenta de marcação da caneta está disponível em Bíblia, Comentários, Dicionário e Biblioteca (EPUB e PDF), além do Estudo: no menu ⋮ de cada área, a seção Marcações (Caneta) escolhe camada e cor, e a opção Marcações mostra ou oculta as marcações no texto sem apagar nenhuma. Ao selecionar qualquer trecho, surge a barra flutuante com 4 camadas que podem ser usadas todas ao mesmo tempo sobre o mesmo trecho: (1) Realce marca-texto (8 cores), (2) Cor da letra (8 cores, inclusive sobre PDF via composição adaptativa), (3) Caixa em torno do texto (Contínua, Tracejada ou Dupla) e (4) Linha abaixo do texto (Simples, Dupla, Pontilhada ou Ondulada). Inclui 5 estilos rápidos prontos e permite salvar novas combinações personalizadas.'
       },
       {
         name: 'Notas vinculadas e etiqueta no versículo',
