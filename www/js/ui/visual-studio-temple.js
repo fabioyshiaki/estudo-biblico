@@ -109,7 +109,7 @@ export function renderTempleTab(container, opts = {}) {
               // Fonte proporcional ao elemento (correção 19/12/2026):
               // só rotula se o nome couber; senão a ficha ao tocar diz.
               const font = Math.min(13, (el.w - 10) / Math.max(1, el.nome.length * 0.56));
-              if (el.h < 24 || font < 8.5) return '';
+              if (el.h < 24 || font < 12) return '';
               if (layer.id !== state.selectedLayer && !labelAllowed(layer, el)) return '';
               return `<text x="${el.x + el.w / 2}" y="${el.y + el.h / 2}"
               text-anchor="middle" dominant-baseline="middle" font-size="${font.toFixed(1)}"
@@ -283,7 +283,7 @@ export function renderTempleTab(container, opts = {}) {
           })()
         })}
       </div>
-      ${renderEndOfList()}
+      ${renderEndOfList(`Fim da lista — ${layers.length} camadas na mesma escala, Ezequiel separado.`)}
       ${renderSourceLicenseFooter([
         { label: 'Dimensões dos textos', license: '1Rs 6–7, 2Cr 3–4, Ed 6:3, Ez 40–48 (referências)' },
         { label: 'Pátios/plataforma', license: 'relatos antigos e medidas atuais aproximadas, em faixa declarada' },
@@ -310,8 +310,7 @@ export function renderTempleTab(container, opts = {}) {
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Salomão, Pós-Exílio, Herodes e plataforma atual na mesma escala; Ezequiel separado.</p>
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Salomão, Pós-Exílio, Herodes e plataforma atual
-          na mesma escala; Ezequiel separado. côvado ajustável.</p></details>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">As dimensões vêm dos textos (1Rs 6–7, 2Cr 3–4, Ed 6:3, Ez 40–48) e de medidas atuais aproximadas da plataforma; contorno tracejado marca o que é reconstruído, e a ficha de cada elemento diz o grau de certeza. A planta fica em côvados, a unidade dos textos — mudar o côvado nos controles recalcula só os metros.</p></details>
       
       ${bodyHtml()}
     </div>`;
