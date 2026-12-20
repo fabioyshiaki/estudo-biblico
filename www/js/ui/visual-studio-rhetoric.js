@@ -305,7 +305,7 @@ export function renderRhetoricTab(container, opts = {}) {
           <span class="ev-title">${esc(result.rangeLabel)}</span>
           <span></span>
         </div>
-        <p class="ev-muted" style="margin:0;">${result.units.length} unidade(s) (${state.unitMode === 'blocos' ? 'blocos por fórmula de fechamento, quando houver' : 'versículo a versículo'}).
+        <p class="ev-muted" style="margin:0;">${result.units.length} ${result.units.length === 1 ? 'unidade' : 'unidades'} (${state.unitMode === 'blocos' ? 'blocos por fórmula de fechamento, quando houver' : 'versículo a versículo'}).
         Estrutura detectada é hipótese de leitura com escore — não fato. A intenção do autor continua sendo juízo seu.</p>
         ${result.structures.length ? `
           <div class="ev-row" style="margin-top:8px;" role="group" aria-label="Estruturas defensáveis encontradas">
@@ -335,13 +335,13 @@ export function renderRhetoricTab(container, opts = {}) {
           ${unitTextHtml(result.units[selectedPair.a])}
           ${unitTextHtml(result.units[selectedPair.b])}
         </div>
-        <p class="ev-muted" style="margin:0;">Repetições que sustentam o par :
+        <p class="ev-muted" style="margin:0;">Repetições que sustentam o par:
           ${selectedPair.shared.length ? esc(selectedPair.shared.join(' · ')) : 'nenhum lema de conteúdo em comum — o pareamento aqui é só posicional.'}
-          Escore do par : ${selectedPair.score}%.</p>` : ''}
+          Escore do par: ${selectedPair.score}%.</p>` : ''}
       <div data-accordion-group="estrutura-retorica" style="display:flex;flex-direction:column;gap:9px;">
         ${renderCollapsibleGroup({
           title: 'Fórmulas refrão do trecho',
-          summary: `${result.formulas.length} fórmula(s) repetida(s)`,
+          summary: `${result.formulas.length} ${result.formulas.length === 1 ? 'fórmula repetida' : 'fórmulas repetidas'}`,
           bodyHtml: formulasBody
         })}
         ${renderCollapsibleGroup({
@@ -373,9 +373,7 @@ export function renderRhetoricTab(container, opts = {}) {
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;box-sizing:border-box;">
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Quiasmo, paralelismo, inclusio e fórmulas refrão em qualquer perícope.</p>
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Quiasmo, paralelismo, inclusio e fórmulas refrão em qualquer perícope.
-          repetições · estrutura e escore ·
-          intenção do autor.</p></details>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">O detector pareia as unidades do trecho pelos lemas de conteúdo em comum e mostra o escore de cada par. Estrutura detectada é hipótese de leitura para testar no texto — não prova a intenção do autor. Fórmulas que só se repetem (como «disse Deus») ficam separadas, como refrão.</p></details>
       
       ${bodyHtml()}
     </div>`;
