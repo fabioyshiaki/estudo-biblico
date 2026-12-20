@@ -161,7 +161,10 @@ export function mountExegesisOtLxxNtView({
   }
 
   function originalColumn({ title, ref, verses, rtl = false, sharedKeys = null }) {
-    const body = (verses || []).map((entry) => {
+    const semTexto = !(verses || []).some((entry) => entry.tokens && entry.tokens.length);
+    const body = semTexto
+      ? '<div class="ev-muted">Sem texto original registrado para este versículo.</div>'
+      : (verses || []).map((entry) => {
       const tokensHtml = entry.tokens.map((tok) => {
         const shared = sharedKeys
           && sharedKeys.has(normalizeGreekLemma(tok.lemma));
@@ -229,8 +232,8 @@ export function mountExegesisOtLxxNtView({
           <strong>${detail.sharedLemmas.length ? esc(detail.sharedLemmas.join(' · ')) : 'nenhum'}</strong>
           (destacados nos textos gregos acima).<br>
           sobreposição: <strong>${detail.pctNt}%</strong>
-          dos ${detail.ntLemmaCount} lema(s) de conteúdo do NT aparecem na LXX deste trecho
-          (LXX: ${detail.lxxLemmaCount} lema(s); índice de Jaccard ${detail.jaccard}%).
+          dos ${detail.ntLemmaCount} ${detail.ntLemmaCount === 1 ? 'lema' : 'lemas'} de conteúdo do NT aparecem na LXX deste trecho
+          (LXX: ${detail.lxxLemmaCount} ${detail.lxxLemmaCount === 1 ? 'lema' : 'lemas'}; índice de Jaccard ${detail.jaccard}%).
           <br>${esc(detail.verdict)}
           <br>Semelhança lexical não prova, sozinha, que o autor do NT copiou a Septuaginta:
           ele pode ter traduzido o hebraico ou citado de memória.</p>
@@ -241,6 +244,7 @@ export function mountExegesisOtLxxNtView({
     const pairPills = state.pairs && state.pairs.length > 1
       ? `<div class="ev-row" style="margin-top:8px;" role="group" aria-label="Pares entre Testamentos">
           ${state.pairs.map((p) => `<button type="button" class="ev-chip${p.id === state.activePairId ? ' is-active' : ''}" data-ol-pair="${esc(p.id)}">${esc(p.ntLabel)} ↔ ${esc(p.atLabel)}</button>`).join('')}
+          ${state.pairs.length >= 12 ? '<span class="ev-muted">12 pares mais votados.</span>' : ''}
         </div>`
       : '';
     return `
