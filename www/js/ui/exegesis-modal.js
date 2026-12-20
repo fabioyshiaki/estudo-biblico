@@ -772,7 +772,6 @@ export function openExegesisModal({
       menuHostEl.innerHTML = `
         <div class="exg-menu-backdrop" id="exg-menu-bg"></div>
         <div class="exg-menu-panel" style="${getSecondaryMenuStyle()}">
-          <div class="exg-menu-sec">Estudo</div>
           <button type="button" class="exg-menu-item" id="exg-st-list"><span>Meus Estudos</span></button>
           <button type="button" class="exg-menu-item" id="exg-st-new"><span>+ Novo Estudo</span></button>
           <div class="exg-menu-sep"></div>

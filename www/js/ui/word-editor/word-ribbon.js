@@ -300,9 +300,9 @@ export function renderRibbonHtml({ activeTab, ribbonMode, state, doc, showPilcro
       </div>
       <div class="we-rgroup">
         <div class="we-rgroup-content">
-          <label style="font-size:11px;display:flex;align-items:center;gap:4px;">Recuo Esq (cm) <input type="number" step="0.2" min="0" max="8" class="we-num-input" id="we-para-indent-l" value="0" /></label>
-          <label style="font-size:11px;display:flex;align-items:center;gap:4px;">Antes (px) <input type="number" step="2" min="0" max="48" class="we-num-input" id="we-para-sp-before" value="0" /></label>
-          <label style="font-size:11px;display:flex;align-items:center;gap:4px;">Depois (px) <input type="number" step="2" min="0" max="48" class="we-num-input" id="we-para-sp-after" value="8" /></label>
+          <label style="font-size:12px;display:flex;align-items:center;gap:4px;">Recuo Esq (cm) <input type="number" step="0.2" min="0" max="8" class="we-num-input" id="we-para-indent-l" value="0" /></label>
+          <label style="font-size:12px;display:flex;align-items:center;gap:4px;">Antes (px) <input type="number" step="2" min="0" max="48" class="we-num-input" id="we-para-sp-before" value="0" /></label>
+          <label style="font-size:12px;display:flex;align-items:center;gap:4px;">Depois (px) <input type="number" step="2" min="0" max="48" class="we-num-input" id="we-para-sp-after" value="8" /></label>
         </div>
         <div class="we-rgroup-label">Parágrafo</div>
       </div>
@@ -507,7 +507,7 @@ export function renderBackstageHtml({ doc, tab = 'new', stats }) {
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <div>
               <strong>${escapeHtml(v.reason || 'Versão')}</strong>
-              <div style="font-size:11.5px;color:var(--we-muted);">${new Date(v.at).toLocaleString('pt-BR')}</div>
+              <div style="font-size:12px;color:var(--we-muted);">${new Date(v.at).toLocaleString('pt-BR')}</div>
             </div>
             <button type="button" class="we-btn-ghost" data-bs-restore="${escapeHtml(v.id)}">Restaurar</button>
           </div>
@@ -528,7 +528,7 @@ export function renderBackstageHtml({ doc, tab = 'new', stats }) {
       <div style="font-size:12px;color:var(--we-muted);margin-top:8px;line-height:1.6;">
         <div><strong>Criado em:</strong> ${createdStr}</div>
         <div><strong>Última modificação:</strong> ${updatedStr}</div>
-        <div><strong>Estatísticas:</strong> ${stats.pages} página(s) • ${stats.words} palavras • ${stats.charsWithSpaces} caracteres</div>
+        <div><strong>Estatísticas:</strong> ${stats.pages} ${stats.pages === 1 ? 'página' : 'páginas'} • ${stats.words} ${stats.words === 1 ? 'palavra' : 'palavras'} • ${stats.charsWithSpaces} caracteres</div>
       </div>
     `;
   }
@@ -569,7 +569,7 @@ export function renderMiniBarHtml() {
 
 export function renderColorPopoverHtml(mode = 'color') {
   return `
-    <div style="font-size:11.5px;font-weight:700;margin-bottom:4px;">${mode === 'hilite' ? 'Cor de Realce' : mode === 'page' ? 'Cor da Página' : mode === 'cell' ? 'Cor da Célula' : 'Cor da Fonte'}</div>
+    <div style="font-size:12px;font-weight:700;margin-bottom:4px;">${mode === 'hilite' ? 'Cor de Realce' : mode === 'page' ? 'Cor da Página' : mode === 'cell' ? 'Cor da Célula' : 'Cor da Fonte'}</div>
     <div class="we-color-grid">
       ${COLOR_PALETTE.map((c) => `<button type="button" class="we-swatch" style="background:${c};" data-we-pick-color="${c}" data-color-mode="${mode}" title="${c}"></button>`).join('')}
     </div>
@@ -589,7 +589,7 @@ export function renderTableGridPopoverHtml() {
     }
   }
   return `
-    <div style="font-size:11.5px;font-weight:700;" id="we-tbl-grid-lbl">Inserir Tabela (passe ou toque)</div>
+    <div style="font-size:12px;font-weight:700;" id="we-tbl-grid-lbl">Inserir Tabela (passe ou toque)</div>
     <div class="we-tbl-grid">${cells}</div>
     <button type="button" class="we-btn-ghost" style="width:100%;" data-we-act="insert-table-prompt">Inserir Tabela Personalizada...</button>
   `;
@@ -597,7 +597,7 @@ export function renderTableGridPopoverHtml() {
 
 export function renderSymbolsPopoverHtml() {
   return `
-    <div style="font-size:11.5px;font-weight:700;margin-bottom:6px;">Símbolos, Grego &amp; Hebraico</div>
+    <div style="font-size:12px;font-weight:700;margin-bottom:6px;">Símbolos, Grego &amp; Hebraico</div>
     <div class="we-sym-grid">
       ${SPECIAL_SYMBOLS.map((s) => `<button type="button" class="we-sym-btn" data-we-sym="${escapeHtml(s)}">${escapeHtml(s)}</button>`).join('')}
     </div>

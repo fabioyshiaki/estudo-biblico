@@ -302,7 +302,7 @@ export function mountExegesisStudyEditor({
 
     const endnotesHtml = (doc.endnotes || []).length ? `
       <div class="we-footnotes-area" id="we-endnotes-area">
-        <strong style="font-size:11px;display:block;margin-bottom:4px;">Notas de Fim</strong>
+        <strong style="font-size:12px;display:block;margin-bottom:4px;">Notas de Fim</strong>
         ${doc.endnotes.map((fn) => `
           <div class="we-footnote-item" id="${escapeHtml(fn.id)}">
             <a class="we-footnote-back" data-we-fn-back="ref_${escapeHtml(fn.id)}" title="Voltar ao texto">[F${fn.num}]</a>
@@ -570,8 +570,8 @@ export function mountExegesisStudyEditor({
           ${boards.map((b) => `<button type="button" data-lousa-pick="${escapeHtml(b.id)}"
             style="display:block;width:100%;text-align:left;padding:10px;border:1px solid var(--border,#ccc);border-radius:10px;background:transparent;color:inherit;margin-bottom:8px;cursor:pointer;">
             <strong>${escapeHtml(b.title)}</strong>${b.refLabel ? ` · ${escapeHtml(b.refLabel)}` : ''}
-            <span style="opacity:.7;"> · ${(b.strokes || []).length} traço(s)</span></button>`).join('')}
-          <button type="button" data-lousa-cancel style="padding:8px 14px;border-radius:999px;cursor:pointer;">Cancelar</button>
+            <span style="opacity:.7;"> · ${(b.strokes || []).length} ${(b.strokes || []).length === 1 ? 'traço' : 'traços'}</span></button>`).join('')}
+          <button type="button" data-lousa-cancel style="min-height:36px;padding:8px 14px;border-radius:999px;cursor:pointer;">Cancelar</button>
         </div>`;
         document.body.appendChild(overlay);
         overlay.addEventListener('click', (ev) => {
@@ -975,7 +975,7 @@ export function mountExegesisStudyEditor({
     }
     if (count > 0) {
       scheduleSave();
-      onToast(`${count} substituição(ões) realizada(s).`);
+      onToast(count === 1 ? '1 substituição realizada.' : `${count} substituições realizadas.`);
       runFind();
     } else {
       onToast('Nenhuma ocorrência encontrada.');
@@ -1244,7 +1244,7 @@ export function mountExegesisStudyEditor({
       const folder = studyFolders.find((f) => f.id === b.getAttribute('data-we-del-folder'));
       if (!folder) return;
       const inside = studies.filter((s) => s.folderId === folder.id).length;
-      if (!window.confirm(`Excluir a pasta "${folder.name}"? Os ${inside} estudo(s) dela NÃO são apagados — ficam sem pasta.`)) return;
+      if (!window.confirm(`Excluir a pasta "${folder.name}"? ${inside === 1 ? 'O estudo dela NÃO é apagado — fica sem pasta.' : `Os ${inside} estudos dela NÃO são apagados — ficam sem pasta.`}`)) return;
       persistNow(false);
       studies.forEach((s) => { if (s.folderId === folder.id) s.folderId = ''; });
       studyFolders = studyFolders.filter((f) => f.id !== folder.id);

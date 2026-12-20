@@ -83,11 +83,11 @@ export function renderLeftPaneHtml({
         <div class="we-card-item we-study-card${s.id === activeStudyId ? ' is-active' : ''}">
           <button type="button" class="we-study-open" data-we-open-doc="${escapeHtml(s.id)}" title="Abrir estudo">
             <strong style="font-size:12.8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${s.pinned ? '★ ' : ''}${escapeHtml(s.title)}</strong>
-            <span style="font-size:11px;color:var(--we-muted);">${new Date(s.updatedAt || Date.now()).toLocaleDateString('pt-BR')}</span>
+            <span style="font-size:12px;color:var(--we-muted);">${new Date(s.updatedAt || Date.now()).toLocaleDateString('pt-BR')}</span>
           </button>
           <button type="button" class="we-study-rename" data-we-rename-doc="${escapeHtml(s.id)}" title="Renomear estudo" aria-label="Renomear estudo ${escapeHtml(s.title)}">&#9998;</button>
           <button type="button" class="we-study-del" data-we-del-doc="${escapeHtml(s.id)}" title="Excluir estudo" aria-label="Excluir estudo ${escapeHtml(s.title)}">&times;</button>
-          <select class="we-field" data-we-move-doc="${escapeHtml(s.id)}" aria-label="Mover ${escapeHtml(s.title)} para a pasta" title="Mover para a pasta" style="flex:1 1 100%;width:100%;font-size:11.5px;margin-top:4px;">
+          <select class="we-field" data-we-move-doc="${escapeHtml(s.id)}" aria-label="Mover ${escapeHtml(s.title)} para a pasta" title="Mover para a pasta" style="flex:1 1 100%;width:100%;font-size:12px;margin-top:4px;">
             <option value=""${!s.folderId ? ' selected' : ''}>Sem pasta</option>
             ${folders.map((f) => `<option value="${escapeHtml(f.id)}"${s.folderId === f.id ? ' selected' : ''}>${escapeHtml(f.name)}</option>`).join('')}
           </select>
@@ -105,7 +105,7 @@ export function renderLeftPaneHtml({
     body = arr.map((p) => `
       <button type="button" class="we-card-item" data-we-jump-page="${p}" style="cursor:pointer;text-align:left;">
         <strong style="font-size:12.5px;">Página ${p}</strong>
-        <span style="font-size:11px;color:var(--we-muted);">Clique para ir à seção ${p}</span>
+        <span style="font-size:12px;color:var(--we-muted);">Clique para ir à seção ${p}</span>
       </button>
     `).join('');
   } else {
@@ -142,13 +142,13 @@ export function renderRightPaneHtml({ mode = '', doc, findQuery = '', replaceQue
   if (mode === 'find') {
     title = 'Localizar e Substituir';
     body = `
-      <label style="font-size:11.5px;font-weight:700;">Localizar
+      <label style="font-size:12px;font-weight:700;">Localizar
         <input type="text" class="we-field" id="we-find-input" value="${escapeHtml(findQuery)}" placeholder="Termo..." />
       </label>
-      <label style="font-size:11.5px;font-weight:700;">Substituir por
+      <label style="font-size:12px;font-weight:700;">Substituir por
         <input type="text" class="we-field" id="we-replace-input" value="${escapeHtml(replaceQuery)}" placeholder="Novo texto..." />
       </label>
-      <div style="display:flex;gap:10px;font-size:11.5px;">
+      <div style="display:flex;gap:10px;font-size:12px;">
         <label><input type="checkbox" id="we-find-case" ${findCase ? 'checked' : ''} /> Maiúsculas</label>
         <label><input type="checkbox" id="we-find-whole" ${findWhole ? 'checked' : ''} /> Palavra inteira</label>
       </div>
@@ -157,7 +157,7 @@ export function renderRightPaneHtml({ mode = '', doc, findQuery = '', replaceQue
         <button type="button" class="we-btn-ghost" data-we-act="do-replace-one">Substituir</button>
         <button type="button" class="we-btn-ghost" data-we-act="do-replace-all">Substituir Tudo</button>
       </div>
-      <div style="font-size:12px;color:var(--we-muted);">${findQuery ? `${findCount} ocorrência(s) encontrada(s).` : 'Digite um termo e toque em Localizar.'}</div>
+      <div style="font-size:12px;color:var(--we-muted);">${findQuery ? (findCount === 1 ? '1 ocorrência encontrada.' : `${findCount} ocorrências encontradas.`) : 'Digite um termo e toque em Localizar.'}</div>
     `;
   } else if (mode === 'styles') {
     title = 'Galeria de Estilos';
@@ -173,9 +173,9 @@ export function renderRightPaneHtml({ mode = '', doc, findQuery = '', replaceQue
       <button type="button" class="we-btn-primary" data-we-act="new-comment">+ Novo Comentário</button>
       ${list.length ? list.map((c) => `
         <div class="we-card-item" style="${c.resolved ? 'opacity:0.6;' : ''}">
-          ${c.quote ? `<div style="font-size:11px;font-style:italic;color:var(--we-muted);">“${escapeHtml(c.quote)}”</div>` : ''}
+          ${c.quote ? `<div style="font-size:12px;font-style:italic;color:var(--we-muted);">“${escapeHtml(c.quote)}”</div>` : ''}
           <div style="font-size:12.5px;">${escapeHtml(c.text)}</div>
-          ${(c.replies || []).map((r) => `<div style="font-size:11.5px;padding-left:8px;border-left:2px solid var(--we-accent);color:var(--we-muted);">↳ ${escapeHtml(r)}</div>`).join('')}
+          ${(c.replies || []).map((r) => `<div style="font-size:12px;padding-left:8px;border-left:2px solid var(--we-accent);color:var(--we-muted);">↳ ${escapeHtml(r)}</div>`).join('')}
           <div style="display:flex;gap:6px;margin-top:4px;flex-wrap:wrap;">
             <button type="button" class="we-btn-ghost" data-we-cm-reply="${escapeHtml(c.id)}">Responder</button>
             <button type="button" class="we-btn-ghost" data-we-cm-resolve="${escapeHtml(c.id)}">${c.resolved ? 'Reabrir' : 'Resolver'}</button>
