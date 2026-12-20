@@ -143,18 +143,18 @@ export function ensureSacrificesPanelStyles() {
       margin: 0 auto;
       display: flex;
       flex-direction: column;
-      gap: 11px;
+      gap: 14px;
     }
     .sac-card {
-      padding: 11px 13px;
-      border-radius: 10px;
+      padding: 16px;
+      border-radius: 14px;
       border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
       background: var(--bg-card, var(--bg-surface, #ffffff));
       display: flex;
       flex-direction: column;
       gap: 8px;
-      font-size: 13px;
-      line-height: 1.48;
+      font-size: 14px;
+      line-height: 1.6;
     }
     .sac-card--accent { border-left: 4px solid var(--sac-col, #b91c1c); }
     .sac-card--warn { border-left: 4px solid var(--ev-inferencia, #b45309); background: color-mix(in srgb, var(--ev-inferencia, #b45309) 8%, var(--bg-card, var(--bg-surface))); }
@@ -166,7 +166,7 @@ export function ensureSacrificesPanelStyles() {
       gap: 8px;
       flex-wrap: wrap;
     }
-    .sac-title { font-size: 14.4px; font-weight: 800; color: var(--text-main, #1f2328); }
+    .sac-title { font-size: 16px; font-weight: 800; color: var(--text-main, #1f2328); }
     .sac-heb { font-size: 18px; font-weight: 700; direction: rtl; color: var(--sac-red); }
     .sac-badge {
       display: inline-flex;
@@ -188,14 +188,14 @@ export function ensureSacrificesPanelStyles() {
     }
     .sac-btn-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
     .sac-btn {
-      min-height: 31px;
-      padding: 4px 10px;
-      border-radius: 8px;
+      min-height: 40px;
+      padding: 8px 14px;
+      border-radius: 999px;
       border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
       background: var(--bg-app, #f5f1e8);
       color: var(--text-main, #1f2328);
       font-family: inherit;
-      font-size: 12px;
+      font-size: 13px;
       font-weight: 700;
       cursor: pointer;
       display: inline-flex;
@@ -210,9 +210,9 @@ export function ensureSacrificesPanelStyles() {
     .sac-field label { font-size: var(--fs-1, 12px); font-weight: 800; text-transform: uppercase; color: var(--text-muted, #5a616a); }
     .sac-select,
     .sac-input {
-      min-height: 35px;
-      padding: 5px 9px;
-      border-radius: 8px;
+      min-height: 44px;
+      padding: 8px 12px;
+      border-radius: 10px;
       border: 1.5px solid var(--border, rgba(31, 35, 40, 0.2));
       background: var(--bg-surface, #ffffff);
       color: var(--text-main, #1f2328);
@@ -224,10 +224,8 @@ export function ensureSacrificesPanelStyles() {
     }
     .sac-kv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; }
     .sac-kv {
-      padding: 6px 8px;
-      border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.1));
-      background: var(--bg-app, #f5f1e8);
+      padding: 8px 2px;
+      border-top: 1px solid var(--border, rgba(31, 35, 40, 0.1));
       display: flex;
       flex-direction: column;
       gap: 2px;
@@ -236,9 +234,8 @@ export function ensureSacrificesPanelStyles() {
     .sac-kv-v { font-size: 12.4px; font-weight: 700; color: var(--text-main, #1f2328); word-break: break-word; }
     .sac-stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 7px; }
     .sac-stat-box {
-      padding: 9px 10px;
-      border-radius: 9px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      padding: 12px 8px;
+      border-radius: 12px;
       border-top: 3px solid var(--sac-col, #b91c1c);
       background: var(--bg-app, #f5f1e8);
       display: flex;
@@ -246,11 +243,11 @@ export function ensureSacrificesPanelStyles() {
       gap: 2px;
       text-align: center;
     }
-    .sac-stat-num { font-size: 20px; font-weight: 900; color: var(--text-main, #1f2328); line-height: 1.15; }
+    .sac-stat-num { font-size: 24px; font-weight: 900; color: var(--text-main, #1f2328); line-height: 1.15; }
     .sac-stat-lbl { font-size: var(--fs-1, 12px); font-weight: 700; color: var(--text-muted, #5a616a); }
     .sac-table-wrap { overflow-x: auto; border-radius: 8px; border: 1px solid var(--border, rgba(31, 35, 40, 0.14)); }
-    .sac-table { width: 100%; border-collapse: collapse; font-size: 12px; background: var(--bg-surface, #ffffff); }
-    .sac-table th, .sac-table td { padding: 7px 8px; border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.1)); text-align: left; }
+    .sac-table { width: 100%; border-collapse: collapse; font-size: 13.5px; background: var(--bg-surface, #ffffff); }
+    .sac-table th, .sac-table td { padding: 10px; border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.1)); text-align: left; }
     .sac-table th { background: var(--bg-app, #f5f1e8); font-size: var(--fs-1, 12px); font-weight: 800; text-transform: uppercase; color: var(--text-muted, #5a616a); white-space: nowrap; }
     .sac-table td.num, .sac-table th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .sac-mishnah-he { direction: rtl; text-align: right; font-size: 15.5px; line-height: 1.65; padding: 7px 9px; border-radius: 7px; background: var(--bg-app, #f5f1e8); user-select: text; }
@@ -559,6 +556,16 @@ function renderCalculatorTabHtml(state, { hasAi = false, hideInlineControls = fa
         <div class="sac-stat-box" style="--sac-col:#ca8a04;"><span class="sac-stat-num">${formatNumPt(tot.oilHin, 1)}</span><span class="sac-stat-lbl">Hins Azeite</span></div>
         <div class="sac-stat-box" style="--sac-col:#9333ea;"><span class="sac-stat-num">${formatNumPt(tot.wineHin, 1)}</span><span class="sac-stat-lbl">Hins Vinho</span></div>
       </div>
+      ${(() => {
+        const pequenos = tot.rams + tot.lambs + tot.goats;
+        if (!pequenos) return '';
+        return `<p style="margin:4px 0 0;color:var(--text-muted);font-size:13.5px;line-height:1.6;">
+          Custo dos pequenos animais (carneiros, cordeiros e bodes): cerca de
+          <strong style="color:var(--text-main);">${formatNumPt(pequenos * 6)}–${formatNumPt(pequenos * 12)} diárias de diarista</strong>,
+          pela premissa de Dinheiro e Poder de Compra (uma ovelha = 6–12 diárias).
+          Novilhos, farinha, azeite e vinho ficam fora desta conta — sem preço
+          documentado na base, nada é inventado.</p>`;
+      })()}
     </section>
 
     <section class="sac-card">
@@ -1052,6 +1059,13 @@ function bindSharedTabEvents(rootEl, state, {
   rootEl.querySelectorAll('[data-sac-dict]').forEach((btn) => {
     btn.addEventListener('click', () => { const c = btn.getAttribute('data-sac-dict') || ''; if (c && typeof onLookupDictionary === 'function') onLookupDictionary(c, { moduleHint: 'strong' }); });
   });
+  rootEl.querySelectorAll('[data-sac-open-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      window.dispatchEvent(new CustomEvent('app:open-visual-studio', {
+        detail: { initialTab: btn.getAttribute('data-sac-open-tab') }
+      }));
+    });
+  });
   rootEl.querySelectorAll('[data-sac-jump]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const [jb, jc, jv] = (btn.getAttribute('data-sac-jump') || '').split(':').map(Number);
@@ -1469,7 +1483,19 @@ function mountSacrificesView({
       contentHtml = renderVerseBundleHtml(verseBundle, { hasAi: true, hasDict, showOpenFullBtn: false, hideInlineControls });
     }
 
-    bodyEl.innerHTML = `${inlineControlsHtml}${contentHtml}`;
+    const overviewHtml = `<section class="sac-card">
+        <div class="sac-head-row">
+          <span class="sac-title">Sistema Sacrificial</span>
+          <span style="color:var(--text-muted);font-size:13px;">${formatNumPt(atlas.counts.types)} tipos · ${formatNumPt(atlas.counts.rules)} prescrições · ${formatNumPt(atlas.counts.historical)} registros históricos</span>
+        </div>
+        <div class="sac-btn-row">
+          <button type="button" class="sac-btn" data-sac-open-tab="templo-camadas">Templo em Camadas (altar e pátios)</button>
+          <button type="button" class="sac-btn" data-sac-open-tab="realia-capitulo">Animais do capítulo e verbetes</button>
+          <button type="button" class="sac-btn" data-sac-open-tab="dinheiro-poder-compra">Quanto custava (poder de compra)</button>
+          <button type="button" class="sac-btn" data-sac-open-tab="agricultura-calendario">Calendário das festas e colheitas</button>
+        </div>
+      </section>`;
+    bodyEl.innerHTML = `${inlineControlsHtml}${overviewHtml}${contentHtml}`;
 
     bindSharedTabEvents(bodyEl, state, {
       onRender: render,
