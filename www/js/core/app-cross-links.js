@@ -524,27 +524,54 @@ export function createAppCrossLinks(ctx) {
 
   async function navigateToBibleReference({ book, chapter, verse, preferredModulePath = '' }, options = {}) {
     const originWorkspace = ctx.state.currentWorkspace;
+    const originMode = store.getActiveMode();
     ctx.saveCurrentReaderScroll();
     ctx.closeTransientUi();
     ctx.closeAllDockedWorkspaces();
     closeModal();
 
+    // A tela de destino nasce Bíblia já aqui — área, modo e as duas
+    // caixas da barra superior — antes de qualquer espera. Antes, a
+    // área de origem (ex.: Estúdio Visual, Mapa dos Meus Estudos)
+    // fechava e a procura da Bíblia que contém o livro demorava (ou
+    // falhava): por baixo aparecia o modo antigo do leitor (ex.:
+    // Dicionário no último verbete) com a barra ainda dizendo a área
+    // de origem e as caixas sem responder, porque apontavam para a
+    // tela já fechada (relato de Fabio, 19/12/2026 21:30).
+    ctx.markActiveWorkspace('bible');
+    if (store.getActiveMode() !== 'bible') {
+      ctx.state.suppressModeAutoLoad = true;
+      store.setActiveMode('bible');
+      ctx.state.suppressModeAutoLoad = false;
+    }
+    ctx.syncModeChrome();
+
+    const failCoherently = async (message) => {
+      ctx.showToast(message);
+      // Mesmo sem abrir o destino, a tela fica Bíblia coerente
+      // (passagem atual, caixas funcionando), nunca o modo antigo
+      // com barra de outra área.
+      try { await renderReader({ resetScroll: false }); } catch (err) { /* aviso já dado */ }
+      ctx.syncModeChrome();
+      ctx.syncJumpBackButton();
+    };
+
     const bibles = store.getBibles();
     if (!bibles.length) {
-      ctx.showToast('Adicione uma Bíblia (.bbl.mybible) em Configurações → Fontes.');
+      await failCoherently('Adicione uma Bíblia (.bbl.mybible) em Configurações → Fontes.');
       return;
     }
 
     const targetMatch = await findBibleContainingBook(book, preferredModulePath);
     if (!targetMatch) {
-      ctx.showToast(`Nenhuma Bíblia instalada contém ${getBookName(book)}.`);
+      await failCoherently(`Nenhuma Bíblia instalada contém ${getBookName(book)}.`);
       return;
     }
 
     const targetBible = targetMatch.bible;
     const chapters = await loadChaptersForBible(targetBible, book);
     if (!chapters.length) {
-      ctx.showToast(`Não foi possível abrir ${getBookName(book)} em ${ctx.getPreferredModuleLabel(targetBible, 'Bíblia', 'bible')}.`);
+      await failCoherently(`Não foi possível abrir ${getBookName(book)} em ${ctx.getPreferredModuleLabel(targetBible, 'Bíblia', 'bible')}.`);
       return;
     }
 
@@ -552,7 +579,7 @@ export function createAppCrossLinks(ctx) {
     const targetVerse = Number(verse) || 1;
 
     if (options.recordHistory !== false) {
-      const activeMode = store.getActiveMode();
+      const activeMode = originMode;
       if (originWorkspace === 'library') {
         jumpHistory.push({ mode: 'library', label: 'Biblioteca' });
         if (jumpHistory.length > 25) jumpHistory.shift();
@@ -597,7 +624,7 @@ export function createAppCrossLinks(ctx) {
     }
 
     const curState = store.getState();
-    const isAlreadyBible = store.getActiveMode() === 'bible';
+    const isAlreadyBible = originMode === 'bible';
     const sameModule = !targetMatch.switched;
     const sameChapter = curState.book === book && curState.chapter === targetChapter;
 
