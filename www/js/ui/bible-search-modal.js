@@ -233,7 +233,7 @@ export function openUnifiedSearchModal({
       targetVal: nextTargetVal,
       opts: loadedOpts,
       filtersCollapsed: canReuse ? Boolean(sess.filtersCollapsed) : (useDisk ? Boolean(persistedMem.filtersCollapsed) : false),
-      searchResult: canReuse ? sess.results : null,
+      searchResult: canReuse && sess.results ? { ...sess.results, kind: k } : null,
       groupMode: canReuse
         ? (sess.groupMode || (k === 'dictionary' ? 'module' : 'book'))
         : (useDisk && persistedMem.groupMode ? persistedMem.groupMode : (k === 'dictionary' ? 'module' : 'book')),
@@ -1364,7 +1364,12 @@ export function openUnifiedSearchModal({
 
   function openItem(item) {
     if (!item) return;
-    const kind = activeKind;
+    // O destino é o tipo do resultado clicado, não a aba atual da
+    // busca: resultado de Dicionário abre no Dicionário (barra com
+    // dicionário e verbete), resultado da Bíblia abre na Bíblia —
+    // nunca conteúdo de uma área sob a barra da outra (Fabio,
+    // 20/12/2026 20:50).
+    const kind = (searchResult && searchResult.kind) || activeKind;
     const modPath = item.module ? item.module.path : (getKindActiveModule() ? getKindActiveModule().path : '');
     const currentQuery = queryText;
     const currentOpts = { ...opts };
@@ -1709,8 +1714,9 @@ export function openUnifiedSearchModal({
       return;
     }
 
+    const searchKind = activeKind;
     const mods = getKindModules();
-    const meta = SEARCH_KIND_META[activeKind];
+    const meta = SEARCH_KIND_META[searchKind];
     if (!mods.length) {
       renderResults({ resetList: true });
       return;
@@ -1744,7 +1750,7 @@ export function openUnifiedSearchModal({
     focusedIdx = -1;
     errorText = '';
     isSearching = true;
-    pushUnifiedHistory(activeKind, clean);
+    pushUnifiedHistory(searchKind, clean);
 
     const isAll = targetVal === ALL_MODULES_VALUE;
     const isFav = targetVal === FAV_MODULES_VALUE;
@@ -1754,7 +1760,7 @@ export function openUnifiedSearchModal({
 
     if (isFav && !mods.some((m) => m.isFavorite)) {
       isSearching = false;
-      searchResult = { items: [], totalOccurrences: 0, byBook: [], byModule: [], truncated: false, searchedCount: 0 };
+      searchResult = { kind: searchKind, items: [], totalOccurrences: 0, byBook: [], byModule: [], truncated: false, searchedCount: 0 };
       statusText = `Nenhum módulo marcado como favorito em ${meta.plural}. Marque estrelas no seletor.`;
       renderGroupBar();
       renderResults({ resetList: true });
@@ -1782,7 +1788,7 @@ export function openUnifiedSearchModal({
     try {
       let res;
 
-      if (activeKind === 'bible') {
+      if (searchKind === 'bible') {
         if (isAll || isFav) {
           res = await searchAcrossBibles(mods, clean, { ...opts, favoritesOnly: isFav }, {
             activePath: activeMod ? activeMod.path : '',
@@ -1808,7 +1814,7 @@ export function openUnifiedSearchModal({
             }
           });
         }
-      } else if (activeKind === 'commentary') {
+      } else if (searchKind === 'commentary') {
         if (isAll || isFav) {
           res = await searchAcrossCommentaries(mods, clean, { ...opts, favoritesOnly: isFav }, {
             activePath: activeMod ? activeMod.path : '',
@@ -1856,10 +1862,14 @@ export function openUnifiedSearchModal({
         }
       }
 
-      if (controller.signal.aborted || !isAlive()) return;
+      // Trocou de tipo (Bíblia/Comentário/Dicionário) com a pesquisa
+      // em andamento: o resultado antigo não pousa na aba nova, senão
+      // o clique abriria verbete como se fosse versículo (ou o
+      // contrário), com conteúdo e barra de áreas diferentes.
+      if (controller.signal.aborted || !isAlive() || activeKind !== searchKind) return;
 
       isSearching = false;
-      searchResult = res;
+      searchResult = { ...res, kind: searchKind };
       focusedIdx = res.items.length ? 0 : -1;
       statusText = res.items.length
         ? ''

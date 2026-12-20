@@ -361,6 +361,7 @@ export function createAppCrossLinks(ctx) {
     setWorkspaceScroll('commentary', 0);
 
     ctx.syncModeChrome();
+    ctx.paintReaderAreaLoading('commentary');
     await renderCommentaryView({
       resetScroll: true,
       showIntro: isIntro,
@@ -373,6 +374,7 @@ export function createAppCrossLinks(ctx) {
             toVerse: Number(toVerse) || 0
           }
     });
+    ctx.syncModeChrome();
     ctx.syncJumpBackButton();
   }
 
@@ -399,6 +401,7 @@ export function createAppCrossLinks(ctx) {
     }
 
     ctx.syncModeChrome();
+    ctx.paintReaderAreaLoading('dictionary');
     await openDictionaryEntry(word, {
       modulePath: modulePath || '',
       moduleHint: moduleHint || '',
@@ -411,6 +414,9 @@ export function createAppCrossLinks(ctx) {
       lastModulePath: modulePath || (store.getActiveDictionary()?.path || '')
     });
     setWorkspaceScroll('dictionary', 0);
+    // Barra acompanha o verbete aberto (dicionário e palavra), nunca
+    // a referência/versão da Bíblia (Fabio, 20/12/2026 20:49).
+    ctx.syncModeChrome();
     ctx.syncJumpBackButton();
   }
 
@@ -545,6 +551,12 @@ export function createAppCrossLinks(ctx) {
       ctx.state.suppressModeAutoLoad = false;
     }
     ctx.syncModeChrome();
+    // E o conteúdo antigo sai da frente já aqui: barra da Bíblia
+    // (referência e versão) nunca sobre verbete/comentário enquanto
+    // a procura da Bíblia que contém o livro espera (Fabio,
+    // 20/12/2026 20:50: busca mandou para a Bíblia e mostrou o
+    // conteúdo do Dicionário).
+    ctx.paintReaderAreaLoading('bible');
 
     const failCoherently = async (message) => {
       ctx.showToast(message);
@@ -676,6 +688,7 @@ export function createAppCrossLinks(ctx) {
     await renderReader({ resetScroll: false, scrollToVerse: targetVerse });
     ctx.highlightAndScrollToVerse(targetVerse, false);
     refreshWorkspaceTabSubtitle('bible');
+    ctx.syncModeChrome();
     ctx.syncJumpBackButton();
   }
 
@@ -703,6 +716,7 @@ export function createAppCrossLinks(ctx) {
       store.setActiveMode('dictionary');
       ctx.state.suppressModeAutoLoad = false;
       ctx.syncModeChrome();
+      ctx.paintReaderAreaLoading('dictionary');
 
       if (prev.word && prev.modulePath) {
         await openDictionaryEntry(prev.word, {
@@ -714,6 +728,7 @@ export function createAppCrossLinks(ctx) {
       } else {
         await loadFirstOrCurrentEntry();
       }
+      ctx.syncModeChrome();
       return;
     }
 
@@ -734,7 +749,9 @@ export function createAppCrossLinks(ctx) {
       }
 
       ctx.syncModeChrome();
+      ctx.paintReaderAreaLoading('commentary');
       await renderCommentaryView({ resetScroll: true });
+      ctx.syncModeChrome();
       return;
     }
 
@@ -778,11 +795,13 @@ export function createAppCrossLinks(ctx) {
 
     updateLastBibleRef(prev.book, prev.chapter, prev.verse || 1);
     ctx.syncModeChrome();
+    ctx.paintReaderAreaLoading('bible');
     await renderReader({
       resetScroll: false,
       restoreScrollTop: typeof prev.scrollTop === 'number' ? prev.scrollTop : null,
       scrollToVerse: prev.verse || null
     });
+    ctx.syncModeChrome();
   }
 
 

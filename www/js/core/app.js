@@ -300,13 +300,30 @@ const {
   showToast,
   updateCommentaryChrome,
   updateDictionaryChrome,
-  syncModeChrome
+  syncModeChrome: syncModeChromeRaw,
+  paintReaderAreaLoading
 } = createAppChrome({
   getCurrentWorkspace: () => appState.currentWorkspace,
   closeTransientUi: () => closeTransientUi(),
   formatCompactRef,
   getPreferredModuleLabel
 });
+
+// Coerência área × modo × barra (Fabio, 20/12/2026 20:49–20:50:
+// busca mandou para a Bíblia e o conteúdo era do Dicionário, com a
+// barra mostrando Mt 1:1 e a versão da Bíblia sobre o verbete).
+// Se a área marcada e o modo do leitor divergirem entre Bíblia/
+// Comentários/Dicionário, o modo (que pintou o conteúdo) vence e a
+// área marcada é corrigida antes de sincronizar a barra — rolagem,
+// gestos e menus passam a apontar para a tela que está na frente.
+function syncModeChrome() {
+  const ws = appState.currentWorkspace;
+  const mode = store.getActiveMode();
+  if (READER_WORKSPACES.has(ws) && READER_WORKSPACES.has(mode) && ws !== mode) {
+    markActiveWorkspace(mode);
+  }
+  syncModeChromeRaw();
+}
 const {
   syncDictionariesFromStore,
   handleInboxSourcesUpdated,
@@ -342,6 +359,7 @@ const appCtx = {
   applyVisualPrefs,
   showToast,
   syncModeChrome,
+  paintReaderAreaLoading,
   updateCommentaryChrome,
   updateDictionaryChrome,
   getWorkspaceTabSubtitle,
@@ -639,6 +657,10 @@ async function enterReaderWorkspace(targetMode, { resetScroll = false } = {}) {
 async function renderActiveMode({ resetScroll = false } = {}) {
   syncModeChrome();
   const mode = store.getActiveMode();
+  // Barra já é da área de destino: se o conteúdo pintado ainda é de
+  // outra área de leitura, sai na hora (estado de abertura), nunca
+  // verbete sob barra da Bíblia nem versículo sob barra do Dicionário.
+  paintReaderAreaLoading(mode);
   const scrollBox = document.getElementById('reader-scroll');
 
   if (mode === 'dictionary') {
@@ -678,6 +700,7 @@ async function renderActiveMode({ resetScroll = false } = {}) {
         }, 600);
       }
     }
+    syncModeChrome();
     return;
   }
 
@@ -697,6 +720,7 @@ async function renderActiveMode({ resetScroll = false } = {}) {
         });
       }
     }
+    syncModeChrome();
     return;
   }
 
@@ -713,6 +737,7 @@ async function renderActiveMode({ resetScroll = false } = {}) {
   const st = store.getState();
   updateLastBibleRef(st.book, st.chapter, st.verse);
   refreshWorkspaceTabSubtitle('bible');
+  syncModeChrome();
 }
 
 async function restoreInitialWorkspace() {

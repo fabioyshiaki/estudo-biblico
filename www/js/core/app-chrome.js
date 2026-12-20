@@ -144,8 +144,41 @@ export function createAppChrome({ getCurrentWorkspace, closeTransientUi, formatC
     refreshWorkspaceTabSubtitle('dictionary');
   }
 
+  // Conteúdo do leitor pertence a outra área (ex.: verbete do
+  // Dicionário ainda pintado quando a busca já mandou para a Bíblia):
+  // troca por um estado de abertura da área de destino, para a barra
+  // superior nunca ficar sobre o conteúdo de outra área enquanto a
+  // navegação assíncrona carrega (relato do Fabio, 20/12/2026 20:49:
+  // "fiz a busca, e mandou para Bíblia, mas mostrou o conteúdo do
+  // dicionário"). Na mesma área não mexe: sem piscar à toa.
+  function paintReaderAreaLoading(mode) {
+    const container = document.getElementById('reader-content');
+    if (!container || !READER_WORKSPACES.has(mode)) return;
+    const foreign = {
+      bible: '.dict-entry-card, .cmt-entry-card',
+      commentary: '.verse-item, .dict-entry-card',
+      dictionary: '.verse-item, .cmt-entry-card'
+    }[mode];
+    if (!container.querySelector(foreign)) return;
+    const label = mode === 'bible'
+      ? 'Abrindo a passagem…'
+      : (mode === 'commentary' ? 'Abrindo o comentário…' : 'Abrindo o verbete…');
+    container.innerHTML = `<div class="empty-state"><p>${label}</p></div>`;
+    const scrollBox = document.getElementById('reader-scroll');
+    if (scrollBox) scrollBox.scrollTop = 0;
+  }
+
   function syncModeChrome() {
-    const ws = getCurrentWorkspace() || store.getActiveMode() || 'bible';
+    let ws = getCurrentWorkspace() || store.getActiveMode() || 'bible';
+    // Coerência barra × conteúdo (20/12/2026): se a área marcada é de
+    // leitura mas o modo do leitor (que pintou o conteúdo) é outro,
+    // a barra acompanha o modo — nunca referência/versão da Bíblia
+    // sobre verbete do Dicionário, nem o inverso. Área acoplada
+    // (Busca, Biblioteca etc.) não é afetada.
+    const mode = store.getActiveMode();
+    if (READER_WORKSPACES.has(ws) && READER_WORKSPACES.has(mode) && ws !== mode) {
+      ws = mode;
+    }
     const isBible = ws === 'bible';
     const isCmt = ws === 'commentary';
     const isDict = ws === 'dictionary';
@@ -179,5 +212,5 @@ export function createAppChrome({ getCurrentWorkspace, closeTransientUi, formatC
   }
 
 
-  return { applyVisualPrefs, showToast, updateCommentaryChrome, updateDictionaryChrome, syncModeChrome };
+  return { applyVisualPrefs, showToast, updateCommentaryChrome, updateDictionaryChrome, syncModeChrome, paintReaderAreaLoading };
 }
