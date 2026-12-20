@@ -148,7 +148,7 @@ function ensureExegesisNotesAppStyles() {
     .ena-search {
       flex: 1;
       min-width: 0;
-      height: 33px;
+      height: 44px;
       padding: 0 9px;
       border-radius: 8px;
       border: 1px solid var(--border);
@@ -192,7 +192,7 @@ function ensureExegesisNotesAppStyles() {
       white-space: nowrap;
     }
     .ena-card-snippet {
-      font-size: 11.8px;
+      font-size: 12px;
       color: var(--text-muted);
       display: -webkit-box;
       -webkit-line-clamp: 2;
@@ -201,7 +201,7 @@ function ensureExegesisNotesAppStyles() {
       line-height: 1.35;
     }
     .ena-card-meta {
-      font-size: 10.8px;
+      font-size: 12px;
       color: var(--text-muted);
       display: flex;
       justify-content: space-between;
@@ -216,7 +216,7 @@ function ensureExegesisNotesAppStyles() {
     }
     .ena-main { position: relative; }
     .ena-tool-btn {
-      min-height: 31px;
+      min-height: 36px;
       padding: 0 12px;
       border-radius: 999px;
       border: 1px solid var(--border);
@@ -275,11 +275,11 @@ function ensureExegesisNotesAppStyles() {
       font-size: 15px;
     }
     .ena-tag-hash {
-      border: 0; background: transparent; padding: 0;
+      border: 0; background: transparent; padding: 8px 2px; min-height: 36px;
       color: var(--accent); font: inherit; cursor: pointer;
     }
     .ena-tag-add {
-      border: 0; background: transparent; padding: 0;
+      border: 0; background: transparent; padding: 8px 2px; min-height: 36px;
       color: var(--accent); font: inherit; cursor: pointer;
     }
     .ena-tags-edit {
@@ -288,7 +288,7 @@ function ensureExegesisNotesAppStyles() {
     }
     .ena-tags-input {
       flex: 1 1 220px;
-      min-height: 34px;
+      min-height: 44px;
       padding: 4px 14px;
       border-radius: 999px;
       border: 1px solid var(--border);
@@ -363,7 +363,7 @@ function ensureExegesisNotesAppStyles() {
       padding: 6px 12px;
       border-top: 1px solid var(--border);
       background: var(--bg-surface);
-      font-size: 11.6px;
+      font-size: 12px;
       color: var(--text-muted);
       flex-shrink: 0;
     }
@@ -632,7 +632,7 @@ export function mountExegesisNotesApp({
     if (!editorEl || !countEl) return;
     const txt = htmlToPlainText(editorEl.innerHTML);
     const words = txt ? txt.split(/\s+/).filter(Boolean).length : 0;
-    countEl.textContent = `${words} palavra(s) • ${txt.length} car.`;
+    countEl.textContent = `${words} ${words === 1 ? 'palavra' : 'palavras'} • ${txt.length} ${txt.length === 1 ? 'caractere' : 'caracteres'}`;
   }
 
   function buildListHtml() {
@@ -968,7 +968,7 @@ export function mountExegesisNotesApp({
             active.tags = merged;
             syncFromDom();
           }
-          onToast(`${res.tags.length} etiqueta(s) sugerida(s) pelo Google Cloud Natural Language.`);
+          onToast(res.tags.length === 1 ? '1 etiqueta sugerida pelo Google Cloud Natural Language.' : `${res.tags.length} etiquetas sugeridas pelo Google Cloud Natural Language.`);
         } else {
           onToast((res && res.reason) || 'Não foi possível sugerir etiquetas.');
         }

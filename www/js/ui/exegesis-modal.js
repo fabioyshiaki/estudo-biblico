@@ -288,7 +288,7 @@ function ensureExegesisV4LayoutStyles() {
     }
     .exg-menu-item {
       width: 100%;
-      min-height: 41px;
+      min-height: 44px;
       padding: 8px 14px;
       border: 0;
       background: transparent;
@@ -311,7 +311,7 @@ function ensureExegesisV4LayoutStyles() {
       background: var(--accent-soft, rgba(39, 76, 119, 0.1));
     }
     .exg-menu-badge {
-      font-size: 11.8px;
+      font-size: 12px;
       font-weight: 700;
       color: var(--text-muted, #5a616a);
       max-width: 140px;
@@ -330,7 +330,7 @@ function ensureExegesisV4LayoutStyles() {
     }
     .exg-menu-nav-btn {
       flex: 1;
-      min-height: 34px;
+      min-height: 36px;
       padding: 0 10px;
       border-radius: 8px;
       border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
@@ -746,7 +746,6 @@ export function openExegesisModal({
       menuHostEl.innerHTML = `
         <div class="exg-menu-backdrop" id="exg-menu-bg"></div>
         <div class="exg-menu-panel" style="${getSecondaryMenuStyle()}">
-          <div class="exg-menu-sec">Notas</div>
           <button type="button" class="exg-menu-item" id="exg-notes-list"><span>Lista de notas</span></button>
           <button type="button" class="exg-menu-item" id="exg-notes-new"><span>+ Nova Nota</span></button>
         </div>
