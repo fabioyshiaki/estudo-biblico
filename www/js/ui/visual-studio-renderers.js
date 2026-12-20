@@ -566,7 +566,7 @@ export function ensureVisualStudioStyles() {
       display: flex;
       align-items: flex-end;
       gap: 4px;
-      height: 86px;
+      height: 106px;
       padding: 8px 8px 4px;
       border-radius: 10px;
       background: var(--bg-app, #f7f5f0);
