@@ -50,8 +50,8 @@ function ensurePlanStyles() {
   const st = document.createElement('style');
   st.id = STYLE_ID;
   st.textContent = `
-    .rp-check-row { display:flex; align-items:center; gap:10px;
-      padding:7px 2px; border-bottom:1px solid var(--border); }
+    .rp-check-row { display:flex; align-items:center; gap:10px; min-height:44px;
+      padding:7px 2px; box-sizing:border-box; border-bottom:1px solid var(--border); }
     .rp-check-row:last-child { border-bottom:0; }
     .rp-check-row input[type="checkbox"] { width:22px; height:22px;
       accent-color:var(--accent); flex:0 0 auto; cursor:pointer; }
@@ -197,7 +197,7 @@ export function renderReadingPlansTab(container, opts = {}) {
       concluido: 'Plano concluído'
     };
     const sub = relation === 'concluido'
-      ? `Você leu todos os ${progress.totalDays} dias. Parabéns!`
+      ? (progress.totalDays === 1 ? 'Você leu o dia do plano. Parabéns!' : `Você leu todos os ${progress.totalDays} dias. Parabéns!`)
       : relation === 'inicio'
         ? `Começa em ${formatIsoDatePt(day.date)} — Dia ${day.n} de ${progress.totalDays}.`
         : `Dia ${day.n} de ${progress.totalDays} · ${formatIsoDatePt(day.date)}`;
@@ -238,10 +238,10 @@ export function renderReadingPlansTab(container, opts = {}) {
           aria-valuemin="0" aria-valuemax="100" aria-label="Progresso do plano">
           <div class="ev-bar-fill" style="width:${p.percent}%;"></div>
         </div>
-        <strong>${p.doneDays} de ${p.totalDays} dias • ${p.percent}%</strong>
+        <strong>${p.doneDays} de ${p.totalDays} ${p.totalDays === 1 ? 'dia' : 'dias'} • ${p.percent}%</strong>
       </div>
       <p class="ev-muted" style="margin:0;">
-        ${p.doneChapters} de ${p.totalChapters} capítulos lidos ·
+        ${p.doneChapters} de ${p.totalChapters} ${p.totalChapters === 1 ? 'capítulo lido' : 'capítulos lidos'} ·
         início em ${esc(formatIsoDatePt(plan.startDate))}
         ${endDate ? `· último dia em ${esc(formatIsoDatePt(endDate))}` : ''}.
       </p>
@@ -284,7 +284,7 @@ export function renderReadingPlansTab(container, opts = {}) {
         <input type="checkbox" data-rp-day-check="${day.n}" ${done ? 'checked' : ''}
           aria-label="Marcar o Dia ${day.n} como lido">
         <span class="rp-check-label">${done ? 'Dia lido' : 'Marcar dia como lido'}</span>
-        <span class="ev-muted">${day.items.filter((it) => it.done).length}/${day.items.length} capítulo(s)</span>
+        <span class="ev-muted">${day.items.filter((it) => it.done).length}/${day.items.length} ${day.items.length === 1 ? 'capítulo' : 'capítulos'}</span>
       </label>
     </article>`;
   }
@@ -296,7 +296,7 @@ export function renderReadingPlansTab(container, opts = {}) {
       <div class="ev-grid">${shown.map((day) => dayCardHtml(plan, day)).join('')}</div>
       ${state.visibleDays < plan.days.length
         ? buildAutoLoadSentinelHtml({ id: 'rp-sentinel' })
-        : renderEndOfList(`Fim da lista — ${plan.days.length} dia(s).`)}
+        : renderEndOfList(`Fim da lista — ${plan.days.length} ${plan.days.length === 1 ? 'dia' : 'dias'}.`)}
     </section>`;
   }
 
@@ -318,7 +318,7 @@ export function renderReadingPlansTab(container, opts = {}) {
     if (f.kind === 'canonico') {
       specific = `
         <div class="ev-field"><span>Escopo</span>
-          ${chipsHtml('scope', [['all', 'Bíblia inteira'], ['at', 'Só AT'], ['nt', 'Só NT']], f.scope)}
+          ${chipsHtml('scope', [['all', 'Bíblia inteira'], ['at', 'Só Antigo Testamento'], ['nt', 'Só Novo Testamento']], f.scope)}
         </div>
         <div class="ev-field"><span>Duração</span>
           ${chipsHtml('days', [[30, '30 dias'], [90, '90 dias'], [180, '180 dias'], [365, '365 dias']], f.days)}
@@ -343,10 +343,10 @@ export function renderReadingPlansTab(container, opts = {}) {
         .map((b) => `<button type="button"
             class="ev-chip rp-book-chip${f.books.has(b.id) ? ' is-active' : ''}"
             data-rp-form-book="${b.id}" aria-pressed="${f.books.has(b.id)}"
-            title="${esc(b.name)} — ${b.chapters} capítulo(s)">${esc(b.name)}</button>`)
+            title="${esc(b.name)} — ${b.chapters} ${b.chapters === 1 ? 'capítulo' : 'capítulos'}">${esc(b.name)}</button>`)
         .join('');
       specific = `
-        <div class="ev-field"><span>Livros do plano (${f.books.size} escolhido(s))</span>
+        <div class="ev-field"><span>Livros do plano (${f.books.size} ${f.books.size === 1 ? 'escolhido' : 'escolhidos'})</span>
           <div class="ev-cat">Antigo Testamento</div>
           <div class="rp-books">${bookChips('AT')}</div>
           <div class="ev-cat">Novo Testamento</div>
@@ -398,7 +398,7 @@ export function renderReadingPlansTab(container, opts = {}) {
   function bodyHtml() {
     if (state.loadError) {
       return renderStatusBox({
-        kind: 'error', title: 'Planos de Leitura',
+        kind: 'error', title: 'Não foi possível ler os planos salvos',
         message: 'Os planos salvos neste aparelho não puderam ser lidos. '
           + 'Nada foi apagado: feche e reabra esta tela; se continuar, '
           + 'copie o detalhe abaixo.',
@@ -419,7 +419,7 @@ export function renderReadingPlansTab(container, opts = {}) {
       parts.push(renderStatusBox({
         kind: 'empty', title: 'Nenhum plano de leitura ainda',
         message: 'Crie o primeiro plano em “Criar novo plano” abaixo: '
-          + 'Bíblia inteira, AT ou NT em 30 a 365 dias; ordem cronológica '
+          + 'Bíblia inteira, Antigo ou Novo Testamento em 30 a 365 dias; ordem cronológica '
           + 'pelos eventos; livros escolhidos no seu ritmo; ou Salmos e '
           + 'Provérbios entrelaçados. O plano fica salvo neste aparelho '
           + 'e entra no backup consolidado.'
@@ -444,9 +444,9 @@ export function renderReadingPlansTab(container, opts = {}) {
     container.innerHTML = `<div class="ev-wrap" style="overflow-y:auto;max-height:100%;box-sizing:border-box;">
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Planos flexíveis, sem cobrança: marque os capítulos do dia, ouça a leitura na versão escolhida e, quando a rotina apertar, recalcule a partir de hoje.</p>
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Planos flexíveis, sem cobrança:
-          marque os capítulos do dia, ouça a leitura na versão escolhida e, quando
-          a rotina apertar, recalcule a partir de hoje.</p></details>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">O plano vive só nesta tela,
+          salvo neste aparelho e no backup consolidado. Dia não lido não vira atraso:
+          recalcular redistribui os capítulos que faltam a partir de hoje.</p></details>
       
       ${bodyHtml()}
     </div>`;
@@ -570,7 +570,7 @@ export function renderReadingPlansTab(container, opts = {}) {
       state.formOpen = false;
       state.form.title = '';
       persist();
-      state.notice = `Plano “${plan.title}” criado: ${plan.totalDays} dia(s), `
+      state.notice = `Plano “${plan.title}” criado: ${plan.totalDays} ${plan.totalDays === 1 ? 'dia' : 'dias'}, `
         + `começando em ${formatIsoDatePt(plan.startDate)}.`;
     } catch (err) {
       state.notice = String((err && err.message) || err
