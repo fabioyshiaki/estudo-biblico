@@ -215,13 +215,13 @@ export function renderPeopleNetworkTab(container, opts = {}) {
           fill="${selected ? 'var(--accent)' : 'var(--accent-soft)'}"
           stroke="var(--accent)" stroke-width="1.5"/>
         <text x="${x.toFixed(1)}" y="${(y + r + 13).toFixed(1)}" text-anchor="middle"
-          font-size="11" fill="var(--text-main)">${esc(n.label.split(' (')[0])}</text>
+          font-size="12" fill="var(--text-main)">${esc(n.label.split(' (')[0])}</text>
       </g>`;
     }).join('');
     return `<section class="ev-card">
       <div class="ev-card-head">
         <span class="ev-title">Vizinhança de ${esc(hood.person.label)}</span>
-        <span>tamanho = força do elo</span>
+        <span>${hood.neighbors.length > top.length ? `${top.length} de ${hood.neighbors.length} pessoas no grafo · ` : ''}tamanho = força do elo</span>
       </div>
       <div class="ev-row">
         <button type="button" class="ev-chip" data-pn-zoom="in">Ampliar</button>
@@ -250,9 +250,9 @@ export function renderPeopleNetworkTab(container, opts = {}) {
       </div>
       <p class="ev-muted" style="margin:0;">Relação: ${esc(neighbor.kinds.join(' · '))}.
         ${neighbor.events.length ? `Eventos: ${esc(neighbor.events.join('; '))}.` : ''}
-        Relação explícita e co-menção são fato da base; mudança de relacionamento ao longo do tempo é sua.</p>
+        A relação e os versículos vêm da base instalada; como o relacionamento mudou ao longo do tempo, quem lê é você, nos textos de cada elo.</p>
       ${neighbor.verses.length ? `<div class="ev-row">${neighbor.verses.slice(0, 18)
-        .map((v) => renderPassagePill(v[0], v[1], v[2])).join(' ')}</div>` : ''}
+        .map((v) => renderPassagePill(v[0], v[1], v[2])).join(' ')}${neighbor.verses.length > 18 ? `<span class="ev-muted">mostrando 18 de ${neighbor.verses.length} versículos em comum</span>` : ''}</div>` : ''}
       ${firstVerse && state.edgeVerseText && state.edgeVerseText.text ? `
         <div class="ev-verse"><strong>${esc(formatReference(firstVerse[0], firstVerse[1], firstVerse[2]))}</strong>
         ${esc(state.edgeVerseText.text)}</div>` : ''}
@@ -266,7 +266,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
       return renderStatusBox({ kind: 'loading', title: 'Montando a rede…', message: 'Lendo pessoas, eventos e versículos dos módulos instalados.' });
     }
     if (state.error) {
-      return renderStatusBox({ kind: 'error', title: 'Rede de Pessoas indisponível', message: state.error, copyableDetail: state.errorDetail })
+      return renderStatusBox({ kind: 'error', title: 'Não foi possível montar a rede', message: state.error, copyableDetail: state.errorDetail })
         + '<div><button type="button" class="ev-btn ghost" data-pn-retry="1">Tentar de novo</button></div>';
     }
     const hood = state.neighborhood;
@@ -317,7 +317,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
       </div>
       ${state.visible < hood.neighbors.length
         ? buildAutoLoadSentinelHtml({ id: 'pn-sentinel', text: 'Carregando mais pessoas…' })
-        : renderEndOfList()}
+        : renderEndOfList(`Fim da lista — ${plural(hood.neighbors.length, 'pessoa ligada', 'pessoas ligadas')}.`)}
       <div data-accordion-group="rede-pessoas" style="display:flex;flex-direction:column;gap:9px;">
         ${renderCollapsibleGroup({
           title: 'Eventos com esta pessoa',
@@ -350,7 +350,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
             <span aria-hidden="true">↓</span> ${esc(step.edgeFromPrevious.kinds.join(' · '))}
             ${step.edgeFromPrevious.events.length ? `· ${esc(step.edgeFromPrevious.events.join('; '))}` : ''}
             <span class="ev-row" style="margin-top:4px;">${step.edgeFromPrevious.verses.slice(0, 14)
-              .map((v) => renderPassagePill(v[0], v[1], v[2])).join(' ')}</span>
+              .map((v) => renderPassagePill(v[0], v[1], v[2])).join(' ')}${step.edgeFromPrevious.verses.length > 14 ? `<span class="ev-muted">mostrando 14 de ${step.edgeFromPrevious.verses.length} versículos deste elo</span>` : ''}</span>
           </div>` : ''}
           <section class="ev-card" style="margin:6px 0;">
             <span class="ev-cat">${esc(yearLabel(step.person))}</span>
@@ -364,7 +364,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
       return renderStatusBox({ kind: 'loading', title: 'Procurando o caminho…', message: 'Busca em largura sobre família, eventos e versículos em comum.' });
     }
     if (state.error) {
-      return renderStatusBox({ kind: 'error', title: 'Rede de Pessoas indisponível', message: state.error, copyableDetail: state.errorDetail });
+      return renderStatusBox({ kind: 'error', title: 'Não foi possível montar a rede', message: state.error, copyableDetail: state.errorDetail });
     }
     const res = state.pathResult;
     if (!res) {
@@ -387,7 +387,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
         'Alternativa de 2 elos mais forte (intermediário mais ligado aos dois)') : ''}
       <p class="ev-note">Cada elo traz os versículos que o sustentam;
         o caminho em si é organização da base.</p>
-      ${renderEndOfList()}
+      ${renderEndOfList(`Fim do caminho — ${plural(res.steps.length - 1, 'elo', 'elos')} no caminho mais curto.` )}
       ${renderSourceLicenseFooter([
         { label: 'PessoasTheographic + EventosTheographic (Theographic Bible Metadata)', license: 'CC BY-SA 4.0' }
       ])}`;
@@ -398,7 +398,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
       return renderStatusBox({ kind: 'loading', title: 'Separando homônimos…', message: 'Lendo a base de pessoas instalada.' });
     }
     if (state.error) {
-      return renderStatusBox({ kind: 'error', title: 'Rede de Pessoas indisponível', message: state.error, copyableDetail: state.errorDetail });
+      return renderStatusBox({ kind: 'error', title: 'Não foi possível montar a rede', message: state.error, copyableDetail: state.errorDetail });
     }
     const group = state.homonymGroup;
     if (!group) return '';
@@ -426,12 +426,12 @@ export function renderPeopleNetworkTab(container, opts = {}) {
             </span>
             <span class="ev-title">${esc(p.label)}</span>
             ${p.criteria.length ? `<span class="ev-muted">${esc(p.criteria.join(' · '))}</span>` : ''}
-            <span class="ev-row">${p.verses.slice(0, 6).map((v) => renderPassagePill(v[0], v[1], v[2])).join(' ')}</span>
+            <span class="ev-row">${p.verses.slice(0, 6).map((v) => renderPassagePill(v[0], v[1], v[2])).join(' ')}${p.verses.length > 6 ? `<span class="ev-muted">mostrando 6 de ${p.verses.length} versículos</span>` : ''}</span>
             <span><button type="button" class="ev-btn ghost small" data-pn-homonym-open="${p.id}">
               Abrir a rede de ${esc(p.label)}</button></span>
           </section>`).join('')}
       </div>
-      ${renderEndOfList()}
+      ${renderEndOfList(`Fim da lista — ${plural(group.length, 'pessoa', 'pessoas')} com esse nome.`)}
       ${renderSourceLicenseFooter([
         { label: 'PessoasTheographic (Theographic Bible Metadata)', license: 'CC BY-SA 4.0' }
       ])}`;
@@ -495,9 +495,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
     container.innerHTML = `<style>.pn-wrap .ev-chip{min-height:44px}.pn-wrap .ev-ref-pill{min-height:36px}</style><div class="ev-wrap pn-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Pessoas, eventos e caminhos com os versículos de cada elo.</p>
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Pessoas, eventos e caminhos com os versículos de cada elo.
-          relação explícita · mudança de relacionamento ·
-          datas aproximadas e homônimos.</p></details>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Família, eventos, lugares e versículos em comum vêm dos módulos PessoasTheographic e EventosTheographic instalados; datas são aproximadas e homônimos vêm separados pelos critérios da base, para conferir nos versículos. O caminho entre duas pessoas é calculado dos elos registrados — organização da base, não prova de encontro nem de relação direta.</p></details>
       
       ${body}
     </div>`;
