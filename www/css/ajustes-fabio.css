@@ -2274,3 +2274,15 @@ html[data-theme] body #vs-body button.vs-q-badge[data-p5-pol] {
   min-height: 36px !important;
   padding: 6px 12px !important;
 }
+
+/* Auditoria acessibilidade 20/12/2026: as regras "sem realce" das
+   etiquetas D3 (versículo selecionado/alvo de salto) usam
+   outline:none !important e apagavam também o anel de foco de teclado
+   — quem navega por teclado/leitor de tela perdia onde estava.
+   :focus-visible só aparece no teclado, nunca no toque, então a cara
+   aprovada (sem realce selecionado ou não) não muda. */
+html[data-theme] body .verse-item.is-selected button[class]:focus-visible,
+html[data-theme] body .verse-item.is-jump-target button[class]:focus-visible {
+  outline: var(--focus-ring, 2px solid var(--accent)) !important;
+  outline-offset: var(--focus-offset, 2px) !important;
+}
