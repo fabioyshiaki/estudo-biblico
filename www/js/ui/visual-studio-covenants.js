@@ -193,11 +193,10 @@ export function renderCovenantsTab(container, opts = {}) {
       <div class="ev-card-head">
         <span class="ev-cat" style="color:${entry.color};">
           ${entry.group === 'grande' ? `Grande aliança ${entry.order} de 6` : 'Outra aliança / renovação'}</span>
-        <span>${first ? ` ${refPill(first)}` : ''}</span>
       </div>
       <div class="ev-title">${esc(entry.title)}</div>
       <p class="ev-muted" style="margin:0;">
-        Classificação: ${esc(entry.classification)} 
+        Classificação: ${esc(String(entry.classification || '').replace(/\s*\((?:Modelo|Fato|Inferência)\)\s*$/, ''))}
         <br>Mediador: <strong>${esc(entry.mediator)}</strong>
         <br>Beneficiário: ${esc(entry.beneficiary)}
         <br>Sinal: ${esc(entry.sign)}</p>
@@ -299,7 +298,7 @@ export function renderCovenantsTab(container, opts = {}) {
         mediador, sinal, promessas e cumprimento, com leitura na versão escolhida.
         Referências são fato do texto; chamar uma aliança de condicional ou
         incondicional é classificação teológica.</p>
-      <p class="ev-muted">Exibindo <strong>${shown.length}</strong> de ${filtered.length} aliança(s)
+      <p class="ev-muted">Exibindo <strong>${shown.length}</strong> de ${filtered.length} ${filtered.length === 1 ? 'aliança' : 'alianças'}
         de ${COVENANTS.length} no catálogo.</p>
       ${filtered.length
         ? `<div class="cv-grid">${shown.map(entryCard).join('')}</div>`
@@ -309,7 +308,7 @@ export function renderCovenantsTab(container, opts = {}) {
         })}
       ${state.visible < filtered.length
         ? buildAutoLoadSentinelHtml({ id: 'cv-sentinel' })
-        : (filtered.length ? renderEndOfList(`Fim da lista — ${filtered.length} aliança(s).`) : '')}
+        : (filtered.length ? renderEndOfList(`Fim da lista — ${filtered.length} ${filtered.length === 1 ? 'aliança' : 'alianças'}.`) : '')}
       ${renderSourceLicenseFooter([
         { label: 'Catálogo de alianças e promessas', license: 'curadoria do aplicativo, referências conferíveis na Bíblia' },
         { label: 'Profecias ligadas', license: 'módulo Profecias instalado no aparelho, cruzamento por termo' },
