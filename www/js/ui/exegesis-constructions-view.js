@@ -24,7 +24,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -193,15 +193,9 @@ export function mountExegesisConstructionsView({
 
   function itemCard(item) {
     const verseText = verseTextFor(item);
-    const badges = [renderEvidenceBadge('Fato')];
-    if (!item.agentExpressed && item.verb.voiceKind === 'passive') {
-      badges.push(renderEvidenceBadge('Inferência'));
-    }
-    if (item.complementCandidates > 1) badges.push(renderEvidenceBadge('Modelo'));
     return `<article class="ev-card">
       <div class="ev-card-head">
         ${renderPassagePill(item.book, item.chapter, item.verse)}
-        <span>${badges.join(' ')}</span>
       </div>
       <div class="ev-verse">${verseText === null
         ? '<span class="ev-muted">Lendo o texto na versão escolhida…</span>'
@@ -233,9 +227,9 @@ export function mountExegesisConstructionsView({
       <div class="ev-row">
         <button type="button" class="ev-chip${comparing ? ' is-active' : ''}" data-cg-compare="${esc(group.key)}">
           ${comparing ? 'Na comparação' : 'Comparar esta construção'}</button>
-        <span class="ev-muted">${renderEvidenceBadge('Fato')} construção e ocorrências ·
-          ${renderEvidenceBadge('Inferência')} nuance de sentido ·
-          ${renderEvidenceBadge('Modelo')} agrupamento por complemento</span>
+        <span class="ev-muted">construção e ocorrências ·
+          nuance de sentido ·
+          agrupamento por complemento</span>
       </div>
       ${group.frequentObjects.length ? `<div class="ev-row">${group.frequentObjects.map((o) => `<span class="ev-chip">${esc(o.lemma)}${o.gloss ? ` “${esc(o.gloss)}”` : ''} · ${o.count}</span>`).join('')}</div>` : ''}
       <div>${distributionHtml(group)}</div>

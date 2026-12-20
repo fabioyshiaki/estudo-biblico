@@ -25,7 +25,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderStatusBox, renderSourceLicenseFooter,
+  renderStatusBox, renderSourceLicenseFooter,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
 import { preservedViewState } from './preserved-view-state.js';
@@ -235,7 +235,7 @@ export function renderOtHarmonyTab(container, opts = {}) {
     const onlyA = new Set(diff ? diff.onlyA.map((t) => t.term) : []);
     const onlyB = new Set(diff ? diff.onlyB.map((t) => t.term) : []);
     const diffLine = diff && (diff.termsA || diff.termsB)
-      ? `<p class="ev-muted">${renderEvidenceBadge('Modelo')} Sobreposição lexical entre os
+      ? `<p class="ev-muted">Sobreposição lexical entre os
           dois primeiros relatos: <strong>${diff.overlapPercent}%</strong> dos termos de
           conteúdo são compartilhados (${diff.shared.length} em comum ·
           ${diff.onlyA.length} só no primeiro · ${diff.onlyB.length} só no segundo).
@@ -259,7 +259,7 @@ export function renderOtHarmonyTab(container, opts = {}) {
     return `<article class="ev-card" style="border-left:4px solid ${group.color};">
       <div class="ev-card-head">
         <span class="ev-cat" style="color:${group.color};">${esc(group.label)}</span>
-        ${renderEvidenceBadge('Fato')}
+        
       </div>
       <div class="ev-title">${esc(entry.title)}</div>
       <div class="oth-refs">${refs}</div>

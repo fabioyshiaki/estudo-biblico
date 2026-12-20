@@ -26,7 +26,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -369,7 +369,7 @@ export function renderDivergenceTab(container, opts = {}) {
     return `<article class="ev-card" id="rd-verse-${item.verse}">
       <div class="ev-card-head">
         ${renderPassagePill(state.book, state.chapter, item.verse)}
-        <span>${renderEvidenceBadge('Modelo')}
+        <span>
           <span class="ev-badge">${pct === null ? 'sem par para comparar' : `divergência ${pct}%`}</span>
           <span class="ev-badge">${item.presentCount} versão(ões) com o versículo</span></span>
       </div>
@@ -418,8 +418,8 @@ export function renderDivergenceTab(container, opts = {}) {
         ${esc(formatReference(state.book, state.chapter))} em
         <strong>${state.selected.length}</strong> Bíblia(s) escolhida(s)
         ${top ? `· maior divergência no v. ${top.verse} (${Math.round(top.score * 100)}%)` : ''}
-        · ${renderEvidenceBadge('Fato')} textos das traduções ·
-        ${renderEvidenceBadge('Modelo')} índice lexical (palavras de conteúdo + comprimento).
+        · textos das traduções ·
+        índice lexical (palavras de conteúdo + comprimento).
         Divergir não é errar: método, público e época de cada tradução pesam aqui.</p>
       ${result.missing.length ? `<p class="ev-note">Sem este capítulo (não entraram na conta): ${result.missing.map(esc).join(' · ')}.</p>` : ''}
       ${chartHtml()}

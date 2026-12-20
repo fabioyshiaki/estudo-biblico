@@ -19,7 +19,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -219,10 +219,10 @@ export function renderTravelReachView(container, opts = {}) {
       resultHtml = `
         <section class="ev-card">
           <div class="ev-card-head"><span class="ev-title">${esc(origem.nome)} → ${esc(destino.nome)}</span>
-            <span>${renderEvidenceBadge('Inferência')} ${renderEvidenceBadge('Modelo')}</span></div>
+            <span></span></div>
           <div class="ev-kv"><span>Distância pelo terreno (com sinuosidade)</span>
             <span>≈ ${Math.round(r.distanceKm).toLocaleString('pt-BR')} km</span></div>
-          <div class="ev-kv"><span>Distância em linha reta ${renderEvidenceBadge('Fato')}</span>
+          <div class="ev-kv"><span>Distância em linha reta </span>
             <span>${Math.round(r.straightKm).toLocaleString('pt-BR')} km</span></div>
           <div class="ev-kv"><span>Horas de marcha calculadas</span><span>≈ ${r.hours.toFixed(0)} h</span></div>
           <div class="ev-kv"><span>Duração em faixa</span>
@@ -242,7 +242,7 @@ export function renderTravelReachView(container, opts = {}) {
           ${r.etapas.map((e) => `
             <button type="button" class="ev-card" data-tr-day="${e.dia}"
               style="cursor:pointer;${state.viagem.diaSelecionado === e.dia ? 'border-left-color:#b45309;' : ''}">
-              <span class="ev-cat">Dia ${e.dia} ${renderEvidenceBadge('Modelo')}</span>
+              <span class="ev-cat">Dia ${e.dia} </span>
               <span class="ev-title">≈ ${e.km.toFixed(0)} km</span>
               <span class="ev-muted">Parada provável a ${e.fimKm.toFixed(0)} km da origem,
                 elevação ≈ ${e.elevacaoParada === null || e.elevacaoParada === undefined ? '—' : `${e.elevacaoParada} m`}.
@@ -321,7 +321,7 @@ export function renderTravelReachView(container, opts = {}) {
       resultHtml = `
         <section class="ev-card">
           <div class="ev-card-head"><span class="ev-title">Alcance de ${esc(origem.nome)} em ${esc(tempo.rotulo)}</span>
-            <span>${renderEvidenceBadge('Modelo')}</span></div>
+            <span></span></div>
           <div class="ev-kv"><span>Transporte</span>
             <span>${esc(state.data.transportes[iso.transporte].rotulo)}${iso.comparar ? ` × ${esc(state.data.transportes[iso.comparar].rotulo)} (roxo)` : ''}</span></div>
           <div class="ev-kv"><span>Ponto mais distante alcançado</span>
@@ -338,7 +338,7 @@ export function renderTravelReachView(container, opts = {}) {
         </section>
         <section class="ev-card">
           <div class="ev-card-head"><span class="ev-title">Lugares alcançados</span>
-            <span>${renderEvidenceBadge('Modelo')}</span></div>
+            <span></span></div>
           ${r.lugaresAlcancados.length
             ? `<div class="ev-row">${r.lugaresAlcancados.map((l) => `<span class="ev-chip">${esc(l.nome)}${l.certeza === 'debatido' ? ' (debatido)' : ''}</span>`).join('')}</div>`
             : '<p class="ev-muted" style="margin:0;">Nenhum lugar conhecido dentro da faixa neste tempo.</p>'}
@@ -392,7 +392,7 @@ export function renderTravelReachView(container, opts = {}) {
               <p class="ev-intro">Quanto tempo levava, por onde o terreno deixava passar e até onde se chegava — com premissas editáveis.</p>
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Quanto tempo levava, por onde o terreno
           deixava passar e até onde se chegava — com premissas editáveis.
-          ${renderEvidenceBadge('Fato')} ${renderEvidenceBadge('Inferência')} ${renderEvidenceBadge('Modelo')}</p></details>
+          </p></details>
         ${renderComparisonBibleSelectHtml(SCOPE_KEY, { label: 'Versão das passagens' })}
       
       ${bodyHtml()}

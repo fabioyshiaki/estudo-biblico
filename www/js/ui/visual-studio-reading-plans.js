@@ -35,7 +35,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderStatusBox, renderCollapsibleGroup,
+  renderStatusBox, renderCollapsibleGroup,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -205,7 +205,6 @@ export function renderReadingPlansTab(container, opts = {}) {
     return `<section class="ev-card">
       <div class="ev-card-head">
         <span class="ev-cat">${esc(headings[relation])}</span>
-        ${plan.kind === 'cronologico' ? renderEvidenceBadge('Modelo') : ''}
       </div>
       <div class="ev-title">${esc(sub)}</div>
       <div>${day.items.map((item, idx) => itemRowHtml(plan, day, item, idx)).join('')}</div>
@@ -232,7 +231,7 @@ export function renderReadingPlansTab(container, opts = {}) {
     return `<section class="ev-card">
       <div class="ev-card-head">
         <span class="ev-title">${esc(plan.title)}</span>
-        ${renderEvidenceBadge('Fato')}
+        
       </div>
       <div class="rp-progress-line">
         <div class="ev-bar-track" role="progressbar" aria-valuenow="${p.percent}"

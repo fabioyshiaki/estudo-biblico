@@ -18,7 +18,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -210,8 +210,8 @@ export function mountExegesisManuscriptReaderView({
             Onde o fólio está danificado, o completado é reconstrução editorial.</p>`
         : ''}
       <p class="ev-muted" style="margin:0;">${esc(transcricao.nota || '')}
-        Letra visível no fólio é ${renderEvidenceBadge('Fato')};
-        letra reconstruída é ${renderEvidenceBadge('Inferência')}.</p>`;
+        Letra visível no fólio é leitura;
+        letra reconstruída é completamento editorial.</p>`;
   }
 
   function cntrHtml() {
@@ -252,7 +252,7 @@ export function mountExegesisManuscriptReaderView({
       </section>` : ''}
       <section class="ev-card">
         <div class="ev-card-head"><span class="ev-title">Fólio</span>
-          <span>${renderEvidenceBadge('Fato')} ${renderEvidenceBadge('Inferência')}</span></div>
+          <span></span></div>
         <label class="ev-field"><span>Testemunha e fólio</span>
           <select class="ev-select" data-mr-folio>
             ${(state.data.folios || []).map((f) => `<option value="${esc(f.id)}"${f.id === folio.id ? ' selected' : ''}>${esc(f.titulo)}</option>`).join('')}
@@ -286,8 +286,8 @@ export function mountExegesisManuscriptReaderView({
           summary: 'sinais e abreviações',
           bodyHtml: `<p class="ev-muted" style="margin:0;">Sem espaços nem pontuação moderna;
             <em>nomina sacra</em> abreviados com traço por cima; letras danificadas ou
-            supridas pelo editor são reconstrução, não leitura — por isso o selo
-            Inferência. No modo treino, tente ler cada linha antes de revelar.</p>`
+            supridas pelo editor são reconstrução, não leitura do fólio.
+            No modo treino, tente ler cada linha antes de revelar.</p>`
         })}
       </div>
       ${renderEndOfList()}
@@ -305,7 +305,7 @@ export function mountExegesisManuscriptReaderView({
               <p class="ev-intro">O fólio original ao lado da transcrição, camada a camada.</p>
         <p class="ev-muted" style="margin:0;">Passagem atual: ${renderPassagePill(state.book, state.chapter, state.verse)}</p>
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Como usar: escolha a testemunha, alterne entre imagem limpa, transcrição diplomática, texto expandido e tradução, e use o modo treino para ler linha a linha antes de revelar.
-          ${renderEvidenceBadge('Fato')} letra visível no fólio · ${renderEvidenceBadge('Inferência')} letra reconstruída.</p></details>
+          letra visível no fólio · letra reconstruída.</p></details>
         ${renderComparisonBibleSelectHtml(SCOPE_KEY, { label: 'Versão da camada de tradução' })}
       
       ${bodyHtml()}

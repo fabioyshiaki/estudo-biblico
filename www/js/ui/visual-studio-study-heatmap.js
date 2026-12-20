@@ -36,7 +36,7 @@ import { RICH_STUDIES_KEY } from './word-editor/word-io.js';
 import { renderUiIcon } from './ui-icons.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderStatusBox, renderSourceLicenseFooter,
+  renderStatusBox, renderSourceLicenseFooter,
   renderPassagePill, bindPassagePills, renderEndOfList,
   captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -515,7 +515,7 @@ export function renderStudyHeatmapTab(container, opts = {}) {
         })
         : '');
     const summary = `<p class="ev-muted" style="margin:0;">
-      ${renderEvidenceBadge('Fato')} contagem exata dos seus registros salvos neste aparelho:
+      contagem exata dos seus registros salvos neste aparelho:
       <strong>${state.totals.note}</strong> nota(s) · <strong>${state.totals.mark}</strong> marcação(ões) ·
       <strong>${state.totals.study}</strong> estudo(s) · <strong>${state.totals.board}</strong> prancha(s).
       Neste filtro, <strong>${booksWithStudy}</strong> de 66 livros têm estudo.

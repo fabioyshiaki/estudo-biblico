@@ -19,7 +19,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -178,12 +178,10 @@ export function renderTempleTab(container, opts = {}) {
     if (!layer) return '';
     const el = layer.elementos.find((e) => e.id === state.selectedElement);
     if (!el) return '';
-    const badge = el.reconstruido ? 'Inferência' : 'Fato';
     return `
       <section class="ev-card" style="margin:10px 0 6px;">
         <div class="ev-card-head">
           <span class="ev-title">${esc(el.nome)}</span>
-          <span>${renderEvidenceBadge(badge)} ${renderEvidenceBadge('Modelo')}</span>
         </div>
         <p class="ev-muted" style="margin:0;">Camada: ${esc(layer.nome)} (${esc(layer.periodo)}).</p>
         <div class="ev-kv"><span>Dimensões</span><span>${esc(el.dimensoes)}</span></div>
@@ -210,7 +208,7 @@ export function renderTempleTab(container, opts = {}) {
       <p class="ev-note">Sobreponha <strong>Salomão, Herodes e plataforma atual</strong> na mesma escala
         e ajuste a transparência de cada camada. A visão de <strong>Ezequiel é separada</strong>:
         ao ligá-la, as históricas apagam — visão profética não se funde com construção histórica.
-        ${renderEvidenceBadge('Fato')} ${renderEvidenceBadge('Inferência')} ${renderEvidenceBadge('Modelo')}</p>
+        </p>
       <section class="ev-card">
         <div class="ev-card-head"><span class="ev-title">Planta em camadas</span></div>
         <div class="ev-row" style="margin-bottom:8px;">
@@ -284,7 +282,7 @@ export function renderTempleTab(container, opts = {}) {
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Salomão, Pós-Exílio, Herodes e plataforma atual na mesma escala; Ezequiel separado.</p>
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Salomão, Pós-Exílio, Herodes e plataforma atual
-          na mesma escala; Ezequiel separado. ${renderEvidenceBadge('Modelo')} côvado ajustável.</p></details>
+          na mesma escala; Ezequiel separado. côvado ajustável.</p></details>
       
       ${bodyHtml()}
     </div>`;

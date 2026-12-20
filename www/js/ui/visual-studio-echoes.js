@@ -21,7 +21,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderStatusBox, renderSourceLicenseFooter,
+  renderStatusBox, renderSourceLicenseFooter,
   renderPassagePill, bindPassagePills, renderEndOfList,
   captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -197,7 +197,7 @@ export function renderEchoesTab(container, opts = {}) {
     return `<article class="ev-card">
       <div class="ev-card-head">
         ${renderPassagePill(item.book, item.chapter, item.verse)}
-        <span>${renderEvidenceBadge('Modelo')}
+        <span>
           <span class="ev-badge">escore ${item.score.toFixed(2)}</span>
           ${item.inXrefs
             ? '<span class="ev-badge">Já nas Refs.</span>'
@@ -208,7 +208,7 @@ export function renderEchoesTab(container, opts = {}) {
         : verseText
           ? `“${esc(verseText)}” <span class="ev-muted">(${esc(state.comparisonLabel || 'versão escolhida')})</span>`
           : '<span class="ev-muted">Sem texto deste versículo na versão escolhida.</span>'}</div>
-      <div class="ev-muted">${renderEvidenceBadge('Fato')} lemas raros compartilhados:
+      <div class="ev-muted">lemas raros compartilhados:
         ${item.shared.map((l) => `<strong>${esc(l.lemma)}</strong>${l.translit ? ` (${esc(l.translit)})` : ''}${l.strong ? ` ${esc(l.strong)}` : ''} — ${l.total} vez(es) no testamento, em ${l.verseTotal} versículo(s)${l.gloss ? ` · “${esc(l.gloss)}”` : ''}`).join('<br>')}
       </div>
     </article>`;
@@ -267,9 +267,9 @@ export function renderEchoesTab(container, opts = {}) {
     const summary = `${originLine}
       <p class="ev-muted"><strong>${items.length}</strong> candidato(s) neste filtro
         ${result.truncated ? `(de ${result.totalCandidates}; mostrando os ${result.items.length} de maior escore)` : ''}
-        · ${renderEvidenceBadge('Fato')} lemas e frequências ·
-        ${renderEvidenceBadge('Modelo')} escore TF-IDF ·
-        ${renderEvidenceBadge('Inferência')} alusão/dependência literária.
+        · lemas e frequências ·
+        escore TF-IDF ·
+        alusão/dependência literária.
         ${result.xrefAvailable ? '' : 'Sem referências cruzadas lidas para este versículo: o selo "Eco descoberto" pode incluir pares já conhecidos.'}</p>
       <p class="ev-note">Coincidência lexical sugere eco ou vocabulário comum do tema —
         não prova que um autor leu o outro. Confira contexto, gênero e cronologia antes de chamar de alusão.</p>`;

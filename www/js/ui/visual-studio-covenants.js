@@ -22,7 +22,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderStatusBox, renderSourceLicenseFooter,
+  renderStatusBox, renderSourceLicenseFooter,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
 import { preservedViewState } from './preserved-view-state.js';
@@ -174,7 +174,7 @@ export function renderCovenantsTab(container, opts = {}) {
     if (!matches.length) {
       return '<p class="ev-muted">Nenhuma profecia do módulo casou com os termos desta aliança.</p>';
     }
-    return `<p class="cv-note">Cruzamento por termo ${renderEvidenceBadge('Modelo')} — confira cada referência.</p>
+    return `<p class="cv-note">Cruzamento por termo — confira cada referência.</p>
       <ul class="cv-list">${matches.map((m) => `<li><strong>${esc(m.refLabel)}</strong>${m.prophet ? ` · ${esc(m.prophet)}` : ''}${m.status ? ` · ${esc(m.status)}` : ''}<br>${esc(m.desc)}</li>`).join('')}</ul>`;
   }
 
@@ -193,11 +193,11 @@ export function renderCovenantsTab(container, opts = {}) {
       <div class="ev-card-head">
         <span class="ev-cat" style="color:${entry.color};">
           ${entry.group === 'grande' ? `Grande aliança ${entry.order} de 6` : 'Outra aliança / renovação'}</span>
-        <span>${renderEvidenceBadge('Fato')}${first ? ` ${refPill(first)}` : ''}</span>
+        <span>${first ? ` ${refPill(first)}` : ''}</span>
       </div>
       <div class="ev-title">${esc(entry.title)}</div>
       <p class="ev-muted" style="margin:0;">
-        Classificação: ${esc(entry.classification)} ${renderEvidenceBadge('Modelo')}
+        Classificação: ${esc(entry.classification)} 
         <br>Mediador: <strong>${esc(entry.mediator)}</strong>
         <br>Beneficiário: ${esc(entry.beneficiary)}
         <br>Sinal: ${esc(entry.sign)}</p>
@@ -298,7 +298,7 @@ export function renderCovenantsTab(container, opts = {}) {
       <p class="ev-intro">A progressão das alianças, da promessa no jardim à Nova Aliança —
         mediador, sinal, promessas e cumprimento, com leitura na versão escolhida.
         Referências são fato do texto; chamar uma aliança de condicional ou
-        incondicional é classificação teológica (Modelo).</p>
+        incondicional é classificação teológica.</p>
       <p class="ev-muted">Exibindo <strong>${shown.length}</strong> de ${filtered.length} aliança(s)
         de ${COVENANTS.length} no catálogo.</p>
       ${filtered.length

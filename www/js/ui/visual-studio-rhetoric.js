@@ -23,7 +23,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -251,7 +251,7 @@ export function renderRhetoricTab(container, opts = {}) {
           ${arcs}${blocks}
         </svg>
       </div>
-      <p class="ev-muted" style="margin:4px 0 0;">Toque num bloco para destacar o par e ver os dois trechos abaixo. O percentual no bloco é o escore do par (Modelo).</p>`;
+      <p class="ev-muted" style="margin:4px 0 0;">Toque num bloco para destacar o par e ver os dois trechos abaixo. O percentual no bloco é o escore do par.</p>`;
   }
 
   function bodyHtml() {
@@ -303,10 +303,10 @@ export function renderRhetoricTab(container, opts = {}) {
       <section class="ev-card">
         <div class="ev-card-head">
           <span class="ev-title">${esc(result.rangeLabel)}</span>
-          <span>${renderEvidenceBadge('Modelo')}</span>
+          <span></span>
         </div>
         <p class="ev-muted" style="margin:0;">${result.units.length} unidade(s) (${state.unitMode === 'blocos' ? 'blocos por fórmula de fechamento, quando houver' : 'versículo a versículo'}).
-        Estrutura detectada é hipótese de leitura com escore — não fato. ${renderEvidenceBadge('Inferência')} intenção do autor continua sendo juízo seu.</p>
+        Estrutura detectada é hipótese de leitura com escore — não fato. A intenção do autor continua sendo juízo seu.</p>
         ${result.structures.length ? `
           <div class="ev-row" style="margin-top:8px;" role="group" aria-label="Estruturas defensáveis encontradas">
             ${result.structures.map((s) => `
@@ -320,14 +320,14 @@ export function renderRhetoricTab(container, opts = {}) {
         <section class="ev-card" style="border-left-color:var(--accent);">
           <div class="ev-card-head">
             <span class="ev-title">${esc(structure.label)}</span>
-            <span>${renderEvidenceBadge('Modelo')} escore ${structure.score}%</span>
+            <span>escore ${structure.score}%</span>
           </div>
           <p class="ev-muted" style="margin:0;">${esc(structure.note)}
           ${structure.unpaired.length ? ` Fora do pareamento: ${structure.unpaired.map((i) => esc(result.units[i].label)).join(', ')}.` : ''}</p>
           ${structure.pairs.map((pair) => `
             <div class="ev-kv">
               <span>${esc(result.units[pair.a].label)} × ${esc(result.units[pair.b].label)} (${pair.score}%)</span>
-              <span>${renderEvidenceBadge('Fato')} ${pair.shared.length ? esc(pair.shared.join(' · ')) : 'sem lema de conteúdo em comum'}</span>
+              <span>${pair.shared.length ? esc(pair.shared.join(' · ')) : 'sem lema de conteúdo em comum'}</span>
             </div>`).join('')}
         </section>` : ''}
       ${selectedPair ? `
@@ -335,9 +335,9 @@ export function renderRhetoricTab(container, opts = {}) {
           ${unitTextHtml(result.units[selectedPair.a])}
           ${unitTextHtml(result.units[selectedPair.b])}
         </div>
-        <p class="ev-muted" style="margin:0;">Repetições que sustentam o par ${renderEvidenceBadge('Fato')}:
+        <p class="ev-muted" style="margin:0;">Repetições que sustentam o par :
           ${selectedPair.shared.length ? esc(selectedPair.shared.join(' · ')) : 'nenhum lema de conteúdo em comum — o pareamento aqui é só posicional.'}
-          Escore do par ${renderEvidenceBadge('Modelo')}: ${selectedPair.score}%.</p>` : ''}
+          Escore do par : ${selectedPair.score}%.</p>` : ''}
       <div data-accordion-group="estrutura-retorica" style="display:flex;flex-direction:column;gap:9px;">
         ${renderCollapsibleGroup({
           title: 'Fórmulas refrão do trecho',
@@ -352,7 +352,7 @@ export function renderRhetoricTab(container, opts = {}) {
         ${renderCollapsibleGroup({
           title: 'Como o escore é calculado',
           summary: 'método transparente',
-          bodyHtml: `<p class="ev-muted" style="margin:0;">Cada par pontua pela sobreposição de lemas de conteúdo entre as unidades, com peso maior para lema raro no trecho e crédito parcial para esqueleto consonantal próximo (ex.: אוֹר ~ מָאוֹר). Lemas de função e da fórmula narrativa («disse Deus», «houve tarde e manhã») não provam pareamento — eles aparecem como fórmula refrão. O escore da estrutura é a média dos pares. ${renderEvidenceBadge('Modelo')} sempre: estrutura detectada é hipótese visual para testar, nunca fato nem prova de intenção.</p>`
+          bodyHtml: `<p class="ev-muted" style="margin:0;">Cada par pontua pela sobreposição de lemas de conteúdo entre as unidades, com peso maior para lema raro no trecho e crédito parcial para esqueleto consonantal próximo (ex.: אוֹר ~ מָאוֹר). Lemas de função e da fórmula narrativa («disse Deus», «houve tarde e manhã») não provam pareamento — eles aparecem como fórmula refrão. O escore da estrutura é a média dos pares. Sempre: estrutura detectada é hipótese visual para testar, nunca fato nem prova de intenção.</p>`
         })}
       </div>
       ${renderEndOfList()}
@@ -374,8 +374,8 @@ export function renderRhetoricTab(container, opts = {}) {
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Quiasmo, paralelismo, inclusio e fórmulas refrão em qualquer perícope.</p>
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Quiasmo, paralelismo, inclusio e fórmulas refrão em qualquer perícope.
-          ${renderEvidenceBadge('Fato')} repetições · ${renderEvidenceBadge('Modelo')} estrutura e escore ·
-          ${renderEvidenceBadge('Inferência')} intenção do autor.</p></details>
+          repetições · estrutura e escore ·
+          intenção do autor.</p></details>
       
       ${bodyHtml()}
     </div>`;

@@ -21,7 +21,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -98,7 +98,7 @@ export function renderAgricultureTab(container, opts = {}) {
     return `<section class="ev-card">
       <div class="ev-card-head">
         <span class="ev-title">Roda do ano — ${esc(reg.nome)}</span>
-        <span>${renderEvidenceBadge('Modelo')} cor = chuva média</span>
+        <span>cor = chuva média</span>
       </div>
       <svg viewBox="0 0 520 520" role="img" aria-label="Roda de 12 meses com nível de chuva"
         style="width:min(100%,520px);height:auto;display:block;margin:0 auto;">
@@ -113,7 +113,7 @@ export function renderAgricultureTab(container, opts = {}) {
           <span class="ev-muted"><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${RAIN_COLORS[i]};vertical-align:-1px;"></span> ${esc(label)}</span>`).join('')}
       </div>
       <p class="ev-muted" style="margin:0;">Toque num mês da roda. Nível de chuva é média climática
-        moderna da região em faixa qualitativa (${renderEvidenceBadge('Modelo')}), não medição antiga.</p>
+        moderna da região em faixa qualitativa, não medição antiga.</p>
     </section>`;
   }
 
@@ -126,7 +126,7 @@ export function renderAgricultureTab(container, opts = {}) {
     return `<section class="ev-card" style="margin:10px 0 6px;">
       <div class="ev-card-head">
         <span class="ev-title">${esc(data.meses[state.month - 1])} na ${esc(reg.nome)}</span>
-        <span>${renderEvidenceBadge('Fato')} ciclo geral</span>
+        <span>ciclo geral</span>
       </div>
       <div class="ev-kv"><span>Chuva</span><span>${esc(data.chuvaLegenda[reg.chuva[state.month - 1]] || '')}</span></div>
       <div class="ev-kv"><span>Plantio</span><span>${cycle.plantio && cycle.plantio.length ? esc(cycle.plantio.join(', ')) : '—'}</span></div>
@@ -143,7 +143,7 @@ export function renderAgricultureTab(container, opts = {}) {
     return `<section class="ev-card" style="margin:10px 0 6px;border-left-color:#1e9e3a;">
       <div class="ev-card-head">
         <span class="ev-title">${esc(crop.nome)}</span>
-        <span>${renderEvidenceBadge('Fato')} ciclo documentado</span>
+        <span>ciclo documentado</span>
       </div>
       <p class="ev-muted" style="margin:0;">${esc(crop.descricao)}</p>
       <div class="ev-kv"><span>Solo</span><span>${esc(crop.solo)}</span></div>
@@ -175,7 +175,7 @@ export function renderAgricultureTab(container, opts = {}) {
       <section class="ev-card">
         <div class="ev-card-head">
           <span class="ev-title">Culturas</span>
-          <span>${renderEvidenceBadge('Fato')}</span>
+          <span></span>
         </div>
         <p class="ev-muted" style="margin:0;">Toque numa cultura para a ficha completa com passagens na versão escolhida.</p>
         <div class="ev-row">
@@ -190,8 +190,8 @@ export function renderAgricultureTab(container, opts = {}) {
           title: data.semeador.titulo,
           summary: 'Mc 4 no solo real',
           bodyHtml: `<p class="ev-muted" style="margin:0;">${esc(data.semeador.texto)}
-            Aplicar a média regional ao episódio é ${renderEvidenceBadge('Modelo')};
-            o solo fino sobre calcário das Terras Altas é ${renderEvidenceBadge('Fato')} geográfico.</p>
+            Aplicar a média regional ao episódio é estimativa;
+            o solo fino sobre calcário das Terras Altas é fato geográfico.</p>
             <div class="ev-row">${data.semeador.passagens.map(([b, c, v]) => renderPassagePill(b, c, v)).join(' ')}</div>`
         })}
         ${renderCollapsibleGroup({
@@ -254,8 +254,8 @@ export function renderAgricultureTab(container, opts = {}) {
         <p class="ev-intro">A roda do ano produtivo: chuvas iniciais e tardias, plantio, colheita, armazenamento e festas.</p>
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">A roda do ano produtivo: chuvas iniciais e tardias,
           plantio, colheita, armazenamento e festas.
-          ${renderEvidenceBadge('Fato')} ciclos documentados ·
-          ${renderEvidenceBadge('Modelo')} médias regionais.</p></details>
+          ciclos documentados ·
+          médias regionais.</p></details>
       
       ${bodyHtml()}
       ${crossLinksHtml()}

@@ -26,7 +26,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -151,21 +151,21 @@ export function renderArgumentMapTab(container, opts = {}) {
     return `<section class="ev-card" style="border-left-color:${role.color};margin:10px 0 6px;">
       <div class="ev-card-head">
         ${renderPassagePill(block.book, block.chapterStart, block.verseStart, block.label)}
-        <span>${renderEvidenceBadge('Modelo')} ${esc(role.label)}${block.edited ? ' (editado por você)' : ''}</span>
+        <span>${esc(role.label)}${block.edited ? ' (editado por você)' : ''}</span>
       </div>
       <div class="ev-title">${esc(block.title || 'Sem título')}</div>
       <p class="ev-muted" style="margin:0;">Papel automático: ${esc(ARGUMENT_ROLES[block.autoRole].label)} — ${esc(block.roleReason)}.
-      ${renderEvidenceBadge('Inferência')} a estratégia do bloco é leitura sua; o mapa só organiza a evidência.</p>
+      a estratégia do bloco é leitura sua; o mapa só organiza a evidência.</p>
       ${keyVerses}
-      <div class="ev-kv"><span>Conectivos principais ${renderEvidenceBadge('Fato')}</span>
+      <div class="ev-kv"><span>Conectivos principais </span>
         <span>${block.evidence.connectives.length
           ? esc(block.evidence.connectives.slice(0, 5).map((c) => `${c.lemma} (${c.functionLabel})`).join(' · '))
           : 'nenhum detectado na abertura'}</span></div>
-      <div class="ev-kv"><span>Perguntas retóricas ${renderEvidenceBadge('Fato')}</span>
+      <div class="ev-kv"><span>Perguntas retóricas </span>
         <span>${block.evidence.questions.length
           ? esc(block.evidence.questions.map((q) => q.refPt).join(', '))
           : 'nenhuma detectada na abertura'}</span></div>
-      <div class="ev-kv"><span>Citações do AT (refs. cruzadas) ${renderEvidenceBadge('Fato')}</span>
+      <div class="ev-kv"><span>Citações do AT (refs. cruzadas) </span>
         <span>${block.evidence.atCitations.length
           ? block.evidence.atCitations.map((c) => renderPassagePill(c.book, c.chapter, c.verse)).join(' ')
           : 'nenhuma no versículo de abertura'}</span></div>
@@ -222,7 +222,7 @@ export function renderArgumentMapTab(container, opts = {}) {
       <section class="ev-card">
         <div class="ev-card-head">
           <span class="ev-title">Mapa de Argumento — ${esc(result.bookName)}</span>
-          <span>${renderEvidenceBadge('Modelo')}</span>
+          <span></span>
         </div>
         <p class="ev-muted" style="margin:0;">${result.blocks.length} bloco(s) no nível ${esc(LEVELS.find(([id]) => id === state.level)[1])}:
         ${Object.entries(counts).map(([role, n]) => `${esc(ARGUMENT_ROLES[role].label)} ${n}`).join(' · ')}.
@@ -256,7 +256,7 @@ export function renderArgumentMapTab(container, opts = {}) {
         ${renderCollapsibleGroup({
           title: 'Como os papéis são classificados',
           summary: 'método transparente',
-          bodyHtml: `<p class="ev-muted" style="margin:0;">Pergunta retórica na abertura vira <strong>Objeção</strong> e o bloco seguinte, <strong>Resposta</strong>; abertura com conectivo de conclusão vira <strong>Conclusão</strong>; imperativos na abertura sugerem <strong>Aplicação</strong>; bloco inicial sustentado por γάρ/כִּי sugere <strong>Tese</strong>; o resto é <strong>Fundamento</strong> (desenvolvimento). Tudo isso é ${renderEvidenceBadge('Modelo')} — régua de organização para estudo e ensino, nunca afirmação sobre a intenção do autor (${renderEvidenceBadge('Inferência')}). Conectivos, perguntas e citações listados são ${renderEvidenceBadge('Fato')} das fontes instaladas. Quando a classificação errar, edite o bloco: sua edição prevalece e fica salva.</p>`
+          bodyHtml: `<p class="ev-muted" style="margin:0;">Pergunta retórica na abertura vira <strong>Objeção</strong> e o bloco seguinte, <strong>Resposta</strong>; abertura com conectivo de conclusão vira <strong>Conclusão</strong>; imperativos na abertura sugerem <strong>Aplicação</strong>; bloco inicial sustentado por γάρ/כִּי sugere <strong>Tese</strong>; o resto é <strong>Fundamento</strong> (desenvolvimento). Tudo isso é régua de organização para estudo e ensino, nunca afirmação sobre a intenção do autor. Conectivos, perguntas e citações listados vêm das fontes instaladas. Quando a classificação errar, edite o bloco: sua edição prevalece e fica salva.</p>`
         })}
       </div>
       ${renderSourceLicenseFooter([
@@ -274,8 +274,8 @@ export function renderArgumentMapTab(container, opts = {}) {
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Progressão do livro em blocos com a evidência de cada um.</p>
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Progressão do livro em blocos com a evidência de cada um.
-          ${renderEvidenceBadge('Fato')} conectivos/perguntas/citações · ${renderEvidenceBadge('Modelo')} divisão e papel ·
-          ${renderEvidenceBadge('Inferência')} estratégia argumentativa.</p></details>
+          conectivos/perguntas/citações · divisão e papel ·
+          estratégia argumentativa.</p></details>
       
       ${bodyHtml()}
     </div>`;

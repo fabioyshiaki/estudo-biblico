@@ -22,7 +22,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -247,18 +247,12 @@ export function renderSyntaxSearchTab(container, opts = {}) {
   function itemCard(item) {
     const verseText = verseTextFor(item);
     const terms = [state.verb, state.object];
-    const badges = [renderEvidenceBadge('Fato')];
-    if (!item.agentExpressed && item.verb.voiceKind === 'passive') {
-      badges.push(renderEvidenceBadge('Inferência'));
-    }
-    if (item.complementCandidates > 1) badges.push(renderEvidenceBadge('Modelo'));
     const objectLine = item.object
       ? `${item.prep ? `${esc(item.prep.surface)} (${esc(item.prep.lemma)}) + ` : ''}<strong>${esc(item.object.surface)}</strong> · ${esc(item.object.lemma)}${item.object.strong ? ` · ${esc(item.object.strong)}` : ''}${item.object.casePt ? ` · ${esc(item.object.casePt)}` : ''}${item.object.gloss ? ` · “${esc(item.object.gloss)}”` : ''}`
       : 'sem complemento expresso neste versículo';
     return `<article class="ev-card">
       <div class="ev-card-head">
         ${renderPassagePill(item.book, item.chapter, item.verse)}
-        <span>${badges.join(' ')}</span>
       </div>
       <div class="ev-verse">${verseText === null
         ? '<span class="ev-muted">Lendo o texto na versão escolhida…</span>'
@@ -287,9 +281,9 @@ export function renderSyntaxSearchTab(container, opts = {}) {
       ? `<div class="ev-row">${group.frequentObjects.map((o) => `<span class="ev-chip">${esc(o.lemma)}${o.gloss ? ` “${esc(o.gloss)}”` : ''} · ${o.count}</span>`).join('')}</div>`
       : '';
     const body = `
-      <div class="ev-muted">${renderEvidenceBadge('Fato')} construção e ocorrências na base do Texto Original.
+      <div class="ev-muted">construção e ocorrências na base do Texto Original.
         ${group.items.some((i) => !i.agentExpressed && i.verb.voiceKind === 'passive')
-          ? `${renderEvidenceBadge('Inferência')} agente oculto: a passiva não nomeia quem age — chamar de “passivo divino” é interpretação, não dado do texto.`
+          ? `agente oculto: a passiva não nomeia quem age — chamar de “passivo divino” é interpretação, não dado do texto.`
           : ''}</div>
       ${objects}
       <div>${distribution}</div>
@@ -374,8 +368,8 @@ export function renderSyntaxSearchTab(container, opts = {}) {
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Ação + objeto + voz + agente, agrupado pela construção real do Texto Original.</p>
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Ação + objeto + voz + agente, agrupado pela construção real do Texto Original.
-          ${renderEvidenceBadge('Fato')} forma e ocorrências · ${renderEvidenceBadge('Inferência')} agente oculto ·
-          ${renderEvidenceBadge('Modelo')} complemento escolhido entre candidatos.</p></details>
+          forma e ocorrências · agente oculto ·
+          complemento escolhido entre candidatos.</p></details>
       
       ${bodyHtml()}
     </div>`;

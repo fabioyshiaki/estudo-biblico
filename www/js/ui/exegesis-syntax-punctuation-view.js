@@ -26,7 +26,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -217,9 +217,9 @@ export function mountExegesisSyntaxPunctuationView({
     return `<article class="ev-card" style="border-left-color:var(--accent);">
       <div class="ev-card-head">
         <span class="ev-title">${esc(option.label)}</span>
-        <span>${renderEvidenceBadge('Modelo')}</span>
+        <span></span>
       </div>
-      <p class="ev-muted" style="margin:0;">${renderEvidenceBadge('Fato')} Origem: ${esc(option.origin)}</p>
+      <p class="ev-muted" style="margin:0;">Origem: ${esc(option.origin)}</p>
       ${depthLegendHtml()}
       <div>${treeHtml}</div>
       ${option.segmentPt ? `<div class="ev-verse"><strong>Tradução resultante:</strong> ${esc(option.segmentPt)}</div>` : ''}
@@ -262,7 +262,7 @@ export function mountExegesisSyntaxPunctuationView({
     const variantsBody = `
       ${result.collations.length ? result.collations.map((col) => `
         <article class="ev-card">
-          <div class="ev-card-head"><span class="ev-title">${esc(col.title)}</span>${renderEvidenceBadge('Fato')}</div>
+          <div class="ev-card-head"><span class="ev-title">${esc(col.title)}</span></div>
           ${col.summaryDisplay ? `<p class="ev-muted" style="margin:0;">${esc(col.summaryDisplay)}</p>` : ''}
           ${(col.witnesses || []).map((w) => `
             <div class="ev-kv"><span>${esc(w.labelPt || w.code)}</span><span>${esc(w.readingText || '—')}</span></div>`).join('')}
@@ -284,7 +284,7 @@ export function mountExegesisSyntaxPunctuationView({
       <section class="ev-card">
         <div class="ev-card-head">
           ${renderPassagePill(result.book, result.chapter, result.verse)}
-          <span>${renderEvidenceBadge('Fato')}</span>
+          <span></span>
         </div>
         ${result.classic ? `<div class="ev-title">${esc(result.classic.title)}</div>
           <p class="ev-muted" style="margin:0;">${esc(result.classic.note)}</p>` : ''}
@@ -321,7 +321,7 @@ export function mountExegesisSyntaxPunctuationView({
         ${renderCollapsibleGroup({
           title: 'Como ler esta tela',
           summary: 'origem, árvore e tradução',
-          bodyHtml: `<p class="ev-muted" style="margin:0;">${renderEvidenceBadge('Fato')} é a origem declarada da pontuação ou a leitura registrada numa testemunha. ${renderEvidenceBadge('Modelo')} é a árvore redesenhada a partir dessa segmentação — um desenho de análise, não um dado do manuscrito. ${renderEvidenceBadge('Inferência')} é a consequência interpretativa de cada leitura, que continua sendo juízo do leitor. A tradução resultante do caso clássico mostra o sentido da segmentação; o texto da sua Bíblia é o da versão de comparação escolhida, no cartão da leitura atual.</p>`
+          bodyHtml: `<p class="ev-muted" style="margin:0;">A origem é a declarada da pontuação ou a leitura registrada numa testemunha. A árvore é redesenhada a partir dessa segmentação — um desenho de análise, não um dado do manuscrito. A consequência interpretativa de cada leitura continua sendo juízo do leitor. A tradução resultante do caso clássico mostra o sentido da segmentação; o texto da sua Bíblia é o da versão de comparação escolhida, no cartão da leitura atual.</p>`
         })}
       </div>
       ${renderEndOfList()}
@@ -341,8 +341,8 @@ export function mountExegesisSyntaxPunctuationView({
               ${controlsHtml()}
         <p class="ev-intro">Pontuações e variantes que mudam a leitura e a árvore do versículo.</p>
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Como usar: escolha uma opção de pontuação e, se quiser, compare com outra lado a lado.
-          ${renderEvidenceBadge('Fato')} origem da pontuação · ${renderEvidenceBadge('Modelo')} árvore redesenhada ·
-          ${renderEvidenceBadge('Inferência')} consequência da leitura.</p></details>
+          origem da pontuação · árvore redesenhada ·
+          consequência da leitura.</p></details>
       
       ${bodyHtml()}
     </div>`;

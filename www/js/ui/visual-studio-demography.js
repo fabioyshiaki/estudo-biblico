@@ -21,7 +21,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -106,12 +106,12 @@ export function renderDemographyTab(container, opts = {}) {
     return `
       <p class="ev-note"><strong>Nunca número único:</strong> toda estimativa aqui é faixa larga
         (mínimo–médio–máximo). Área e densidade são premissas editáveis abaixo;
-        mudar a premissa muda a faixa na hora. ${renderEvidenceBadge('Modelo')}</p>
+        mudar a premissa muda a faixa na hora. </p>
       ${estimates.map(({ period, estimate }) => `
         <section class="ev-card" style="margin:10px 0 6px;">
           <div class="ev-card-head">
             <span class="ev-title">${esc(current.nome)} — ${esc(period.rotulo)}</span>
-            <span>${renderEvidenceBadge('Modelo')}</span>
+            <span></span>
           </div>
           <p class="ev-muted" style="margin:0;">Área construída estimada:
             ${Math.round(period.areaMinHa * state.areaScale / 100)}–${Math.round(period.areaMaxHa * state.areaScale / 100)} ha.
@@ -201,7 +201,7 @@ export function renderDemographyTab(container, opts = {}) {
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Quantas pessoas cabiam nesta cidade — sempre em faixa, com as premissas à vista e editáveis.</p>
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Quantas pessoas cabiam nesta cidade — sempre em faixa,
-          com as premissas à vista e editáveis. ${renderEvidenceBadge('Modelo')} método, faixa e incerteza.</p></details>
+          com as premissas à vista e editáveis. método, faixa e incerteza.</p></details>
       
       ${bodyHtml()}
     </div>`;

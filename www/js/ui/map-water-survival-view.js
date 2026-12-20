@@ -13,7 +13,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -133,7 +133,7 @@ export function renderWaterSurvivalView(container, opts = {}) {
       ${selected ? `
       <section class="ev-card">
         <div class="ev-card-head"><span class="ev-title">${esc(selected.nome)}</span>
-          <span>${renderEvidenceBadge('Fato')} ${renderEvidenceBadge('Inferência')}</span></div>
+          <span></span></div>
         <div class="ev-kv"><span>Tipo</span><span>${esc(selected.tipo)}</span></div>
         <div class="ev-kv"><span>Posição</span>
           <span>${selected.dentroMuralhas ? 'dentro das muralhas' : 'fora das muralhas'}</span></div>
@@ -156,7 +156,7 @@ export function renderWaterSurvivalView(container, opts = {}) {
       </div>
       <section class="ev-card">
         <div class="ev-card-head"><span class="ev-title">Calculadora de cerco — ${esc(state.cidade)}</span>
-          <span>${renderEvidenceBadge('Modelo')}</span></div>
+          <span></span></div>
         <p class="ev-muted" style="margin:0;">${esc(state.data.premissasCerco.nota)}
           População de referência pode vir de Demografia Estimada; ajuste aqui.</p>
         <div class="ev-grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));">
@@ -211,8 +211,8 @@ export function renderWaterSurvivalView(container, opts = {}) {
     container.innerHTML = `<div class="ev-wrap" style="padding:4px 2px 12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
               <p class="ev-intro">Onde a cidade bebia — e por quanto tempo aguentava cercada.</p>
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Onde a cidade bebia — e por quanto
-          tempo aguentava cercada. ${renderEvidenceBadge('Fato')}
-          ${renderEvidenceBadge('Inferência')} ${renderEvidenceBadge('Modelo')}</p></details>
+          tempo aguentava cercada. 
+          </p></details>
         ${renderComparisonBibleSelectHtml(SCOPE_KEY, { label: 'Versão das passagens' })}
       
       ${bodyHtml()}

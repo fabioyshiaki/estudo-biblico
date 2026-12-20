@@ -26,7 +26,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -206,7 +206,7 @@ export function renderRealiaTab(container, opts = {}) {
       body = `<img class="rl-photo" src="${esc(p.imageUrl)}" alt="${esc(p.title)}"
           data-rl-photo-img="${esc(item.id)}" loading="lazy">
         <p class="ev-muted" style="margin:6px 0 0;">Objeto semelhante (busca pelo nome em inglês
-        “${esc(p.term)}”, ${renderEvidenceBadge('Inferência')}): ${esc(p.title)} ·
+        “${esc(p.term)}”, ): ${esc(p.title)} ·
         ${esc(p.museum)} · licença ${esc(p.license)}${p.credit ? ` · ${esc(p.credit)}` : ''}.</p>`;
     }
     return renderCollapsibleGroup({
@@ -223,9 +223,6 @@ export function renderRealiaTab(container, opts = {}) {
       item.translits.length ? `(${item.translits.join(', ')})` : '',
       item.strongs.length ? `· ${item.strongs.join(', ')}` : ''
     ].filter(Boolean).join(' ');
-    const badges = item.source === 'ubs' && !item.debated
-      ? renderEvidenceBadge('Fato')
-      : `${renderEvidenceBadge('Fato')} ${renderEvidenceBadge('Inferência')}`;
     const sourceNote = item.source === 'ubs'
       ? `Verbete UBS ${esc(item.colecao)} ${esc(item.chave)}${item.nameEn && !item.untranslated ? ` · na fonte: ${esc(item.nameEn)}` : ''}${item.untranslated ? ' · título ainda transliterado na fonte: identificação não assentada' : ''}${item.debated && !item.untranslated ? ' · identificação debatida na discussão da UBS' : ''}${item.tokenMatched ? '' : ' · sem token casado pelo lema neste capítulo (Strong/glosa não mostrados)'}`
       : 'Candidato do Texto Original pelo domínio semântico, sem verbete UBS citando este capítulo: a ocorrência é fato, a classificação é inferência.';
@@ -240,7 +237,6 @@ export function renderRealiaTab(container, opts = {}) {
       <div class="ev-cat" style="color:${meta.color};">${esc(meta.label)}</div>
       <div class="ev-card-head">
         <span class="ev-title">${esc(item.namePt)}</span>
-        <span>${badges}</span>
       </div>
       ${original ? `<div class="rl-original">${esc(original)}</div>` : ''}
       ${item.glosses.length ? `<p class="ev-muted" style="margin:0;">Glosa no capítulo: ${esc(item.glosses.join(' · '))}${item.domains.length ? ` · domínio: ${esc(item.domains.join(' · '))}` : ''}</p>` : ''}
@@ -309,7 +305,7 @@ export function renderRealiaTab(container, opts = {}) {
         + ${data.candidateCount} ${data.candidateCount === 1 ? 'candidato' : 'candidatos'} só do Texto Original
         (${data.tokenCount} ${data.tokenCount === 1 ? 'token lido' : 'tokens lidos'}${data.edition ? `, edição ${esc(data.edition)}` : ''}).
         ${gaps.length ? `Sem item neste capítulo: ${esc(gaps.join(', '))} — lacuna declarada, nada inventado.` : ''}
-        ${renderEvidenceBadge('Fato')} ocorrência e verbete; ${renderEvidenceBadge('Inferência')} identificação debatida ou candidato por domínio.</p>
+        ocorrência e verbete; identificação debatida ou candidato por domínio.</p>
       ${list}
       ${renderSourceLicenseFooter([
         { label: 'UBSOpenLicense.ebapp (fauna, flora, realia e dicionário semântico)', license: 'UBS Open License, CC BY-SA; português da UBS, não necessariamente a forma da ARC' },

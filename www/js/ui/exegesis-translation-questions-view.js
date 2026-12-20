@@ -21,7 +21,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -159,14 +159,14 @@ export function mountExegesisTranslationQuestionsView({
           <span class="vs-card-title">Evidência primeiro</span>
           ${renderPassagePill(result.book, result.chapter, result.verse)}
         </div>
-        <div class="ev-cat">Formas no Texto Original ${renderEvidenceBadge('Fato')}</div>
+        <div class="ev-cat">Formas no Texto Original </div>
         ${result.tokens.length
           ? `${result.originalText ? `<div class="ev-original"${result.book <= 39 ? ' dir="rtl" style="text-align:right;"' : ''}>${esc(result.originalText)}</div>` : ''}
             <div class="ev-row">${result.tokens.map((t) => `
               <span class="ev-chip">${esc(t.surface)}${t.lemma ? ` · ${esc(t.lemma)}` : ''}${t.morphPt ? ` · ${esc(t.morphPt)}` : ''}${t.gloss ? ` · ${esc(t.gloss)}` : ''}</span>`).join('')}
             </div>`
           : '<p class="ev-muted">A base do Texto Original não traz as formas deste versículo no aparelho.</p>'}
-        <div class="ev-cat" style="margin-top:8px;">Como as versões instaladas resolveram ${renderEvidenceBadge('Fato')}</div>
+        <div class="ev-cat" style="margin-top:8px;">Como as versões instaladas resolveram </div>
         <div class="ev-verse"><strong>${esc(state.comparisonLabel || 'Versão escolhida')}:</strong>
           ${!state.comparisonPath ? 'instale uma Bíblia no aparelho para comparar aqui.'
             : chosenText === null ? 'carregando…'
@@ -234,7 +234,7 @@ export function mountExegesisTranslationQuestionsView({
       <section class="vs-card">
         <div class="vs-card-head">
           <span class="vs-card-title">${esc(KIND_LABELS[question.kind] || 'Questão')} ${state.index + 1} de ${questions.length}</span>
-          <span>${renderEvidenceBadge('Fato')} fonte rotulada</span>
+          <span>fonte rotulada</span>
         </div>
         <div class="ev-row">
           <button type="button" class="ev-btn ghost small" data-tq-prev="1" ${state.index === 0 ? 'disabled' : ''}>Anterior</button>
@@ -243,9 +243,9 @@ export function mountExegesisTranslationQuestionsView({
         <div class="ev-cat">${esc(question.source)}${question.language ? ` · ${esc(question.language)}` : ''}</div>
         <div class="ev-title">${esc(question.title)}</div>
         <p class="ev-muted" style="margin:0;white-space:pre-wrap;">${esc(question.body)}</p>
-        <p class="ev-note">${renderEvidenceBadge('Fato')} formas e traduções publicadas ·
-        ${renderEvidenceBadge('Inferência')} análise sintática ·
-        ${renderEvidenceBadge('Modelo')} agrupamento das decisões das versões.</p>
+        <p class="ev-note">formas e traduções publicadas ·
+        análise sintática ·
+        agrupamento das decisões das versões.</p>
         <label class="ev-field"><span>Minha decisão</span>
           <input class="ev-input" data-tq-decision="1" value="${esc(state.decision)}"
             placeholder="Ex.: oração independente, ligada ao v. 3"></label>

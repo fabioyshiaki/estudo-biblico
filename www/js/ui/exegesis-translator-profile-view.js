@@ -22,7 +22,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -259,7 +259,6 @@ export function mountExegesisTranslatorProfileView({
     return `<article class="ev-card">
       <div class="ev-card-head">
         <span class="ev-title">${esc(result.label)}</span>
-        ${result.method === 'alinhamento' ? renderEvidenceBadge('Fato') : renderEvidenceBadge('Modelo')}
       </div>
       <div class="ev-kv"><span>Ocorrências analisadas</span><span>${result.analyzed}</span></div>
       <div class="ev-kv"><span>Com renderização encontrada</span><span>${result.withRendering}</span></div>
@@ -311,8 +310,8 @@ export function mountExegesisTranslatorProfileView({
         ${result.gloss ? `· “${esc(result.gloss)}”` : ''}
         · ${result.scopeTotal} ocorrência(s) no escopo${result.truncated ? ' (base consultada até 500)' : ''},
         amostra de ${result.sampled} espaçada pelo cânon
-        · ${renderEvidenceBadge('Fato')} ocorrências e versículos ·
-        ${renderEvidenceBadge('Modelo')} palavra extraída, salvo alinhamento declarado.</p>
+        · ocorrências e versículos ·
+        palavra extraída, salvo alinhamento declarado.</p>
       <p class="ev-note">Concordância literal não é sinônimo de melhor tradução:
         tradução formal tende a repetir a mesma palavra; tradução dinâmica varia
         conforme o contexto. Compare os exemplos antes de concluir.</p>

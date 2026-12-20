@@ -335,3 +335,7 @@ Ao receber qualquer solicitação de correção ou nova funcionalidade:
 
 * Pedido do Fabio: "essa caixa não deveria ser de preencher, mas uma lista, pois se escrever errado não vou achar a pessoa". Onde a tela pede uma pessoa/autor da base, o controle é o seletor em lista compartilhado (`entity-list-picker.js`): a lista já abre com as opções (mais citados/mencionados primeiro), o campo acima só filtra com busca tolerante a acento/caixa (e a nome em português quando a fonte traz inglês, ex.: Atanásio/Agostinho na catena), e escolher é tocar num nome. Filtrar atualiza só a lista, sem reconstruir a caixa nem roubar o foco.
 * Aplicado na Rede da Catena (Autor e Caminho entre autores) e na Rede de Pessoas (Uma pessoa, Caminho entre duas e Homônimos, que perdeu o campo livre "Outro nome"). Tela nova que peça pessoa/autor segue o mesmo seletor.
+
+### 4.33. Sem selos Fato/Inferência/Modelo (20/12/2026)
+
+* Ordem do Fabio: "essas etiquetas de fato, modelo e inferência, procure elas em todas as aplicações e retire que acho desnecessário". Os selos saíram de todas as telas (Estúdio Visual, Estudo, Mapas, Biblioteca, Modo Púlpito e demais): `renderEvidenceBadge` e o `seloBadge` da Fundação foram removidos com todas as chamadas. O texto útil que acompanhava o selo fica (ex.: "tamanho = citações", "mencionar não prova presença", estimativa declarada em palavras). Não reintroduzir selo/etiqueta de evidência sem ele pedir; incerteza se declara em frase, não em etiqueta.

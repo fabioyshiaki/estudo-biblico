@@ -26,7 +26,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderStatusBox, renderSourceLicenseFooter,
+  renderStatusBox, renderSourceLicenseFooter,
   renderPassagePill, bindPassagePills, renderEndOfList,
   captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -267,16 +267,16 @@ export function renderHapaxTab(container, opts = {}) {
     const parts = [];
     if (info.lxx) {
       parts.push(info.lxx.total > 0
-        ? `<div>${renderEvidenceBadge('Fato')} <strong>Septuaginta:</strong> o lema aparece
+        ? `<div><strong>Septuaginta:</strong> o lema aparece
             ${info.lxx.total} vez(es) (${esc(info.lxx.scopeLabel)}).
             <span class="ev-row" style="margin-top:4px;">${info.lxx.refs.map((r) => renderPassagePill(r.book, r.chapter, r.verse, r.label)).join('')}</span></div>`
-        : `<div>${renderEvidenceBadge('Fato')} <strong>Septuaginta:</strong> o lema não aparece
+        : `<div><strong>Septuaginta:</strong> o lema não aparece
             (${esc(info.lxx.scopeLabel)}).</div>`);
     } else if (info.lxxError) {
       parts.push(`<div class="ev-muted"><strong>Septuaginta:</strong> ${esc(info.lxxError)}</div>`);
     }
     if (info.dict) {
-      parts.push(`<div>${renderEvidenceBadge('Fato')} <strong>${esc(info.dict.moduleLabel)}</strong>
+      parts.push(`<div><strong>${esc(info.dict.moduleLabel)}</strong>
         — verbete “${esc(info.dict.word)}”:
         <pre class="ev-detail" style="margin-top:4px;">${esc(info.dict.text)}</pre></div>`);
     } else if (info.dictError) {
@@ -290,14 +290,9 @@ export function renderHapaxTab(container, opts = {}) {
 
   function itemCard(item) {
     const verseText = verseTextFor(item);
-    const badges = [renderEvidenceBadge('Fato')];
-    if (item.isAuthorExclusive && state.filter === 'author') {
-      badges.push(renderEvidenceBadge('Inferência'));
-    }
     return `<article class="ev-card">
       <div class="ev-card-head">
         ${renderPassagePill(item.book, item.chapter, item.verse)}
-        <span>${badges.join(' ')}</span>
       </div>
       <div class="ev-original"${item.isRtl ? ' dir="rtl" style="text-align:right;"' : ''}>
         <strong>${esc(item.surface)}</strong>
@@ -354,7 +349,7 @@ export function renderHapaxTab(container, opts = {}) {
       Contagem no ${esc(result.testamentLabel)} da base do Texto Original
       (${result.edition === 'WLC' ? 'texto hebraico' : 'texto grego'}).
       ${state.filter === 'author'
-        ? `${renderEvidenceBadge('Inferência')} o conjunto do autor é atribuição tradicional (${esc(result.author.note)}), não dado do texto.`
+        ? `o conjunto do autor é atribuição tradicional (${esc(result.author.note)}), não dado do texto.`
         : ''}
       Texto exibido na versão escolhida${state.comparisonLabel ? ` (${esc(state.comparisonLabel)})` : ''}.</p>`;
     if (!result.items.length) {
@@ -396,8 +391,8 @@ export function renderHapaxTab(container, opts = {}) {
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Vocabulário que só aparece aqui:</p>
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Vocabulário que só aparece aqui:
-          ${renderEvidenceBadge('Fato')} contagem de ocorrências na base ·
-          ${renderEvidenceBadge('Inferência')} conjunto do autor.
+          contagem de ocorrências na base ·
+          conjunto do autor.
           Hapax não significa palavra inventada nem sentido especial — significa pouca evidência de uso.</p></details>
       
       ${bodyHtml()}

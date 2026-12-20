@@ -16,7 +16,6 @@ import {
 import {
   ensureEvidenceUiStyles,
   escapeEvidenceHtml,
-  renderEvidenceBadge,
   renderCollapsibleGroup,
   renderStatusBox,
   renderEndOfList
@@ -289,7 +288,7 @@ export async function openLibraryHealthDialog({
       <div class="lib-health-kpi"><b>${cacheBytes > 0 ? escapeEvidenceHtml(formatHealthBytes(cacheBytes)) : '—'}</b><span>Cache de PDFs (${(Number(cache.cachedBooks) || 0).toLocaleString('pt-BR')} livros)</span></div>
     </div>`;
     return kpis
-      + `<div class="lib-health-note">${renderEvidenceBadge('Fato')}<span>Pastas que mais ocupam espaço, pelos tamanhos gravados no catálogo.</span></div>`
+      + `<div class="lib-health-note"><span>Pastas que mais ocupam espaço, pelos tamanhos gravados no catálogo.</span></div>`
       + spaceRowsHtml(shownFolders)
       + listTailHtml(folders.length, shownFolders.length)
       + renderCollapsibleGroup({
@@ -315,10 +314,10 @@ export async function openLibraryHealthDialog({
   function noteHtml() {
     if (loading) return '';
     if (activeTab === 'duplicates') {
-      return `${renderEvidenceBadge('Modelo')}<span>Duplicata provável por autor + título normalizados — <strong>confira cada cópia antes de excluir</strong>; edições diferentes podem cair no mesmo grupo. O diagnóstico nunca apaga nada sozinho.</span>`;
+      return `<span>Duplicata provável por autor + título normalizados — <strong>confira cada cópia antes de excluir</strong>; edições diferentes podem cair no mesmo grupo. O diagnóstico nunca apaga nada sozinho.</span>`;
     }
     if (activeTab === 'space') return '';
-    return `${renderEvidenceBadge('Fato')}<span>Dados gravados no catálogo da Biblioteca. O diagnóstico nunca altera nem apaga nada sozinho.</span>`;
+    return `<span>Dados gravados no catálogo da Biblioteca. O diagnóstico nunca altera nem apaga nada sozinho.</span>`;
   }
 
   function confirmHtml() {
@@ -327,7 +326,7 @@ export async function openLibraryHealthDialog({
     return `<section class="lib-health-confirm" role="alertdialog" aria-label="Confirmar exclusão de arquivo">
       <div class="lib-health-confirm-title">Excluir este arquivo?</div>
       <div class="lib-health-meta">Confira título, tamanho e caminho completo. Depois desta confirmação, a rotina oficial da Biblioteca confirma de novo (inclusive o que acontece com versão corrigida vinculada). Não há desfazer e a exclusão é só deste livro, nunca em lote.</div>
-      ${confirmFromDuplicates ? `<div class="lib-health-note">${renderEvidenceBadge('Modelo')}<span>Este livro está num grupo de duplicata provável: confira se as outras cópias são mesmo o mesmo livro antes de excluir.</span></div>` : ''}
+      ${confirmFromDuplicates ? `<div class="lib-health-note"><span>Este livro está num grupo de duplicata provável: confira se as outras cópias são mesmo o mesmo livro antes de excluir.</span></div>` : ''}
       <div style="display:flex;gap:12px;align-items:flex-start;">
         ${bookCoverHtml(book)}
         <div class="lib-health-book-data">

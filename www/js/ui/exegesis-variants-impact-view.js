@@ -26,7 +26,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -255,12 +255,12 @@ export function mountExegesisVariantsImpactView({
     return `<section class="ev-card" style="border-left-color:var(--accent);">
       <div class="ev-card-head">
         ${renderPassagePill(item.book, item.chapter, item.verse)}
-        <span>${renderEvidenceBadge('Modelo')} impacto ${item.score}/100</span>
+        <span>impacto ${item.score}/100</span>
       </div>
       <div class="ev-title">${esc(item.title)}</div>
       ${item.summary ? `<p class="ev-muted" style="margin:0;">${esc(item.summary)}</p>` : ''}
       ${markersHtml(item)}
-      <div class="ev-cat" style="margin-top:6px;">Leituras e testemunhas ${renderEvidenceBadge('Fato')}</div>
+      <div class="ev-cat" style="margin-top:6px;">Leituras e testemunhas </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:9px;align-items:start;">
         ${item.readings.length ? item.readings.map((reading) => `
           <article class="ev-card">
@@ -277,7 +277,7 @@ export function mountExegesisVariantsImpactView({
       <p class="ev-note">Sem alinhamento palavra a palavra entre a leitura e a versão escolhida, a tela mostra o texto dela sem declarar qual leitura ela segue — confira pelo sentido.</p>
       ${state.detailLoading ? '<p class="ev-muted">Carregando manuscritos CNTR e nota HOTTP…</p>' : ''}
       ${detail ? `
-        <div class="ev-cat" style="margin-top:6px;">Manuscritos gregos antigos (CNTR) ${renderEvidenceBadge('Fato')}</div>
+        <div class="ev-cat" style="margin-top:6px;">Manuscritos gregos antigos (CNTR) </div>
         ${detail.cntrReadings.length
           ? detail.cntrReadings.slice(0, 6).map((r) => `
             <div class="ev-kv"><span>${esc(r.witnesses.join(', ') || 'Testemunhas')}</span>
@@ -327,7 +327,7 @@ export function mountExegesisVariantsImpactView({
     return `
       <p class="ev-note"><strong>A pontuação é uma régua de organização para estudo — nunca uma medida de importância teológica.</strong>
       Fórmula declarada: Gramática×30 + Sentido×30 + Tradução×25 + Peso doutrinário aparente×15, cada marcador de 0 a 1 com a razão no cartão.
-      ${renderEvidenceBadge('Fato')} leituras e testemunhas · ${renderEvidenceBadge('Modelo')} pontuação de impacto.</p>
+      leituras e testemunhas · pontuação de impacto.</p>
       ${result.bibcritMissing ? `<p class="ev-note">${esc(result.bibcritMissing)} As diferenças de edição SBLGNT × Nestle 1904 continuam listadas quando existirem.</p>` : ''}
       ${!items.length ? renderStatusBox({
         kind: 'empty', title: 'Nenhuma variante neste filtro',
@@ -342,7 +342,7 @@ export function mountExegesisVariantsImpactView({
             aria-pressed="${item.id === state.selectedId}">
             <span class="ev-card-head">
               <span class="ev-cat">${esc(item.refPt)} · ${esc(item.source)}</span>
-              <span>${renderEvidenceBadge('Modelo')} ${item.score}/100</span>
+              <span>${item.score}/100</span>
             </span>
             <span class="ev-title">${esc(item.title)}</span>
             <span class="ev-muted">${Object.entries(MARKER_LABELS)

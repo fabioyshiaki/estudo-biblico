@@ -17,7 +17,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -139,7 +139,7 @@ export function mountExegesisReadingHistoryView({
     return `
       <section class="ev-card">
         <div class="ev-card-head"><span class="ev-title">${esc(t.nome)}</span>
-          <span>${renderEvidenceBadge('Fato')}</span></div>
+          <span></span></div>
         <div class="ev-kv"><span>Material</span><span>${esc(t.material)}</span></div>
         <div class="ev-kv"><span>Datação estimada</span><span>${esc(t.datacao)}</span></div>
         <div class="ev-kv"><span>Produção provável</span><span>${esc(t.localProducao)}</span></div>
@@ -164,7 +164,7 @@ export function mountExegesisReadingHistoryView({
     return `
       <section class="ev-card">
         <div class="ev-card-head"><span class="ev-title">Linha do tempo das testemunhas</span>
-          <span>${renderEvidenceBadge('Fato')}</span></div>
+          <span></span></div>
         <p class="ev-muted" style="margin:0;">Barra = faixa de datação estimada.
           Toque numa testemunha para a ficha física.</p>
         ${testemunhas.map((t) => `
@@ -206,7 +206,7 @@ export function mountExegesisReadingHistoryView({
       ${fichaHtml(selected)}
       <section class="ev-card">
         <div class="ev-card-head"><span class="ev-title">${esc(caso.titulo)}</span>
-          <span>${renderEvidenceBadge('Fato')} ${renderEvidenceBadge('Inferência')}</span></div>
+          <span></span></div>
         <p class="ev-muted" style="margin:0;"><strong>Dado:</strong> ${esc(caso.fato)}</p>
         ${folioMarcos ? folioHtml(folioMarcos) : ''}
         <p class="ev-muted" style="margin:0;"><strong>Debate:</strong> ${esc(caso.debate)}</p>
@@ -256,7 +256,7 @@ export function mountExegesisReadingHistoryView({
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
               <p class="ev-intro">As testemunhas como objetos: suporte, escribas, correções e sinais de uso.</p>
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Como usar: percorra a linha do tempo, abra a ficha física de cada testemunha e compare duas lado a lado.
-          ${renderEvidenceBadge('Fato')} dado material observável · ${renderEvidenceBadge('Inferência')} debate e interpretação.</p></details>
+          dado material observável · debate e interpretação.</p></details>
         ${renderComparisonBibleSelectHtml(SCOPE_KEY, { label: 'Versão das passagens' })}
       
       ${bodyHtml()}

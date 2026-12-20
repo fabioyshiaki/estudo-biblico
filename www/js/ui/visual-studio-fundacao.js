@@ -104,11 +104,6 @@ function ensureStyles() {
     .fd-verse { font-size:13.5px; line-height:1.5; }
     .fd-track { height:5px; border-radius:999px; background:rgba(128,128,128,.18); overflow:hidden; }
     .fd-fill { height:100%; border-radius:999px; background:var(--accent,#2561a0); }
-    .fd-badge { display:inline-block; border:1px solid var(--border,rgba(0,0,0,.2)); border-radius:999px;
-      padding:1px 8px; font-size:var(--fs-1,12px); font-weight:800; background:var(--bg-surface); }
-    .fd-badge.fato { color:var(--ev-fato,#047857); border-color:var(--ev-fato,#047857); }
-    .fd-badge.inferencia { color:var(--ev-inferencia,#b45309); border-color:var(--ev-inferencia,#b45309); }
-    .fd-badge.modelo { color:var(--ev-modelo,#6d28d9); border-color:var(--ev-modelo,#6d28d9); }
     .fd-chip { border:1px solid var(--border,rgba(0,0,0,.18)); background:transparent; color:inherit;
       border-radius:999px; padding:4px 10px; font:inherit; font-size:12.5px; cursor:pointer; }
     .fd-chip.is-active { background:var(--accent,#2561a0); border-color:var(--accent,#2561a0); color:var(--accent-text,#fff); font-weight:800; }
@@ -168,11 +163,6 @@ function ensureStyles() {
   `;
   document.head.appendChild(style);
 }
-
-const seloBadge = (selo) => {
-  const cls = selo === 'Fato' ? 'fato' : selo === 'Modelo' ? 'modelo' : 'inferencia';
-  return `<span class="fd-badge ${cls}">${escapeHtml(selo)}</span>`;
-};
 
 const refLabel = (b, c, v) => `${getBookMeta(b).abbr} ${c}:${v}`;
 
@@ -353,7 +343,7 @@ export function renderSentidoCitacaoTab(container, opts = {}) {
     saveConfirmedCitations(state.confirmed);
     await saveExegesisNote({
       title: `Citação identificada — ${item.ref}`,
-      body: `Trecho: “${item.trecho}”\nPassagem candidata confirmada: ${item.ref} (texto do índice ARC): “${hit.text}”\nSelo: ${hit.selo}.`,
+      body: `Trecho: “${item.trecho}”\nPassagem candidata confirmada: ${item.ref} (texto do índice ARC): “${hit.text}”`,
       tags: ['citação disfarçada'],
       anchors: [{ type: 'verse', resourceKind: 'bible', book: hit.book, chapter: hit.chapter, verse: hit.verse }]
     }).catch(() => null);
@@ -368,7 +358,7 @@ export function renderSentidoCitacaoTab(container, opts = {}) {
         <span class="fd-score">${pct}%</span></div>
       <div class="fd-track"><div class="fd-fill" style="width:${pct}%"></div></div>
       ${(() => { const d = cmp.display(hit.book, hit.chapter, hit.verse, hit.text); return `<p class="fd-verse">“${escapeHtml(d.text)}” <span class="fd-muted">(${escapeHtml(d.label)})</span></p>`; })()}
-      <p class="fd-muted">Por que este resultado? Termos próximos no índice: ${why || '—'} ${seloBadge('Inferência')}</p>
+      <p class="fd-muted">Por que este resultado? Termos próximos no índice: ${why || '—'} </p>
       <div class="fd-row"><button type="button" class="fd-btn small ghost" data-fd-open="${hit.book}:${hit.chapter}:${hit.verse}">Abrir passagem</button></div>
     </article>`;
   }
@@ -389,7 +379,7 @@ export function renderSentidoCitacaoTab(container, opts = {}) {
         <span class="fd-score">${pct}%</span></div>
       <div class="fd-track"><div class="fd-fill" style="width:${pct}%"></div></div>
       ${(() => { const d = cmp.display(hit.book, hit.chapter, hit.verse, hit.text); return `<p class="fd-verse">“${escapeHtml(d.text)}” <span class="fd-muted">(${escapeHtml(d.label)})</span></p>`; })()}
-      <p class="fd-muted">${seloBadge(hit.selo)} literal: ${hit.literal.tri} sequência(s) de 3 palavras, ${hit.literal.shared} palavras em comum
+      <p class="fd-muted">literal: ${hit.literal.tri} sequência(s) de 3 palavras, ${hit.literal.shared} palavras em comum
         (cobertura ${Math.round(hit.coverage * 100)}%) · sentido: ${Math.round(hit.semantic * 100)}%</p>
       <div class="fd-row">
         <button type="button" class="fd-btn small ghost" data-fd-open="${key}">Abrir passagem</button>
@@ -408,14 +398,14 @@ export function renderSentidoCitacaoTab(container, opts = {}) {
     if (!r.used.length) return `<p class="fd-muted">Nenhum termo da frase está no índice da ARC (${escapeHtml(r.unknown.join(', '))}). Tente outras palavras.</p>`;
     const used = r.used.map((u) => u.traduzido ? `${escapeHtml(u.termo)} → ${escapeHtml(u.traduzido)}` : escapeHtml(u.termo)).join(' · ');
     let body = `<p class="fd-muted">Termos usados: ${used}${r.unknown.length ? ` · fora do índice: ${escapeHtml(r.unknown.join(', '))}` : ''}.
-      Proximidade calculada por modelo local (LSA sobre a ARC) — indica onde olhar, não prova que a passagem “fala disso”. ${seloBadge('Modelo')}</p>
+      Proximidade calculada por modelo local (LSA sobre a ARC) — indica onde olhar, não prova que a passagem “fala disso”. </p>
       <div class="fd-grid">${r.hits.slice(0, state.visibleSentido).map(sentidoCard).join('')}</div>
       ${state.visibleSentido < r.hits.length ? buildAutoLoadSentinelHtml({ id: 'fd-sentido-sentinel' })
         : `<p class="fd-muted fd-end">Fim da lista — ${r.hits.length} de ${r.hits.length} passagem(ns).</p>`}`;
     if (state.extra) {
       const items = state.extra.items.slice(0, 25);
       body += `<details class="fd-group"><summary><span>${state.extra.kind === 'comentarios' ? 'Comentários' : 'Biblioteca'} pelos termos expandidos</span><span>${items.length}</span></summary>
-        <div class="fd-group-body"><p class="fd-muted">Busca literal pelos termos “${escapeHtml(state.extra.terms)}” nos módulos instalados; o sentido foi calculado na ARC. ${seloBadge('Inferência')}</p>
+        <div class="fd-group-body"><p class="fd-muted">Busca literal pelos termos “${escapeHtml(state.extra.terms)}” nos módulos instalados; o sentido foi calculado na ARC. </p>
         ${items.length ? items.map((it) => `<article class="fd-card"><div class="fd-ref">${escapeHtml(it.title || it.moduleTitle || it.abbr || formatReference(it.book || 1, it.chapter || 1, it.fromVerse || it.verse || 1))}</div>
           <p class="fd-snip">${escapeHtml(String(it.snippet || it.text || it.data || '').replace(/<[^>]*>/g, ' ').slice(0, 320))}</p></article>`).join('')
           : '<p class="fd-muted">Nenhum resultado literal com esses termos nos módulos consultados.</p>'}
@@ -431,13 +421,13 @@ export function renderSentidoCitacaoTab(container, opts = {}) {
     else if (state.busy) body = '<p class="fd-muted">Comparando o trecho com os 31.105 versículos da ARC (literal + sentido)…</p>';
     else if (!r) body = '<p class="fd-muted">Cole o trecho e toque em Identificar citação. Candidatas vêm ordenadas por proximidade, com a prova literal e semântica ao lado.</p>';
     else if (!r.hits.length) body = '<p class="fd-muted">Nenhuma candidata acima do limiar. O trecho pode ser paráfrase distante ou não bíblico.</p>';
-    else body = `<p class="fd-muted">${r.hits.length} candidata(s). <strong>Fato</strong> só com correspondência literal verificável; o resto é <strong>Inferência</strong> com escore. Confirmar grava nota ligada às duas pontas.</p>
+    else body = `<p class="fd-muted">${r.hits.length} candidata(s). Correspondência literal verificável vem primeiro; o resto é candidato com escore. Confirmar grava nota ligada às duas pontas.</p>
       <div class="fd-grid">${r.hits.slice(0, state.visibleCitacao).map(citacaoCard).join('')}</div>
       ${state.visibleCitacao < r.hits.length ? buildAutoLoadSentinelHtml({ id: 'fd-citacao-sentinel' })
         : `<p class="fd-muted fd-end">Fim da lista — ${r.hits.length} de ${r.hits.length} candidata(s).</p>`}`;
     const confirmedHtml = state.confirmed.length ? `<details class="fd-group"><summary><span>Citações confirmadas</span><span>${state.confirmed.length}</span></summary>
       <div class="fd-group-body">${state.confirmed.map((c) => `<article class="fd-card">
-        <div class="fd-ref">${escapeHtml(c.ref)} ${seloBadge(c.selo)}</div>
+        <div class="fd-ref">${escapeHtml(c.ref)} </div>
         <p class="fd-snip">“${escapeHtml(c.trecho)}”</p></article>`).join('')}</div></details>` : '';
     return body + confirmedHtml;
   }
@@ -659,7 +649,7 @@ export function renderGrafoTab(container, opts = {}) {
       .map(([id, label]) => [id, label, edges.filter((e) => e.source === id)])
       .filter(([, , list]) => list.length);
     const evidenceHtml = state.evidence ? `<article class="fd-card" style="border-left-color:var(--ev-inferencia,#b45309);">
-      <div class="fd-card-head"><span class="fd-ref">${escapeHtml(state.evidence.label)}</span>${seloBadge(state.evidence.selo)}</div>
+      <div class="fd-card-head"><span class="fd-ref">${escapeHtml(state.evidence.label)}</span></div>
       <p class="fd-muted">Relação: <strong>${escapeHtml(state.evidence.rel)}</strong> · fonte: ${escapeHtml(GRAPH_SOURCES.find(([id]) => id === state.evidence.source)?.[1] || state.evidence.source)}</p>
       <p class="fd-snip">${escapeHtml(state.evidence.evidence)}</p>
       <div class="fd-row">
@@ -679,7 +669,7 @@ export function renderGrafoTab(container, opts = {}) {
       ${evidenceHtml}
       ${groups.map(([id, label, list]) => `<details class="fd-group"><summary><span>${label}</span><span>${list.length}</span></summary>
         <div class="fd-group-body">${list.map((e) => `<button type="button" class="fd-edge" data-fdg-edge="${escapeHtml(e.id)}">
-          <span class="rel">${escapeHtml(e.rel)}</span><span><strong>${escapeHtml(e.label)}</strong> ${seloBadge(e.selo)}</span></button>`).join('')}</div></details>`).join('')}
+          <span class="rel">${escapeHtml(e.rel)}</span><span><strong>${escapeHtml(e.label)}</strong> </span></button>`).join('')}</div></details>`).join('')}
       <details class="fd-group"><summary><span>Criar ligação manual</span><span>${state.personal.links.length}</span></summary>
         <div class="fd-group-body">
           <label class="fd-field">Versículo de destino (ex.: Hb 7:3)<input class="fd-input" data-fdg-manual-target="1" value="${escapeHtml(state.manualTarget)}"></label>
@@ -773,7 +763,7 @@ export function renderGrafoTab(container, opts = {}) {
       loadGraph();
     });
     container.querySelector('[data-fdg-save-view]')?.addEventListener('click', async () => {
-      const lines = edges.map((e) => `- ${e.rel}: ${e.label} (${e.selo})`);
+      const lines = edges.map((e) => `- ${e.rel}: ${e.label}`);
       await saveExegesisNote({
         title: `Grafo — ${formatReference(state.book, state.chapter, state.verse)}`,
         body: `“${state.centerText}” (ARC, índice)\n${lines.join('\n')}`,
@@ -1066,7 +1056,7 @@ export function renderConcordanciaBibliotecaTab(container, opts = {}) {
         <div class="fd-group-body">${state.enriched.map((it) => `<article class="fd-card">
           <div class="fd-ref">${escapeHtml(it.title || 'Livro')}</div>
           <p class="fd-snip">${escapeHtml(String(it.snippet || it.summary || '').replace(/<[^>]*>/g, ' ').slice(0, 340))}</p>
-          ${seloBadge('Fato')}</article>`).join('')}</div></details>` : ''}
+          </article>`).join('')}</div></details>` : ''}
       ${groups.length || state.searched ? `
         <button type="button" class="fd-conc-link" data-fdb-filters="1" aria-expanded="${state.filtersOpen ? 'true' : 'false'}">Filtrar resultados</button>
         ${state.filtersOpen ? `<div class="fd-conc-filters">
@@ -1084,7 +1074,7 @@ export function renderConcordanciaBibliotecaTab(container, opts = {}) {
             <p class="fd-muted">${escapeHtml([g.author, g.year, g.language].filter(Boolean).join(' · '))}</p>
             ${g.hits.map((h) => `<button type="button" class="fd-edge" data-fdb-open="${escapeHtml(g.path)}" data-fdb-page="${h.page}">
               <span class="rel">${escapeHtml(h.tipo)}</span>
-              <span>${h.page ? `<strong>p. ${h.page}</strong> — ` : ''}<span class="fd-snip">${highlight(h.snippet)}</span> ${seloBadge(h.selo)}</span></button>`).join('')}
+              <span>${h.page ? `<strong>p. ${h.page}</strong> — ` : ''}<span class="fd-snip">${highlight(h.snippet)}</span> </span></button>`).join('')}
           </div></details>`).join('')}
         ${state.visibleGroups < groups.length ? buildAutoLoadSentinelHtml({ id: 'fd-bib-sentinel' })
           : `<p class="fd-muted fd-end">Fim da lista — ${formatIntBr(groups.length)} de ${formatIntBr(groups.length)} livro(s).</p>`}`

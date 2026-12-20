@@ -1,6 +1,6 @@
 /**
  * Kit visual de evidência compartilhado (Lote 0 do plano das 24
- * ferramentas, 19/12/2026): selos Fato/Inferência/Modelo, grupos
+ * ferramentas, 19/12/2026): grupos
  * recolhíveis nascendo fechados (acordeão), estados carregando/vazio/
  * erro copiável, rodapé de fonte/licença e pílula de referência.
  *
@@ -72,9 +72,6 @@ export function ensureEvidenceUiStyles() {
     .ev-badge { display:inline-block; border:1px solid var(--border);
       border-radius:var(--radius-pill); padding:1px 8px; font-size:var(--fs-1); font-weight:800;
       white-space:nowrap; background:var(--bg-surface); }
-    .ev-badge.fato { color:var(--ev-fato); border-color:var(--ev-fato); }
-    .ev-badge.inferencia { color:var(--ev-inferencia); border-color:var(--ev-inferencia); }
-    .ev-badge.modelo { color:var(--ev-modelo); border-color:var(--ev-modelo); }
     .ev-group { border:1px solid var(--border); border-radius:var(--radius-card);
       background:var(--bg-app); padding:0; box-sizing:border-box; }
     .ev-group > summary { cursor:pointer; padding:11px 12px; font-weight:800;
@@ -184,19 +181,6 @@ function installDelegation() {
     btn.textContent = copied ? 'Copiado' : 'Não foi possível copiar';
     window.setTimeout(() => { btn.textContent = original; }, 1800);
   });
-}
-
-/**
- * Selo de evidência: 'Fato' | 'Inferência' | 'Modelo'.
- * Qualquer outro valor cai em Inferência (nunca promove a Fato).
- */
-export function renderEvidenceBadge(selo) {
-  ensureEvidenceUiStyles();
-  const clean = String(selo || '').trim();
-  const kind = clean === 'Fato' ? 'fato'
-    : clean === 'Modelo' ? 'modelo' : 'inferencia';
-  const label = clean === 'Fato' || clean === 'Modelo' ? clean : 'Inferência';
-  return `<span class="ev-badge ${kind}">${escapeEvidenceHtml(label)}</span>`;
 }
 
 /**

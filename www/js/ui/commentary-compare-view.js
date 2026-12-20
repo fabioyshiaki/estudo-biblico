@@ -25,7 +25,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderStatusBox, renderSourceLicenseFooter,
+  renderStatusBox, renderSourceLicenseFooter,
   renderPassagePill, bindPassagePills,
   captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -344,7 +344,7 @@ export function renderCommentaryCompareTab(container, opts = {}) {
     const verseCard = `<section class="vs-card">
       <div class="vs-card-head">
         ${renderPassagePill(state.book, state.chapter, state.verse)}
-        ${renderEvidenceBadge('Fato')}
+        
       </div>
       <div class="ev-verse">${state.verseText === null
         ? '<span class="ev-muted">Lendo o versículo na versão escolhida…</span>'

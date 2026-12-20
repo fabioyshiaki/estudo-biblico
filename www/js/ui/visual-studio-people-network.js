@@ -26,7 +26,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -221,7 +221,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
     return `<section class="ev-card">
       <div class="ev-card-head">
         <span class="ev-title">Vizinhança de ${esc(hood.person.label)}</span>
-        <span>${renderEvidenceBadge('Modelo')} tamanho = força do elo</span>
+        <span>tamanho = força do elo</span>
       </div>
       <div class="ev-row">
         <button type="button" class="ev-chip" data-pn-zoom="in">Ampliar</button>
@@ -246,11 +246,11 @@ export function renderPeopleNetworkTab(container, opts = {}) {
     return `<section class="ev-card" style="border-left-color:#047857;">
       <div class="ev-card-head">
         <span class="ev-title">${esc(hood.person.label)} — ${esc(neighbor.label)}</span>
-        <span>${renderEvidenceBadge('Fato')}</span>
+        <span></span>
       </div>
       <p class="ev-muted" style="margin:0;">Relação: ${esc(neighbor.kinds.join(' · '))}.
         ${neighbor.events.length ? `Eventos: ${esc(neighbor.events.join('; '))}.` : ''}
-        Relação explícita e co-menção são fato da base; mudança de relacionamento ao longo do tempo é ${renderEvidenceBadge('Inferência')} sua.</p>
+        Relação explícita e co-menção são fato da base; mudança de relacionamento ao longo do tempo é sua.</p>
       ${neighbor.verses.length ? `<div class="ev-row">${neighbor.verses.slice(0, 18)
         .map((v) => renderPassagePill(v[0], v[1], v[2])).join(' ')}</div>` : ''}
       ${firstVerse && state.edgeVerseText && state.edgeVerseText.text ? `
@@ -284,9 +284,9 @@ export function renderPeopleNetworkTab(container, opts = {}) {
       <section class="ev-card">
         <div class="ev-card-head">
           <span class="ev-title">${esc(hood.person.label)}</span>
-          <span>${renderEvidenceBadge('Fato')} ${plural(hood.person.verseCount, 'menção', 'menções')}</span>
+          <span>${plural(hood.person.verseCount, 'menção', 'menções')}</span>
         </div>
-        <p class="ev-muted" style="margin:0;">${esc(yearLabel(hood.person))} ${renderEvidenceBadge('Modelo')}
+        <p class="ev-muted" style="margin:0;">${esc(yearLabel(hood.person))} 
           ${hood.person.alsoCalled ? `· também chamado ${esc(hood.person.alsoCalled)}` : ''}
           ${places.length ? `· lugares: ${esc(places.map((p) => p.name).join(', '))}` : ''}
           ${hood.homonyms.length ? `· ${plural(hood.homonyms.length, 'homônimo', 'homônimos')} na base — veja o modo Homônimos` : ''}</p>
@@ -342,7 +342,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
     return `
       <section class="ev-card">
         <div class="ev-card-head"><span class="ev-title">${esc(title)}</span>
-        <span>${renderEvidenceBadge('Modelo')}</span></div>
+        <span></span></div>
       </section>
       <div style="display:flex;flex-direction:column;gap:0;">
         ${steps.map((step, i) => `
@@ -385,8 +385,8 @@ export function renderPeopleNetworkTab(container, opts = {}) {
       ${stepsHtml(res.steps, `Caminho mais curto (${plural(res.steps.length - 1, 'elo', 'elos')})`)}
       ${res.alternative ? stepsHtml(res.alternative,
         'Alternativa de 2 elos mais forte (intermediário mais ligado aos dois)') : ''}
-      <p class="ev-note">Cada elo traz os versículos que o sustentam (${renderEvidenceBadge('Fato')});
-        o caminho em si é organização da base (${renderEvidenceBadge('Modelo')}).</p>
+      <p class="ev-note">Cada elo traz os versículos que o sustentam;
+        o caminho em si é organização da base.</p>
       ${renderEndOfList()}
       ${renderSourceLicenseFooter([
         { label: 'PessoasTheographic + EventosTheographic (Theographic Bible Metadata)', license: 'CC BY-SA 4.0' }
@@ -412,7 +412,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
       <section class="ev-card">
         <div class="ev-card-head">
           <span class="ev-title">${group.length === 1 ? '1 pessoa chamada' : `${group.length} pessoas chamadas`} ${esc(state.homonymTerm)}</span>
-          <span>${renderEvidenceBadge('Modelo')} identificação</span>
+          <span>identificação</span>
         </div>
         <p class="ev-muted" style="margin:0;">Critérios de distinção como vêm na base; onde a base não nomeia a distinção,
           confira pelos versículos antes de concluir quem é quem.</p>
@@ -496,8 +496,8 @@ export function renderPeopleNetworkTab(container, opts = {}) {
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Pessoas, eventos e caminhos com os versículos de cada elo.</p>
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Pessoas, eventos e caminhos com os versículos de cada elo.
-          ${renderEvidenceBadge('Fato')} relação explícita · ${renderEvidenceBadge('Inferência')} mudança de relacionamento ·
-          ${renderEvidenceBadge('Modelo')} datas aproximadas e homônimos.</p></details>
+          relação explícita · mudança de relacionamento ·
+          datas aproximadas e homônimos.</p></details>
       
       ${body}
     </div>`;

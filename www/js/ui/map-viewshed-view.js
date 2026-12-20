@@ -14,7 +14,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -116,7 +116,7 @@ export function renderViewshedView(container, opts = {}) {
     return placeObj.certeza === 'debatido'
       ? `<p class="ev-note"><strong>Sítio debatido:</strong> a identificação de
           ${esc(placeObj.nome)} é disputada; o cálculo vale para este ponto
-          candidato, não como certeza. ${renderEvidenceBadge('Inferência')}</p>`
+          candidato, não como certeza. </p>`
       : '';
   }
 
@@ -133,7 +133,7 @@ export function renderViewshedView(container, opts = {}) {
     return `
       <section class="ev-card">
         <div class="ev-card-head"><span class="ev-title">O que se vê de ${esc(origem.nome)}</span>
-          <span>${renderEvidenceBadge('Modelo')}</span></div>
+          <span></span></div>
         <div class="ev-kv"><span>Elevação do ponto</span>
           <span>${elevationAt(state.data, origem.lat, origem.lng)} m + observador a ${state.altura} m</span></div>
         <div class="ev-kv"><span>Células visíveis / ocultas no raio</span>
@@ -174,7 +174,7 @@ export function renderViewshedView(container, opts = {}) {
     return `
       <section class="ev-card">
         <div class="ev-card-head"><span class="ev-title">${esc(a.nome)} → ${esc(b.nome)}</span>
-          <span>${renderEvidenceBadge('Modelo')}</span></div>
+          <span></span></div>
         <div class="ev-kv"><span>Distância em linha reta</span>
           <span>${result.distanceKm.toFixed(1).replace('.', ',')} km</span></div>
         <div class="ev-kv"><span>Linha de visão direta</span>
@@ -261,7 +261,7 @@ export function renderViewshedView(container, opts = {}) {
               <p class="ev-intro">Topografia e linha de visão: o que uma encosta via — e o que ficava escondido.</p>
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Topografia e linha de visão:
           o que uma encosta via — e o que ficava escondido.
-          ${renderEvidenceBadge('Modelo')} ${renderEvidenceBadge('Inferência')}</p></details>
+          </p></details>
         ${renderComparisonBibleSelectHtml(SCOPE_KEY, { label: 'Versão das passagens' })}
       
       ${bodyHtml()}

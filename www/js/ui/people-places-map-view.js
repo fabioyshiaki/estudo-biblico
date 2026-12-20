@@ -38,7 +38,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -522,7 +522,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
         data-pp-stop-card="${idx}">
       <div class="ev-card-head">
         <span class="ev-title">${stop.order}. ${esc(stop.placeName)}</span>
-        <span>${renderEvidenceBadge(stop.selo)}</span>
+        <span></span>
       </div>
       <div class="ev-cat">${esc(roleLabels)}${stop.featureTypeLabel ? ` · ${esc(stop.featureTypeLabel)}` : ''}</div>
       ${stop.eventTitles.length
@@ -576,7 +576,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
           <article class="ev-card">
             <div class="ev-card-head">
               <span class="ev-title">${esc(item.placeName)}</span>
-              <span>${renderEvidenceBadge(item.selo)}</span>
+              <span></span>
             </div>
             <div class="ev-cat">${item.together
     ? 'Juntos (mesmo evento/versículo)'
@@ -658,7 +658,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
       <section class="ev-card">
         <div class="ev-card-head">
           <span class="ev-title">${esc(journey.person.name)}${journey.person.disambiguation ? ` · ${esc(journey.person.disambiguation)}` : ''}</span>
-          <span>${renderEvidenceBadge('Fato')}</span>
+          <span></span>
         </div>
         <div class="ev-kv"><span>Paradas registradas</span>
           <span>${stops.length} de ${journey.stops.length} lugar(es) (${factCount} com fato)</span></div>
@@ -674,7 +674,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
         <p class="ev-muted" style="margin:0;">Cada lugar aparece uma vez, na
           primeira passagem registrada; voltas ao mesmo lugar ficam nas
           referências e eventos da parada. Parada só por menção no mesmo
-          versículo leva selo Inferência: mencionar não prova presença.</p>
+          versículo é só menção: mencionar não prova presença.</p>
       </section>
     `);
 
@@ -684,7 +684,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
         title: state.person.onlyFact
           ? 'Nenhuma parada com fato' : 'Sem lugares registrados',
         message: state.person.onlyFact
-          ? 'Nesta jornada só há menções no mesmo versículo (Inferência). '
+          ? 'Nesta jornada só há menções no mesmo versículo, sem parada registrada. '
             + 'Volte para “Todas as paradas” para vê-las.'
           : 'A base não liga esta pessoa a nenhum lugar (sem evento, '
             + 'nascimento/morte ou menção com lugar). Vazio aqui é o que '
@@ -728,12 +728,12 @@ export function renderPeoplePlacesView(container, opts = {}) {
     parts.push(renderCollapsibleGroup({
       id: 'pp-method-group',
       title: 'Como esta jornada foi montada',
-      summary: 'fontes, selos e lacunas declaradas',
+      summary: 'fontes e lacunas declaradas',
       bodyHtml: `
-        <p class="ev-muted" style="margin:0;">Nascimento/morte da ficha e
-          eventos com a pessoa como participante = <strong>Fato</strong>.
-          Lugar que só aparece no mesmo versículo da pessoa =
-          <strong>Inferência</strong>. A ordem é a da primeira passagem
+        <p class="ev-muted" style="margin:0;">Parada registrada vem de
+          nascimento/morte da ficha e de eventos com a pessoa como
+          participante. Lugar que só aparece no mesmo versículo da
+          pessoa é só menção, sem prova de presença. A ordem é a da primeira passagem
           registrada (ano do evento quando a base traz; senão, a posição
           da primeira referência dentro da vida registrada) — a linha
           tracejada liga as paradas nessa ordem, sem afirmar o caminho
@@ -755,7 +755,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
     return `<article class="ev-card">
       <div class="ev-card-head">
         <span class="ev-title">${entry.order}. ${esc(entry.name)}</span>
-        <span>${renderEvidenceBadge(entry.selo)}</span>
+        <span></span>
       </div>
       <div class="ev-cat">${esc(roleLabels)}</div>
       ${entry.eventTitles.length
@@ -810,14 +810,14 @@ export function renderPeoplePlacesView(container, opts = {}) {
       <section class="ev-card">
         <div class="ev-card-head">
           <span class="ev-title">${esc(place.name)}</span>
-          <span>${renderEvidenceBadge('Fato')}</span>
+          <span></span>
         </div>
         ${place.featureTypeLabel
     ? `<div class="ev-cat">${esc(place.featureTypeLabel)}</div>` : ''}
         <div class="ev-kv"><span>Pessoas com fato aqui</span>
           <span>${timeline.entries.length}</span></div>
         <div class="ev-kv"><span>Por menção no mesmo versículo</span>
-          <span>${timeline.coOccurrence.length} (Inferência)</span></div>
+          <span>${timeline.coOccurrence.length}</span></div>
         ${place.confidenceLabel
     ? `<div class="ev-kv"><span>Identificação do sítio</span><span>${esc(place.confidenceLabel)}${place.confidencePercent !== null ? ` (${place.confidencePercent}%)` : ''}${place.uncertainSite ? ' — incerta' : ''}</span></div>` : ''}
         ${place.modernName
@@ -841,7 +841,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
         kind: 'empty', title: 'Ninguém com fato registrado aqui',
         message: 'Nenhum evento, nascimento ou morte liga uma pessoa a '
           + 'este lugar na base. Veja abaixo quem aparece nos mesmos '
-          + 'versículos do lugar (Inferência).'
+          + 'versículos do lugar.'
       }));
     } else {
       const shown = timeline.entries.slice(0, state.place.visible);
@@ -861,7 +861,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
       parts.push(renderCollapsibleGroup({
         id: 'pp-co-group',
         title: 'Nos mesmos versículos do lugar',
-        summary: `${timeline.coOccurrence.length} pessoa(s) · Inferência`,
+        summary: `${timeline.coOccurrence.length} pessoa(s)`,
         bodyHtml: `
           <p class="ev-muted" style="margin:0;">Estas pessoas aparecem nos
             mesmos versículos em que o lugar é mencionado. Isso sugere

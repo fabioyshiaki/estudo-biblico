@@ -27,7 +27,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -320,7 +320,7 @@ export function renderParallelChronologyTab(container, opts = {}) {
     return `<section class="ev-card" style="border-left-color:${mainColor};" data-pc-detail="1">
       <div class="ev-card-head">
         <span class="ev-title">${esc(sel.name)}</span>
-        <span>${sel.sync ? `${renderEvidenceBadge('Fato')} ` : ''}${renderEvidenceBadge('Modelo')}</span>
+        <span>${sel.sync ? `` : ''}</span>
       </div>
       <p class="ev-muted" style="margin:0;"><strong>${esc(trackNames)}</strong> ·
         período aproximado <strong>${esc(formatChronologyRange(sel))}</strong>
@@ -380,10 +380,10 @@ export function renderParallelChronologyTab(container, opts = {}) {
     return `<div data-accordion-group="cronologia-paralela" style="display:flex;flex-direction:column;gap:9px;">
       ${renderCollapsibleGroup({
         title: 'Como ler e qual é a incerteza',
-        summary: 'Fato × Modelo',
-        bodyHtml: `<p class="ev-muted" style="margin:0;">${renderEvidenceBadge('Fato')} é o sincronismo que o próprio texto
+        summary: 'sincronismo × datas aproximadas',
+        bodyHtml: `<p class="ev-muted" style="margin:0;">O sincronismo é o que o próprio texto
           declara (ex.: Is 1:1 nomeia Uzias, Jotão, Acaz e Ezequias; Am 1:1 cruza Uzias com Jeroboão II).
-          ${renderEvidenceBadge('Modelo')} são as datas absolutas a.C./d.C.: faixas aproximadas de cronologia
+          Já as datas absolutas a.C./d.C. são estimativa: faixas aproximadas de cronologia
           tipo Thiele/tradicional, cada uma com margem ± na ficha. Co-regências fazem reinados se sobreporem
           de propósito. A trilha dos Impérios mostra domínio/influência sobre Israel e Judá, não a existência
           inteira de cada civilização. Nenhuma data aqui é precisa ao ano.</p>`
@@ -612,7 +612,7 @@ export function renderParallelChronologyTab(container, opts = {}) {
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Reis de Israel × Judá × Profetas × Impérios
           na mesma régua de anos. Toque em Isaías: Uzias, Jotão, Acaz e Ezequias em Judá,
           a queda de Samaria no Norte e a Assíria nos Impérios acendem juntos.
-          ${renderEvidenceBadge('Fato')} ${renderEvidenceBadge('Modelo')}</p></details>
+          </p></details>
       
       ${bodyHtml()}
     </div>`;

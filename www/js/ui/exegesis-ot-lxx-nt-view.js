@@ -20,7 +20,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderStatusBox, renderSourceLicenseFooter,
+  renderStatusBox, renderSourceLicenseFooter,
   renderPassagePill, bindPassagePills, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
 import { preservedViewState } from './preserved-view-state.js';
@@ -225,10 +225,10 @@ export function mountExegesisOtLxxNtView({
       <section class="vs-card">
         <div class="vs-card-head"><span class="vs-card-title">Proximidade LXX × NT</span></div>
         <p class="ev-muted" style="margin-top:8px;">
-          ${renderEvidenceBadge('Fato')} lemas de conteúdo compartilhados:
+          lemas de conteúdo compartilhados:
           <strong>${detail.sharedLemmas.length ? esc(detail.sharedLemmas.join(' · ')) : 'nenhum'}</strong>
           (destacados nos textos gregos acima).<br>
-          ${renderEvidenceBadge('Modelo')} sobreposição: <strong>${detail.pctNt}%</strong>
+          sobreposição: <strong>${detail.pctNt}%</strong>
           dos ${detail.ntLemmaCount} lema(s) de conteúdo do NT aparecem na LXX deste trecho
           (LXX: ${detail.lxxLemmaCount} lema(s); índice de Jaccard ${detail.jaccard}%).
           <br>${esc(detail.verdict)}

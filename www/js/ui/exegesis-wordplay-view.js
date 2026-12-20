@@ -22,7 +22,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -142,9 +142,9 @@ export function mountExegesisWordplayView({
     const verses = [...new Set(family.occurrences.map((t) => t.verse))];
     const body = `
       <div class="ev-muted">${family.kind === 'lema'
-        ? `${renderEvidenceBadge('Fato')} mesmo lema repetido no capítulo.`
-        : `${renderEvidenceBadge('Fato')} lemas e formas no texto ·
-           ${renderEvidenceBadge('Modelo')} agrupamento pela raiz/radical aproximado — confira cada palavra.`}
+        ? `mesmo lema repetido no capítulo.`
+        : `lemas e formas no texto ·
+           agrupamento pela raiz/radical aproximado — confira cada palavra.`}
       </div>
       ${family.occurrences.map(occurrenceLine).join('')}
       ${verses.slice(0, 4).map(verseLine).join('')}`;
@@ -160,10 +160,10 @@ export function mountExegesisWordplayView({
   function echoHtml(echo) {
     const pct = Math.round(echo.score * 100);
     const body = `
-      <div class="ev-muted">${renderEvidenceBadge('Modelo')} semelhança sonora calculada
+      <div class="ev-muted">semelhança sonora calculada
         (transliteração e forma normalizada) · escore ${pct}%
         ${echo.count > 1 ? `· ${echo.count} par(es) de ocorrências vizinhas` : ''}
-        <br>${renderEvidenceBadge('Inferência')} jogo de palavras intencional é leitura do
+        <br>jogo de palavras intencional é leitura do
         contexto — o escore sozinho não prova intenção do autor.</div>
       ${occurrenceLine(echo.a)}
       ${occurrenceLine(echo.b)}
@@ -229,8 +229,8 @@ export function mountExegesisWordplayView({
     const summary = `<p class="ev-muted"><strong>${result.families.length}</strong> família(s) de raiz/lema ·
       <strong>${result.echoes.length}</strong> eco(s) sonoro(s) candidato(s) em
       ${esc(getBookName(state.book))} ${state.chapter} (${result.totalTokens} palavras analisadas).
-      ${renderEvidenceBadge('Fato')} lemas/formas · ${renderEvidenceBadge('Modelo')} raiz aproximada e escore de eco ·
-      ${renderEvidenceBadge('Inferência')} intenção retórica.</p>`;
+      lemas/formas · raiz aproximada e escore de eco ·
+      intenção retórica.</p>`;
     if (!total) {
       return `${summary}${renderStatusBox({
         kind: 'empty', title: 'Nada neste filtro',

@@ -23,7 +23,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -297,11 +297,11 @@ export function mountExegesisWordBiographyView({
       <section class="vs-card">
         <div class="vs-card-head">
           <span class="vs-card-title">${esc(result.lemma || state.lemma)}${result.translit ? ` · ${esc(result.translit)}` : ''} · ${esc(state.strong)}</span>
-          <span>${renderEvidenceBadge('Fato')} ${result.occurrences.length} ocorrência(s)${result.truncated ? ' (lista cortada em 500)' : ''}</span>
+          <span>${result.occurrences.length} ocorrência(s)${result.truncated ? ' (lista cortada em 500)' : ''}</span>
         </div>
         ${result.gloss ? `<p class="ev-muted" style="margin:0;">Glosa da base: ${esc(result.gloss)}</p>` : ''}
         <p class="ev-note">Trava anti-falácia etimológica: nenhum sentido é afirmado sem as ocorrências que o sustentam — cada linha abaixo é clicável.
-        ${renderEvidenceBadge('Fato')} ocorrências, colocações e renderizações · ${renderEvidenceBadge('Inferência')} divisão em sentidos.</p>
+        ocorrências, colocações e renderizações · divisão em sentidos.</p>
         <div class="ev-cat">Distribuição canônica — toque num livro para filtrar</div>
         <div style="display:flex;flex-direction:column;gap:4px;">
           <button type="button" class="ev-chip${state.bookFilter === 0 ? ' is-active' : ''}"
@@ -315,12 +315,12 @@ export function mountExegesisWordBiographyView({
             </button>`).join('')}
         </div>
         ${result.collocations.length ? `
-          <div class="ev-cat" style="margin-top:8px;">Colocações frequentes ${renderEvidenceBadge('Fato')}</div>
+          <div class="ev-cat" style="margin-top:8px;">Colocações frequentes </div>
           <p class="ev-muted" style="margin:0;">Vizinhos no mesmo versículo em ${result.collocationSampleVerses} versículo(s) amostrados:</p>
           <div class="ev-row">
             ${result.collocations.map((c) => `<span class="ev-chip">${esc(c.lemma)}${c.gloss ? ` · ${esc(c.gloss)}` : ''} ×${c.count}</span>`).join('')}
           </div>` : ''}
-        <div class="ev-cat" style="margin-top:8px;">Como traduções em português renderizam ${renderEvidenceBadge('Fato')}</div>
+        <div class="ev-cat" style="margin-top:8px;">Como traduções em português renderizam </div>
         ${result.renderizacoes.length
           ? `<div class="ev-row">${result.renderizacoes.slice(0, 16).map((r) => `
               <span class="ev-chip">${esc(r.surface)} · ${r.count}</span>`).join('')}</div>

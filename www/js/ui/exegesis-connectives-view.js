@@ -29,7 +29,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills
   , captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -202,7 +202,7 @@ export function mountExegesisConnectivesView({
       });
       return `<article class="ev-card">
         <div class="ev-card-head">${renderPassagePill(verse.book, verse.chapter, verse.verse)}
-          <span>${renderEvidenceBadge('Fato')}</span></div>
+          <span></span></div>
         <div class="ev-original"${verse.isRtl ? ' dir="rtl" style="text-align:right;"' : ''}>${highlightedOriginal(verse, result.connectives)}</div>
         <div class="ev-verse">${text === null
           ? '<span class="ev-muted">Lendo o texto na versão escolhida…</span>'
@@ -221,7 +221,7 @@ export function mountExegesisConnectivesView({
     }).join('');
     return `
       <div class="ev-grid" style="grid-template-columns:1fr;">${versesHtml}</div>
-      ${warnings.length ? `<p class="ev-note">${renderEvidenceBadge('Modelo')} ${warnings.map(esc).join(' ')}
+      ${warnings.length ? `<p class="ev-note">${warnings.map(esc).join(' ')}
         A detecção é por marcadores em português: ausência de marcador sugere omissão/fusão, não prova erro da versão.</p>` : ''}`;
   }
 
@@ -245,7 +245,7 @@ export function mountExegesisConnectivesView({
           parts.push(`<section class="ev-card" style="border-left-color:var(--accent);">
             <div class="ev-cat">Testar leitura — ${esc(conn.surface)} (${esc(conn.lemma)}, ${esc(conn.refPt)})</div>
             <div class="ev-muted">Função provável na análise original: <strong>${esc(CONNECTIVE_FUNCTIONS[conn.functionId] || conn.functionId)}</strong>
-              ${renderEvidenceBadge('Modelo')} · intenção argumentativa ${renderEvidenceBadge('Inferência')}.
+              · intenção argumentativa .
               Escolher outra função redesenha o fluxo só nesta simulação temporária; nada é salvo.</div>
             <div class="ev-row">
               ${conn.alternatives.map((alt) => `<button type="button" class="ev-chip${fn === alt ? ' is-active' : ''}"
@@ -265,9 +265,9 @@ export function mountExegesisConnectivesView({
     return `
       <section class="vs-card">
         <div class="vs-card-head"><span class="vs-card-title">Cadeia de proposições — ${esc(result.rangeLabel)}</span></div>
-        <p class="ev-muted" style="margin:8px 0;">${renderEvidenceBadge('Fato')} presença e posição de cada conectivo ·
-          ${renderEvidenceBadge('Modelo')} função provável de cada relação ·
-          ${renderEvidenceBadge('Inferência')} intenção argumentativa do autor.
+        <p class="ev-muted" style="margin:8px 0;">presença e posição de cada conectivo ·
+          função provável de cada relação ·
+          intenção argumentativa do autor.
           Toque numa seta para testar outra leitura.</p>
         <div style="display:flex;flex-direction:column;gap:8px;">${parts.join('')}</div>
         ${simulating() ? `<div class="ev-row" style="margin-top:10px;">
@@ -454,9 +454,9 @@ export function mountExegesisConnectivesView({
     captureOpenGroups();
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:14px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
               ${controlsHtml()}
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">${renderEvidenceBadge('Fato')} presença do conectivo ·
-          ${renderEvidenceBadge('Modelo')} função provável e omissão na versão escolhida ·
-          ${renderEvidenceBadge('Inferência')} intenção argumentativa.</p></details>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">presença do conectivo ·
+          função provável e omissão na versão escolhida ·
+          intenção argumentativa.</p></details>
       
       ${bodyHtml()}
     </div>`;

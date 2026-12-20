@@ -29,7 +29,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -231,7 +231,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
     return `<section class="ev-card">
       <div class="ev-card-head">
         <span class="ev-title">Rede em torno de ${esc(formatReference(state.book, state.chapter, state.verse))}</span>
-        <span>${renderEvidenceBadge('Modelo')} tamanho = citações</span>
+        <span>tamanho = citações</span>
       </div>
       <div class="ev-row">
         <button type="button" class="ev-chip" data-cn-zoom="in">Ampliar</button>
@@ -260,7 +260,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
     const c = state.citation;
     return `<section class="ev-card" style="border-left-color:#047857;">
       <div class="ev-card-head">
-        <span class="ev-cat">Citação completa ${renderEvidenceBadge('Fato')}</span>
+        <span class="ev-cat">Citação completa </span>
         <span class="ev-muted">${c.ano ? `${c.ano} d.C. · ${esc(centuryLabel(Math.floor((c.ano - 1) / 100) + 1))}` : 'sem ano na fonte'}</span>
       </div>
       <div class="ev-title">${esc(c.autor)}</div>
@@ -312,7 +312,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
     return `
       <p class="ev-note"><strong>Aviso:</strong> citações patrísticas mostram história da
         recepção/interpretação — não funcionam como testemunha textual de manuscrito.
-        ${renderEvidenceBadge('Inferência')} atenção histórica num período.</p>
+        atenção histórica num período.</p>
       ${state.verseText ? `<section class="ev-card"><div class="ev-verse">
         <strong>${esc(formatReference(state.book, state.chapter, state.verse))}</strong>
         ${esc(state.verseText)}</div></section>` : ''}
@@ -321,7 +321,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
       <section class="ev-card">
         <div class="ev-card-head">
           <span class="ev-title">${authors.length} autor(es) · ${authors.reduce((s, a) => s + a.citations, 0)} citação(ões)${state.century ? ` no ${esc(centuryLabel(state.century))}` : ''}</span>
-          <span>${renderEvidenceBadge('Fato')}</span>
+          <span></span>
         </div>
         <p class="ev-muted" style="margin:0;">Nomes como na fonte (inglês). Toque num autor para abrir as citações dele neste versículo.</p>
       </section>
@@ -344,7 +344,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
         <section class="ev-card">
           <div class="ev-card-head">
             <span class="ev-title">Citações de ${esc(state.selectedAuthor.name)} em ${esc(formatReference(state.book, state.chapter, state.verse))}</span>
-            <span>${renderEvidenceBadge('Fato')}</span>
+            <span></span>
           </div>
           ${state.authorCitations === null
             ? '<p class="ev-muted" style="margin:0;">Carregando…</p>'
@@ -364,8 +364,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
           summary: `${net.associated.length} passagem(ns)`,
           bodyHtml: net.associated.length
             ? `<p class="ev-muted" style="margin:0;">Outras passagens ligadas às <strong>mesmas citações</strong>
-               que citam este versículo — o autor juntou os textos no mesmo trecho (${renderEvidenceBadge('Fato')} da ligação;
-               ${renderEvidenceBadge('Inferência')} do motivo).</p>
+               que citam este versículo — o autor juntou os textos no mesmo trecho.</p>
                <div class="ev-row">${net.associated.map((a) =>
                  `${renderPassagePill(a.book, a.chapter, a.verse)}<span class="ev-muted">×${a.times}</span>`).join(' ')}</div>`
             : '<p class="ev-muted" style="margin:0;">Nenhuma passagem associada nas mesmas citações.</p>'
@@ -377,7 +376,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
             <div class="ev-kv"><span>${esc(c.century ? centuryLabel(c.century) : 'Sem ano na fonte')}</span>
             <span>${c.authors} autor(es) · ${c.citations} citação(ões)</span></div>`).join('')
             + `<p class="ev-muted" style="margin:0;">Concentração num século mostra atenção histórica
-               naquele período (${renderEvidenceBadge('Inferência')}), não prova de leitura original.</p>`
+               naquele período, não prova de leitura original.</p>`
         })}
       </div>
       ${renderSourceLicenseFooter([
@@ -432,11 +431,11 @@ export function renderCatenaNetworkTab(container, opts = {}) {
       <section class="ev-card">
         <div class="ev-card-head">
           <span class="ev-title">${esc(net.author.name)}</span>
-          <span>${renderEvidenceBadge('Fato')} ${net.author.citations} citação(ões)</span>
+          <span>${net.author.citations} citação(ões)</span>
         </div>
         <p class="ev-muted" style="margin:0;">${net.author.year ? `${net.author.year} d.C. · ${esc(centuryLabel(net.author.century))}` : 'Ano não informado na fonte'}
           ${net.author.category ? ` · ${esc(net.author.category)}` : ''}.
-          Autor-ponte ${renderEvidenceBadge('Modelo')}: a co-citação dele alcança
+          Autor-ponte : a co-citação dele alcança
           ${net.bridgeScore} século(s)${net.bridgeCenturies.length ? ` (${net.bridgeCenturies.map((c) => esc(centuryLabel(c))).join(', ')})` : ''}.</p>
       </section>
       <div data-accordion-group="rede-catena-autor" style="display:flex;flex-direction:column;gap:9px;">
@@ -450,9 +449,9 @@ export function renderCatenaNetworkTab(container, opts = {}) {
       <section class="ev-card">
         <div class="ev-card-head">
           <span class="ev-title">Quem cita as mesmas passagens</span>
-          <span>${renderEvidenceBadge('Fato')} passagens em comum</span>
+          <span>passagens em comum</span>
         </div>
-        <p class="ev-muted" style="margin:0;">Co-citação mostra repertório compartilhado; não prova que um leu o outro (${renderEvidenceBadge('Inferência')}).</p>
+        <p class="ev-muted" style="margin:0;">Co-citação mostra repertório compartilhado; não prova que um leu o outro.</p>
       </section>
       <div class="ev-grid">
         ${visibleCo.map((a) => `
@@ -499,10 +498,10 @@ export function renderCatenaNetworkTab(container, opts = {}) {
       <section class="ev-card">
         <div class="ev-card-head">
           <span class="ev-title">Caminho mais curto (${res.steps.length - 1} elo(s))</span>
-          <span>${renderEvidenceBadge('Modelo')}</span>
+          <span></span>
         </div>
-        <p class="ev-muted" style="margin:0;">Cada elo é uma passagem citada pelos dois autores vizinhos
-          (${renderEvidenceBadge('Fato')} da citação; ${renderEvidenceBadge('Inferência')} de influência direta — não provada).</p>
+        <p class="ev-muted" style="margin:0;">Cada elo é uma passagem citada pelos dois autores vizinhos;
+          influência direta de um sobre o outro não fica provada.</p>
       </section>
       <div style="display:flex;flex-direction:column;gap:0;">
         ${res.steps.map((step, i) => `
@@ -575,9 +574,9 @@ export function renderCatenaNetworkTab(container, opts = {}) {
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Quem citou este texto, em que século, e que passagens esses autores associam.</p>
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Quem citou este texto, em que século, e que
-          passagens esses autores associam. ${renderEvidenceBadge('Fato')} citações e fontes ·
-          ${renderEvidenceBadge('Inferência')} atenção histórica ·
-          ${renderEvidenceBadge('Modelo')} agrupamento, ponte e caminho.</p></details>
+          passagens esses autores associam. citações e fontes ·
+          atenção histórica ·
+          agrupamento, ponte e caminho.</p></details>
       
       ${body}
     </div>`;

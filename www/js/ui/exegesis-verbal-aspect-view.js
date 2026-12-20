@@ -21,7 +21,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderStatusBox, renderSourceLicenseFooter,
+  renderStatusBox, renderSourceLicenseFooter,
   renderPassagePill, bindPassagePills, renderEndOfList,
   captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -176,7 +176,7 @@ export function mountExegesisVerbalAspectView({
       <div class="vs-card-head"><span class="vs-card-title">Perfil do trecho</span></div>
       <div style="display:flex;height:14px;border-radius:999px;overflow:hidden;border:1px solid var(--border);margin:8px 0;">${segments}</div>
       <div>${legend}</div>
-      <p class="ev-note" style="margin-top:8px;">${renderEvidenceBadge('Inferência')}
+      <p class="ev-note" style="margin-top:8px;">
         plano principal × pano de fundo é leitura do aspecto no contexto, não regra automática:
         aoristo nem sempre é "ação pontual" e presente nem sempre é "ação contínua".</p>
     </section>`;
@@ -203,12 +203,12 @@ export function mountExegesisVerbalAspectView({
     return `<section class="vs-card" style="border-left:4px solid ${verb.category.color};">
       <div class="ev-card-head">
         <span class="ev-title">${esc(verb.surface)} · ${esc(verb.lemma)}</span>
-        <span>${renderEvidenceBadge('Fato')} <span class="ev-badge" style="color:${verb.category.color};border-color:${verb.category.color};">${esc(verb.category.abbr)}</span></span>
+        <span><span class="ev-badge" style="color:${verb.category.color};border-color:${verb.category.color};">${esc(verb.category.abbr)}</span></span>
       </div>
       <div class="ev-muted">${esc(verb.refPt)}${verb.translit ? ` · ${esc(verb.translit)}` : ''}${verb.strong ? ` · ${esc(verb.strong)}` : ''}
         ${verb.morphPt ? `<br>${esc(verb.morphPt)}` : ''}${verb.gloss ? ` · “${esc(verb.gloss)}”` : ''}
         <br><strong>${esc(verb.category.label)}:</strong> ${esc(verb.category.role)}.
-        ${renderEvidenceBadge('Inferência')} papel no discurso.</div>
+        papel no discurso.</div>
       <div class="ev-row" style="margin-top:8px;">
         ${renderPassagePill(verb.book, verb.chapter, verb.verse, `Abrir ${verb.refPt} na Bíblia`)}
         ${typeof onOpenResource === 'function'
@@ -279,8 +279,8 @@ export function mountExegesisVerbalAspectView({
     return `
       <p class="ev-muted"><strong>${result.totalVerbs}</strong> verbo(s) em
         ${esc(getBookName(state.book))} ${state.chapter}${state.startVerse ? `:${state.startVerse}${state.endVerse ? `–${state.endVerse}` : ''}` : ''}.
-        ${renderEvidenceBadge('Fato')} morfologia da base ·
-        ${renderEvidenceBadge('Inferência')} papel discursivo.
+        morfologia da base ·
+        papel discursivo.
         Toque num verbo destacado para a ficha.</p>
       ${profileHtml(result)}
       ${transitionsHtml(result)}

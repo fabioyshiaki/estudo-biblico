@@ -25,7 +25,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -44,11 +44,6 @@ const preserved = {
   dossier: null, openGroups: [], scrollTop: 0
 };
 const SECTIONS_KEY = 'gobible_dossie_secoes_v1';
-
-const SECTION_SELO = {
-  texto: 'Fato', pericope: 'Modelo', referencias: 'Modelo',
-  palavras: 'Fato', notas: 'Fato', catena: 'Fato', biblioteca: 'Fato'
-};
 
 function loadSections() {
   try {
@@ -219,7 +214,7 @@ export function mountExegesisPassageDossierView({
         id: `doss-group-${section.id}`,
         title: section.title,
         summary: section.error ? 'não lida' : `${count} item(ns)`,
-        bodyHtml: `<p class="ev-muted">${renderEvidenceBadge(SECTION_SELO[section.id] || 'Inferência')}
+        bodyHtml: `<p class="ev-muted">
           ${section.id === 'referencias' || section.id === 'pericope'
             ? 'organização das fontes, não conclusão' : 'lido da fonte indicada'}</p>
           ${sectionBody(section)}`,

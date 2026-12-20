@@ -28,9 +28,7 @@ import {
 import {
   ensureEvidenceUiStyles,
   escapeEvidenceHtml,
-  renderCollapsibleGroup,
-  renderEvidenceBadge
-} from './evidence-ui.js';
+  renderCollapsibleGroup,} from './evidence-ui.js';
 
 const PREFS_KEY = 'gobible_pulpit_v1';
 const PICKER_SCOPE = 'pulpito';
@@ -520,7 +518,7 @@ export function openPulpitMode({
     const versionLabel = getComparisonBibleLabel(PICKER_SCOPE);
     const refLine = block.ref
       ? `<div class="pulpit-block-ref"><span>${esc(block.ref.label)}</span>
-           ${renderEvidenceBadge('Fato')}
+           
            ${versionLabel ? `<span style="text-transform:none;letter-spacing:0;color:#9fb2c8">${esc(versionLabel)}</span>` : ''}
          </div>`
       : '';
@@ -634,8 +632,8 @@ export function openPulpitMode({
     if (sub && (force || !sub.dataset.ready)) {
       const endAt = new Date(startedAt + finalSeconds * 1000);
       const endLabel = endAt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-      sub.innerHTML = `${renderEvidenceBadge('Fato')}<span>tempo decorrido</span>`
-        + `${renderEvidenceBadge('Modelo')}<span>fim previsto às ${esc(endLabel)}</span>`;
+      sub.innerHTML = `<span>tempo decorrido</span>`
+        + `<span>fim previsto às ${esc(endLabel)}</span>`;
       sub.dataset.ready = '1';
     }
     const pauseBtn = root.querySelector('#pulpit-pause-btn');
@@ -730,8 +728,8 @@ export function openPulpitMode({
             bodyHtml: `
               <div class="pulpit-milestones">${milestoneInputs}</div>
               <p class="pulpit-muted">Vibração curta em cada marco e dupla no tempo final
-              (o maior deles). ${renderEvidenceBadge('Fato')} tempo decorrido;
-              ${renderEvidenceBadge('Modelo')} fim previsto.</p>
+              (o maior deles). tempo decorrido;
+              fim previsto.</p>
               <button type="button" class="pulpit-btn" id="pulpit-reset-clock">Zerar cronômetro</button>`
           })}
           ${renderCollapsibleGroup({

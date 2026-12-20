@@ -21,7 +21,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderStatusBox, renderSourceLicenseFooter,
+  renderStatusBox, renderSourceLicenseFooter,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
 import { preservedViewState } from './preserved-view-state.js';
@@ -172,7 +172,7 @@ export function renderPrayersSongsTab(container, opts = {}) {
       <div class="ev-card-head">
         <span class="ev-cat" style="color:${kind.color};">
           ${esc(KIND_SINGULAR[entry.kind] || entry.kind)} · ${entry.testament}</span>
-        <span>${renderEvidenceBadge('Fato')}
+        <span>
           <button type="button" class="ev-ref-pill"
             data-ps-open="${entry.book}:${entry.chapter}:${entry.startVerse}">${esc(refLabel(entry))}</button></span>
       </div>

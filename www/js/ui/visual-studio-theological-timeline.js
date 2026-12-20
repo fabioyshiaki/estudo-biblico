@@ -23,7 +23,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderStatusBox, renderSourceLicenseFooter,
+  renderStatusBox, renderSourceLicenseFooter,
   renderPassagePill, bindPassagePills, renderEndOfList,
   captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -282,17 +282,17 @@ export function renderTheologicalTimelineTab(container, opts = {}) {
     return `<div data-accordion-group style="display:flex;flex-direction:column;gap:9px;">
       ${groupHtml({
         title: 'Tópicos de Nave correspondentes',
-        summary: nave === null ? 'módulo ausente' : `${nave.length} · Modelo`,
+        summary: nave === null ? 'módulo ausente' : `${nave.length}`,
         bodyHtml: naveBody
       })}
       ${groupHtml({
         title: 'Profecias e cumprimentos ligados',
-        summary: prophecies === null ? 'módulo ausente' : `${prophecies.length} · Modelo`,
+        summary: prophecies === null ? 'módulo ausente' : `${prophecies.length}`,
         bodyHtml: propheciesBody
       })}
       ${groupHtml({
         title: '613 Mandamentos relacionados',
-        summary: commandments === null ? 'módulo ausente' : `${commandments.length} · Modelo`,
+        summary: commandments === null ? 'módulo ausente' : `${commandments.length}`,
         bodyHtml: commandmentsBody
       })}
     </div>`;
@@ -322,9 +322,9 @@ export function renderTheologicalTimelineTab(container, opts = {}) {
       ? ` · códigos ${result.resolved.strongs.join(' + ')}` : '';
     return `
       <p class="ev-muted"><strong>${esc(result.resolved.label)}</strong>${esc(strongs)} ·
-        ${renderEvidenceBadge('Fato')} <strong>${result.totalOccurrences}</strong>
+        <strong>${result.totalOccurrences}</strong>
         ocorrência(s) no Texto Original${result.truncated ? ' (lista longa: contagem parcial nas primeiras 500 por código)' : ''}
-        · ${renderEvidenceBadge('Modelo')} cruzamento por termo nos catálogos.</p>
+        · cruzamento por termo nos catálogos.</p>
       ${erasHtml(result)}
       ${occurrencesHtml(result)}
       ${catalogGroupsHtml(result)}

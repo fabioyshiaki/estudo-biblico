@@ -24,7 +24,7 @@ import {
 } from '../core/auto-load-more.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderEndOfList,
   captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -343,7 +343,7 @@ export function renderDictionaryHubTab(container, opts = {}) {
       <p class="ev-muted"><strong>${state.matches.length}</strong> de ${all.length}
         dicionário(s) têm verbete para <strong>“${esc(state.searchedTerm)}”</strong>
         (${esc(KIND_LABEL[detectLookupKind(state.searchedTerm)] || 'termo')})
-        · ${renderEvidenceBadge('Fato')} presença do verbete em cada módulo.
+        · presença do verbete em cada módulo.
         Abra uma categoria para ler as prévias.</p>
       <div data-accordion-group="dict-hub" style="display:flex;flex-direction:column;gap:10px;">
         ${groupsHtml}

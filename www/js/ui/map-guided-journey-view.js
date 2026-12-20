@@ -16,7 +16,7 @@ import {
   linkedExistingJourney,
   loadGuidedJourney
 } from '../formats/guided-journeys-service.js';
-import { ensureEvidenceUiStyles, renderEvidenceBadge } from './evidence-ui.js';
+import { ensureEvidenceUiStyles } from './evidence-ui.js';
 import { createGuidedJourneyLayer } from './map-guided-journey-layer.js';
 
 function escapeHtml(str) {
@@ -68,11 +68,11 @@ export function renderGuidedJourneysView(container, opts = {}) {
       <article class="gj-card" style="--gj-color:${escapeHtml(item.color)};">
         <div class="gj-card-head">
           <strong>${escapeHtml(item.title)}</strong>
-          ${renderEvidenceBadge(item.evidence)}
+          
         </div>
         <p class="gj-card-summary">${escapeHtml(item.summary)}</p>
         <p class="gj-card-meta">${escapeHtml(guidedJourneyEra(item.eraId)?.label || '')} · ${escapeHtml(item.refs)} · ${escapeHtml(item.people)}</p>
-        <p class="gj-card-meta">${item.stopCount} paradas · ${escapeHtml(item.firstStop)} → ${escapeHtml(item.lastStop)} · ${formatJourneyKm(item.totalKm)} · ${formatJourneyDays(item.totalDays)} <span class="gj-model">(Modelo)</span></p>
+        <p class="gj-card-meta">${item.stopCount} paradas · ${escapeHtml(item.firstStop)} → ${escapeHtml(item.lastStop)} · ${formatJourneyKm(item.totalKm)} · ${formatJourneyDays(item.totalDays)} <span class="gj-model">(estimativa)</span></p>
         <button type="button" class="gj-start" data-gj-start="${escapeHtml(item.id)}">Iniciar passo a passo</button>
       </article>`).join('');
     return `
@@ -108,7 +108,7 @@ export function renderGuidedJourneysView(container, opts = {}) {
           <strong>${escapeHtml(journey.title)}</strong>
           <span class="gj-sub">${escapeHtml(guidedJourneyEra(journey.eraId)?.label || '')} · ${escapeHtml(journey.refs)} · ${KIND_LABEL[journey.kind] || ''}</span>
         </div>
-        ${renderEvidenceBadge(journey.evidence)}
+        
       </div>
       ${googleNote}${placesNote}
       <div class="gj-progress" aria-hidden="true"><span style="width:${Math.round(((state.stopIndex + 1) / journey.stops.length) * 100)}%;background:${escapeHtml(journey.color)};"></span></div>
@@ -119,8 +119,8 @@ export function renderGuidedJourneysView(container, opts = {}) {
         <dl class="gj-facts">
           <div><dt>Referência</dt><dd><button type="button" class="gj-ref" data-gj-ref>${escapeHtml(stop.refLabel)}</button></dd></div>
           <div><dt>Via de chegada</dt><dd>${stop.mode === 'maritima' ? 'Marítima' : 'Terrestre'}</dd></div>
-          ${prev ? `<div><dt>Distância da etapa anterior</dt><dd>${formatJourneyKm(stop.legKm)} · ${formatJourneyDays(stop.legDays)} (Modelo)</dd></div>` : ''}
-          <div><dt>Acumulado</dt><dd>${formatJourneyKm(stop.accumulatedKm)} de ${formatJourneyKm(journey.totalKm)} · ${formatJourneyDays(stop.accumulatedDays)} de ${formatJourneyDays(journey.totalDays)} (Modelo)</dd></div>
+          ${prev ? `<div><dt>Distância da etapa anterior</dt><dd>${formatJourneyKm(stop.legKm)} · ${formatJourneyDays(stop.legDays)} (estimativa)</dd></div>` : ''}
+          <div><dt>Acumulado</dt><dd>${formatJourneyKm(stop.accumulatedKm)} de ${formatJourneyKm(journey.totalKm)} · ${formatJourneyDays(stop.accumulatedDays)} de ${formatJourneyDays(journey.totalDays)} (estimativa)</dd></div>
           <div><dt>Coordenada</dt><dd>${stop.lat.toFixed(4)}, ${stop.lng.toFixed(4)} (${stop.coordSource === 'base' ? 'base de lugares instalada' : 'aproximação de atlas'})</dd></div>
         </dl>
         <div class="gj-actions">

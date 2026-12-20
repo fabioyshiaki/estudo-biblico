@@ -1357,7 +1357,7 @@ function navigateFromPlugin(pos) {
       marmorto: 'Manuscritos do Mar Morto — rolos inteiros, variantes alinhadas à ARC e glosa pt-BR',
       consulta: 'Consulta e Alinhamentos — JFA11 alinhada ao SBLGNT e ULT/UST de consulta (ARC é o padrão)',
       sankey: 'Sankey de Seções — como 20 traduções dividem cada livro em perícopes',
-      grafo: 'Grafo de Conhecimento — ligações do versículo com evidência e selo',
+      grafo: 'Grafo de Conhecimento — ligações do versículo com evidência',
       'concordancia-biblioteca': 'Concordância da Biblioteca — onde o versículo aparece nos seus livros',
       'sentido-citacao': 'Sentido e Citação — ideia ou trecho sem referência, com a prova',
       'busca-construcao': 'Busca por Construção — ação, objeto, voz e agente no Texto Original',

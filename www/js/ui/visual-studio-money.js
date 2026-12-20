@@ -19,7 +19,7 @@ import {
 } from './comparison-version-picker.js';
 import {
   ensureEvidenceUiStyles, escapeEvidenceHtml as esc,
-  renderEvidenceBadge, renderCollapsibleGroup, renderStatusBox,
+  renderCollapsibleGroup, renderStatusBox,
   renderSourceLicenseFooter, renderPassagePill, bindPassagePills,
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
@@ -102,12 +102,12 @@ export function renderMoneyTab(container, opts = {}) {
     return `
       <p class="ev-note"><strong>Nunca em reais ou dólares:</strong> conversão moderna finge precisão que
         não existe. Aqui a quantia vira compra da época, em faixa.
-        ${renderEvidenceBadge('Fato')} peso e relação entre unidades ·
-        ${renderEvidenceBadge('Modelo')} o que comprava.</p>
+        peso e relação entre unidades ·
+        o que comprava.</p>
       <section class="ev-card" style="margin:10px 0 6px;">
         <div class="ev-card-head">
           <span class="ev-title">${Number(state.quantia).toLocaleString('pt-BR')} × ${esc(current.nome)}</span>
-          <span>${renderEvidenceBadge('Modelo')}</span>
+          <span></span>
         </div>
         ${powerHtml(state.quantia, current)}
         <p class="ev-muted" style="margin:0;">Premissas: 1 dia de diarista compra
@@ -118,7 +118,7 @@ export function renderMoneyTab(container, opts = {}) {
       <section class="ev-card">
         <div class="ev-card-head">
           <span class="ev-title">${esc(current.nome)} — ${esc(current.sistema)}</span>
-          <span>${renderEvidenceBadge('Fato')}</span>
+          <span></span>
         </div>
         <div class="ev-kv"><span>Período</span><span>${esc(current.periodo)}</span></div>
         <div class="ev-kv"><span>Onde circulava</span><span>${esc(current.ondeCirculava)}</span></div>
@@ -210,7 +210,7 @@ export function renderMoneyTab(container, opts = {}) {
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Quanto a quantia comprava na época — em faixa, nunca em moeda de hoje.</p>
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Quanto a quantia comprava na época — em faixa,
-          nunca em moeda de hoje. ${renderEvidenceBadge('Fato')} ${renderEvidenceBadge('Modelo')}</p></details>
+          nunca em moeda de hoje. </p></details>
       
       ${bodyHtml()}
       ${crossLinksHtml()}
