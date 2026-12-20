@@ -2,7 +2,10 @@
    aos de editorial-theme.css (que carrega depois e é a paleta aprovada
    vigente) — fonte dupla sem divergência, sem mudar nenhuma cor na
    tela. Tokens novos: --space-1..5, --border-strong,
-   --focus-ring/--focus-offset e piso --fs-1: 12px (bloco :root final). */
+   --focus-ring/--focus-offset e piso --fs-1: 12px (bloco :root final).
+   Auditoria 20/12/2026: --text-verse-num de paper/light/sepia um tom
+   mais escuro (contraste sobre --bg-app era 4,13/4,27/4,40, abaixo do
+   AA 4,5 para texto pequeno; agora 4,51/4,72/4,81), nos dois arquivos. */
 :root,
 :root[data-theme="paper"] {
   color-scheme: light;
@@ -12,7 +15,7 @@
   --bg-subtle: #ebe5d8;
   --text-main: #1f2328;
   --text-muted: #5a616a;
-  --text-verse-num: #6e757e;
+  --text-verse-num: #686f78;
   --text-red-letter: #9e2626;
   --accent: #274c77;
   --accent-text: #ffffff;
@@ -32,7 +35,7 @@
   --bg-subtle: #eaeef3;
   --text-main: #161b22;
   --text-muted: #555e68;
-  --text-verse-num: #6e7781;
+  --text-verse-num: #67707a;
   --text-red-letter: #b22222;
   --accent: #1f4b7a;
   --accent-text: #ffffff;
@@ -52,7 +55,7 @@
   --bg-subtle: #e4d7bd;
   --text-main: #2d2318;
   --text-muted: #665644;
-  --text-verse-num: #786652;
+  --text-verse-num: #72604c;
   --text-red-letter: #9b2c24;
   --accent: #6c4420;
   --accent-text: #ffffff;
