@@ -184,7 +184,7 @@ export function mountExegesisWordBiographyView({
         <button type="button" class="ev-chip" data-wb-recipe="agape">ἀγάπη · G26</button>
         <button type="button" class="ev-chip" data-wb-recipe="logos">λόγος · G3056</button>
       </div>
-      <div class="ev-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));">
+      <div class="ev-grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));">
         <label class="ev-field"><span>Strong (H2617, G26…)</span>
           <input class="ev-input" data-wb="strong" value="${esc(state.strong)}"></label>
         <label class="ev-field"><span>Lema (opcional)</span>
@@ -207,7 +207,7 @@ export function mountExegesisWordBiographyView({
     const lxxBody = !g ? loadBtn
       : g.lxx.length
         ? g.lxx.map((row) => `
-          <article class="ev-card">
+          <article style="display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid var(--border);">
             <div class="ev-card-head"><span class="ev-cat">Septuaginta</span>
             ${renderPassagePill(row.book, row.chapter, row.verse)}</div>
             <div class="ev-original">${esc(row.text)}</div>
@@ -218,7 +218,7 @@ export function mountExegesisWordBiographyView({
     const peshittaBody = !g ? loadBtn
       : g.peshitta.length
         ? g.peshitta.map((row) => `
-          <article class="ev-card">
+          <article style="display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid var(--border);">
             <div class="ev-card-head"><span class="ev-cat">${esc(row.source)}</span>
             ${renderPassagePill(row.book, row.chapter, row.verse)}</div>
             <div class="ev-original">${esc(row.text)}</div>
@@ -228,7 +228,7 @@ export function mountExegesisWordBiographyView({
           : 'Sem texto das versões orientais para as primeiras ocorrências amostradas.'}</p>`;
     const lexicosBody = !g ? loadBtn
       : `${g.ubs.length
-        ? g.ubs.map((row) => `<article class="ev-card"><div class="ev-title">${esc(state.strong)} — Dicionário semântico UBS</div>
+        ? g.ubs.map((row) => `<article style="display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid var(--border);"><div class="ev-title">${esc(state.strong)} — Dicionário semântico UBS</div>
             ${formatUbsVerbeteHtml(row, esc, { compact: true })}</article>`).join('')
         : `<p class="ev-muted">${g.ubsError
           ? 'Módulo UBSOpenLicense não encontrado no aparelho.'
@@ -242,7 +242,7 @@ export function mountExegesisWordBiographyView({
           ? '<div><button type="button" class="ev-btn ghost small" data-wb-catena="1">Carregar citações da Catena do versículo atual</button></div>'
           : state.catena.length
             ? state.catena.map((c) => `
-              <article class="ev-card"><div class="ev-title">${esc(c.title)}</div>
+              <article style="display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid var(--border);"><div class="ev-title">${esc(c.title)}</div>
               <div class="ev-muted">${esc(c.text)}</div></article>`).join('')
             : '<p class="ev-muted">Nenhuma citação da Catena para o versículo atual.</p>';
     const bibliotecaBody = `
@@ -297,32 +297,33 @@ export function mountExegesisWordBiographyView({
       <section class="vs-card">
         <div class="vs-card-head">
           <span class="vs-card-title">${esc(result.lemma || state.lemma)}${result.translit ? ` · ${esc(result.translit)}` : ''} · ${esc(state.strong)}</span>
-          <span>${result.occurrences.length} ocorrência(s)${result.truncated ? ' (lista cortada em 500)' : ''}</span>
+          <span>${result.occurrences.length} ${result.occurrences.length === 1 ? 'ocorrência' : 'ocorrências'}${result.truncated ? ' (lista cortada em 500)' : ''}</span>
         </div>
         ${result.gloss ? `<p class="ev-muted" style="margin:0;">Glosa da base: ${esc(result.gloss)}</p>` : ''}
-        <p class="ev-note">Trava anti-falácia etimológica: nenhum sentido é afirmado sem as ocorrências que o sustentam — cada linha abaixo é clicável.
-        ocorrências, colocações e renderizações · divisão em sentidos.</p>
+        <p class="ev-note">Trava anti-falácia etimológica: nenhum sentido é afirmado sem as ocorrências que o sustentam — cada linha abaixo é clicável.</p>
         <div class="ev-cat">Distribuição canônica — toque num livro para filtrar</div>
         <div style="display:flex;flex-direction:column;gap:4px;">
           <button type="button" class="ev-chip${state.bookFilter === 0 ? ' is-active' : ''}"
             data-wb-book="0" style="align-self:flex-start;">Todos os livros (${result.occurrences.length})</button>
           ${result.distribution.map((d) => `
             <button type="button" data-wb-book="${d.book}" aria-pressed="${state.bookFilter === d.book}"
-              style="display:grid;grid-template-columns:130px 1fr 44px;gap:8px;align-items:center;background:none;border:0;font:inherit;color:inherit;cursor:pointer;text-align:left;padding:2px 0;">
-              <span>${esc(d.name)}</span>
+              style="display:grid;grid-template-columns:130px 1fr 44px;gap:8px;align-items:center;background:none;border:0;font:inherit;color:inherit;cursor:pointer;text-align:left;padding:9px 0;">
+              <span${state.bookFilter === d.book ? ' style="color:var(--accent);font-weight:800;"' : ''}>${esc(d.name)}</span>
               <span class="ev-bar-track"><span class="ev-bar-fill" style="display:block;width:${Math.round(d.count / maxCount * 100)}%;${state.bookFilter === d.book ? 'outline:2px solid var(--accent);' : ''}"></span></span>
               <span>${d.count}</span>
             </button>`).join('')}
         </div>
         ${result.collocations.length ? `
           <div class="ev-cat" style="margin-top:8px;">Colocações frequentes </div>
-          <p class="ev-muted" style="margin:0;">Vizinhos no mesmo versículo em ${result.collocationSampleVerses} versículo(s) amostrados:</p>
+          <p class="ev-muted" style="margin:0;">Vizinhos no mesmo versículo em ${result.collocationSampleVerses} ${result.collocationSampleVerses === 1 ? 'versículo amostrado' : 'versículos amostrados'}:</p>
           <div class="ev-row">
             ${result.collocations.map((c) => `<span class="ev-chip">${esc(c.lemma)}${c.gloss ? ` · ${esc(c.gloss)}` : ''} ×${c.count}</span>`).join('')}
           </div>` : ''}
         <div class="ev-cat" style="margin-top:8px;">Como traduções em português renderizam </div>
         ${result.renderizacoes.length
-          ? `<div class="ev-row">${result.renderizacoes.slice(0, 16).map((r) => `
+          ? `${result.renderizacoes.length > 16
+              ? `<p class="ev-muted" style="margin:0;">Mostrando as 16 mais frequentes de ${result.renderizacoes.length} formas.</p>` : ''}
+            <div class="ev-row">${result.renderizacoes.slice(0, 16).map((r) => `
               <span class="ev-chip">${esc(r.surface)} · ${r.count}</span>`).join('')}</div>
             <p class="ev-muted" style="margin:0;">Contagens somadas entre edições em português agrupadas (não é contagem de ocorrências bíblicas e não é rotulado ARC).</p>`
           : `<p class="ev-muted">${result.renderizacoesError
@@ -338,7 +339,7 @@ export function mountExegesisWordBiographyView({
         <div style="display:flex;flex-direction:column;gap:9px;">
           ${visible.map((occ) => {
             const text = verseTextFor(occ);
-            return `<article class="ev-card">
+            return `<article style="display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid var(--border);">
               <div class="ev-card-head">
                 ${renderPassagePill(occ.book, occ.chapter, occ.verse)}
                 <span class="ev-original" style="font-size:17px;">${esc(occ.surface || occ.lemma)}</span>
