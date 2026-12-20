@@ -2245,3 +2245,9 @@ html[data-theme] body #vs-body .vs-xray-genre-chip {
 html[data-theme] body #vs-body .vs-q-badge {
   font-size: 12px !important;
 }
+/* A barra de gêneros tinha altura fixa de 16px com !important em
+   editorial-overlays.css; segmento clicável precisa de mais altura
+   (os chips de 36px abaixo continuam sendo o alvo principal). */
+html[data-theme] body #vs-body .vs-xray-genre-bar {
+  height: 28px !important;
+}
