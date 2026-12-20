@@ -772,6 +772,7 @@ function renderTabsOverviewContent() {
           <span>Abas abertas (${list.length})</span>
         </h3>
         <div class="app-tabs-head-actions">
+          <button type="button" class="app-tabs-head-btn" id="app-tabs-desks">Mesas</button>
           ${hasClosableOthers ? '<button type="button" class="app-tabs-head-btn" id="app-tabs-close-others">Fechar outras</button>' : ''}
           <button type="button" class="app-tabs-head-btn" id="app-tabs-dismiss">Fechar</button>
         </div>
@@ -845,6 +846,15 @@ function renderTabsOverviewContent() {
   }
 
   overviewEl.querySelector('#app-tabs-dismiss')?.addEventListener('click', closeTabsOverview);
+
+  overviewEl.querySelector('#app-tabs-desks')?.addEventListener('click', async () => {
+    closeTabsOverview();
+    const { openStudyDesksPanel } = await import('./study-desks-panel.js');
+    openStudyDesksPanel({
+      onToast: (message) => window.dispatchEvent(
+        new CustomEvent('app:toast', { detail: { message } }))
+    });
+  });
 
   overviewEl.querySelector('#app-tabs-close-others')?.addEventListener('click', () => {
     const idsToClose = Array.from(tabsMap.entries())

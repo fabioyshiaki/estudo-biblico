@@ -31,8 +31,18 @@ import {
 export { snapshotOpenTabIds, pruneTabsToSnapshot, captureActiveTabSnapshot };
 import {
   getResourceOpenTarget,
-  sendResourceToOtherPane
+  sendResourceToOtherPane,
+  isSplitActive,
+  setSplitActive,
+  isSplitSyncLocked,
+  setSplitSyncLocked
 } from '../ui/global-split-screen.js';
+import {
+  getWorkspaceState,
+  patchWorkspaceState
+} from './workspace-state.js';
+import { normalizeDeskSnapshot } from '../formats/study-desks-store.js';
+import { VS_TABS } from '../ui/visual-studio-registry.js';
 import { closeModal } from '../ui/nav-modal.js';
 import { closeMaculaVersePanel } from '../ui/macula-verse-panel.js';
 import { closeAiQuickAssistant } from '../ui/ai-quick-assistant.js';
@@ -493,6 +503,210 @@ function openResourceHere(kind, payload = {}) {
   } else if (kind === 'library' && typeof bridgeHandlers.navigateFullLibrary === 'function') {
     bridgeHandlers.navigateFullLibrary(payload);
   }
+}
+
+
+// ============================================================================
+// MESAS DE ESTUDO SALVAS (Fase 3, lote F3-10)
+// Fotografia da sessão e restauração em 1 toque. Abrir uma mesa NUNCA
+// fecha aba/tarefa fixa em segundo plano (OCR, Tradutor, Criador
+// MySword): só restaura áreas, passagem, módulos, tela dividida e o
+// registro das abas de área guardadas.
+// ============================================================================
+
+const EXEGESIS_RESOURCE_LABELS = {
+  macula: 'Texto Original', 'fontes-originais': 'Fontes Originais',
+  renderizacoes: 'Renderizações', 'frase-discurso': 'Frase e Discurso',
+  'construcoes-gramaticais': 'Construções Gramaticais',
+  conectivos: 'Conectivos', 'sintaxe-pontuacao': 'Sintaxe e Pontuação',
+  'variantes-impacto': 'Variantes e Impacto',
+  'historia-leitura': 'História da Leitura',
+  'leitor-manuscrito': 'Leitor de Manuscrito',
+  'biografia-palavra': 'Biografia da Palavra',
+  'perguntas-traducao': 'Perguntas de Tradução',
+  'variantes-versoes': 'Variantes e Versões', referencias: 'Referências',
+  notes: 'Notas', study: 'Editor de Texto', 'lousa-caneta': 'Lousa Caneta',
+  'mural-visual': 'Mural Visual', 'raizes-jogos': 'Raízes e Jogos',
+  'tempos-aspecto': 'Tempos e Aspecto', 'at-lxx-nt': 'AT × LXX × NT',
+  'perfil-traducao': 'Perfil da Tradução', 'dossie-passagem': 'Dossiê da Passagem'
+};
+
+function moduleLabelByPath(path) {
+  if (!path) return '';
+  try {
+    const mods = store.getState().modules || [];
+    const found = mods.find((m) => m && m.path === path);
+    if (!found) return '';
+    return String(found.abbr || found.title || found.fileName || '');
+  } catch (err) {
+    return '';
+  }
+}
+
+function studyTitleById(studyId) {
+  if (!studyId) return '';
+  try {
+    const raw = window.localStorage.getItem('estudo_biblico_exegesis_studies_rich_v1');
+    const list = raw ? JSON.parse(raw) : [];
+    const found = (Array.isArray(list) ? list : []).find((d) => d && d.id === studyId);
+    return found ? String(found.title || '') : '';
+  } catch (err) {
+    return '';
+  }
+}
+
+function readSplitSnapshot() {
+  let ratio = 0.5;
+  let swapped = false;
+  try {
+    ratio = Number(window.localStorage.getItem('estudo_biblico_split_ratio_v1')) || 0.5;
+    const state = JSON.parse(
+      window.localStorage.getItem('estudo_biblico_split_state_v1') || '{}');
+    swapped = Boolean(state && state.swapped);
+  } catch (err) { /* proporção/lados são preferência opcional */ }
+  return {
+    active: isSplitActive(), swapped, ratio, syncLocked: isSplitSyncLocked()
+  };
+}
+
+/** Fotografia atual da sessão para salvar numa mesa. */
+export function captureStudyDeskSnapshot() {
+  const st = store.getState() || {};
+  const activeWorkspace = (typeof bridgeHandlers.getCurrentWorkspace === 'function'
+    ? bridgeHandlers.getCurrentWorkspace() : '') || 'bible';
+  const exg = getWorkspaceState('exegesis') || {};
+  const vs = getWorkspaceState('visual_studio') || {};
+  const lib = getWorkspaceState('library') || {};
+  const dict = getWorkspaceState('dictionary') || {};
+  const openBook = lib.openBook && lib.openBook.path ? lib.openBook : null;
+  const vsTab = VS_TABS.find((t) => t.id === vs.tab);
+  return normalizeDeskSnapshot({
+    activeWorkspace,
+    activeWorkspaceLabel: (WORKSPACE_META[activeWorkspace] || {}).label || activeWorkspace,
+    bible: {
+      path: st.activeModulePath || '',
+      label: moduleLabelByPath(st.activeModulePath),
+      book: st.book, chapter: st.chapter, verse: st.verse,
+      refLabel: formatReference(st.book || 1, st.chapter || 1, st.verse || 1)
+    },
+    commentary: {
+      path: st.activeCommentaryPath || '',
+      label: moduleLabelByPath(st.activeCommentaryPath)
+    },
+    dictionary: {
+      path: st.activeDictionaryPath || '',
+      label: moduleLabelByPath(st.activeDictionaryPath),
+      term: dict.lastWord || ''
+    },
+    exegesis: {
+      activeResource: exg.activeResource || '',
+      activeResourceLabel: EXEGESIS_RESOURCE_LABELS[exg.activeResource] || '',
+      book: exg.book, chapter: exg.chapter, verse: exg.verse,
+      activeNoteId: exg.activeNoteId || '',
+      activeStudyId: exg.activeStudyId || '',
+      activeStudyTitle: studyTitleById(exg.activeStudyId)
+    },
+    visualStudio: {
+      activeTab: vs.tab || '',
+      activeTabLabel: vsTab ? vsTab.label : ''
+    },
+    library: {
+      bookPath: openBook ? openBook.path : '',
+      bookTitle: openBook ? (openBook.title || openBook.fileName || '') : '',
+      pageOrChapter: openBook
+        ? (Number(openBook.currentPage) || Number(openBook.currentChapter) || 0) : 0,
+      openBook
+    },
+    split: readSplitSnapshot(),
+    openTabIds: getOpenTabs().map((t) => t.id)
+  });
+}
+
+/**
+ * Restaura a mesa: memória das áreas (Estudo, Estúdio Visual,
+ * Biblioteca, Dicionário), tela dividida e a área ativa com a
+ * passagem/módulo guardados. Nenhuma aba é fechada.
+ */
+export function restoreStudyDeskSnapshot(rawSnapshot) {
+  const s = normalizeDeskSnapshot(rawSnapshot);
+
+  if (s.exegesis.activeResource || s.exegesis.activeStudyId || s.exegesis.activeNoteId) {
+    const patch = {
+      activeResource: s.exegesis.activeResource || 'macula',
+      book: s.exegesis.book || s.bible.book,
+      chapter: s.exegesis.chapter || s.bible.chapter,
+      verse: s.exegesis.verse || s.bible.verse,
+      activeNoteId: s.exegesis.activeNoteId,
+      activeStudyId: s.exegesis.activeStudyId
+    };
+    patchWorkspaceState('exegesis', patch, { immediate: true });
+    try {
+      const key = 'estudo_biblico_exegesis_mem_v3';
+      const current = JSON.parse(window.localStorage.getItem(key) || '{}');
+      window.localStorage.setItem(key, JSON.stringify({ ...current, ...patch }));
+    } catch (err) { /* memória da área já foi gravada acima */ }
+  }
+  if (s.visualStudio.activeTab) {
+    patchWorkspaceState('visual_studio', { tab: s.visualStudio.activeTab },
+      { immediate: true });
+  }
+  if (s.library.openBook) {
+    patchWorkspaceState('library', { openBook: s.library.openBook },
+      { immediate: true });
+  }
+  if (s.dictionary.term || s.dictionary.path) {
+    patchWorkspaceState('dictionary', {
+      lastWord: s.dictionary.term, lastModulePath: s.dictionary.path
+    }, { immediate: true });
+  }
+
+  // Tela dividida: proporção/lados ficam gravados para o próximo
+  // arranque; ligado/desligado e o cadeado valem na hora.
+  try {
+    window.localStorage.setItem('estudo_biblico_split_ratio_v1', String(s.split.ratio));
+    window.localStorage.setItem('estudo_biblico_split_state_v1', JSON.stringify({
+      active: s.split.active, swapped: s.split.swapped,
+      syncLocked: s.split.syncLocked
+    }));
+  } catch (err) { /* preferência opcional */ }
+  setSplitSyncLocked(s.split.syncLocked);
+  if (s.split.active !== isSplitActive()) setSplitActive(s.split.active);
+
+  // Abas de área guardadas voltam ao gerenciador (sem fechar nenhuma).
+  for (const tabId of s.openTabIds) {
+    if (tabId.startsWith('ws:') && tabId !== `ws:${s.activeWorkspace}`) {
+      syncWorkspaceTab(tabId.slice(3), { activate: false });
+    }
+  }
+
+  const ws = s.activeWorkspace;
+  if (ws === 'bible' && typeof bridgeHandlers.navigateFullBible === 'function') {
+    bridgeHandlers.navigateFullBible({
+      book: s.bible.book, chapter: s.bible.chapter, verse: s.bible.verse,
+      preferredModulePath: s.bible.path
+    });
+  } else if (ws === 'commentary'
+    && typeof bridgeHandlers.navigateFullCommentary === 'function') {
+    bridgeHandlers.navigateFullCommentary({
+      book: s.bible.book, chapter: s.bible.chapter, verse: s.bible.verse,
+      modulePath: s.commentary.path
+    });
+  } else if (ws === 'dictionary' && s.dictionary.term
+    && typeof bridgeHandlers.navigateFullDictionary === 'function') {
+    bridgeHandlers.navigateFullDictionary({
+      word: s.dictionary.term, modulePath: s.dictionary.path
+    });
+  } else if (ws === 'library' && s.library.bookPath
+    && typeof bridgeHandlers.navigateFullLibrary === 'function') {
+    bridgeHandlers.navigateFullLibrary({
+      bookPath: s.library.bookPath,
+      bookTitle: s.library.bookTitle,
+      pageNumber: s.library.pageOrChapter
+    });
+  } else if (typeof bridgeHandlers.openWorkspace === 'function') {
+    bridgeHandlers.openWorkspace(ws);
+  }
+  return s;
 }
 
 let bridgeInitialized = false;

@@ -34,6 +34,10 @@ import {
   exportMuralsSnapshot,
   importMuralsSnapshot
 } from './study-mural-store.js';
+import {
+  exportDesksSnapshot,
+  importDesksSnapshot
+} from './study-desks-store.js';
 
 const NOTEBOOKS_DB = 'estudo_biblico_ai_notebooks_v1';
 const NOTEBOOKS_STORE = 'notebooks';
@@ -417,6 +421,12 @@ export async function collectSafePreferencesAndExegesisPayload({ includePrefs = 
     studyMurals = await exportMuralsSnapshot().catch(() => null);
   }
 
+  // F3-10: mesas de estudo salvas (fotografias de sessão).
+  let studyDesks = null;
+  if (includeExegesis) {
+    try { studyDesks = exportDesksSnapshot(); } catch (err) { studyDesks = null; }
+  }
+
   const richStudies = includeExegesis
     ? await readRichStudiesSnapshot().catch(() => null)
     : null;
@@ -429,6 +439,7 @@ export async function collectSafePreferencesAndExegesisPayload({ includePrefs = 
     stylusBoards,
     libraryShelves,
     studyMurals,
+    studyDesks,
     richStudies
   };
 }
@@ -495,6 +506,10 @@ export async function restoreSafePreferencesAndExegesisPayload(jsonStr, { restor
 
     if (restoreExegesis && parsed && parsed.studyMurals) {
       await importMuralsSnapshot(parsed.studyMurals).catch(() => null);
+    }
+
+    if (restoreExegesis && parsed && parsed.studyDesks) {
+      try { importDesksSnapshot(parsed.studyDesks); } catch (err) { /* mesa inválida não trava a restauração */ }
     }
 
     let richStudiesCount = 0;

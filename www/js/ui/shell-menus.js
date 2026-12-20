@@ -40,6 +40,7 @@ import {
   isSplitActive,
   toggleSplitScreen
 } from './global-split-screen.js';
+import { openStudyDesksPanel } from './study-desks-panel.js';
 
 const RECENT_STORAGE_KEY = 'estudo_biblico_recent_mods_v1';
 const MAX_RECENT = 14;
@@ -1501,12 +1502,23 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
               ${active ? 'Ligado' : 'Desligado'}
             </button>
           </div>
+          <div class="ms-ov-row">
+            <span class="ms-ov-label">Mesas de Estudo<span class="ms-ov-label-muted">trocar de projeto em 1 toque</span></span>
+            <button type="button" class="ms-ov-pill ms-ov-pill--soft" id="ov-open-study-desks">Abrir</button>
+          </div>
         </div>
       </section>
     `;
   }
 
   function bindSplitEvents() {
+    bodyEl.querySelector('#ov-open-study-desks')?.addEventListener('click', () => {
+      close();
+      openStudyDesksPanel({
+        onToast: (message) => window.dispatchEvent(
+          new CustomEvent('app:toast', { detail: { message } }))
+      });
+    });
     bodyEl.querySelector('#ov-toggle-split-screen')?.addEventListener('click', () => {
       if (isInSplitPane()) return;
       toggleSplitScreen();
