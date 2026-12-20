@@ -53,7 +53,7 @@ export function renderConsultaTab(container, opts = {}) {
       .map((b) => `<option value="${b.id}"${b.id === state.book ? ' selected' : ''}>${esc(b.name)}</option>`)
       .join('');
     return `
-      <div class="ev-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));">
+      <div class="ev-grid" style="grid-template-columns:minmax(0,1fr) 96px 96px;">
         <label class="ev-field"><span>Livro</span>
           <select class="ev-select" data-consulta-book aria-label="Livro">${options}</select></label>
         <label class="ev-field"><span>Capítulo</span>
@@ -62,8 +62,8 @@ export function renderConsultaTab(container, opts = {}) {
         <label class="ev-field"><span>Versículo</span>
           <input class="ev-input" data-consulta-verse type="number" min="1"
             value="${state.verse}" aria-label="Versículo"></label>
-        ${renderComparisonBibleSelectHtml(SCOPE_KEY)}
       </div>
+      <div style="margin-top:8px;">${renderComparisonBibleSelectHtml(SCOPE_KEY)}</div>
       <div class="ev-row" style="margin-top:10px;">
         <button type="button" class="ev-btn" data-consulta-go="1">Consultar</button>
         <span class="ev-muted">Alinhamento só no Novo Testamento; a consulta cobre o versículo inteiro.</span>
@@ -113,24 +113,25 @@ export function renderConsultaTab(container, opts = {}) {
       inner = rowsHtml;
     }
     return `<section class="vs-card"><div class="vs-card-head"><span class="vs-card-title">${esc(title)}</span></div>
-      <p>${note}</p>${inner}</section>`;
+      <p style="margin:0;font-size:13px;line-height:1.55;color:var(--text-muted);">${note}</p>${inner}</section>`;
   }
 
   function bodyHtml() {
     const alinhRows = state.alinh.rows.length
-      ? `<div style="display:flex;flex-wrap:wrap;gap:8px;">${state.alinh.rows.map((r) => `<span title="${esc(r.lemma)} ${esc(r.strong)} ${esc(r.morph)}" style="border:1px solid var(--border);border-radius:999px;padding:4px 10px;">${esc(r.greek)} → <strong>${esc(r.portugues)}</strong></span>`).join('')}</div>`
-      : '<p>Sem alinhamento neste versículo (a fonte cobre só o Novo Testamento).</p>';
+      ? `<p style="margin:0;font-size:12.5px;color:var(--text-muted);">${state.alinh.rows.length} ${state.alinh.rows.length === 1 ? 'palavra alinhada' : 'palavras alinhadas'} neste versículo; passe o dedo ou o mouse sobre cada uma para ver lema, Strong e morfologia.</p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;">${state.alinh.rows.map((r) => `<span title="${esc(r.lemma)} ${esc(r.strong)} ${esc(r.morph)}" style="border:1px solid var(--border);border-radius:999px;padding:7px 12px;font-size:13.5px;line-height:1.35;">${esc(r.greek)} → <strong>${esc(r.portugues)}</strong></span>`).join('')}</div>`
+      : '<p style="margin:0;font-size:13.5px;line-height:1.55;">Sem alinhamento neste versículo (a fonte cobre só o Novo Testamento).</p>';
     const consultaRows = state.consulta.rows.length
-      ? state.consulta.rows.map((r) => `<p><strong>${esc(LABEL[r.texto] || r.texto)}${r.faixa && String(r.faixa) !== String(state.verse) ? ` (${esc(r.faixa)})` : ''}:</strong> ${esc(r.conteudo)}</p>`).join('')
-      : '<p>Sem texto de consulta neste versículo.</p>';
+      ? state.consulta.rows.map((r) => `<p style="margin:0;font-size:14px;line-height:1.6;"><strong>${esc(LABEL[r.texto] || r.texto)}${r.faixa && String(r.faixa) !== String(state.verse) ? ` (${esc(r.faixa)})` : ''}:</strong> ${esc(r.conteudo)}</p>`).join('')
+      : '<p style="margin:0;font-size:13.5px;line-height:1.55;">Sem texto de consulta neste versículo.</p>';
     let comparisonCard = '';
     if (state.comparisonPath) {
       const ref = formatReference(state.book, state.chapter, state.verse);
       const inner = state.comparison.status === 'loading'
         ? renderStatusBox({ kind: 'loading', title: 'Lendo a versão escolhida…', message: ref })
         : state.comparison.text
-          ? `<p>“${esc(state.comparison.text)}”</p>`
-          : '<p>Sem texto deste versículo na versão escolhida.</p>';
+          ? `<p style="margin:0;font-size:14.5px;line-height:1.6;">“${esc(state.comparison.text)}”</p>`
+          : '<p style="margin:0;font-size:13.5px;line-height:1.55;">Sem texto deste versículo na versão escolhida.</p>';
       comparisonCard = `<section class="vs-card"><div class="vs-card-head"><span class="vs-card-title">${esc(ref)} — ${esc(state.comparisonLabel || 'versão de comparação')}</span></div>${inner}</section>`;
     }
     return `${comparisonCard}
