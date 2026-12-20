@@ -2174,3 +2174,17 @@ html[data-theme] body .mac-src-pill {
   min-height: 44px !important; font-size: 12.5px; padding: 6px 14px;
 }
 html[data-theme] body .mac-src-pill-tag { font-size: 12px; }
+
+/* Lote 2 (20/12/2026): Referências — ordenação, filtros e ações com
+   alvo de 36px de verdade (a regra do sistema v3 fixava 34px com
+   !important; medido no render) e selos no piso de fonte de 12px
+   (o nível 3 do v3 deixava xr-badge/ev-badge a 11,8px). */
+html[data-theme] body .xr-sort-btn,
+html[data-theme] body .xr-filter-chip,
+html[data-theme] body .xr-action-btn {
+  min-height: 36px !important;
+}
+html[data-theme] body .xr-badge,
+html[data-theme] body .ev-badge {
+  font-size: 12px !important;
+}
