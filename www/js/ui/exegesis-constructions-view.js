@@ -236,10 +236,10 @@ export function mountExegesisConstructionsView({
       <div class="ev-grid">${shown.map(itemCard).join('')}</div>
       ${visible < group.items.length
         ? buildAutoLoadSentinelHtml({ id: `cg-sentinel-${index}`, attrs: `data-cg-group="${esc(group.key)}"` })
-        : renderEndOfList(`Fim da lista — ${group.items.length} ocorrência(s) nesta construção.`)}`;
+        : renderEndOfList(`Fim da lista — ${group.items.length} ${group.items.length === 1 ? 'ocorrência' : 'ocorrências'} nesta construção.`)}`;
     return renderCollapsibleGroup({
       title: group.label,
-      summary: `${group.count} ocorrência(s)`,
+      summary: `${group.count} ${group.count === 1 ? 'ocorrência' : 'ocorrências'}`,
       bodyHtml: body,
       open: state.openGroups.has(group.key)
     }).replace('<details class="ev-group fd-group"',
@@ -258,7 +258,7 @@ export function mountExegesisConstructionsView({
         ${groups.map((group) => `<article class="ev-card">
           <div class="ev-cat">Construção</div>
           <div class="ev-title">${esc(group.label)}</div>
-          <div class="ev-muted">${group.count} ocorrência(s) · livros: ${group.byBook.slice(0, 5).map((b) => `${esc(b.bookName)} (${b.count})`).join(' · ') || '—'}</div>
+          <div class="ev-muted">${group.count} ${group.count === 1 ? 'ocorrência' : 'ocorrências'} · livros: ${group.byBook.slice(0, 5).map((b) => `${esc(b.bookName)} (${b.count})`).join(' · ') || '—'}</div>
           ${group.frequentObjects.length ? `<div class="ev-muted">Complementos frequentes: ${group.frequentObjects.slice(0, 5).map((o) => `${esc(o.lemma)} (${o.count})`).join(' · ')}</div>` : ''}
           <div>${distributionHtml(group)}</div>
           <div class="ev-row">${group.items.slice(0, 6).map((i) => renderPassagePill(i.book, i.chapter, i.verse)).join('')}</div>
@@ -329,7 +329,7 @@ export function mountExegesisConstructionsView({
     }
     return `
       ${notes}
-      <p class="ev-muted"><strong>${result.total}</strong> ocorrência(s) em <strong>${result.groups.length}</strong> construção(ões)
+      <p class="ev-muted"><strong>${result.total}</strong> ${result.total === 1 ? 'ocorrência' : 'ocorrências'} em <strong>${result.groups.length}</strong> ${result.groups.length === 1 ? 'construção' : 'construções'}
         ${result.truncated ? `— a palavra tem ${result.totalOccurrences} ocorrências no escopo e foram analisadas as primeiras 2000; restrinja o escopo para ver o resto` : ''}.
         Toque numa construção para abrir os versículos; marque duas em “Comparar” para vê-las lado a lado.
         Texto na versão escolhida${state.comparisonLabel ? ` (${esc(state.comparisonLabel)})` : ''}.</p>

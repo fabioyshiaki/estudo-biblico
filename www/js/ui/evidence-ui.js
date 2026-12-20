@@ -44,7 +44,7 @@ export function ensureEvidenceUiStyles() {
       font:inherit; font-size:var(--fs-4); width:100%; box-sizing:border-box; }
     .ev-area { min-height:72px; resize:vertical; }
     .ev-select:disabled, .ev-input:disabled { opacity:.6; }
-    .ev-btn { border:1px solid var(--accent); background:var(--accent);
+    .ev-btn { min-height:44px; border:1px solid var(--accent); background:var(--accent);
       color:var(--accent-text, #fff); border-radius:var(--radius-pill); padding:9px 16px;
       font:inherit; font-weight:800; cursor:pointer; }
     .ev-btn.ghost { background:transparent; color:var(--accent); }
@@ -74,7 +74,7 @@ export function ensureEvidenceUiStyles() {
       white-space:nowrap; background:var(--bg-surface); }
     .ev-group { border:1px solid var(--border); border-radius:var(--radius-card);
       background:var(--bg-app); padding:0; box-sizing:border-box; }
-    .ev-group > summary { cursor:pointer; padding:11px 12px; font-weight:800;
+    .ev-group > summary { cursor:pointer; padding:11px 12px; min-height:44px; box-sizing:border-box; font-weight:800;
       font-size:var(--fs-3);
       list-style:none; display:flex; justify-content:space-between;
       align-items:baseline; gap:8px; color:var(--text-main); }
