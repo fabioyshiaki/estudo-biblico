@@ -444,6 +444,10 @@ export function renderMapsOverflowSection(hostEl, opts = {}, { close, rerender }
           <span class="ms-ov-label">Rotas e Épocas</span>
           <span class="ms-ov-label-muted">${escapeHtml(routesBadge)}</span>
         </button>
+        <button type="button" class="ms-ov-row" style="width:100%;border-left:0;border-right:0;border-top:0;background:transparent;cursor:pointer;text-align:left;" data-mov-drawer="viagens-guiadas">
+          <span class="ms-ov-label">Viagens Guiadas</span>
+          <span class="ms-ov-label-muted">${openDrawer === 'viagens-guiadas' ? 'Aberto' : '42 viagens passo a passo'}</span>
+        </button>
         <button type="button" class="ms-ov-row" style="width:100%;border-left:0;border-right:0;border-top:0;background:transparent;cursor:pointer;text-align:left;" data-mov-drawer="places">
           <span class="ms-ov-label">Locais Bíblicos</span>
           <span class="ms-ov-label-muted">${placesCount}</span>

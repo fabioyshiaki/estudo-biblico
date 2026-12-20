@@ -1312,6 +1312,10 @@ export function createMapRoutesController({
 
     return `
       ${suggestHtml}
+      <div class="mrp-layer-toggles" style="justify-content:space-between;">
+        <span class="mrp-sec-lbl">Passo a passo com etapa, distância e referência</span>
+        <button type="button" class="mrp-btn-primary-sm" data-mrp-guided="1">Abrir no modo guiado (42 viagens)</button>
+      </div>
       ${eraChipsHtml}
       ${activeBarHtml}
       ${journeyCardsHtml}
@@ -1524,6 +1528,10 @@ export function createMapRoutesController({
           renderRoutesDrawer(drawerEl);
         });
       }
+
+      drawerEl.querySelector('[data-mrp-guided]')?.addEventListener('click', () => {
+        window.dispatchEvent(new CustomEvent('app:open-guided-journeys'));
+      });
 
       drawerEl.querySelector('#mrp-clear-journeys')?.addEventListener('click', () => {
         clearAllJourneys();

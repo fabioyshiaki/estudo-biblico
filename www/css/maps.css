@@ -1230,3 +1230,75 @@
   outline-offset: 1px;
   border-color: var(--map-accent, var(--accent));
 }
+
+/* Viagens e Rotas Guiadas (F3-11/F3-12): seletor das 42 viagens e
+   cartão passo a passo na gaveta dos Mapas. Retrato: folha com alça
+   recolhível; paisagem: painel lateral de 360px sobre o mapa. */
+.gj-root { display: flex; flex-direction: column; gap: 10px; color: var(--map-text); font-size: 14px; background: var(--map-panel-bg); border-radius: 12px; }
+.gj-handle { align-self: center; width: 72px; height: 22px; border: 0; background: transparent; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; }
+.gj-handle span { display: block; width: 44px; height: 5px; border-radius: 999px; background: var(--map-muted); opacity: .55; }
+.gj-root.is-collapsed .gj-body { display: none; }
+.gj-body { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.gj-head { display: flex; align-items: flex-start; gap: 10px; }
+.gj-head strong { font-size: 16px; display: block; }
+.gj-head-title { flex: 1 1 auto; min-width: 0; }
+.gj-sub { display: block; font-size: 12.5px; color: var(--map-muted); margin-top: 2px; }
+.gj-back { border: 1px solid var(--map-border); background: var(--map-card-bg); color: var(--map-text); border-radius: 999px; padding: 6px 12px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.gj-search { width: 100%; box-sizing: border-box; min-height: 44px; border: 1px solid var(--map-border); border-radius: 10px; background: var(--map-card-bg); color: var(--map-text); padding: 0 12px; font-size: 14.5px; }
+.gj-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; -webkit-overflow-scrolling: touch; }
+.gj-chip { flex: 0 0 auto; border: 1px solid var(--map-border); background: var(--map-card-bg); color: var(--map-text); border-radius: 999px; padding: 7px 12px; font-size: 13px; cursor: pointer; }
+.gj-chip.is-active { background: var(--map-accent-soft); border-color: var(--map-accent); color: var(--map-accent); font-weight: 700; }
+.gj-list { display: flex; flex-direction: column; gap: 10px; }
+.gj-card { border: 1px solid var(--map-border); border-left: 4px solid var(--gj-color, var(--map-accent)); border-radius: 12px; background: var(--map-card-bg); padding: 12px; }
+.gj-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.gj-card-head strong { font-size: 15px; }
+.gj-card-summary { margin: 6px 0 0; font-size: 13.5px; line-height: 1.45; }
+.gj-card-meta { margin: 4px 0 0; font-size: 12.5px; color: var(--map-muted); line-height: 1.45; }
+.gj-model { font-style: italic; }
+.gj-start { margin-top: 10px; min-height: 42px; border: 0; border-radius: 10px; background: var(--map-accent); color: #fff; padding: 0 16px; font-size: 14px; font-weight: 700; cursor: pointer; }
+.gj-empty { font-size: 14px; color: var(--map-muted); margin: 8px 0; }
+.gj-end { font-size: 12.5px; color: var(--map-muted); text-align: center; margin: 6px 0 2px; }
+.gj-note { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--map-muted); border: 1px dashed var(--map-border); border-radius: 10px; padding: 8px 10px; background: var(--map-card-bg); }
+.gj-progress { height: 6px; border-radius: 999px; background: var(--map-accent-soft); overflow: hidden; }
+.gj-progress span { display: block; height: 100%; border-radius: 999px; transition: width .25s ease; }
+.gj-step { border: 1px solid var(--map-border); border-radius: 12px; background: var(--map-card-bg); padding: 12px; }
+.gj-step-count { margin: 0; font-size: 12.5px; font-weight: 700; color: var(--map-accent); text-transform: uppercase; letter-spacing: .04em; }
+.gj-step h3 { margin: 4px 0 0; font-size: 18px; }
+.gj-debated { font-size: 12px; font-weight: 700; color: var(--map-muted); border: 1px solid var(--map-border); border-radius: 999px; padding: 2px 8px; vertical-align: middle; }
+.gj-event { margin: 8px 0 0; font-size: 14.5px; line-height: 1.5; }
+.gj-facts { margin: 12px 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; }
+.gj-facts dt { font-size: 12px; font-weight: 700; color: var(--map-muted); text-transform: uppercase; letter-spacing: .03em; }
+.gj-facts dd { margin: 2px 0 0; font-size: 13.5px; }
+.gj-ref { border: 0; background: transparent; color: var(--map-accent); font-size: 14px; font-weight: 700; padding: 0; cursor: pointer; text-decoration: underline; }
+.gj-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; align-items: center; }
+.gj-actions button { min-height: 42px; border: 1px solid var(--map-border); background: var(--map-panel-bg); color: var(--map-text); border-radius: 10px; padding: 0 14px; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.gj-actions button[data-gj-next] { background: var(--map-accent); border-color: var(--map-accent); color: #fff; }
+.gj-actions button:disabled { opacity: .45; cursor: default; }
+.gj-linked { font-size: 12.5px; color: var(--map-muted); }
+.gj-stops { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.gj-stop { width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; border: 1px solid transparent; background: transparent; color: var(--map-text); border-radius: 10px; padding: 8px 10px; font-size: 13.5px; cursor: pointer; }
+.gj-stop.is-done { color: var(--map-muted); }
+.gj-stop.is-active { background: var(--map-accent-soft); border-color: var(--map-accent); font-weight: 700; }
+.gj-stop-num { flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: #5b6b7c; color: #fff; font-size: 12.5px; font-weight: 700; }
+.gj-stop.is-done .gj-stop-num { background: #1e9e3a; }
+.gj-stop.is-active .gj-stop-num { background: #1457d9; }
+.gj-stop-name { flex: 1 1 auto; min-width: 0; }
+.gj-stop-ref { font-size: 12.5px; color: var(--map-muted); white-space: nowrap; }
+.guided-journey-pin-wrap { background: transparent; border: 0; }
+.guided-journey-pin { display: flex; align-items: center; justify-content: center; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 1px 5px rgba(0,0,0,.45); color: #fff; font-size: 13px; font-weight: 800; }
+.guided-journey-pin.is-active { font-size: 15px; }
+.guided-journey-arrow-wrap { background: transparent; border: 0; }
+.guided-journey-arrow { display: block; color: #1457d9; font-size: 18px; line-height: 22px; text-align: center; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }
+.guided-journey-tip { font-size: 12.5px; font-weight: 700; }
+@media (orientation: landscape) and (min-width: 900px) {
+  .map-drawer:has(> .gj-root) {
+    position: absolute; top: 64px; right: 10px; bottom: 10px; width: 360px;
+    max-height: none; border: 1px solid var(--map-border); border-radius: 14px;
+    box-shadow: 0 10px 32px rgba(0,0,0,.28); z-index: 30;
+  }
+}
+.gj-root { container-type: inline-size; }
+@container (max-width: 430px) {
+  .gj-facts { grid-template-columns: 1fr; }
+  .gj-head strong { font-size: 15px; }
+}

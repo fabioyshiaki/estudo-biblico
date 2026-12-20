@@ -15,12 +15,20 @@ import { BASE_MAP_LAYERS, getMapModuleIndex, isTocTitle, isValidGeoBounds, pickM
 import { escapeHtml, formatCleanOverlayAttribution, formatCoord, getModuleDisplayName, normalizeAscii, stripHtmlToPlainText } from './map-engine-controller.js';
 import { renderLocationInfoCard } from './map-place-card.js';
 import { renderTravelReachView } from './map-travel-reach-view.js';
+import { renderGuidedJourneysView } from './map-guided-journey-view.js';
 import { renderViewshedView } from './map-viewshed-view.js';
 import { renderWaterSurvivalView } from './map-water-survival-view.js';
 import { renderPeoplePlacesView } from './people-places-map-view.js';
 import { renderUiIcon } from './ui-icons.js';
 
 export function createMapDrawersView(host) {
+  // Botão "Abrir no modo guiado" da aba Rotas troca para esta gaveta.
+  window.addEventListener('app:open-guided-journeys', () => {
+    if (host.isClosed || !document.getElementById('map-drawer')) return;
+    host.openDrawer = 'viagens-guiadas';
+    renderDrawersAndResize();
+  });
+
   function updateHeader() {
     const titleEl = document.getElementById('map-hdr-title');
     const subEl = document.getElementById('map-hdr-sub');
@@ -236,6 +244,13 @@ export function createMapDrawersView(host) {
       drawer.__peoplePlacesCleanup();
       drawer.__peoplePlacesCleanup = null;
     }
+    // Viagens Guiadas desenha camada no mapa: ao trocar de gaveta,
+    // encerra a tela para limpar linha e pinos numerados.
+    if (host.openDrawer !== 'viagens-guiadas'
+      && typeof drawer.__guidedJourneysCleanup === 'function') {
+      drawer.__guidedJourneysCleanup();
+      drawer.__guidedJourneysCleanup = null;
+    }
 
     if (!host.openDrawer) {
       drawer.classList.add('hidden');
@@ -247,6 +262,24 @@ export function createMapDrawersView(host) {
 
     if (host.openDrawer === 'routes') {
       host.routesCtrl.renderRoutesDrawer(drawer);
+      return;
+    }
+
+    if (host.openDrawer === 'viagens-guiadas') {
+      if (typeof drawer.__guidedJourneysCleanup === 'function') drawer.__guidedJourneysCleanup();
+      drawer.__guidedJourneysCleanup = renderGuidedJourneysView(drawer, {
+        host,
+        onNavigateVerse: (ref) => {
+          window.dispatchEvent(new CustomEvent('app:open-bible', { detail: ref }));
+        },
+        onOpenTravelReach: ({ from, to }) => {
+          host.openDrawer = 'viagem-alcance';
+          renderDrawersAndResize();
+          eventBus.emit(EVENTS.TOAST, `Viagem e Alcance: selecione ${from} → ${to} para ver o relevo da etapa.`);
+        },
+        onToast: (message) => eventBus.emit(EVENTS.TOAST, message),
+        onResize: () => renderDrawersAndResize()
+      });
       return;
     }
 
