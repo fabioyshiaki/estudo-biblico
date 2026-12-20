@@ -931,7 +931,8 @@ export function mountExegesisNotesPanel({
       const delBtn = ev.target.closest('[data-np-del]');
       if (delBtn) {
         const nid = delBtn.getAttribute('data-np-del');
-        if (!window.confirm('Excluir esta nota de Estudo?')) return;
+        const delNote = allNotes.find((n) => n.id === nid);
+        if (!window.confirm(`Excluir permanentemente a nota "${(delNote && delNote.title) || 'Sem título'}"?`)) return;
         await deleteExegesisNote(nid);
         purgeLocalNoteCache(nid);
         onNotesChanged();

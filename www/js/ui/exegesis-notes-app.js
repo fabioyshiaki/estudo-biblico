@@ -230,7 +230,35 @@ function ensureExegesisNotesAppStyles() {
       color: var(--text-muted);
       display: flex;
       justify-content: space-between;
+      align-items: center;
       gap: 6px;
+    }
+    .ena-card-del {
+      min-height: 36px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: #c62828;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .ena-delete-btn {
+      margin-left: auto;
+      min-height: 36px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: #c62828;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      flex-shrink: 0;
     }
     .ena-main {
       flex: 1 1 auto;
@@ -729,15 +757,17 @@ export function mountExegesisNotesApp({
     return filtered.map((n) => {
       const isAct = n.id === activeNoteId;
       const preview = (n.body || htmlToPlainText(n.html) || 'Sem conteúdo...').slice(0, 90);
+      const cardTitle = String(n.title || '').trim() || (n.isUnsavedDraft ? 'Nova Nota' : 'Sem título');
       return `
-        <button type="button" class="ena-card${isAct ? ' is-active' : ''}" data-ena-pick="${escapeHtml(n.id)}">
-          <div class="ena-card-title">${escapeHtml(String(n.title || '').trim() || (n.isUnsavedDraft ? 'Nova Nota' : 'Sem título'))}</div>
+        <div class="ena-card${isAct ? ' is-active' : ''}" data-ena-pick="${escapeHtml(n.id)}" role="button" tabindex="0" aria-label="Abrir nota ${escapeHtml(cardTitle)}">
+          <div class="ena-card-title">${escapeHtml(cardTitle)}</div>
           <div class="ena-card-snippet">${escapeHtml(preview)}</div>
           <div class="ena-card-meta">
             <span>${escapeHtml([n.pinned ? 'Fixada' : '', ...(n.tags || []).slice(0, 2)].filter(Boolean).join(', '))}</span>
             <span>${escapeHtml(formatDateShort(n.updatedAt))}</span>
+            <button type="button" class="ena-card-del" data-ena-del="${escapeHtml(n.id)}" aria-label="Excluir nota ${escapeHtml(cardTitle)}">Excluir</button>
           </div>
-        </button>
+        </div>
       `;
     }).join('');
   }
@@ -769,6 +799,7 @@ export function mountExegesisNotesApp({
               <div class="ena-note-datetime" title="${escapeHtml(formatDateLong(cur && cur.createdAt))}">
                 <label>Data <input type="date" id="ena-note-date" value="${toDateInputValue(cur && cur.createdAt)}" aria-label="Data da nota" /></label>
                 <label>Hora <input type="time" id="ena-note-time" value="${toTimeInputValue(cur && cur.createdAt)}" aria-label="Hora da nota" /></label>
+                <button type="button" class="ena-delete-btn" id="ena-delete-note-visible">Excluir nota</button>
               </div>
               ${(() => {
                 const anchor = verseAnchorOf(cur);
@@ -997,7 +1028,22 @@ export function mountExegesisNotesApp({
       containerEl.querySelector('#ena-title')?.focus();
     });
 
+    containerEl.querySelector('#ena-list')?.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Enter' && ev.key !== ' ') return;
+      const card = ev.target.closest('[data-ena-pick]');
+      if (!card || ev.target.closest('[data-ena-del]')) return;
+      ev.preventDefault();
+      card.click();
+    });
     containerEl.querySelector('#ena-list')?.addEventListener('click', (ev) => {
+      const delBtn = ev.target.closest('[data-ena-del]');
+      if (delBtn) {
+        ev.stopPropagation();
+        const target = notes.find((n) => n.id === delBtn.getAttribute('data-ena-del'));
+        if (target && target.id !== activeNoteId) persistActiveNoteNow();
+        deleteNoteById(target);
+        return;
+      }
       const btn = ev.target.closest('[data-ena-pick]');
       if (!btn) return;
       persistActiveNoteNow();
@@ -1187,28 +1233,23 @@ export function mountExegesisNotesApp({
       onToast(`Exportado: ${safeName}.txt`);
     });
 
-    containerEl.querySelector('#ena-delete-note')?.addEventListener('click', async () => {
-      const active = getActiveNote();
-      if (!active) return;
-      if (!window.confirm(`Excluir permanentemente a nota "${active.title || 'Sem título'}"?`)) return;
+    const deleteNoteById = async (target) => {
+      if (!target) return;
+      const title = String(target.title || '').trim() || 'Sem título';
+      if (!window.confirm(`Excluir permanentemente a nota "${title}"?`)) return;
 
-      // 1. Cancela qualquer auto-save agendado para evitar regravação
-      if (saveTimer) {
+      const wasActive = target.id === activeNoteId;
+      if (wasActive && saveTimer) {
         window.clearTimeout(saveTimer);
         saveTimer = null;
       }
 
-      // 2. Marca como excluída ANTES de qualquer gravação pendente e
-      // remove da lista em memória e do localStorage
-      const deletedId = active.id;
+      const deletedId = target.id;
       deletedNoteIds.add(deletedId);
       notes = notes.filter((n) => n.id !== deletedId);
       if (getOpenNoteId() === deletedId) setOpenNoteId('');
       saveLocalNotes(notes);
 
-      // 3. Espera a gravação em voo (se houver) e só então remove do
-      // IndexedDB compartilhado — senão ela pousa depois da exclusão
-      // e a nota ressuscita.
       pendingLocalSaves += 1;
       try {
         const inFlight = inFlightSaves.get(deletedId);
@@ -1223,12 +1264,17 @@ export function mountExegesisNotesApp({
       if (!notes.length) {
         notes.push(createBlankNoteObject('', true));
       }
-      activeNoteId = notes[0].id;
-      onStateChange({ activeNoteId, activeNoteTitle: notes[0].title });
+      if (wasActive || !notes.some((n) => n.id === activeNoteId)) {
+        activeNoteId = notes[0].id;
+        onStateChange({ activeNoteId, activeNoteTitle: notes[0].title });
+      }
       onNotesUpdated();
       render();
       onToast('Nota excluída permanentemente.');
-    });
+    };
+
+    containerEl.querySelector('#ena-delete-note')?.addEventListener('click', () => deleteNoteById(getActiveNote()));
+    containerEl.querySelector('#ena-delete-note-visible')?.addEventListener('click', () => deleteNoteById(getActiveNote()));
   }
 
   const unsubAnnotations = onExegesisAnnotationsChanged((detail) => {
