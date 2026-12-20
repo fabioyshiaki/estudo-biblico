@@ -336,6 +336,7 @@ export function renderSentidoCitacaoTab(container, opts = {}) {
     const index = await loadFundacaoSemantica().catch(() => null);
     state.chains[key] = {
       loading: false,
+      total: (xrefs || []).length,
       items: (xrefs || []).slice(0, 12).map((x) => ({
         book: x.book, chapter: x.startChapter, verse: x.startVerse, votes: x.votes,
         text: index ? arcVerseText(index, x.book, x.startChapter, x.startVerse) : ''
@@ -385,13 +386,13 @@ export function renderSentidoCitacaoTab(container, opts = {}) {
         ? chain.items.map((c) => `<button type="button" class="fd-edge" data-fd-open="${c.book}:${c.chapter}:${c.verse}">
             <span class="rel">retoma</span><span><strong>${escapeHtml(refLabel(c.book, c.chapter, c.verse))}</strong>
             ${(() => { const d = cmp.display(c.book, c.chapter, c.verse, c.text); return d.text ? ` — “${escapeHtml(d.text.slice(0, 140))}” (${escapeHtml(d.label)})` : ''; })()}</span></button>`).join('')
-        : '<p class="fd-muted">Sem referências cruzadas registradas para esta passagem.</p>'}</div>`;
+        : '<p class="fd-muted">Sem referências cruzadas registradas para esta passagem.</p>'}${chain.total > chain.items.length ? `<p class="fd-muted">Mostrando ${chain.items.length} de ${chain.total} referências cruzadas da cadeia.</p>` : ''}</div>`;
     return `<article class="fd-card">
       <div class="fd-card-head"><span class="fd-ref">${escapeHtml(formatReference(hit.book, hit.chapter, hit.verse))}</span>
         <span class="fd-score">${pct}%</span></div>
       <div class="fd-track"><div class="fd-fill" style="width:${pct}%"></div></div>
       ${(() => { const d = cmp.display(hit.book, hit.chapter, hit.verse, hit.text); return `<p class="fd-verse">“${escapeHtml(d.text)}” <span class="fd-muted">(${escapeHtml(d.label)})</span></p>`; })()}
-      <p class="fd-muted">literal: ${hit.literal.tri} sequência(s) de 3 palavras, ${hit.literal.shared} palavras em comum
+      <p class="fd-muted">literal: ${hit.literal.tri} ${hit.literal.tri === 1 ? 'sequência' : 'sequências'} de 3 palavras, ${hit.literal.shared} ${hit.literal.shared === 1 ? 'palavra' : 'palavras'} em comum
         (cobertura ${Math.round(hit.coverage * 100)}%) · sentido: ${Math.round(hit.semantic * 100)}%</p>
       <div class="fd-row">
         <button type="button" class="fd-btn small ghost" data-fd-open="${key}">Abrir passagem</button>
@@ -413,11 +414,11 @@ export function renderSentidoCitacaoTab(container, opts = {}) {
       Proximidade calculada por modelo local (LSA sobre a ARC) — indica onde olhar, não prova que a passagem “fala disso”. </p>
       <div class="fd-grid">${r.hits.slice(0, state.visibleSentido).map(sentidoCard).join('')}</div>
       ${state.visibleSentido < r.hits.length ? buildAutoLoadSentinelHtml({ id: 'fd-sentido-sentinel' })
-        : `<p class="fd-muted fd-end">Fim da lista — ${r.hits.length} de ${r.hits.length} passagem(ns).</p>`}`;
+        : `<p class="fd-muted fd-end">Fim da lista — ${r.hits.length} de ${r.hits.length} ${r.hits.length === 1 ? 'passagem' : 'passagens'}.</p>`}`;
     if (state.extra) {
       const items = state.extra.items.slice(0, 25);
       body += `<details class="fd-group"><summary><span>${state.extra.kind === 'comentarios' ? 'Comentários' : 'Biblioteca'} pelos termos expandidos</span><span>${items.length}</span></summary>
-        <div class="fd-group-body"><p class="fd-muted">Busca literal pelos termos “${escapeHtml(state.extra.terms)}” nos módulos instalados; o sentido foi calculado na ARC. </p>
+        <div class="fd-group-body"><p class="fd-muted">Busca literal pelos termos “${escapeHtml(state.extra.terms)}” nos módulos instalados; o sentido foi calculado na ARC.${state.extra.items.length > items.length ? ` Mostrando ${items.length} de ${state.extra.items.length} resultados.` : ''} </p>
         ${items.length ? items.map((it) => `<article class="fd-card"><div class="fd-ref">${escapeHtml(it.title || it.moduleTitle || it.abbr || formatReference(it.book || 1, it.chapter || 1, it.fromVerse || it.verse || 1))}</div>
           <p class="fd-snip">${escapeHtml(String(it.snippet || it.text || it.data || '').replace(/<[^>]*>/g, ' ').slice(0, 320))}</p></article>`).join('')
           : '<p class="fd-muted">Nenhum resultado literal com esses termos nos módulos consultados.</p>'}
@@ -433,10 +434,10 @@ export function renderSentidoCitacaoTab(container, opts = {}) {
     else if (state.busy) body = '<p class="fd-muted">Comparando o trecho com os 31.105 versículos da ARC (literal + sentido)…</p>';
     else if (!r) body = '<p class="fd-muted">Cole o trecho e toque em Identificar citação. Candidatas vêm ordenadas por proximidade, com a prova literal e semântica ao lado.</p>';
     else if (!r.hits.length) body = '<p class="fd-muted">Nenhuma candidata acima do limiar. O trecho pode ser paráfrase distante ou não bíblico.</p>';
-    else body = `<p class="fd-muted">${r.hits.length} candidata(s). Correspondência literal verificável vem primeiro; o resto é candidato com escore. Confirmar grava nota ligada às duas pontas.</p>
+    else body = `<p class="fd-muted">${r.hits.length} ${r.hits.length === 1 ? 'candidata' : 'candidatas'}. Correspondência literal verificável vem primeiro; o resto é candidato com escore. Confirmar grava nota ligada às duas pontas.</p>
       <div class="fd-grid">${r.hits.slice(0, state.visibleCitacao).map(citacaoCard).join('')}</div>
       ${state.visibleCitacao < r.hits.length ? buildAutoLoadSentinelHtml({ id: 'fd-citacao-sentinel' })
-        : `<p class="fd-muted fd-end">Fim da lista — ${r.hits.length} de ${r.hits.length} candidata(s).</p>`}`;
+        : `<p class="fd-muted fd-end">Fim da lista — ${r.hits.length} de ${r.hits.length} ${r.hits.length === 1 ? 'candidata' : 'candidatas'}.</p>`}`;
     const confirmedHtml = state.confirmed.length ? `<details class="fd-group"><summary><span>Citações confirmadas</span><span>${state.confirmed.length}</span></summary>
       <div class="fd-group-body">${state.confirmed.map((c) => `<article class="fd-card">
         <div class="fd-ref">${escapeHtml(c.ref)} </div>
@@ -452,8 +453,8 @@ export function renderSentidoCitacaoTab(container, opts = {}) {
           ? 'Reconhece citação ou eco bíblico sem referência.'
           : 'Passagens ordenadas por sentido, com a prova — nenhuma resposta escrita por IA.'}</p>
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">${isCitacao()
-          ? 'Reconhece citação ou eco bíblico sem referência e reconstrói a cadeia pelas referências cruzadas (OpenBible).'
-          : 'Offline e auditável: índice LSA da ARC no módulo Fundação Semântica; nenhuma resposta é escrita por IA, só passagens ordenadas com a prova.'}</p></details>
+          ? 'A prova literal (sequências de palavras em comum) vem primeiro; o escore de sentido ordena o resto. Ver cadeia reconstrói o caminho pelas referências cruzadas (OpenBible), e Confirmar grava uma nota ligada às duas passagens.'
+          : 'Tudo no aparelho: índice de sentido da ARC no módulo Fundação Semântica. O percentual é proximidade calculada — indica onde olhar, não prova que a passagem fala disso. O texto ao lado é o da versão de comparação que você escolher.'}</p></details>
       
       ${isCitacao() ? citacaoBody() : sentidoBody()}</div>`;
     bindControls(container);
