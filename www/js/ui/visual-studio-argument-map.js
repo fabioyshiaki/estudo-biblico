@@ -221,10 +221,10 @@ export function renderArgumentMapTab(container, opts = {}) {
     return `
       <section class="ev-card">
         <div class="ev-card-head">
-          <span class="ev-title">Mapa de Argumento — ${esc(result.bookName)}</span>
+          <span class="ev-title">${esc(result.bookName)}</span>
           <span></span>
         </div>
-        <p class="ev-muted" style="margin:0;">${result.blocks.length} bloco(s) no nível ${esc(LEVELS.find(([id]) => id === state.level)[1])}:
+        <p class="ev-muted" style="margin:0;">${result.blocks.length} ${result.blocks.length === 1 ? 'bloco' : 'blocos'} no nível ${esc(LEVELS.find(([id]) => id === state.level)[1])}:
         ${Object.entries(counts).map(([role, n]) => `${esc(ARGUMENT_ROLES[role].label)} ${n}`).join(' · ')}.
         Toque num bloco para ver a evidência, editar título/papel/nota e exportar o roteiro. Sua edição fica salva e prevalece.</p>
       </section>
@@ -244,14 +244,14 @@ export function renderArgumentMapTab(container, opts = {}) {
               <span class="ev-muted">${esc(block.label)}</span>
             </span>
             <span class="ev-title">${esc(block.title || 'Sem título')}</span>
-            <span class="ev-muted">${block.evidence.questions.length ? `Pergunta em ${esc(block.evidence.questions[0].refPt)} · ` : ''}${block.evidence.atCitations.length ? `${block.evidence.atCitations.length} citação(ões) do AT · ` : ''}${esc(block.roleReason)}</span>
+            <span class="ev-muted">${block.evidence.questions.length ? `Pergunta em ${esc(block.evidence.questions[0].refPt)} · ` : ''}${block.evidence.atCitations.length ? `${block.evidence.atCitations.length} ${block.evidence.atCitations.length === 1 ? 'citação' : 'citações'} do AT · ` : ''}${esc(block.roleReason)}</span>
           </button>
           ${isSelected ? blockDetailHtml(block) : ''}`;
         }).join('')}
       </div>
       ${state.visible < result.blocks.length
         ? buildAutoLoadSentinelHtml({ id: 'am-sentinel', text: 'Carregando mais blocos…' })
-        : renderEndOfList()}
+        : renderEndOfList(`Fim da lista — ${result.blocks.length} ${result.blocks.length === 1 ? 'bloco' : 'blocos'}.`)}
       <div data-accordion-group="mapa-argumento" style="display:flex;flex-direction:column;gap:9px;">
         ${renderCollapsibleGroup({
           title: 'Como os papéis são classificados',
@@ -273,9 +273,7 @@ export function renderArgumentMapTab(container, opts = {}) {
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;box-sizing:border-box;">
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Progressão do livro em blocos com a evidência de cada um.</p>
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Progressão do livro em blocos com a evidência de cada um.
-          conectivos/perguntas/citações · divisão e papel ·
-          estratégia argumentativa.</p></details>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">A divisão em blocos vem das perícopes instaladas; o papel de cada bloco (tese, fundamento, objeção, resposta, conclusão, aplicação) é classificado por conectivos, perguntas e citações do próprio texto. É régua de organização para estudo e ensino: quando errar, edite o bloco — sua edição prevalece e fica salva.</p></details>
       
       ${bodyHtml()}
     </div>`;
