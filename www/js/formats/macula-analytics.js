@@ -410,7 +410,7 @@ export function groupEnrichedTokensByLemma(enrichedTokens) {
       entry.occurrences.push(t);
     }
   }
-  return Array.from(byKey.values()).sort((a, b) => b.count - a.count || a.lemma.localeCompare(b.lemma));
+  return Array.from(byKey.values()).sort((a, b) => b.count - a.count || a.lemma.localeCompare(b.lemma, 'pt-BR'));
 }
 
 export async function getSemanticDomainItemsInScope({

@@ -7,6 +7,7 @@
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { findEbAppPath, loadEbAppJson } from './ebapp.js';
 import { CANON_BOOKS, limparCodigosReferenciaUbs } from '../core/canon.js';
+import { sqlPtFoldedSource } from '../core/text-order.js';
 
 async function query(id, sql, params = []) {
   const path = await findEbAppPath(id);
@@ -193,8 +194,9 @@ export async function lugaresAntigosBusca(termo, limit = 30, offset = 0) {
     'SELECT COUNT(*) AS total FROM LugaresAntigos WHERE titulo LIKE ? OR lugarBiblicoNome LIKE ?', [like, like]);
   const items = await query('estradas-lugares-antigos',
     `SELECT pleiadesId, titulo, lat, lon, precisaoPt, tiposPt, uri, lugarBiblicoNome
-     FROM LugaresAntigos WHERE titulo LIKE ? OR lugarBiblicoNome LIKE ?
-     ORDER BY titulo LIMIT CAST(? AS INTEGER) OFFSET CAST(? AS INTEGER)`,
+     FROM ${sqlPtFoldedSource({ tableSql: 'LugaresAntigos', textColumnSql: 'titulo' })}
+     WHERE titulo LIKE ? OR lugarBiblicoNome LIKE ?
+     ORDER BY __pt_sort ASC, titulo COLLATE NOCASE ASC LIMIT CAST(? AS INTEGER) OFFSET CAST(? AS INTEGER)`,
     [like, like, limit, offset]);
   return { total: Number(count[0]?.total || 0), items };
 }

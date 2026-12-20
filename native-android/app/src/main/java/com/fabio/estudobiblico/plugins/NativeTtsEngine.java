@@ -129,7 +129,7 @@ public class NativeTtsEngine {
                         if (brCmp != 0) return brCmp;
                         int qCmp = Integer.compare(b.getQuality(), a.getQuality());
                         if (qCmp != 0) return qCmp;
-                        return a.getName().compareToIgnoreCase(b.getName());
+                        return PtTextOrder.compare(a.getName(), b.getName());
                     }
                 });
 

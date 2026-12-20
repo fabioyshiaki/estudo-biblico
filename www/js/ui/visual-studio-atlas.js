@@ -483,7 +483,7 @@ export function renderAtlasTab(containerEl, {
       resultList = resultList.filter((p) => p.mentions > 0);
     }
 
-    resultList.sort((a, b) => (b.mentions - a.mentions) || (b.books.size - a.books.size) || a.name.localeCompare(b.name));
+    resultList.sort((a, b) => (b.mentions - a.mentions) || (b.books.size - a.books.size) || a.name.localeCompare(b.name, 'pt-BR'));
     places = resultList;
 
     const withCoords = places.filter((p) => p.coords);

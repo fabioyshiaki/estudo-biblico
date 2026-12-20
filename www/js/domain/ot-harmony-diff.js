@@ -42,7 +42,7 @@ export function countHarmonyTerms(text) {
 function sortedTerms(counts, otherCounts) {
   return [...counts.entries()]
     .map(([term, count]) => ({ term, count, otherCount: otherCounts.get(term) || 0 }))
-    .sort((a, b) => (b.count - a.count) || a.term.localeCompare(b.term));
+    .sort((a, b) => (b.count - a.count) || a.term.localeCompare(b.term, 'pt-BR'));
 }
 
 /**

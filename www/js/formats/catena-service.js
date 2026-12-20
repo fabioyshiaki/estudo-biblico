@@ -14,6 +14,7 @@ import { hasGeminiApiKey } from '../ai/gemini-config.js';
 import { resolveGeminiRoute } from '../ai/gemini-router.js';
 import { callGeminiGenerateContent } from '../ai/gemini-client.js';
 import { initMaculaPtCache, getCachedMaculaPt, saveMaculaPtEntries } from './macula-pt-cache.js';
+import { comparePtText, sqlPtFoldedSource } from '../core/text-order.js';
 
 export const CATENA_PAGE_SIZE = 10;
 
@@ -49,8 +50,7 @@ export async function getCatenaPage(book, chapter, verse, offset = 0) {
   const countRows = await query(
     `SELECT COUNT(DISTINCT l.citacao_id) AS total FROM CatenaLigacoes l WHERE ${where}`, params);
   const total = Number(countRows[0]?.total || 0);
-  const rows = await query(
-    `SELECT c.id, a.nome AS autor, a.categoria, c.ano, o.titulo AS obra, c.url,
+  const pageInner = `SELECT c.id, a.nome AS autor, a.categoria, c.ano, o.titulo AS obra, c.url,
             c.texto_gz, c.licenca_codigo, MIN(l.ref_original) AS ref_original,
             MIN(l.cap) AS cap, MIN(l.vers_ini) AS vers_ini, MAX(l.cap_fim) AS cap_fim, MAX(l.vers_fim) AS vers_fim
      FROM CatenaLigacoes l
@@ -58,8 +58,12 @@ export async function getCatenaPage(book, chapter, verse, offset = 0) {
      JOIN CatenaAutores a ON a.id = c.autor_id
      JOIN CatenaObras o ON o.id = c.obra_id
      WHERE ${where}
-     GROUP BY c.id
-     ORDER BY COALESCE(c.ano, 9999) ASC, a.nome ASC
+     GROUP BY c.id`;
+  const rows = await query(
+    `SELECT id, autor, categoria, ano, obra, url, texto_gz, licenca_codigo,
+            ref_original, cap, vers_ini, cap_fim, vers_fim
+     FROM ${sqlPtFoldedSource({ tableSql: `(${pageInner})`, textColumnSql: 'autor' })}
+     ORDER BY COALESCE(ano, 9999) ASC, __pt_sort ASC, autor COLLATE NOCASE ASC
      LIMIT CAST(? AS INTEGER) OFFSET CAST(? AS INTEGER)`,
     [...params, CATENA_PAGE_SIZE, offset]);
   const licRows = await query("SELECT chave, valor FROM CatenaMeta WHERE chave LIKE 'licenca_%'");
@@ -97,8 +101,11 @@ export async function getCatenaAuthors(book, chapter, verse) {
      ORDER BY ano ASC, a.nome ASC`, params);
   return rows.map((r) => ({
     autor: String(r.autor || ''),
-    citacoes: Number(r.citacoes || 0)
-  })).filter((r) => r.autor);
+    citacoes: Number(r.citacoes || 0),
+    ano: Number(r.ano) || 9999
+  })).filter((r) => r.autor)
+    .sort((a, b) => (a.ano - b.ano) || comparePtText(a.autor, b.autor))
+    .map(({ autor, citacoes }) => ({ autor, citacoes }));
 }
 
 /** Uma citação pelo id (texto completo, fonte/obra/licença) — Rede da Catena. */

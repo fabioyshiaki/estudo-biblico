@@ -1160,7 +1160,7 @@ export function getPlaceInitialLetters({ featureType = 'all' } = {}) {
     counts.set(ltr, (counts.get(ltr) || 0) + 1);
   }
   return Array.from(counts.entries())
-    .sort((a, b) => a[0].localeCompare(b[0]))
+    .sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'))
     .map(([letter, count]) => ({ letter, count }));
 }
 

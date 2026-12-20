@@ -363,7 +363,7 @@ export function buildNaveIndex(records) {
     });
     r._anchorCount = anchorVerses.size;
   });
-  const byRefs = [...records].sort((a, b) => (b.refCount - a.refCount) || a.name.localeCompare(b.name));
+  const byRefs = [...records].sort((a, b) => (b.refCount - a.refCount) || a.name.localeCompare(b.name, 'pt-BR'));
   return {
     records,
     byId,
@@ -417,7 +417,7 @@ export function relatedTopics(index, topic, limit = 12) {
     x.score = x.count / Math.sqrt(selfAnchors * Math.max(1, x.topic._anchorCount || x.topic.refCount || 1));
   });
   return candidates
-    .sort((a, b) => (b.score - a.score) || (b.count - a.count) || a.topic.name.localeCompare(b.topic.name))
+    .sort((a, b) => (b.score - a.score) || (b.count - a.count) || a.topic.name.localeCompare(b.topic.name, 'pt-BR'))
     .slice(0, limit);
 }
 
@@ -620,17 +620,17 @@ export function renderSemanticExplorer(container, {
         else if (r._haystack.includes(queryKey)) rank = 2;
         if (rank >= 0) scored.push({ r, rank });
       });
-      scored.sort((a, b) => (a.rank - b.rank) || a.r.name.localeCompare(b.r.name));
+      scored.sort((a, b) => (a.rank - b.rank) || a.r.name.localeCompare(b.r.name, 'pt-BR'));
       return scored.map((x) => x.r);
     }
     if (state.sort === 'refs') {
-      return [...list].sort((a, b) => (b.refCount - a.refCount) || a.name.localeCompare(b.name));
+      return [...list].sort((a, b) => (b.refCount - a.refCount) || a.name.localeCompare(b.name, 'pt-BR'));
     }
     if (state.sort === 'book') {
       return list
         .map((r) => ({ r, inBook: topicBookCounts(index, r).get(book) || 0 }))
         .filter((x) => x.inBook > 0)
-        .sort((a, b) => (b.inBook - a.inBook) || a.r.name.localeCompare(b.r.name))
+        .sort((a, b) => (b.inBook - a.inBook) || a.r.name.localeCompare(b.r.name, 'pt-BR'))
         .map((x) => x.r);
     }
     return list; // já vem A–Z da normalização
@@ -770,7 +770,7 @@ export function renderSemanticExplorer(container, {
     const visible = list.slice(0, state.visibleCount);
     const verseTopicIds = [...(index.verseTopics.get(`${book}.${chapter}.${verse}`) || [])]
       .sort((a, b) => (index.byId.get(b).refCount - index.byId.get(a).refCount)
-        || index.byId.get(a).name.localeCompare(index.byId.get(b).name));
+        || index.byId.get(a).name.localeCompare(index.byId.get(b).name, 'pt-BR'));
     verseTopicIdSet = new Set(verseTopicIds);
     if (bookTopicCountCache === null) {
       bookTopicCountCache = index.records

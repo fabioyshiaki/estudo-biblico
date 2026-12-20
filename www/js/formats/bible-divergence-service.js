@@ -183,7 +183,7 @@ export async function analyzeChapterDivergence({
       presentCount: result.presentCount,
       texts: texts.map((t, idx) => ({
         ...t,
-        exclusive: [...result.exclusive[idx]].sort().slice(0, 14)
+        exclusive: [...result.exclusive[idx]].sort((a, b) => a.localeCompare(b, 'pt-BR')).slice(0, 14)
       }))
     };
   });

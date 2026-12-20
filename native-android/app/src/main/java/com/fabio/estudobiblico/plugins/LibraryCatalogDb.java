@@ -44,7 +44,7 @@ import java.util.TreeMap;
 public class LibraryCatalogDb extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "estudo_biblico_library.db";
-    private static final int DB_VERSION = 11;
+    private static final int DB_VERSION = 12;
 
     private final Context appContext;
 
@@ -79,6 +79,62 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         super.onOpen(db);
         applyPerformancePragmas(db);
         ensureCorrectedFromSchema(db);
+        ensureSortSchema(db);
+    }
+
+    /**
+     * Chaves de ordenação pt-BR (title_sort/author_sort/publisher_sort):
+     * letra acentuada junto da base, nunca depois do Z (regra do Fabio,
+     * 20/12/2026). Gravadas na escrita (PtTextOrder.sortKey) para a
+     * página da estante não dobrar 24 mil títulos a cada consulta;
+     * registros antigos/restaurados sem chave são preenchidos aqui.
+     */
+    private void ensureSortSchema(SQLiteDatabase db) {
+        if (db == null || !db.isOpen() || db.isReadOnly()) return;
+        try {
+            if (!tableExists(db, "library_books")) return;
+            addColumnIfMissing(db, "library_books", "title_sort", "TEXT");
+            addColumnIfMissing(db, "library_books", "author_sort", "TEXT");
+            addColumnIfMissing(db, "library_books", "publisher_sort", "TEXT");
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_title_sort ON library_books(title_sort)");
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_author_sort ON library_books(author_sort)");
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_publisher_sort ON library_books(publisher_sort)");
+            backfillSortKeys(db);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void backfillSortKeys(SQLiteDatabase db) {
+        List<Object[]> pending = new ArrayList<>();
+        try (Cursor c = db.rawQuery(
+            "SELECT id, title, author, publisher FROM library_books " +
+            "WHERE title_sort IS NULL OR author_sort IS NULL OR publisher_sort IS NULL",
+            null
+        )) {
+            while (c.moveToNext()) {
+                pending.add(new Object[] {
+                    c.getLong(0),
+                    c.isNull(1) ? "" : c.getString(1),
+                    c.isNull(2) ? "" : c.getString(2),
+                    c.isNull(3) ? "" : c.getString(3)
+                });
+            }
+        }
+        if (pending.isEmpty()) return;
+        db.beginTransaction();
+        try {
+            for (Object[] row : pending) {
+                ContentValues cv = new ContentValues();
+                cv.put("title_sort", PtTextOrder.sortKey((String) row[1]));
+                cv.put("author_sort", PtTextOrder.sortKey((String) row[2]));
+                cv.put("publisher_sort", PtTextOrder.sortKey((String) row[3]));
+                db.update("library_books", cv, "id=?",
+                    new String[] { String.valueOf(row[0]) });
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
     }
 
     /**
@@ -160,7 +216,10 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             "meta_ai_note TEXT DEFAULT ''," +
             "file_size INTEGER DEFAULT 0," +
             "is_hidden INTEGER DEFAULT 0," +
-            "corrected_from_lower_path TEXT DEFAULT ''" +
+            "corrected_from_lower_path TEXT DEFAULT ''," +
+            "title_sort TEXT," +
+            "author_sort TEXT," +
+            "publisher_sort TEXT" +
             ")"
         );
 
@@ -237,6 +296,13 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
 
         // Índices compostos v8 para consultas e ordenações rápidas em 24.000+ livros
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_vis_shelf ON library_books(is_hidden, is_pinned DESC, pinned_order ASC, title COLLATE NOCASE ASC)");
+        try {
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_title_sort ON library_books(title_sort)");
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_author_sort ON library_books(author_sort)");
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_publisher_sort ON library_books(publisher_sort)");
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_vis_shelf_sort ON library_books(is_hidden, is_pinned DESC, pinned_order ASC, title_sort ASC)");
+        } catch (Exception ignored) {
+        }
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_vis_recent ON library_books(is_hidden, last_opened_at DESC)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_vis_cat ON library_books(is_hidden, category_path)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_vis_meta ON library_books(is_hidden, meta_source, meta_updated_at DESC)");
@@ -306,6 +372,12 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             // Vínculo PDF corrigido -> original: o original some das listas
             // (arquivo e registro preservados) enquanto a corrigida existir.
             addColumnIfMissing(db, "library_books", "corrected_from_lower_path", "TEXT DEFAULT ''");
+        }
+        if (oldVersion < 12) {
+            // Chaves de ordenação pt-BR (acento junto da base).
+            addColumnIfMissing(db, "library_books", "title_sort", "TEXT");
+            addColumnIfMissing(db, "library_books", "author_sort", "TEXT");
+            addColumnIfMissing(db, "library_books", "publisher_sort", "TEXT");
         }
         createIndexes(db);
     }
@@ -423,13 +495,13 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
     private static String buildInitialWhereClause(char letter, List<String> args) {
         String chars;
         switch (letter) {
-            case 'A': chars = "AÁÀÂÃÄ"; break;
-            case 'C': chars = "CÇ"; break;
-            case 'E': chars = "EÉÈÊË"; break;
-            case 'I': chars = "IÍÌÎÏ"; break;
-            case 'O': chars = "OÓÒÔÕÖ"; break;
-            case 'U': chars = "UÚÙÛÜ"; break;
-            case 'N': chars = "NÑ"; break;
+            case 'A': chars = "AÁÀÂÃÄaáàâãä"; break;
+            case 'C': chars = "CÇcç"; break;
+            case 'E': chars = "EÉÈÊËeéèêë"; break;
+            case 'I': chars = "IÍÌÎÏiíìîï"; break;
+            case 'O': chars = "OÓÒÔÕÖoóòôõö"; break;
+            case 'U': chars = "UÚÙÛÜuúùûü"; break;
+            case 'N': chars = "NÑnñ"; break;
             default: chars = String.valueOf(letter); break;
         }
         StringBuilder sb = new StringBuilder(" (");
@@ -957,7 +1029,9 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
                 cv.put("lower_path", cKey);
                 cv.put("file_name", fileName);
                 cv.put("title", stripExtension(fileName));
+                cv.put("title_sort", PtTextOrder.sortKey(stripExtension(fileName)));
                 cv.put("author", "");
+                cv.put("author_sort", "");
                 cv.put("description", "");
                 cv.put("format", fmt);
                 cv.put("category_path", catPath);
@@ -969,6 +1043,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
                 cv.put("book_genre", "");
                 cv.put("subject", "");
                 cv.put("publisher", "");
+                cv.put("publisher_sort", "");
                 cv.put("pub_year", 0);
                 cv.put("cover_path", "");
                 cv.put("is_favorite", 0);
@@ -1109,7 +1184,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         SQLiteDatabase db = getReadableDatabase();
         JSArray items = new JSArray();
         try (Cursor c = db.rawQuery(
-            "SELECT " + BOOK_SELECT_COLS + " FROM library_books WHERE is_hidden = 1 ORDER BY title COLLATE NOCASE ASC",
+            "SELECT " + BOOK_SELECT_COLS + " FROM library_books WHERE is_hidden = 1 ORDER BY title_sort ASC, title COLLATE NOCASE ASC",
             null
         )) {
             while (c.moveToNext()) {
@@ -1207,7 +1282,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         }
 
         List<String> sortedPaths = new ArrayList<>(allPaths);
-        Collections.sort(sortedPaths, (a, b) -> a.compareToIgnoreCase(b));
+        Collections.sort(sortedPaths, PtTextOrder.COMPARATOR);
 
         JSArray groupsArr = new JSArray();
         for (String gp : sortedPaths) {
@@ -1352,7 +1427,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
                 String like = "%" + q + "%";
                 try (Cursor c = db.rawQuery(
                     "SELECT title, COUNT(*) AS cnt FROM library_books WHERE is_hidden = 0 AND title LIKE ? " +
-                    "GROUP BY title COLLATE NOCASE ORDER BY title COLLATE NOCASE ASC LIMIT 250",
+                    "GROUP BY title COLLATE NOCASE ORDER BY MIN(title_sort) ASC, title COLLATE NOCASE ASC LIMIT 250",
                     new String[] { like }
                 )) {
                     while (c.moveToNext()) {
@@ -1368,7 +1443,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         } else if ("authors".equals(k)) {
             try (Cursor c = db.rawQuery(
                 "SELECT author, COUNT(*) AS cnt FROM library_books WHERE is_hidden = 0 AND author != '' AND author IS NOT NULL " +
-                "GROUP BY author COLLATE NOCASE ORDER BY author COLLATE NOCASE ASC",
+                "GROUP BY author COLLATE NOCASE ORDER BY MIN(author_sort) ASC, author COLLATE NOCASE ASC",
                 null
             )) {
                 while (c.moveToNext()) {
@@ -1381,7 +1456,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
                 }
             }
         } else if ("genres".equals(k)) {
-            TreeMap<String, Integer> counts = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+            TreeMap<String, Integer> counts = new TreeMap<>(PtTextOrder.COMPARATOR);
             try (Cursor c = db.rawQuery("SELECT book_genre FROM library_books WHERE is_hidden = 0 AND book_genre != '' AND book_genre IS NOT NULL", null)) {
                 while (c.moveToNext()) {
                     for (String tok : splitMultiValueField(c.getString(0))) {
@@ -1397,7 +1472,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
                 items.put(obj);
             }
         } else if ("subjects".equals(k)) {
-            TreeMap<String, Integer> counts = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+            TreeMap<String, Integer> counts = new TreeMap<>(PtTextOrder.COMPARATOR);
             try (Cursor c = db.rawQuery("SELECT subject FROM library_books WHERE is_hidden = 0 AND subject != '' AND subject IS NOT NULL", null)) {
                 while (c.moveToNext()) {
                     for (String tok : splitMultiValueField(c.getString(0))) {
@@ -1415,7 +1490,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         } else if ("publishers".equals(k)) {
             try (Cursor c = db.rawQuery(
                 "SELECT publisher, COUNT(*) AS cnt FROM library_books WHERE is_hidden = 0 AND publisher != '' AND publisher IS NOT NULL " +
-                "GROUP BY publisher COLLATE NOCASE ORDER BY publisher COLLATE NOCASE ASC",
+                "GROUP BY publisher COLLATE NOCASE ORDER BY MIN(publisher_sort) ASC, publisher COLLATE NOCASE ASC",
                 null
             )) {
                 while (c.moveToNext()) {
@@ -1443,7 +1518,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
                 }
             }
         } else if ("folders".equals(k)) {
-            TreeMap<String, Integer> counts = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+            TreeMap<String, Integer> counts = new TreeMap<>(PtTextOrder.COMPARATOR);
             try (Cursor c = db.rawQuery("SELECT path FROM library_books WHERE is_hidden = 0", null)) {
                 while (c.moveToNext()) {
                     String dir = extractParentFolder(c.getString(0));
@@ -1584,7 +1659,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             if (tf.startsWith("INITIAL:")) {
                 String code = tf.substring("INITIAL:".length()).trim().toUpperCase(Locale.ROOT);
                 if ("#".equals(code)) {
-                    where.append(" AND UPPER(substr(LTRIM(title), 1, 1)) NOT IN ('A','Á','À','Â','Ã','Ä','B','C','Ç','D','E','É','È','Ê','Ë','F','G','H','I','Í','Ì','Î','Ï','J','K','L','M','N','Ñ','O','Ó','Ò','Ô','Õ','Ö','P','Q','R','S','T','U','Ú','Ù','Û','Ü','V','W','X','Y','Z') ");
+                    where.append(" AND substr(LTRIM(title), 1, 1) NOT IN ('A','Á','À','Â','Ã','Ä','a','á','à','â','ã','ä','B','b','C','Ç','c','ç','D','d','E','É','È','Ê','Ë','e','é','è','ê','ë','F','f','G','g','H','h','I','Í','Ì','Î','Ï','i','í','ì','î','ï','J','j','K','k','L','l','M','m','N','Ñ','n','ñ','O','Ó','Ò','Ô','Õ','Ö','o','ó','ò','ô','õ','ö','P','p','Q','q','R','r','S','s','T','t','U','Ú','Ù','Û','Ü','u','ú','ù','û','ü','V','v','W','w','X','x','Y','y','Ý','ý','Z','z') ");
                 } else if (code.length() == 1 && code.charAt(0) >= 'A' && code.charAt(0) <= 'Z') {
                     where.append(" AND ").append(buildInitialWhereClause(code.charAt(0), args));
                 }
@@ -1651,29 +1726,29 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         String orderClause;
         String cleanSort = sortBy == null ? "shelf" : sortBy.trim().toLowerCase(Locale.ROOT);
         if ("meta_updated".equals(cleanSort)) {
-            orderClause = " ORDER BY meta_updated_at DESC, title COLLATE NOCASE ASC ";
+            orderClause = " ORDER BY meta_updated_at DESC, title_sort ASC, title COLLATE NOCASE ASC ";
         } else if ("meta_updated_asc".equals(cleanSort)) {
-            orderClause = " ORDER BY meta_updated_at ASC, title COLLATE NOCASE ASC ";
+            orderClause = " ORDER BY meta_updated_at ASC, title_sort ASC, title COLLATE NOCASE ASC ";
         } else if ("pending_priority".equals(cleanSort)) {
-            orderClause = " ORDER BY is_pinned DESC, is_favorite DESC, last_opened_at DESC, title COLLATE NOCASE ASC ";
+            orderClause = " ORDER BY is_pinned DESC, is_favorite DESC, last_opened_at DESC, title_sort ASC, title COLLATE NOCASE ASC ";
         } else if ("recent".equals(cleanSort) || "reading".equals(cleanTab)) {
-            orderClause = " ORDER BY last_opened_at DESC, is_pinned DESC, title COLLATE NOCASE ASC ";
+            orderClause = " ORDER BY last_opened_at DESC, is_pinned DESC, title_sort ASC, title COLLATE NOCASE ASC ";
         } else if ("title".equals(cleanSort)) {
-            orderClause = " ORDER BY title COLLATE NOCASE ASC ";
+            orderClause = " ORDER BY title_sort ASC, title COLLATE NOCASE ASC ";
         } else if ("author".equals(cleanSort)) {
-            orderClause = " ORDER BY CASE WHEN author='' THEN 1 ELSE 0 END, author COLLATE NOCASE ASC, title COLLATE NOCASE ASC ";
+            orderClause = " ORDER BY CASE WHEN author='' THEN 1 ELSE 0 END, author_sort ASC, author COLLATE NOCASE ASC, title_sort ASC, title COLLATE NOCASE ASC ";
         } else if ("publisher".equals(cleanSort)) {
-            orderClause = " ORDER BY CASE WHEN publisher='' THEN 1 ELSE 0 END, publisher COLLATE NOCASE ASC, title COLLATE NOCASE ASC ";
+            orderClause = " ORDER BY CASE WHEN publisher='' THEN 1 ELSE 0 END, publisher_sort ASC, publisher COLLATE NOCASE ASC, title_sort ASC, title COLLATE NOCASE ASC ";
         } else if ("year".equals(cleanSort)) {
-            orderClause = " ORDER BY CASE WHEN pub_year>0 THEN 0 WHEN pub_year=-1 THEN 1 ELSE 2 END ASC, pub_year DESC, title COLLATE NOCASE ASC ";
+            orderClause = " ORDER BY CASE WHEN pub_year>0 THEN 0 WHEN pub_year=-1 THEN 1 ELSE 2 END ASC, pub_year DESC, title_sort ASC, title COLLATE NOCASE ASC ";
         } else if ("added".equals(cleanSort)) {
-            orderClause = " ORDER BY is_pinned DESC, CASE WHEN is_pinned=1 THEN pinned_order ELSE 999999 END ASC, added_at DESC, title COLLATE NOCASE ASC ";
+            orderClause = " ORDER BY is_pinned DESC, CASE WHEN is_pinned=1 THEN pinned_order ELSE 999999 END ASC, added_at DESC, title_sort ASC, title COLLATE NOCASE ASC ";
         } else {
             orderClause =
                 " ORDER BY is_pinned DESC, " +
                 "CASE WHEN is_pinned=1 THEN pinned_order ELSE 999999 END ASC, " +
                 "CASE WHEN custom_sort>0 THEN 0 ELSE 1 END ASC, custom_sort ASC, " +
-                "title COLLATE NOCASE ASC ";
+                "title_sort ASC, title COLLATE NOCASE ASC ";
         }
 
         String[] argArray = args.toArray(new String[0]);
@@ -1731,7 +1806,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             "FROM library_books " +
             "WHERE IFNULL(corrected_from_lower_path, '') <> '' " +
             "AND corrected_from_lower_path <> lower_path AND is_hidden = 0) " +
-            "ORDER BY title COLLATE NOCASE ASC";
+            "ORDER BY title_sort ASC, title COLLATE NOCASE ASC";
         JSArray items = new JSArray();
         try (Cursor c = db.rawQuery(sql, null)) {
             while (c.moveToNext()) {
@@ -1788,11 +1863,20 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         ContentValues cv = new ContentValues();
         boolean isAiWrite = metaSource != null && "ai".equalsIgnoreCase(metaSource.trim());
 
-        if (title != null && !title.trim().isEmpty()) cv.put("title", title.trim());
-        if (author != null) cv.put("author", author.trim());
+        if (title != null && !title.trim().isEmpty()) {
+            cv.put("title", title.trim());
+            cv.put("title_sort", PtTextOrder.sortKey(title));
+        }
+        if (author != null) {
+            cv.put("author", author.trim());
+            cv.put("author_sort", PtTextOrder.sortKey(author));
+        }
         if (bookGenre != null) cv.put("book_genre", normalizeMultiValueField(bookGenre));
         if (subject != null) cv.put("subject", normalizeMultiValueField(subject));
-        if (publisher != null) cv.put("publisher", publisher.trim());
+        if (publisher != null) {
+            cv.put("publisher", publisher.trim());
+            cv.put("publisher_sort", PtTextOrder.sortKey(publisher));
+        }
         if (pubYear != null) {
             int y = pubYear;
             if (y == -1) {
@@ -2122,7 +2206,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         }
 
         List<String> sortedGroups = new ArrayList<>(allGroups);
-        Collections.sort(sortedGroups, (a, b) -> a.compareToIgnoreCase(b));
+        Collections.sort(sortedGroups, PtTextOrder.COMPARATOR);
         JSArray groupsArr = new JSArray();
         for (String gp : sortedGroups) groupsArr.put(gp);
 

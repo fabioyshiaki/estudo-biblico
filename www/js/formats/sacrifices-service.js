@@ -20,6 +20,7 @@ import {
   queryExternalDbByPath
 } from './external-dbs-service.js';
 import { registerExternalSourceSummaryProvider } from './original-sources-badges.js';
+import { sqlPtFoldedSource } from '../core/text-order.js';
 
 const MAX_CHAPTER_CACHE = 45;
 const MAX_VERSE_CACHE = 140;
@@ -598,14 +599,14 @@ export async function searchSacrificesCommandmentsAndTopics({ query = '', limit 
     q
       ? queryExternalDbByPath(
           dbInfo.path,
-          `SELECT * FROM topical_entries
+          `SELECT * FROM ${sqlPtFoldedSource({ tableSql: 'topical_entries', textColumnSql: 'subject' })}
            WHERE subject LIKE ? OR entry_text LIKE ?
-           ORDER BY subject ASC LIMIT 40`,
+           ORDER BY __pt_sort ASC, subject COLLATE NOCASE ASC LIMIT 40`,
           [`%${q}%`, `%${q}%`]
         )
       : queryExternalDbByPath(
           dbInfo.path,
-          'SELECT * FROM topical_entries ORDER BY subject ASC LIMIT 40'
+          `SELECT * FROM ${sqlPtFoldedSource({ tableSql: 'topical_entries', textColumnSql: 'subject' })} ORDER BY __pt_sort ASC, subject COLLATE NOCASE ASC LIMIT 40`
         )
   ]);
 
@@ -617,13 +618,16 @@ export async function searchSacrificesCommandmentsAndTopics({ query = '', limit 
       verse: Number(c.verse) || 1,
       refPt: formatReference(c.book, c.chapter, c.verse)
     })),
-    topics: topicRows.map((t) => ({
-      ...t,
-      refs: safeJsonParse(t.refs_json, []).map((rf) => ({
-        ...rf,
-        label: formatReference(rf.book, rf.chapter, rf.verse)
-      }))
-    }))
+    topics: topicRows.map((t) => {
+      const { __pt_sort, __pt_sort_1, __pt_sort_2, __pt_sort_3, __pt_sort_4, __pt_sort_5, ...topic } = t;
+      return {
+        ...topic,
+        refs: safeJsonParse(t.refs_json, []).map((rf) => ({
+          ...rf,
+          label: formatReference(rf.book, rf.chapter, rf.verse)
+        }))
+      };
+    })
   };
 }
 

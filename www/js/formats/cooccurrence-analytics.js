@@ -350,7 +350,7 @@ export async function analyzeWordCooccurrence({
       ...n,
       label: formatSacredDisplayWord(n.key, n.displayCounts)
     }))
-    .sort((a, b) => (b.count - a.count) || a.label.localeCompare(b.label))
+    .sort((a, b) => (b.count - a.count) || a.label.localeCompare(b.label, 'pt-BR'))
     .slice(0, Math.max(10, Number(maxNeighbors) || 24))
     .map((n) => ({
       key: n.key,
@@ -506,7 +506,7 @@ export async function analyzeStrongTranslations({
       ...t,
       label: formatSacredDisplayWord(t.key, t.displayCounts)
     }))
-    .sort((a, b) => (b.count - a.count) || a.label.localeCompare(b.label))
+    .sort((a, b) => (b.count - a.count) || a.label.localeCompare(b.label, 'pt-BR'))
     .map((t) => ({
       key: t.key,
       label: t.label,

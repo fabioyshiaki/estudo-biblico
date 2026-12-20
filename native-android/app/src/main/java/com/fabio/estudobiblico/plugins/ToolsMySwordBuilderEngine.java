@@ -1724,7 +1724,7 @@ public final class ToolsMySwordBuilderEngine {
                 boolean introB = "introdução".equalsIgnoreCase(wb) || "introducao".equalsIgnoreCase(wb);
                 if (introA && !introB) return -1;
                 if (introB && !introA) return 1;
-                return wa.compareToIgnoreCase(wb);
+                return PtTextOrder.compare(wa, wb);
             }
         });
 

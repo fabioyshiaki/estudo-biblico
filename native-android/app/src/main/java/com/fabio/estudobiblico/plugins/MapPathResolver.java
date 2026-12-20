@@ -110,7 +110,7 @@ public final class MapPathResolver {
             return result;
         }
         collectFilesRecursive(root, 0, 2, result);
-        Collections.sort(result, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        Collections.sort(result, (a, b) -> PtTextOrder.compare(a.getName(), b.getName()));
         return result;
     }
 
@@ -123,7 +123,7 @@ public final class MapPathResolver {
             return;
         }
 
-        Arrays.sort(children, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        Arrays.sort(children, (a, b) -> PtTextOrder.compare(a.getName(), b.getName()));
         for (File child : children) {
             if (child.getName().startsWith(".")) {
                 continue;

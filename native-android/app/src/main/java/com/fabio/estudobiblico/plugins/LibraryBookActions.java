@@ -119,7 +119,7 @@ public final class LibraryBookActions {
         if (book == null || book.lowerPath == null || book.lowerPath.trim().isEmpty()) return out;
         try (Cursor c = db.rawQuery(
             "SELECT " + BOOK_COLS + " FROM library_books " +
-            "WHERE corrected_from_lower_path=? AND id<>? ORDER BY title COLLATE NOCASE ASC",
+            "WHERE corrected_from_lower_path=? AND id<>? ORDER BY title_sort ASC, title COLLATE NOCASE ASC",
             new String[] { book.lowerPath.trim(), String.valueOf(book.id) }
         )) {
             while (c.moveToNext()) {

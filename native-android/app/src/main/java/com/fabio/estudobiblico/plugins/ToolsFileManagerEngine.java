@@ -255,10 +255,10 @@ public final class ToolsFileManagerEngine {
             } else if ("type".equals(key)) {
                 res = getExtensionLower(a.getName()).compareTo(getExtensionLower(b.getName()));
             } else {
-                res = a.getName().compareToIgnoreCase(b.getName());
+                res = PtTextOrder.compare(a.getName(), b.getName());
             }
             if (res == 0) {
-                res = a.getName().compareToIgnoreCase(b.getName());
+                res = PtTextOrder.compare(a.getName(), b.getName());
             }
             return desc ? -res : res;
         };

@@ -151,7 +151,7 @@ public final class StorageBrowser {
             }
         }
 
-        Comparator<File> byName = (a, b) -> a.getName().compareToIgnoreCase(b.getName());
+        Comparator<File> byName = (a, b) -> PtTextOrder.compare(a.getName(), b.getName());
         Collections.sort(dirs, byName);
         Collections.sort(files, byName);
 
@@ -221,7 +221,7 @@ public final class StorageBrowser {
         if (children == null) {
             return;
         }
-        Arrays.sort(children, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        Arrays.sort(children, (a, b) -> PtTextOrder.compare(a.getName(), b.getName()));
         for (File child : children) {
             if (child.getName().startsWith(".")) {
                 continue;

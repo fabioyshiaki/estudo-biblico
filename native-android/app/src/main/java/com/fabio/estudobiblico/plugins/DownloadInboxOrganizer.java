@@ -166,7 +166,7 @@ public final class DownloadInboxOrganizer {
         // Fase 2: classificar todos os arquivos restantes em EstudoBiblico/Download
         List<File> remainingFiles = new ArrayList<>();
         collectFiles(inboxDir, remainingFiles);
-        remainingFiles.sort(Comparator.comparing(File::getAbsolutePath, String.CASE_INSENSITIVE_ORDER));
+        remainingFiles.sort(Comparator.comparing(File::getAbsolutePath, PtTextOrder.COMPARATOR));
 
         for (File file : remainingFiles) {
             if (!file.exists() || !file.isFile()) continue;

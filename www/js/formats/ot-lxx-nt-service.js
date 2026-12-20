@@ -187,7 +187,7 @@ export async function loadOtLxxNtPair(pair) {
   const shared = [...ntLemmas.entries()]
     .filter(([key]) => lxxLemmas.has(key))
     .map(([, lemma]) => lemma)
-    .sort((a, b) => a.localeCompare(b));
+    .sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const pctNt = ntLemmas.size
     ? Math.round((shared.length / ntLemmas.size) * 100) : 0;
   const union = new Set([...ntLemmas.keys(), ...lxxLemmas.keys()]).size;

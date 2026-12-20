@@ -278,9 +278,9 @@ export function renderPropheciesTab(containerEl, {
   let destroyed = false;
 
   function rebuildFilterFacets() {
-    allCats = Array.from(new Set(allData.map((p) => p.catLabel))).sort((a, b) => a.localeCompare(b));
+    allCats = Array.from(new Set(allData.map((p) => p.catLabel))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
     allBooks = Array.from(new Set(allData.map((p) => p.bookId).filter((b) => b > 0))).sort((a, b) => a - b);
-    allProphets = Array.from(new Set(allData.map((p) => p.prophet))).sort((a, b) => a.localeCompare(b));
+    allProphets = Array.from(new Set(allData.map((p) => p.prophet))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   }
 
   if (allData.length) {

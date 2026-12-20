@@ -1051,7 +1051,7 @@ export async function resolvePhotosForPlace(placeOrName, { limit = 30 } = {}) {
     }
   }));
 
-  scored.sort((a, b) => (b.score - a.score) || a.title.localeCompare(b.title));
+  scored.sort((a, b) => (b.score - a.score) || a.title.localeCompare(b.title, 'pt-BR'));
   return scored.slice(0, limit);
 }
 

@@ -787,7 +787,7 @@ public class LibraryStudyStore {
             "LEFT JOIN library_book_enrichment e ON e.book_id = b.id " +
             where +
             " ORDER BY CASE WHEN COALESCE(e.enriched_at, 0) > 0 THEN 0 ELSE 1 END ASC, " +
-            "b.is_favorite DESC, b.is_pinned DESC, b.last_opened_at DESC, b.title COLLATE NOCASE ASC " +
+            "b.is_favorite DESC, b.is_pinned DESC, b.last_opened_at DESC, b.title_sort ASC, b.title COLLATE NOCASE ASC " +
             " LIMIT " + safeLimit;
 
         JSArray items = new JSArray();

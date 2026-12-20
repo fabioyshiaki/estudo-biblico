@@ -5,6 +5,7 @@ import {
   isRtlPredominant
 } from './mysword-dictionary.js';
 import { appLogger } from '../core/logger.js';
+import { sqlPtFoldedSource } from '../core/text-order.js';
 
 const dictSchemaCache = new Map();
 
@@ -894,9 +895,9 @@ export async function searchDictionaryModule(dictMod, rawQuery, rawOptions = {},
 
     const res = await nativeBridge.queryModule(
       dictMod.path,
-      `SELECT ${selectCols} FROM ${schema.qTable} ` +
+      `SELECT ${selectCols} FROM ${sqlPtFoldedSource({ tableSql: schema.qTable, textColumnSql: schema.qWord })} ` +
         `WHERE ${whereObj.sql} ` +
-        `ORDER BY LENGTH(${schema.qWord}) ASC, ${schema.qWord} COLLATE NOCASE ASC ` +
+        `ORDER BY LENGTH(${schema.qWord}) ASC, __pt_sort ASC, ${schema.qWord} COLLATE NOCASE ASC ` +
         `LIMIT ${PAGE_ROWS} OFFSET ${offset}`,
       whereObj.params
     );

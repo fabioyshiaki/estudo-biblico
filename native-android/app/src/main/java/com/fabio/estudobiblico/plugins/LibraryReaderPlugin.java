@@ -361,7 +361,9 @@ public class LibraryReaderPlugin extends Plugin {
             cv.put("lower_path", lowerKey);
             cv.put("file_name", fileName);
             cv.put("title", title);
+            cv.put("title_sort", PtTextOrder.sortKey(title));
             cv.put("author", "");
+            cv.put("author_sort", "");
             cv.put("description", "");
             cv.put("format", fmt);
             cv.put("category_path", normCat);
@@ -373,6 +375,7 @@ public class LibraryReaderPlugin extends Plugin {
             cv.put("book_genre", "");
             cv.put("subject", "");
             cv.put("publisher", "");
+            cv.put("publisher_sort", "");
             cv.put("pub_year", 0);
             cv.put("cover_path", "");
             cv.put("is_favorite", 0);
@@ -851,8 +854,8 @@ public class LibraryReaderPlugin extends Plugin {
                 }
             }
 
-            Collections.sort(subDirs, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
-            Collections.sort(matchedFiles, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+            Collections.sort(subDirs, (a, b) -> PtTextOrder.compare(a.getName(), b.getName()));
+            Collections.sort(matchedFiles, (a, b) -> PtTextOrder.compare(a.getName(), b.getName()));
 
             JSArray dirsArr = new JSArray();
             for (File d : subDirs) {

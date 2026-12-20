@@ -12,6 +12,7 @@
  */
 
 import { getBookName, formatReference } from '../core/canon.js';
+import { comparePtText } from '../core/text-order.js';
 import {
   initMaculaPtCache,
   getAllMaculaPtDisplayModes,
@@ -747,7 +748,7 @@ export async function getStepBibleChapterSummary(book, chapter) {
     ),
     queryExternalDbByPath(
       dbInfo.path,
-      `SELECT r.verse, p.display_name
+      `SELECT r.verse, p.entity_kind, p.display_name
        FROM step_proper_name_refs r
        JOIN step_proper_names p ON p.id = r.entity_id
        WHERE r.book = ? AND r.chapter = ?
@@ -778,6 +779,9 @@ export async function getStepBibleChapterSummary(book, chapter) {
     slot.variantCount = Number(r.var_cnt) || 0;
   }
 
+  pnRows.sort((a, b) => (Number(a.verse) - Number(b.verse))
+    || String(a.entity_kind || '').localeCompare(String(b.entity_kind || ''), 'pt-BR')
+    || comparePtText(a.display_name, b.display_name));
   for (const r of pnRows) {
     const slot = ensureSlot(r.verse);
     if (!slot) continue;
@@ -920,6 +924,8 @@ export async function getStepBibleVerseBundle(book, chapter, verse) {
   ]);
 
   const tokens = tokenRows.map(enrichStepToken);
+  pnRows.sort((a, b) => String(a.entity_kind || '').localeCompare(String(b.entity_kind || ''), 'pt-BR')
+    || comparePtText(a.display_name, b.display_name));
   const properNames = pnRows.map(enrichProperNameRow);
   const variants = tokens.filter((t) => t.isRealVariant);
   const isOT = b <= 39;

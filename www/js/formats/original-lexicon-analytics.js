@@ -358,7 +358,7 @@ export async function analyzeHapax({
   }
   all.sort((x, y) => x.book - y.book || x.chapter - y.chapter
     || x.verse - y.verse || x.posIdx - y.posIdx
-    || x.lemma.localeCompare(y.lemma));
+    || x.lemma.localeCompare(y.lemma, 'pt-BR'));
   base.items = all;
   return base;
 }
@@ -647,7 +647,7 @@ export async function analyzeChapterWordplay(book, chapter) {
     });
   }
   families.sort((x, y) => y.count - x.count
-    || (x.kind === y.kind ? x.title.localeCompare(y.title) : x.kind === 'raiz' ? -1 : 1));
+    || (x.kind === y.kind ? x.title.localeCompare(y.title, 'pt-BR') : x.kind === 'raiz' ? -1 : 1));
   base.families = families;
 
   // Camada 2 — eco sonoro entre lemas diferentes, versículos vizinhos.

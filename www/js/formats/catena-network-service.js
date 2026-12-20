@@ -15,6 +15,7 @@
  */
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { findEbAppPath } from './ebapp.js';
+import { comparePtText, sqlPtFoldedSource } from '../core/text-order.js';
 
 async function query(sql, params = []) {
   const path = await findEbAppPath('catena-patristica');
@@ -70,7 +71,7 @@ export async function getCatenaVerseNetwork(book, chapter, verse) {
     yearMax: r.ano_max === null ? null : Number(r.ano_max),
     citations: Number(r.citacoes || 0),
     century: centuryOfYear(r.ano_min)
-  }));
+  })).sort((a, b) => (b.citations - a.citations) || comparePtText(a.name, b.name));
   const totalCitations = authors.reduce((sum, a) => sum + a.citations, 0);
 
   const byCentury = new Map();
@@ -150,7 +151,7 @@ async function loadCatenaAuthors() {
           year: r.ano_padrao === null ? null : Number(r.ano_padrao),
           citations: Number(r.citacoes || 0),
           century: centuryOfYear(r.ano_padrao)
-        }));
+        })).sort((a, b) => (b.citations - a.citations) || comparePtText(a.name, b.name));
         return authorsCache;
       })
       .finally(() => { authorsPromise = null; });
@@ -223,8 +224,7 @@ export async function getCatenaAuthorNetwork(authorId) {
     times: Number(p.vezes || 0)
   })).filter((p) => p.book > 0 && p.chapter > 0 && p.verse > 0);
 
-  const coRows = await query(
-    `SELECT a2.id AS autor_id, a2.nome AS autor, MIN(c2.ano) AS ano,
+  const coInner = `SELECT a2.id AS autor_id, a2.nome AS autor, MIN(c2.ano) AS ano,
             COUNT(DISTINCT l1.livro || ':' || l1.cap || ':' || l1.vers_ini) AS passagens_comuns
      FROM CatenaCitacoes c1
      JOIN CatenaLigacoes l1 ON l1.citacao_id = c1.id
@@ -233,8 +233,10 @@ export async function getCatenaAuthorNetwork(authorId) {
      JOIN CatenaCitacoes c2 ON c2.id = l2.citacao_id
      JOIN CatenaAutores a2 ON a2.id = c2.autor_id
      WHERE c1.autor_id = CAST(? AS INTEGER) AND a2.id <> CAST(? AS INTEGER)
-     GROUP BY a2.id
-     ORDER BY passagens_comuns DESC, a2.nome ASC
+     GROUP BY a2.id`;
+  const coRows = await query(
+    `SELECT autor_id, autor, ano, passagens_comuns FROM ${sqlPtFoldedSource({ tableSql: `(${coInner})`, textColumnSql: 'autor' })}
+     ORDER BY passagens_comuns DESC, __pt_sort ASC, autor COLLATE NOCASE ASC
      LIMIT 40`, [id, id]);
   const coAuthors = coRows.map((c) => ({
     id: Number(c.autor_id), name: String(c.autor || ''),

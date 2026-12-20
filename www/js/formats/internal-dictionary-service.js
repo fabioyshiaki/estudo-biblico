@@ -13,6 +13,7 @@
 
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { getFileNameFromPath } from './fs-internal-lookup.js';
+import { foldPtSortKey, sqlPtFoldedSource } from '../core/text-order.js';
 
 function extractRows(res) {
   if (Array.isArray(res)) return res;
@@ -51,47 +52,14 @@ function foldDictWord(value) {
     .trim();
 }
 
-// Expressão SQL que dobra acentos latinos para ASCII: UPPER() e
-// COLLATE NOCASE do SQLite só dobram ASCII, então buscar
-// "jerusalem" (ou "Jerusalém") nunca casava com "Jerusalém"
-// gravado. Dobrando os dois lados, a busca do modal de termos
-// internos ignora acento e caixa, com paginação/contagem exatas.
-const DICT_FOLD_PAIRS = [
-  ['á', 'a'], ['à', 'a'], ['â', 'a'], ['ã', 'a'], ['ä', 'a'],
-  ['é', 'e'], ['è', 'e'], ['ê', 'e'], ['ë', 'e'],
-  ['í', 'i'], ['ì', 'i'], ['î', 'i'], ['ï', 'i'],
-  ['ó', 'o'], ['ò', 'o'], ['ô', 'o'], ['õ', 'o'], ['ö', 'o'],
-  ['ú', 'u'], ['ù', 'u'], ['û', 'u'], ['ü', 'u'],
-  ['ç', 'c'], ['ñ', 'n'], ['ý', 'y'], ['ÿ', 'y']
-];
-function dictFoldSqlChunk(columnSql, pairs) {
-  let expr = columnSql;
-  for (const [from, to] of pairs) {
-    expr = `REPLACE(REPLACE(${expr}, '${from}', '${to}'), '${from.toUpperCase()}', '${to.toUpperCase()}')`;
-  }
-  return expr;
-}
-// Dobra em 3 camadas de subconsulta (9 pares por camada): aninhar
-// os 27 pares numa expressão só estoura a pilha do parser do
-// SQLite ("parser stack overflow", conferido em teste local).
-function dictFoldedTermsSource() {
-  const chunks = [
-    DICT_FOLD_PAIRS.slice(0, 9),
-    DICT_FOLD_PAIRS.slice(9, 18),
-    DICT_FOLD_PAIRS.slice(18)
-  ];
-  const inner = 'SELECT rowid AS __rid, word, '
-    + dictFoldSqlChunk('TRIM(word)', chunks[0]) + ' AS __fw '
-    + 'FROM dictionary WHERE word IS NOT NULL AND TRIM(word) <> ""';
-  const mid = 'SELECT __rid, word, '
-    + dictFoldSqlChunk('__fw', chunks[1]) + ' AS __fw FROM (' + inner + ')';
-  return {
-    fromSql: '(' + mid + ')',
-    foldedWord: 'UPPER(' + dictFoldSqlChunk('__fw', chunks[2]) + ')'
-  };
+// Fonte com chave de ordenação/busca dobrada (__pt_sort, text-order.js):
+// letra acentuada junto da base na lista (nunca depois do Z — regra do
+// Fabio, 20/12/2026) e busca sem acento/caixa nos dois lados.
+function dictPtSource(selectSql) {
+  return sqlPtFoldedSource({ tableSql: 'dictionary', textColumnSql: 'word', selectSql });
 }
 function dictFoldedLikeParam(term) {
-  return foldDictWord(term).replace(/[%_\\]/g, '\\$&').toUpperCase();
+  return foldPtSortKey(term).replace(/[%_\\]/g, '\\$&');
 }
 
 function dictLikePattern(term) {
@@ -107,8 +75,8 @@ async function queryInternalFoldedEntries(modulePath, term) {
   if (!pattern.replace(/_/g, '').trim()) return [];
   const rows = extractRows(await nativeBridge.queryModule(
     modulePath,
-    "SELECT word, data FROM dictionary WHERE TRIM(word) LIKE ? ESCAPE '\\' " +
-      'ORDER BY LENGTH(word) ASC, word ASC LIMIT 300',
+    `SELECT word, data FROM ${dictPtSource('word, data')} WHERE TRIM(word) LIKE ? ESCAPE '\\' ` +
+      'ORDER BY LENGTH(word) ASC, __pt_sort ASC, word COLLATE NOCASE ASC LIMIT 300',
     [pattern]
   ));
   const folded = foldDictWord(term);
@@ -168,33 +136,42 @@ export async function queryInternalEntryByRowId(modulePath, rowId) {
 export async function queryInternalEntry(modulePath, rawWord, delta = 0) {
   const cleanWord = String(rawWord || '').trim();
 
+  const entrySource = dictPtSource('word, data');
+  const firstSql =
+    `SELECT word, data FROM ${entrySource} ` +
+    'WHERE word IS NOT NULL AND TRIM(word) <> "" ' +
+    'ORDER BY __pt_sort ASC, word COLLATE NOCASE ASC LIMIT 1';
+
   if (delta !== 0) {
     if (!cleanWord) {
-      const sqlFirst = 'SELECT word, data FROM dictionary ORDER BY UPPER(TRIM(word)) ASC, word ASC LIMIT 1';
-      const rowsFirst = extractRows(await nativeBridge.queryModule(modulePath, sqlFirst, []));
+      const rowsFirst = extractRows(await nativeBridge.queryModule(modulePath, firstSql, []));
       return rowsFirst.length > 0 ? mapInternalRow(rowsFirst[0], modulePath) : null;
     }
 
-    const curWord = cleanWord.toUpperCase();
-    const sql = delta > 0
-      ? 'SELECT word, data FROM dictionary WHERE UPPER(TRIM(word)) > ? ORDER BY UPPER(TRIM(word)) ASC, word ASC LIMIT 1'
-      : 'SELECT word, data FROM dictionary WHERE UPPER(TRIM(word)) < ? ORDER BY UPPER(TRIM(word)) DESC, word DESC LIMIT 1';
-    const rows = extractRows(await nativeBridge.queryModule(modulePath, sql, [curWord]));
+    const folded = foldPtSortKey(cleanWord);
+    const op = delta > 0 ? '>' : '<';
+    const order = delta > 0 ? 'ASC' : 'DESC';
+    const sql =
+      `SELECT word, data FROM ${entrySource} ` +
+      'WHERE word IS NOT NULL AND TRIM(word) <> "" ' +
+      `AND (__pt_sort ${op} ? OR (__pt_sort = ? AND TRIM(word) ${op} ? COLLATE NOCASE)) ` +
+      `ORDER BY __pt_sort ${order}, word COLLATE NOCASE ${order} LIMIT 1`;
+    const rows = extractRows(await nativeBridge.queryModule(modulePath, sql, [folded, folded, cleanWord]));
     return rows.length > 0 ? mapInternalRow(rows[0], modulePath) : null;
   }
 
   if (!cleanWord) {
-    const sqlFirst = 'SELECT word, data FROM dictionary ORDER BY UPPER(TRIM(word)) ASC, word ASC LIMIT 1';
-    const rowsFirst = extractRows(await nativeBridge.queryModule(modulePath, sqlFirst, []));
+    const rowsFirst = extractRows(await nativeBridge.queryModule(modulePath, firstSql, []));
     return rowsFirst.length > 0 ? mapInternalRow(rowsFirst[0], modulePath) : null;
   }
 
-  const upperWord = cleanWord.toUpperCase();
+  const foldedWord = foldPtSortKey(cleanWord);
+  const likeWord = dictFoldedLikeParam(cleanWord);
   const sql =
-    'SELECT word, data FROM dictionary ' +
-    'WHERE UPPER(TRIM(word)) = ? OR UPPER(TRIM(word)) LIKE ? ' +
-    'ORDER BY CASE WHEN UPPER(TRIM(word)) = ? THEN 0 ELSE 1 END, LENGTH(word) ASC, UPPER(TRIM(word)) ASC, word ASC LIMIT 1';
-  const params = [upperWord, `${upperWord}%`, upperWord];
+    `SELECT word, data FROM ${entrySource} ` +
+    "WHERE __pt_sort = ? OR __pt_sort LIKE ? ESCAPE '\\' " +
+    'ORDER BY CASE WHEN __pt_sort = ? THEN 0 ELSE 1 END, LENGTH(word) ASC, __pt_sort ASC, word COLLATE NOCASE ASC LIMIT 1';
+  const params = [foldedWord, `${likeWord}%`, foldedWord];
   let rows = extractRows(await nativeBridge.queryModule(modulePath, sql, params));
   // Sem acerto exato dobrado, o LIKE acima pode ter trazido prefixo
   // errado ou nada (acento maiúsculo): tenta a busca tolerante.
@@ -233,11 +210,11 @@ export async function fetchInternalTermsPage(modulePath, { offset = 0, limit = 8
     // Busca sem acento/caixa (mesma dobra de queryInternalEntry):
     // "jerusalem" e "Jerusalém" acham "Jerusalém".
     const foldedQ = dictFoldedLikeParam(cleanQ);
-    const { fromSql, foldedWord } = dictFoldedTermsSource();
+    const fromSql = dictPtSource('rowid AS __rid, word');
     const sql =
       `SELECT __rid, word FROM ${fromSql} ` +
-      `WHERE ${foldedWord} LIKE ? ESCAPE '\\' ` +
-      `ORDER BY CASE WHEN ${foldedWord} LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END, LENGTH(word) ASC, word COLLATE NOCASE ASC LIMIT ${fetchLim} OFFSET ${safeOffset}`;
+      `WHERE word IS NOT NULL AND TRIM(word) <> "" AND __pt_sort LIKE ? ESCAPE '\\' ` +
+      `ORDER BY CASE WHEN __pt_sort LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END, LENGTH(word) ASC, __pt_sort ASC, word COLLATE NOCASE ASC LIMIT ${fetchLim} OFFSET ${safeOffset}`;
     const rows = extractRows(await nativeBridge.queryModule(modulePath, sql, [`%${foldedQ}%`, `${foldedQ}%`]));
     const hasMore = rows.length > safeLimit;
     const sliced = hasMore ? rows.slice(0, safeLimit) : rows;
@@ -245,7 +222,7 @@ export async function fetchInternalTermsPage(modulePath, { offset = 0, limit = 8
     if (safeOffset === 0) {
       const cRows = extractRows(await nativeBridge.queryModule(
         modulePath,
-        `SELECT COUNT(*) AS total FROM ${fromSql} WHERE ${foldedWord} LIKE ? ESCAPE '\\'`,
+        `SELECT COUNT(*) AS total FROM ${fromSql} WHERE word IS NOT NULL AND TRIM(word) <> "" AND __pt_sort LIKE ? ESCAPE '\\'`,
         [`%${foldedQ}%`]
       ));
       total = Number(cRows[0] && (cRows[0].total ?? cRows[0].TOTAL)) || sliced.length;
@@ -255,7 +232,7 @@ export async function fetchInternalTermsPage(modulePath, { offset = 0, limit = 8
 
   const rows = extractRows(await nativeBridge.queryModule(
     modulePath,
-    `SELECT rowid AS __rid, word FROM dictionary WHERE word IS NOT NULL AND TRIM(word) <> "" ORDER BY word COLLATE NOCASE ASC LIMIT ${fetchLim} OFFSET ${safeOffset}`,
+    `SELECT __rid, word FROM ${dictPtSource('rowid AS __rid, word')} WHERE word IS NOT NULL AND TRIM(word) <> "" ORDER BY __pt_sort ASC, word COLLATE NOCASE ASC LIMIT ${fetchLim} OFFSET ${safeOffset}`,
     []
   ));
   const hasMore = rows.length > safeLimit;
@@ -288,15 +265,16 @@ export async function fetchInternalAnchorRank(modulePath, word) {
   if (!clean) return 0;
   const rows = extractRows(await nativeBridge.queryModule(
     modulePath,
-    'SELECT COUNT(*) AS pos FROM dictionary WHERE word IS NOT NULL AND TRIM(word) <> "" AND word < ? COLLATE NOCASE',
-    [clean]
+    `SELECT COUNT(*) AS pos FROM ${dictPtSource('word')} WHERE word IS NOT NULL AND TRIM(word) <> "" ` +
+      'AND (__pt_sort < ? OR (__pt_sort = ? AND TRIM(word) < ? COLLATE NOCASE))',
+    [foldPtSortKey(clean), foldPtSortKey(clean), clean]
   ));
   return Math.max(0, Number(rows[0] && (rows[0].pos ?? rows[0].POS)) || 0);
 }
 
 /** Primeira palavra do dicionário (fallback). Saída: texto ou ''. */
 export async function fetchInternalFirstWord(modulePath) {
-  const sql = 'SELECT word FROM dictionary ORDER BY UPPER(TRIM(word)) ASC, word ASC LIMIT 1';
+  const sql = `SELECT word FROM ${dictPtSource('word')} WHERE word IS NOT NULL AND TRIM(word) <> "" ORDER BY __pt_sort ASC, word COLLATE NOCASE ASC LIMIT 1`;
   const rows = extractRows(await nativeBridge.queryModule(modulePath, sql, []));
   return rows.length > 0 ? String(rows[0].word || rows[0].WORD || '').trim() : '';
 }
@@ -304,12 +282,14 @@ export async function fetchInternalFirstWord(modulePath) {
 /** Palavra vizinha (anterior/seguinte) do dicionário. Saída: texto ou ''. */
 export async function fetchInternalAdjacentWord(modulePath, curWord, step = 1) {
   const clean = String(curWord || '').trim();
+  const op = step > 0 ? '>' : '<';
+  const order = step > 0 ? 'ASC' : 'DESC';
   const sql = clean
-    ? (step > 0
-        ? 'SELECT word FROM dictionary WHERE UPPER(TRIM(word)) > ? ORDER BY UPPER(TRIM(word)) ASC, word ASC LIMIT 1'
-        : 'SELECT word FROM dictionary WHERE UPPER(TRIM(word)) < ? ORDER BY UPPER(TRIM(word)) DESC, word DESC LIMIT 1')
-    : 'SELECT word FROM dictionary ORDER BY UPPER(TRIM(word)) ASC, word ASC LIMIT 1';
-  const params = clean ? [clean.toUpperCase()] : [];
+    ? `SELECT word FROM ${dictPtSource('word')} WHERE word IS NOT NULL AND TRIM(word) <> "" ` +
+      `AND (__pt_sort ${op} ? OR (__pt_sort = ? AND TRIM(word) ${op} ? COLLATE NOCASE)) ` +
+      `ORDER BY __pt_sort ${order}, word COLLATE NOCASE ${order} LIMIT 1`
+    : `SELECT word FROM ${dictPtSource('word')} WHERE word IS NOT NULL AND TRIM(word) <> "" ORDER BY __pt_sort ASC, word COLLATE NOCASE ASC LIMIT 1`;
+  const params = clean ? [foldPtSortKey(clean), foldPtSortKey(clean), clean] : [];
   const rows = extractRows(await nativeBridge.queryModule(modulePath, sql, params));
   return rows.length > 0 ? String(rows[0].word || rows[0].WORD || '').trim() : '';
 }
@@ -320,11 +300,11 @@ export async function fetchInternalAdjacentWord(modulePath, curWord, step = 1) {
  */
 export async function searchInternalDictWords(modulePath, query) {
   const q = String(query || '').trim();
-  const up = q.toUpperCase();
+  const foldedQ = dictFoldedLikeParam(q);
   const sql = q
-    ? 'SELECT word FROM dictionary WHERE UPPER(TRIM(word)) LIKE ? ORDER BY CASE WHEN UPPER(TRIM(word)) LIKE ? THEN 0 ELSE 1 END, LENGTH(word) ASC LIMIT 40'
-    : 'SELECT word FROM dictionary ORDER BY UPPER(TRIM(word)) ASC LIMIT 40';
-  const rows = extractRows(await nativeBridge.queryModule(modulePath, sql, q ? [`%${up}%`, `${up}%`] : []));
+    ? `SELECT word FROM ${dictPtSource('word')} WHERE word IS NOT NULL AND TRIM(word) <> "" AND __pt_sort LIKE ? ESCAPE '\\' ORDER BY CASE WHEN __pt_sort LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END, LENGTH(word) ASC, __pt_sort ASC, word COLLATE NOCASE ASC LIMIT 40`
+    : `SELECT word FROM ${dictPtSource('word')} WHERE word IS NOT NULL AND TRIM(word) <> "" ORDER BY __pt_sort ASC, word COLLATE NOCASE ASC LIMIT 40`;
+  const rows = extractRows(await nativeBridge.queryModule(modulePath, sql, q ? [`%${foldedQ}%`, `${foldedQ}%`] : []));
   return rows.map((r) => String(r.word || r.WORD || '').trim()).filter(Boolean);
 }
 
@@ -335,8 +315,8 @@ export async function searchInternalDictWords(modulePath, query) {
 export async function fetchInternalDictEntryByUpperWord(modulePath, word) {
   const rows = extractRows(await nativeBridge.queryModule(
     modulePath,
-    'SELECT word, data FROM dictionary WHERE UPPER(TRIM(word)) = ? LIMIT 1',
-    [String(word || '').toUpperCase()]
+    `SELECT word, data FROM ${dictPtSource('word, data')} WHERE __pt_sort = ? LIMIT 1`,
+    [foldPtSortKey(word)]
   ));
   if (!rows.length) return null;
   return {

@@ -716,7 +716,7 @@ export async function searchSyntaxPattern(filters = {}) {
   }
 
   base.groups = [...groupsByKey.values()]
-    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'pt-BR'))
     .map((group) => ({
       key: group.key,
       label: group.label,

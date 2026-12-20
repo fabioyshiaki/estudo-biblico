@@ -363,7 +363,7 @@ public final class LibraryDuplicatesHelper {
             public int compare(List<BookItem> a, List<BookItem> b) {
                 String na = a.get(0).title != null ? a.get(0).title : a.get(0).fileName;
                 String nb = b.get(0).title != null ? b.get(0).title : b.get(0).fileName;
-                return na.compareToIgnoreCase(nb);
+                return PtTextOrder.compare(na, nb);
             }
         });
 

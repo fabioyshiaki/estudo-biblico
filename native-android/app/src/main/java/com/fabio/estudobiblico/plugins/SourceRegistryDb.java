@@ -255,12 +255,10 @@ public class SourceRegistryDb extends SQLiteOpenHelper {
         String[] args;
 
         if (resourceKind != null && !resourceKind.trim().isEmpty()) {
-            sql = "SELECT " + columns + " FROM modules WHERE resource_kind = ? "
-                    + "ORDER BY is_favorite DESC, title COLLATE NOCASE ASC";
+            sql = "SELECT " + columns + " FROM modules WHERE resource_kind = ?";
             args = new String[]{resourceKind.trim()};
         } else {
-            sql = "SELECT " + columns + " FROM modules "
-                    + "ORDER BY is_favorite DESC, title COLLATE NOCASE ASC";
+            sql = "SELECT " + columns + " FROM modules";
             args = null;
         }
 
@@ -285,6 +283,14 @@ public class SourceRegistryDb extends SQLiteOpenHelper {
                 rows.add(obj);
             }
         }
+        // Favoritos primeiro; título em ordem pt-BR (acento junto da
+        // base, nunca depois do Z — COLLATE NOCASE só dobra ASCII).
+        Collections.sort(rows, (a, b) -> {
+            int fav = Boolean.compare(b.optBoolean("isFavorite", false),
+                    a.optBoolean("isFavorite", false));
+            if (fav != 0) return fav;
+            return PtTextOrder.compare(a.optString("title", ""), b.optString("title", ""));
+        });
         return dedupeIdenticalModules(rows);
     }
 

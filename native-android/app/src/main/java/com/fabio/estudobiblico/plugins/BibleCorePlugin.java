@@ -890,12 +890,12 @@ public class BibleCorePlugin extends Plugin {
                     }
                 }
 
-                subDirs.sort(Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER));
+                subDirs.sort(Comparator.comparing(File::getName, PtTextOrder.COMPARATOR));
                 candidateFiles.sort((a, b) -> {
                     int pa = peopleFilePriority(a.getName());
                     int pb = peopleFilePriority(b.getName());
                     if (pa != pb) return Integer.compare(pa, pb);
-                    return a.getName().compareToIgnoreCase(b.getName());
+                    return PtTextOrder.compare(a.getName(), b.getName());
                 });
 
                 JSArray dirsArr = new JSArray();
@@ -2315,7 +2315,7 @@ public class BibleCorePlugin extends Plugin {
             }
         }
 
-        found.sort(Comparator.comparing(File::getAbsolutePath, String.CASE_INSENSITIVE_ORDER));
+        found.sort(Comparator.comparing(File::getAbsolutePath, PtTextOrder.COMPARATOR));
         return found;
     }
 
@@ -2766,7 +2766,7 @@ public class BibleCorePlugin extends Plugin {
             int pa = peopleFilePriority(a.getName());
             int pb = peopleFilePriority(b.getName());
             if (pa != pb) return Integer.compare(pa, pb);
-            return a.getName().compareToIgnoreCase(b.getName());
+            return PtTextOrder.compare(a.getName(), b.getName());
         });
 
         for (File cand : candidates) {
