@@ -132,6 +132,7 @@ import { renderHapaxTab } from './visual-studio-hapax.js';
 import { renderEchoesTab } from './visual-studio-echoes.js';
 import { renderTheologicalTimelineTab } from './visual-studio-theological-timeline.js';
 import { renderPrayersSongsTab } from './visual-studio-prayers-songs.js';
+import { renderCovenantsTab } from './visual-studio-covenants.js';
 import { renderDivergenceTab } from './visual-studio-divergence.js';
 import { renderCommentaryCompareTab } from './commentary-compare-view.js';
 import { renderDictionaryHubTab } from './dictionary-hub-search-view.js';
@@ -1326,6 +1327,7 @@ function navigateFromPlugin(pos) {
       parables: 'Mapa Completo das Parábolas de Jesus',
       miracles: 'Matriz dos Milagres (AT & NT)',
       'oracoes-canticos': 'Orações e Cânticos — orações, discursos e hinos com ocasião e estrutura',
+      'aliancas-promessas': 'Alianças e Promessas — da Adâmica à Nova Aliança, com sinal e cumprimento',
       prophecies: 'Explorador Completo de Profecias — Modos C e B',
       semantic: 'Índice Tópico de Nave — passagens por tema',
       sacrifices: 'Sistema Sacrificial Bíblico — tipos, ritos, calculadora e relatos',
@@ -1527,6 +1529,14 @@ function navigateFromPlugin(pos) {
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('atlas')
       });
+      applyPendingScrollIfAny();
+      return;
+          },
+      'aliancas-promessas': () => {
+      activePluginCleanup = renderCovenantsTab(bodyEl, {
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('aliancas-promessas')
+      }) || null;
       applyPendingScrollIfAny();
       return;
           },

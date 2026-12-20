@@ -41,6 +41,7 @@ export const VS_TABS = Object.freeze([
   { id: 'parables', category: 'referencias', label: 'Parábolas', hint: 'Mapa das parábolas', plugin: true, staticCurated: true },
   { id: 'miracles', category: 'referencias', label: 'Milagres', hint: 'Catálogo AT e NT', plugin: true, staticCurated: true },
   { id: 'oracoes-canticos', category: 'referencias', label: 'Orações e Cânticos', hint: 'Orações, discursos e hinos', plugin: true, staticCurated: true },
+  { id: 'aliancas-promessas', category: 'referencias', label: 'Alianças e Promessas', hint: 'Da Adâmica à Nova Aliança', plugin: true, staticCurated: true },
   { id: 'prophecies', category: 'referencias', label: 'Profecias', hint: 'Catálogo e cumprimentos', plugin: true, staticCurated: true },
   { id: 'feasts', category: 'mundo', label: 'Festas', hint: 'Calendário bíblico', plugin: true, staticCurated: true },
   { id: 'converter', category: 'mundo', label: 'Medidas', hint: 'Pesos, moedas e horas', plugin: true, staticCurated: true },
