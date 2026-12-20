@@ -316,7 +316,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
       attrs: `data-pp-refs-sentinel="${esc(keyPrefix)}"`,
       text: `Carregando mais referências (${visible} de ${refs.length})…`
     })
-    : refs.length > 10 ? renderEndOfList(`Fim da lista — ${refs.length} referência(s).`) : ''}
+    : refs.length > 10 ? renderEndOfList(`Fim da lista — ${refs.length} ${refs.length === 1 ? 'referência' : 'referências'}.`) : ''}
     `;
   }
 
@@ -495,9 +495,9 @@ export function renderPeoplePlacesView(container, opts = {}) {
       <text x="${W - 34}" y="24" font-size="15" fill="var(--text-muted)"
         font-weight="700">N ↑</text>
     </svg>
-    <p class="ev-muted" style="margin:6px 0 0;">Mapa base: ${esc(baseLabel)}
-      (o escolhido nos Mapas; sem rede, o fundo pode não carregar e os
-      pinos continuam). Pinos numerados na ordem das paradas, nome
+    <p class="ev-muted" style="margin:6px 0 0;">O fundo é o mapa base escolhido
+      nos Mapas; sem rede, ele pode não carregar e os pinos continuam.
+      Pinos numerados na ordem das paradas, nome
       permanente em cada pino e linha tracejada ligando a sequência.
       Pino tracejado = sítio de identificação incerta. Para camadas,
       rota e Street View, use “Abrir no Mapa Principal”.</p>`;
@@ -547,7 +547,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
         title="Ver onde ${esc(c.name)} passou">${esc(c.name)}</button>`
     : `<span class="ev-chip" aria-disabled="true">${esc(c.name)}</span>`)).join('')}
             ${stop.coTravelers.length > companions.length
-    ? `<span class="ev-muted">+${stop.coTravelers.length - companions.length} pessoa(s) nos mesmos eventos/versículos</span>` : ''}
+    ? `<span class="ev-muted">+${stop.coTravelers.length - companions.length} ${stop.coTravelers.length - companions.length === 1 ? 'pessoa' : 'pessoas'} nos mesmos eventos/versículos</span>` : ''}
           </div>
         </div>` : ''}
       ${refsHtml(stop.refs, state.person.refsVisible, `stop:${stop.order}`)}
@@ -588,7 +588,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
                 data-pp-place="${esc(item.placeName)}">Quem passou aqui</button>
             </div>
           </article>`).join('')}</div>
-          ${renderEndOfList(`Fim da lista — ${shared.length} lugar(es) em comum.`)}`
+          ${renderEndOfList(`Fim da lista — ${shared.length} ${shared.length === 1 ? 'lugar' : 'lugares'} em comum.`)}`
         : renderStatusBox({
           kind: 'empty', title: 'Nenhum lugar em comum na base',
           message: 'As jornadas registradas das duas pessoas não se '
@@ -640,7 +640,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
       ${state.person.results ? `<div class="pp-results">${state.person.results.length
     ? state.person.results.map((p) => `<button type="button" class="ev-chip"
         data-pp-person="${p.id}">${esc(p.name)}${p.disambiguation ? ` · ${esc(p.disambiguation)}` : ''}${p.lifespanLabel ? ` · ${esc(p.lifespanLabel)}` : ''}</button>`).join('')
-    : '<span class="ev-muted">Nenhuma pessoa com esse nome na base de Pessoas.</span>'}</div>` : ''}
+    : '<span class="ev-muted">Nenhuma pessoa com esse nome na base de Pessoas.</span>'}${state.person.results && state.person.results.length >= 30 ? '<span class="ev-muted">Mostrando os 30 primeiros — refine a busca.</span>' : ''}</div>` : ''}
     `);
 
     if (!journey || !journey.person) {
@@ -661,7 +661,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
           <span></span>
         </div>
         <div class="ev-kv"><span>Paradas registradas</span>
-          <span>${stops.length} de ${journey.stops.length} lugar(es) (${factCount} com fato)</span></div>
+          <span>${stops.length} de ${journey.stops.length} ${journey.stops.length === 1 ? 'lugar' : 'lugares'} (${factCount} ${factCount === 1 ? 'parada registrada' : 'paradas registradas'})</span></div>
         ${journey.person.lifespanLabel
     ? `<div class="ev-kv"><span>Vida registrada</span><span>${esc(journey.person.lifespanLabel)}</span></div>` : ''}
         <div class="ev-kv"><span>Eventos ligados</span><span>${journey.eventsUsed || 0}</span></div>
@@ -669,7 +669,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
           <button type="button" class="ev-chip${!state.person.onlyFact ? ' is-active' : ''}"
             data-pp-only-fact="0">Todas as paradas</button>
           <button type="button" class="ev-chip${state.person.onlyFact ? ' is-active' : ''}"
-            data-pp-only-fact="1">Só paradas com fato</button>
+            data-pp-only-fact="1">Só paradas registradas</button>
         </div>
         <p class="ev-muted" style="margin:0;">Cada lugar aparece uma vez, na
           primeira passagem registrada; voltas ao mesmo lugar ficam nas
@@ -682,7 +682,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
       parts.push(renderStatusBox({
         kind: 'empty',
         title: state.person.onlyFact
-          ? 'Nenhuma parada com fato' : 'Sem lugares registrados',
+          ? 'Nenhuma parada registrada' : 'Sem lugares registrados',
         message: state.person.onlyFact
           ? 'Nesta jornada só há menções no mesmo versículo, sem parada registrada. '
             + 'Volte para “Todas as paradas” para vê-las.'
@@ -721,7 +721,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
           attrs: 'data-pp-stops-sentinel="1"',
           text: `Carregando mais paradas (${shown.length} de ${stops.length})…`
         })
-        : renderEndOfList(`Fim da lista — ${stops.length} parada(s).`));
+        : renderEndOfList(`Fim da lista — ${stops.length} ${stops.length === 1 ? 'parada' : 'paradas'}.`));
     }
 
     parts.push(crossHtml());
@@ -793,7 +793,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
       ${state.place.results ? `<div class="pp-results">${state.place.results.length
     ? state.place.results.map((p) => `<button type="button" class="ev-chip"
         data-pp-place="${esc(p.name)}">${esc(p.name)}${p.featureTypeLabel ? ` · ${esc(p.featureTypeLabel)}` : ''}</button>`).join('')
-    : '<span class="ev-muted">Nenhum lugar com esse nome na base de Geografia.</span>'}</div>` : ''}
+    : '<span class="ev-muted">Nenhum lugar com esse nome na base de Geografia.</span>'}${state.place.results && state.place.results.length >= 30 ? '<span class="ev-muted">Mostrando os 30 primeiros — refine a busca.</span>' : ''}</div>` : ''}
     `);
 
     if (!timeline || !timeline.place) {
@@ -814,7 +814,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
         </div>
         ${place.featureTypeLabel
     ? `<div class="ev-cat">${esc(place.featureTypeLabel)}</div>` : ''}
-        <div class="ev-kv"><span>Pessoas com fato aqui</span>
+        <div class="ev-kv"><span>Pessoas com parada registrada aqui</span>
           <span>${timeline.entries.length}</span></div>
         <div class="ev-kv"><span>Por menção no mesmo versículo</span>
           <span>${timeline.coOccurrence.length}</span></div>
@@ -838,7 +838,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
 
     if (!timeline.entries.length) {
       parts.push(renderStatusBox({
-        kind: 'empty', title: 'Ninguém com fato registrado aqui',
+        kind: 'empty', title: 'Ninguém com parada registrada aqui',
         message: 'Nenhum evento, nascimento ou morte liga uma pessoa a '
           + 'este lugar na base. Veja abaixo quem aparece nos mesmos '
           + 'versículos do lugar.'
@@ -852,7 +852,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
           text: `Carregando mais pessoas (${shown.length} de ${timeline.entries.length})…`
         })
         : renderEndOfList(
-          `Fim da lista — ${timeline.entries.length} pessoa(s) com fato.`
+          `Fim da lista — ${timeline.entries.length} ${timeline.entries.length === 1 ? 'pessoa' : 'pessoas'} com parada registrada.`
         ));
     }
 
@@ -861,7 +861,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
       parts.push(renderCollapsibleGroup({
         id: 'pp-co-group',
         title: 'Nos mesmos versículos do lugar',
-        summary: `${timeline.coOccurrence.length} pessoa(s)`,
+        summary: `${timeline.coOccurrence.length} ${timeline.coOccurrence.length === 1 ? 'pessoa' : 'pessoas'}`,
         bodyHtml: `
           <p class="ev-muted" style="margin:0;">Estas pessoas aparecem nos
             mesmos versículos em que o lugar é mencionado. Isso sugere
@@ -873,7 +873,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
       text: `Carregando mais pessoas (${shownCo.length} de ${timeline.coOccurrence.length})…`
     })
     : renderEndOfList(
-      `Fim da lista — ${timeline.coOccurrence.length} pessoa(s) por menção.`
+      `Fim da lista — ${timeline.coOccurrence.length} ${timeline.coOccurrence.length === 1 ? 'pessoa' : 'pessoas'} por menção.`
     )}
         `
       }));
@@ -928,7 +928,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
       });
     } else if (state.error) {
       body = renderStatusBox({
-        kind: 'error', title: 'Pessoas e Lugares',
+        kind: 'error', title: 'Não foi possível montar esta tela',
         message: 'Algo falhou ao montar esta tela. Feche e reabra; se '
           + 'continuar, copie o detalhe abaixo.',
         copyableDetail: `Pessoas e Lugares (N24)\n${state.error}`
