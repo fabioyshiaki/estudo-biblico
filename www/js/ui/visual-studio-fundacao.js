@@ -128,6 +128,43 @@ function ensureStyles() {
     .fd-snip { font-size:13px; line-height:1.5; }
     .fd-end { text-align:center; padding:10px 12px; }
     .fd-snip mark { background:rgba(37,97,160,.22); color:inherit; border-radius:3px; padding:0 2px; }
+    /* Concordância da Biblioteca (escolha do Fabio, 19/12/2026):
+       índice lateral Buscador/Indexador; Buscador em duas etapas e um
+       botão, sem caixas competindo; Indexador como aprovado. */
+    .fd-conc-rail { display:grid; grid-template-columns:230px minmax(0,1fr); gap:22px; align-items:start; }
+    .fd-conc-nav { display:flex; flex-direction:column; gap:8px; position:sticky; top:8px; }
+    .fd-conc-nav button { min-height:64px; text-align:left; border:1px solid var(--border,rgba(0,0,0,.14));
+      border-radius:14px; background:var(--bg-surface,#fff); color:var(--text-main,#1f242b);
+      padding:12px; cursor:pointer; font:inherit; font-size:16px; font-weight:700; }
+    .fd-conc-nav button small { display:block; font-weight:400; opacity:.75; margin-top:3px; font-size:13px; }
+    .fd-conc-nav button.is-active { background:var(--accent,#2561a0); border-color:var(--accent,#2561a0); color:var(--accent-text,#fff); }
+    .fd-conc-ref { font-size:22px; font-weight:800; margin:2px 0 6px; }
+    .fd-conc-verse { font-family:Georgia,serif; font-size:19px; line-height:1.65; margin:0 0 4px; }
+    .fd-conc-seg { display:flex; background:rgba(128,128,128,.14); border-radius:999px; padding:5px; max-width:520px; margin:16px 0 8px; }
+    .fd-conc-seg button { flex:1; min-height:48px; border:0; border-radius:999px; background:transparent;
+      font:inherit; font-size:15.5px; font-weight:700; cursor:pointer; color:var(--text-muted,#626d7a); padding:8px 10px; }
+    .fd-conc-seg button.is-active { background:var(--accent,#2561a0); color:var(--accent-text,#fff); }
+    .fd-conc-link { background:none; border:0; color:var(--accent,#2561a0); font:inherit; font-size:15px;
+      cursor:pointer; min-height:44px; padding:6px 4px; text-decoration:underline; text-underline-offset:3px; }
+    .fd-conc-status { min-height:24px; color:var(--accent,#2561a0); font-weight:600; font-size:14px; margin:8px 0 0; }
+    .fd-conc-divider { border:0; border-top:1px solid var(--border,rgba(0,0,0,.11)); margin:20px 0 8px; }
+    .fd-conc-filters .fd-chip { min-height:44px; padding:8px 14px; font-size:14px; }
+    .fd-conc-stats { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:12px 0; }
+    .fd-conc-stat { border:1px solid var(--border,rgba(0,0,0,.11)); border-radius:14px; padding:14px;
+      background:var(--bg-surface,#fff); }
+    .fd-conc-num { font-size:28px; font-weight:800; font-variant-numeric:tabular-nums; }
+    .fd-conc-bar { height:10px; background:rgba(128,128,128,.18); border-radius:99px; overflow:hidden; margin-top:12px; }
+    .fd-conc-bar i { display:block; height:100%; background:var(--accent,#2561a0); }
+    .fd-conc-kv { display:flex; justify-content:space-between; gap:12px;
+      border-top:1px solid var(--border,rgba(0,0,0,.11)); padding:9px 0; font-size:14px; }
+    .fd-conc-batch .fd-chip { min-height:44px; padding:8px 15px; font-size:15px; }
+    .fd-conc-rail .fd-btn { min-height:44px; }
+    @media (max-width:750px) {
+      .fd-conc-rail { grid-template-columns:1fr; gap:14px; }
+      .fd-conc-nav { flex-direction:row; position:static; }
+      .fd-conc-nav button { flex:1; }
+      .fd-conc-stats { grid-template-columns:1fr; }
+    }
   `;
   document.head.appendChild(style);
 }
@@ -770,44 +807,60 @@ function parseReferenceInput(raw) {
 export function renderConcordanciaBibliotecaTab(container, opts = {}) {
   if (!container) return () => {};
   ensureStyles();
+  // Escolha do Fabio (19/12/2026): Indexador e Buscador separados de
+  // verdade, no índice lateral aprovado; Buscador no exemplo 3 — duas
+  // etapas (Consulta rápida / PDFs indexados), um botão só, filtros
+  // discretos atrás de toque e sem caixas competindo. Nenhuma função
+  // saiu: consulta rápida, varredura de 200 com parar/continuar,
+  // indexação em lotes com parar/continuar, filtros por tipo e
+  // autor/ano/idioma, versão de comparação escolhível e resultados
+  // agrupados por livro abrindo na página.
   const state = {
-    ...initialVerse(opts), busy: false, scanning: false, cancel: false,
-    error: '', verseText: '', summary: null, cache: null, enriched: [],
-    groups: new Map(), scanned: 0, scanTotal: 0, scanOffset: 0,
-    filterType: 'todos', filterText: '', visibleGroups: 12,
+    ...initialVerse(opts),
+    panel: opts.initialPanel === 'indexador' ? 'indexador' : 'buscador',
+    searchMode: 'rapida', filtersOpen: false, cmpOpen: false,
+    busy: false, scanning: false, cancel: false,
+    error: '', verseText: '', summary: null, cache: null, pdfTotal: 0,
+    enriched: [], groups: new Map(), scanned: 0, scanTotal: 0, scanOffset: 0,
+    searched: false, filterType: 'todos', filterText: '', visibleGroups: 12,
+    indexing: false, indexCancel: false, indexBatch: 20, indexOffset: 0,
+    indexDoneSession: 0, indexRemaining: 0, indexStatus: '',
+    indexLastBatch: 'nenhum nesta sessão',
     cmpPath: getSelectedComparisonBiblePath('fundacao-concordancia'),
     destroyedFlag: false
   };
   let destroyed = false;
   const cmp = makeComparisonText('fundacao-concordancia', state, () => render());
 
-  const controlsHtml = () => `${versePickerHtml(state, 'fdb')}
-    <div class="fd-row" style="margin-top:8px;">
-      <button type="button" class="fd-btn" data-fdb-search="1" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Consultando…' : 'Onde aparece na Biblioteca'}</button>
-      ${state.scanning
-        ? '<button type="button" class="fd-btn ghost" data-fdb-cancel="1">Parar varredura</button>'
-        : '<button type="button" class="fd-btn ghost" data-fdb-scan="1">Varrer próximos 200 PDFs</button>'}
-    </div>
-    ${cmp.pickerHtml()}`;
+  // 2.ª caixa: só a passagem e a versão de comparação. As ações moram
+  // na tela, cada uma na sua funcionalidade — nada duplicado no topo.
+  const controlsHtml = (includeCmp = true) => `${versePickerHtml(state, 'fdb')}${includeCmp ? cmp.pickerHtml() : ''}`;
 
   function bindControls(root) {
     bindVersePicker(root, state, 'fdb', () => {
-      state.groups = new Map(); state.enriched = []; state.scanned = 0; state.scanOffset = 0;
+      state.groups = new Map(); state.enriched = []; state.scanned = 0;
+      state.scanOffset = 0; state.scanTotal = 0; state.searched = false;
+      state.error = ''; state.visibleGroups = 12;
       loadVerse();
     });
-    root.querySelector('[data-fdb-search]')?.addEventListener('click', runQuick);
-    root.querySelector('[data-fdb-scan]')?.addEventListener('click', runScan);
-    root.querySelector('[data-fdb-cancel]')?.addEventListener('click', () => { state.cancel = true; });
     cmp.bindPicker(root);
+  }
+
+  async function refreshCounts() {
+    const [summary, cache, pdfs] = await Promise.all([
+      getLibrarySummary().catch(() => null),
+      getPdfGlobalCacheSummary().catch(() => null),
+      queryLibraryBooks({ tab: 'all', format: 'pdf', sortBy: 'title', limit: 1, offset: 0 }).catch(() => null)
+    ]);
+    if (summary) state.summary = summary;
+    if (cache) state.cache = cache;
+    if (pdfs && Number(pdfs.total)) state.pdfTotal = Number(pdfs.total);
   }
 
   async function loadVerse() {
     const index = await loadFundacaoSemantica().catch(() => null);
     state.verseText = index ? arcVerseText(index, state.book, state.chapter, state.verse) : '';
-    if (!state.summary) {
-      state.summary = await getLibrarySummary().catch(() => null);
-      state.cache = await getPdfGlobalCacheSummary().catch(() => null);
-    }
+    if (!state.summary) await refreshCounts();
     if (!destroyed) render();
   }
 
@@ -840,6 +893,7 @@ export function renderConcordanciaBibliotecaTab(container, opts = {}) {
       ((meta && meta.items) || []).forEach((book) => addHit(book, {
         snippet: `${book.title || ''} ${book.author || ''} — ${forms[0]}`
       }));
+      state.searched = true;
     } catch (err) {
       state.error = 'Não foi possível consultar a Biblioteca agora. Confira se ela está registrada no aparelho e tente de novo.';
     } finally {
@@ -851,12 +905,14 @@ export function renderConcordanciaBibliotecaTab(container, opts = {}) {
   async function runScan() {
     if (state.scanning) return;
     state.scanning = true; state.cancel = false; state.error = ''; render();
+    let batchScanned = 0;
     try {
       const page = await queryLibraryBooks({
         tab: 'all', format: 'pdf', sortBy: 'title', limit: 200, offset: state.scanOffset
       });
       const books = (page && page.items) || [];
       state.scanTotal = Number(page && page.total) || books.length;
+      if (books.length) state.pdfTotal = state.scanTotal;
       const forms = referenceSearchForms(state.book, state.chapter, state.verse);
       const phrase = tokenizeFundacao(state.verseText).slice(0, 4).join(' ');
       let cursor = 0;
@@ -867,37 +923,82 @@ export function renderConcordanciaBibliotecaTab(container, opts = {}) {
             const res = await searchPdfText(book.path, query, { maxResults: 20 }).catch(() => null);
             ((res && res.hits) || []).forEach((hit) => addHit(book, hit));
           }
+          batchScanned += 1;
           state.scanned += 1;
           if (state.scanned % 10 === 0 && !destroyed) render();
         }
       };
       await Promise.all([worker(), worker(), worker(), worker()]);
-      state.scanOffset += books.length;
+      // Só avança o que foi varrido de verdade: parar no meio não pula
+      // os PDFs que ficaram, e o próximo Buscar continua deles.
+      state.scanOffset += batchScanned;
+      state.searched = true;
     } catch (err) {
-      state.error = 'A varredura parou com erro. O que já foi encontrado ficou na tela; toque para continuar de onde parou.';
+      state.scanOffset += batchScanned;
+      state.error = 'A varredura parou com erro. O que já foi encontrado ficou na tela; toque em Buscar para continuar de onde parou.';
     } finally {
       state.scanning = false;
       if (!destroyed) render();
     }
   }
 
-  async function indexNext() {
-    const page = await queryLibraryBooks({
-      tab: 'all', format: 'pdf', sortBy: 'title', limit: 20, offset: state.scanOffset
-    }).catch(() => null);
-    const books = (page && page.items) || [];
-    state.busy = true; render();
-    for (const book of books) {
-      if (destroyed) break;
-      await indexPdfBookForSearchWithControls(book.path, {
-        bookTitle: book.title || book.fileName || 'PDF', useOcrFallback: false
+  // Indexador: só prepara o texto dos PDFs, em lotes, com parar ao fim
+  // do PDF atual e continuar do próximo não indexado. Não procura
+  // versículo nenhum e não mexe nos resultados do Buscador.
+  async function runIndex(resumeCount = 0) {
+    if (state.indexing) return;
+    const wanted = Math.max(1, Math.trunc(Number(resumeCount) || state.indexBatch));
+    state.indexing = true; state.indexCancel = false; state.indexStatus = '';
+    render();
+    let done = 0; let failed = 0; let found = 0;
+    try {
+      const page = await queryLibraryBooks({
+        tab: 'all', format: 'pdf', sortBy: 'title', limit: wanted, offset: state.indexOffset
       }).catch(() => null);
-      state.scanned += 1;
-      render();
+      const books = (page && page.items) || [];
+      found = books.length;
+      if (page && Number(page.total)) state.pdfTotal = Number(page.total);
+      if (!page) {
+        state.indexRemaining = wanted;
+        state.indexStatus = 'Não foi possível ler a lista de PDFs agora. Toque em Continuar para tentar de novo.';
+      } else if (!books.length) {
+        state.indexRemaining = 0;
+        state.indexLastBatch = 'fim da lista de PDFs';
+        state.indexStatus = 'Não há próximo PDF para indexar nesta lista.';
+      }
+      for (const book of books) {
+        if (destroyed || state.indexCancel) break;
+        const res = await indexPdfBookForSearchWithControls(book.path, {
+          bookTitle: book.title || book.fileName || 'PDF', useOcrFallback: false
+        }).catch(() => null);
+        if (!res) failed += 1;
+        state.indexOffset += 1;
+        state.indexDoneSession += 1;
+        done += 1;
+        state.indexRemaining = books.length - done;
+        state.indexStatus = `Indexando… ${formatIntBr(done)} de ${formatIntBr(books.length)} neste lote.`;
+        if (!destroyed) render();
+      }
+      if (books.length) {
+        state.indexLastBatch = `${formatIntBr(done)} de ${formatIntBr(books.length)} PDFs`
+          + (state.indexCancel && state.indexRemaining
+            ? ` · parou a pedido, faltam ${formatIntBr(state.indexRemaining)}`
+            : ' · lote concluído')
+          + (failed ? ` · ${formatIntBr(failed)} não indexado(s)` : '');
+        state.indexStatus = state.indexCancel && state.indexRemaining
+          ? 'Parado. Toque em Continuar para retomar do próximo PDF, sem refazer os prontos.'
+          : (failed
+            ? 'Lote terminado. Os PDFs que falharam ficaram para uma próxima passada.'
+            : 'Lote concluído. A busca nos PDFs indexados já alcança esses livros.');
+      }
+    } catch (err) {
+      state.indexRemaining = Math.max(0, found - done);
+      state.indexStatus = 'A indexação parou com erro. O que já foi indexado ficou guardado; toque em Continuar.';
+    } finally {
+      state.indexing = false;
+      await refreshCounts().catch(() => null);
+      if (!destroyed) render();
     }
-    state.cache = await getPdfGlobalCacheSummary().catch(() => state.cache);
-    state.busy = false;
-    if (!destroyed) render();
   }
 
   function highlight(snippet) {
@@ -909,14 +1010,14 @@ export function renderConcordanciaBibliotecaTab(container, opts = {}) {
     return html;
   }
 
-  function render() {
-    withPreservedScroll(container, () => renderInner());
-  }
-  function renderInner() {
-    const totalBooks = state.summary
-      ? Number(state.summary.totalBooks || state.summary.total || state.summary.books || 0) : 0;
-    const cachedBooks = state.cache ? Number(state.cache.cachedBooks || 0) : 0;
-    let groups = [...state.groups.values()].filter((g) => g.hits.length);
+  function buscadorHtml(totalBooks, cachedBooks) {
+    const allGroups = [...state.groups.values()].filter((g) => g.hits.length);
+    const counts = { todos: 0, 'Citação literal': 0, 'Referência explícita': 0, 'Discussão provável': 0 };
+    allGroups.forEach((g) => g.hits.forEach((h) => {
+      counts.todos += 1;
+      if (counts[h.tipo] !== undefined) counts[h.tipo] += 1;
+    }));
+    let groups = allGroups;
     if (state.filterType !== 'todos') {
       groups = groups.map((g) => ({ ...g, hits: g.hits.filter((h) => h.tipo === state.filterType) }))
         .filter((g) => g.hits.length);
@@ -926,29 +1027,56 @@ export function renderConcordanciaBibliotecaTab(container, opts = {}) {
       groups = groups.filter((g) => `${g.title} ${g.author} ${g.year} ${g.language}`.toLowerCase().includes(q));
     }
     const totalHits = groups.reduce((n, g) => n + g.hits.length, 0);
-    container.innerHTML = `<div class="fd-wrap">
-      <section class="vs-card"><div class="vs-card-head"><span class="vs-card-title">Concordância da Biblioteca</span></div>
-        ${opts.docked ? '' : controlsHtml()}
-        <p class="fd-muted" style="margin-top:8px;"><strong>${escapeHtml(formatReference(state.book, state.chapter, state.verse))}</strong>
-        ${state.verseText ? (() => { const d = cmp.display(state.book, state.chapter, state.verse, state.verseText); return `— “${escapeHtml(d.text)}” (${escapeHtml(d.label)})`; })() : ''}</p>
-        <p class="fd-muted">Biblioteca: ${totalBooks ? `${formatIntBr(totalBooks)} livros registrados` : 'total não lido agora'}
-        · PDFs com texto indexado: ${formatIntBr(cachedBooks)}${totalBooks ? ` de ${formatIntBr(totalBooks)}` : ''}
-        · varridos nesta sessão: ${formatIntBr(state.scanned)}${state.scanTotal ? ` de ${formatIntBr(state.scanTotal)} PDFs` : ''}.
-        A varredura é incremental e local: só o lote pedido, com parada a qualquer momento; livro não indexado não aparece — indexe para ele entrar.</p>
-        ${state.scanning ? `<div class="fd-track"><div class="fd-fill" style="width:${state.scanTotal ? Math.min(100, Math.round(state.scanned / state.scanTotal * 100)) : 0}%"></div></div>` : ''}
-        ${state.error ? `<p class="fd-muted">${escapeHtml(state.error)}</p>` : ''}
-        <div class="fd-row" style="margin-top:8px;">
-          ${['todos', 'Citação literal', 'Referência explícita', 'Discussão provável']
-            .map((t) => `<button type="button" class="fd-chip${state.filterType === t ? ' is-active' : ''}" data-fdb-type="${escapeHtml(t)}">${t === 'todos' ? 'Todos' : t}</button>`).join('')}
-          <input class="fd-input" style="max-width:240px;" data-fdb-filter="1" value="${escapeHtml(state.filterText)}" placeholder="Filtrar autor, ano, idioma…">
-          <button type="button" class="fd-btn small ghost" data-fdb-index="1" ${state.busy ? 'disabled' : ''}>Indexar próximos 20 PDFs</button>
-        </div>
-      </section>
+    const display = state.verseText
+      ? cmp.display(state.book, state.chapter, state.verse, state.verseText) : null;
+    const pdfMode = state.searchMode === 'pdfs';
+    const searchStatus = state.scanning
+      ? `Varrendo PDFs indexados… ${formatIntBr(state.scanned)}${state.scanTotal ? ` de ${formatIntBr(state.scanTotal)}` : ''} varridos nesta sessão.`
+      : state.busy
+        ? 'Consultando livros enriquecidos e o catálogo…'
+        : pdfMode && state.scanned
+          ? `${formatIntBr(state.scanned)}${state.scanTotal ? ` de ${formatIntBr(state.scanTotal)}` : ''} PDFs varridos nesta sessão. Buscar de novo varre os próximos 200.`
+          : '';
+    return `
+      ${opts.docked ? '' : controlsHtml(false)}
+      <p class="fd-conc-ref">${escapeHtml(formatReference(state.book, state.chapter, state.verse))}</p>
+      ${display
+        ? `<p class="fd-conc-verse">“${escapeHtml(display.text)}”</p>
+           <p class="fd-muted">${escapeHtml(display.label)}</p>`
+        : '<p class="fd-muted">Texto do versículo não lido agora; a busca usa a referência.</p>'}
+      <div class="fd-conc-seg" role="group" aria-label="Onde buscar">
+        <button type="button" class="${pdfMode ? '' : 'is-active'}" data-fdb-mode="rapida" aria-pressed="${pdfMode ? 'false' : 'true'}">Consulta rápida</button>
+        <button type="button" class="${pdfMode ? 'is-active' : ''}" data-fdb-mode="pdfs" aria-pressed="${pdfMode ? 'true' : 'false'}">PDFs indexados</button>
+      </div>
+      <p class="fd-muted">${pdfMode
+        ? `Varre o texto dos PDFs já indexados (${formatIntBr(cachedBooks)}${state.pdfTotal ? ` de ${formatIntBr(state.pdfTotal)}` : ''} PDFs), 200 por lote, com parar e continuar. Livro não indexado não entra — o Indexador, ao lado, prepara mais livros.`
+        : 'Procura em livros enriquecidos e no catálogo. Rápido, sem varrer PDF.'}</p>
+      <div class="fd-row" style="margin-top:10px;">
+        ${state.scanning
+          ? '<button type="button" class="fd-btn" data-fdb-cancel="1">Parar varredura</button>'
+          : `<button type="button" class="fd-btn" data-fdb-run="1" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Consultando…' : 'Buscar'}</button>`}
+        <button type="button" class="fd-conc-link" data-fdb-cmp="1" aria-expanded="${state.cmpOpen ? 'true' : 'false'}">versão de comparação</button>
+      </div>
+      ${state.cmpOpen ? cmp.pickerHtml() : ''}
+      ${searchStatus ? `<p class="fd-conc-status">${escapeHtml(searchStatus)}</p>` : ''}
+      ${state.scanning ? `<div class="fd-track"><div class="fd-fill" style="width:${state.scanTotal ? Math.min(100, Math.round(state.scanned / state.scanTotal * 100)) : 0}%"></div></div>` : ''}
+      ${state.error ? `<p class="fd-muted">${escapeHtml(state.error)}</p>` : ''}
+      <hr class="fd-conc-divider">
       ${state.enriched.length ? `<details class="fd-group"><summary><span>Livros enriquecidos que citam</span><span>${state.enriched.length}</span></summary>
         <div class="fd-group-body">${state.enriched.map((it) => `<article class="fd-card">
           <div class="fd-ref">${escapeHtml(it.title || 'Livro')}</div>
           <p class="fd-snip">${escapeHtml(String(it.snippet || it.summary || '').replace(/<[^>]*>/g, ' ').slice(0, 340))}</p>
           ${seloBadge('Fato')}</article>`).join('')}</div></details>` : ''}
+      ${groups.length || state.searched ? `
+        <button type="button" class="fd-conc-link" data-fdb-filters="1" aria-expanded="${state.filtersOpen ? 'true' : 'false'}">Filtrar resultados</button>
+        ${state.filtersOpen ? `<div class="fd-conc-filters">
+          <div class="fd-row">
+            ${['todos', 'Citação literal', 'Referência explícita', 'Discussão provável']
+              .map((t) => `<button type="button" class="fd-chip${state.filterType === t ? ' is-active' : ''}" data-fdb-type="${escapeHtml(t)}">${t === 'todos' ? 'Todos' : t}${counts[t] ? ` (${formatIntBr(counts[t])})` : ''}</button>`).join('')}
+          </div>
+          <p class="fd-muted">Citação literal: o texto do versículo no livro. Referência explícita: a referência citada. Discussão provável: trata do assunto sem citar.</p>
+          <div class="fd-row"><input class="fd-input" style="max-width:280px;" data-fdb-filter="1" value="${escapeHtml(state.filterText)}" placeholder="Autor, ano, idioma…"></div>
+        </div>` : ''}` : ''}
       ${groups.length ? `<p class="fd-muted">${formatIntBr(totalHits)} ocorrência(s) em ${formatIntBr(groups.length)} livro(s), agrupadas por livro. Toque num resultado para abrir o livro na página.</p>
         ${groups.slice(0, state.visibleGroups).map((g) => `<details class="fd-group">
           <summary><span>${escapeHtml(g.title)}</span><span>${g.hits.length}</span></summary>
@@ -960,11 +1088,82 @@ export function renderConcordanciaBibliotecaTab(container, opts = {}) {
           </div></details>`).join('')}
         ${state.visibleGroups < groups.length ? buildAutoLoadSentinelHtml({ id: 'fd-bib-sentinel' })
           : `<p class="fd-muted fd-end">Fim da lista — ${formatIntBr(groups.length)} de ${formatIntBr(groups.length)} livro(s).</p>`}`
-        : '<p class="fd-muted">Nenhuma ocorrência ainda. Toque em “Onde aparece na Biblioteca” para a consulta rápida e varra os PDFs indexados em lotes.</p>'}
-    </div>`;
+        : `<p class="fd-muted">${state.searched
+          ? 'Nenhuma ocorrência encontrada nesta busca. Experimente a outra etapa, acima, ou indexe mais livros no Indexador.'
+          : 'Nenhuma ocorrência ainda. A contagem por tipo — citação literal, referência explícita, discussão provável — aparece com os resultados.'}</p>`}
+      ${totalBooks ? '' : '<p class="fd-muted">Total da Biblioteca não lido agora.</p>'}`;
+  }
+
+  function indexadorHtml(totalBooks, cachedBooks) {
+    const denominator = state.pdfTotal || totalBooks;
+    const pct = denominator ? Math.min(100, Math.round(cachedBooks / denominator * 100)) : 0;
+    return `
+      <p class="fd-conc-ref">Indexador</p>
+      <p class="fd-muted">O Indexador só prepara o texto dos PDFs para a busca alcançar mais livros. Ele não procura versículo nenhum.</p>
+      <div class="fd-conc-stats">
+        <div class="fd-conc-stat"><div class="fd-conc-num">${totalBooks ? formatIntBr(totalBooks) : '—'}</div><p class="fd-muted">livros registrados</p></div>
+        <div class="fd-conc-stat"><div class="fd-conc-num">${formatIntBr(cachedBooks)}</div><p class="fd-muted">PDFs com texto indexado</p></div>
+        <div class="fd-conc-stat"><div class="fd-conc-num">${formatIntBr(state.indexDoneSession)}</div><p class="fd-muted">indexados nesta sessão</p></div>
+      </div>
+      <div class="fd-conc-bar"><i style="width:${denominator ? Math.max(pct, cachedBooks ? 1 : 0) : 0}%"></i></div>
+      <p class="fd-muted">Cobertura do texto: ${formatIntBr(cachedBooks)}${denominator ? ` de ${formatIntBr(denominator)} PDFs` : ''}. Livro não indexado não entra na busca no texto.</p>
+      <p class="fd-conc-ref" style="font-size:17px;margin-top:18px;">Indexar em lotes</p>
+      <div class="fd-row fd-conc-batch">
+        ${[10, 20, 50, 100].map((n) => `<button type="button" class="fd-chip${state.indexBatch === n ? ' is-active' : ''}" data-fdb-batch="${n}" ${state.indexing ? 'disabled' : ''}>${n} PDFs</button>`).join('')}
+      </div>
+      <div class="fd-row" style="margin-top:10px;">
+        <button type="button" class="fd-btn" data-fdb-index="1" ${state.indexing ? 'disabled' : ''}>${state.indexing ? 'Indexando…' : `Indexar próximos ${state.indexBatch} PDFs`}</button>
+        <button type="button" class="fd-btn ghost" data-fdb-index-stop="1" ${state.indexing ? '' : 'disabled'}>Parar</button>
+        <button type="button" class="fd-btn ghost" data-fdb-index-continue="1" ${!state.indexing && state.indexRemaining ? '' : 'disabled'}>Continuar</button>
+      </div>
+      ${state.indexStatus ? `<p class="fd-conc-status">${escapeHtml(state.indexStatus)}</p>` : ''}
+      <div class="fd-conc-kv"><span>Último lote</span><b>${escapeHtml(state.indexLastBatch)}</b></div>
+      <div class="fd-conc-kv"><span>Continua de onde parou</span><b>sim, sem refazer indexados</b></div>`;
+  }
+
+  function render() {
+    withPreservedScroll(container, () => renderInner());
+  }
+  function renderInner() {
+    const totalBooks = state.summary
+      ? Number(state.summary.totalBooks || state.summary.total || state.summary.books || 0) : 0;
+    const cachedBooks = state.cache ? Number(state.cache.cachedBooks || 0) : 0;
+    const isIndexador = state.panel === 'indexador';
+    container.innerHTML = `<div class="fd-wrap"><div class="fd-conc-rail">
+      <nav class="fd-conc-nav" aria-label="Concordância da Biblioteca">
+        <button type="button" class="${isIndexador ? '' : 'is-active'}" data-fdb-panel="buscador" aria-pressed="${isIndexador ? 'false' : 'true'}">Buscador<small>${state.scanning ? 'varrendo PDFs…' : 'onde o versículo aparece'}</small></button>
+        <button type="button" class="${isIndexador ? 'is-active' : ''}" data-fdb-panel="indexador" aria-pressed="${isIndexador ? 'true' : 'false'}">Indexador<small>${state.indexing ? 'indexando…' : 'preparar texto dos PDFs'}</small></button>
+      </nav>
+      <div>${isIndexador ? indexadorHtml(totalBooks, cachedBooks) : buscadorHtml(totalBooks, cachedBooks)}</div>
+    </div></div>`;
     bindControls(container);
+    container.querySelectorAll('[data-fdb-panel]').forEach((btn) => btn.addEventListener('click', async () => {
+      const next = btn.getAttribute('data-fdb-panel');
+      if (next === state.panel) return;
+      state.panel = next;
+      render();
+      if (next === 'indexador') {
+        await refreshCounts().catch(() => null);
+        if (!destroyed && state.panel === 'indexador') render();
+      }
+    }));
+    container.querySelectorAll('[data-fdb-mode]').forEach((btn) => btn.addEventListener('click', () => {
+      state.searchMode = btn.getAttribute('data-fdb-mode') === 'pdfs' ? 'pdfs' : 'rapida';
+      state.error = '';
+      render();
+    }));
+    container.querySelector('[data-fdb-run]')?.addEventListener('click', () => {
+      if (state.searchMode === 'pdfs') runScan(); else runQuick();
+    });
+    container.querySelector('[data-fdb-cancel]')?.addEventListener('click', () => { state.cancel = true; });
+    container.querySelector('[data-fdb-cmp]')?.addEventListener('click', () => {
+      state.cmpOpen = !state.cmpOpen; render();
+    });
+    container.querySelector('[data-fdb-filters]')?.addEventListener('click', () => {
+      state.filtersOpen = !state.filtersOpen; render();
+    });
     container.querySelectorAll('[data-fdb-type]').forEach((btn) => btn.addEventListener('click', () => {
-      state.filterType = btn.getAttribute('data-fdb-type'); render();
+      state.filterType = btn.getAttribute('data-fdb-type'); state.visibleGroups = 12; render();
     }));
     container.querySelector('[data-fdb-filter]')?.addEventListener('input', (ev) => {
       state.filterText = ev.target.value;
@@ -973,7 +1172,17 @@ export function renderConcordanciaBibliotecaTab(container, opts = {}) {
       const input = container.querySelector('[data-fdb-filter]');
       if (input) { input.focus(); input.setSelectionRange(pos, pos); }
     });
-    container.querySelector('[data-fdb-index]')?.addEventListener('click', indexNext);
+    container.querySelectorAll('[data-fdb-batch]').forEach((btn) => btn.addEventListener('click', () => {
+      state.indexBatch = Number(btn.getAttribute('data-fdb-batch')) || 20;
+      render();
+    }));
+    container.querySelector('[data-fdb-index]')?.addEventListener('click', () => runIndex(0));
+    container.querySelector('[data-fdb-index-stop]')?.addEventListener('click', () => {
+      state.indexCancel = true;
+      state.indexStatus = 'Parando ao fim do PDF atual…';
+      render();
+    });
+    container.querySelector('[data-fdb-index-continue]')?.addEventListener('click', () => runIndex(state.indexRemaining));
     container.querySelectorAll('[data-fdb-open]').forEach((btn) => btn.addEventListener('click', () => {
       window.dispatchEvent(new CustomEvent('app:open-library-book', {
         detail: { bookPath: btn.getAttribute('data-fdb-open'), pageNumber: Number(btn.getAttribute('data-fdb-page')) || 0 }
@@ -984,8 +1193,16 @@ export function renderConcordanciaBibliotecaTab(container, opts = {}) {
     if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
   }
 
-  topControls(opts, () => `Biblioteca · ${refLabel(state.book, state.chapter, state.verse)}`,
-    controlsHtml, bindControls, () => { state.summary = null; loadVerse(); });
+  topControls(opts,
+    () => state.panel === 'indexador'
+      ? 'Indexador · Biblioteca'
+      : `Buscador · ${refLabel(state.book, state.chapter, state.verse)}`,
+    controlsHtml, bindControls,
+    () => { state.summary = null; loadVerse(); refreshCounts().then(() => { if (!destroyed) render(); }); });
   loadVerse();
-  return () => { destroyed = true; state.destroyedFlag = true; state.cancel = true; cmp.loader.dispose(); };
+  return () => {
+    destroyed = true; state.destroyedFlag = true;
+    state.cancel = true; state.indexCancel = true;
+    cmp.loader.dispose();
+  };
 }
