@@ -477,6 +477,11 @@ function renderFeastsTabInner(containerEl, {
                 : '<span style="color:var(--text-muted);">Nenhuma festa solene principal.</span>'}
             </div>
             ${sel.ntFulfillment !== '—' ? `<div style="padding:8px 10px;border-radius:8px;background:var(--bg-surface);border-left:3px solid ${sel.color};"><strong>Cumprimento / Eco no NT:</strong> ${escapeHtml(sel.ntFulfillment)}</div>` : ''}
+            <div class="vs-seg-row" style="margin-top:4px;">
+              <button type="button" class="vs-chip-btn" data-feast-open-tab="sacrifices">Ofertas em Sacrifícios</button>
+              <button type="button" class="vs-chip-btn" data-feast-open-tab="agricultura-calendario">Chuva e colheita do mês</button>
+              <button type="button" class="vs-chip-btn" data-feast-open-tab="templo-camadas">Templo em Camadas</button>
+            </div>
           </div>
         </div>
         <div id="vs-feast-month-inline-host"></div>
@@ -502,7 +507,7 @@ function renderFeastsTabInner(containerEl, {
           <div id="vs-feast-search-inline-host"></div>
 
           ${!searching && Array.isArray(searchResults) ? `
-            <div style="font-size:13px;font-weight:700;color:var(--text-muted);">${formatIntBr(searchResults.length)} passagem(ns) encontrada(s) — toque para ler a passagem aqui:</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text-muted);">${formatIntBr(searchResults.length)} ${searchResults.length === 1 ? 'passagem encontrada' : 'passagens encontradas'} — toque para ler a passagem aqui:</div>
             ${searchResults.length ? `
               <div class="vs-occ-list">
                 ${searchResults.map((r, rIdx) => {
@@ -562,12 +567,24 @@ function renderFeastsTabInner(containerEl, {
                 <strong>${escapeHtml(item.name)}</strong>
                 <div style="font-size:12.5px;font-weight:600;color:var(--text-muted);">${escapeHtml(item.date)}</div>
                 <div style="color:var(--text-muted);">${escapeHtml(item.meaning)}</div>
+                <div class="vs-seg-row" style="margin-top:auto;">
+                  <button type="button" class="vs-chip-btn" data-feast-open-tab="sacrifices">Ofertas desta data</button>
+                  <button type="button" class="vs-chip-btn" data-feast-open-tab="agricultura-calendario">Estação e colheita</button>
+                </div>
               </article>
             `;
           }).join('')}
         </div>
       </section>
     `;
+
+    containerEl.querySelectorAll('[data-feast-open-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        window.dispatchEvent(new CustomEvent('app:open-visual-studio', {
+          detail: { initialTab: btn.getAttribute('data-feast-open-tab') }
+        }));
+      });
+    });
 
     containerEl.querySelectorAll('[data-feast-month]').forEach((el) => {
       el.addEventListener('click', () => {
