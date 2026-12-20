@@ -223,15 +223,15 @@ export function renderCatenaNetworkTab(container, opts = {}) {
           fill="${selected ? 'var(--accent)' : 'var(--accent-soft)'}"
           stroke="var(--accent)" stroke-width="1.5"/>
         <text x="${x.toFixed(1)}" y="${(y + r + 13).toFixed(1)}" text-anchor="middle"
-          font-size="11" fill="var(--text-main)">${esc(a.name.split(' of ')[0])}</text>
+          font-size="12" fill="var(--text-main)">${esc(a.name.split(' of ')[0])}</text>
         <text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="middle"
-          font-size="11" font-weight="800" fill="${selected ? 'var(--accent-text, #fff)' : 'var(--accent)'}">${a.citations}</text>
+          font-size="12" font-weight="800" fill="${selected ? 'var(--accent-text, #fff)' : 'var(--accent)'}">${a.citations}</text>
       </g>`;
     }).join('');
     return `<section class="ev-card">
       <div class="ev-card-head">
         <span class="ev-title">Rede em torno de ${esc(formatReference(state.book, state.chapter, state.verse))}</span>
-        <span>tamanho = citações</span>
+        <span>${authors.length > top.length ? `${top.length} de ${authors.length} autores no grafo · ` : ''}tamanho = citações</span>
       </div>
       <div class="ev-row">
         <button type="button" class="ev-chip" data-cn-zoom="in">Ampliar</button>
@@ -288,7 +288,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
     }
     if (state.error) {
       return renderStatusBox({
-        kind: 'error', title: 'Rede da Catena indisponível',
+        kind: 'error', title: 'Não foi possível montar a rede',
         message: state.error, copyableDetail: state.errorDetail
       }) + '<div><button type="button" class="ev-btn ghost" data-cn-run="1">Tentar de novo</button></div>';
     }
@@ -307,12 +307,12 @@ export function renderCatenaNetworkTab(container, opts = {}) {
       `<button type="button" class="ev-chip${!state.century ? ' is-active' : ''}" data-cn-century="0">Todos os séculos</button>`,
       ...net.centuries.filter((c) => c.century > 0).map((c) => `
         <button type="button" class="ev-chip${state.century === c.century ? ' is-active' : ''}"
-          data-cn-century="${c.century}">${esc(centuryLabel(c.century))} · ${c.authors} autor(es)</button>`)
+          data-cn-century="${c.century}">${esc(centuryLabel(c.century))} · ${c.authors} ${c.authors === 1 ? 'autor' : 'autores'}</button>`)
     ].join('');
     return `
       <p class="ev-note"><strong>Aviso:</strong> citações patrísticas mostram história da
         recepção/interpretação — não funcionam como testemunha textual de manuscrito.
-        atenção histórica num período.</p>
+        Concentração num século mostra atenção histórica naquele período.</p>
       ${state.verseText ? `<section class="ev-card"><div class="ev-verse">
         <strong>${esc(formatReference(state.book, state.chapter, state.verse))}</strong>
         ${esc(state.verseText)}</div></section>` : ''}
@@ -320,7 +320,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
       ${graphHtml(authors)}
       <section class="ev-card">
         <div class="ev-card-head">
-          <span class="ev-title">${authors.length} autor(es) · ${authors.reduce((s, a) => s + a.citations, 0)} citação(ões)${state.century ? ` no ${esc(centuryLabel(state.century))}` : ''}</span>
+          <span class="ev-title">${authors.length} ${authors.length === 1 ? 'autor' : 'autores'} · ${authors.reduce((s, a) => s + a.citations, 0)} ${authors.reduce((s, a) => s + a.citations, 0) === 1 ? 'citação' : 'citações'}${state.century ? ` no ${esc(centuryLabel(state.century))}` : ''}</span>
           <span></span>
         </div>
         <p class="ev-muted" style="margin:0;">Nomes como na fonte (inglês). Toque num autor para abrir as citações dele neste versículo.</p>
@@ -331,7 +331,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
             style="cursor:pointer;font:inherit;${state.selectedAuthor && state.selectedAuthor.id === a.id ? 'outline:2px solid var(--accent);' : ''}">
             <span class="ev-card-head">
               <span class="ev-cat">${esc(a.century ? centuryLabel(a.century) : 'sem ano')}</span>
-              <span class="ev-muted">${a.citations} citação(ões)</span>
+              <span class="ev-muted">${a.citations} ${a.citations === 1 ? 'citação' : 'citações'}</span>
             </span>
             <span class="ev-title">${esc(a.name)}</span>
             <span class="ev-muted">${a.yearMin ? `${a.yearMin}${a.yearMax && a.yearMax !== a.yearMin ? `–${a.yearMax}` : ''} d.C.` : 'ano não informado na fonte'}${a.category ? ` · ${esc(a.category)}` : ''}</span>
@@ -339,7 +339,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
       </div>
       ${state.visible < authors.length
         ? buildAutoLoadSentinelHtml({ id: 'cn-sentinel', text: 'Carregando mais autores…' })
-        : renderEndOfList()}
+        : renderEndOfList(`Fim da lista — ${authors.length} ${authors.length === 1 ? 'autor' : 'autores'}.`)}
       ${state.selectedAuthor ? `
         <section class="ev-card">
           <div class="ev-card-head">
@@ -361,7 +361,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
       <div data-accordion-group="rede-catena" style="display:flex;flex-direction:column;gap:9px;">
         ${renderCollapsibleGroup({
           title: 'Passagens associadas pelos mesmos autores',
-          summary: `${net.associated.length} passagem(ns)`,
+          summary: `${net.associated.length} ${net.associated.length === 1 ? 'passagem' : 'passagens'}`,
           bodyHtml: net.associated.length
             ? `<p class="ev-muted" style="margin:0;">Outras passagens ligadas às <strong>mesmas citações</strong>
                que citam este versículo — o autor juntou os textos no mesmo trecho.</p>
@@ -371,10 +371,10 @@ export function renderCatenaNetworkTab(container, opts = {}) {
         })}
         ${renderCollapsibleGroup({
           title: 'Distribuição por século',
-          summary: `${net.centuries.length} século(s)`,
+          summary: `${net.centuries.length} ${net.centuries.length === 1 ? 'século' : 'séculos'}`,
           bodyHtml: net.centuries.map((c) => `
             <div class="ev-kv"><span>${esc(c.century ? centuryLabel(c.century) : 'Sem ano na fonte')}</span>
-            <span>${c.authors} autor(es) · ${c.citations} citação(ões)</span></div>`).join('')
+            <span>${c.authors} ${c.authors === 1 ? 'autor' : 'autores'} · ${c.citations} ${c.citations === 1 ? 'citação' : 'citações'}</span></div>`).join('')
             + `<p class="ev-muted" style="margin:0;">Concentração num século mostra atenção histórica
                naquele período, não prova de leitura original.</p>`
         })}
@@ -416,7 +416,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
       return renderStatusBox({ kind: 'loading', title: 'Montando a rede do autor…', message: 'Lendo passagens e co-citações no módulo instalado.' });
     }
     if (state.error) {
-      return renderStatusBox({ kind: 'error', title: 'Rede da Catena indisponível', message: state.error, copyableDetail: state.errorDetail });
+      return renderStatusBox({ kind: 'error', title: 'Não foi possível montar a rede', message: state.error, copyableDetail: state.errorDetail });
     }
     const net = state.authorNetwork;
     if (!net) {
@@ -431,17 +431,17 @@ export function renderCatenaNetworkTab(container, opts = {}) {
       <section class="ev-card">
         <div class="ev-card-head">
           <span class="ev-title">${esc(net.author.name)}</span>
-          <span>${net.author.citations} citação(ões)</span>
+          <span>${net.author.citations} ${net.author.citations === 1 ? 'citação' : 'citações'}</span>
         </div>
         <p class="ev-muted" style="margin:0;">${net.author.year ? `${net.author.year} d.C. · ${esc(centuryLabel(net.author.century))}` : 'Ano não informado na fonte'}
           ${net.author.category ? ` · ${esc(net.author.category)}` : ''}.
-          Autor-ponte : a co-citação dele alcança
-          ${net.bridgeScore} século(s)${net.bridgeCenturies.length ? ` (${net.bridgeCenturies.map((c) => esc(centuryLabel(c))).join(', ')})` : ''}.</p>
+          Autor-ponte: a co-citação dele alcança
+          ${net.bridgeScore} ${net.bridgeScore === 1 ? 'século' : 'séculos'}${net.bridgeCenturies.length ? ` (${net.bridgeCenturies.map((c) => esc(centuryLabel(c))).join(', ')})` : ''}.</p>
       </section>
       <div data-accordion-group="rede-catena-autor" style="display:flex;flex-direction:column;gap:9px;">
         ${renderCollapsibleGroup({
           title: 'Passagens mais citadas por este autor',
-          summary: `${net.passages.length} passagem(ns)`,
+          summary: `${net.passages.length} ${net.passages.length === 1 ? 'passagem' : 'passagens'}`,
           bodyHtml: `<div class="ev-row">${net.passages.map((p) =>
             `${renderPassagePill(p.book, p.chapter, p.verse)}<span class="ev-muted">×${p.times}</span>`).join(' ')}</div>`
         })}
@@ -458,7 +458,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
           <button type="button" class="ev-card" data-cn-coauthor="${a.id}" style="cursor:pointer;font:inherit;">
             <span class="ev-card-head">
               <span class="ev-cat">${esc(a.century ? centuryLabel(a.century) : 'sem ano')}</span>
-              <span class="ev-muted">${a.sharedPassages} passagem(ns) em comum</span>
+              <span class="ev-muted">${a.sharedPassages} ${a.sharedPassages === 1 ? 'passagem' : 'passagens'} em comum</span>
             </span>
             <span class="ev-title">${esc(a.name)}</span>
             <span class="ev-muted">${a.year ? `${a.year} d.C.` : 'ano não informado'} · toque para abrir a rede dele</span>
@@ -466,7 +466,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
       </div>
       ${state.visible < net.coAuthors.length
         ? buildAutoLoadSentinelHtml({ id: 'cn-sentinel', text: 'Carregando mais autores…' })
-        : renderEndOfList()}
+        : renderEndOfList(`Fim da lista — ${net.coAuthors.length} ${net.coAuthors.length === 1 ? 'autor' : 'autores'} que citam as mesmas passagens.`)}
       ${renderSourceLicenseFooter([
         { label: 'CatenaPatristica (HistoricalChristianFaith/Commentaries-Database)', license: 'traduções em domínio público' }
       ])}`;
@@ -477,7 +477,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
       return renderStatusBox({ kind: 'loading', title: 'Procurando o caminho…', message: 'Busca em largura autor → passagem → autor, até 3 elos.' });
     }
     if (state.error) {
-      return renderStatusBox({ kind: 'error', title: 'Rede da Catena indisponível', message: state.error, copyableDetail: state.errorDetail });
+      return renderStatusBox({ kind: 'error', title: 'Não foi possível montar a rede', message: state.error, copyableDetail: state.errorDetail });
     }
     const res = state.pathResult;
     if (!res) {
@@ -497,7 +497,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
     return `
       <section class="ev-card">
         <div class="ev-card-head">
-          <span class="ev-title">Caminho mais curto (${res.steps.length - 1} elo(s))</span>
+          <span class="ev-title">Caminho mais curto (${res.steps.length - 1} ${res.steps.length - 1 === 1 ? 'elo' : 'elos'})</span>
           <span></span>
         </div>
         <p class="ev-muted" style="margin:0;">Cada elo é uma passagem citada pelos dois autores vizinhos;
@@ -514,7 +514,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
             <span class="ev-title">${esc(step.name || 'Autor')}</span>
           </section>`).join('')}
       </div>
-      ${renderEndOfList()}
+      ${renderEndOfList(`Fim do caminho — ${res.steps.length} autores ligados.`)}
       ${renderSourceLicenseFooter([
         { label: 'CatenaPatristica (HistoricalChristianFaith/Commentaries-Database)', license: 'traduções em domínio público' }
       ])}`;
@@ -573,10 +573,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Quem citou este texto, em que século, e que passagens esses autores associam.</p>
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Quem citou este texto, em que século, e que
-          passagens esses autores associam. citações e fontes ·
-          atenção histórica ·
-          agrupamento, ponte e caminho.</p></details>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">As citações vêm do módulo CatenaPatristica instalado, com a obra e a licença de cada uma; o texto-fonte é a tradução de domínio público da base, e a tradução em português é feita sob demanda e identificada. Autor-ponte e caminho entre autores são agrupamentos calculados das passagens citadas em comum — mostram repertório compartilhado, não provam que um autor leu o outro.</p></details>
       
       ${body}
     </div>`;
