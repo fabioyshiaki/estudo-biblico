@@ -1313,10 +1313,31 @@ export async function openModuleDropdown({
     .catch(() => {});
 }
 
+function ensureOverflowTwoColumnStyles() {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('ms-ov-two-col-styles')) return;
+  const style = document.createElement('style');
+  style.id = 'ms-ov-two-col-styles';
+  style.textContent = `
+    /* Exemplo 2 escolhido pelo Fabio (19/12/2026): folha do menu
+       da Bíblia em duas colunas no tablet — Texto à esquerda,
+       Informações à direita; Configurações e demais seções abaixo
+       em largura cheia, sem perder nenhuma opção. */
+    .ms-bottom-sheet.ms-ov-two-col-sheet { max-width:min(96vw, 1080px); }
+    .ms-ov-cols { display:grid; grid-template-columns:1fr; gap:0 22px; align-items:start; }
+    .ms-ov-col { min-width:0; }
+    @media (min-width:720px) {
+      .ms-ov-cols { grid-template-columns:1fr 1fr; }
+    }
+  `;
+  document.head.appendChild(style);
+}
+
 export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}) {
   claimMenu('shell');
   closeShellPopover();
   ensureGlobalTypographyStyles();
+  ensureOverflowTwoColumnStyles();
 
   const currentWs = String(activeWorkspace || store.getActiveMode() || 'bible').trim().toLowerCase();
   const currentSubArea = String(subArea || '').trim().toLowerCase();
@@ -1693,7 +1714,7 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
       ? epigraphOptions
       : [{ id: curEpgSrc, label: curEpgSrc }, ...epigraphOptions];
 
-    return `
+    const infoHtml = `
       <!-- INFORMAÇÕES (Bíblia e Exegese/Bíblia) -->
       <section class="ms-ov-group">
         <button type="button" class="ms-ov-group-head" id="ov-toggle-sec-info">
@@ -1771,6 +1792,8 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
         ` : ''}
       </section>
 
+    `;
+    const restHtml = `
       <!-- CONFIGURAÇÕES (Bíblia e Exegese/Bíblia) -->
       <section class="ms-ov-group">
         <button type="button" class="ms-ov-group-head" id="ov-toggle-sec-config">
@@ -1858,6 +1881,7 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
         </div>
       </section>
     `;
+    return { infoHtml, restHtml };
   }
 
   function buildLibrarySectionsHtml() {
@@ -2252,11 +2276,24 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     // (17/12/2026): não herda seções dessas áreas; só as próprias + provedor.
     const inheritedWs = currentWs === 'exegesis' ? 'exegesis' : currentWs;
 
-    bodyEl.innerHTML =
-      buildSplitSectionHtml() +
-      buildTextSectionHtml(prefs) +
-      buildStaticSectionsForWorkspace(inheritedWs, prefs) +
-      '<div id="ov-dynamic-provider-host"></div>';
+    const staticSections = buildStaticSectionsForWorkspace(inheritedWs, prefs);
+    if (inheritedWs === 'bible' && staticSections && typeof staticSections === 'object') {
+      sheet.classList.add('ms-ov-two-col-sheet');
+      bodyEl.innerHTML =
+        '<div class="ms-ov-cols">' +
+          '<div class="ms-ov-col">' + buildSplitSectionHtml() + buildTextSectionHtml(prefs) + '</div>' +
+          '<div class="ms-ov-col">' + staticSections.infoHtml + '</div>' +
+        '</div>' +
+        staticSections.restHtml +
+        '<div id="ov-dynamic-provider-host"></div>';
+    } else {
+      sheet.classList.remove('ms-ov-two-col-sheet');
+      bodyEl.innerHTML =
+        buildSplitSectionHtml() +
+        buildTextSectionHtml(prefs) +
+        staticSections +
+        '<div id="ov-dynamic-provider-host"></div>';
+    }
 
     bindSplitEvents();
     bindTextEvents();
