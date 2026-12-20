@@ -215,14 +215,14 @@ function ensureConverterStyles() {
     .vs-conv-top { display:flex; flex-wrap:wrap; gap:14px; align-items:stretch; }
     .vs-conv-ruler-box { width:248px; max-width:100%; display:flex; flex-direction:column; gap:6px; }
     .vs-conv-ruler-title { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; }
-    .vs-conv-ruler { position:relative; flex:1; min-height:296px; }
+    .vs-conv-ruler { position:relative; flex:1; min-height:330px; }
     .vs-conv-ruler::before {
       content:''; position:absolute; top:6px; bottom:6px; left:128px; width:5px;
       border-radius:3px; background:var(--border, rgba(0,0,0,.14));
     }
     .vs-conv-mark {
       position:absolute; left:0; right:0; transform:translateY(50%);
-      display:flex; align-items:center; gap:8px; padding:2px 0;
+      display:flex; align-items:center; gap:8px; padding:2px 0; min-height:36px; box-sizing:border-box;
       background:none; border:none; cursor:pointer; font:inherit; color:inherit; text-align:left;
     }
     .vs-conv-mark-name {
@@ -644,8 +644,8 @@ function renderConverterTabInner(containerEl, {
       <section class="vs-card">
         <div class="vs-card-head">
           <span class="vs-card-title">${isTime
-            ? `Relógio Bíblico — Horas e Vigílias (${BIBLICAL_HOURS.length})`
-            : `Tabela de Referência — ${escapeHtml(cat.label)} (${cat.units.length})`}</span>
+            ? `Horas e vigílias (${BIBLICAL_HOURS.length})`
+            : `Todas as unidades — ${escapeHtml(cat.label)} (${cat.units.length})`}</span>
           <span style="color:var(--text-muted);">toque na referência para ler aqui</span>
         </div>
         ${buildLegendHtml(state)}
