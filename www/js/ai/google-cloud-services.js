@@ -25,6 +25,7 @@ import {
   resolveGoogleResourceApiKey
 } from './google-cloud-auth.js';
 import { fetchGoogleMapsRestJson } from './google-maps-rest.js';
+import { decodeHtmlEntities } from '../core/html-utils.js';
 
 function arrayBufferToBase64(buffer) {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
@@ -710,8 +711,8 @@ export async function searchGoogleBooksCatalog({ title = '', author = '', maxRes
       const isbnObj = ids.find((x) => x.type === 'ISBN_13') || ids.find((x) => x.type === 'ISBN_10') || null;
       return {
         id: it.id || '',
-        title: String(v.title || ''),
-        subtitle: String(v.subtitle || ''),
+        title: decodeHtmlEntities(v.title || ''),
+        subtitle: decodeHtmlEntities(v.subtitle || ''),
         authors: Array.isArray(v.authors) ? v.authors : [],
         publisher: String(v.publisher || ''),
         publishedDate: String(v.publishedDate || ''),
@@ -777,9 +778,9 @@ export async function searchYouTubeBibleVideos(query, { maxResults = 6, signal =
       return {
         videoId: vid,
         url: vid ? `https://www.youtube.com/watch?v=${vid}` : '',
-        title: String(sn.title || ''),
-        channelTitle: String(sn.channelTitle || ''),
-        description: String(sn.description || ''),
+        title: decodeHtmlEntities(sn.title || ''),
+        channelTitle: decodeHtmlEntities(sn.channelTitle || ''),
+        description: decodeHtmlEntities(sn.description || ''),
         publishedAt: String(sn.publishedAt || '').slice(0, 10),
         thumbnail: thumb
       };

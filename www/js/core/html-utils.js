@@ -31,6 +31,20 @@ export function stripHtmlToText(value) {
     .trim();
 }
 
+/** Decodifica entidades HTML de texto vindo de API (ex.: título do
+ * YouTube com &quot; vira "). Sem DOM: nomeadas comuns + numéricas. */
+export function decodeHtmlEntities(value) {
+  return String(value ?? '')
+    .replace(/&#x([0-9a-fA-F]+);/g, (m, h) => { const n = parseInt(h, 16); return n <= 0x10FFFF ? String.fromCodePoint(n) : m; })
+    .replace(/&#(\d+);/g, (m, d) => { const n = Number(d); return n <= 0x10FFFF ? String.fromCodePoint(n) : m; })
+    .replace(/&quot;/gi, '"')
+    .replace(/&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&');
+}
+
 /** Dobra acentos/caixa para busca e comparação (ex.: "Gênesis" -> "genesis"). */
 export function normalizeAsciiFold(value) {
   return String(value ?? '')
