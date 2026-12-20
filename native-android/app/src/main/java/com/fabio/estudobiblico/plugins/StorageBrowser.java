@@ -72,7 +72,7 @@ public final class StorageBrowser {
             // Áudios locais do usuário (ex.: hinos da Harpa Cristã no
             // cartão, pedido do Fabio em 20/12/2026): só listar,
             // nunca copiar nem embutir no aplicativo.
-            return Arrays.asList(".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".flac");
+            return Arrays.asList(".mp3", ".m4a", ".m4b", ".aac", ".ogg", ".oga", ".opus", ".wav", ".flac", ".wma", ".amr", ".3gp", ".mp4");
         }
         return Collections.singletonList(".bbl.mybible");
     }

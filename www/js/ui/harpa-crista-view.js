@@ -55,6 +55,7 @@ import {
   findHarpaCifrada,
   loadHarpaCifra,
   findHarpaAudio,
+  requestHarpaAudioPermission,
   clearHarpaServiceCaches
 } from '../formats/harpa-service.js';
 import { searchYouTubeBibleVideos } from '../ai/google-cloud-services.js';
@@ -612,16 +613,29 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
       .catch(() => ({ path: '', name: '', total: 0, reason: 'pasta' }));
     if (destroyed || mySeq !== seq || !host.isConnected) return;
     if (!found.path) {
-      const msg = found.reason === 'pasta' || !found.total
-        ? `Não achei a pasta de áudios no aparelho (${HARPA_AUDIO_FOLDER}). `
-          + 'Confira se o cartão está no tablet e se a pasta continua nesse caminho; a letra abre normalmente sem o áudio.'
-        : `A pasta de áudios foi encontrada (${found.total} ${found.total === 1 ? 'arquivo' : 'arquivos'}), `
-          + `mas nenhum arquivo começa com o número ${hymn.n} e o nome deste hino. A letra abre normalmente sem o áudio.`;
+      const semPermissao = found.reason === 'permissao';
+      const msg = semPermissao
+        ? 'O aplicativo está sem permissão de acesso a todos os arquivos, '
+          + 'então o Android esconde a pasta de áudios do cartão. Toque em '
+          + '"Permitir acesso aos arquivos", conceda o acesso na tela do '
+          + 'Android, volte e toque em "Procurar de novo". A letra abre normalmente sem o áudio.'
+        : found.reason === 'pasta' || !found.total
+          ? `Não achei a pasta de áudios no aparelho (procurei em ${found.folder || HARPA_AUDIO_FOLDER} `
+            + 'e andando pelas pastas do cartão e do armazenamento interno). '
+            + 'Confira se o cartão está no tablet e se a pasta dos 640 hinos continua dentro de gospel/audio; a letra abre normalmente sem o áudio.'
+          : `A pasta de áudios foi encontrada (${found.folder || HARPA_AUDIO_FOLDER}, ${found.total} ${found.total === 1 ? 'arquivo' : 'arquivos'}), `
+            + `mas nenhum arquivo começa com o número ${hymn.n} e o nome deste hino. A letra abre normalmente sem o áudio.`;
       host.innerHTML = `<section class="harpa-audio" aria-label="Áudio do hino">
         ${headHtml('Áudio não encontrado')}
         <p class="harpa-audio-msg">${esc(msg)}</p>
-        <div><button type="button" class="harpa-btn" data-harpa-audio-retry="1">Procurar de novo</button></div>
+        <div>
+          ${semPermissao ? '<button type="button" class="harpa-btn" data-harpa-audio-permitir="1">Permitir acesso aos arquivos</button> ' : ''}
+          <button type="button" class="harpa-btn" data-harpa-audio-retry="1">Procurar de novo</button>
+        </div>
       </section>`;
+      host.querySelector('[data-harpa-audio-permitir]')?.addEventListener('click', async () => {
+        await requestHarpaAudioPermission();
+      });
       host.querySelector('[data-harpa-audio-retry]')?.addEventListener('click', () => {
         mountHarpaAudioPlayer(host, hymn, mySeq, true);
       });

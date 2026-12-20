@@ -66,6 +66,7 @@ export function clearHarpaServiceCaches() {
   cifradaDiagCache = null;
   cifradaDiagAt = 0;
   audioListCache = null;
+  audioFolderCache = '';
 }
 
 export function harpaMissingMessage() {
@@ -832,14 +833,149 @@ function normalizeAudioName(value) {
     .trim();
 }
 
+// Pasta resolvida andando pelas pastas reais do aparelho, como a
+// Biblioteca faz quando o Fabio escolhe a pasta navegando: o
+// caminho digitado pode não casar com o nome real no cartão
+// (acento gravado de outro jeito, maiúscula, espaço a mais) e o
+// File.exists() do Android responde "não existe" também sem
+// permissão. Por isso: tenta o caminho exato, depois a pasta
+// guardada da última vez, depois anda raiz -> gospel -> audio ->
+// pasta dos 640 casando o nome sem acento/caixa, e só então diz
+// que não achou. A pasta achada fica guardada para a próxima vez.
+const HARPA_AUDIO_FOLDER_KEY = 'estudo_biblico_harpa_audio_folder_v1';
+let audioFolderCache = '';
+
+function readSavedAudioFolder() {
+  try {
+    return String(window.localStorage.getItem(HARPA_AUDIO_FOLDER_KEY) || '').trim();
+  } catch (err) {
+    return '';
+  }
+}
+
+function saveAudioFolder(path) {
+  audioFolderCache = path || '';
+  try {
+    if (path) window.localStorage.setItem(HARPA_AUDIO_FOLDER_KEY, path);
+  } catch (err) { /* sem localStorage: vale só nesta sessão */ }
+}
+
+async function tryListDir(path) {
+  try {
+    const res = await nativeBridge.listDirectory(path, 'audio');
+    return {
+      path: String((res && res.currentPath) || path),
+      directories: (Array.isArray(res && res.directories) ? res.directories : [])
+        .filter((d) => d && d.name && d.path)
+        .map((d) => ({ name: String(d.name), path: String(d.path) })),
+      files: (Array.isArray(res && res.files) ? res.files : [])
+        .filter((f) => f && f.name && f.path)
+        .map((f) => ({ name: String(f.name), path: String(f.path) }))
+    };
+  } catch (err) {
+    return null;
+  }
+}
+
+function pickDir(directories, predicate) {
+  return directories.find((d) => predicate(normalizeAudioName(d.name))) || null;
+}
+
+async function walkToHarpaAudioFolder(rootPath) {
+  const root = await tryListDir(rootPath);
+  if (!root) return null;
+  // A pasta dos 640 pode estar direto na raiz ou um nível abaixo.
+  const direct = pickDir(root.directories,
+    (n) => n.includes('640') && n.includes('harpa'));
+  if (direct) return tryListDir(direct.path);
+  const gospel = pickDir(root.directories, (n) => n === 'gospel' || n.includes('gospel'));
+  const branches = gospel ? [gospel] : root.directories.slice(0, 40);
+  for (const branch of branches) {
+    const level1 = await tryListDir(branch.path);
+    if (!level1) continue;
+    const hit1 = pickDir(level1.directories,
+      (n) => n.includes('640') && n.includes('harpa'));
+    if (hit1) return tryListDir(hit1.path);
+    const audio = pickDir(level1.directories, (n) => n === 'audio' || n.includes('audio'));
+    const level2Dirs = audio ? [audio] : level1.directories.slice(0, 40);
+    for (const dir2 of level2Dirs) {
+      const level2 = await tryListDir(dir2.path);
+      if (!level2) continue;
+      const hit2 = pickDir(level2.directories,
+        (n) => (n.includes('640') && n.includes('harpa')) || n.includes('harpa crista'));
+      if (hit2) return tryListDir(hit2.path);
+      // Já estamos dentro de gospel/audio: a pasta pode ter outro
+      // nome, mas guardar os áudios direto nela.
+      if (audio && level2.files.length) return level2;
+    }
+    if (gospel && level1.files.length) return level1;
+  }
+  return null;
+}
+
+async function resolveHarpaAudioListing(force = false) {
+  const candidates = [];
+  if (!force && audioFolderCache) candidates.push(audioFolderCache);
+  const saved = readSavedAudioFolder();
+  if (saved && !candidates.includes(saved)) candidates.push(saved);
+  if (!candidates.includes(HARPA_AUDIO_FOLDER)) candidates.push(HARPA_AUDIO_FOLDER);
+  for (const candidate of candidates) {
+    const listing = await tryListDir(candidate);
+    if (listing) {
+      saveAudioFolder(listing.path);
+      return listing;
+    }
+  }
+  // Caminho exato não casou: anda pelas raízes reais (interno e
+  // cartão, do mesmo getStorageRoots que a Biblioteca usa).
+  let roots = [];
+  try {
+    const res = await nativeBridge.getStorageRoots();
+    roots = (Array.isArray(res && res.roots) ? res.roots : [])
+      .map((r) => String((r && r.path) || '')).filter(Boolean);
+  } catch (err) { /* segue com as raízes conhecidas abaixo */ }
+  for (const known of ['/storage/3F08-9662', '/storage/emulated/0']) {
+    if (!roots.includes(known)) roots.push(known);
+  }
+  // Cartão primeiro: é onde a pasta do Fabio mora.
+  roots.sort((a, b) => (a.includes('emulated') ? 1 : 0) - (b.includes('emulated') ? 1 : 0));
+  for (const rootPath of roots) {
+    const listing = await walkToHarpaAudioFolder(rootPath);
+    if (listing) {
+      saveAudioFolder(listing.path);
+      return listing;
+    }
+  }
+  return null;
+}
+
 async function listHarpaAudioFiles(force = false) {
   if (!force && audioListCache) return audioListCache;
-  const res = await nativeBridge.listDirectory(HARPA_AUDIO_FOLDER, 'audio');
-  const files = (Array.isArray(res && res.files) ? res.files : [])
-    .filter((f) => f && f.name && f.path)
-    .map((f) => ({ name: String(f.name), path: String(f.path) }));
-  audioListCache = files;
-  return files;
+  const listing = await resolveHarpaAudioListing(force);
+  if (!listing) {
+    // Sem listar nada: ou falta a permissão de acesso a todos os
+    // arquivos (o Android esconde a pasta inteira), ou a pasta não
+    // está no aparelho. A tela precisa saber qual dos dois.
+    let granted = true;
+    try {
+      const perm = await nativeBridge.checkStoragePermission();
+      granted = !perm || perm.granted !== false;
+    } catch (err) { /* sem resposta: trata como pasta ausente */ }
+    const err = new Error(granted ? 'pasta' : 'permissao');
+    err.reason = granted ? 'pasta' : 'permissao';
+    throw err;
+  }
+  audioListCache = listing.files;
+  return listing.files;
+}
+
+/** Abre a tela do Android para conceder o acesso a todos os arquivos. */
+export async function requestHarpaAudioPermission() {
+  try {
+    await nativeBridge.requestStoragePermission();
+  } catch (err) { /* a tela de aviso continua com Procurar de novo */ }
+  audioListCache = null;
+  audioFolderCache = '';
 }
 
 /**
@@ -859,7 +995,11 @@ export async function findHarpaAudio(numero, titulo, { force = false } = {}) {
     files = await listHarpaAudioFiles(force);
   } catch (err) {
     audioListCache = null;
-    return { path: '', name: '', total: 0, reason: 'pasta' };
+    return {
+      path: '', name: '', total: 0,
+      reason: err && err.reason === 'permissao' ? 'permissao' : 'pasta',
+      folder: audioFolderCache || readSavedAudioFolder() || HARPA_AUDIO_FOLDER
+    };
   }
   const tituloNorm = normalizeAudioName(titulo);
   const byNumber = files.filter((f) => {
@@ -876,8 +1016,8 @@ export async function findHarpaAudio(numero, titulo, { force = false } = {}) {
   } else if (tituloNorm) {
     chosen = files.find((f) => normalizeAudioName(f.name).includes(tituloNorm)) || null;
   }
-  if (!chosen) return { path: '', name: '', total: files.length, reason: 'arquivo' };
-  return { path: chosen.path, name: chosen.name, total: files.length, reason: '' };
+  if (!chosen) return { path: '', name: '', total: files.length, reason: 'arquivo', folder: audioFolderCache };
+  return { path: chosen.path, name: chosen.name, total: files.length, reason: '', folder: audioFolderCache };
 }
 
 // FIM harpa-service.js
