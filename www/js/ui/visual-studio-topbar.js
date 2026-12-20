@@ -377,24 +377,121 @@ export function openVisualStudioControlsDropdown({
   });
 
   const slotEl = hostEl.querySelector('#vs-top-controls-slot');
-  if (slotEl && typeof onBindControls === 'function') {
-    onBindControls(slotEl);
+  if (slotEl) {
+    slotEl.__vsControlsHtml = controlsHtml;
+    // Tocar numa opção (pílula, botão, seletor) com um campo de
+    // texto focado tira o foco do campo antes do clique, como o
+    // toque faz no aparelho: sem isso a sincronização entendia
+    // "ainda digitando" e a caixa aberta não acompanhava a opção.
+    slotEl.addEventListener('pointerdown', (ev) => {
+      const active = document.activeElement;
+      if (!active || !slotEl.contains(active)) return;
+      const editing = active.isContentEditable || active.tagName === 'TEXTAREA'
+        || (active.tagName === 'INPUT'
+          && TEXT_LIKE_INPUT_TYPES.has(String(active.type || 'text').toLowerCase()));
+      if (editing && ev.target !== active && !active.contains(ev.target)) {
+        active.blur();
+      }
+    }, true);
+    if (typeof onBindControls === 'function') {
+      onBindControls(slotEl);
+    }
   }
+}
+
+const TEXT_LIKE_INPUT_TYPES = new Set([
+  'text', 'search', 'number', 'email', 'tel', 'url', 'password',
+  'date', 'time', 'month', 'week', 'datetime-local', 'range'
+]);
+
+/**
+ * A pessoa está digitando/arrastando um campo da Caixa 2 agora?
+ * Nesse caso reconstruir a caixa destruiria o teclado, a composição
+ * do texto ou o arraste do controle deslizante — a sincronização
+ * espera o próximo toque fora do campo. Botão, pílula, caixa de
+ * seleção e seletor não contam: clicar neles tem de refletir na
+ * caixa aberta na hora (defeito relatado pelo Fabio em 20/12/2026:
+ * "todas caixas ficam assim não importa se clica ou não").
+ */
+export function isEditingVisualStudioControls(hostEl) {
+  if (!hostEl || typeof document === 'undefined') return false;
+  const slotEl = hostEl.querySelector('#vs-top-controls-slot');
+  const active = document.activeElement;
+  if (!slotEl || !active || !slotEl.contains(active)) return false;
+  if (active.isContentEditable) return true;
+  if (active.tagName === 'TEXTAREA') return true;
+  if (active.tagName === 'INPUT') {
+    return TEXT_LIKE_INPUT_TYPES.has(String(active.type || 'text').toLowerCase());
+  }
+  return false;
+}
+
+function controlsElementSignature(el) {
+  const data = Object.keys(el.dataset || {}).sort()
+    .map((key) => `${key}=${el.dataset[key]}`).join('|');
+  return [el.tagName, el.id || '', el.getAttribute('type') || '', data].join('::');
 }
 
 /**
  * Atualiza o conteúdo interno da Caixa 2 enquanto o dropdown continua aberto
  * (ex.: ao trocar Capítulo/Livro/Conjunto ou alternar submodo sem fechar o menu).
+ * Preserva rolagem da caixa e foco/seleção/valor do campo em uso, para a
+ * reconstrução não roubar o teclado de quem está nos controles. HTML
+ * idêntico ao já exibido não reconstrói (sem piscar a cada render do corpo).
  */
-export function updateVisualStudioControlsSlot(hostEl, controlsHtml, onBindControls = null) {
+export function updateVisualStudioControlsSlot(hostEl, controlsHtml, onBindControls = null, { force = false } = {}) {
   if (!hostEl) return false;
   const slotEl = hostEl.querySelector('#vs-top-controls-slot');
   if (!slotEl) return false;
+  if (!force && slotEl.__vsControlsHtml === controlsHtml) return true;
   const prevScroll = slotEl.scrollTop;
+  const active = typeof document !== 'undefined' ? document.activeElement : null;
+  let focusState = null;
+  if (active && slotEl.contains(active) && active !== slotEl) {
+    const signature = controlsElementSignature(active);
+    const same = [...slotEl.querySelectorAll('*')]
+      .filter((el) => controlsElementSignature(el) === signature);
+    focusState = {
+      signature,
+      index: Math.max(0, same.indexOf(active)),
+      value: 'value' in active ? active.value : null,
+      checked: 'checked' in active ? active.checked : null,
+      selectionStart: typeof active.selectionStart === 'number' ? active.selectionStart : null,
+      selectionEnd: typeof active.selectionEnd === 'number' ? active.selectionEnd : null
+    };
+  }
   slotEl.innerHTML = controlsHtml;
+  slotEl.__vsControlsHtml = controlsHtml;
   slotEl.scrollTop = prevScroll;
   if (typeof onBindControls === 'function') {
     onBindControls(slotEl);
+  }
+  if (focusState) {
+    const candidates = [...slotEl.querySelectorAll('*')]
+      .filter((el) => controlsElementSignature(el) === focusState.signature);
+    const target = candidates[focusState.index] || candidates[0];
+    if (target && typeof target.focus === 'function') {
+      // Campo em edição: o valor digitado manda sobre o HTML novo
+      // (o estado da tela pode ainda não ter absorvido a tecla).
+      if (focusState.value !== null && 'value' in target
+        && target.value !== focusState.value
+        && (target.tagName === 'TEXTAREA'
+          || (target.tagName === 'INPUT'
+            && TEXT_LIKE_INPUT_TYPES.has(String(target.type || 'text').toLowerCase())))) {
+        target.value = focusState.value;
+      }
+      if (focusState.checked !== null && 'checked' in target) {
+        target.checked = focusState.checked;
+      }
+      target.focus({ preventScroll: true });
+      if (focusState.selectionStart !== null
+        && typeof target.setSelectionRange === 'function') {
+        try {
+          target.setSelectionRange(focusState.selectionStart, focusState.selectionEnd);
+        } catch (err) { /* foco restaurado já basta */ }
+      }
+      slotEl.scrollTop = prevScroll;
+    }
   }
   return true;
 }

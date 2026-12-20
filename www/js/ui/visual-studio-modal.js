@@ -109,7 +109,8 @@ import {
   closeVisualStudioDropdown,
   openVisualStudioToolsDropdown,
   openVisualStudioControlsDropdown,
-  updateVisualStudioControlsSlot
+  updateVisualStudioControlsSlot,
+  isEditingVisualStudioControls
 } from './visual-studio-topbar.js';
 import { renderUiIcon } from './ui-icons.js';
 import {
@@ -763,18 +764,25 @@ export function openVisualStudioModal({
         activePluginControls = provider || null;
         syncUnifiedTopbar();
         if (docked && activeTopMenu === 'controls') {
-          refreshActiveControlsUi();
+          refreshActiveControlsUi(true);
         }
       },
-      syncTopControls: ({ rebuildDropdown = false } = {}) => {
+      syncTopControls: ({ rebuildDropdown } = {}) => {
         if (destroyed || activeHubTab !== tabId) return;
         syncUnifiedTopbar();
-        // Lote A13b: com o dropdown da Caixa 2 aberto, sincronizar
-        // NÃO reconstrói o dropdown por padrão — reconstruir
-        // destruía o foco/teclado de quem digitava nos controles
-        // das 23 telas. Quem realmente precisa reconstruir pede
-        // { rebuildDropdown: true } explicitamente.
-        if (docked && activeTopMenu === 'controls' && rebuildDropdown) {
+        if (!docked || activeTopMenu !== 'controls') return;
+        // Caixa 2 aberta reflete o estado na hora (Fabio,
+        // 20/12/2026: "todas caixas ficam assim não importa se
+        // clica ou não" — trocar a opção só aparecia fechando e
+        // abrindo). Sincronizar reconstrói a caixa aberta, com
+        // foco/rolagem preservados na atualização do slot. A
+        // única espera é quem está digitando/arrastando um campo
+        // de texto ou controle deslizante: reconstruir no meio
+        // roubaria teclado/composição/arraste, então esse render
+        // só atualiza o rótulo e a caixa acompanha no próximo
+        // toque. { rebuildDropdown: true } força mesmo digitando
+        // (quem pede sabe que o campo continua, com foco de volta).
+        if (rebuildDropdown === true || !isEditingVisualStudioControls(menuHostEl)) {
           refreshActiveControlsUi();
         }
       },
@@ -1058,15 +1066,30 @@ export function openVisualStudioModal({
     });
   }
 
-  function refreshActiveControlsUi() {
+  let refreshingControlsUi = false;
+  let refreshControlsUiAgain = false;
+  function refreshActiveControlsUi(force = false) {
     syncUnifiedTopbar();
     if (docked) {
-      if (activeTopMenu === 'controls') {
+      if (activeTopMenu !== 'controls') return;
+      // Ligar os controles pode disparar um render da tela, que
+      // sincroniza de novo: sem trava, isso recursava. O pedido
+      // que chega durante a reconstrução roda uma vez ao fim dela.
+      if (refreshingControlsUi) { refreshControlsUiAgain = true; return; }
+      refreshingControlsUi = true;
+      try {
         updateVisualStudioControlsSlot(
           menuHostEl,
           buildControlsHtmlForActiveTab(),
-          (slotEl) => bindControlsForActiveTab(slotEl)
+          (slotEl) => bindControlsForActiveTab(slotEl),
+          { force }
         );
+      } finally {
+        refreshingControlsUi = false;
+      }
+      if (refreshControlsUiAgain) {
+        refreshControlsUiAgain = false;
+        refreshActiveControlsUi();
       }
       return;
     }
