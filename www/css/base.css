@@ -33,6 +33,26 @@ button {
 /* UX-1: foco acessível global de baixa especificidade. Só
    :focus-visible (teclado/leitor de tela); toque e clique no tablet
    não exibem anel. Tokens em tokens.css. */
+/* Auditoria acessibilidade 20/12/2026: toque sem atraso de zoom duplo
+   em todo controle (antes só 58 regras soltas em 13 arquivos) e sem
+   arrastar a página inteira/pull-to-refresh ao passar do fim de uma
+   lista. A contenção por contêiner continua onde já existe (modais,
+   leitor, gavetas); regra universal em * criaria zona morta sobre
+   faixas horizontais de pílulas, por isso não entra. */
+button,
+a,
+summary,
+label,
+[role="button"],
+[role="tab"] {
+  touch-action: manipulation;
+}
+
+html,
+body {
+  overscroll-behavior: none;
+}
+
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
