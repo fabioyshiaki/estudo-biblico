@@ -13,7 +13,7 @@
  * regra do painel, sem popup. Seleção salva.
  */
 import { store } from '../core/store.js';
-import { CANON_BOOKS, formatReference, getBookName } from '../core/canon.js';
+import { CANON_BOOKS, formatReference } from '../core/canon.js';
 import {
   myswordCommentaryAdapter, findCommentariesForPassage,
   getCachedCommentariesForPassage
@@ -145,9 +145,9 @@ export function renderCommentaryCompareTab(container, opts = {}) {
   function presenceNote() {
     if (state.presenceBusy) return state.presenceProgress || 'Verificando os comentários instalados…';
     if (state.presence) {
-      return `${state.presence.size} de ${all.length} comentário(s) têm texto para este versículo (● nos seletores; ○ não comenta).`;
+      return `${state.presence.size} de ${all.length} ${all.length === 1 ? 'comentário tem' : 'comentários têm'} texto para este versículo (● nos seletores; ○ não comenta).`;
     }
-    return `Verifica os ${all.length} comentários instalados sem abrir coluna vazia.`;
+    return all.length === 1 ? 'Verifica o comentário instalado sem abrir coluna vazia.' : `Verifica os ${all.length} comentários instalados sem abrir coluna vazia.`;
   }
 
   function bindControls(root) {
@@ -262,7 +262,7 @@ export function renderCommentaryCompareTab(container, opts = {}) {
     presenceAbort = typeof AbortController !== 'undefined'
       ? new AbortController() : null;
     state.presenceBusy = true;
-    state.presenceProgress = `Verificando 0 de ${all.length} comentário(s)…`;
+    state.presenceProgress = `Verificando 0 de ${all.length} ${all.length === 1 ? 'comentário' : 'comentários'}…`;
     render();
     try {
       const matches = await findCommentariesForPassage(all, book, chapter, verse, {
@@ -270,7 +270,7 @@ export function renderCommentaryCompareTab(container, opts = {}) {
         activePath: columnPaths()[0] || '',
         onProgress: (done, total, partial) => {
           if (destroyed || seq !== runSeq) return;
-          state.presenceProgress = `Verificando ${done} de ${total} comentário(s) — ${Array.isArray(partial) ? partial.length : 0} com texto até aqui…`;
+          state.presenceProgress = `Verificando ${done} de ${total} ${total === 1 ? 'comentário' : 'comentários'} — ${Array.isArray(partial) ? partial.length : 0} com texto até aqui…`;
           const note = container.querySelector('[data-cc-presence-note]');
           if (note) note.textContent = state.presenceProgress;
           const dockedNote = document.querySelector('[data-cc-presence-note]');
@@ -351,8 +351,7 @@ export function renderCommentaryCompareTab(container, opts = {}) {
         : state.verseText
           ? `“${esc(state.verseText)}” <span class="ev-muted">(${esc(state.comparisonLabel || 'versão escolhida')})</span>`
           : '<span class="ev-muted">Sem texto deste versículo na versão escolhida.</span>'}</div>
-      <p class="ev-muted" style="margin-top:6px;">${esc(getBookName(state.book))} ${state.chapter}:${state.verse}
-        em ${state.count} comentário(s), navegação sincronizada.</p>
+      <p class="ev-muted" style="margin-top:6px;">Lendo em ${state.count} comentários lado a lado, navegação sincronizada.</p>
     </section>`;
     return `${verseCard}
       <div class="ev-grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));align-items:start;">
