@@ -699,6 +699,11 @@ export function ensureMaculaPanelStyles() {
       color: var(--text-main, #1f2328);
       word-break: break-word;
     }
+    .mac-more-options { margin-top: 10px; border-top: 1px solid var(--border, rgba(31,35,40,0.12)); }
+    .mac-more-options > summary {
+      min-height: 44px; display: flex; align-items: center; cursor: pointer;
+      font-weight: 700; font-size: 14px; color: var(--text-main, #1f2328);
+    }
     .mac-btn-row {
       display: flex;
       flex-wrap: wrap;

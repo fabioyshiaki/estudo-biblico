@@ -91,47 +91,36 @@ export function createMaculaPanelSections(host) {
       return '<div class="mac-card">Nenhum token encontrado para este versículo na edição selecionada.</div>';
     }
     const tok = tokens[host.selectedTokenIdx] || tokens[0];
-    const safeDomainVal = tok.domainPt
-      || tok.lnCode
-      || (tok.domainCode && !isRawNumericIdentifier(tok.domainCode) ? tok.domainCode : '')
-      || '—';
-
-    let glossFieldLabel = 'Glosa base (EN)';
-    let glossFieldValue = tok.glossEn || '—';
-    if (tok.glossDisplayMode === 'orig') {
-      glossFieldLabel = 'Glosa (Original EN)';
-      glossFieldValue = tok.glossEn || '—';
-    } else if (tok.glossDisplayMode === 'both' && tok.glossPt) {
-      glossFieldLabel = 'Glosa (PT-BR + Original)';
-      glossFieldValue = tok.glossSecondary
-        ? `${tok.glossDisplay} / ${tok.glossSecondary}`
-        : tok.glossDisplay;
-    } else if (tok.glossPt) {
-      glossFieldLabel = 'Glosa (PT-BR)';
-      glossFieldValue = tok.glossDisplay;
-    }
-
+    // Exemplo 2 v3 refeito (escolha do Fabio em 19/12/2026): só
+    // faixa e ficha completa, sem os cartões de baixo. Campo vazio
+    // não aparece, glosa/Strong não se repetem e Louw-Nida (com o
+    // subdomínio) e referente são linhas da própria ficha. Sentido
+    // neste contexto, relações e uso moram na aplicação Contexto
+    // da Palavra; as saídas ficam atrás de Mais opções.
+    const morphParts = String(tok.morphPt || '').split('•').map((x) => x.trim()).filter(Boolean);
+    const classePt = tok.posPt || morphParts[0] || '';
+    const tempoVozModo = [tok.stemOrTensePt, tok.voicePt, tok.moodPt].filter(Boolean).join(' · ')
+      || morphParts.slice(1, 4).join(' · ');
+    const casoGeneroNumero = (tempoVozModo ? morphParts.slice(4) : morphParts.slice(1)).join(' · ') || tok.gramCasePt || '';
+    const glossVal = tok.glossDisplay || tok.glossPt || tok.glossEn || '';
+    const strongVal = tok.strong || tok.strongExt || '';
+    const domainVal = tok.domainPt
+      || (tok.domainCode && !isRawNumericIdentifier(tok.domainCode) ? tok.domainCode : '');
+    const firstLnEarly = extractFirstLnCode(tok.lnCode);
+    const louwVal = tok.testament === 'NT'
+      ? [domainVal, firstLnEarly && domainVal && !domainVal.includes(firstLnEarly) ? `→ ${firstLnEarly}` : firstLnEarly].filter(Boolean).join(' ')
+      : domainVal;
     const kvItems = [
-      { k: 'Lema original', v: tok.lemma || '—' },
-      { k: 'Transliteração', v: tok.translit || '—' },
-      { k: 'Código Strong', v: tok.strong || tok.strongExt || '—' },
-      { k: 'Morfologia (PT-BR)', v: tok.morphPt || tok.morph || '—' },
-      { k: glossFieldLabel, v: glossFieldValue },
-      { k: tok.testament === 'NT' ? 'Domínio Louw-Nida' : 'Domínio SDBH', v: safeDomainVal }
-    ];
-
-    if (tok.senseLabelPt) {
-      kvItems.push({
-        k: tok.testament === 'NT' ? 'Sentido Contextual' : 'Sentido SDBH',
-        v: tok.senseLabelPt
-      });
-    }
-    if (tok.adjunctPt) {
-      kvItems.push({ k: 'Tipo de Adjunto (NT)', v: tok.adjunctPt });
-    }
-    if (tok.ketivQere) {
-      kvItems.push({ k: 'Ketiv / Qere (AT)', v: tok.ketivQere });
-    }
+      { k: 'Lema', v: tok.lemma },
+      { k: 'Glosa', v: glossVal },
+      { k: 'Strong', v: strongVal },
+      { k: 'Classe', v: classePt },
+      { k: tok.testament === 'NT' ? 'Tempo / voz / modo' : 'Forma / modo', v: tempoVozModo },
+      { k: 'Caso / gênero / número', v: casoGeneroNumero },
+      ...(tok.translit ? [{ k: 'Transliteração', v: tok.translit }] : []),
+      ...(louwVal ? [{ k: tok.testament === 'NT' ? 'Louw-Nida' : 'Domínio SDBH', v: louwVal }] : []),
+      ...(tok.ketivQere ? [{ k: 'Ketiv / Qere (AT)', v: tok.ketivQere }] : [])
+    ].filter((kv) => String(kv.v || '').trim() && String(kv.v).trim() !== '—');
 
     const resolvedRefsHtml = Array.isArray(tok.resolvedRefs) && tok.resolvedRefs.length
       ? `
@@ -211,7 +200,9 @@ export function createMaculaPanelSections(host) {
     const ribbonHtml = buildTokensRibbonHtml(tokens, { colorParticipants: false });
     const hintHtml = host.bundle.conditionals.length
       ? '<div style="font-size:11.5px;color:var(--text-muted);">Sublinhado azul = Prótase ("se...") • Sublinhado verde = Apódose ("então..."). Toque em qualquer palavra acima.</div>'
-      : '<div style="font-size:11.5px;color:var(--text-muted);">Toque em qualquer palavra/morfema acima para inspecionar gramática, sentido e ocorrências. Morfemas entre parênteses como <strong>(ה)</strong> são implícitos/assimilados no texto hebraico.</div>';
+      : (tokens.some((t) => t.isImplicit)
+        ? '<div style="font-size:11.5px;color:var(--text-muted);">Morfemas entre parênteses são implícitos/assimilados no texto hebraico.</div>'
+        : '');
     const cardHtml = `
       <section class="mac-card mac-card--accent mac-word-card">
         <div class="mac-card-head">
@@ -220,7 +211,7 @@ export function createMaculaPanelSections(host) {
             ${tok.isImplicit ? '<div style="font-size:11.6px;color:var(--text-muted);font-weight:700;">Morfema implícito (assimilado na preposição/vogal do texto hebraico)</div>' : ''}
             ${tok.binyanSummary ? `<div style="font-size:12px;color:var(--accent);font-weight:700;">${escapeHtml(tok.stemOrTensePt)}: ${escapeHtml(tok.binyanSummary)}</div>` : ''}
           </div>
-          <span style="font-size:11.5px;color:var(--text-muted);font-weight:700;">Token ${host.selectedTokenIdx + 1}/${tokens.length}</span>
+          <span style="font-size:11.5px;color:var(--text-muted);font-weight:700;">${host.selectedTokenIdx + 1} de ${tokens.length}</span>
         </div>
 
         <div class="mac-kv-grid">
@@ -233,20 +224,24 @@ export function createMaculaPanelSections(host) {
           ${resolvedRefsHtml}
         </div>
 
-        <div class="mac-btn-row">
-          ${mode !== 'ocorrencias' && tok.strong && typeof host.onLookupDictionary === 'function' ? `<button type="button" class="mac-btn mac-btn--primary" data-mac-dict="${escapeHtml(tok.strong)}" data-mac-dict-hint="strong">Dicionário (${escapeHtml(tok.strong)})</button>` : ''}
-          ${mode !== 'ocorrencias' && firstLn && typeof host.onLookupDictionary === 'function' ? `<button type="button" class="mac-btn" data-mac-dict="${escapeHtml(firstLn)}" data-mac-dict-hint="louw">Louw-Nida (${escapeHtml(firstLn)})</button>` : ''}
-          ${mode === 'ocorrencias' && (tok.senseId || tok.lnCode || tok.strong) ? `<button type="button" class="mac-btn mac-btn--primary" id="mac-btn-occ">Buscar ocorrências</button>` : ''}
-          ${mode === 'significado' && tok.testament === 'NT' && tok.lemma ? `<button type="button" class="mac-btn" id="mac-btn-synonyms">Sinônimos Gregos</button>` : ''}
-          ${tok.lemma && typeof host.onOpenConstructions === 'function' ? '<button type="button" class="mac-btn" id="mac-btn-constructions">Ver construções</button>' : ''}
+        <details class="mac-more-options">
+          <summary>Mais opções</summary>
+          <div class="mac-btn-row">
+          ${tok.strong && typeof host.onLookupDictionary === 'function' ? `<button type="button" class="mac-btn mac-btn--primary" data-mac-dict="${escapeHtml(tok.strong)}" data-mac-dict-hint="strong">Dicionário</button>` : ''}
+          ${firstLn && typeof host.onLookupDictionary === 'function' ? `<button type="button" class="mac-btn" data-mac-dict="${escapeHtml(firstLn)}" data-mac-dict-hint="louw">Louw-Nida (${escapeHtml(firstLn)})</button>` : ''}
+          ${tok.testament === 'NT' && tok.lemma ? '<button type="button" class="mac-btn" id="mac-btn-synonyms">Sinônimos</button>' : ''}
+          ${(tok.senseId || tok.lnCode || tok.strong) ? '<button type="button" class="mac-btn" id="mac-btn-occ">Buscar ocorrências</button>' : ''}
+          ${tok.lemma && typeof host.onOpenConstructions === 'function' ? '<button type="button" class="mac-btn" id="mac-btn-constructions">Construções</button>' : ''}
           ${(tok.strong || tok.lemma) && typeof host.onOpenWordBiography === 'function' ? '<button type="button" class="mac-btn" id="mac-btn-word-biography">Biografia da palavra</button>' : ''}
-        </div>
+          ${typeof host.onOpenResource === 'function' ? '<button type="button" class="mac-btn" data-mac-open-resource="renderizacoes">Renderizações PT</button><button type="button" class="mac-btn" data-mac-open-resource="fontes-originais">Fontes Originais</button>' : ''}
+          </div>
+        </details>
       </section>
     `;
-    const extrasHtml = `${hintHtml}${mode === 'significado' ? synHtml : ''}${mode === 'ocorrencias' ? occHtml : ''}`;
+    const extrasHtml = `${hintHtml}${synHtml}${occHtml}`;
     if (part === 'card') return cardHtml;
     if (part === 'extras') return extrasHtml;
-    return `${ribbonHtml}${hintHtml}${cardHtml}${mode === 'significado' ? synHtml : ''}${mode === 'ocorrencias' ? occHtml : ''}`;
+    return `${ribbonHtml}${hintHtml}${cardHtml}${synHtml}${occHtml}`;
   }
 
   // Ficha da palavra selecionada (coluna esquerda da mesa, abaixo

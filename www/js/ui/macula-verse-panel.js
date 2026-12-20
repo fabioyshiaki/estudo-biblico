@@ -1788,6 +1788,12 @@ export function openMaculaVersePanel({
       });
     });
 
+    backdrop.querySelectorAll('[data-mac-open-resource]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const resId = btn.getAttribute('data-mac-open-resource') || '';
+        if (resId && typeof onOpenResource === 'function') onOpenResource(resId);
+      });
+    });
     backdrop.querySelectorAll('[data-mac-dict]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const term = btn.getAttribute('data-mac-dict') || '';
