@@ -157,7 +157,13 @@ function openIdb() {
           db.createObjectStore(IDB_STORE, { keyPath: 'k' });
         }
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        const db = req.result;
+        // Fecha se outra instância (tela dividida) pedir upgrade de versão.
+        db.onversionchange = () => { try { db.close(); } catch (e) { /* noop */ } dbPromise = null; };
+        resolve(db);
+      };
+      req.onblocked = () => { dbPromise = null; resolve(null); };
       req.onerror = () => resolve(null);
     } catch (err) {
       resolve(null);

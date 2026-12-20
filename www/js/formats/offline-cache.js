@@ -207,6 +207,11 @@ function openDatabase() {
         resolve(db);
       };
 
+      req.onblocked = () => {
+        dbOpenPromise = null;
+        resolve(null);
+      };
+
       req.onerror = () => {
         appLogger.warn('OFFLINE_CACHE', 'Falha ao abrir IndexedDB', req.error);
         dbOpenPromise = null;

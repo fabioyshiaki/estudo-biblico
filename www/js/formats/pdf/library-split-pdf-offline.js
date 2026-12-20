@@ -183,7 +183,13 @@ function openSplitIdb() {
           db.createObjectStore(SPLIT_IDB_STORE);
         }
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        const db = req.result;
+        // Fecha se outra instância (tela dividida) pedir upgrade de versão.
+        db.onversionchange = () => { try { db.close(); } catch (e) { /* noop */ } splitIdbPromise = null; };
+        resolve(db);
+      };
+      req.onblocked = () => { splitIdbPromise = null; resolve(null); };
       req.onerror = () => resolve(null);
     } catch (err) {
       resolve(null);

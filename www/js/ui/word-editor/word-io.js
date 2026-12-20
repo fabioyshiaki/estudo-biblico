@@ -326,7 +326,13 @@ function openRichStudiesDb() {
         db.createObjectStore(RICH_STUDIES_IDB_STORE);
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      // Fecha se outra instância (tela dividida) pedir upgrade de versão.
+      db.onversionchange = () => { try { db.close(); } catch (e) { /* noop */ } };
+      resolve(db);
+    };
+    req.onblocked = () => { reject(new Error('Banco local bloqueado por outra instância do aplicativo.')); };
     req.onerror = () => reject(req.error || new Error('Não foi possível abrir o banco de estudos.'));
   });
 }

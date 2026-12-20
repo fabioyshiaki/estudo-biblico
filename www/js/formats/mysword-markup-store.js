@@ -26,7 +26,13 @@ function openMarkupDb() {
         store.createIndex('by_file', 'filePath', { unique: false });
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      // Fecha se outra instância (tela dividida) pedir upgrade de versão.
+      db.onversionchange = () => { try { db.close(); } catch (e) { /* noop */ } dbPromise = null; };
+      resolve(db);
+    };
+    req.onblocked = () => { dbPromise = null; reject(new Error('Banco local bloqueado por outra instância do aplicativo.')); };
     req.onerror = () => reject(req.error || new Error('Erro ao abrir banco de marcações MySword.'));
   });
   return dbPromise;
