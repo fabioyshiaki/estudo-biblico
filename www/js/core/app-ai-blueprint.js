@@ -19,7 +19,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
 
   invariants: [
     'NUNCA alterar, sobrescrever ou gravar nos arquivos originais do usuário (.bbl.mybible, .cmt.mybible, .dct.mybible, .bok.mybible, peopledata.mybible, .pdf, .epub). Toda leitura de módulos SQLite e livros da Biblioteca é estritamente somente leitura; partes temporárias de PDF ficam exclusivamente em context.getCacheDir()/pdf_chunks/ e são apagadas após o uso; PDF segue três tarefas preliminares nesta ordem: 1) folha dupla girada na vertical (girar primeiro; página simples vertical nunca é virada/cortada), 2) separar somente folha dupla confirmada pelo conteúdo/calha com validação, 3) verificar OCR nativo e corrigir falta de OCR/texto e dúvidas localmente, tudo local sem IA e sem exceção (decisão do Fabio em 16/12/2026: IA removida deste fluxo por lentidão), em pipeline de estágios ordenados (orientação → divisão → deskew fino → caixa de conteúdo/margens → limpeza só-para-OCR → OCR local), preservando a formatação (camada invisível sobre a imagem original), um corrigido/nunca pior; sufixos legados (OCR IA)/(Corrigido por IA) só são reconhecidos para limpeza/reset/um-único-corrigido de arquivos antigos; salva um NOVO PDF na pasta de destino escolhida (padrão: Documents/EstudoBiblico/PDFs_Separados/) sem tocar no original. Validação de saída obrigatória no JS (summarizePdfCorrectionResult/mergeOutputAuditIntoSummary em library-pdf-layout-classification.js): etapa 3 é obrigatória quando falta texto nativo, separador sozinho em livro escaneado é parcial sem OCR, saída sem camada de texto esperada (textLayerPages=0) ou com folha dupla restante/em dúvida (remainingSpreadSheets/uncertainSpreadPages/sheetReport) é correção PARCIAL relatada em pt-BR com contagens — nunca pronta, nunca apresentada como completa e o original só fica oculto com corrigida completa validada.',
-    'Na área Exegese v3 (`exegesis-modal.js`), as réplicas de Bíblia, Comentário, Dicionário e Biblioteca são 100% ISOLADAS das telas padrão (`store` global e progresso padrão da Biblioteca nunca são alterados pelo que se faz dentro da Exegese). Todas as opções antigas de Catálogo & Etiquetas ficam ocultas por padrão atrás do botão "Catálogo".',
+    'Na área Estudo (`exegesis-modal.js`, nome interno legado), não há réplicas nem popup de Bíblia, Comentário, Dicionário ou Biblioteca: sem tela dividida o clique abre na mesma tela; com tela dividida, clique no painel de cima/esquerda abre no outro e no de baixo/direita muda o próprio painel.',
     'Na Biblioteca (SQLite privado v6), a classificação Pessoal (`category_path` / `all_categories` / `library_groups`) é EXCLUSIVA do usuário e possui blindagem nativa em `LibraryCatalogDb.updateBookMeta`: escritas com `metaSource = "ai"` NUNCA podem alterá-la.',
     'Etiquetas de origem da catalogação (`IA`, `Humano`, `Pendente`) devem aparecer SOMENTE dentro da janela do Organizador (`library-ai-organizer.js`), nunca na estante principal (`library-modal.js`).',
     'No leitor da Biblioteca (`library-reader-view.js`), Capítulos/Sumário (`library_book_toc`) e Marcações (`library_book_bookmarks`) são SEMPRE painéis separados com botões adjacentes próprios, tanto em PDF quanto em EPUB.',
@@ -77,7 +77,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'editorial-modals-extra.css (overrides de Configurações, Comentários, Book-intro, Dicionários, Personagens, Xrefs, Word-action)',
       'exegesis.css (v3 — Mesa Exegética isolada, 4 réplicas, 4 camadas simultâneas em HTML e PDF com mix-blend-mode, barra flutuante, painel de notas e catálogo ocultável)',
       'editorial-unified-v3.css (v3.5 — geometria única retangular 6/7/8/10px, Níveis 1/2/3, 8 cores dos selos de versículo incluindo 8º selo Magenta Editorial .verse-note-btn, sincronia tipográfica do Dicionário)',
-      'Dinâmicos/sob demanda: gemini-notebook.css, library.css (v6.1 — camada selecionável PDF, destaques de busca, modo contínuo, pinça e selos OCR), book-intro.css, events-timeline.css, people-tree.css, word-action-popover.css, xref-modal.css'
+      'Dinâmicos/sob demanda: library.css (v6.1 — camada selecionável PDF, destaques de busca, modo contínuo, pinça e selos OCR), book-intro.css, events-timeline.css, people-tree.css, word-action-popover.css, xref-modal.css'
     ],
     'www/js/core/': [
       'app.js (controlador central, roteamento de workspaces, eventos e bootstrap)',
@@ -101,12 +101,6 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'gemini-app-bridge.js (handlers de controle do app e buildAppContextSnapshot)',
       'gemini-client.js (callGeminiGenerateContent Dual-Instance com failover automático Pro -> Free em 402/Spend Cap/teto/429, filtro anti-falso-positivo de 429 vs 402/Prepay, detalhe HTTP real do Google em todos os erros, GeminiApiError e testGeminiConnection por instância)',
       'gemini-config.js (Dual-Instance Pro + Free Tier, MODEL_PRICING_USD, INSTANCE_PRIORITY_MODES, trava mensal USD, ritmo RPM e cota diária por instância)',
-      'gemini-notebook-job-store.js (Notebook v2.1: IndexedDB dedicado estudo_biblico_ai_book_jobs_v1 para checkpoints atômicos de Leitura Integral, isolado do backup do Google Drive)',
-      'gemini-notebook-book-helpers.js (Notebook v2.2: constantes, prompts, divisão de blocos, parser JSON, detector de erro retentável HTTP 408/429/500/502/503/504 e high demand sem repetir HTTP 402)',
-      'gemini-notebook-book-pipeline.js (Notebook v2.2: leitura integral otimizada com passagem única <= 85k/125k chars ou blocos 75k/110k chars, maxOutputTokens 4096, 3 retentativas reais com backoff + retryAfterSec, checkpoint atômico, gravação direta no caderno e alimentação da Biblioteca v6)',
-      'gemini-notebook-engine.js (Fase 3: motor Notebook v2 com 9 geradores, extração off-line de PDF com 0 tokens e ponte para leitura integral)',
-      'gemini-notebook-store.js (persistência IndexedDB + fallback de cadernos, fontes, notas, mensagens e exportação .md/.json)',
-      'gemini-notebook-studio-v2.js (Fase 3: 4 novos presets do Estúdio, linkifyNotebookCitations para [Fonte N] e createPodcastTtsPlayer em 2 vozes)',
       'gemini-orchestrator.js (sessões, loop de function calling, histórico salvo e exportação .md)',
       'gemini-router.js (resolveGeminiRoute integrado ao estado Pro/Free e cascata anti-429)',
       'gemini-system-prompt.js (instruções de sistema para Pesquisa, Socrático e Documentário)',
@@ -148,18 +142,12 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'ai-quick-assistant.js (assistente global: Traduzir, Ajuda e Manutenção + barra flutuante + etiqueta Tradução PT-BR)',
       'bible-search-modal.js', 'commentary-view.js', 'dictionary-view.js',
       'events-timeline-modal.js',
-      'exegesis-catalog-view.js (v3: Catálogo ocultável de Bíblias, Comentários e Dicionários com Transliteração + novos recursos embutidos e busca sem perder foco)',
       'exegesis-markup-engine.js (Exegese v3: motor de pintura simultânea nas 4 camadas para HTML e PDF + barra flutuante .exg-mk-dock + presets)',
       'exegesis-notes-panel.js (Exegese v3: 8º selo Magenta .verse-note-btn + editor modal de Notas Multi-Âncora + painel lateral Notas/Marcações + export .md/.json)',
       'exegesis-replica-filter.js (Exegese v3: seletor isolado de módulos filtrável por etiquetas anotadas + editor isolado de texto na réplica)',
-      'exegesis-replica-readers.js (Exegese v3: réplicas independentes e editáveis de Bíblia, Comentário e Dicionário dentro da Exegese)',
-      'exegesis-replica-library.js (Exegese v3: réplica independente e editável da Biblioteca PDF/EPUB com 4 camadas sobre PDF sem alterar progresso padrão)',
-      'exegesis-modal.js (Exegese: Texto Original, Frase e Discurso, Variantes e Versões, Notas e Estudo; sem réplicas) + global-split-screen.js (divisão de tela global pelo botão ao lado do ⋮: retrato empilhado, paisagem lado a lado, segundo lado é instância completa do app)',
+      'exegesis-modal.js (Estudo: Texto Original, Contexto da Palavra, Frase e Discurso, Variantes e Versões, Fontes Originais, Renderizações, Referências, Notas e Editor de Texto; sem réplicas) + global-split-screen.js (divisão de tela global pelo botão ao lado do ⋮: retrato empilhado, paisagem lado a lado, segundo lado é instância completa do app)',
       'feature-help-popover.js',
-      'gemini-notebook-dialogs.js (Notebook v2.1: diálogos de caderno e importadores com atualização parcial da lista da Biblioteca mantendo teclado/foco intactos, detecção de checkpoint com Retomar/Reiniciar e foco na página citada)',
-      'gemini-notebook-studio-view.js (Fase 3: sub-aba Estúdio & Notas com 9 geradores, citações clicáveis e player TTS 2 vozes)',
-      'gemini-notebook-view.js (Notebook v2.1: orquestrador enxuto com card ao vivo de leitura integral, banner de retomada/descarte de checkpoints na aba Fontes, atualização via eb-notebook-source-added e Chat ancorado)',
-      'gemini-studio-modal.js (tela principal da área IA com abas Chat, Notebook, Salvos e Configurações)',
+      'gemini-studio-modal.js (tela principal da área IA, só Chat; Notebook removido, cadernos salvos preservados sem tela)',
       'library-ai-dialogs.js (subdiálogo de edição manual Humano/Pessoal do Organizador IA)',
       'library-ocr-audit-view.js (aba "OCR & PDFs Off-line" com paginação visual 60/pág. e abas em ordem 1 Folha dupla girada, 2 Páginas duplas, 3 OCR nativo/local, Já Prontos e A Verificar; livro com dupla+sem OCR tem Corrigir localmente (1-3) como ação principal e Só separar (parcial) secundário, lote Separar duplas só para texto já bom, selos Correção parcial/Restam duplas/Sem camada de texto, relato por folha visível, opção hebraico e edição manual pós-algoritmo; sem IA neste fluxo)',
       'library-ai-organizer.js (v6.1: interface unificada do Organizador com seletor entre "Metadados IA" e "OCR & PDFs Off-line", sincronizada em 2º plano)',
@@ -202,7 +190,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
   },
 
   exegesisWorkspaceV3: {
-    isolationRule: 'Todas as 4 réplicas (Bíblia, Comentário, Dicionário e Biblioteca) mantêm estado próprio em `estudo_biblico_exegesis_mem_v3` e dados em IndexedDB dedicado `estudo_biblico_exegesis_annotations_v1`. Nenhuma seleção de módulo, navegação, marcação, nota ou edição na Exegese altera o `store` global das telas padrão nem os arquivos originais.',
+    isolationRule: 'Sem réplicas: o Estudo usa as mesmas fontes, configurações e dados salvos do aplicativo; na tela dividida só a navegação é por lado.',
     hiddenCatalogV3: {
       defaultHidden: true,
       toggleButton: '#exg-btn-catalog (Catálogo)',
@@ -269,7 +257,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'EstudoBiblicoDigital/Biblioteca/biblioteca_catalogo.eblib (snapshot SQLite v6 com PRAGMA wal_checkpoint(FULL))',
       'EstudoBiblicoDigital/Cadernos/cadernos_notebook.json (IndexedDB estudo_biblico_ai_notebooks_v1)',
       'EstudoBiblicoDigital/Traducoes/traducoes_ptbr.json (IndexedDB estudo_biblico_ai_translations_v1)',
-      'EstudoBiblicoDigital/Preferencias/preferencias_app.json (SAFE_LOCALSTORAGE_KEYS incl. etiquetas v2 e memória Exegese v3 + snapshot exegesisAnnotations sem chaves de API)'
+      'EstudoBiblicoDigital/Preferencias/preferencias_app.json (SAFE_LOCALSTORAGE_KEYS incl. etiquetas v2 e memória do Estudo + snapshot exegesisAnnotations sem chaves de API)'
     ],
     incrementalSync: 'Compara SHA-256 de cada pacote antes do upload; pula arquivos inalterados e atualiza modificados in-place via POST + X-HTTP-Method-Override: PATCH.',
     restoreSafety: 'Valida presença da tabela library_books em banco temporário antes de substituir estudo_biblico_library.db e limpa -wal/-shm/-journal + caches JS.'
@@ -403,16 +391,13 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'estudo_biblico_workspace_mem_v1 (workspace-state.js)',
       'estudo_biblico_ws_exegesis_active_v1 (app.js)',
       'estudo_biblico_module_caps_v2 (module-capabilities.js v3 — etiquetas manuais e auto)',
-      'estudo_biblico_exegesis_mem_v3 (exegesis-modal.js — estado isolado das 4 réplicas da Exegese)',
+      'estudo_biblico_exegesis_mem_v3 (exegesis-modal.js — estado de navegação do Estudo (nome interno legado))',
       'estudo_biblico_exegesis_annotations_fb_v1 (exegesis-annotations-store.js — fallback)',
       'estudo_biblico_library_prefs_v1 (library-service.js)',
       'estudo_biblico_recent_mods_v1 (shell-menus.js)',
       'estudo_biblico_gemini_ai_v1 (gemini-config.js: Dual-Instance proApiKey/freeApiKey — SENSÍVEL, excluído do backup Drive)',
       'estudo_biblico_gemini_quota_v1 (gemini-config.js: cota diária por instância)',
       'estudo_biblico_gemini_pro_monthly_v1 (gemini-config.js: consumo mensal estimado USD Pro)',
-      'estudo_biblico_ai_active_notebook_v1 (gemini-notebook-store.js)',
-      'estudo_biblico_ai_notebooks_fallback_v1 (gemini-notebook-store.js)',
-      'estudo_biblico_ai_book_job_last_v1 (gemini-notebook-job-store.js: resumo leve do último checkpoint de Leitura Integral)',
       'estudo_biblico_ai_bg_last_v1 (ai-background-controller.js: resumo persistente da última tarefa em 2º plano e alerta não visto)',
       'estudo_biblico_ai_bg_inflight_v1 (ai-background-controller.js: marcador temporário para detectar recarga do WebView em 2º plano)',
       'estudo_biblico_ai_tr_lang_v1 (gemini-screen-translator.js)',
