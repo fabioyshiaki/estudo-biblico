@@ -226,11 +226,11 @@ function buildExtraDetailsHtml(p) {
 
   return `
     <details style="margin-top:4px;border-top:1px solid var(--border);padding-top:6px;">
-      <summary style="font-size:13px;font-weight:700;color:var(--accent);cursor:pointer;list-style:none;">
+      <summary style="font-size:13px;font-weight:700;color:var(--accent);cursor:pointer;list-style:none;min-height:36px;display:flex;align-items:center;">
         Estudo detalhado${tradEntries.length ? ` (${tradEntries.length} tradições)` : ''}${p.archaeology ? ' • Arqueologia' : ''} &#9662;
       </summary>
       <div style="margin-top:8px;display:flex;flex-direction:column;gap:7px;font-size:13.5px;line-height:1.5;">
-        ${p.text ? `<div style="padding:8px 10px;border-radius:8px;background:var(--bg-surface);border:1px solid var(--border);font-style:italic;">"${escapeHtml(p.text)}"</div>` : ''}
+        ${p.text ? `<div style="padding:2px 0 2px 10px;border-left:3px solid var(--border);font-style:italic;">"${escapeHtml(p.text)}"</div>` : ''}
         ${p.hebrewKey ? `<div><strong>Termo original:</strong> ${escapeHtml(p.hebrewKey)}</div>` : ''}
         ${p.archaeology ? `<div><strong>Arqueologia / História:</strong> ${escapeHtml(p.archaeology)}</div>` : ''}
         ${p.scholarship ? `<div><strong>Nota acadêmica:</strong> ${escapeHtml(p.scholarship)}</div>` : ''}
@@ -326,10 +326,9 @@ export function renderPropheciesTab(containerEl, {
     return `
       <section class="vs-card">
         <div class="vs-card-head">
-          <span class="vs-card-title">Explorador de Profecias (Base Payne)</span>
           <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn${viewMode === 'C' ? ' is-active' : ''}" data-prop-mode="C">Modo C: Individuais</button>
-            <button type="button" class="vs-chip-btn${viewMode === 'B' ? ' is-active' : ''}" data-prop-mode="B">Modo B: Por Tema</button>
+            <button type="button" class="vs-chip-btn${viewMode === 'C' ? ' is-active' : ''}" data-prop-mode="C">Individuais</button>
+            <button type="button" class="vs-chip-btn${viewMode === 'B' ? ' is-active' : ''}" data-prop-mode="B">Por tema</button>
           </div>
         </div>
 
@@ -338,7 +337,7 @@ export function renderPropheciesTab(containerEl, {
           <button type="button" class="vs-chip-btn${activeTestament === 'AT' ? ' is-active' : ''}" data-prop-test="AT">AT</button>
           <button type="button" class="vs-chip-btn${activeTestament === 'NT' ? ' is-active' : ''}" data-prop-test="NT">NT</button>
           <span style="opacity:0.3;">|</span>
-          <button type="button" class="vs-chip-btn${activeStatus === 'all' ? ' is-active' : ''}" data-prop-stat="all">Todos status</button>
+          <button type="button" class="vs-chip-btn${activeStatus === 'all' ? ' is-active' : ''}" data-prop-stat="all">Todos os status</button>
           <button type="button" class="vs-chip-btn${activeStatus === 'fulfilled' ? ' is-active' : ''}" data-prop-stat="fulfilled">Cumpridas</button>
           <button type="button" class="vs-chip-btn${activeStatus === 'partial' ? ' is-active' : ''}" data-prop-stat="partial">Parciais</button>
           <button type="button" class="vs-chip-btn${activeStatus === 'future' ? ' is-active' : ''}" data-prop-stat="future">Futuras</button>
@@ -507,7 +506,7 @@ export function renderPropheciesTab(containerEl, {
           ${escapeHtml(p.refPt)}${p.payneRef ? ` <span style="font-size:12px;font-weight:500;color:var(--text-muted);">[${escapeHtml(p.payneRef)}]</span>` : ''}
         </div>
         <div style="font-size:12.8px;color:var(--text-muted);">
-          <strong>Profeta:</strong> ${escapeHtml(p.prophet)}${p.dateGiven ? ` • <strong>Data:</strong> ${escapeHtml(p.dateGiven)}` : ''}${p.confidence !== null ? ` • <strong>Conf.:</strong> ${p.confidence}%` : ''}
+          <strong>Profeta:</strong> ${escapeHtml(p.prophet)}${p.dateGiven ? ` • <strong>Data:</strong> ${escapeHtml(p.dateGiven)}` : ''}${p.confidence !== null ? ` • <strong>Confiança:</strong> ${p.confidence}%` : ''}
         </div>
         ${p.desc ? `<div style="color:var(--text-main);">${escapeHtml(p.desc)}</div>` : ''}
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-top:4px;">
@@ -615,7 +614,7 @@ export function renderPropheciesTab(containerEl, {
 
       contentHtml = `
         <div class="vs-card-head">
-          <span class="vs-card-title">Modo B — ${formatIntBr(groups.length)} temas agrupados (${formatIntBr(filtered.length)} profecias)</span>
+          <span class="vs-card-title">Por tema — ${formatIntBr(groups.length)} ${groups.length === 1 ? 'tema agrupado' : 'temas agrupados'} (${formatIntBr(filtered.length)} ${filtered.length === 1 ? 'profecia' : 'profecias'})</span>
           ${inlineHeaderRight}
         </div>
         <div style="display:flex;flex-direction:column;gap:9px;">
@@ -624,7 +623,7 @@ export function renderPropheciesTab(containerEl, {
               <summary style="cursor:pointer;list-style:none;display:flex;flex-direction:column;gap:5px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                   <span style="font-size:12px;font-weight:700;text-transform:uppercase;color:${g.catColor};">${escapeHtml(g.catLabel)}</span>
-                  <span class="vs-q-badge" style="background:${g.catColor};color:#fff;border:0;">${formatIntBr(g.items.length)} profecia(s) &#9662;</span>
+                  <span class="vs-q-badge" style="background:${g.catColor};color:#fff;border:0;">${formatIntBr(g.items.length)} ${g.items.length === 1 ? 'profecia' : 'profecias'} &#9662;</span>
                 </div>
                 <strong style="font-size:15px;">${escapeHtml(g.title)}</strong>
                 <div style="font-size:12.8px;color:var(--text-muted);">
@@ -662,7 +661,7 @@ export function renderPropheciesTab(containerEl, {
       const shown = filtered.slice(0, visibleLimit);
       contentHtml = `
         <div class="vs-card-head">
-          <span class="vs-card-title">Modo C — Exibindo ${formatIntBr(shown.length)} de ${formatIntBr(filtered.length)} profecia(s)</span>
+          <span class="vs-card-title">Exibindo ${formatIntBr(shown.length)} de ${formatIntBr(filtered.length)} ${filtered.length === 1 ? 'profecia' : 'profecias'}</span>
           ${inlineHeaderRight}
         </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(275px,1fr));gap:9px;">
