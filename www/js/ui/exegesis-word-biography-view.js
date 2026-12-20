@@ -184,7 +184,7 @@ export function mountExegesisWordBiographyView({
         <button type="button" class="ev-chip" data-wb-recipe="agape">ἀγάπη · G26</button>
         <button type="button" class="ev-chip" data-wb-recipe="logos">λόγος · G3056</button>
       </div>
-      <div class="ev-grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));">
+      <div class="ev-grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr));">
         <label class="ev-field"><span>Strong (H2617, G26…)</span>
           <input class="ev-input" data-wb="strong" value="${esc(state.strong)}"></label>
         <label class="ev-field"><span>Lema (opcional)</span>
