@@ -290,17 +290,17 @@ export function createFontesNovasSections({ escapeHtml, formatReference, onUpdat
     } else {
       const rows = estado.dados;
       let classeAtual = null;
-      const partes = [`<div style="${MUTED}font-size:12.4px;margin-bottom:4px;">${rows.length} testemunha(s) neste versículo, lista completa:</div>`];
+      const partes = [`<div style="${MUTED}font-size:12.4px;margin-bottom:4px;">${rows.length} ${rows.length === 1 ? 'testemunha' : 'testemunhas'} neste versículo, lista completa:</div>`];
       for (const row of rows) {
         if (row.classe_pt && row.classe_pt !== classeAtual) {
           classeAtual = row.classe_pt;
           partes.push(`<div style="${SMALL_MUTED}margin-top:10px;font-weight:600;">${escapeHtml(classeAtual)}</div>`);
         }
         const marcas = [
-          Number(row.danificados) ? `${row.danificados} palavra(s) danificada(s)` : '',
-          Number(row.ausentes) ? `${row.ausentes} ausente(s)` : '',
-          Number(row.supridos) ? `${row.supridos} suprida(s)` : '',
-          Number(row.correcoes) ? `${row.correcoes} correção(ões)` : ''
+          Number(row.danificados) ? `${row.danificados} ${Number(row.danificados) === 1 ? 'palavra danificada' : 'palavras danificadas'}` : '',
+          Number(row.ausentes) ? `${row.ausentes} ${Number(row.ausentes) === 1 ? 'ausente' : 'ausentes'}` : '',
+          Number(row.supridos) ? `${row.supridos} ${Number(row.supridos) === 1 ? 'suprida' : 'supridas'}` : '',
+          Number(row.correcoes) ? `${row.correcoes} ${Number(row.correcoes) === 1 ? 'correção' : 'correções'}` : ''
         ].filter(Boolean).join(' · ');
         partes.push(`
           <div style="${ROW}">
@@ -308,7 +308,7 @@ export function createFontesNovasSections({ escapeHtml, formatReference, onUpdat
               ${row.tipo_pt ? `<span style="${SMALL_MUTED}">${escapeHtml(row.tipo_pt)}</span>` : ''}</div>
             <div lang="el" style="font-size:14px;margin-top:2px;">${escapeHtml(row.limpo || '')}</div>
             ${marcas ? `<div style="${SMALL_MUTED}">${escapeHtml(marcas)}</div>` : ''}
-            ${row.mes ? `<details style="margin-top:3px;"><summary style="${SMALL_MUTED}cursor:pointer;">Transcrição com as marcações da fonte (MES)</summary><div lang="el" style="font-size:12.6px;${MUTED}margin-top:3px;">${escapeHtml(row.mes)}</div></details>` : ''}
+            ${row.mes ? `<details style="margin-top:3px;"><summary style="${SMALL_MUTED}cursor:pointer;display:inline-flex;align-items:center;min-height:36px;">Transcrição com as marcações da fonte (MES)</summary><div lang="el" style="font-size:12.6px;${MUTED}margin-top:3px;">${escapeHtml(row.mes)}</div></details>` : ''}
           </div>`);
       }
       inner = partes.join('');
@@ -411,7 +411,7 @@ export function createFontesNovasSections({ escapeHtml, formatReference, onUpdat
         }).join('');
         inner = `
           <div lang="el" style="font-size:15.5px;margin-bottom:4px;">${escapeHtml(texto)}</div>
-          <div style="${SMALL_MUTED}margin-bottom:4px;">${item.tokens.length} palavra(s) analisada(s)${dados.nomePt ? ` · ${escapeHtml(dados.nomePt)}` : ''}${item.ref_original ? ` · referência da fonte: ${escapeHtml(item.ref_original)}` : ''}</div>
+          <div style="${SMALL_MUTED}margin-bottom:4px;">${item.tokens.length} ${item.tokens.length === 1 ? 'palavra analisada' : 'palavras analisadas'}${dados.nomePt ? ` · ${escapeHtml(dados.nomePt)}` : ''}${item.ref_original ? ` · referência da fonte: ${escapeHtml(item.ref_original)}` : ''}</div>
           ${versificacao ? `<div style="${SMALL_MUTED}margin-bottom:4px;">${escapeHtml(versificacao)}</div>` : ''}
           ${linhas}`;
       }
