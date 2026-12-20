@@ -184,12 +184,12 @@ export function mountExegesisWordBiographyView({
         <button type="button" class="ev-chip" data-wb-recipe="agape">ἀγάπη · G26</button>
         <button type="button" class="ev-chip" data-wb-recipe="logos">λόγος · G3056</button>
       </div>
-      <div class="ev-grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr));">
+      <div class="ev-grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));">
         <label class="ev-field"><span>Strong (H2617, G26…)</span>
           <input class="ev-input" data-wb="strong" value="${esc(state.strong)}"></label>
         <label class="ev-field"><span>Lema (opcional)</span>
           <input class="ev-input" data-wb="lemma" value="${esc(state.lemma)}"></label>
-        ${renderComparisonBibleSelectHtml(SCOPE_KEY)}
+        <div style="grid-column:1/-1;">${renderComparisonBibleSelectHtml(SCOPE_KEY)}</div>
       </div>
       <div class="ev-row" style="margin-top:10px;">
         <button type="button" class="ev-btn" data-wb-run="1" ${state.busy ? 'disabled' : ''}>
