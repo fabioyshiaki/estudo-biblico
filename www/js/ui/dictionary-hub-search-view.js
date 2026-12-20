@@ -123,7 +123,7 @@ export function renderDictionaryHubTab(container, opts = {}) {
           <input class="ev-input" data-dh-query="1" type="search" value="${esc(state.query)}"
             placeholder="Ex.: graça, G5485, Jerusalém, ḥesed" aria-label="Termo de busca"></label>
         <button type="button" class="ev-btn" data-dh-run="1" ${state.busy || !all.length ? 'disabled' : ''}>
-          ${state.busy ? 'Buscando…' : `Buscar em ${all.length} dicionários`}</button>
+          ${state.busy ? 'Buscando…' : `Buscar em ${all.length} ${all.length === 1 ? 'dicionário' : 'dicionários'}`}</button>
         ${state.busy ? '<button type="button" class="ev-btn ghost" data-dh-cancel="1">Cancelar</button>' : ''}
       </div>
       ${state.history.length ? `<div class="ev-row" style="margin-top:8px;">
@@ -279,9 +279,9 @@ export function renderDictionaryHubTab(container, opts = {}) {
       <div class="ev-verse" style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;line-height:1.5;">${preview}</div>
       ${expanded && entry ? `<div class="ev-verse"${entry.isRtl ? ' dir="rtl"' : ''}>${sanitizeHtmlAllowlist(entry.html || '')}</div>` : ''}
       <div class="ev-row">
-        <button type="button" class="ev-btn ghost small" data-dh-expand="${esc(key)}" style="min-height:40px;" ${entry ? '' : 'disabled'}>
+        <button type="button" class="ev-btn ghost small" data-dh-expand="${esc(key)}" style="min-height:44px;" ${entry ? '' : 'disabled'}>
           ${expanded ? 'Recolher verbete' : 'Ler verbete aqui'}</button>
-        <button type="button" class="ev-btn ghost small" data-dh-open="${esc(key)}" style="min-height:40px;">Abrir no Dicionário</button>
+        <button type="button" class="ev-btn ghost small" data-dh-open="${esc(key)}" style="min-height:44px;">Abrir no Dicionário</button>
       </div>
     </article>`;
   }
@@ -301,7 +301,7 @@ export function renderDictionaryHubTab(container, opts = {}) {
     }
     if (state.error) {
       return renderStatusBox({
-        kind: 'error', title: 'Todos os Dicionários',
+        kind: 'error', title: 'Não foi possível buscar',
         message: state.error, copyableDetail: state.errorDetail
       });
     }
@@ -314,7 +314,7 @@ export function renderDictionaryHubTab(container, opts = {}) {
     if (!state.matches) {
       return renderStatusBox({
         kind: 'empty', title: 'Um termo, todos os dicionários',
-        message: `Digite uma palavra em português, grego, hebraico, transliteração ou código Strong e veja quais dos ${all.length} dicionários instalados têm o verbete, agrupados por categoria.`
+        message: `Digite uma palavra em português, grego, hebraico, transliteração ou código Strong e veja quais dos ${all.length} ${all.length === 1 ? 'dicionário instalado tem' : 'dicionários instalados têm'} o verbete, agrupados por categoria.`
       });
     }
     if (!state.matches.length) {
@@ -341,7 +341,7 @@ export function renderDictionaryHubTab(container, opts = {}) {
     }).join('');
     return `
       <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;margin:2px 2px 12px;">
-        <span style="font-size:26px;font-weight:800;line-height:1;color:var(--accent);">${state.matches.length}</span>
+        <span style="font-size:22px;font-weight:800;line-height:1;color:var(--accent);">${state.matches.length}</span>
         <span style="font-size:15px;">de ${all.length} ${all.length === 1 ? 'dicionário tem' : 'dicionários têm'} verbete para
           <strong>“${esc(state.searchedTerm)}”</strong>
           <span class="ev-muted">(${esc(KIND_LABEL[detectLookupKind(state.searchedTerm)] || 'termo')})</span></span>
