@@ -17,7 +17,7 @@ import {
   REALIA_CATEGORIES, loadChapterRealia,
   loadRealiaDictionaryEntry, loadRealiaMuseumPhoto
 } from '../formats/chapter-realia-service.js';
-import { CANON_BOOKS, formatReference } from '../core/canon.js';
+import { CANON_BOOKS } from '../core/canon.js';
 import { store } from '../core/store.js';
 import { findDictionariesWithTerm, lookupExactAcrossDictionaries } from '../formats/dictionary-lookup.js';
 import {
@@ -182,7 +182,7 @@ export function renderRealiaTab(container, opts = {}) {
               <p class="ev-muted" style="margin:4px 0;line-height:1.6;">${esc(m.text)}</p></div>`
           : `<div class="ev-muted" style="margin:2px 0;">
               <strong style="color:var(--text-main);">${esc(m.label)}</strong> · ${esc(m.word)}</div>`).join('')
-        + (entry.matches.length > 12 ? `<p class="ev-muted" style="margin:6px 0 0;">e mais ${entry.matches.length - 12} dicionário(s) com o verbete…</p>` : '');
+        + (entry.matches.length > 12 ? `<p class="ev-muted" style="margin:6px 0 0;">e mais ${entry.matches.length - 12} ${entry.matches.length - 12 === 1 ? 'dicionário' : 'dicionários'} com o verbete…</p>` : '');
     }
     return renderCollapsibleGroup({
       title: 'Nos dicionários instalados',
@@ -214,7 +214,7 @@ export function renderRealiaTab(container, opts = {}) {
       body = `<img class="rl-photo" src="${esc(p.imageUrl)}" alt="${esc(p.title)}"
           data-rl-photo-img="${esc(item.id)}" loading="lazy">
         <p class="ev-muted" style="margin:6px 0 0;">Objeto semelhante (busca pelo nome em inglês
-        “${esc(p.term)}”, ): ${esc(p.title)} ·
+        “${esc(p.term)}”): ${esc(p.title)} ·
         ${esc(p.museum)} · licença ${esc(p.license)}${p.credit ? ` · ${esc(p.credit)}` : ''}.</p>`;
     }
     return renderCollapsibleGroup({
@@ -294,7 +294,7 @@ export function renderRealiaTab(container, opts = {}) {
     } else if (!items.length) {
       list = renderStatusBox({
         kind: 'empty', title: 'Nada nesta categoria neste capítulo',
-        message: `Em ${chapterLabel()} não há item de ${categoryMeta(state.category).label}. As outras categorias têm ${data.items.length} item(ns) — toque em Todas.`
+        message: `Em ${chapterLabel()} não há item de ${categoryMeta(state.category).label}. As outras categorias têm ${data.items.length} ${data.items.length === 1 ? 'item' : 'itens'} — toque em Todas.`
       });
     } else {
       const shownItems = items.slice(0, state.shown);
@@ -558,12 +558,9 @@ export function renderRealiaTab(container, opts = {}) {
     }
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
               ${opts.docked ? '' : controlsHtml()}
-        <p class="ev-intro">Plantas, animais, minerais e pedras, objetos e vestes e alimentos de <strong>${esc(chapterLabel())}</strong> (${esc(formatReference(state.book, state.chapter))}): verbetes UBS que citam o capítulo, cruzados com o Texto Original.</p>
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Plantas, animais, minerais e pedras, objetos e vestes
-          e alimentos de <strong>${esc(chapterLabel())}</strong>
-          (${esc(formatReference(state.book, state.chapter))}):
-          verbetes UBS que citam o capítulo, cruzados com o Texto Original.
-          Na área Verbetes ficam os dicionários UBS de animais, plantas e objetos.
+        <p class="ev-intro">Plantas, animais, minerais, objetos, vestes e alimentos de <strong>${esc(chapterLabel())}</strong>: verbetes UBS que citam o capítulo, cruzados com o Texto Original.</p>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Cada cartão junta o verbete UBS, a palavra no Texto Original e os versículos do capítulo.
+          Na área Verbetes ficam os dicionários UBS de animais, plantas e objetos, para buscar qualquer termo.
           Versículo clicável abre na Bíblia pela regra do painel.</p></details>
 
       ${bodyHtml()}
