@@ -1,31 +1,38 @@
 #!/usr/bin/env python3
-"""Gera o módulo HarpaCrista.ebapp a partir dos arquivos do Fabio.
+"""Gera o módulo HarpaCrista.ebapp a partir do arquivo do Fabio.
 
-Uso pessoal no aparelho dele: o conteúdo (letra e imagens da Harpa
-Cristã) NÃO vai para o repositório público — este script é só o
-gerador. Entradas (arquivos enviados pelo Fabio):
-  --bok   HARPA_CRISTA_710.bok.mybible (SQLite MySword, tabela journal)
-  --pdf   PDF escaneado com partituras (só imagem, sem texto)
-  --mapa  JSON {hinos: {"1": {partes: [{pagina, y0, y1}]}}} com a
-          página do PDF e a faixa vertical de cada hino (frações).
-Saída: HarpaCrista.ebapp (Details + EbAppMeta + EbDados), com
-manifesto (cobertura real), indice, busca, letra-NNN e
-partitura-NNN (imagens JPEG em base64 dentro do JSON).
+Uso pessoal no aparelho dele: o conteúdo (letra da Harpa Cristã)
+NÃO vai para o repositório público — este script é só o gerador.
+Entrada: --bok HARPA_CRISTA_710.bok.mybible (SQLite MySword,
+tabela journal). Saída: HarpaCrista.ebapp (Details + EbAppMeta +
+EbDados) com manifesto, indice, busca e letra-NNN.
+
+Só Letra e Cifras: as partituras foram removidas por ordem do
+Fabio em 19/12/2026 ("remover as partituras dessa aplicação,
+deixar letras e cifras, e limpar rastros") — este gerador não
+lê PDF nem gera partitura-NNN. As cifras ficam no arquivo
+HARPACRISTA-cifrada.bok.mybible do tablet, fora do módulo.
+
+Coros (relatos do Fabio em 19/12/2026, hinos 333/345/338 e
+335): no original o coro vem marcado — linha vermelha, corrida
+em CAIXA ALTA ou marcador "Coro"/"Coro N" — depois da estrofe,
+e a assinatura do autor são iniciais no fim (P.L.M., L.F, K.,
+J.Car, ***...), solta ou colada na última linha cantada. A
+geração antiga assumiu "estrofe = 4 linhas, resto = coro", o
+que inventou coro da segunda metade da estrofe, transformou
+assinatura em coro e fez o coro engolir estrofes numeradas.
+O analisador abaixo reparte só onde o original marca; cauda
+sem marcação só vira coro se passar 2+ linhas do tamanho
+típico das estrofes seguintes do mesmo hino.
 """
 import argparse
-import base64
 import html
-import io
 import json
 import os
 import re
 import sqlite3
-import subprocess
-import sys
-import tempfile
+import statistics
 import unicodedata
-
-from PIL import Image, ImageOps
 
 
 def fold(text):
@@ -50,21 +57,174 @@ def title_case(title):
     return ' '.join(out)
 
 
+
+# Assinatura do autor no fim: iniciais com ou sem ponto final
+# (P.L.M. / P.L.M / L.F / F.V / K. / J.Car / Ja.S. / E.K. e E.C. /
+#  B.G./G.F.K./A.L. / l.A.F. / ***)
+_SIG_CORE = r'(?:[A-ZÀ-Úl][a-zà-ú]{0,2}\.\s*){0,3}[A-ZÀ-Ú][a-zà-ú]{0,2}\.?'
+ASSINATURA_RE = re.compile(
+    r'^(?:\*{3}|···|' + _SIG_CORE + r'(?:\s*(?:e|/)\s*' + _SIG_CORE + r')*)[.,]?\s*\.?$')
+# sufixo de assinatura colado na última linha cantada
+ASSINATURA_SUFIXO_RE = re.compile(
+    r'^(.+?)\s+(\*{3}|···|(?:[A-ZÀ-Ú][a-zà-ú]?\.\s*){1,3}[A-ZÀ-Ú][a-zà-ú]{0,2}\.?'
+    r'(?:\s*(?:e|/)\s*(?:[A-ZÀ-Ú][a-zà-ú]?\.\s*){1,3}[A-ZÀ-Ú][a-zà-ú]{0,2}\.?)*)$')
+
+def is_assinatura(text):
+    t = (text or '').strip()
+    if not t or len(t) > 20:
+        return False
+    if t in ('***', '···'):
+        return True
+    # precisa ter ponto de inicial e ser quase só maiúsculas/pontos
+    if '.' not in t:
+        return False
+    return bool(ASSINATURA_RE.match(t))
+
+def split_assinatura_sufixo(text):
+    m = ASSINATURA_SUFIXO_RE.match((text or '').strip())
+    if not m:
+        return None
+    lyric, sig = m.group(1).strip(), m.group(2).strip()
+    # assinatura tem de ser curta e a parte cantada, frase de verdade
+    if len(sig) > 16 or len(lyric) < 8:
+        return None
+    if sig not in ('***', '···') and not is_assinatura(sig):
+        return None
+    return lyric, sig
+
+def linha_caixa_alta(text):
+    letras = re.sub(r'[^A-Za-zÀ-Úà-ú]', '', text or '')
+    if len(letras) < 4 or is_assinatura(text):
+        return False
+    return sum(c.isupper() for c in letras) / len(letras) > 0.85
+
+CORO_MARCADOR_RE = re.compile(r'^coro\s*\d*\s*[:.-]?$', re.I)
+
+def stanza_number(text, expected):
+    """Número da estrofe se a linha abre estrofe, senão None.
+    Variantes do original: '2. ...', '2 ...', '2Por...', '2A ...',
+    'l. ...' (=1), número sozinho, '20 que...' (= '2 O que...')."""
+    t = (text or '').strip()
+    if re.fullmatch(r'\d{1,2}', t):
+        n = int(t)
+        return n if 1 <= n <= 12 else None
+    if expected == 2 and re.match(r'^20\s+[a-zà-ú]', t):
+        return 2
+    m = re.match(r'^(\d{1,2})\s*[.)]\s*\S', t)
+    if m:
+        n = int(m.group(1))
+        return n if 1 <= n <= 12 else None
+    m = re.match(r'^(\d)\s+(?=[A-ZÀ-Ú\"“])', t)
+    if m and 1 <= int(m.group(1)) <= 9:
+        return int(m.group(1))
+    m = re.match(r'^(\d)\s+\S', t)
+    if m and int(m.group(1)) == expected:
+        return expected
+    m = re.match(r'^(\d)(?=[A-ZÀ-Ú])', t)
+    if m and int(m.group(1)) == expected:
+        return expected
+    if expected == 1 and re.match(r'^[lI]\.\s+\S', t):
+        return 1
+    return None
+
 def bok_lines(content):
-    """Linhas (vermelha, texto) dos <p> do journal MySword."""
     out = []
     for chunk in re.findall(r'<p[^>]*>(.*?)</p>', content or '', re.S | re.I):
         red = '_ff0000' in chunk
-        text = re.sub(r'<[^>]+>', ' ', chunk)
-        text = re.sub(r'\s+', ' ', html.unescape(text)).strip()
+        text = re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', ' ', chunk))).strip()
         if text:
             out.append((red, text))
     return out
 
+def parse_body(body):
+    """body: [(red, text)] sem título. Devolve blocos."""
+    # assinatura no fim (linha solta ou sufixo da última linha)
+    assinatura = None
+    if body and is_assinatura(body[-1][1]):
+        assinatura = body[-1][1]
+        body = body[:-1]
+    elif body:
+        split = split_assinatura_sufixo(body[-1][1])
+        if split:
+            body = body[:-1] + [(body[-1][0], split[0])]
+            assinatura = split[1]
+
+    # segmentos por estrofe numerada / marcador de coro
+    # cada segmento: dict(tipo_hint, linhas[(red,text)], numero)
+    segments = []
+    current = {'tipo': 'estrofe', 'numero': None, 'linhas': []}
+    segments.append(current)
+    expected = 1
+    seen_numbers = set()
+    for red, text in body:
+        if CORO_MARCADOR_RE.match(text):
+            current = {'tipo': 'coro', 'numero': None, 'linhas': []}
+            segments.append(current)
+            continue
+        n = stanza_number(text, expected)
+        if n is not None and not (n == 1 and current['linhas'] and 1 in seen_numbers):
+            # abre estrofe nova (a 1ª pode ser o segmento inicial vazio)
+            if current['linhas'] or n != 1:
+                current = {'tipo': 'estrofe', 'numero': n, 'linhas': []}
+                segments.append(current)
+            else:
+                current['numero'] = n
+            seen_numbers.add(n)
+            expected = n + 1
+        current['linhas'].append((red, text))
+    segments = [s for s in segments if s['linhas']]
+
+    # tamanho típico da estrofe (segmentos numerados >=2, sem coro)
+    later = [len(s['linhas']) for s in segments
+             if s['tipo'] == 'estrofe' and (s['numero'] or 0) >= 2]
+    typical = statistics.median(later) if later else None
+
+    blocos = []
+    def push(tipo, linhas):
+        linhas = [t for _, t in linhas] if linhas and isinstance(linhas[0], tuple) else list(linhas)
+        linhas = [t for t in linhas if t.strip()]
+        if linhas:
+            blocos.append({'tipo': tipo, 'linhas': linhas})
+
+    for idx, seg in enumerate(segments):
+        linhas = seg['linhas']
+        if seg['tipo'] == 'coro':
+            push('coro', linhas)
+            continue
+        # coro dentro do segmento: linha vermelha ou corrida em caixa alta
+        coro_at = None
+        for i, (red, text) in enumerate(linhas):
+            if i == 0:
+                continue
+            if red:
+                coro_at = i
+                break
+            if linha_caixa_alta(text) and i + 1 < len(linhas) and linha_caixa_alta(linhas[i + 1][1]):
+                coro_at = i
+                break
+        if coro_at is None and typical is not None:
+            excess = len(linhas) - typical
+            # cauda sem marcação só vira coro se forem 2+ linhas além
+            # do tamanho típico da estrofe (1 linha é fecho da estrofe:
+            # 'Amém.', 'bem".', assinatura já saiu acima)
+            if excess >= 2:
+                coro_at = int(typical)
+        if coro_at is None and typical is None and idx == 0 and len(segments) == 1 \
+                and len(linhas) >= 5:
+            # hino de uma estrofe só no original: última linha é o refrão
+            coro_at = len(linhas) - 1
+        if coro_at is None:
+            push('estrofe', linhas)
+        else:
+            push('estrofe', linhas[:coro_at])
+            push('coro', linhas[coro_at:])
+    if assinatura:
+        push('assinatura', [assinatura])
+    return blocos
+
 
 def parse_hymn(numero, content):
     lines = bok_lines(content)
-    # Remove cabeçalhos de índice e lixo curto antes do título.
     cleaned = []
     for red, text in lines:
         up = text.upper().strip(' -')
@@ -89,67 +249,13 @@ def parse_hymn(numero, content):
             body = cleaned[1:]
     if not titulo:
         titulo = f'Hino {numero}'
-    # Blocos: linha que começa com o próximo número de estrofe abre
-    # estrofe; bloco sem número depois de estrofe é o coro.
-    blocos = []
-    current = None
-    next_verse = 1
-    for red, text in body:
-        m = re.match(r'^(\d{1,2})[.\s]\s*(.*)$', text)
-        is_verse_start = bool(m) and int(m.group(1)) == next_verse and len(m.group(2)) > 2
-        if is_verse_start:
-            next_verse += 1
-            current = {'tipo': 'estrofe', 'linhas': [text]}
-            blocos.append(current)
-        elif current is None:
-            current = {'tipo': 'estrofe', 'linhas': [text]}
-            blocos.append(current)
-        elif red and current['tipo'] == 'estrofe' and blocos and len(blocos) >= 1 \
-                and any(b['tipo'] == 'estrofe' for b in blocos) \
-                and not any(b['tipo'] == 'coro' for b in blocos):
-            current = {'tipo': 'coro', 'linhas': [text]}
-            blocos.append(current)
-        elif current['tipo'] == 'coro' and not red and text[:1].islower():
-            current['linhas'].append(text)
-        else:
-            # Linha sem número depois de estrofe completa: coro se ainda
-            # não houve coro e a estrofe já tem 4+ linhas; senão continua.
-            if current['tipo'] == 'estrofe' and len(current['linhas']) >= 4 \
-                    and not any(b['tipo'] == 'coro' for b in blocos):
-                current = {'tipo': 'coro', 'linhas': [text]}
-                blocos.append(current)
-            else:
-                current['linhas'].append(text)
+    blocos = parse_body(body)
     primeira = ''
     for bloco in blocos:
         if bloco['linhas']:
             primeira = re.sub(r'^\d{1,2}[.\s]\s*', '', bloco['linhas'][0])
             break
     return title_case(titulo), blocos, primeira
-
-
-def render_page(pdf, pagina, dpi, tmpdir):
-    prefix = os.path.join(tmpdir, f'p{pagina:03d}')
-    subprocess.run(
-        ['pdftoppm', '-jpeg', '-jpegopt', 'quality=90', '-gray',
-         '-r', str(dpi), '-f', str(pagina), '-l', str(pagina), pdf, prefix],
-        check=True, capture_output=True)
-    files = [f for f in os.listdir(tmpdir) if f.startswith(f'p{pagina:03d}')]
-    if not files:
-        raise RuntimeError(f'pdftoppm não gerou a página {pagina}')
-    return Image.open(os.path.join(tmpdir, sorted(files)[0])).convert('L')
-
-
-def crop_part(page_img, y0, y1):
-    w, h = page_img.size
-    top = max(0, int(h * y0))
-    bottom = min(h, int(h * y1))
-    crop = page_img.crop((0, top, w, bottom))
-    # Contraste suave para a pauta ficar legível no tablet.
-    crop = ImageOps.autocontrast(crop, cutoff=0.5)
-    buf = io.BytesIO()
-    crop.save(buf, 'JPEG', quality=72, optimize=True)
-    return 'data:image/jpeg;base64,' + base64.b64encode(buf.getvalue()).decode()
 
 
 def put_json(cur, chave, obj):
@@ -164,14 +270,8 @@ def put_json(cur, chave, obj):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--bok', required=True)
-    ap.add_argument('--pdf', required=True)
-    ap.add_argument('--mapa', required=True)
     ap.add_argument('--saida', required=True)
-    ap.add_argument('--dpi', type=int, default=140)
     args = ap.parse_args()
-
-    mapa = json.load(open(args.mapa, encoding='utf-8'))
-    mapa_hinos = mapa.get('hinos', {})
 
     con = sqlite3.connect(f'file:{args.bok}?mode=ro', uri=True)
     rows = {int(i): c for i, c in con.execute(
@@ -189,9 +289,9 @@ def main():
     cur.execute('CREATE TABLE EbAppMeta (chave TEXT, valor TEXT)')
     cur.execute('CREATE TABLE EbDados (chave TEXT, parte INTEGER, dados TEXT)')
     cur.execute('INSERT INTO Details VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                ('Harpa Cristã', 'Hinos 1–640 com letra e partitura, para uso pessoal no aparelho.',
+                ('Harpa Cristã', 'Hinos 1–640 com letra, para uso pessoal no aparelho.',
                  'HarpaCrista', 'Módulo de Aplicações gerado dos arquivos enviados pelo Fabio.',
-                 '1.0', '2026-12-19', '2026', 'Go Bible', 'Go Bible', 'pt', 0, 0))
+                 '1.2', '2026-12-19', '2026', 'Go Bible', 'Go Bible', 'pt', 0, 0))
     for chave, valor in [('tipo', 'aplicacao'), ('id', 'HarpaCrista'),
                          ('versao_esquema', '1'),
                          ('aplicacao_destino', 'Menu principal → Harpa Cristã')]:
@@ -199,73 +299,32 @@ def main():
 
     indice = []
     busca = {}
-    sem_partitura = []
-    com_partitura = []
-    page_cache = {}
-    with tempfile.TemporaryDirectory() as tmpdir:
-        for numero in range(1, 641):
-            if numero not in rows:
-                raise SystemExit(f'Hino {numero} ausente no .bok')
-            titulo, blocos, primeira = parse_hymn(numero, rows[numero])
-            partes = (mapa_hinos.get(str(numero)) or {}).get('partes') or []
-            imagens = []
-            paginas = []
-            for parte in partes:
-                pagina = int(parte['pagina'])
-                if pagina not in page_cache:
-                    page_cache[pagina] = render_page(args.pdf, pagina, args.dpi, tmpdir)
-                imagens.append({'dados': crop_part(page_cache[pagina],
-                                                   float(parte['y0']), float(parte['y1']))})
-                paginas.append(pagina)
-            tem = bool(imagens)
-            (com_partitura if tem else sem_partitura).append(numero)
-            indice.append({'n': numero, 'titulo': titulo, 'primeiraLinha': primeira,
-                           'temPartitura': tem})
-            texto = ' '.join(l for b in blocos for l in b['linhas'])
-            busca[str(numero)] = fold(f'{titulo} {texto}')
-            put_json(cur, f'letra-{numero:03d}',
-                     {'n': numero, 'titulo': titulo, 'blocos': blocos})
-            if tem:
-                put_json(cur, f'partitura-{numero:03d}',
-                         {'n': numero, 'imagens': imagens,
-                          'paginasPdf': ', '.join(str(p) for p in paginas)})
-            if numero % 80 == 0:
-                print(f'{numero}/640', flush=True)
+    for numero in range(1, 641):
+        if numero not in rows:
+            raise SystemExit(f'Hino {numero} ausente no .bok')
+        titulo, blocos, primeira = parse_hymn(numero, rows[numero])
+        indice.append({'n': numero, 'titulo': titulo, 'primeiraLinha': primeira})
+        texto = ' '.join(l for b in blocos for l in b['linhas'])
+        busca[str(numero)] = fold(f'{titulo} {texto}')
+        put_json(cur, f'letra-{numero:03d}',
+                 {'n': numero, 'titulo': titulo, 'blocos': blocos})
 
-    def resumo(nums):
-        if not nums:
-            return ''
-        faixas = []
-        start = prev = nums[0]
-        for n in nums[1:]:
-            if n == prev + 1:
-                prev = n
-            else:
-                faixas.append((start, prev))
-                start = prev = n
-        faixas.append((start, prev))
-        return ', '.join(f'{a}–{b}' if a != b else str(a) for a, b in faixas)
-
-    cobertura = {
-        'letras': '1–640',
-        'partituraResumo': resumo(com_partitura),
-        'semPartitura': sem_partitura,
-        'hinosComPartitura': len(com_partitura),
-        'hinosSemPartitura': len(sem_partitura)
-    }
+    cobertura = {'letras': '1–640'}
     put_json(cur, 'indice', {'hinos': indice, 'cobertura': cobertura})
     put_json(cur, 'busca', {'textos': busca})
     put_json(cur, 'manifesto', {
         'modulo': 'HarpaCrista',
-        'conteudo': 'Letra dos hinos 1–640 e imagens de partitura separadas por hino.',
+        'conteudo': 'Letra dos hinos 1–640 (coros repartidos conforme a '
+                    'marcação do arquivo original; assinatura do autor '
+                    'separada). Partituras removidas em 19/12/2026 por '
+                    'ordem do Fabio.',
         'cobertura': cobertura,
         'origem': 'Arquivos enviados pelo Fabio para uso pessoal no aparelho dele.',
-        'destino': 'Menu principal → Harpa Cristã (abas Letra, Cifras e Partitura).',
+        'destino': 'Menu principal → Harpa Cristã (Letra e Cifras).',
         'cifras': 'Lidas no tablet de HARPACRISTA-cifrada.bok.mybible (mysword/books), fora deste módulo.'
     })
     out.commit()
     out.close()
-    print(json.dumps(cobertura, ensure_ascii=False))
     print('saida', args.saida, os.path.getsize(args.saida))
 
 

@@ -82,84 +82,231 @@ export async function loadHarpaIndice() {
 /* Coros: normalização dos blocos da letra                              */
 /* ------------------------------------------------------------------ */
 
-// No arquivo original do Fabio (HARPA_CRISTA_710.bok) o coro vem em
-// CAIXA ALTA depois da 1.ª estrofe (ou sem número, quando a letra é
-// corrida) e a assinatura do autor são iniciais no fim ("P.L.M.").
-// A geração do módulo assumiu "1.ª estrofe = 4 linhas, resto até a
-// 2.ª = coro", o que errou em três padrões (relato de Fabio,
-// 19/12/2026 21:25, hinos 333/345/338; varredura nos 640):
-//  - hino sem coro com assinatura sozinha no fim: a assinatura virou
-//    "Coro" (23 hinos);
-//  - coro sem estrofe 2 depois (falta ou fora de ordem no original,
-//    ex.: 338 vem 1, coro, 4, 3): o coro engoliu as estrofes
-//    numeradas seguintes (21 hinos);
-//  - 1.ª estrofe com menos de 4 linhas e coro em caixa alta: o coro
-//    foi engolido pela estrofe e o hino ficou sem coro (ex.: 49, 498).
-// A normalização abaixo corrige os blocos na leitura — vale mesmo
-// com o módulo antigo já no tablet — sem inventar nem reordenar
-// linhas: só reparte onde o original marca (número, caixa alta,
-// assinatura, marcador "Coro N").
-const HARPA_ASSINATURA_RE = /^([A-ZÀ-Ú]\.\s*){2,}[.,]?$/;
-const HARPA_ESTROFE_NUM_RE = /^\d+\s*[.)]/;
+// No arquivo original do Fabio (HARPA_CRISTA_710.bok) o coro vem
+// marcado — corrida em CAIXA ALTA ou marcador "Coro N" — depois da
+// estrofe, e a assinatura do autor são iniciais no fim, solta ou
+// colada na última linha cantada, com ou sem ponto final
+// ("P.L.M.", "L.F", "K.", "J.Car", "***"). A geração antiga do
+// módulo assumiu "estrofe = 4 linhas, resto até a 2.ª = coro", o
+// que errou em quatro padrões (relatos do Fabio em 19/12/2026,
+// hinos 333/345/338 às 21:25 e 335 às 22:17; varredura nos 640):
+//  - coro inventado da segunda metade da estrofe (79 hinos: a
+//    estrofe tem 6–10 linhas, não 4);
+//  - assinatura sozinha virando "Coro" (7 hinos: 195, 233, 257,
+//    269, 320, 335, 482) e fecho de estrofe virando coro
+//    ("Amém." no 185, "bem\"." no 455);
+//  - coro engolindo as estrofes numeradas seguintes (9 hinos:
+//    85, 137, 139, 145, 156, 196, 294, 420, 506), inclusive nas
+//    variantes "2Por...", "20 que..." (= "2 O que...") e número
+//    sozinho numa linha;
+//  - assinatura em variante ("P.L.M", "F.V", "E.K. e E.C.") presa
+//    no fim da estrofe ou colada na última linha cantada.
+// O módulo regenerado (v1.2) já vem repartido pelo gerador; esta
+// normalização corrige também o módulo antigo já no tablet, sem
+// inventar nem reordenar linhas: só reparte onde o original
+// marca (número, caixa alta, assinatura, marcador "Coro N") e
+// devolve à estrofe o "coro" que completa o tamanho típico das
+// estrofes seguintes do mesmo hino.
+const HARPA_SIG_CORE = String.raw`(?:[A-ZÀ-Úl][a-zà-ú]{0,2}\.\s*){0,3}[A-ZÀ-Ú][a-zà-ú]{0,2}\.?`;
+const HARPA_ASSINATURA_RE = new RegExp(
+  String.raw`^(?:\*{3}|···|${HARPA_SIG_CORE}(?:\s*(?:e|/)\s*${HARPA_SIG_CORE})*)[.,]?\s*\.?$`);
+const HARPA_ASSINATURA_SUFIXO_RE = new RegExp(
+  String.raw`^(.+?)\s+(\*{3}|···|(?:[A-ZÀ-Ú][a-zà-ú]?\.\s*){1,3}[A-ZÀ-Ú][a-zà-ú]{0,2}\.?(?:\s*(?:e|/)\s*(?:[A-ZÀ-Ú][a-zà-ú]?\.\s*){1,3}[A-ZÀ-Ú][a-zà-ú]{0,2}\.?)*)$`);
 const HARPA_CORO_MARCADOR_RE = /^coro\s*\d*\s*[:.-]?$/i;
 
+function harpaEhAssinatura(linha) {
+  const t = String(linha || '').trim();
+  if (!t || t.length > 20) return false;
+  if (t === '***' || t === '···') return true;
+  if (!t.includes('.')) return false;
+  return HARPA_ASSINATURA_RE.test(t);
+}
+
+function harpaSepararAssinaturaSufixo(linha) {
+  const m = HARPA_ASSINATURA_SUFIXO_RE.exec(String(linha || '').trim());
+  if (!m) return null;
+  const letra = m[1].trim();
+  const assinatura = m[2].trim();
+  if (assinatura.length > 16 || letra.length < 8) return null;
+  if (assinatura !== '***' && assinatura !== '···' && !harpaEhAssinatura(assinatura)) return null;
+  return [letra, assinatura];
+}
+
 function harpaLinhaCaixaAlta(linha) {
-  const letras = String(linha || '').replace(/[^\p{L}]/gu, '');
-  if (letras.length < 4 || HARPA_ASSINATURA_RE.test(linha)) return false;
-  const altas = letras.replace(/[^\p{Lu}]/gu, '').length;
+  const letras = String(linha || '').replace(/[^A-Za-zÀ-Úà-ú]/g, '');
+  if (letras.length < 4 || harpaEhAssinatura(linha)) return false;
+  const altas = letras.replace(/[^A-ZÀ-Ú]/g, '').length;
   return altas / letras.length > 0.85;
+}
+
+// Número da estrofe se a linha abre estrofe numerada, senão 0.
+// Variantes do original: "2. ...", "2 ...", "2Por...", "2A ...",
+// número sozinho, "20 que..." (= "2 O que...").
+function harpaNumeroEstrofe(linha, esperado) {
+  const t = String(linha || '').trim();
+  if (/^\d{1,2}$/.test(t)) {
+    const n = Number(t);
+    return n >= 1 && n <= 12 ? n : 0;
+  }
+  if (esperado === 2 && /^20\s+[a-zà-ú]/.test(t)) return 2;
+  let m = /^(\d{1,2})\s*[.)]\s*\S/.exec(t);
+  if (m) {
+    const n = Number(m[1]);
+    return n >= 1 && n <= 12 ? n : 0;
+  }
+  m = /^(\d)\s+(?=[A-ZÀ-Ú"“])/.exec(t);
+  if (m) return Number(m[1]);
+  m = /^(\d)\s+\S/.exec(t);
+  if (m && Number(m[1]) === esperado) return esperado;
+  m = /^(\d)(?=[A-ZÀ-Ú])/.exec(t);
+  if (m && Number(m[1]) === esperado) return esperado;
+  return 0;
 }
 
 export function normalizeHarpaBlocos(blocos) {
   const entrada = Array.isArray(blocos) ? blocos : [];
-  const temCoro = entrada.some((b) => b && b.tipo === 'coro'
-    && !(b.linhas && b.linhas.length === 1 && HARPA_ASSINATURA_RE.test(b.linhas[0])));
-  const saida = [];
-  const empurrar = (tipo, linhas) => {
-    const limpas = (linhas || []).filter((l) => String(l || '').trim());
-    if (limpas.length) saida.push({ tipo, linhas: limpas });
-  };
+  // 1) assinatura: bloco só dela, última linha do bloco ou sufixo
+  //    da última linha do hino viram bloco "assinatura" no fim.
+  let assinatura = null;
+  const semAssinatura = [];
   entrada.forEach((bloco, idx) => {
-    const linhas = Array.isArray(bloco && bloco.linhas) ? bloco.linhas : [];
-    let tipo = (bloco && bloco.tipo) || 'estrofe';
-    // Assinatura sozinha nunca é coro nem estrofe.
-    if (linhas.length === 1 && HARPA_ASSINATURA_RE.test(linhas[0])) {
-      empurrar('assinatura', linhas);
+    let linhas = (Array.isArray(bloco && bloco.linhas) ? bloco.linhas : [])
+      .map((l) => String(l || '')).filter((l) => l.trim());
+    if (!linhas.length) return;
+    const ultimo = idx === entrada.length - 1;
+    if (linhas.length === 1 && harpaEhAssinatura(linhas[0])) {
+      assinatura = linhas[0].trim();
       return;
     }
-    let atual = [];
-    let atualTipo = tipo;
-    const fechar = () => { empurrar(atualTipo, atual); atual = []; };
-    linhas.forEach((linha, i) => {
-      const texto = String(linha || '');
-      if (HARPA_CORO_MARCADOR_RE.test(texto.trim())) {
-        fechar();
-        atualTipo = 'coro';
-        return; // marcador "Coro 1" do original não é linha cantada
+    if (harpaEhAssinatura(linhas[linhas.length - 1])) {
+      assinatura = linhas[linhas.length - 1].trim();
+      linhas = linhas.slice(0, -1);
+    } else if (ultimo) {
+      const split = harpaSepararAssinaturaSufixo(linhas[linhas.length - 1]);
+      if (split) {
+        linhas = linhas.slice(0, -1).concat(split[0]);
+        assinatura = split[1];
       }
-      if (i > 0 && HARPA_ESTROFE_NUM_RE.test(texto.trim())) {
-        // Estrofe numerada dentro de outro bloco (coro que engoliu):
-        // ela volta a ser estrofe, na ordem do original.
-        fechar();
-        atualTipo = 'estrofe';
-      } else if (idx === 0 && !temCoro && atualTipo === 'estrofe'
-        && harpaLinhaCaixaAlta(texto)
-        && linhas.slice(i).every((l) => harpaLinhaCaixaAlta(l)
-          || HARPA_ASSINATURA_RE.test(String(l || '')))) {
-        // Coro em caixa alta engolido pela 1.ª estrofe curta.
-        fechar();
-        atualTipo = 'coro';
-      }
-      if (HARPA_ASSINATURA_RE.test(texto.trim()) && i === linhas.length - 1 && atual.length) {
-        fechar();
-        empurrar('assinatura', [texto]);
-        atualTipo = tipo;
+    }
+    if (linhas.length) semAssinatura.push({ tipo: (bloco && bloco.tipo) || 'estrofe', linhas });
+  });
+
+  // 2) tamanho típico da estrofe: mediana das estrofes numeradas
+  //    a partir da 2.ª (a 1.ª pode vir com o coro colado).
+  const tamanhos = [];
+  let esperado = 1;
+  semAssinatura.forEach((bloco) => {
+    if (bloco.tipo !== 'estrofe') return;
+    const n = harpaNumeroEstrofe(bloco.linhas[0], esperado);
+    if (n) {
+      esperado = n + 1;
+      if (n >= 2) tamanhos.push(bloco.linhas.length);
+    }
+  });
+  tamanhos.sort((a, b) => a - b);
+  const tipico = tamanhos.length
+    ? tamanhos[Math.floor((tamanhos.length - 1) / 2)] : null;
+
+  // 3) repartir: estrofe numerada dentro de coro volta a ser
+  //    estrofe; "coro" que só completa a estrofe anterior até o
+  //    tamanho típico volta para ela; prefixo em caixa mista de
+  //    coro em caixa alta é o fim da estrofe anterior.
+  const saida = [];
+  const empurrar = (tipo, linhas, juntarAnterior = false) => {
+    const limpas = (linhas || []).filter((l) => String(l || '').trim());
+    if (!limpas.length) return;
+    const anterior = saida[saida.length - 1];
+    if ((juntarAnterior || tipo === 'coro') && anterior && anterior.tipo === tipo) {
+      anterior.linhas.push(...limpas);
+    } else {
+      saida.push({ tipo, linhas: limpas.slice() });
+    }
+  };
+  esperado = 1;
+  semAssinatura.forEach((bloco) => {
+    if (bloco.tipo !== 'coro') {
+      // estrofes numeradas engolidas num bloco só voltam a separar
+      const partes = [];
+      let atual = [];
+      partes.push(atual);
+      bloco.linhas.forEach((linha, i) => {
+        const n = harpaNumeroEstrofe(linha, esperado);
+        if (n && (i > 0 || atual.length)) {
+          atual = [];
+          partes.push(atual);
+        }
+        if (n) esperado = n + 1;
+        atual.push(linha);
+      });
+      partes.filter((p) => p.length).forEach((parte) => {
+        // coro em caixa alta engolido pela estrofe curta (49, 498)
+        const corte = parte.findIndex((l, i) => i > 0
+          && harpaLinhaCaixaAlta(l)
+          && parte.slice(i).length >= 2
+          && parte.slice(i).every((x) => harpaLinhaCaixaAlta(x)));
+        if (corte > 0 && !saida.some((b) => b.tipo === 'coro')) {
+          empurrar('estrofe', parte.slice(0, corte));
+          empurrar('coro', parte.slice(corte));
+        } else {
+          empurrar('estrofe', parte);
+        }
+      });
+      return;
+    }
+    // coro: separar estrofes numeradas engolidas
+    const partes = [];
+    let atual = { tipo: 'coro', linhas: [] };
+    partes.push(atual);
+    bloco.linhas.forEach((linha) => {
+      if (HARPA_CORO_MARCADOR_RE.test(linha.trim())) {
+        atual = { tipo: 'coro', linhas: [] };
+        partes.push(atual);
         return;
       }
-      atual.push(texto);
+      const n = harpaNumeroEstrofe(linha, esperado);
+      if (n && n >= 2) {
+        atual = { tipo: 'estrofe', linhas: [] };
+        partes.push(atual);
+        esperado = n + 1;
+      }
+      atual.linhas.push(linha);
     });
-    fechar();
+    partes.filter((p) => p.linhas.length).forEach((parte) => {
+      if (parte.tipo !== 'coro') {
+        empurrar('estrofe', parte.linhas);
+        return;
+      }
+      const anterior = saida[saida.length - 1];
+      const completaEstrofe = anterior && anterior.tipo === 'estrofe'
+        && tipico !== null
+        && anterior.linhas.length + parte.linhas.length === tipico;
+      const fechoDeEstrofe = parte.linhas.length === 1
+        && (/^amém\.?$/i.test(parte.linhas[0].trim())
+          || /^[a-zà-ú]/.test(parte.linhas[0].trim()));
+      if (completaEstrofe || (fechoDeEstrofe && anterior && anterior.tipo === 'estrofe')) {
+        empurrar('estrofe', parte.linhas, true);
+        return;
+      }
+      // prefixo em caixa mista antes da corrida em caixa alta é o
+      // fim da estrofe anterior, se completa o tamanho típico
+      const corte = parte.linhas.findIndex((l, i) => i > 0
+        && harpaLinhaCaixaAlta(l)
+        && parte.linhas.slice(0, i).every((x) => !harpaLinhaCaixaAlta(x))
+        && parte.linhas.slice(i).filter((x) => harpaLinhaCaixaAlta(x)).length >= 2);
+      if (corte > 0 && anterior && anterior.tipo === 'estrofe'
+        && tipico !== null
+        && anterior.linhas.length + corte === tipico
+        && !parte.linhas.slice(0, corte).some((l) => anterior.linhas
+          .some((a) => a.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()
+            === l.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()))) {
+        empurrar('estrofe', parte.linhas.slice(0, corte), true);
+        empurrar('coro', parte.linhas.slice(corte));
+        return;
+      }
+      empurrar('coro', parte.linhas);
+    });
   });
+  if (assinatura) saida.push({ tipo: 'assinatura', linhas: [assinatura] });
   return saida;
 }
 
