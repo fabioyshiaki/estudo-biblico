@@ -162,7 +162,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Backup somente em Configurações',
-        desc: 'Backup fica só em Configurações → Dados & Offline: Google Drive incremental com Biblioteca, Cadernos, Traduções, Preferências e todos os arquivos de EstudoBiblico/ e Documents/EstudoBiblico/, com contagem/tamanho antes, progresso e conferência; e o backup local .eblib da Biblioteca. Ficam fora a biblioteca do cartão, mysword/ e chaves de API.'
+        desc: 'Backup fica só em Configurações → Dados & Offline: Google Drive incremental com Biblioteca, Cadernos, Traduções, Preferências e os arquivos de EstudoBiblico/ e Documents/EstudoBiblico/, com contagem/tamanho antes, progresso e conferência; e o backup local .eblib da Biblioteca. Ficam fora a biblioteca do cartão, mysword/, os arquivos convertidos (Exportacoes/, PDFs_Separados/ e PDFs corrigidos gerados) e chaves de API.'
       }
     ]
   },

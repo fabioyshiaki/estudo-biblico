@@ -227,8 +227,10 @@ export function createReadingPrioDataTabs({
       .map((r) => `${r.id}: ${Number(r.fileCount || 0).toLocaleString('pt-BR')} arquivo(s), ${formatBytes(r.totalBytes)}`)
       .join(' · ');
     const excluded = Number(appFoldersPreview.excludedSecretCount || 0);
+    const converted = Number(appFoldersPreview.excludedConvertedCount || 0);
     const unreadable = Number(appFoldersPreview.unreadableCount || 0);
     return `${Number(appFoldersPreview.fileCount || 0).toLocaleString('pt-BR')} arquivo(s), ${formatBytes(appFoldersPreview.totalBytes)} (${roots}).`
+      + (converted ? ` ${converted.toLocaleString('pt-BR')} ${Number(converted)===1?'arquivo convertido fica':'arquivos convertidos ficam'} fora (${formatBytes(appFoldersPreview.excludedConvertedBytes)}).` : '')
       + (excluded ? ` ${excluded} ${Number(excluded)===1?'arquivo':'arquivos'} com nome de segredo/chave ficam fora.` : '')
       + (unreadable ? ` ${unreadable} item(ns) ilegível(is) não entram.` : '');
   }
@@ -452,7 +454,7 @@ export function createReadingPrioDataTabs({
         </div>
 
         <p class="row-sub" style="margin:5px 0 8px;">
-          Salva incrementalmente (envia só o que mudou) na pasta <strong>EstudoBiblicoDigital/</strong> usando escopo mínimo <code>drive.file</code>: Biblioteca v6 (.eblib), Cadernos, Traduções PT-BR, Preferências e <strong>todos os arquivos de EstudoBiblico/ e Documents/EstudoBiblico/</strong> (módulos, bancos, backups, PDFs gerados e dados salvos), com manifesto e conferência de cada arquivo. Ficam fora a biblioteca do cartão (ex.: gospel/), a pasta mysword/ e <strong>chaves de API, que nunca são enviadas</strong>.
+          Salva incrementalmente (envia só o que mudou) na pasta <strong>EstudoBiblicoDigital/</strong> usando escopo mínimo <code>drive.file</code>: Biblioteca v6 (.eblib), Cadernos, Traduções PT-BR, Preferências e <strong>os arquivos de EstudoBiblico/ e Documents/EstudoBiblico/</strong> (módulos, bancos, backups e dados salvos), com manifesto e conferência de cada arquivo. Ficam fora a biblioteca do cartão (ex.: gospel/), a pasta mysword/, <strong>os arquivos convertidos</strong> (pastas Exportacoes/ e PDFs_Separados/ e PDFs corrigidos gerados) e <strong>chaves de API, que nunca são enviadas</strong>.
         </p>
         <div class="browser-path" style="margin:0 0 9px;">
           <strong>Pastas do aplicativo:</strong> ${escapeHtml(appFoldersPreviewText())}

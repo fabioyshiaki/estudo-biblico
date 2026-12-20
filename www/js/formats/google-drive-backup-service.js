@@ -8,9 +8,11 @@
  *   memória da Mesa Exegética (`estudo_biblico_exegesis_mem_v3`) e anotações isoladas da Exegese
  *   (IndexedDB `estudo_biblico_exegesis_annotations_v1`: marcações 4 camadas, notas multi-âncora,
  *   estilos rápidos e edições isoladas da réplica)
- * - Todos os arquivos de EstudoBiblico/ e Documents/EstudoBiblico/ (módulos, bancos,
- *   backups, PDFs gerados e dados salvos), com manifesto, progresso e conferência
- * - Fora: biblioteca do cartão (ex.: gospel/), pasta mysword/, chaves de API
+ * - Os arquivos de EstudoBiblico/ e Documents/EstudoBiblico/ (módulos, bancos,
+ *   backups e dados salvos), com manifesto, progresso e conferência
+ * - Fora: biblioteca do cartão (ex.: gospel/), pasta mysword/, arquivos
+ *   convertidos (Exportacoes/, PDFs_Separados/ e PDFs corrigidos gerados;
+ *   pedido do Fabio em 20/12/2026), chaves de API
  *   (`estudo_biblico_gemini_ai_v1`), arquivos com nome de segredo, cache de OCR e logs
  */
 

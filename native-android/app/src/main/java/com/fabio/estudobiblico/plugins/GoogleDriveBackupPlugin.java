@@ -37,6 +37,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -51,9 +52,12 @@ import java.util.concurrent.Executors;
  * - OAuth 2.0 nativo com PKCE via navegador do sistema + callback loopback 127.0.0.1.
  * - Escopo mínimo `https://www.googleapis.com/auth/drive.file` (acessa apenas arquivos criados pelo app).
  * - Backup incremental por SHA-256 organizado em EstudoBiblicoDigital/{Biblioteca,Cadernos,Traducoes,Preferencias,ArquivosDoAplicativo}.
- * - ArquivosDoAplicativo espelha todos os arquivos de EstudoBiblico/ e Documents/EstudoBiblico/
- *   (módulos, bancos, backups, PDFs gerados e dados salvos), com manifesto e conferência.
- *   Fora: biblioteca do cartão (ex.: gospel/), pasta mysword/ e arquivos com nome de segredo/chave.
+ * - ArquivosDoAplicativo espelha os arquivos de EstudoBiblico/ e Documents/EstudoBiblico/
+ *   (módulos, bancos, backups e dados salvos), com manifesto e conferência.
+ *   Fora: biblioteca do cartão (ex.: gospel/), pasta mysword/, arquivos com nome de
+ *   segredo/chave e os arquivos convertidos (pedido do Fabio em 20/12/2026, são muitos):
+ *   pastas Exportacoes/ e PDFs_Separados/ e PDFs corrigidos gerados pelo aplicativo.
+ *   Nada é apagado do aparelho nem do Drive; só não entra no backup.
  * - Restauração segura com validação SQLite antes de substituir o catálogo local.
  */
 @CapacitorPlugin(name = "GoogleDriveBackup")
@@ -301,6 +305,8 @@ public class GoogleDriveBackupPlugin extends Plugin {
                 out.put("fileCount", scan.files.size());
                 out.put("totalBytes", scan.totalBytes);
                 out.put("excludedSecretCount", scan.excludedSecretCount);
+                out.put("excludedConvertedCount", scan.excludedConvertedCount);
+                out.put("excludedConvertedBytes", scan.excludedConvertedBytes);
                 out.put("unreadableCount", scan.unreadableCount);
                 JSArray roots = new JSArray();
                 for (AppRoot root : appRoots()) {
@@ -555,6 +561,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
     private static class AppScan {
         final List<AppFile> files = new ArrayList<>();
         long totalBytes = 0; int excludedSecretCount = 0; int unreadableCount = 0;
+        int excludedConvertedCount = 0; long excludedConvertedBytes = 0;
     }
 
     private List<AppRoot> appRoots() {
@@ -585,9 +592,14 @@ public class GoogleDriveBackupPlugin extends Plugin {
                     }
                     if (child.isDirectory()) { stack.add(child); continue; }
                     if (!child.isFile()) continue;
+                    String rel = root.dir.toPath().relativize(child.toPath()).toString().replace(File.separatorChar, '/');
+                    if (isConvertedOutput(rel, child.getName())) {
+                        scan.excludedConvertedCount++;
+                        scan.excludedConvertedBytes += child.length();
+                        continue;
+                    }
                     if (isSecretFileName(child.getName())) { scan.excludedSecretCount++; continue; }
                     if (!child.canRead()) { scan.unreadableCount++; continue; }
-                    String rel = root.dir.toPath().relativize(child.toPath()).toString().replace(File.separatorChar, '/');
                     AppFile item = new AppFile(root.id, rel, child);
                     scan.files.add(item);
                     scan.totalBytes += item.size;
@@ -596,6 +608,30 @@ public class GoogleDriveBackupPlugin extends Plugin {
         }
         scan.files.sort(Comparator.comparing(AppFile::key));
         return scan;
+    }
+
+    // Arquivos convertidos ficam fora do backup (Fabio, 20/12/2026: são muitos).
+    // Saídas de conversão conhecidas: Exportacoes/ (EPUB->PDF, tradutor de
+    // documentos e exportações) e PDFs_Separados/ (PDFs corrigidos do
+    // Organizador), nas duas raízes; e, em qualquer pasta, o PDF corrigido
+    // gerado pelo aplicativo, reconhecido pelo sufixo. A pasta da Biblioteca
+    // (Modulos/Biblioteca) NÃO é excluída: nela o convertido não se distingue
+    // do livro, e excluir a pasta tiraria os livros do backup.
+    private static boolean isConvertedOutput(String relativePath, String fileName) {
+        String rel = normalizeForCompare(relativePath);
+        int slash = rel.indexOf('/');
+        String firstSegment = slash >= 0 ? rel.substring(0, slash) : "";
+        if ("exportacoes".equals(firstSegment) || "pdfs_separados".equals(firstSegment)) return true;
+        String n = normalizeForCompare(fileName);
+        if (!n.endsWith(".pdf")) return false;
+        return n.contains("(paginas separadas)") || n.contains("(corrigido e separado)")
+            || n.contains("(texto vertical corrigido)") || n.contains("(corrigido por ia)")
+            || n.contains("(ocr ia)") || n.contains("(ocr local)");
+    }
+
+    private static String normalizeForCompare(String value) {
+        String s = Normalizer.normalize(value == null ? "" : value, Normalizer.Form.NFD);
+        return s.replaceAll("\\p{M}+", "").toLowerCase(Locale.ROOT).trim();
     }
 
     private static boolean isSecretFileName(String name) {
@@ -666,8 +702,10 @@ public class GoogleDriveBackupPlugin extends Plugin {
         manifest.put("fileCount", scan.files.size());
         manifest.put("totalBytes", scan.totalBytes);
         manifest.put("excludedSecretCount", scan.excludedSecretCount);
+        manifest.put("excludedConvertedCount", scan.excludedConvertedCount);
+        manifest.put("excludedConvertedBytes", scan.excludedConvertedBytes);
         manifest.put("unreadableCount", scan.unreadableCount);
-        manifest.put("excluded", "Biblioteca do cartão (ex.: gospel/), pasta mysword/, chaves de API e arquivos com nome de segredo ficam fora.");
+        manifest.put("excluded", "Biblioteca do cartão (ex.: gospel/), pasta mysword/, chaves de API, arquivos com nome de segredo e arquivos convertidos (Exportacoes/, PDFs_Separados/ e PDFs corrigidos gerados) ficam fora.");
         manifest.put("files", manifestFiles);
         byte[] manifestBytes = manifest.toString().getBytes(StandardCharsets.UTF_8);
         upsertDriveFile(token, FILE_APP_MANIFEST, "application/json", appFolderId, manifestBytes);
@@ -680,6 +718,8 @@ public class GoogleDriveBackupPlugin extends Plugin {
         out.put("skippedCount", skipped);
         out.put("verifiedCount", verified);
         out.put("excludedSecretCount", scan.excludedSecretCount);
+        out.put("excludedConvertedCount", scan.excludedConvertedCount);
+        out.put("excludedConvertedBytes", scan.excludedConvertedBytes);
         out.put("unreadableCount", scan.unreadableCount);
         return out;
     }
