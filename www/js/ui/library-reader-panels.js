@@ -297,7 +297,7 @@ export function renderReaderTocDrawer({
         ${isPdf && !items.length && typeof onSyncPdfOutline === 'function' ? `
           <div class="lib-study-form">
             <div style="font-size:12.5px;color:var(--text-muted);line-height:1.45;">
-              Nenhum sumário salvo para este PDF ainda. Você pode ler o sumário embutido do arquivo, adicionar divisões manualmente acima ou enviar o livro ao <strong>Notebook</strong> para extrair o sumário completo pela IA.
+              Nenhum sumário salvo para este PDF ainda. Você pode ler o sumário embutido do arquivo, adicionar divisões manualmente acima.
             </div>
             <div>
               <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-toc-sync-pdf">

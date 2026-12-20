@@ -24,7 +24,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     'Etiquetas de origem da catalogação (`IA`, `Humano`, `Pendente`) devem aparecer SOMENTE dentro da janela do Organizador (`library-ai-organizer.js`), nunca na estante principal (`library-modal.js`).',
     'No leitor da Biblioteca (`library-reader-view.js`), Capítulos/Sumário (`library_book_toc`) e Marcações (`library_book_bookmarks`) são SEMPRE painéis separados com botões adjacentes próprios, tanto em PDF quanto em EPUB.',
     'O título da área da Biblioteca deve ser exibido sempre apenas como "Biblioteca" (sem "(PDF & EPUB)" ou "PDF/EPUB").',
-    'O título da área de inteligência artificial (`gemini_ai`) deve ser exibido sempre apenas como "IA" (substituindo o antigo "IA Gemini"), reunindo as abas internas "Chat" e "Notebook".',
+    'O título da área de inteligência artificial (`gemini_ai`) deve ser exibido sempre apenas como "IA" (substituindo o antigo "IA Gemini"), reunindo a aba interna "Chat" (Notebook removido por ordem do Fabio em 19/12/2026, sem apagar cadernos salvos; não reintroduzir sem ele pedir).',
     'NUNCA expor ou incluir nenhuma chave de API (`proApiKey`, `freeApiKey`, `apiKey`) em relatórios copiados, logs, backups do Google Drive (`SAFE_LOCALSTORAGE_KEYS` exclui `estudo_biblico_gemini_ai_v1`) ou mensagens de diagnóstico — mascarar sempre.',
     'No Backup do Google Drive (`GoogleDriveBackupPlugin.java`), usar exclusivamente escopo mínimo `https://www.googleapis.com/auth/drive.file` com OAuth 2.0 PKCE no navegador do sistema (nunca WebView) e validar integridade SQLite antes de substituir o banco local na restauração.',
     'TODO arquivo .js em www/js/ e .mjs em scripts/ precisa passar em `node --check` (etapa 2.5 obrigatória do workflow build-android-apk.yml).',
@@ -295,39 +295,6 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     ]
   },
 
-  aiNotebookArchitectureV2: {
-    approach: 'Opção C (Híbrida v2.2): Notebook nativo integrado ao acervo local via Dual-Instance Gemini API + OCR off-line + leitura integral com blocos otimizados, checkpoint atômico retomável e blindagem HTTP 503/high demand + atalho externo seguro para o Gemini Notebook oficial.',
-    mountPoint: 'Aba "Notebook" em www/js/ui/gemini-studio-modal.js (activeView = "notebook" -> #ai-notebook-mount -> mountGeminiNotebookView).',
-    modularSplit: [
-      'gemini-notebook-store.js (persistência IndexedDB + backup .json/.md)',
-      'gemini-notebook-job-store.js (IndexedDB dedicado estudo_biblico_ai_book_jobs_v1 para checkpoints de leitura integral, isolado do backup do Google Drive)',
-      'gemini-notebook-book-helpers.js (constantes, prompts, divisão de blocos, parser JSON e detector de erros retentáveis 408/429/500/502/503/504 e high demand)',
-      'gemini-notebook-engine.js (chat ancorado, 9 presets, importação off-line de PDF com 0 tokens + fallback visão)',
-      'gemini-notebook-book-pipeline.js (leitura integral otimizada com passagem única ou Map-Reduce calibrado, 3 retentativas reais + retryAfterSec, checkpoint atômico, gravação direta no caderno e alimentação da Biblioteca v6)',
-      'gemini-notebook-studio-v2.js (4 novos presets + citações clicáveis + player TTS 2 vozes)',
-      'gemini-notebook-studio-view.js (sub-aba Estúdio & Notas com player TTS integrado)',
-      'gemini-notebook-dialogs.js (diálogos de caderno e importadores com busca sem perda de foco/teclado, Trecho Rápido, Livro Inteiro e detecção de checkpoint)',
-      'gemini-notebook-view.js (orquestrador enxuto com card ao vivo + retomada de checkpoints na aba Fontes e Chat ancorado)'
-    ],
-    bookPipelineResilienceV22: {
-      singlePassMaxChars: { free: 85000, pro: 125000 },
-      mapBlockTargetChars: { free: 75000, pro: 110000 },
-      maxOutputTokens: 4096,
-      maxAttemptsPerStep: 4,
-      retryDelaysMs: [15000, 30000, 50000],
-      retryableErrors: 'HTTP 408/429/500/502/503/504, NETWORK_ERROR, UNAVAILABLE, high demand, spikes in demand, overloaded, try again later; respeita err.retryAfterSec; nunca repete HTTP 400/401/402/403/404.',
-      checkpointStore: 'IndexedDB estudo_biblico_ai_book_jobs_v1 (store "book_jobs", retenção 7 dias) salvo após extração/OCR e após cada parte Map concluída; isolado de estudo_biblico_ai_notebooks_v1 para nunca inflar cadernos_notebook.json no Drive.',
-      directPersistence: 'Quando `notebookId` é informado, grava a fonte diretamente no caderno ao finalizar e dispara evento `eb-notebook-source-added`.'
-    },
-    studioPresets: [
-      'briefing (Resumo Executivo)', 'study_guide (Guia de Estudo)', 'faq (FAQ)',
-      'timeline (Linha do Tempo / Estrutura)', 'cross_compare (Comparar Fontes)',
-      'mindmap (Mapa Mental)', 'flashcards (Flashcards de Revisão)',
-      'quiz (Quiz de Fixação)', 'podcast_script (Podcast 2 Vozes TTS)'
-    ],
-    clickableCitations: 'Regex [Fonte N] e [Fonte N, pág. X] convertidos em botões .nb-cite-chip que abrem openViewSourceDialog focado próximo à página citada.',
-    libraryV6FeedbackLoop: 'processFullBookForNotebookAndLibrary grava automaticamente Sumário completo (library_book_toc), Metadados Enriquecidos + FTS (library_book_enrichment) e Destaques IA (library_book_bookmarks kind="ai_highlight"), mantendo Pessoal intocado.'
-  },
 
   libraryArchitectureV6: {
     dbName: 'estudo_biblico_library.db',
@@ -595,7 +562,6 @@ export function formatAiBlueprintReport({ section = 'all' } = {}) {
     JSON.stringify(bp.nativeBackgroundServiceV1, null, 2),
     '',
     '--- NOTEBOOK v2.2 (BLOCOS OTIMIZADOS, CHECKPOINTS, BLINDAGEM 503, 9 GERADORES, TTS 2 VOZES E CITAÇÕES) ---',
-    JSON.stringify(bp.aiNotebookArchitectureV2, null, 2),
     '',
     '--- BIBLIOTECA v6 (SUMÁRIO, MARCAÇÕES E ENRIQUECIMENTO FTS) ---',
     JSON.stringify(bp.libraryArchitectureV6, null, 2),

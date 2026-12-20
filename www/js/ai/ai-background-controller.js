@@ -153,7 +153,7 @@ function initStorageStateOnce() {
   if (inflight && typeof inflight === 'object' && !activeTask) {
     const isNotebookBook = inflight.kind === 'notebook_full_book';
     const detail = isNotebookBook
-      ? 'O Android encerrou ou recarregou o WebView enquanto a leitura rodava em 2º plano. Abra IA → Notebook → Fontes para retomar do checkpoint salvo.'
+      ? 'O Android encerrou ou recarregou o WebView enquanto a leitura rodava em 2º plano. O checkpoint salvo foi mantido no aparelho.'
       : 'O Android encerrou ou recarregou o WebView enquanto a tarefa rodava em 2º plano. Confira em Bateria do Android se o app está como "Sem restrições".';
 
     console.warn('[AiBackgroundController] Tarefa interrompida por recarga do WebView em 2º plano:', {

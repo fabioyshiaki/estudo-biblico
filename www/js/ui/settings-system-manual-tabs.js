@@ -519,7 +519,7 @@ export function createSystemManualTabs({
       'Navegação': 'Barra superior e menu principal',
       'Leitura': 'Bíblias, comentários, dicionários, biblioteca',
       'Ferramentas': 'Estúdio Visual, pesquisa',
-      'Inteligência Artificial': 'Chat, Notebook, segundo plano',
+      'Inteligência Artificial': 'Chat e segundo plano',
       'Sistema': 'Configurações, todas as abas'
     };
     const categories = MANUAL_CATEGORIES.filter((c) => c !== 'Todas');

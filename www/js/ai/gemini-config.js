@@ -62,7 +62,7 @@ export const INSTANCE_PRIORITY_MODES = Object.freeze([
   {
     id: 'smart_economy',
     label: 'Economia inteligente (Free leves / Pro pesadas)',
-    desc: 'Aproveita a cota diária da Free Tier para chat leve, traduções, lote e segundo plano, reservando os US$ 10 Pro para tarefas pesadas interativas, Notebook e áudio.'
+    desc: 'Aproveita a cota diária da Free Tier para chat leve, traduções, lote e segundo plano, reservando os US$ 10 Pro para tarefas pesadas interativas e áudio.'
   },
   {
     id: 'pro_only',
@@ -419,7 +419,7 @@ export function resolveExecutionInstanceOrder({ taskKind = 'interactive', forceI
     preferred = ['free'];
   } else if (cfg.instancePriority === 'smart_economy') {
     // Economia inteligente: lote/segundo plano/leves/interativas comuns
-    // na Free; pesadas interativas, Notebook e áudio na Pro.
+    // na Free; pesadas interativas e áudio na Pro.
     const isHeavy = ['heavy', 'notebook_rag', 'tts'].includes(taskKind);
     const isLightOrBatch = ['light', 'interactive', 'batch', 'background'].includes(taskKind);
     preferred = isHeavy && !isLightOrBatch ? ['pro', 'free'] : ['free', 'pro'];

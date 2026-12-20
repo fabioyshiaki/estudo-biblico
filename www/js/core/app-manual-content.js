@@ -26,7 +26,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Botão Estrela da IA (Assistente Global + Monitor Pulsante + Notificação Android)',
-        desc: 'Disponível na barra superior e no cabeçalho de Configurações e modais. Em repouso abre o Assistente IA global (Tradutor → PT-BR, Ajuda contextual e Manutenção). Quando há uma tarefa rodando em segundo plano (Organizador IA, Auditoria/OCR off-line de PDF, Corretor de Orientação/Duplas ou Leitura Integral de Livro no Notebook), a estrela pulsa e brilha (dourado na Instância Pro, verde na Free Tier, pulso lento em espera de cota/RPM ou ponto âmbar quando pausada) e uma notificação persistente do Android mantém o processo ativo mesmo com a tela apagada, permitindo Pausar, Retomar ou Parar tanto pela estrela quanto pela barra de notificações. Se ocorrer uma falha ou recarga do WebView em segundo plano, a estrela exibe um ponto vermelho discreto e o primeiro toque mostra o motivo exato antes de abrir o Assistente IA.'
+        desc: 'Disponível na barra superior e no cabeçalho de Configurações e modais. Em repouso abre o Assistente IA global (Tradutor → PT-BR, Ajuda contextual e Manutenção). Quando há uma tarefa rodando em segundo plano (Organizador IA, Auditoria/OCR off-line de PDF, Corretor de Orientação/Duplas), a estrela pulsa e brilha (dourado na Instância Pro, verde na Free Tier, pulso lento em espera de cota/RPM ou ponto âmbar quando pausada) e uma notificação persistente do Android mantém o processo ativo mesmo com a tela apagada, permitindo Pausar, Retomar ou Parar tanto pela estrela quanto pela barra de notificações. Se ocorrer uma falha ou recarga do WebView em segundo plano, a estrela exibe um ponto vermelho discreto e o primeiro toque mostra o motivo exato antes de abrir o Assistente IA.'
       },
       {
         name: 'Menu de Três Pontos (⋮)',
@@ -146,7 +146,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Dois Painéis Separados no Leitor: Capítulos / Sumário e Marcações (v6)',
-        desc: 'Tanto em PDF quanto em EPUB, a barra do leitor traz botões adjacentes independentes: (1) Capítulos / Sumário — sincroniza automaticamente o sumário embutido do PDF (Outline) ou do EPUB, recebe também sumários gerados pela Leitura Integral do Notebook, destaca o capítulo atual e permite adicionar/remover divisões manualmente; (2) Marcações — painel separado para marcar páginas ou capítulos com cores (Estudo, Sermão, Dúvida, Citação), escrever anotações pessoais e saltar direto ao trecho marcado.'
+        desc: 'Tanto em PDF quanto em EPUB, a barra do leitor traz botões adjacentes independentes: (1) Capítulos / Sumário — sincroniza automaticamente o sumário embutido do PDF (Outline) ou do EPUB, destaca o capítulo atual e permite adicionar/remover divisões manualmente; (2) Marcações — painel separado para marcar páginas ou capítulos com cores (Estudo, Sermão, Dúvida, Citação), escrever anotações pessoais e saltar direto ao trecho marcado.'
       },
       {
         name: 'Menu Suspenso de Navegação e Classificação Pessoal Protegida',
@@ -376,9 +376,9 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
   },
   {
     id: 'gemini_studio',
-    title: '13. IA (Chat de Pesquisa, Notebook v2.2 e Duas Instâncias)',
+    title: '13. IA (Chat de Pesquisa e Duas Instâncias)',
     category: 'Inteligência Artificial',
-    summary: 'Central de inteligência artificial com arquitetura de duas instâncias simultâneas (Instância Pro com créditos GCP/Prepay + Instância Free Tier com failover automático), reunindo o Chat de pesquisa bíblica profunda (14 ferramentas) e o Notebook v2.2 com checkpoints retomáveis e blindagem contra sobrecarga.',
+    summary: 'Central de inteligência artificial com arquitetura de duas instâncias simultâneas (Instância Pro com créditos GCP/Prepay + Instância Free Tier com failover automático), reunindo o Chat de pesquisa bíblica profunda (14 ferramentas).',
     items: [
       {
         name: 'Duas Instâncias Simultâneas (Pro + Free Tier com Failover Automático)',
@@ -392,14 +392,6 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
         name: 'Chat de Pesquisa (3 Modos e 14 Ferramentas — incl. Indicação de Livros da Biblioteca)',
         desc: 'Alterna entre Pesquisa (análise exegética autônoma consultando suas fontes em paralelo), Socrático (tutor indutivo que conduz por perguntas antes de liberar os comentários) e Documentário (roteiro histórico-geográfico integrando mapa, fotos aéreas de 1925 e cronologia mundial). Lê literalmente suas Bíblias (com Strong), Comentários, Dicionários, Pessoas, Cronologia, Referências Cruzadas, Estúdio Visual, Profecias Payne, Mapas/GPS, Fotos Aéreas 1925, Wikipedia aberta e consulta a sua Biblioteca local enriquecida (FTS, tags, escopo bíblico, profundidade, tradição e sumário) para indicar obras e capítulos exatos que você já possui no aparelho.'
       },
-      {
-        name: 'Notebook v2.2 — Importação Off-line, Blocos Otimizados, Checkpoint e Blindagem 503',
-        desc: 'Cria múltiplos cadernos temáticos em IndexedDB com exportação .md; backup fica em Configurações → Dados & Offline. Importa fontes em modo somente leitura de Texto/.txt/.md, Bíblia, Comentários, Dicionários e livros da Biblioteca em dois modos: (1) Trecho rápido (PDF extraído off-line via PdfBox + ML Kit OCR com 0 tokens ou capítulos EPUB); (2) Livro Inteiro — usa passagem única direta para obras compactas e blocos maiores calibrados (Free Tier e Pro) para obras longas, com até 3 retentativas automáticas em oscilações de rede, limite 429 ou sobrecarga do servidor (HTTP 503 / high demand), checkpoint atômico salvo no aparelho após o OCR e após cada parte, acompanhamento ao vivo na aba Fontes e gravação direta da fonte no caderno ao finalizar (além de alimentar Sumário, Metadados Enriquecidos FTS e Destaques IA na Biblioteca v6 sem tocar na classificação Pessoal). Se o Android encerrar o app ou você interromper no meio, basta tocar em "Retomar de onde parou" na aba Fontes sem refazer OCR nem perder as partes já concluídas.'
-      },
-      {
-        name: 'Notebook v2 — Citações Clicáveis, 9 Geradores do Estúdio e Podcast 2 Vozes (TTS)',
-        desc: 'Todas as citações [Fonte N] e [Fonte N, pág. X] no Chat e nas Notas são botões clicáveis que abrem o texto original da fonte focado na página citada. O Estúdio traz 9 geradores em 1 toque: Resumo Executivo, Guia de Estudo, FAQ, Linha do Tempo/Estrutura, Comparar Fontes, Mapa Mental, Flashcards de Revisão, Quiz com Gabarito e Roteiro de Podcast 2 Vozes, com reprodutor de áudio TTS local em 2 vozes (Play, Pausar, Retomar, Parar e controle de velocidade). Mantém também o botão "Gemini Notebook ↗" para o serviço externo oficial.'
-      }
     ]
   },
   {
@@ -410,7 +402,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     items: [
       {
         name: 'Estrela Pulsante, Tela Desligada (Foreground Service), Notificação e Detecção de Recarga',
-        desc: 'Sempre que houver tarefa rodando em segundo plano (Organizador IA da Biblioteca, Auditoria/OCR off-line de PDFs, Corretor de Orientação/Duplas ou Leitura Integral de Livro no Notebook), a estrela na barra superior pulsa com brilho (dourado = Pro, verde = Free) ou exibe ponto âmbar quando pausada, e o Android exibe uma notificação persistente com barra de progresso mantendo o processo ativo mesmo com a tela apagada ou em outro aplicativo. Ao tocar em Pausar (na estrela ou na notificação), o aplicativo libera CPU e WakeLock imediatamente para poupar bateria até você tocar em Retomar. Caso ocorra falha de rede ou o Android recarregue o WebView em segundo plano, o controlador registra o motivo nos logs, guarda o resumo da última execução e exibe um ponto vermelho na estrela para avisar no retorno. Para tarefas longas em segundo plano, recomenda-se deixar o app em Configurações do Android → Apps → Go Bible → Bateria → Sem restrições.'
+        desc: 'Sempre que houver tarefa rodando em segundo plano (Organizador IA da Biblioteca, Auditoria/OCR off-line de PDFs, Corretor de Orientação/Duplas), a estrela na barra superior pulsa com brilho (dourado = Pro, verde = Free) ou exibe ponto âmbar quando pausada, e o Android exibe uma notificação persistente com barra de progresso mantendo o processo ativo mesmo com a tela apagada ou em outro aplicativo. Ao tocar em Pausar (na estrela ou na notificação), o aplicativo libera CPU e WakeLock imediatamente para poupar bateria até você tocar em Retomar. Caso ocorra falha de rede ou o Android recarregue o WebView em segundo plano, o controlador registra o motivo nos logs, guarda o resumo da última execução e exibe um ponto vermelho na estrela para avisar no retorno. Para tarefas longas em segundo plano, recomenda-se deixar o app em Configurações do Android → Apps → Go Bible → Bateria → Sem restrições.'
       },
       {
         name: 'Aba Traduzir (→ Português do Brasil)',
@@ -474,7 +466,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Aba Dados & Offline (incl. Backup Incremental no Google Drive)',
-        desc: 'Conecta sua conta Google via OAuth 2.0 (escopo mínimo drive.file) para backup incremental por hash SHA-256 na pasta EstudoBiblicoDigital/ cobrindo Biblioteca v6 (.eblib), Cadernos do Notebook, Traduções PT-BR, Preferências, notas, estudos do Editor de Texto, pranchas da Lousa e demais dados autorais — nunca enviando chaves de API nem o cache local de OCR. Também mostra o espaço usado por pacotes geográficos e fotos aéreas de 1925 em cache offline, limpa históricos da Pesquisa Unificada e restaura a memória de telas.'
+        desc: 'Conecta sua conta Google via OAuth 2.0 (escopo mínimo drive.file) para backup incremental por hash SHA-256 na pasta EstudoBiblicoDigital/ cobrindo Biblioteca v6 (.eblib), Traduções PT-BR, Preferências, notas, estudos do Editor de Texto, pranchas da Lousa e demais dados autorais — nunca enviando chaves de API nem o cache local de OCR. Também mostra o espaço usado por pacotes geográficos e fotos aéreas de 1925 em cache offline, limpa históricos da Pesquisa Unificada e restaura a memória de telas.'
       },
       {
         name: 'Aba Sistema',

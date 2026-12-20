@@ -144,15 +144,14 @@ const SCREEN_GUIDE_MAP = Object.freeze({
     ]
   },
   gemini_ai: {
-    name: 'IA (Chat e Notebook)',
-    whatItDoes: 'Central de inteligência artificial gratuita com duas abas principais: Chat de pesquisa bíblica conectado aos bancos locais offline e Notebook para criar cadernos ancorados em fontes do acervo com citações [Fonte N].',
+    name: 'IA (Chat)',
+    whatItDoes: 'Central de inteligência artificial gratuita com Chat de pesquisa bíblica conectado aos bancos locais offline.',
     offers: [
       'Aba Chat: três modos de estudo (Pesquisa, Socrático e Documentário), motor gratuito (Auto, Forte, Médio, Simples), voz, imagem, histórico salvo, exportação .md e 10 atalhos prontos.',
-      'Aba Notebook: cadernos locais (IndexedDB) com importação somente leitura de Texto/.txt/.md, Bíblia, Comentários, Dicionários e Biblioteca (PDF/EPUB), chat ancorado [Fonte N], 5 geradores no Estúdio & Notas e botão "Gemini Notebook ↗".'
     ],
     aiCanDeliver: [
-      'Explicar a diferença entre a aba Chat (pesquisa livre com 13 ferramentas) e a aba Notebook (respostas estritamente presas às fontes marcadas do caderno).',
-      'Ajudar a montar cadernos eficientes e formular prompts melhores para extrair o máximo do seu acervo local.'
+      'Explicar como usar o Chat de pesquisa livre com as ferramentas locais.',
+      'Ajudar a formular prompts melhores para extrair o máximo do seu acervo local.'
     ]
   },
   xrefs: {

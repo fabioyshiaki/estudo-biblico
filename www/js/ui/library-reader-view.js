@@ -1779,7 +1779,7 @@ export function mountLibraryReader({
           dbTocItems = Array.isArray(items) ? items : [];
           onToast(dbTocItems.length
             ? `Sumário nativo carregado (${dbTocItems.length} itens).`
-            : 'Este PDF não possui sumário embutido. Use "+ Cap." ou o Notebook IA.');
+            : 'Este PDF não possui sumário embutido. Use "+ Cap.".');
           syncNavControls();
           renderDrawer();
         } : null,

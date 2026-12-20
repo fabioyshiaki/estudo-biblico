@@ -31,7 +31,6 @@ import {
 import { escapeHtml, ensureVisualStudioStyles } from './visual-studio-renderers.js';
 import { closeFeatureHelpPopup } from './feature-help-popover.js';
 import { registerMenuCloser } from './menu-coordinator.js';
-import { mountGeminiNotebookView } from './gemini-notebook-view.js';
 import {
   MOTOR_BUTTONS,
   MODE_BUTTONS,
@@ -522,7 +521,7 @@ export function openGeminiStudioModal({
   }
   lastActiveSessionId = orchestrator.session.id;
 
-  const validViews = ['chat', 'notebook', 'settings', 'history'];
+  const validViews = ['chat', 'settings', 'history'];
   let activeView = 'chat';
   if (initialPrompt || initialMode) {
     activeView = 'chat';
@@ -532,9 +531,7 @@ export function openGeminiStudioModal({
     activeView = savedMem.view;
   }
 
-  let primarySection = activeView === 'notebook'
-    ? 'notebook'
-    : ((savedMem && savedMem.primarySection === 'notebook' && activeView !== 'chat') ? 'notebook' : 'chat');
+  const primarySection = 'chat';
 
   let pendingRestoreScroll = (savedMem && activeView === 'chat') ? (Number(savedMem.scrollTop) || 0) : 0;
 
@@ -546,7 +543,6 @@ export function openGeminiStudioModal({
   let activeAbort = null;
   let voiceListening = false;
   let recognitionRef = null;
-  let notebookHandle = null;
   let activeTopMenu = '';
   let destroyed = false;
 
@@ -569,13 +565,6 @@ export function openGeminiStudioModal({
   const notify = (msg) => {
     if (typeof onToast === 'function' && msg) onToast(msg);
   };
-
-  function unmountNotebook() {
-    if (notebookHandle) {
-      try { notebookHandle.destroy(); } catch (err) { /* noop */ }
-      notebookHandle = null;
-    }
-  }
 
   function openAppGeminiSettings() {
     if (typeof onOpenSettings === 'function') {
@@ -609,17 +598,12 @@ export function openGeminiStudioModal({
     const curMotor = MOTOR_BUTTONS.find((m) => m.id === cfg.routingMode) || MOTOR_BUTTONS[0];
     if (activeView === 'settings') return 'Configurações da IA';
     if (activeView === 'history') return 'Estudos Salvos';
-    if (primarySection === 'notebook') {
-      return `Cadernos • ${curMotor.label}`;
-    }
     const curMode = MODE_BUTTONS.find((md) => md.id === orchestrator.session.studyMode) || MODE_BUTTONS[0];
     return `${curMode.label} • ${curMotor.label}`;
   }
 
-  function switchPrimarySection(nextSec) {
-    const target = nextSec === 'notebook' ? 'notebook' : 'chat';
-    primarySection = target;
-    activeView = target;
+  function switchPrimarySection() {
+    activeView = 'chat';
     persistAiWorkspaceState();
     render();
   }
@@ -629,7 +613,6 @@ export function openGeminiStudioModal({
     orchestrator = createGeminiOrchestratorSession(null);
     lastActiveSessionId = orchestrator.session.id;
     errorBanner = '';
-    primarySection = 'chat';
     activeView = 'chat';
     persistAiWorkspaceState({ scrollTop: 0 });
     render();
@@ -681,24 +664,6 @@ export function openGeminiStudioModal({
         render();
       },
       onExportMd: exportCurrentChatMarkdown,
-      onNotebookTop: () => {
-        if (activeView !== 'notebook') {
-          activeView = 'notebook';
-          persistAiWorkspaceState();
-          render();
-          return;
-        }
-        const nbMount = shellRootEl && shellRootEl.querySelector('#ai-notebook-mount');
-        if (nbMount) {
-          nbMount.scrollTop = 0;
-          nbMount.querySelectorAll('*').forEach((el) => { if (el.scrollTop > 0) el.scrollTop = 0; });
-        }
-      },
-      onNotebookReload: () => {
-        activeView = 'notebook';
-        persistAiWorkspaceState();
-        render();
-      },
       onToggleConfig: (patch) => {
         updateGeminiConfig(patch);
         if (activeView === 'settings') render();
@@ -747,16 +712,14 @@ export function openGeminiStudioModal({
       cfg.routingMode !== 'auto';
 
     setWorkspaceTopbarConfig('gemini_ai', {
-      primaryLabel: primarySection === 'notebook' ? 'Notebook' : 'Chat',
-      primaryTitle: 'Escolher entre Chat e Notebook',
+      primaryLabel: 'Chat',
+      primaryTitle: 'Chat da IA',
       primaryHasCaret: true,
       primaryActive: activeTopMenu === 'section',
       onPrimaryClick: toggleSectionDropdown,
       showPrevNext: false,
       secondaryLabel: getSecondaryBoxLabel(),
-      secondaryTitle: primarySection === 'notebook'
-        ? 'Controles do Notebook, Motor e Configurações internas da IA'
-        : 'Motor, Modo de Estudo, Sessão e Configurações internas da IA',
+      secondaryTitle: 'Motor, Modo de Estudo, Sessão e Configurações internas da IA',
       secondaryActive: activeTopMenu === 'controls' || activeView === 'settings' || activeView === 'history',
       secondaryHasDot: hasCustom,
       onSecondaryClick: toggleControlsDropdown,
@@ -788,7 +751,6 @@ export function openGeminiStudioModal({
     persistAiWorkspaceState();
     destroyed = true;
     if (docked) clearWorkspaceTopbarOwner('gemini_ai');
-    unmountNotebook();
     stopVoice();
     stopRequest();
     if (typeof window.speechSynthesis !== 'undefined') {
@@ -919,7 +881,6 @@ export function openGeminiStudioModal({
     draftText = '';
     pendingImage = null;
     errorBanner = '';
-    primarySection = 'chat';
     activeView = 'chat';
     isBusy = true;
     statusInfo = { phase: 'thinking', modelLabel: 'Selecionando motor gratuito...' };
@@ -1097,8 +1058,8 @@ export function openGeminiStudioModal({
   function buildSettingsBodyHtml() {
     const cfg = getGeminiConfig();
     const usage = getDailyUsageSnapshot();
-    const backTarget = primarySection === 'notebook' ? 'notebook' : 'chat';
-    const backLabel = primarySection === 'notebook' ? 'Voltar ao Notebook' : 'Voltar ao Chat';
+    const backTarget = 'chat';
+    const backLabel = 'Voltar ao Chat';
 
     return `
       <div class="ai-panel-wrap">
@@ -1164,8 +1125,8 @@ export function openGeminiStudioModal({
 
   function buildHistoryBodyHtml() {
     const sessions = listSavedAiSessions();
-    const backTarget = primarySection === 'notebook' ? 'notebook' : 'chat';
-    const backLabel = primarySection === 'notebook' ? 'Voltar ao Notebook' : 'Voltar ao Chat';
+    const backTarget = 'chat';
+    const backLabel = 'Voltar ao Chat';
 
     return `
       <div class="ai-panel-wrap">
@@ -1202,23 +1163,17 @@ export function openGeminiStudioModal({
 
   function render() {
     if (destroyed || !shellRootEl) return;
-    unmountNotebook();
 
     const cfg = getGeminiConfig();
     const passage = getCurrentPassageMeta();
     const curMotor = MOTOR_BUTTONS.find((m) => m.id === cfg.routingMode) || MOTOR_BUTTONS[0];
-    const isNotebook = activeView === 'notebook';
 
     let bodyHtml = '';
-    if (!isNotebook) {
       if (activeView === 'settings') bodyHtml = buildSettingsBodyHtml();
       else if (activeView === 'history') bodyHtml = buildHistoryBodyHtml();
       else bodyHtml = buildChatBodyHtml();
-    }
 
-    const subtitleText = isNotebook
-      ? `${passage.verseRef} • Cadernos de Fontes`
-      : `${passage.verseRef} • Motor: ${curMotor.label}`;
+    const subtitleText = `${passage.verseRef} • Motor: ${curMotor.label}`;
 
     shellRootEl.innerHTML = `
       <header class="ai-header${docked ? ' hidden' : ''}">
@@ -1233,14 +1188,9 @@ export function openGeminiStudioModal({
           <button type="button" class="vs-chip-btn ai-icon-chip${activeView === 'chat' ? ' is-active' : ''}" data-ai-view="chat">
             ${renderUiIcon('geminiAi', { size: 14 })}<span>Chat</span>
           </button>
-          <button type="button" class="vs-chip-btn ai-icon-chip${isNotebook ? ' is-active' : ''}" data-ai-view="notebook">
-            ${renderUiIcon('notebook', { size: 14 })}<span>Notebook</span>
-          </button>
-          ${!isNotebook ? `
             <button type="button" class="vs-chip-btn ai-icon-chip" id="ai-btn-new">
               ${renderUiIcon('plus', { size: 14 })}<span>Novo</span>
             </button>
-          ` : ''}
           <button type="button" class="vs-chip-btn ai-icon-chip${activeView === 'history' ? ' is-active' : ''}" data-ai-view="${activeView === 'history' ? 'chat' : 'history'}">
             ${renderUiIcon('history', { size: 14 })}<span>Salvos</span>
           </button>
@@ -1276,9 +1226,7 @@ export function openGeminiStudioModal({
         </div>
       ` : ''}
 
-      ${isNotebook
-        ? '<div class="nb-mount" id="ai-notebook-mount"></div>'
-        : `<main class="ai-main" id="ai-main-scroll">${bodyHtml}</main>`}
+      <main class="ai-main" id="ai-main-scroll">${bodyHtml}</main>
 
       ${activeView === 'chat' ? `
         <footer class="ai-composer">
@@ -1318,25 +1266,6 @@ export function openGeminiStudioModal({
     bindEvents();
     syncUnifiedTopbar();
 
-    if (isNotebook) {
-      const nbMount = shellRootEl.querySelector('#ai-notebook-mount');
-      if (nbMount) {
-        notebookHandle = mountGeminiNotebookView({
-          containerEl: nbMount,
-          onOpenSettings: openAppGeminiSettings,
-          onToast: notify
-        });
-
-        nbMount.addEventListener('click', (ev) => {
-          const jumpBtn = ev.target.closest('[data-ai-jump]');
-          if (!jumpBtn) return;
-          const [book, chapter, verse] = (jumpBtn.getAttribute('data-ai-jump') || '').split(':').map(Number);
-          if (book > 0 && chapter > 0 && typeof onNavigateVerse === 'function') {
-            onNavigateVerse({ book, chapter, verse: verse || 1 });
-          }
-        });
-      }
-    }
   }
 
   function bindEvents() {
@@ -1350,7 +1279,6 @@ export function openGeminiStudioModal({
       btn.addEventListener('click', () => {
         const nextView = btn.getAttribute('data-ai-view') || 'chat';
         if (nextView === activeView) return;
-        if (nextView === 'chat' || nextView === 'notebook') primarySection = nextView;
         activeView = nextView;
         persistAiWorkspaceState();
         render();
@@ -1434,8 +1362,7 @@ export function openGeminiStudioModal({
             stopRequest();
             orchestrator = createGeminiOrchestratorSession(rec);
             lastActiveSessionId = rec.id;
-            primarySection = 'chat';
-            activeView = 'chat';
+                    activeView = 'chat';
             persistAiWorkspaceState({ scrollTop: 0 });
             render();
             scrollMessagesToBottom();

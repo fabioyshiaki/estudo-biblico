@@ -1,7 +1,7 @@
 /**
  * Controlador de Menus Suspensos da Barra Superior Unificada (2 Caixas Exatas)
  * para o módulo de IA (`gemini-studio-modal.js`).
- * - Caixa 1: escolhe entre Chat e Notebook.
+ * - Caixa 1: Chat.
  * - Caixa 2: exibe Motor, os 8 Modos de Estudo, Sessão e Configurações internas.
  */
 
@@ -184,13 +184,6 @@ export function openGeminiSectionDropdown({
         </span>
         <span class="ai-menu-badge">${msgCount > 0 ? `${msgCount} msg(s)` : 'Pesquisa'}</span>
       </button>
-      <button type="button" class="ai-menu-item${primarySection === 'notebook' ? ' is-active' : ''}" data-ai-pick-sec="notebook">
-        <span class="ai-menu-item-left">
-          ${renderUiIcon('notebook', { size: 16 })}
-          <span>Notebook</span>
-        </span>
-        <span class="ai-menu-badge">Cadernos</span>
-      </button>
     </div>
   `;
 
@@ -222,8 +215,6 @@ export function openGeminiControlsDropdown({
   onNewChat = () => {},
   onToggleHistory = () => {},
   onExportMd = () => {},
-  onNotebookTop = () => {},
-  onNotebookReload = () => {},
   onToggleConfig = () => {},
   onToggleSettingsView = () => {},
   onOpenAppKeySettings = () => {},
@@ -234,14 +225,13 @@ export function openGeminiControlsDropdown({
 
   const cfg = getGeminiConfig();
   const sessionsCount = listSavedAiSessions().length;
-  const isChatPrimary = primarySection === 'chat';
   const keyReady = hasGeminiApiKey();
   const activeModeObj = MODE_BUTTONS.find((m) => m.id === studyMode) || MODE_BUTTONS[0];
 
   const returnBtnHtml = activeView !== primarySection
     ? `
       <button type="button" class="ai-menu-item is-active" id="ai-m-back-primary">
-        <span>&lsaquo; Voltar para ${isChatPrimary ? 'o Chat' : 'o Notebook'}</span>
+        <span>&lsaquo; Voltar para o Chat</span>
         <span class="ai-menu-badge">Ativo</span>
       </button>
       <div class="ai-menu-sep"></div>
@@ -285,35 +275,11 @@ export function openGeminiControlsDropdown({
     ` : ''}
   `;
 
-  const notebookSpecificHtml = `
-    <div class="ai-menu-sec">Controles do Notebook</div>
-    <button type="button" class="ai-menu-item" id="ai-m-nb-top">
-      <span class="ai-menu-item-left">${renderUiIcon('notebook', { size: 15 })}<span>Ir ao topo dos cadernos</span></span>
-    </button>
-    <button type="button" class="ai-menu-item" id="ai-m-nb-reload">
-      <span class="ai-menu-item-left">${renderUiIcon('refresh', { size: 15 })}<span>Atualizar cadernos</span></span>
-    </button>
-    <button type="button" class="ai-menu-item${activeView === 'history' ? ' is-active' : ''}" id="ai-m-history">
-      <span class="ai-menu-item-left">${renderUiIcon('history', { size: 15 })}<span>Estudos salvos do Chat</span></span>
-      <span class="ai-menu-badge">${sessionsCount}</span>
-    </button>
-
-    <div class="ai-menu-sep"></div>
-    <div class="ai-menu-sec">Motor Gratuito</div>
-    <div class="ai-menu-chips">
-      ${MOTOR_BUTTONS.map((m) => `
-        <button type="button" class="vs-chip-btn${cfg.routingMode === m.id ? ' is-active' : ''}" data-ai-m-motor="${m.id}" title="${escapeHtml(m.title)}">
-          ${escapeHtml(m.label)}
-        </button>
-      `).join('')}
-    </div>
-  `;
-
   hostEl.innerHTML = `
     <div class="ai-menu-backdrop" id="ai-menu-bg" data-bref-skip="1" data-ai-no-translate="1"></div>
     <div class="ai-menu-panel" id="ai-menu-panel-ctrl" style="${getBox2PositionStyle()}" data-bref-skip="1" data-ai-no-translate="1">
       ${returnBtnHtml}
-      ${isChatPrimary ? chatSpecificHtml : notebookSpecificHtml}
+      ${chatSpecificHtml}
 
       <div class="ai-menu-sep"></div>
       <div class="ai-menu-sec">Configurações da IA</div>
@@ -360,8 +326,6 @@ export function openGeminiControlsDropdown({
   hostEl.querySelector('#ai-m-new')?.addEventListener('click', () => { closeGeminiDropdown(hostEl); onClose(); onNewChat(); });
   hostEl.querySelector('#ai-m-history')?.addEventListener('click', () => { closeGeminiDropdown(hostEl); onClose(); onToggleHistory(); });
   hostEl.querySelector('#ai-m-export')?.addEventListener('click', () => { closeGeminiDropdown(hostEl); onClose(); onExportMd(); });
-  hostEl.querySelector('#ai-m-nb-top')?.addEventListener('click', () => { closeGeminiDropdown(hostEl); onClose(); onNotebookTop(); });
-  hostEl.querySelector('#ai-m-nb-reload')?.addEventListener('click', () => { closeGeminiDropdown(hostEl); onClose(); onNotebookReload(); });
   hostEl.querySelector('#ai-m-cfg-cascade')?.addEventListener('change', (ev) => onToggleConfig({ fallbackCascade: Boolean(ev.target.checked) }));
   hostEl.querySelector('#ai-m-cfg-web')?.addEventListener('change', (ev) => onToggleConfig({ allowOpenWebLookup: Boolean(ev.target.checked) }));
   hostEl.querySelector('#ai-m-cfg-ui')?.addEventListener('change', (ev) => onToggleConfig({ autoControlUi: Boolean(ev.target.checked) }));
