@@ -66,7 +66,7 @@ export function createWordsTab(host) {
     }
 
     const bibleSelectHtml = host.bibles.length > 1
-      ? `<select class="vs-select vs-select--compact" id="vs-sel-bible" style="max-width:240px;">${host.bibles.map((b) => `<option value="${escapeHtml(b.path)}" ${b.path === bible.path ? 'selected' : ''}>${escapeHtml(host.getPreferredBibleLabel(b))}${b.hasStrongs ? ' (Strong)' : ''}</option>`).join('')}</select>`
+      ? `<label style="display:flex;flex-direction:column;gap:4px;"><span style="font-size:12px;font-weight:700;color:var(--text-muted);">Bíblia analisada</span><select class="vs-select" id="vs-sel-bible" style="width:100%;">${host.bibles.map((b) => `<option value="${escapeHtml(b.path)}" ${b.path === bible.path ? 'selected' : ''}>${escapeHtml(host.getPreferredBibleLabel(b))}${b.hasStrongs ? ' (Strong)' : ''}</option>`).join('')}</select></label>`
       : '';
 
     const excludedHtml = host.customExcluded.length
@@ -75,7 +75,8 @@ export function createWordsTab(host) {
 
     return `
       <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Escopo da Análise</span>${bibleSelectHtml}</div>
+        <div class="vs-card-head"><span class="vs-card-title">Escopo da Análise</span></div>
+        ${bibleSelectHtml}
         <div class="vs-seg-row">
           <button type="button" class="vs-chip-btn${host.scopeType === 'chapter' ? ' is-active' : ''}" data-vs-scope="chapter">Capítulo</button>
           <button type="button" class="vs-chip-btn${host.scopeType === 'book' ? ' is-active' : ''}" data-vs-scope="book">Livro</button>
@@ -84,11 +85,11 @@ export function createWordsTab(host) {
         </div>
         ${scopeInputHtml}
         <div class="vs-seg-row" style="gap:10px;align-items:center;">
-          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.2px;font-weight:600;cursor:pointer;">
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;cursor:pointer;min-height:36px;">
             <input type="checkbox" class="cfg-switch" id="vs-chk-stopwords" ${host.filterStopwords ? 'checked' : ''} ${host.analysisMode === 'strong' ? 'disabled' : ''} />
             <span>Filtrar palavras vazias</span>
           </label>
-          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.2px;font-weight:600;cursor:pointer;${!host.filterStopwords || host.analysisMode === 'strong' ? 'opacity:0.55;' : ''}">
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;cursor:pointer;min-height:36px;${!host.filterStopwords || host.analysisMode === 'strong' ? 'opacity:0.55;' : ''}">
             <input type="checkbox" class="cfg-switch" id="vs-chk-thematic" ${host.thematicFocus ? 'checked' : ''} ${!host.filterStopwords || host.analysisMode === 'strong' ? 'disabled' : ''} />
             <span>Foco temático</span>
           </label>
@@ -105,7 +106,7 @@ export function createWordsTab(host) {
     }
     if (host.isRunning) {
       const pct = Math.max(2, Math.min(100, Number(host.progressInfo.percent) || 0));
-      return `<section class="vs-progress-box"><div style="font-size:14.5px;font-weight:700;">Analisando ${escapeHtml(host.progressInfo.scopeLabel || 'passagem')}...</div><div style="font-size:13px;color:var(--text-muted);">${host.progressInfo.done} de ${host.progressInfo.total} capítulo(s) (${pct}%)</div><div class="vs-progress-track"><div class="vs-progress-fill" style="width:${pct}%;"></div></div><button type="button" class="vs-chip-btn" id="vs-btn-cancel-run">Cancelar</button></section>`;
+      return `<section class="vs-progress-box"><div style="font-size:14.5px;font-weight:700;">Analisando ${escapeHtml(host.progressInfo.scopeLabel || 'passagem')}…</div><div style="font-size:13px;color:var(--text-muted);">${host.progressInfo.done} de ${host.progressInfo.total} ${host.progressInfo.total === 1 ? 'capítulo' : 'capítulos'} (${pct}%)</div><div class="vs-progress-track"><div class="vs-progress-fill" style="width:${pct}%;"></div></div><button type="button" class="vs-chip-btn" id="vs-btn-cancel-run">Cancelar</button></section>`;
     }
     if (host.lastError) return `<section class="vs-card"><div style="font-size:14px;font-weight:700;color:#c62828;">${escapeHtml(host.lastError)}</div></section>`;
     if (!host.currentAnalysis) return '';
@@ -144,21 +145,26 @@ export function createWordsTab(host) {
               <span>Números</span>
               <input type="checkbox" class="cfg-switch" id="vs-chk-counts" ${host.showCloudCounts ? 'checked' : ''} />
             </label>
-            <button type="button" class="vs-chip-btn" id="vs-btn-copy-top20" style="padding:4px 9px;font-size:11.6px;" title="Copiar as 20 palavras mais frequentes">Copiar Top 20</button>
+            <button type="button" class="vs-chip-btn" id="vs-btn-copy-top20" title="Copiar as 20 palavras mais frequentes">Copiar Top 20</button>
           </div>
         </div>
       `
       : `
         <div class="vs-seg-row" style="justify-content:flex-end;">
-          <button type="button" class="vs-chip-btn" id="vs-btn-copy-top20" style="padding:4px 9px;font-size:11.6px;" title="Copiar as 20 palavras mais frequentes">Copiar Top 20</button>
+          <button type="button" class="vs-chip-btn" id="vs-btn-copy-top20" title="Copiar as 20 palavras mais frequentes">Copiar Top 20</button>
         </div>
       `;
 
+    const shownCount = Math.min(
+      host.currentAnalysis.words.length,
+      host.viewMode === 'bars' ? Math.min(host.maxWords, 60) : host.maxWords
+    );
+    const uniqueCount = Number(host.currentAnalysis.uniqueCount) || host.currentAnalysis.words.length;
     return `
       ${buildKpiSummaryHtml(host.currentAnalysis)}
       <section class="vs-card" id="vs-viz-card">
         <div class="vs-card-head">
-          <span class="vs-card-title">${host.viewMode === 'cloud' ? 'Nuvem de Palavras' : (host.viewMode === 'bars' ? 'Gráfico de Frequência' : 'Tabela Completa')}</span>
+          <span class="vs-card-title">${host.viewMode === 'cloud' ? 'Nuvem de Palavras' : (host.viewMode === 'bars' ? 'Gráfico de Frequência' : 'Tabela de Frequência')} <span style="font-size:12.5px;font-weight:600;color:var(--text-muted);">(${shownCount} ${shownCount === 1 ? 'palavra' : 'palavras'} mais frequentes de ${uniqueCount.toLocaleString('pt-BR')})</span></span>
           <div class="cfg-segmented">
             <button type="button" class="cfg-seg-btn${host.viewMode === 'cloud' ? ' is-active' : ''}" data-vs-view="cloud">Nuvem</button>
             <button type="button" class="cfg-seg-btn${host.viewMode === 'bars' ? ' is-active' : ''}" data-vs-view="bars">Barras</button>

@@ -438,7 +438,7 @@ export function ensureVisualStudioStyles() {
     [data-theme="sepia"] .vs-cloud-word.tier-2 { color: #92400e; }
 
     .vs-cloud-cnt {
-      font-size: 10.5px;
+      font-size: 12px;
       font-weight: 700;
       opacity: 0.68;
       vertical-align: super;
@@ -542,7 +542,7 @@ export function ensureVisualStudioStyles() {
       white-space: nowrap;
     }
     .vs-table td {
-      padding: 8px 10px;
+      padding: 11px 10px;
       border-bottom: 1px solid var(--border, rgba(0, 0, 0, 0.07));
     }
     .vs-table tr[data-vs-word] {
@@ -748,8 +748,8 @@ export function buildKpiSummaryHtml(analysis) {
   if (!analysis) return '';
   const topWord = analysis.words && analysis.words[0] ? analysis.words[0] : null;
   const chapOrBookSub = analysis.totalBooks === 1
-    ? `${analysis.totalChapters} cap. • ${formatIntBr(analysis.totalVerses)} vers.`
-    : `${analysis.totalBooks} livros • ${formatIntBr(analysis.totalChapters)} caps.`;
+    ? `${analysis.totalChapters} ${analysis.totalChapters === 1 ? 'capítulo' : 'capítulos'} • ${formatIntBr(analysis.totalVerses)} ${analysis.totalVerses === 1 ? 'versículo' : 'versículos'}`
+    : `${analysis.totalBooks} ${analysis.totalBooks === 1 ? 'livro' : 'livros'} • ${formatIntBr(analysis.totalChapters)} ${analysis.totalChapters === 1 ? 'capítulo' : 'capítulos'}`;
 
   return `
     <div class="vs-kpi-grid">
@@ -766,7 +766,7 @@ export function buildKpiSummaryHtml(analysis) {
       <div class="vs-kpi-card">
         <span class="vs-kpi-label">Mais Frequente</span>
         <span class="vs-kpi-value" style="font-size:17px;">${topWord ? escapeHtml(topWord.label) : '—'}</span>
-        <span class="vs-kpi-sub">${topWord ? `${formatIntBr(topWord.count)}× em ${formatIntBr(topWord.verseCount)} vers.` : 'Sem resultados'}</span>
+        <span class="vs-kpi-sub">${topWord ? `${formatIntBr(topWord.count)}× em ${formatIntBr(topWord.verseCount)} ${topWord.verseCount === 1 ? 'versículo' : 'versículos'}` : 'Sem resultados'}</span>
       </div>
       <div class="vs-kpi-card">
         <span class="vs-kpi-label">Bíblia Analisada</span>
@@ -802,7 +802,7 @@ export function buildWordCloudHtml(analysis, {
     const tierCls = getTierClass(w.weight);
     const heatLvl = computeCloudHeatLevel(w, stats);
     const isSel = selectedKey && w.key === selectedKey;
-    const tip = `#${w.rank} ${w.label}: ${formatIntBr(w.count)} ocorrência(s) em ${formatIntBr(w.verseCount)} versículo(s)`;
+    const tip = `#${w.rank} ${w.label}: ${formatIntBr(w.count)} ${w.count === 1 ? 'ocorrência' : 'ocorrências'} em ${formatIntBr(w.verseCount)} ${w.verseCount === 1 ? 'versículo' : 'versículos'}`;
 
     return (
       `<button type="button" class="vs-cloud-word ${tierCls} lvl-${heatLvl}${isSel ? ' is-selected' : ''}" ` +
@@ -834,13 +834,13 @@ export function buildBarChartHtml(analysis, { selectedKey = '', visibleLimit = 4
       ${rows.map((w) => {
         const pct = Math.max(2, Math.min(100, Number(((w.count / maxFreq) * 100).toFixed(1))));
         const isSel = selectedKey && w.key === selectedKey;
-        const tip = `#${w.rank} ${w.label}: ${formatIntBr(w.count)} ocorrência(s) (${Math.round(pct)}% do termo mais frequente)`;
+        const tip = `#${w.rank} ${w.label}: ${formatIntBr(w.count)} ${w.count === 1 ? 'ocorrência' : 'ocorrências'} (${Math.round(pct)}% do termo mais frequente)`;
         return `
           <button type="button" class="vs-bar-row${isSel ? ' is-selected' : ''}" data-vs-word="${escapeHtml(w.key)}" title="${escapeHtml(tip)}">
             <span class="vs-bar-rank">#${w.rank}</span>
             <span class="vs-bar-word">${escapeHtml(w.label)}</span>
             <span class="vs-bar-track"><span class="vs-bar-fill" style="width:${pct}%;"></span></span>
-            <span class="vs-bar-val">${formatIntBr(w.count)}× <span style="font-weight:500;color:var(--text-muted);font-size:11px;">(${formatIntBr(w.verseCount)}v)</span></span>
+            <span class="vs-bar-val">${formatIntBr(w.count)}× <span style="font-weight:500;color:var(--text-muted);font-size:12px;">(em ${formatIntBr(w.verseCount)} ${w.verseCount === 1 ? 'versículo' : 'versículos'})</span></span>
           </button>
         `;
       }).join('')}
@@ -899,7 +899,7 @@ export function buildWordDetailPanelHtml(wordObj, analysis) {
   const distChartHtml = dist.length > 1 && maxUnitCount > 0
     ? `
       <div>
-        <div style="font-size:11.5px;font-weight:700;color:var(--text-muted);margin-bottom:5px;">
+        <div style="font-size:12.5px;font-weight:700;color:var(--text-muted);margin-bottom:5px;">
           ${escapeHtml(unitTitle)} (pico: ${formatIntBr(maxUnitCount)}×)
         </div>
         <div class="vs-dist-chart">
@@ -907,7 +907,7 @@ export function buildWordDetailPanelHtml(wordObj, analysis) {
             const hPct = maxUnitCount > 0 ? Math.round((d.count / maxUnitCount) * 100) : 0;
             const isPeak = d.count === maxUnitCount && maxUnitCount > 0;
             return `
-              <div class="vs-dist-col" title="${escapeHtml(d.label)}: ${formatIntBr(d.count)} ocorrência(s)">
+              <div class="vs-dist-col" title="${escapeHtml(d.label)}: ${formatIntBr(d.count)} ${d.count === 1 ? 'ocorrência' : 'ocorrências'}">
                 <span class="vs-dist-val">${d.count > 0 ? d.count : ''}</span>
                 <span class="vs-dist-bar${d.count === 0 ? ' is-zero' : (isPeak ? ' is-peak' : '')}" style="height:${Math.max(4, Math.round(hPct * 0.62))}px;"></span>
                 <span class="vs-dist-lbl">${escapeHtml(d.label)}</span>
@@ -930,7 +930,7 @@ export function buildWordDetailPanelHtml(wordObj, analysis) {
             #${wordObj.rank} · ${escapeHtml(wordObj.label)}
           </div>
           <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">
-            <strong>${formatIntBr(wordObj.count)}</strong> ocorrência(s) em <strong>${formatIntBr(wordObj.verseCount)}</strong> versículo(s) • ${String(wordObj.perThousand).replace('.', ',')} a cada 1.000 palavras (${String(wordObj.sharePct).replace('.', ',')}%)
+            <strong>${formatIntBr(wordObj.count)}</strong> ${wordObj.count === 1 ? 'ocorrência' : 'ocorrências'} em <strong>${formatIntBr(wordObj.verseCount)}</strong> ${wordObj.verseCount === 1 ? 'versículo' : 'versículos'} • ${String(wordObj.perThousand).replace('.', ',')} a cada 1.000 palavras (${String(wordObj.sharePct).replace('.', ',')}%)
           </div>
         </div>
         <div class="vs-seg-row">
@@ -940,14 +940,14 @@ export function buildWordDetailPanelHtml(wordObj, analysis) {
           <button type="button" class="vs-chip-btn" id="vs-btn-hide-word" data-hide-word="${escapeHtml(wordObj.key)}">
             Ocultar da nuvem
           </button>
-          <button type="button" class="vs-chip-btn" id="vs-btn-close-detail">&times;</button>
+          <button type="button" class="vs-chip-btn" id="vs-btn-close-detail" aria-label="Fechar detalhe da palavra">&times;</button>
         </div>
       </div>
 
       ${distChartHtml}
 
       <div>
-        <div style="font-size:11.5px;font-weight:700;color:var(--text-muted);margin-bottom:6px;">
+        <div style="font-size:12.5px;font-weight:700;color:var(--text-muted);margin-bottom:6px;">
           Versículos encontrados (${occs.length}${extraVerses > 0 ? ` exibidos de ${formatIntBr(wordObj.verseCount)}` : ''}) — toque para abrir no leitor:
         </div>
         <div class="vs-occ-list">

@@ -185,9 +185,9 @@ export function computeCloudWordFontPx(wordObj, scaleId = 'balanced', stats = nu
   } else if (safeScale === 'pronounced') {
     px = 12 + Math.pow(lin, 0.8) * 40;
   } else if (safeScale === 'dramatic') {
-    px = 11 + Math.pow(lin, 1.05) * 51;
+    px = 12 + Math.pow(lin, 1.05) * 50;
   } else if (safeScale === 'compact') {
-    px = 11.5 + Math.pow(log, 0.9) * 16.5;
+    px = 12 + Math.pow(log, 0.9) * 16;
   } else {
     // 'balanced' (padrão original 13..44 px)
     const w = Math.max(0, Math.min(1, Number(wordObj && wordObj.weight) || lin));
@@ -436,7 +436,7 @@ const CLOUD_CUSTOM_CSS = `
 }
 
 .vs-cloud-style-label {
-  font-size: 11.6px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -450,6 +450,7 @@ const CLOUD_CUSTOM_CSS = `
 }
 
 .vs-cloud-palette-btn {
+  min-height: 44px;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -500,6 +501,7 @@ const CLOUD_CUSTOM_CSS = `
 }
 
 .vs-cloud-scale-btn {
+  min-height: 44px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -529,7 +531,7 @@ const CLOUD_CUSTOM_CSS = `
 }
 
 .vs-cloud-scale-hint {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-muted);
   line-height: 1.25;
 }
@@ -540,7 +542,7 @@ const CLOUD_CUSTOM_CSS = `
   justify-content: flex-end;
   gap: 7px;
   margin-top: 6px;
-  font-size: 11.2px;
+  font-size: 12px;
   color: var(--text-muted);
 }
 
