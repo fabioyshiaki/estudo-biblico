@@ -37,7 +37,7 @@ function ensureStyles() {
     .sk-muted { color: var(--text-muted, #626d7a); font-size: 12.5px; line-height: 1.55; }
     .sk-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; }
     .sk-field { display: flex; flex-direction: column; gap: 4px; }
-    .sk-field span { font-size: 11.5px; font-weight: 700; color: var(--text-muted, #626d7a);
+    .sk-field span { font-size: 12px; font-weight: 700; color: var(--text-muted, #626d7a);
       text-transform: uppercase; letter-spacing: .04em; }
     .sk-scroll { overflow: hidden; touch-action: none; position: relative;
       border: 1px solid var(--border, rgba(0,0,0,.14)); border-radius: 10px;
@@ -45,24 +45,25 @@ function ensureStyles() {
     .sk-scroll:active { cursor: grabbing; }
     .sk-scroll svg { display: block; transform-origin: 0 0; }
     .sk-zoom { position: absolute; right: 8px; top: 8px; z-index: 3; display: flex; gap: 4px; }
-    .sk-zoom button { width: 34px; height: 34px; border-radius: 999px; font-size: 16px;
+    .sk-zoom button { width: 44px; height: 44px; border-radius: 999px; font-size: 16px;
       border: 1px solid var(--border, rgba(0,0,0,.18)); background: var(--bg-card, #fff);
       color: var(--text, #1f242b); cursor: pointer; }
     .sk-fontes { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-    .sk-fonte { display: inline-flex; gap: 5px; align-items: center; padding: 5px 10px;
+    .sk-fonte { display: inline-flex; gap: 5px; align-items: center; min-height: 36px; padding: 6px 12px;
       border-radius: 999px; border: 1px solid var(--border, rgba(0,0,0,.18));
-      font-size: 12px; cursor: pointer; }
+      background: var(--bg-surface, #fff); color: var(--text-main, #1f242b);
+      font-size: 12.5px; cursor: pointer; }
     .sk-fonte.is-active { background: var(--accent-soft, #e3ecf7); border-color: var(--accent, #4e79a7);
       color: var(--accent, #33506e); font-weight: 700; }
     .sk-flow { cursor: pointer; }
     .sk-node { cursor: pointer; }
-    .sk-axis { font-size: 10px; fill: var(--text-muted, #626d7a);
+    .sk-axis { font-size: 12px; fill: var(--text-muted, #626d7a);
       font-family: var(--font-ui, system-ui, sans-serif); }
     .sk-label { font-size: 10.5px; font-weight: 600; fill: #1f242b;
       pointer-events: none; font-family: var(--font-ui, system-ui, sans-serif); }
     .sk-detail-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
       padding: 7px 2px; border-top: 1px solid var(--border, rgba(0,0,0,.09)); }
-    .sk-credit { font-size: 11.5px; color: var(--text-muted, #626d7a); line-height: 1.55; }
+    .sk-credit { font-size: 12.5px; color: var(--text-muted, #626d7a); line-height: 1.55; }
   `;
   document.head.appendChild(style);
 }
@@ -240,23 +241,23 @@ export function renderSankeyTab(container, opts = {}) {
       .join('');
     const fonteDefs = [
       ['consenso', 'Consenso OpenBible', '20 traduções'],
-      ['bsb', 'BSB traduzida', pericopes ? `${formatIntBr((pericopes.fontes || []).find((f) => f.id === 'bsb')?.total || 0)} títulos` : 'módulo de períopes'],
-      ['ust', 'UST traduzida', pericopes ? `${formatIntBr((pericopes.fontes || []).find((f) => f.id === 'ust')?.total || 0)} títulos` : 'módulo de períopes'],
-      ['classicas', 'Perícopes Clássicas PT', pericopes ? `${formatIntBr((pericopes.fontes || []).find((f) => f.id === 'classicas')?.total || 0)} títulos` : 'módulo de períopes']
+      ['bsb', 'BSB traduzida', pericopes ? `${formatIntBr((pericopes.fontes || []).find((f) => f.id === 'bsb')?.total || 0)} títulos` : 'módulo de perícopes'],
+      ['ust', 'UST traduzida', pericopes ? `${formatIntBr((pericopes.fontes || []).find((f) => f.id === 'ust')?.total || 0)} títulos` : 'módulo de perícopes'],
+      ['classicas', 'Perícopes Clássicas PT', pericopes ? `${formatIntBr((pericopes.fontes || []).find((f) => f.id === 'classicas')?.total || 0)} títulos` : 'módulo de perícopes']
     ];
     const fontesHtml = fonteDefs.map(([id, rotulo, contagem]) => {
       const on = state.fontes.includes(id);
       return `<button type="button" class="sk-fonte${on ? ' is-active' : ''}" data-sk-fonte="${id}" aria-pressed="${on}">${on ? '✓ ' : ''}${rotulo} <span style="opacity:.75">· ${contagem}</span></button>`;
     }).join('');
-    return `<div class="sk-field" style="margin-bottom:10px;"><span>Fontes de períopes no gráfico</span>
+    return `<div class="sk-field" style="margin-bottom:10px;"><span>Fontes de perícopes no gráfico</span>
       <div class="sk-fontes">${fontesHtml}</div></div>
     <div class="sk-controls">
-      <label class="sk-field"><span>Livro</span>
-        <select class="vs-select" data-sk-book="1">${bookOptions}</select></label>
-      <label class="sk-field"><span>Mínimo de traduções por seção</span>
-        <select class="vs-select" data-sk-min="1">${minOptions}</select></label>
-      <label class="sk-field"><span>Tamanho</span>
-        <select class="vs-select" data-sk-scale="1">${scaleOptions}</select></label>
+      <label class="sk-field" style="flex:1 1 160px;"><span>Livro</span>
+        <select class="vs-select" data-sk-book="1" style="width:100%;">${bookOptions}</select></label>
+      <label class="sk-field" style="flex:1 1 160px;"><span>Mínimo de traduções por seção</span>
+        <select class="vs-select" data-sk-min="1" style="width:100%;">${minOptions}</select></label>
+      <label class="sk-field" style="flex:0 1 130px;"><span>Tamanho</span>
+        <select class="vs-select" data-sk-scale="1" style="width:100%;">${scaleOptions}</select></label>
     </div>`;
   }
 
@@ -439,12 +440,12 @@ export function renderSankeyTab(container, opts = {}) {
 
     container.innerHTML = `
       <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Sankey de Seções — ${escapeHtml(bookMeta().name)}</span></div>
+        <div class="vs-card-head"><span class="vs-card-title">${escapeHtml(bookMeta().name)}</span><span style="font-size:12px;color:var(--text-muted);">arraste para mover; pinça ou botões para zoom</span></div>
         <p class="sk-muted">Como 20 traduções inglesas dividem ${escapeHtml(bookMeta().name)} em seções (perícopes):
         a <strong>altura de cada barra</strong> é quantas traduções têm título de seção naquele versículo, e cada
         <strong>banda</strong> mostra onde a seção termina e onde começa a seguinte. Barras altas = consenso;
-        muitas bandas finas = divergência. ${formatIntBr(layout.flows.length)} seções neste recorte,
-        ${formatIntBr(layout.nodes.length)} versículos com título. Dê zoom com pinça ou nos botões e arraste para mover; toque numa barra ou banda para o detalhe.</p>
+        muitas bandas finas = divergência. ${formatIntBr(layout.flows.length)} ${layout.flows.length === 1 ? 'seção' : 'seções'} neste recorte,
+        ${formatIntBr(layout.nodes.length)} ${layout.nodes.length === 1 ? 'versículo' : 'versículos'} com título. Toque numa barra ou banda para o detalhe.</p>
         ${pericopesMissing && state.fontes.some((f) => f !== 'consenso')
           ? '<p class="sk-muted"><strong>Falta o módulo de períopes traduzidas</strong> (PericopesPT.ebapp) no tablet: baixe o arquivo na conversa, mova para EstudoBiblico/Download e abra o aplicativo. Sem ele, o gráfico usa só o consenso OpenBible.</p>' : ''}
         ${docked ? '' : controlsHtml()}
@@ -566,7 +567,8 @@ export function renderSankeyTab(container, opts = {}) {
   if (docked && typeof registerTopControls === 'function') {
     registerTopControls({
       getLabel: () => `${bookMeta().name} · ${state.minCount === 1 ? 'todas' : `${state.minCount}+`}`,
-      hasDot: () => state.minCount !== 1 || state.scale !== 'normal',
+      hasDot: () => state.minCount !== 1 || state.scale !== 'normal'
+        || state.fontes.length !== 2 || !state.fontes.includes('consenso') || !state.fontes.includes('bsb'),
       buildHtml: () => `<section class="vs-card">${controlsHtml()}</section>`,
       bind: (slotEl) => bindControls(slotEl),
       onRefresh: () => {
