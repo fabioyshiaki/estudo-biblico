@@ -120,63 +120,57 @@ export function mountExegesisPassageDossierView({
 
   function sectionBody(section) {
     if (section.error) {
-      return renderStatusBox({
-        kind: 'error', title: section.title,
-        message: section.error, copyableDetail: section.errorDetail || ''
-      });
+      return `<p class="ev-muted" style="margin:0;">${esc(section.error)}</p>`;
     }
     const items = section.items || [];
     if (!items.length && !(section.marks || []).length) {
-      return renderStatusBox({
-        kind: 'empty', title: section.title,
-        message: section.note || 'Nada nesta seção para o intervalo.'
-      });
+      return `<p class="ev-muted" style="margin:0;">${esc(section.note || 'Nada nesta seção para o intervalo.')}</p>`;
     }
     let cards = '';
     if (section.id === 'texto') {
-      cards = items.map((item) => `<article class="ev-card">
+      cards = items.map((item) => `<article style="display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid var(--border);min-width:0;">
         <div class="ev-verse"><strong>${item.verse}.</strong> ${esc(item.text)}</div>
       </article>`).join('');
     } else if (section.id === 'pericope') {
-      cards = items.map((item) => `<article class="ev-card">
+      cards = items.map((item) => `<article style="display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid var(--border);min-width:0;">
         <div class="ev-title">${esc(item.titulo)}</div>
         <div class="ev-muted">${esc(item.inicio)} – ${esc(item.fim)} · fonte: ${esc(item.fonte)}</div>
       </article>`).join('');
     } else if (section.id === 'referencias') {
-      cards = `<div class="ev-grid">${items.map((item) => `<article class="ev-card">
+      cards = `<div class="ev-grid">${items.map((item) => `<article style="display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid var(--border);min-width:0;">
         <div class="ev-card-head">
           ${renderPassagePill(item.book, item.startChapter, item.startVerse, item.label)}
-          <span class="ev-badge">${item.votes} voto(s)</span>
+          <span class="ev-badge">${item.votes} ${item.votes === 1 ? 'voto' : 'votos'}</span>
         </div>
         <div class="ev-muted">a partir de v. ${item.fromVerses.join(', ')} · ${esc(item.testament)}</div>
       </article>`).join('')}</div>`;
     } else if (section.id === 'palavras') {
-      cards = `<div class="ev-grid">${items.map((item) => `<article class="ev-card">
+      cards = `<div class="ev-grid">${items.map((item) => `<article style="display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid var(--border);min-width:0;">
         <div class="ev-card-head">
           <span class="ev-original"${item.isRtl ? ' dir="rtl"' : ''}>${esc(item.lemma)}</span>
           ${item.strong ? `<span class="ev-badge">${esc(item.strong)}</span>` : ''}
         </div>
         <div class="ev-muted">${esc([item.translit, item.gloss || item.posPt].filter(Boolean).join(' · '))}</div>
-        <div class="ev-muted">${item.total} ocorrência(s) no Texto Original · no intervalo: v. ${item.verses.join(', ')}</div>
+        <div class="ev-muted">${item.total} ${item.total === 1 ? 'ocorrência' : 'ocorrências'} no Texto Original · no intervalo: v. ${item.verses.join(', ')}</div>
       </article>`).join('')}</div>`;
     } else if (section.id === 'notas') {
-      cards = items.map((item) => `<article class="ev-card">
+      cards = items.map((item) => `<article style="display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid var(--border);min-width:0;">
         <div class="ev-card-head"><span class="ev-title">${esc(item.title)}</span>
           <span class="ev-badge">${esc(item.where)}</span></div>
         ${item.excerpt ? `<div class="ev-verse">${esc(item.excerpt)}</div>` : ''}
       </article>`).join('')
-        + (section.marks || []).map((mark) => `<article class="ev-card">
+        + (section.marks || []).map((mark) => `<article style="display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid var(--border);min-width:0;">
           <div class="ev-muted">Marcação no v. ${mark.verse}${mark.quote ? `: “${esc(mark.quote)}”` : ''}</div>
         </article>`).join('');
     } else if (section.id === 'catena') {
-      cards = items.map((item) => `<article class="ev-card">
+      cards = items.map((item) => `<article style="display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid var(--border);min-width:0;">
         <div class="ev-card-head"><span class="ev-title">${esc(item.autor)}${item.ano ? ` (${item.ano})` : ''}</span></div>
         <div class="ev-muted">${esc(item.obra)}</div>
         <div class="ev-verse">${esc(item.excerpt)}</div>
         ${item.licenca ? `<div class="ev-muted">${esc(item.licenca)}</div>` : ''}
       </article>`).join('');
     } else if (section.id === 'biblioteca') {
-      cards = items.map((item) => `<article class="ev-card">
+      cards = items.map((item) => `<article style="display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid var(--border);min-width:0;">
         <div class="ev-title">${esc(item.title)}</div>
         ${item.author ? `<div class="ev-muted">${esc(item.author)}</div>` : ''}
         ${item.excerpt ? `<div class="ev-verse">${esc(item.excerpt)}</div>` : ''}
@@ -197,7 +191,7 @@ export function mountExegesisPassageDossierView({
     }
     if (state.error) {
       return renderStatusBox({
-        kind: 'error', title: 'Dossiê da Passagem',
+        kind: 'error', title: 'Não foi possível montar o dossiê',
         message: state.error, copyableDetail: state.errorDetail
       });
     }
@@ -213,7 +207,7 @@ export function mountExegesisPassageDossierView({
       return renderCollapsibleGroup({
         id: `doss-group-${section.id}`,
         title: section.title,
-        summary: section.error ? 'não lida' : `${count} item(ns)`,
+        summary: section.error ? 'não lida' : `${count} ${count === 1 ? 'item' : 'itens'}`,
         bodyHtml: `<p class="ev-muted">
           ${section.id === 'referencias' || section.id === 'pericope'
             ? 'organização das fontes, não conclusão' : 'lido da fonte indicada'}</p>
