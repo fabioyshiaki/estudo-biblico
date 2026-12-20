@@ -339,3 +339,7 @@ Ao receber qualquer solicitação de correção ou nova funcionalidade:
 ### 4.33. Sem selos Fato/Inferência/Modelo (20/12/2026)
 
 * Ordem do Fabio: "essas etiquetas de fato, modelo e inferência, procure elas em todas as aplicações e retire que acho desnecessário". Os selos saíram de todas as telas (Estúdio Visual, Estudo, Mapas, Biblioteca, Modo Púlpito e demais): `renderEvidenceBadge` e o `seloBadge` da Fundação foram removidos com todas as chamadas. O texto útil que acompanhava o selo fica (ex.: "tamanho = citações", "mencionar não prova presença", estimativa declarada em palavras). Não reintroduzir selo/etiqueta de evidência sem ele pedir; incerteza se declara em frase, não em etiqueta.
+
+### 4.34. Demografia Estimada removida (20/12/2026)
+
+* Ordem do Fabio às 00:28: "remover". A aplicação Demografia Estimada saiu do Estúdio Visual com os rastros limpos (registro, rota, pré-voo, estado de área, botão no cartão do lugar dos Mapas e os arquivos `visual-studio-demography.js`/`demography-service.js`). Nenhum dado dele foi apagado. Não reintroduzir sem ele pedir.

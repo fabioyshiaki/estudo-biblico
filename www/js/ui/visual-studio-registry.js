@@ -65,7 +65,6 @@ export const VS_TABS = Object.freeze([
   { id: 'rede-catena', category: 'redes', label: 'Rede da Catena', hint: 'Patrística × versículo × século', plugin: true, staticCurated: true },
   { id: 'rede-pessoas', category: 'redes', label: 'Rede de Pessoas', hint: 'Pessoas, eventos e caminhos', plugin: true, staticCurated: true },
   { id: 'agricultura-calendario', category: 'mundo', label: 'Agricultura e Calendário', hint: 'Roda do ano produtivo', plugin: true, staticCurated: true },
-  { id: 'demografia-estimada', category: 'mundo', label: 'Demografia Estimada', hint: 'Faixas por período', plugin: true, staticCurated: true },
   { id: 'dinheiro-poder-compra', category: 'mundo', label: 'Dinheiro e Poder de Compra', hint: 'Compra da época, nunca em reais', plugin: true, staticCurated: true },
   { id: 'templo-camadas', category: 'mundo', label: 'Templo em Camadas', hint: 'Mesma escala, Ezequiel separado', plugin: true, staticCurated: true },
   { id: 'hapax-exclusivos', category: 'texto', label: 'Hapax e Exclusivos', hint: 'Palavras que só aparecem aqui', plugin: true, staticCurated: true },

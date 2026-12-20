@@ -627,7 +627,6 @@ async function runStartupPreflightOnce(hooks) {
     ['rede-catena', 'Estúdio Visual · Rede da Catena'],
     ['rede-pessoas', 'Estúdio Visual · Rede de Pessoas'],
     ['agricultura-calendario', 'Estúdio Visual · Agricultura e Calendário'],
-    ['demografia-estimada', 'Estúdio Visual · Demografia Estimada'],
     ['dinheiro-poder-compra', 'Estúdio Visual · Dinheiro e Poder de Compra'],
     ['templo-camadas', 'Estúdio Visual · Templo em Camadas'],
     ['hapax-exclusivos', 'Estúdio Visual · Hapax e Exclusivos'],

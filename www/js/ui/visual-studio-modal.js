@@ -143,7 +143,6 @@ import { renderPeoplePlacesTab } from './people-places-map-view.js';
 import { renderParallelChronologyTab } from './visual-studio-parallel-chronology.js';
 import { renderRealiaTab } from './visual-studio-realia.js';
 import { renderMoneyTab } from './visual-studio-money.js';
-import { renderDemographyTab } from './visual-studio-demography.js';
 import { renderAgricultureTab } from './visual-studio-agriculture.js';
 import { renderPeopleNetworkTab } from './visual-studio-people-network.js';
 import { renderCatenaNetworkTab } from './visual-studio-catena-network.js';
@@ -1366,7 +1365,6 @@ function navigateFromPlugin(pos) {
       'rede-catena': 'Rede da Catena — autores, séculos e passagens associadas',
       'rede-pessoas': 'Rede de Pessoas — vizinhança, caminho entre duas e homônimos',
       'agricultura-calendario': 'Agricultura e Calendário — roda do ano, chuvas e culturas',
-      'demografia-estimada': 'Demografia Estimada — população em faixa, residentes × multidões',
       'dinheiro-poder-compra': 'Dinheiro e Poder de Compra — faixas da época, foto real de moeda',
       'templo-camadas': 'Templo em Camadas — Salomão, Herodes e plataforma na mesma escala',
       'hapax-exclusivos': 'Hapax e Exclusivos — vocabulário que só aparece aqui, contado no Texto Original',
@@ -1757,15 +1755,6 @@ function navigateFromPlugin(pos) {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('agricultura-calendario')
-      }) || null;
-      applyPendingScrollIfAny();
-      return;
-          },
-      'demografia-estimada': () => {
-      activePluginCleanup = renderDemographyTab(bodyEl, {
-        initialBook, initialChapter, initialVerse,
-        onNavigateVerse: navigateFromPlugin,
-        ...createPluginTopControlsBridge('demografia-estimada')
       }) || null;
       applyPendingScrollIfAny();
       return;

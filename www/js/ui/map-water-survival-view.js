@@ -158,7 +158,7 @@ export function renderWaterSurvivalView(container, opts = {}) {
         <div class="ev-card-head"><span class="ev-title">Calculadora de cerco — ${esc(state.cidade)}</span>
           <span></span></div>
         <p class="ev-muted" style="margin:0;">${esc(state.data.premissasCerco.nota)}
-          População de referência pode vir de Demografia Estimada; ajuste aqui.</p>
+          Ajuste a população de referência aqui.</p>
         <div class="ev-grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));">
           <label class="ev-field"><span>População cercada: ${state.populacao.toLocaleString('pt-BR')}</span>
             <input class="ev-input" type="range" min="500" max="60000" step="500"

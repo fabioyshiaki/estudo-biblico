@@ -199,7 +199,7 @@ export function getOccupationForPlace(datasetIndex) {
 
 
 /**
- * Fases de um sítio pelo nome de busca exato (Demografia Estimada,
+ * Fases de um sítio pelo nome de busca exato (cartão do lugar nos Mapas,
  * Item 43): conferência de área ocupada em hectares por fase.
  * Nome exato apenas — proximidade/homônimo não vira identificação.
  * Devolve null sem módulo ou sem sítio com esse nome.
