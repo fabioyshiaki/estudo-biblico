@@ -203,7 +203,7 @@ function renderParablesTabInner(containerEl, {
 
       <section class="vs-card">
         <div class="vs-card-head">
-          <span class="vs-card-title">Exibindo ${filtered.length} parábola(s)</span>
+          <span class="vs-card-title">Exibindo ${filtered.length} ${filtered.length === 1 ? 'parábola' : 'parábolas'}</span>
           ${docked && hasActiveFilters()
             ? '<button type="button" class="vs-chip-btn" id="vs-par-clear-inline">Limpar filtro</button>'
             : '<span style="color:var(--text-muted);">toque em Abrir para ler a passagem aqui</span>'}
@@ -220,6 +220,7 @@ function renderParablesTabInner(containerEl, {
                 </div>
                 <strong>${escapeHtml(p.title)}</strong>
                 <div style="color:var(--text-muted);">${escapeHtml(p.lesson)}</div>
+                <div style="font-size:12.5px;font-weight:700;color:var(--text-muted);">${escapeHtml(getParableRefsString(p))}</div>
               </article>
             `;
           }).join('') || '<div style="padding:18px;text-align:center;color:var(--text-muted);">Nenhuma parábola encontrada para este filtro.</div>'}
