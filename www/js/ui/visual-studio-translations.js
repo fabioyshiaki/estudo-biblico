@@ -86,8 +86,8 @@ function ensureTranslationsStyles() {
   style.id = 'vs-translations-styles';
   style.textContent = `
     .vs-tr-pickers {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      display: flex;
+      flex-direction: column;
       gap: 8px;
     }
     .vs-tr-field {
@@ -96,36 +96,33 @@ function ensureTranslationsStyles() {
       gap: 4px;
     }
     .vs-tr-field-lbl {
-      font-size: 11px;
+      font-size: 12px;
       font-weight: 700;
       text-transform: uppercase;
       color: var(--text-muted, #5a616a);
     }
     .vs-tr-verse-card {
-      padding: 10px 11px;
-      border-radius: 11px;
-      border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
-      background: var(--bg-app, #f7f5f0);
+      padding: 12px 2px;
+      border-top: 1px solid var(--border, rgba(0, 0, 0, 0.1));
       display: flex;
       flex-direction: column;
       gap: 8px;
     }
+    .vs-tr-verse-card:first-of-type { border-top: 0; }
     .vs-tr-cols {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
       gap: 8px;
     }
     .vs-tr-col {
-      padding: 8px 10px;
-      border-radius: 9px;
-      border: 1px solid var(--border, rgba(0, 0, 0, 0.08));
-      background: var(--bg-surface, #ffffff);
-      font-size: 13px;
-      line-height: 1.48;
+      padding: 2px 10px 2px 12px;
+      border-left: 3px solid var(--border, rgba(0, 0, 0, 0.14));
+      font-size: 13.5px;
+      line-height: 1.52;
     }
     .vs-tr-col-lbl {
       display: inline-block;
-      font-size: 10.5px;
+      font-size: 12px;
       font-weight: 800;
       text-transform: uppercase;
       color: var(--accent, #2561a0);
@@ -165,7 +162,7 @@ export function renderTranslationsTab(containerEl, {
         hasDot: () => false,
         buildHtml: () => `
           <section class="vs-card">
-            <div class="vs-card-title">Comparador de Traduções</div>
+            <div class="vs-card-title">Faltam Bíblias para comparar</div>
             <p style="margin:0;font-size:13px;color:var(--text-muted);line-height:1.45;">
               Adicione pelo menos <strong>2 Bíblias</strong> em Configurações &rarr; Fontes para comparar traduções versículo a versículo.
             </p>
@@ -176,7 +173,7 @@ export function renderTranslationsTab(containerEl, {
     }
     containerEl.innerHTML = `
       <section class="vs-card">
-        <div class="vs-card-title">Comparador de Traduções</div>
+        <div class="vs-card-title">Faltam Bíblias para comparar</div>
         <p style="margin:0;font-size:13px;color:var(--text-muted);line-height:1.45;">
           Adicione pelo menos <strong>2 Bíblias</strong> em Configurações &rarr; Fontes para comparar traduções versículo a versículo com destaque de diferenças.
         </p>
@@ -226,8 +223,8 @@ export function renderTranslationsTab(containerEl, {
     return `
       <section class="vs-card">
         <div class="vs-card-head">
-          <span class="vs-card-title">Comparador de Traduções</span>
-          <label style="display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:600;cursor:pointer;">
+          <span style="font-size:12px;font-weight:700;color:var(--text-muted);">Traduções lado a lado</span>
+          <label style="display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;cursor:pointer;min-height:36px;">
             <span>Destacar diferenças</span>
             <input type="checkbox" class="cfg-switch" id="vs-tr-chk-diff" ${highlightDiffs ? 'checked' : ''} />
           </label>
@@ -235,7 +232,7 @@ export function renderTranslationsTab(containerEl, {
 
         <div class="vs-tr-pickers">
           <div class="vs-tr-field">
-            <span class="vs-tr-field-lbl">Tradução Base (A)</span>
+            <span class="vs-tr-field-lbl">Tradução base (A)</span>
             <select class="vs-select" id="vs-tr-a" aria-label="Tradução Base (A)">${bibleOpts(pathA)}</select>
           </div>
           <div class="vs-tr-field">
@@ -256,8 +253,8 @@ export function renderTranslationsTab(containerEl, {
             ${chList.map((c) => `<option value="${c}" ${c === chapterNum ? 'selected' : ''}>Cap. ${c}</option>`).join('')}
           </select>
           <select class="vs-select vs-select--compact" id="vs-tr-v" aria-label="Filtrar versículo">
-            <option value="0" ${verseFilter === 0 ? 'selected' : ''}>Todos (${verseRows.length} v.)</option>
-            ${verseRows.map((r) => `<option value="${r.verse}" ${r.verse === verseFilter ? 'selected' : ''}>Vers. ${r.verse}</option>`).join('')}
+            <option value="0" ${verseFilter === 0 ? 'selected' : ''}>Todos os versículos (${verseRows.length})</option>
+            ${verseRows.map((r) => `<option value="${r.verse}" ${r.verse === verseFilter ? 'selected' : ''}>Versículo ${r.verse}</option>`).join('')}
           </select>
         </div>
       </section>
@@ -453,7 +450,7 @@ export function renderTranslationsTab(containerEl, {
     containerEl.innerHTML = `
       ${docked ? '' : buildControlsHtml()}
 
-      ${loading ? '<section class="vs-progress-box"><div style="font-weight:700;">Carregando traduções...</div></section>' : ''}
+      ${loading ? '<section class="vs-progress-box"><div style="font-weight:700;">Carregando traduções…</div></section>' : ''}
       ${errorMsg ? `<section class="vs-card"><div style="color:#c62828;font-weight:700;">${escapeHtml(errorMsg)}</div></section>` : ''}
 
       ${!loading && !errorMsg && verseRows.length ? `
@@ -461,7 +458,7 @@ export function renderTranslationsTab(containerEl, {
           <div class="vs-kpi-card">
             <span class="vs-kpi-label">Passagem</span>
             <span class="vs-kpi-value" style="font-size:16px;">${escapeHtml(getBookName(bookId))} ${chapterNum}</span>
-            <span class="vs-kpi-sub">${verseRows.length} versículo(s)</span>
+            <span class="vs-kpi-sub">${verseRows.length} ${verseRows.length === 1 ? 'versículo' : 'versículos'} no capítulo</span>
           </div>
           <div class="vs-kpi-card">
             <span class="vs-kpi-label">Divergência A × B</span>
@@ -490,14 +487,14 @@ export function renderTranslationsTab(containerEl, {
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                 <strong style="font-size:13px;color:var(--accent);">${escapeHtml(getBookName(bookId))} ${chapterNum}:${r.verse}</strong>
                 <div class="vs-seg-row" style="align-items:center;">
-                  <span style="font-size:11px;color:var(--text-muted);font-weight:700;font-variant-numeric:tabular-nums;">Δ A×B: ${r.divAB}%${r.divAC !== null ? ` • A×C: ${r.divAC}%` : ''}</span>
-                  <button type="button" class="vs-chip-btn" data-tr-copy="${rIdx}" style="padding:2px 8px;font-size:11px;">Copiar</button>
-                  <button type="button" class="vs-chip-btn" data-tr-jump="${bookId}:${chapterNum}:${r.verse}" style="padding:2px 8px;font-size:11px;">Abrir</button>
+                  <span style="font-size:12.5px;color:var(--text-muted);font-weight:700;font-variant-numeric:tabular-nums;">Diferença A×B: ${r.divAB}%${r.divAC !== null ? ` • A×C: ${r.divAC}%` : ''}</span>
+                  <button type="button" class="vs-chip-btn" data-tr-copy="${rIdx}">Copiar</button>
+                  <button type="button" class="vs-chip-btn" data-tr-jump="${bookId}:${chapterNum}:${r.verse}">Abrir na Bíblia</button>
                 </div>
               </div>
               <div class="vs-tr-cols">
                 <div class="vs-tr-col">
-                  <span class="vs-tr-col-lbl">${escapeHtml(lblA)} (Base)</span>
+                  <span class="vs-tr-col-lbl">${escapeHtml(lblA)} (base)</span>
                   <div>${r.txtA ? escapeHtml(r.txtA) : '<span style="opacity:0.55;font-style:italic;">(ausente)</span>'}</div>
                 </div>
                 <div class="vs-tr-col">
