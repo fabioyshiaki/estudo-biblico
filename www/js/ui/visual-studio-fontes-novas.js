@@ -224,19 +224,44 @@ function mountBuscaTab(container, opts, cfg) {
     return `Mostrando ${formatIntBr(state.items.length)} ${state.items.length === 1 ? 'resultado' : 'resultados'}${state.hasMore ? ' — role para carregar mais' : ''}`;
   }
 
+  function mapaDoItem(item) {
+    if (typeof cfg.mapa !== 'function') return null;
+    const m = cfg.mapa(item, state.modo);
+    if (!m || !Number.isFinite(Number(m.lat)) || !Number.isFinite(Number(m.lng))) return null;
+    return { name: limpo(m.name) || 'Lugar', lat: Number(m.lat), lng: Number(m.lng) };
+  }
+
+  function abrirNoMapa(item) {
+    const m = mapaDoItem(item);
+    if (!m) return;
+    window.dispatchEvent(new CustomEvent('app:open-maps', {
+      detail: {
+        initialPlace: {
+          name: m.name, originalName: m.name, nameEn: m.name,
+          lat: m.lat, lng: m.lng
+        }
+      }
+    }));
+  }
+
   function cardHtml(item, idx) {
     const c = cfg.cartao(item, state.modo) || {};
     const cor = c.cor || cfg.cor;
     const linhas = (c.linhas || []).filter(tem)
       .map((l) => `<span class="fn-muted">${esc(l)}</span>`).join('');
-    return `<button type="button" class="fn-card-btn" data-fn-open="${idx}"
-        style="border-left:4px solid ${cor};">
-      ${tem(c.categoria) ? `<span class="fn-cat" style="color:${cor};">${esc(c.categoria)}</span>` : ''}
-      <strong>${esc(c.titulo || 'Sem título')}</strong>
-      ${tem(c.resumo) ? `<span class="fn-muted fn-snippet">${esc(c.resumo)}</span>` : ''}
-      ${linhas}
-      ${tem(c.rodape) ? `<span class="fn-credit" style="margin-top:auto;">${esc(c.rodape)}</span>` : ''}
-    </button>`;
+    const mapa = mapaDoItem(item);
+    return `<div class="fn-card-btn" style="border-left:4px solid ${cor};">
+      <button type="button" data-fn-open="${idx}"
+        style="all:unset;display:flex;flex-direction:column;gap:3px;cursor:pointer;width:100%;">
+        ${tem(c.categoria) ? `<span class="fn-cat" style="color:${cor};">${esc(c.categoria)}</span>` : ''}
+        <strong>${esc(c.titulo || 'Sem título')}</strong>
+        ${tem(c.resumo) ? `<span class="fn-muted fn-snippet">${esc(c.resumo)}</span>` : ''}
+        ${linhas}
+        ${tem(c.rodape) ? `<span class="fn-credit" style="margin-top:auto;">${esc(c.rodape)}</span>` : ''}
+      </button>
+      ${mapa ? `<button type="button" class="vs-chip-btn" data-fn-map="${idx}"
+        style="margin-top:8px;align-self:flex-start;">Ver no mapa</button>` : ''}
+    </div>`;
   }
 
   function listHtml() {
@@ -285,7 +310,9 @@ function mountBuscaTab(container, opts, cfg) {
         <span class="vs-card-title">${esc(cfg.titulo)}${cfg.modos.length > 1 ? ` — ${esc(modoAtual().label)}` : ''}</span>
         <button type="button" class="vs-chip-btn" data-fn-back="1">Voltar à lista</button>
       </div>
-      <div class="fn-detail" style="border-color:${cfg.cor};">${cfg.detalhe(item, state.modo, ctx)}${extra}</div>
+      <div class="fn-detail" style="border-color:${cfg.cor};">${cfg.detalhe(item, state.modo, ctx)}${extra}
+        ${mapaDoItem(item) ? '<div style="margin-top:12px;"><button type="button" class="vs-chip-btn" data-fn-map-detail="1">Ver no mapa</button></div>' : ''}
+      </div>
     </section>
     ${typeof cfg.creditHtml === 'function' ? cfg.creditHtml(state) : ''}`;
   }
@@ -353,6 +380,15 @@ function mountBuscaTab(container, opts, cfg) {
   function bindResults(host) {
     host.querySelector('[data-fn-retry]')?.addEventListener('click', () => load(true));
     host.querySelector('[data-fn-retry-more]')?.addEventListener('click', () => loadMore());
+    host.querySelectorAll('[data-fn-map]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const item = state.items[Number(btn.getAttribute('data-fn-map'))];
+        if (item) abrirNoMapa(item);
+      });
+    });
+    host.querySelector('[data-fn-map-detail]')?.addEventListener('click', () => {
+      if (state.selected) abrirNoMapa(state.selected);
+    });
     host.querySelectorAll('[data-fn-open]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const item = state.items[Number(btn.getAttribute('data-fn-open'))];
@@ -656,6 +692,21 @@ export function renderEstradasTab(container, opts = {}) {
     buscar: (modo, termo, limite, deslocamento) => (modo === 'lugares'
       ? lugaresAntigosBusca(termo, limite, deslocamento)
       : estradasBusca(termo, limite, deslocamento)),
+    mapa: (item, modo) => {
+      if (modo === 'lugares') {
+        return tem(item.lat) && tem(item.lon)
+          ? { name: limpo(item.lugarBiblicoNome) || limpo(item.titulo), lat: item.lat, lng: item.lon }
+          : null;
+      }
+      const caixa = [item.minLat, item.minLon, item.maxLat, item.maxLon];
+      return caixa.every(tem)
+        ? {
+          name: limpo(item.nome) || 'Estrada antiga',
+          lat: (Number(item.minLat) + Number(item.maxLat)) / 2,
+          lng: (Number(item.minLon) + Number(item.maxLon)) / 2
+        }
+        : null;
+    },
     cartao: (item, modo) => {
       if (modo === 'lugares') {
         return {
