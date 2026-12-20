@@ -44,7 +44,7 @@ function ensureStyles() {
       background: var(--bg-app); display: flex; flex-direction: column; gap: 5px; width: 100%; box-sizing: border-box; }
     .fn-cat { font-size: 12px; font-weight: 700; text-transform: uppercase; }
     .fn-snippet { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-    .fn-credit { font-size: 11.5px; color: var(--text-muted, #626d7a); line-height: 1.55; overflow-wrap: anywhere; }
+    .fn-credit { font-size: 12px; color: var(--text-muted, #626d7a); line-height: 1.55; overflow-wrap: anywhere; }
     .fn-detail { flex: 1; min-width: 250px; padding: 13px; border-radius: 10px;
       border: 1.5px solid var(--border); background: var(--bg-app); }
     .fn-dl { display: grid; grid-template-columns: minmax(110px, auto) 1fr; gap: 4px 12px; margin: 8px 0; }
@@ -101,7 +101,7 @@ function creditCardHtml(texto) {
  */
 function imagemSobDemandaHtml(key, url, licencaTexto, rotulo = 'Mostrar imagem') {
   if (!tem(url)) return '';
-  return `<div data-fn-img-wrap="${esc(key)}">
+  return `<div data-fn-img-wrap="${esc(key)}" data-fn-img-url="${esc(url)}" data-fn-img-label="${esc(rotulo)}">
     <button type="button" class="vs-chip-btn" data-fn-img="${esc(key)}" data-fn-img-url="${esc(url)}">${esc(rotulo)}</button>
     <div class="fn-credit" style="margin-top:4px;">${esc(licencaTexto)} A imagem é buscada na internet só ao tocar (não fica guardada no módulo).</div>
   </div>`;
@@ -273,7 +273,7 @@ function mountBuscaTab(container, opts, cfg) {
     const item = state.selected;
     const ctx = {
       imagem: (key, url, licenca, rotulo) => (shownImages.has(key)
-        ? `<div><img class="fn-img" data-fn-img-el="${esc(key)}" src="${esc(shownImages.get(key))}" alt="Imagem de ${esc(cfg.titulo)}" loading="lazy">
+        ? `<div data-fn-img-wrap="${esc(key)}" data-fn-img-url="${esc(shownImages.get(key))}"><img class="fn-img" data-fn-img-el="${esc(key)}" src="${esc(shownImages.get(key))}" alt="Imagem de ${esc(cfg.titulo)}" loading="lazy" referrerpolicy="no-referrer">
              <div class="fn-credit" style="margin-top:4px;">${esc(licenca)}</div></div>`
         : imagemSobDemandaHtml(key, url, licenca, rotulo))
     };
@@ -310,6 +310,46 @@ function mountBuscaTab(container, opts, cfg) {
     bindControls(slot);
   }
 
+  function erroImagem(img) {
+    const wrap = img.closest('[data-fn-img-wrap]') || img.parentElement;
+    const key = img.getAttribute('data-fn-img-el') || '';
+    shownImages.delete(key);
+    if (!wrap) return;
+    const url = wrap.getAttribute('data-fn-img-url') || img.getAttribute('src') || '';
+    const rotulo = wrap.getAttribute('data-fn-img-label') || 'Mostrar imagem';
+    wrap.innerHTML = `<div class="fn-warn">Não foi possível carregar esta foto dentro do aplicativo agora. Pode ser falta de internet ou a coleção bloqueando a exibição fora do site dela. O restante dos dados continua disponível acima.</div>
+      <button type="button" class="vs-chip-btn" data-fn-img-retry="1" style="margin-top:8px;">Tentar de novo</button>`;
+    wrap.querySelector('[data-fn-img-retry]')?.addEventListener('click', () => {
+      carregarImagem({ closest: () => wrap, getAttribute: (n) => (n === 'data-fn-img' ? key : url) }, rotulo);
+    });
+  }
+
+  function carregarImagem(btn, rotulo = '') {
+    const wrap = btn.closest('[data-fn-img-wrap]');
+    const key = btn.getAttribute('data-fn-img') || '';
+    const url = btn.getAttribute('data-fn-img-url')
+      || (wrap && wrap.getAttribute('data-fn-img-url')) || '';
+    if (!wrap || !url) return;
+    const label = rotulo || wrap.getAttribute('data-fn-img-label') || 'Imagem';
+    const credit = wrap.querySelector('.fn-credit');
+    const creditHtml = credit ? credit.outerHTML : '';
+    wrap.innerHTML = `<div class="fn-muted" data-fn-img-loading="1">Carregando a foto…</div>${creditHtml}`;
+    const img = document.createElement('img');
+    img.className = 'fn-img';
+    img.alt = label;
+    img.referrerPolicy = 'no-referrer';
+    img.setAttribute('data-fn-img-el', key);
+    img.style.display = 'none';
+    img.addEventListener('load', () => {
+      shownImages.set(key, url);
+      wrap.querySelector('[data-fn-img-loading]')?.remove();
+      img.style.display = 'block';
+    }, { once: true });
+    img.addEventListener('error', () => erroImagem(img), { once: true });
+    wrap.prepend(img);
+    img.src = url;
+  }
+
   function bindResults(host) {
     host.querySelector('[data-fn-retry]')?.addEventListener('click', () => load(true));
     host.querySelector('[data-fn-retry-more]')?.addEventListener('click', () => loadMore());
@@ -327,20 +367,10 @@ function mountBuscaTab(container, opts, cfg) {
       notifyTop(false);
     });
     host.querySelectorAll('[data-fn-img]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        shownImages.set(btn.getAttribute('data-fn-img'), btn.getAttribute('data-fn-img-url') || '');
-        renderResults(true);
-      });
+      btn.addEventListener('click', () => carregarImagem(btn));
     });
     host.querySelectorAll('[data-fn-img-el]').forEach((img) => {
-      img.addEventListener('error', () => {
-        const key = img.getAttribute('data-fn-img-el');
-        shownImages.delete(key);
-        const wrap = img.parentElement;
-        if (wrap) {
-          wrap.innerHTML = `<div class="fn-warn">Não foi possível carregar esta imagem agora (sem internet ou endereço fora do ar). O restante dos dados continua disponível acima.</div>`;
-        }
-      }, { once: true });
+      img.addEventListener('error', () => erroImagem(img), { once: true });
     });
     host.querySelectorAll('[data-fn-ref]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -365,7 +395,7 @@ function mountBuscaTab(container, opts, cfg) {
       const seq = ++requestSeq;
       cfg.detalheExtra(item, state.modo, {
         imagem: (key, url, licenca, rotulo) => (shownImages.has(key)
-          ? `<div><img class="fn-img" data-fn-img-el="${esc(key)}" src="${esc(shownImages.get(key))}" alt="Imagem de ${esc(cfg.titulo)}" loading="lazy">
+          ? `<div data-fn-img-wrap="${esc(key)}" data-fn-img-url="${esc(shownImages.get(key))}"><img class="fn-img" data-fn-img-el="${esc(key)}" src="${esc(shownImages.get(key))}" alt="Imagem de ${esc(cfg.titulo)}" loading="lazy" referrerpolicy="no-referrer">
                <div class="fn-credit" style="margin-top:4px;">${esc(licenca)}</div></div>`
           : imagemSobDemandaHtml(key, url, licenca, rotulo))
       }).then((html) => {
