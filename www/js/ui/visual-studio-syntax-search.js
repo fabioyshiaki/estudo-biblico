@@ -281,19 +281,20 @@ export function renderSyntaxSearchTab(container, opts = {}) {
       ? `<div class="ev-row">${group.frequentObjects.map((o) => `<span class="ev-chip">${esc(o.lemma)}${o.gloss ? ` “${esc(o.gloss)}”` : ''} · ${o.count}</span>`).join('')}</div>`
       : '';
     const body = `
-      <div class="ev-muted">construção e ocorrências na base do Texto Original.
+      <div class="ev-muted">Construção e ocorrências lidas na base do Texto Original.
         ${group.items.some((i) => !i.agentExpressed && i.verb.voiceKind === 'passive')
-          ? `agente oculto: a passiva não nomeia quem age — chamar de “passivo divino” é interpretação, não dado do texto.`
+          ? `Agente oculto: a passiva não nomeia quem age — chamar de “passivo divino” é interpretação, não dado do texto.`
           : ''}</div>
       ${objects}
       <div>${distribution}</div>
+      ${group.byBook.length > 8 ? `<p class="ev-muted" style="margin:0;">Distribuição nos 8 livros com mais ocorrências, de ${group.byBook.length} livros no total.</p>` : ''}
       <div class="ev-grid">${shown.map(itemCard).join('')}</div>
       ${visible < group.items.length
         ? buildAutoLoadSentinelHtml({ id: `ss-sentinel-${groupIndex}`, attrs: `data-ss-group="${esc(group.key)}"` })
-        : renderEndOfList(`Fim da lista — ${group.items.length} ocorrência(s) nesta construção.`)}`;
+        : renderEndOfList(`Fim da lista — ${group.items.length} ${group.items.length === 1 ? 'ocorrência' : 'ocorrências'} nesta construção.`)}`;
     return renderCollapsibleGroup({
       title: group.label,
-      summary: `${group.count} ocorrência(s)`,
+      summary: `${group.count} ${group.count === 1 ? 'ocorrência' : 'ocorrências'}`,
       bodyHtml: body,
       open: state.openGroups.has(group.key)
     }).replace('<details class="ev-group fd-group"',
@@ -309,7 +310,7 @@ export function renderSyntaxSearchTab(container, opts = {}) {
     }
     if (state.error) {
       return renderStatusBox({
-        kind: 'error', title: 'Busca por Construção',
+        kind: 'error', title: 'Não foi possível buscar',
         message: state.error, copyableDetail: state.errorDetail
       });
     }
@@ -332,14 +333,14 @@ export function renderSyntaxSearchTab(container, opts = {}) {
       return `${notes}${renderStatusBox({
         kind: 'empty', title: 'Nenhuma ocorrência com esses filtros',
         message: result.totalOccurrences
-          ? `A palavra aparece ${result.totalOccurrences} vez(es) no escopo, mas nenhuma ocorrência passou pelos filtros de voz/agente/caso/objeto. Afrouxe um filtro e busque de novo.`
+          ? `A palavra aparece ${result.totalOccurrences} ${result.totalOccurrences === 1 ? 'vez' : 'vezes'} no escopo, mas nenhuma ocorrência passou pelos filtros de voz/agente/caso/objeto. Afrouxe um filtro e busque de novo.`
           : 'Nenhuma ocorrência neste escopo. Confira o lema/Strong ou amplie o escopo.'
       })}`;
     }
     const resolved = result.resolvedVerb.map((l) => `${l.lemma}${l.strong ? ` (${l.strong})` : ''}`).join(' · ');
     return `
       ${notes}
-      <p class="ev-muted"><strong>${result.total}</strong> ocorrência(s) em <strong>${result.groups.length}</strong> construção(ões)
+      <p class="ev-muted"><strong>${result.total}</strong> ${result.total === 1 ? 'ocorrência' : 'ocorrências'} em <strong>${result.groups.length}</strong> ${result.groups.length === 1 ? 'construção' : 'construções'}
         de ${esc(resolved)}${result.truncated ? ` — a palavra tem ${result.totalOccurrences} ocorrências no escopo e a busca analisou as primeiras ${result.totalOccurrences > 2000 ? 2000 : result.totalOccurrences}; restrinja o escopo para ver o resto` : ''}.
         Texto exibido na versão escolhida${state.comparisonLabel ? ` (${esc(state.comparisonLabel)})` : ''}; trocar a versão atualiza os textos sem perder a busca.</p>
       <div data-accordion-group="busca-construcao" style="display:flex;flex-direction:column;gap:9px;">
@@ -367,9 +368,7 @@ export function renderSyntaxSearchTab(container, opts = {}) {
     container.innerHTML = `<div class="ev-wrap" style="box-sizing:border-box;">
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Ação + objeto + voz + agente, agrupado pela construção real do Texto Original.</p>
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Ação + objeto + voz + agente, agrupado pela construção real do Texto Original.
-          forma e ocorrências · agente oculto ·
-          complemento escolhido entre candidatos.</p></details>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">A busca lê a análise gramatical do Texto Original no aparelho e agrupa pelo que realmente aparece: voz do verbo, agente expresso ou oculto e caso do complemento. Quando há mais de um complemento possível no versículo, o cartão declara a escolha. O texto ao lado é o da versão de comparação que você escolher.</p></details>
       
       ${bodyHtml()}
     </div>`;
