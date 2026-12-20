@@ -26,6 +26,10 @@ import {
   exportStylusBoardsSnapshot,
   importStylusBoardsSnapshot
 } from './stylus-canvas-store.js';
+import {
+  exportShelvesSnapshot,
+  importShelvesSnapshot
+} from './library-shelves-store.js';
 
 const NOTEBOOKS_DB = 'estudo_biblico_ai_notebooks_v1';
 const NOTEBOOKS_STORE = 'notebooks';
@@ -396,6 +400,13 @@ export async function collectSafePreferencesAndExegesisPayload({ includePrefs = 
     stylusBoards = await exportStylusBoardsSnapshot().catch(() => null);
   }
 
+  // F3-7: estantes/coleções da Biblioteca (só a lista; nenhum
+  // arquivo de livro entra nem é movido por causa delas).
+  let libraryShelves = null;
+  if (includeExegesis) {
+    libraryShelves = await exportShelvesSnapshot().catch(() => null);
+  }
+
   const richStudies = includeExegesis
     ? await readRichStudiesSnapshot().catch(() => null)
     : null;
@@ -406,6 +417,7 @@ export async function collectSafePreferencesAndExegesisPayload({ includePrefs = 
     entries,
     exegesisAnnotations,
     stylusBoards,
+    libraryShelves,
     richStudies
   };
 }
@@ -464,6 +476,10 @@ export async function restoreSafePreferencesAndExegesisPayload(jsonStr, { restor
 
     if (restoreExegesis && parsed && parsed.stylusBoards) {
       await importStylusBoardsSnapshot(parsed.stylusBoards).catch(() => null);
+    }
+
+    if (restoreExegesis && parsed && parsed.libraryShelves) {
+      await importShelvesSnapshot(parsed.libraryShelves).catch(() => null);
     }
 
     let richStudiesCount = 0;

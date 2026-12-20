@@ -8,6 +8,7 @@
 
 import { formatLibraryPubYear, getBookCoverDataUrl, invalidateBookCoverCache, isLibraryReaderAvailable } from '../formats/library-service.js';
 import { renderUiIcon } from './ui-icons.js';
+import { shelfColorCss } from '../formats/library-shelves-store.js';
 
 export function createLibraryShelfRenderer(host) {
   function disconnectCoverObserver() {
@@ -145,6 +146,25 @@ export function createLibraryShelfRenderer(host) {
     }
   }
 
+
+  // F3-7/F3-8: selo discreto dentro de uma estante aberta
+  // (Na fila / Lendo · 42% / Concluído). Fora de estante, nada
+  // muda — a Capa grande aprovada fica como está.
+  function buildShelfBadgeHtml(b) {
+    const items = host.state.activeShelfItems;
+    if (!items || typeof items.get !== 'function') return '';
+    const item = items.get(b.path);
+    if (!item) return '';
+    const pct = Math.max(0, Math.min(100, Math.round(Number(b.progressPct) || 0)));
+    const label = item.status === 'concluido' || pct >= 100
+      ? 'Concluído'
+      : (item.status === 'lendo' || pct > 0 ? `Lendo · ${pct}%` : 'Na fila');
+    const color = shelfColorCss(host.state.activeShelfColor || 'azul');
+    return `<span class="lib-shelf-badge" style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:${color};border:1px solid ${color};border-radius:999px;padding:1px 8px;">
+      <span aria-hidden="true" style="width:7px;height:7px;border-radius:50%;background:${color};"></span>${label}
+    </span>`;
+  }
+
   function buildQuickActionsHtml(b, idx) {
     return `
       <span class="lib-quick-actions">
@@ -218,6 +238,7 @@ export function createLibraryShelfRenderer(host) {
         </button>
         <div class="lib-cover-tile-meta">
           <span class="lib-cover-tile-title" data-open-book-idx="${idx}">${host.escapeHtml(b.title)}</span>
+          ${buildShelfBadgeHtml(b)}
           ${Number(b.progressPct) > 0 ? `<div class="lib-shelf-progress-bar"><div class="lib-shelf-progress-fill" style="width:${Math.min(100, Math.round(Number(b.progressPct)))}%;"></div></div><span class="lib-shelf-progress-pct">${Math.min(100, Math.round(Number(b.progressPct)))}% lido</span>` : ''}
           <div class="lib-cover-tile-bar">
             ${buildQuickActionsHtml(b, idx)}
@@ -272,6 +293,7 @@ export function createLibraryShelfRenderer(host) {
           </div>
 
           <div class="lib-shelf-footer-row">
+            ${buildShelfBadgeHtml(b)}
             ${buildQuickActionsHtml(b, idx)}
             ${pct > 0 ? `<div class="lib-shelf-progress-bar">
               <div class="lib-shelf-progress-fill" style="width:${pct}%;"></div>

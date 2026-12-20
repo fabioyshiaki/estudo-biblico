@@ -10,6 +10,9 @@
 import { EVENTS, eventBus } from '../core/events.js';
 import { invalidateBookCoverCache, updateLibraryBookMeta } from '../formats/library-service.js';
 import { openSingleBookCoverPickerModal } from './library-cover-manager.js';
+import {
+  listShelves, createShelf, addBookToShelf, removeBookFromShelf, shelfColorCss
+} from '../formats/library-shelves-store.js';
 import { renderUiIcon } from './ui-icons.js';
 
 export function createLibraryBookActionsDialog(host) {
@@ -304,6 +307,79 @@ export function createLibraryBookActionsDialog(host) {
     });
   }
 
+
+  // F3-7: "Estantes / Coleções…" — marcar/desmarcar estantes do
+  // livro e criar uma nova na hora. Só a lista muda; o arquivo
+  // do livro não é movido, copiado nem renomeado.
+  async function openShelvesDialog(book) {
+    if (!book || !book.path || !host.dialogHostEl) return;
+    host.closeMenus();
+    const bookTitle = String(book.title || book.fileName || 'Livro sem título');
+    renderBookActionDialogShell(
+      'Estantes / Coleções',
+      `<p class="lib-book-action-text">Carregando estantes de “${host.escapeHtml(bookTitle)}”…</p>`,
+      '<button type="button" class="lib-btn" id="lib-ba-cancel">Cancelar</button>'
+    );
+    let shelves = [];
+    try {
+      shelves = await listShelves();
+    } catch (err) {
+      shelves = [];
+    }
+    if (!host.dialogHostEl.querySelector('#lib-ba-backdrop')) return;
+    const inShelf = new Set(shelves
+      .filter((s) => s.items.some((it) => it.bookPath === book.path))
+      .map((s) => s.id));
+    const rowsHtml = shelves.length
+      ? shelves.map((s) => `
+        <label style="display:flex;align-items:center;gap:9px;padding:9px 10px;border:1px solid var(--border,rgba(31,35,40,.14));border-left:4px solid ${shelfColorCss(s.color)};border-radius:8px;background:var(--bg-app,#f5f1e8);cursor:pointer;font-size:13.5px;">
+          <input type="checkbox" data-shelf-check="${host.escapeHtml(s.id)}"${inShelf.has(s.id) ? ' checked' : ''} style="width:18px;height:18px;">
+          <span style="flex:1;min-width:0;">${host.escapeHtml(s.name)}</span>
+          <span style="font-size:12px;color:var(--text-muted,#5d646d);">${s.items.length} livro(s)</span>
+        </label>`).join('')
+      : '<p class="lib-book-action-text">Nenhuma estante ainda. Crie a primeira abaixo — o mesmo livro pode estar em várias estantes, sem mexer no arquivo.</p>';
+    renderBookActionDialogShell(
+      'Estantes / Coleções',
+      `<p class="lib-book-action-text">Em quais estantes “${host.escapeHtml(bookTitle)}” fica?</p>
+       <div style="display:flex;flex-direction:column;gap:7px;margin:10px 0;">${rowsHtml}</div>
+       <label style="display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--text-muted,#5d646d);">
+         <span>+ Nova estante</span>
+         <input type="text" id="lib-shelf-new-name" placeholder="Ex.: Série Romanos, Pregações, Ler depois…"
+           autocomplete="off" style="padding:9px 10px;border-radius:8px;border:1px solid var(--border,rgba(31,35,40,.16));background:var(--bg-surface,#fbf9f4);color:var(--text-main,#1f2328);font-family:inherit;font-size:13.5px;">
+       </label>`,
+      `<button type="button" class="lib-btn" id="lib-ba-cancel">Cancelar</button>
+       <button type="button" class="lib-btn lib-btn--primary" id="lib-shelf-save">Salvar</button>`
+    );
+    host.dialogHostEl.querySelector('#lib-shelf-save')?.addEventListener('click', async (ev) => {
+      const btn = ev.currentTarget;
+      btn.disabled = true;
+      btn.textContent = 'Salvando…';
+      try {
+        const checked = new Set([...host.dialogHostEl.querySelectorAll('[data-shelf-check]:checked')]
+          .map((el) => el.getAttribute('data-shelf-check')));
+        for (const shelf of shelves) {
+          if (checked.has(shelf.id) && !inShelf.has(shelf.id)) {
+            await addBookToShelf(shelf.id, book);
+          } else if (!checked.has(shelf.id) && inShelf.has(shelf.id)) {
+            await removeBookFromShelf(shelf.id, book.path);
+          }
+        }
+        const newName = String(host.dialogHostEl.querySelector('#lib-shelf-new-name')?.value || '').trim();
+        if (newName) {
+          const created = await createShelf({ name: newName });
+          await addBookToShelf(created.id, book);
+        }
+        host.closeDialog();
+        host.emitToast('Estantes atualizadas. O arquivo do livro não foi movido.');
+        window.dispatchEvent(new CustomEvent('app:library-shelves-changed'));
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = 'Salvar';
+        host.emitToast('Não foi possível salvar as estantes. Tente de novo.');
+      }
+    });
+  }
+
   function openBookQuickMenu(book, anchorEl) {
     if (!book || !host.menuHostEl) return;
     host.closeMenus();
@@ -337,6 +413,10 @@ export function createLibraryBookActionsDialog(host) {
         <button type="button" class="lib-pop-item" id="lib-bm-edit">
           <span>Detalhes e organização</span>
           <span>${renderUiIcon('settings', { size: 15 })}</span>
+        </button>
+        <button type="button" class="lib-pop-item" id="lib-bm-shelves">
+          <span>Estantes / Coleções…</span>
+          <span>${renderUiIcon('library', { size: 15 })}</span>
         </button>
         <button type="button" class="lib-pop-item" id="lib-bm-mysword">
           <span>Enviar para Criador MySword</span>
@@ -390,6 +470,10 @@ export function createLibraryBookActionsDialog(host) {
     host.menuHostEl.querySelector('#lib-bm-edit')?.addEventListener('click', () => {
       host.closeMenus();
       host.openEditBookModal(book);
+    });
+
+    host.menuHostEl.querySelector('#lib-bm-shelves')?.addEventListener('click', () => {
+      openShelvesDialog(book);
     });
 
     host.menuHostEl.querySelector('#lib-bm-mysword')?.addEventListener('click', () => {
@@ -461,5 +545,5 @@ export function createLibraryBookActionsDialog(host) {
     });
   }
 
-  return { getLibraryReaderPlugin, callBookAction, bookActionLossWarningsHtml, renderBookActionDialogShell, openBookActionDialog, openBookQuickMenu };
+  return { getLibraryReaderPlugin, callBookAction, bookActionLossWarningsHtml, renderBookActionDialogShell, openBookActionDialog, openBookQuickMenu, openShelvesDialog };
 }
