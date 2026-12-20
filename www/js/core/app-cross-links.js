@@ -581,22 +581,22 @@ export function createAppCrossLinks(ctx) {
     if (options.recordHistory !== false) {
       const activeMode = originMode;
       if (originWorkspace === 'library') {
-        jumpHistory.push({ mode: 'library', label: 'Biblioteca' });
-        if (jumpHistory.length > 25) jumpHistory.shift();
+        ctx.jumpHistory.push({ mode: 'library', label: 'Biblioteca' });
+        if (ctx.jumpHistory.length > 25) ctx.jumpHistory.shift();
       } else if (activeMode === 'dictionary') {
         const dState = getDictionaryViewState();
         const word = dState.currentEntry ? dState.currentEntry.word : '';
-        jumpHistory.push({
+        ctx.jumpHistory.push({
           mode: 'dictionary',
           modulePath: dState.activeModulePath || '',
           word,
           label: word ? `Dic: ${word}` : 'Dicionário'
         });
-        if (jumpHistory.length > 25) jumpHistory.shift();
+        if (ctx.jumpHistory.length > 25) ctx.jumpHistory.shift();
       } else if (activeMode === 'commentary') {
         const cState = getCommentaryViewState();
         const cMod = cState.activeModule;
-        jumpHistory.push({
+        ctx.jumpHistory.push({
           mode: 'commentary',
           modulePath: cMod ? cMod.path : '',
           book: cState.book,
@@ -604,7 +604,7 @@ export function createAppCrossLinks(ctx) {
           verse: cState.verse || 1,
           label: `Com: ${ctx.formatCompactRef(cState.book, cState.chapter, cState.verse || 1)}`
         });
-        if (jumpHistory.length > 25) jumpHistory.shift();
+        if (ctx.jumpHistory.length > 25) ctx.jumpHistory.shift();
       } else {
         const curState = store.getState();
         const verseEl = options.sourceEl && options.sourceEl.closest
@@ -680,12 +680,12 @@ export function createAppCrossLinks(ctx) {
   }
 
   async function goBackFromBibleJump() {
-    if (!jumpHistory.length) {
+    if (!ctx.jumpHistory.length) {
       ctx.syncJumpBackButton();
       return;
     }
 
-    const prev = jumpHistory.pop();
+    const prev = ctx.jumpHistory.pop();
     ctx.syncJumpBackButton();
     if (!prev) return;
 

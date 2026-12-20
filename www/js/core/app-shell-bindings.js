@@ -608,6 +608,37 @@ export function createAppShellBindings(ctx) {
       if (document.visibilityState === 'hidden') {
         ctx.saveCurrentReaderScroll();
         flushWorkspaceState();
+        // Segundo plano (20/12/2026): o Android encerrou o processo
+        // parado por pressão de memória, sem erro no log, enquanto o
+        // Fabio usava outros aplicativos. Ao sair de foco, liberar os
+        // caches pesados de conteúdo (busca, mídia, mapas, Texto
+        // Original, referências etc.) reduz a pegada e a chance de o
+        // sistema matar o aplicativo; tudo recarrega sob demanda ao
+        // voltar, e a tela/verbete/rolagem já ficaram gravados acima.
+        // Com a verificação de abertura rodando em segundo plano
+        // (__gbBackgroundTick presente), não limpar: ela está usando
+        // esses caches e limpar no meio só atrasaria a checagem.
+        if (typeof window.__gbBackgroundTick !== 'function') {
+          clearCompanionCache();
+          clearMediaIndexCache();
+          clearDictionaryLookupCache();
+          clearBibleSearchCache();
+          clearUnifiedDictSearchCache();
+          clearCommentarySearchCache();
+          clearMapServiceCache();
+          clearAnalyticsCache();
+          clearMaculaCache();
+          clearSacrificesCache();
+          clearDeuterocanonCache();
+          clearEpigraphsCache();
+          clearPeopleCache();
+          clearEventsCache();
+          clearXrefCache();
+          clearFsLookupCache();
+          ctx.clearBibleSearchSessionIfLoaded();
+          myswordCommentaryAdapter.clearCache();
+          clearCommentaryLookupCache();
+        }
         return;
       }
       if (document.visibilityState !== 'visible') return;

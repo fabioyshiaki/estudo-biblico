@@ -645,8 +645,12 @@ async function renderActiveMode({ resetScroll = false } = {}) {
     const dState = getDictionaryViewState() || {};
     const savedDict = getWorkspaceState('dictionary');
     if (!dState.currentEntry && savedDict && savedDict.lastWord) {
+      // Restauração fiel (20/12/2026): reabrir o verbete no módulo em
+      // que ele estava, não no dicionário ativo/padrão — senão, após
+      // o Android encerrar o processo em segundo plano, o mesmo nome
+      // podia abrir em outro dicionário.
       const opened = await openDictionaryEntry(savedDict.lastWord, {
-        modulePath: (store.getActiveDictionary() || {}).path || savedDict.lastModulePath || '',
+        modulePath: savedDict.lastModulePath || (store.getActiveDictionary() || {}).path || '',
         pushHistory: false,
         fallbackAll: true,
         silentNotFound: true
@@ -664,6 +668,14 @@ async function renderActiveMode({ resetScroll = false } = {}) {
         window.requestAnimationFrame(() => {
           scrollBox.scrollTop = savedTop;
         });
+        // Imagens do verbete assentam depois e mudam a altura:
+        // reaplicar uma vez, só se ele ainda não rolou por conta.
+        window.setTimeout(() => {
+          if (Math.abs(scrollBox.scrollTop - savedTop) > 4
+            && scrollBox.scrollTop < savedTop) {
+            scrollBox.scrollTop = savedTop;
+          }
+        }, 600);
       }
     }
     return;
@@ -949,10 +961,12 @@ async function bootstrap() {
         store.setActiveDictionary(meta.activeModule.path, { silent: true });
       }
       if (meta && (meta.entryWord || (meta.activeModule && meta.activeModule.path))) {
+        // Gravar já (não agendar): se o Android encerrar o processo
+        // em segundo plano, o verbete/módulo restaurado é este.
         patchWorkspaceState('dictionary', {
           ...(meta.entryWord ? { lastWord: meta.entryWord } : {}),
           ...(meta.activeModule && meta.activeModule.path ? { lastModulePath: meta.activeModule.path } : {})
-        });
+        }, { immediate: true });
       }
       updateDictionaryChrome(meta);
     },
