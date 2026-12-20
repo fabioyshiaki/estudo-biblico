@@ -88,7 +88,6 @@ function renderMiraclesTabInner(containerEl, {
   function buildControlsHtml() {
     return `
       <section class="vs-card">
-        <div class="vs-card-title">Milagres da Bíblia — AT &amp; NT (${MIRACLES_DATA.length} registros)</div>
         <div class="vs-seg-row">
           <button type="button" class="vs-chip-btn${scopeType === 'all' ? ' is-active' : ''}" data-mir-scope="all">Toda a Bíblia</button>
           <button type="button" class="vs-chip-btn${scopeType === 'ot' ? ' is-active' : ''}" data-mir-scope="ot">AT</button>
@@ -269,7 +268,7 @@ function renderMiraclesTabInner(containerEl, {
 
       <section class="vs-card">
         <div class="vs-card-head">
-          <span class="vs-card-title">Exibindo ${filtered.length} milagre(s)</span>
+          <span class="vs-card-title">Exibindo ${filtered.length} ${filtered.length === 1 ? 'milagre' : 'milagres'}</span>
           ${docked && hasActiveFilters()
             ? '<button type="button" class="vs-chip-btn" id="vs-mir-clear-inline">Limpar filtro</button>'
             : '<span style="color:var(--text-muted);">toque na referência para ler a passagem aqui</span>'}
