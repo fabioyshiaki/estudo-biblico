@@ -128,7 +128,7 @@ export function renderDivergenceTab(container, opts = {}) {
           value="${esc(state.pickerQuery)}" placeholder="Ex.: NVI, Almeida, português…"
           aria-label="Buscar Bíblia instalada"></label>
       <div data-rd-list="1">${pickerListHtml()}</div>
-      <p class="ev-muted" data-rd-picker-note="1">${state.selected.length} selecionada(s) de ${all.length} instalada(s). Mínimo 2, máximo ${MAX_BIBLES} por análise.</p>`;
+      <p class="ev-muted" data-rd-picker-note="1">${state.selected.length} ${state.selected.length === 1 ? 'selecionada' : 'selecionadas'} de ${all.length} ${all.length === 1 ? 'instalada' : 'instaladas'}. Mínimo 2, máximo ${MAX_BIBLES} por análise.</p>`;
     return `
       <div class="ev-row" style="margin-bottom:8px;">
         ${RECIPES.map((r) => `<button type="button" class="ev-chip${state.book === r.book && state.chapter === r.chapter ? ' is-active' : ''}" data-rd-recipe="${esc(r.id)}">${esc(r.label)}</button>`).join('')}
@@ -144,7 +144,7 @@ export function renderDivergenceTab(container, opts = {}) {
       </div>
       <div style="margin-top:10px;" data-accordion-group="radar">
         ${renderCollapsibleGroup({
-          title: `Escolher Bíblias do radar (${state.selected.length} selecionadas)`,
+          title: `Escolher Bíblias do radar (${state.selected.length} ${state.selected.length === 1 ? 'selecionada' : 'selecionadas'})`,
           summary: '2 a 10 versões',
           bodyHtml: pickerBody,
           open: state.pickerOpen
@@ -206,7 +206,7 @@ export function renderDivergenceTab(container, opts = {}) {
         state.stale = true;
         const note = root.querySelector('[data-rd-picker-note]');
         if (note) {
-          note.textContent = `${state.selected.length} selecionada(s) de ${all.length} instalada(s). Mínimo 2, máximo ${MAX_BIBLES} por análise.`;
+          note.textContent = `${state.selected.length} ${state.selected.length === 1 ? 'selecionada' : 'selecionadas'} de ${all.length} ${all.length === 1 ? 'instalada' : 'instaladas'}. Mínimo 2, máximo ${MAX_BIBLES} por análise.`;
         }
         const stale = root.querySelector('[data-rd-stale]');
         if (stale) {
@@ -320,7 +320,7 @@ export function renderDivergenceTab(container, opts = {}) {
     return `<div class="ev-status" role="status">
       <div class="ev-status-title">Lendo ${esc(getBookName(state.book))} ${state.chapter} nas Bíblias escolhidas…</div>
       <div class="ev-bar-track"><div class="ev-bar-fill" style="width:${pct}%;"></div></div>
-      <div class="ev-status-msg">${done} de ${total} Bíblia(s) lida(s)${label ? ` — última: ${esc(label)}` : ''}. Você pode cancelar; nada é alterado nos módulos.</div>
+      <div class="ev-status-msg">${done} de ${total} ${total === 1 ? 'Bíblia lida' : 'Bíblias lidas'}${label ? ` — última: ${esc(label)}` : ''}. Você pode cancelar; nada é alterado nos módulos.</div>
     </div>`;
   }
 
@@ -340,7 +340,7 @@ export function renderDivergenceTab(container, opts = {}) {
     const rows = verses.map((v) => {
       const pct = v.score === null ? 0 : Math.round(v.score * 100);
       return `<button type="button" data-rd-jump="${v.verse}"
-        style="display:flex;align-items:center;gap:8px;width:100%;background:transparent;border:0;padding:2px 0;cursor:pointer;color:var(--text-main);font:inherit;text-align:left;"
+        style="display:flex;align-items:center;gap:8px;width:100%;min-height:36px;background:transparent;border:0;padding:2px 0;cursor:pointer;color:var(--text-main);font:inherit;text-align:left;"
         title="Ir ao cartão do versículo ${v.verse}">
         <span style="min-width:34px;font-size:12px;font-weight:700;">v. ${v.verse}</span>
         <span class="ev-bar-track" style="flex:1;"><span class="ev-bar-fill" style="display:block;width:${pct}%;"></span></span>
@@ -371,7 +371,7 @@ export function renderDivergenceTab(container, opts = {}) {
         ${renderPassagePill(state.book, state.chapter, item.verse)}
         <span>
           <span class="ev-badge">${pct === null ? 'sem par para comparar' : `divergência ${pct}%`}</span>
-          <span class="ev-badge">${item.presentCount} versão(ões) com o versículo</span></span>
+          <span class="ev-badge">${item.presentCount} ${item.presentCount === 1 ? 'versão' : 'versões'} com o versículo</span></span>
       </div>
       ${texts}
       <div class="ev-row">
@@ -393,7 +393,7 @@ export function renderDivergenceTab(container, opts = {}) {
     }
     if (state.error) {
       return renderStatusBox({
-        kind: 'error', title: 'Radar de Divergência',
+        kind: 'error', title: 'Não foi possível analisar o capítulo',
         message: state.error, copyableDetail: state.errorDetail
       });
     }
@@ -414,19 +414,18 @@ export function renderDivergenceTab(container, opts = {}) {
     const shown = items.slice(0, state.visible);
     const top = items.find((v) => v.score !== null);
     return `
-      <p class="ev-muted"><strong>${result.verses.length}</strong> versículo(s) de
+      <p class="ev-muted"><strong>${result.verses.length}</strong> ${result.verses.length === 1 ? 'versículo' : 'versículos'} de
         ${esc(formatReference(state.book, state.chapter))} em
-        <strong>${state.selected.length}</strong> Bíblia(s) escolhida(s)
-        ${top ? `· maior divergência no v. ${top.verse} (${Math.round(top.score * 100)}%)` : ''}
-        · textos das traduções ·
-        índice lexical (palavras de conteúdo + comprimento).
+        <strong>${state.selected.length}</strong> ${state.selected.length === 1 ? 'Bíblia escolhida' : 'Bíblias escolhidas'}
+        ${top ? `· maior divergência no v. ${top.verse} (${Math.round(top.score * 100)}%)` : ''}.
+        O índice compara as palavras de conteúdo e o comprimento de cada tradução.
         Divergir não é errar: método, público e época de cada tradução pesam aqui.</p>
       ${result.missing.length ? `<p class="ev-note">Sem este capítulo (não entraram na conta): ${result.missing.map(esc).join(' · ')}.</p>` : ''}
       ${chartHtml()}
       <div class="ev-grid" style="grid-template-columns:1fr;">${shown.map(verseCard).join('')}</div>
       ${state.visible < items.length
         ? buildAutoLoadSentinelHtml({ id: 'rd-sentinel' })
-        : renderEndOfList(`Fim da lista — ${items.length} versículo(s) do capítulo.`)}
+        : renderEndOfList(`Fim da lista — ${items.length} ${items.length === 1 ? 'versículo' : 'versículos'} do capítulo.`)}
       ${renderSourceLicenseFooter([
         { label: 'Textos', license: 'Bíblias instaladas escolhidas por você, lidas somente leitura' },
         { label: 'Índice', license: 'divergência lexical calculada no aparelho (Jaccard + comprimento)' }
@@ -439,8 +438,7 @@ export function renderDivergenceTab(container, opts = {}) {
     container.innerHTML = `<div class="ev-wrap" style="overflow-y:auto;max-height:100%;box-sizing:border-box;">
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">${esc(getBookName(state.book))} ${state.chapter}: onde as suas Bíblias mais diferem, versículo a versículo.</p>
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">${esc(getBookName(state.book))} ${state.chapter}:
-          onde as suas Bíblias mais diferem, versículo a versículo.</p></details>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Só o capítulo escolhido é lido, nas Bíblias que você marcar (de 2 a 10, seleção salva); palavra exclusiva é a que só uma das traduções usa naquele versículo. Versículo sem par em outra versão fica fora da conta e vem declarado, sem fingir divergência.</p></details>
       
       ${bodyHtml()}
     </div>`;
