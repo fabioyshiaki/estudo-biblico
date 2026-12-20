@@ -174,6 +174,36 @@ function ensureNavModalStyles() {
       cursor: pointer;
       flex-shrink: 0;
     }
+    .nav-mode-row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+    .nav-mode-label { font-size:12.5px; font-weight:700; letter-spacing:.04em;
+      text-transform:uppercase; color:var(--text-muted); }
+    .nav-mode-pill { border:1.5px solid var(--border); background:var(--bg-surface);
+      color:var(--text-main); border-radius:999px; padding:9px 15px; font-size:14.5px;
+      cursor:pointer; min-height:44px; }
+    .nav-mode-pill.is-active { background:var(--accent); border-color:var(--accent);
+      color:#fff; font-weight:700; }
+    .modal-sheet.nav-cols-sheet { width:min(96vw, 880px) !important; max-width:min(96vw, 880px) !important; }
+    .nav-loc-cols { display:grid; grid-template-columns:1.25fr .8fr .8fr; gap:12px; }
+    .nav-loc-col { border-left:1px solid var(--border); padding-left:10px; min-width:0; }
+    .nav-loc-col:first-child { border-left:0; padding-left:0; }
+    .nav-loc-col h3 { font-size:12.5px; letter-spacing:.06em; text-transform:uppercase;
+      color:var(--text-muted); margin:4px 0 8px; display:flex; justify-content:space-between; }
+    .nav-loc-col-scroll { max-height:min(44dvh, 460px); overflow-y:auto; padding-right:4px;
+      -webkit-overflow-scrolling:touch; }
+    .nav-loc-item { display:block; width:100%; text-align:left; border:0; background:none;
+      color:var(--text-main); padding:10px 8px; border-radius:10px; font-size:15px;
+      cursor:pointer; min-height:44px; box-sizing:border-box; }
+    .nav-loc-item.is-active { background:var(--accent); color:#fff; font-weight:700; }
+    .nav-loc-item.is-deuterocanonical { color:var(--dc-color); font-weight:600; }
+    .nav-loc-item.is-deuterocanonical.is-active { background:var(--dc-active-bg); color:var(--dc-active-text); }
+    .nav-loc-selref { margin-top:14px; background:var(--accent-soft, var(--bg-soft));
+      border-radius:14px; padding:14px 16px; font-size:16px; color:var(--text-main); }
+    .nav-loc-go { width:100%; margin-top:12px; min-height:56px; border:0; border-radius:999px;
+      background:var(--accent); color:#fff; font-size:17px; font-weight:700; cursor:pointer; }
+    @media (max-width:560px) {
+      .nav-loc-cols { grid-template-columns:1.15fr .75fr .75fr; gap:8px; }
+      .nav-loc-item { font-size:13.5px; padding:9px 5px; }
+    }
   `;
 }
 
@@ -928,6 +958,18 @@ export async function openLocationPickerModal({
   let chosenBook = startBook;
   let chosenChapter = startChapter;
   let chosenVerse = startVerse;
+  // Exemplo 2 escolhido pelo Fabio (19/12/2026) com a condição de
+  // alternar entre os dois modos no próprio menu: 'colunas' (três
+  // colunas Livros/Capítulos/Versículos) e 'pilulas' (modo atual).
+  // A escolha fica salva no aparelho.
+  const NAV_MODE_KEY = 'gobible_ir_passagem_modo_v1';
+  let navMode = 'colunas';
+  try {
+    const savedMode = window.localStorage.getItem(NAV_MODE_KEY);
+    if (savedMode === 'pilulas' || savedMode === 'colunas') navMode = savedMode;
+  } catch (err) { /* sem persistência: fica o padrão escolhido */ }
+  let colChapters = [];
+  let colVerses = [];
   let tabRenderSeq = 0;
   let cmtScrollListener = null;
 
@@ -1011,6 +1053,45 @@ export async function openLocationPickerModal({
     });
   }
 
+  function modeSelectorHtml() {
+    return `<div class="nav-mode-row" role="group" aria-label="Modo de navegação">
+      <span class="nav-mode-label">Navegação</span>
+      <button type="button" class="nav-mode-pill${navMode === 'pilulas' ? ' is-active' : ''}" data-nav-mode="pilulas">Pílulas</button>
+      <button type="button" class="nav-mode-pill${navMode === 'colunas' ? ' is-active' : ''}" data-nav-mode="colunas">Três colunas</button>
+    </div>`;
+  }
+
+  function syncModeChrome() {
+    modal.sheet.classList.toggle('nav-cols-sheet', navMode === 'colunas');
+    modal.sheet.querySelectorAll('[data-loc-tab]').forEach((el) => {
+      const tab = el.dataset.locTab;
+      el.style.display = (navMode === 'colunas' && tab !== 'commentaries') ? 'none' : '';
+    });
+  }
+
+  function renderCurrentNav() {
+    syncModeChrome();
+    syncTabs();
+    if (navMode === 'colunas' && activeTab !== 'commentaries') {
+      renderColumns();
+    } else if (activeTab === 'chapters') renderChapters();
+    else if (activeTab === 'verses') renderVerses();
+    else if (activeTab === 'commentaries') renderCommentariesTab();
+    else renderBooks();
+  }
+
+  modal.body.addEventListener('click', (ev) => {
+    const modeBtn = ev.target.closest('[data-nav-mode]');
+    if (!modeBtn) return;
+    const nextMode = modeBtn.getAttribute('data-nav-mode');
+    if (nextMode !== 'pilulas' && nextMode !== 'colunas') return;
+    if (nextMode === navMode && activeTab !== 'commentaries') return;
+    navMode = nextMode;
+    try { window.localStorage.setItem(NAV_MODE_KEY, navMode); } catch (err) { /* noop */ }
+    if (activeTab === 'commentaries') activeTab = 'books';
+    renderCurrentNav();
+  });
+
   function scrollActiveChipToTop() {
     window.requestAnimationFrame(() => {
       const activeChip = modal.body.querySelector('.grid-chip.active');
@@ -1092,6 +1173,7 @@ export async function openLocationPickerModal({
       `).join('');
 
     modal.body.innerHTML = `
+      ${modeSelectorHtml()}
       <div class="nav-loc-stack">
         <section class="ds-surface-group">
           <div class="nav-loc-search-row">
@@ -1179,6 +1261,7 @@ export async function openLocationPickerModal({
     const meta = getBookMeta(chosenBook);
 
     modal.body.innerHTML = `
+      ${modeSelectorHtml()}
       <div class="nav-loc-stack">
         <section class="ds-surface-group">
           <div class="nav-loc-head-row">
@@ -1300,6 +1383,7 @@ export async function openLocationPickerModal({
     }
 
     modal.body.innerHTML = `
+      ${modeSelectorHtml()}
       <div class="nav-loc-stack">
         <section class="ds-surface-group">
           <div class="nav-loc-head-row">
@@ -1354,6 +1438,192 @@ export async function openLocationPickerModal({
     scrollActiveChipToTop();
   }
 
+
+  async function loadColumnVerses() {
+    let items = [];
+    if (bible) {
+      try {
+        const adapter = getAdapterForModule(bible);
+        if (adapter && typeof adapter.getChapterVerses === 'function') {
+          const rows = await adapter.getChapterVerses(bible.path, chosenBook, chosenChapter, {
+            showStrongs: false, showMorph: false, showLemma: false, showTranslit: false,
+            showGloss: false, showLexCodes: false, showFootnotes: false
+          }).catch(() => []);
+          const maxV = rows.reduce((acc, r) => Math.max(acc, Number(r && r.verse) || 0), 0);
+          const byNum = new Map();
+          for (const r of rows) {
+            const vn = Number(r && r.verse);
+            if (!Number.isFinite(vn) || vn <= 0) continue;
+            const isDc = isDeuterocanonicalVerse(chosenBook, chosenChapter, vn, maxV);
+            if (!byNum.has(vn)) byNum.set(vn, { verse: vn, isDc });
+            else if (isDc) byNum.get(vn).isDc = true;
+          }
+          items = Array.from(byNum.values()).sort((a, b) => a.verse - b.verse);
+        }
+      } catch (err) { items = []; }
+    }
+    if (!items.length && isCommentaryMode && commentary) {
+      const secs = await myswordCommentaryAdapter.getChapterSections(commentary.path, chosenBook, chosenChapter).catch(() => []);
+      const vSet = new Set();
+      for (const sec of secs) if (sec.fromVerse > 0) vSet.add(sec.fromVerse);
+      const nums = Array.from(vSet).sort((a, b) => a - b);
+      const maxV = nums.length ? nums[nums.length - 1] : 0;
+      items = nums.map((vn) => ({ verse: vn, isDc: isDeuterocanonicalVerse(chosenBook, chosenChapter, vn, maxV) }));
+    }
+    return items;
+  }
+
+  async function renderColumns({ preserveScrolls = null } = {}) {
+    detachCmtScroll();
+    const mySeq = ++tabRenderSeq;
+    if (!books.length) {
+      modal.body.innerHTML = modeSelectorHtml() + '<div class="picker-empty">Nenhum livro encontrado neste módulo.</div>';
+      return;
+    }
+    colChapters = await resolveAvailableChapters(chosenBook);
+    if (mySeq !== tabRenderSeq || !modal.body.isConnected) return;
+    if (colChapters.length && !colChapters.includes(chosenChapter)) chosenChapter = colChapters[0];
+    colVerses = await loadColumnVerses();
+    if (mySeq !== tabRenderSeq || !modal.body.isConnected) return;
+    if (colVerses.length && !colVerses.some((it) => it.verse === chosenVerse)) {
+      chosenVerse = colVerses[0].verse;
+    }
+
+    const normQ = normalizeSearch(bookFilterQuery);
+    const parsedDirect = bookFilterQuery.trim()
+      ? parseBibleReference(bookFilterQuery.trim(), { allowChapterOnly: true, allowNumeric: false })
+      : null;
+    const visibleBooks = books.filter((bookId) => {
+      if (!normQ) return true;
+      const meta = getBookMeta(bookId);
+      const hay = normalizeSearch(`${meta.name} ${meta.abbr || ''}`);
+      return hay.includes(normQ) || (parsedDirect && parsedDirect.book === meta.id);
+    });
+    const bookItemHtml = (bookId) => {
+      const meta = getBookMeta(bookId);
+      const isDc = Boolean(isDeuterocanonicalBook(meta.id)
+        || (meta.id === 27 && mixedDc.hasDanielDc)
+        || (meta.id === 17 && mixedDc.hasEstherDc));
+      return `<button type="button" class="nav-loc-item${isDc ? ' is-deuterocanonical' : ''}${bookId === chosenBook ? ' is-active' : ''}" data-col-book="${bookId}">${escapeHtml(meta.name)}</button>`;
+    };
+    const atBooks = visibleBooks.filter((id) => { const m = getBookMeta(id); return m.testament === 'AT' || (id >= 67 && id <= 73); });
+    const ntBooks = visibleBooks.filter((id) => getBookMeta(id).testament === 'NT');
+    const otherBooks = visibleBooks.filter((id) => !atBooks.includes(id) && !ntBooks.includes(id));
+    const bookGroupHtml = (label, items) => (items.length
+      ? `<h3><span>${label}</span><span>${items.length}</span></h3>${items.map(bookItemHtml).join('')}` : '');
+    const meta = getBookMeta(chosenBook);
+
+    modal.body.innerHTML = `
+      ${modeSelectorHtml()}
+      <div class="nav-loc-search-row" style="margin-bottom:10px;">
+        <input type="search" class="nav-loc-search-input" id="nav-loc-book-search"
+          value="${escapeHtml(bookFilterQuery)}"
+          placeholder="Filtrar livro ou ir direto (ex.: Salmos 23, Jo 3:16)..."
+          autocomplete="off" autocorrect="off" spellcheck="false" />
+        ${bookFilterQuery.trim() ? '<button type="button" class="secondary-btn" id="nav-loc-book-clear" style="min-height:38px;padding:0 12px !important;">Limpar</button>' : ''}
+        ${parsedDirect && parsedDirect.book > 0 && books.includes(parsedDirect.book) ? '<button type="button" class="primary-btn" id="nav-loc-book-go" style="min-height:38px;padding:0 14px !important;">Ir</button>' : ''}
+      </div>
+      <div class="nav-loc-cols">
+        <div class="nav-loc-col">
+          <div class="nav-loc-col-scroll" data-col-scroll="books">
+            ${bookGroupHtml('Antigo Testamento', atBooks)}
+            ${bookGroupHtml('Novo Testamento', ntBooks)}
+            ${bookGroupHtml('Outros livros', otherBooks)}
+            ${visibleBooks.length ? '' : '<div class="picker-empty">Nenhum livro corresponde ao filtro.</div>'}
+          </div>
+        </div>
+        <div class="nav-loc-col">
+          <h3><span>Capítulos</span><span>${colChapters.length}</span></h3>
+          <div class="nav-loc-col-scroll" data-col-scroll="chapters">
+            ${colChapters.map((ch) => `<button type="button" class="nav-loc-item${isDeuterocanonicalChapter(chosenBook, ch) ? ' is-deuterocanonical' : ''}${ch === chosenChapter ? ' is-active' : ''}" data-col-chapter="${ch}">${ch}</button>`).join('') || '<div class="picker-empty">Sem capítulos.</div>'}
+          </div>
+        </div>
+        <div class="nav-loc-col">
+          <h3><span>Versículos</span><span>${colVerses.length}</span></h3>
+          <div class="nav-loc-col-scroll" data-col-scroll="verses">
+            ${colVerses.map((it) => `<button type="button" class="nav-loc-item${it.isDc ? ' is-deuterocanonical' : ''}${it.verse === chosenVerse ? ' is-active' : ''}" data-col-verse="${it.verse}">${it.verse}</button>`).join('') || '<div class="picker-empty">Capítulo inteiro.</div>'}
+          </div>
+        </div>
+      </div>
+      <div class="nav-loc-selref">Passagem escolhida: <strong>${escapeHtml(meta.name)} ${chosenChapter}:${chosenVerse}</strong></div>
+      <button type="button" class="nav-loc-go" id="nav-loc-col-go">Ir para a passagem</button>
+    `;
+
+    const scrolls = {};
+    modal.body.querySelectorAll('[data-col-scroll]').forEach((el) => { scrolls[el.dataset.colScroll] = el; });
+    if (preserveScrolls) {
+      for (const [key, top] of Object.entries(preserveScrolls)) {
+        if (scrolls[key]) scrolls[key].scrollTop = top;
+      }
+    } else {
+      for (const el of Object.values(scrolls)) {
+        const active = el.querySelector('.nav-loc-item.is-active');
+        if (active) scrollChildToTop(el, active, 8);
+      }
+    }
+    const currentScrolls = () => Object.fromEntries(
+      Object.entries(scrolls).map(([key, el]) => [key, el.scrollTop]));
+
+    modal.body.querySelectorAll('[data-col-book]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        chosenBook = Number(btn.dataset.colBook);
+        chosenChapter = 1;
+        chosenVerse = 1;
+        renderColumns({ preserveScrolls: { books: scrolls.books?.scrollTop || 0 } });
+      });
+    });
+    modal.body.querySelectorAll('[data-col-chapter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        chosenChapter = Number(btn.dataset.colChapter);
+        chosenVerse = 1;
+        renderColumns({ preserveScrolls: currentScrolls() });
+      });
+    });
+    modal.body.querySelectorAll('[data-col-verse]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        chosenVerse = Number(btn.dataset.colVerse) || 1;
+        renderColumns({ preserveScrolls: currentScrolls() });
+      });
+      btn.addEventListener('dblclick', () => {
+        commitLocation(chosenBook, chosenChapter, Number(btn.dataset.colVerse) || 1);
+      });
+    });
+    modal.body.querySelector('#nav-loc-col-go')?.addEventListener('click', () => {
+      commitLocation(chosenBook, chosenChapter, chosenVerse);
+    });
+
+    const searchInp = modal.body.querySelector('#nav-loc-book-search');
+    searchInp?.addEventListener('input', () => {
+      bookFilterQuery = searchInp.value || '';
+      const pos = searchInp.selectionStart || bookFilterQuery.length;
+      renderColumns({ preserveScrolls: currentScrolls() }).then(() => {
+        const nextInp = modal.body.querySelector('#nav-loc-book-search');
+        if (nextInp) {
+          nextInp.focus();
+          try { nextInp.setSelectionRange(pos, pos); } catch (err) { /* noop */ }
+        }
+      });
+    });
+    searchInp?.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        const direct = parseBibleReference((searchInp.value || '').trim(), { allowChapterOnly: true, allowNumeric: false });
+        if (direct && direct.book > 0 && books.includes(direct.book)) {
+          ev.preventDefault();
+          commitLocation(direct.book, direct.chapter || 1, direct.verse || 1);
+        }
+      }
+    });
+    modal.body.querySelector('#nav-loc-book-clear')?.addEventListener('click', () => {
+      bookFilterQuery = '';
+      renderColumns().then(() => modal.body.querySelector('#nav-loc-book-search')?.focus());
+    });
+    modal.body.querySelector('#nav-loc-book-go')?.addEventListener('click', () => {
+      if (parsedDirect && parsedDirect.book > 0) {
+        commitLocation(parsedDirect.book, parsedDirect.chapter || 1, parsedDirect.verse || 1);
+      }
+    });
+  }
+
   async function renderCommentariesTab() {
     detachCmtScroll();
     const mySeq = ++tabRenderSeq;
@@ -1380,6 +1650,7 @@ export async function openLocationPickerModal({
         : (commentary.abbr || commentary.title || 'Comentário');
 
       modal.body.innerHTML = `
+        ${modeSelectorHtml()}
         <div class="cmt-loc-tools" id="cmt-loc-tools">
           <div class="picker-meta" style="margin:0;">
             ${escapeHtml(modName)} — Selecione livro/capítulo ou digite uma passagem
@@ -1748,18 +2019,11 @@ export async function openLocationPickerModal({
   modal.sheet.querySelectorAll('[data-loc-tab]').forEach((tabBtn) => {
     tabBtn.addEventListener('click', () => {
       activeTab = tabBtn.dataset.locTab || 'books';
-      syncTabs();
-      if (activeTab === 'books') renderBooks();
-      else if (activeTab === 'chapters') renderChapters();
-      else if (activeTab === 'verses') renderVerses();
-      else if (activeTab === 'commentaries') renderCommentariesTab();
+      renderCurrentNav();
     });
   });
 
-  if (activeTab === 'chapters') renderChapters();
-  else if (activeTab === 'verses') renderVerses();
-  else if (activeTab === 'commentaries') renderCommentariesTab();
-  else renderBooks();
+  renderCurrentNav();
 }
 
 // FIM nav-modal.js
