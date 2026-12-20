@@ -200,7 +200,7 @@ export function renderEchoesTab(container, opts = {}) {
         <span>
           <span class="ev-badge">escore ${item.score.toFixed(2)}</span>
           ${item.inXrefs
-            ? '<span class="ev-badge">Já nas Refs.</span>'
+            ? '<span class="ev-badge">Já nas referências cruzadas</span>'
             : '<span class="ev-badge">Eco descoberto</span>'}</span>
       </div>
       <div class="ev-verse">${verseText === null
@@ -209,7 +209,7 @@ export function renderEchoesTab(container, opts = {}) {
           ? `“${esc(verseText)}” <span class="ev-muted">(${esc(state.comparisonLabel || 'versão escolhida')})</span>`
           : '<span class="ev-muted">Sem texto deste versículo na versão escolhida.</span>'}</div>
       <div class="ev-muted">lemas raros compartilhados:
-        ${item.shared.map((l) => `<strong>${esc(l.lemma)}</strong>${l.translit ? ` (${esc(l.translit)})` : ''}${l.strong ? ` ${esc(l.strong)}` : ''} — ${l.total} vez(es) no testamento, em ${l.verseTotal} versículo(s)${l.gloss ? ` · “${esc(l.gloss)}”` : ''}`).join('<br>')}
+        ${item.shared.map((l) => `<strong>${esc(l.lemma)}</strong>${l.translit ? ` (${esc(l.translit)})` : ''}${l.strong ? ` ${esc(l.strong)}` : ''} — ${l.total} ${l.total === 1 ? 'vez' : 'vezes'} no testamento, em ${l.verseTotal} ${l.verseTotal === 1 ? 'versículo' : 'versículos'}${l.gloss ? ` · “${esc(l.gloss)}”` : ''}`).join('<br>')}
       </div>
     </article>`;
   }
@@ -231,7 +231,7 @@ export function renderEchoesTab(container, opts = {}) {
     }
     if (state.error) {
       return renderStatusBox({
-        kind: 'error', title: 'Ecos Lexicais',
+        kind: 'error', title: 'Não foi possível procurar os ecos',
         message: state.error, copyableDetail: state.errorDetail
       });
     }
@@ -265,12 +265,10 @@ export function renderEchoesTab(container, opts = {}) {
     }
     const items = filteredItems();
     const summary = `${originLine}
-      <p class="ev-muted"><strong>${items.length}</strong> candidato(s) neste filtro
-        ${result.truncated ? `(de ${result.totalCandidates}; mostrando os ${result.items.length} de maior escore)` : ''}
-        · lemas e frequências ·
-        escore TF-IDF ·
-        alusão/dependência literária.
-        ${result.xrefAvailable ? '' : 'Sem referências cruzadas lidas para este versículo: o selo "Eco descoberto" pode incluir pares já conhecidos.'}</p>
+      <p class="ev-muted"><strong>${items.length}</strong> ${items.length === 1 ? 'candidato' : 'candidatos'} neste filtro
+        ${result.truncated ? `(de ${result.totalCandidates}; mostrando os ${result.items.length} de maior escore)` : ''}.
+        O escore soma a raridade dos lemas compartilhados; alusão ou dependência literária é leitura sua, no contexto.
+        ${result.xrefAvailable ? '' : 'Sem referências cruzadas lidas para este versículo: o rótulo "Eco descoberto" pode incluir pares já conhecidos.'}</p>
       <p class="ev-note">Coincidência lexical sugere eco ou vocabulário comum do tema —
         não prova que um autor leu o outro. Confira contexto, gênero e cronologia antes de chamar de alusão.</p>`;
     if (!items.length) {
@@ -285,10 +283,10 @@ export function renderEchoesTab(container, opts = {}) {
       <div class="ev-grid">${shown.map(itemCard).join('')}</div>
       ${state.visible < items.length
         ? buildAutoLoadSentinelHtml({ id: 'ec-sentinel' })
-        : renderEndOfList(`Fim da lista — ${items.length} candidato(s) neste filtro.`)}
+        : renderEndOfList(`Fim da lista — ${items.length} ${items.length === 1 ? 'candidato' : 'candidatos'} neste filtro.`)}
       ${renderSourceLicenseFooter([
         { label: 'Texto Original (WLC/SBLGNT, análise Clear-Bible)', license: 'base local do aparelho' },
-        { label: 'Referências cruzadas OpenBible', license: 'CC BY 4.0, selo Já nas Refs. quando o módulo está instalado' },
+        { label: 'Referências cruzadas OpenBible', license: 'CC BY 4.0; marca o que já consta nas referências cruzadas, quando o módulo está instalado' },
         { label: 'Texto de comparação', license: 'versão escolhida por você entre as Bíblias instaladas' }
       ])}`;
   }
@@ -300,8 +298,7 @@ export function renderEchoesTab(container, opts = {}) {
     container.innerHTML = `<div class="ev-wrap" style="box-sizing:border-box;">
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Alusões e ecos por raridade lexical em ${esc(getBookName(state.book))}: o escore soma a raridade (IDF) de cada lema compartilhado.</p>
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Alusões e ecos por raridade lexical em
-          ${esc(getBookName(state.book))}: o escore soma a raridade (IDF) de cada lema compartilhado.</p></details>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">A busca fica no mesmo testamento do versículo de origem e exige pelo menos dois lemas raros compartilhados; o teto de raridade é o dos controles. O que já consta nas referências cruzadas instaladas vem marcado, para separar o conhecido do descoberto por esta conta.</p></details>
       
       ${bodyHtml()}
     </div>`;
