@@ -286,7 +286,7 @@ export async function openExegesisNoteEditor({
   backdrop.setAttribute('data-ai-no-translate', '1');
   backdrop.setAttribute('role', 'dialog');
   backdrop.setAttribute('aria-modal', 'true');
-  backdrop.setAttribute('aria-label', editing ? 'Editar Nota de Exegese' : 'Nova Nota de Exegese');
+  backdrop.setAttribute('aria-label', editing ? 'Editar Nota de Estudo' : 'Nova Nota de Estudo');
 
   document.body.appendChild(backdrop);
 
@@ -370,7 +370,7 @@ export async function openExegesisNoteEditor({
     backdrop.innerHTML = `
       <div class="exg-note-sheet">
         <div class="exg-note-head">
-          <h3 class="exg-note-title">${editing ? 'Editar Nota de Exegese' : 'Nova Nota de Exegese'}</h3>
+          <h3 class="exg-note-title">${editing ? 'Editar Nota de Estudo' : 'Nova Nota de Estudo'}</h3>
           <button type="button" class="vs-chip-btn" id="exg-ne-close">&times;</button>
         </div>
 
@@ -591,7 +591,7 @@ export async function openExegesisNoteEditor({
       }
       const saved = await saveExegesisNote({
         id: draft.id || undefined,
-        title: draft.title.trim() || 'Nota de Exegese',
+        title: draft.title.trim() || 'Nota de Estudo',
         body: draft.body,
         tags: draft.tags,
         anchors: draft.anchors
@@ -691,7 +691,7 @@ export function mountExegesisNotesPanel({
     return filtered.map((n) => `
       <article class="exg-note-card">
         <div class="exg-note-card-head">
-          <strong class="exg-note-card-title">${escapeHtml(n.title || 'Nota de Exegese')}</strong>
+          <strong class="exg-note-card-title">${escapeHtml(n.title || 'Nota de Estudo')}</strong>
           <span class="exg-mod-sub">${escapeHtml(formatDateShort(n.updatedAt))}</span>
         </div>
         ${Array.isArray(n.anchors) && n.anchors.length ? `
@@ -931,7 +931,7 @@ export function mountExegesisNotesPanel({
       const delBtn = ev.target.closest('[data-np-del]');
       if (delBtn) {
         const nid = delBtn.getAttribute('data-np-del');
-        if (!window.confirm('Excluir esta nota de Exegese?')) return;
+        if (!window.confirm('Excluir esta nota de Estudo?')) return;
         await deleteExegesisNote(nid);
         purgeLocalNoteCache(nid);
         onNotesChanged();
@@ -973,7 +973,7 @@ export function mountExegesisNotesPanel({
         '# Notas de Exegese — Estudo Bíblico Digital',
         '',
         ...allNotes.map((n) => [
-          `## ${n.title || 'Nota de Exegese'}`,
+          `## ${n.title || 'Nota de Estudo'}`,
           Array.isArray(n.anchors) && n.anchors.length
             ? `**Vínculos:** ${n.anchors.map(formatAnchorBadgeLabel).join(' | ')}`
             : '',

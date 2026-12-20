@@ -937,7 +937,7 @@ export function openExegesisModal({
     const vNum = Number(verseNum) || 0;
     const refLbl = customTitle || (vNum > 0
       ? formatReference(exgState.book, exgState.chapter, vNum)
-      : 'Nota de Exegese');
+      : 'Nota de Estudo');
 
     const bd = document.createElement('div');
     bd.className = 'exg-note-backdrop';

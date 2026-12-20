@@ -304,7 +304,7 @@ function getCurrentPassageMeta() {
 function buildQuickPrompts(p) {
   return [
     {
-      title: 'Exegese do Texto Original',
+      title: 'Estudo do Texto Original',
       sub: `Analisa ${p.verseRef} nas línguas originais (hebraico/grego), morfologia, termos-chave no léxico Strong, estrutura sintática e contexto histórico-literário.`,
       prompt: `Faça uma análise exegética detalhada em português de ${p.verseRef} consultando o texto original, os léxicos Strong, meus comentários e livros da biblioteca.`
     },

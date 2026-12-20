@@ -92,8 +92,8 @@ const MOCK_DESTINATIONS = [
   { key: 'backups', label: 'Backups (Geral)', relativePath: 'EstudoBiblico/Backups', path: MOCK_WORKSPACE_FOLDERS.backups },
   { key: 'backupsExegesis', label: 'Backups → Exegese', relativePath: 'EstudoBiblico/Backups/Exegese', path: MOCK_WORKSPACE_FOLDERS.backupsExegesis },
   { key: 'backupsSettings', label: 'Backups → Configurações', relativePath: 'EstudoBiblico/Backups/Configuracoes', path: MOCK_WORKSPACE_FOLDERS.backupsSettings },
-  { key: 'clearMaculaHebrew', label: 'Dados Brutos → MACULA Hebrew', relativePath: 'EstudoBiblico/DadosBrutos/ClearBible/macula-hebrew', path: MOCK_WORKSPACE_FOLDERS.clearMaculaHebrew },
-  { key: 'clearMaculaGreek', label: 'Dados Brutos → MACULA Greek', relativePath: 'EstudoBiblico/DadosBrutos/ClearBible/macula-greek', path: MOCK_WORKSPACE_FOLDERS.clearMaculaGreek },
+  { key: 'clearMaculaHebrew', label: 'Dados Brutos → Texto Original hebraico', relativePath: 'EstudoBiblico/DadosBrutos/ClearBible/macula-hebrew', path: MOCK_WORKSPACE_FOLDERS.clearMaculaHebrew },
+  { key: 'clearMaculaGreek', label: 'Dados Brutos → Texto Original grego', relativePath: 'EstudoBiblico/DadosBrutos/ClearBible/macula-greek', path: MOCK_WORKSPACE_FOLDERS.clearMaculaGreek },
   { key: 'clearNtConditionals', label: 'Dados Brutos → NT Conditionals', relativePath: 'EstudoBiblico/DadosBrutos/ClearBible/nt-conditionals', path: MOCK_WORKSPACE_FOLDERS.clearNtConditionals },
   { key: 'clearSpeakerQuotations', label: 'Dados Brutos → Speaker Quotations', relativePath: 'EstudoBiblico/DadosBrutos/ClearBible/speaker-quotations', path: MOCK_WORKSPACE_FOLDERS.clearSpeakerQuotations },
   { key: 'exports', label: 'Exportações', relativePath: 'EstudoBiblico/Exportacoes', path: MOCK_WORKSPACE_FOLDERS.exports }

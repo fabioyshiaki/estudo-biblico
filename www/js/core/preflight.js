@@ -616,7 +616,7 @@ async function runStartupPreflightOnce(hooks) {
     ['sankey', 'Estúdio Visual · Sankey de Seções'],
     ['moedas-fotos', 'Estúdio Visual · Moedas e Museus'],
     ['estradas', 'Estúdio Visual · Estradas e Lugares Antigos'],
-    ['christian-pure', 'Estúdio Visual · Christian Pure'],
+    ['christian-pure', 'Estúdio Visual · Céu e Calendário Antigo'],
     ['grafo', 'Estúdio Visual · Grafo de Conhecimento'],
     ['concordancia-biblioteca', 'Estúdio Visual · Concordância da Biblioteca'],
     ['sentido-citacao', 'Estúdio Visual · Sentido e Citação'],

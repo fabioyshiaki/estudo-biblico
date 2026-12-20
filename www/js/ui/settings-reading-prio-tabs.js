@@ -592,7 +592,7 @@ export function createReadingPrioDataTabs({
           <div>
             <div class="row-title">Memória de telas e rolagem</div>
             <p class="row-sub" style="margin: 4px 0 10px;">
-              Restaura a memória das telas abertas (Exegese, Mapas, Fotos, Linha do Tempo, Personagens, Estúdio Visual, Pesquisa e IA) sem apagar fontes, favoritos nem chaves.
+              Restaura a memória das telas abertas (Estudo, Mapas, Fotos, Linha do Tempo, Personagens, Estúdio Visual, Pesquisa e IA) sem apagar fontes, favoritos nem chaves.
             </p>
           </div>
           <div class="browser-actions" style="margin:0;align-items:center;">

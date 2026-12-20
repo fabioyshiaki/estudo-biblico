@@ -165,7 +165,7 @@ async function execConsultarMacula(args = {}) {
   if (!st || !st.available) {
     return {
       disponivel: false,
-      aviso: 'Banco macula_bible.db ainda não instalado em EstudoBiblico/Bancos/MACULA/. Execute o workflow "Compilar Banco MACULA" na aba Actions do GitHub e copie o arquivo gerado para EstudoBiblico/Download/.'
+      aviso: 'Base do Texto Original (arquivo macula_bible.db) ainda não instalada. Copie o arquivo para EstudoBiblico/Download/ e abra o aplicativo.'
     };
   }
 
@@ -198,12 +198,12 @@ async function execConsultarMacula(args = {}) {
     if (!bundle || !bundle.available || !bundle.tokens.length) {
       return {
         referencia: formatReference(book, chapter, verse),
-        aviso: 'Nenhum token MACULA encontrado para este versículo na edição solicitada.'
+        aviso: 'Nenhuma palavra do Texto Original encontrada para este versículo na edição solicitada.'
       };
     }
 
     return {
-      fonte: `Clear-Bible MACULA (${bundle.edition})`,
+      fonte: `Texto Original Clear-Bible (${bundle.edition})`,
       referencia: bundle.refPt,
       testamento: bundle.testament,
       texto_original: bundle.originalText,
@@ -414,7 +414,7 @@ async function execConsultarMacula(args = {}) {
     };
   }
 
-  return { erro: `Ação MACULA desconhecida: "${acao}".` };
+  return { erro: `Ação do Texto Original desconhecida: "${acao}".` };
 }
 
 // ==================== 8. CONSULTAR PESSOAS (THEOGRAPHIC) ====================
@@ -763,7 +763,7 @@ async function execControlarInterface(args = {}) {
   }
 
   if (acao === 'abrir_painel_macula') {
-    if (typeof bridge.openMaculaPanel !== 'function') return { erro: 'Painel linguístico MACULA não disponível.' };
+    if (typeof bridge.openMaculaPanel !== 'function') return { erro: 'Painel do Texto Original não disponível.' };
     const st = store.getState();
     const targetBook = parsed ? parsed.book : (Number(st.book) || 1);
     const targetChapter = parsed ? parsed.chapter : (Number(st.chapter) || 1);
@@ -776,7 +776,7 @@ async function execControlarInterface(args = {}) {
     });
     return {
       ok: true,
-      acao_interface: `Painel linguístico MACULA aberto em ${formatReference(targetBook, targetChapter, targetVerse)}.`
+      acao_interface: `Painel do Texto Original aberto em ${formatReference(targetBook, targetChapter, targetVerse)}.`
     };
   }
 

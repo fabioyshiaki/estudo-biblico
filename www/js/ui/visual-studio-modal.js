@@ -1410,7 +1410,7 @@ function navigateFromPlugin(pos) {
       'realia-capitulo': 'Plantas, Animais e Objetos do Capítulo — também minerais, alimentos e vestes, com os dicionários instalados (UBS × Texto Original)',
       'moedas-fotos': 'Moedas e Museus — ODbL e museus CC0',
       estradas: 'Estradas e Lugares Antigos — Itiner-e com certeza por segmento e lugares do Pleiades',
-      'christian-pure': 'Christian Pure — conjuntos com rótulo de modelo/inferência e licença sempre visíveis',
+      'christian-pure': 'Céu e Calendário Antigo — céu de Jerusalém, Páscoa e eventos naturais, com licença sempre visível',
     };
     if (staticTitles[activeHubTab]) {
       subtitleEl.textContent = staticTitles[activeHubTab];

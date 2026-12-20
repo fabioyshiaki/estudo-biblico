@@ -929,7 +929,7 @@ export function renderChristianPureTab(container, opts = {}) {
   let requestSeq = 0;
   let debounce = null;
 
-  const conjuntoLabel = () => (CP_CONJUNTOS.find((c) => c.id === state.conjunto) || {}).label || 'Christian Pure';
+  const conjuntoLabel = () => (CP_CONJUNTOS.find((c) => c.id === state.conjunto) || {}).label || 'Céu e Calendário Antigo';
   const dados = () => cache.get(state.conjunto) || null;
   const tabelas = () => {
     const d = dados();
@@ -962,7 +962,7 @@ export function renderChristianPureTab(container, opts = {}) {
       </div>
       <input type="search" class="fn-search" data-cp-search="1"
         placeholder="Buscar dentro de ${esc(conjuntoLabel())}…"
-        value="${esc(state.termo)}" autocomplete="off" aria-label="Buscar em Christian Pure">
+        value="${esc(state.termo)}" autocomplete="off" aria-label="Buscar em Céu e Calendário Antigo">
       ${chipsTabelas}
     </section>`;
   }
@@ -1061,10 +1061,10 @@ export function renderChristianPureTab(container, opts = {}) {
           : `<p class="fn-muted" style="text-align:center;padding:10px 12px;margin:0;">Fim da lista — ${formatIntBr(lista.length)} de ${formatIntBr(lista.length)} ${lista.length === 1 ? 'registro' : 'registros'}.</p>`}`;
     return `<section class="vs-card">
       <div class="vs-card-head">
-        <span class="vs-card-title">${esc(limpo(d.titulo) || `Christian Pure — ${conjuntoLabel()}`)}</span>
+        <span class="vs-card-title">${esc(limpo(d.titulo) || `Céu e Calendário Antigo — ${conjuntoLabel()}`)}</span>
         <span class="fn-muted">${formatIntBr(lista.length)} ${lista.length === 1 ? 'registro' : 'registros'}${state.termo.trim() ? ` para “${esc(state.termo.trim())}”` : ''} — mostrando ${formatIntBr(mostrados.length)}</span>
       </div>
-      ${tem(d.rotulo_modelo) ? `<div class="fn-warn" style="margin-bottom:9px;"><strong>Como ler este conjunto (rótulo da fonte, Christian Pure):</strong> ${esc(d.rotulo_modelo)}</div>` : ''}
+      ${tem(d.rotulo_modelo) ? `<div class="fn-warn" style="margin-bottom:9px;"><strong>Como ler este conjunto (rótulo da fonte):</strong> ${esc(d.rotulo_modelo)}</div>` : ''}
       ${contagens ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:9px;">${contagens}</div>` : ''}
       ${tem(d.notas) ? `<div class="fn-muted" style="margin-bottom:9px;">${esc(d.notas)}</div>` : ''}
       ${corpo}
