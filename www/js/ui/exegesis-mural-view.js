@@ -27,6 +27,14 @@ import {
 import {
   loadRichStudiesMerged, saveRichStudies, createStudyDoc
 } from './word-editor/word-io.js';
+import { mountStylusDock } from './stylus-dock-component.js';
+import {
+  isStylusEraserHeld, subscribeStylusEraserHold, preventStylusContextMenu
+} from './stylus-hardware-buttons.js';
+import {
+  createLaserOverlay, detectAutoShape, selectItemsInLasso,
+  eraseStrokeByArea, strokeHitTest, strokeBounds, drawRichStroke
+} from './stylus-stroke-renderer.js';
 
 const BACKGROUNDS = [
   { id: 'dots', label: 'Pontilhado' },
@@ -36,12 +44,6 @@ const BACKGROUNDS = [
 const KIND_LABEL = {
   versiculo: 'Versículo', original: 'Texto Original', nota: 'Nota', lugar: 'Lugar'
 };
-const TOOLS = [
-  { id: 'mover', label: 'Mover' },
-  { id: 'caneta', label: 'Caneta' },
-  { id: 'seta', label: 'Seta' },
-  { id: 'borracha', label: 'Borracha' }
-];
 
 export function mountExegesisMuralView({
   containerEl, book = 1, chapter = 1, verse = 1,
@@ -58,8 +60,15 @@ export function mountExegesisMuralView({
   });
   let murals = [];
   let loadError = '';
-  let tool = 'mover';
-  let color = 'azul';
+  // Barra unificada CAN-4; Mover/+ Cartão/Zoom ficam no topo.
+  let moveMode = true;
+  let dockState = { tool: 'pen', color: '#1457d9', size: 1.2, eraserMode: 'stroke', precisionMode: 'shape' };
+  let dock = null;
+  let laser = null;
+  let selection = null;
+  let lassoPoints = null;
+  let hwEraserHeld = false;
+  const toolOf = () => (moveMode ? 'mover' : dockState.tool);
   let onlyPen = false;
   let panel = ''; // '' | 'menu' | 'cartao'
   let cardKind = 'versiculo';
@@ -234,11 +243,19 @@ export function mountExegesisMuralView({
       ctx.lineTo(a.toX - head * Math.cos(angle + 0.45), a.toY - head * Math.sin(angle + 0.45));
       ctx.closePath(); ctx.fill();
     };
-    mural.arrows.forEach(drawArrow);
+    mural.arrows.forEach((a) => drawArrow({ ...a, color: a.hex || a.color }));
     if (gesture && gesture.kind === 'seta' && gesture.arrow) drawArrow(gesture.arrow);
     for (const stroke of mural.strokes) {
       const pts = stroke.points || [];
       if (!pts.length) continue;
+      if (stroke.widthMm || stroke.hex || stroke.shape || stroke.revealed || stroke.tool) {
+        drawRichStroke(ctx, {
+          ...stroke,
+          hex: muralColorCss(stroke.hex || stroke.color),
+          points: pts.map((pt) => ({ x: pt[0], y: pt[1], pressure: pt[2] }))
+        }, { inkCss: inkCss(), scale: 6 });
+        continue;
+      }
       ctx.strokeStyle = muralColorCss(stroke.color);
       if (pts.length === 1) {
         ctx.fillStyle = ctx.strokeStyle;
@@ -256,6 +273,32 @@ export function mountExegesisMuralView({
         ctx.stroke();
       }
     }
+    drawSelectionOverlay();
+  }
+
+  function drawSelectionOverlay() {
+    const canvas = containerEl.querySelector('#mural-canvas');
+    if (!canvas || (!selection && !lassoPoints)) return;
+    const ctx = canvas.getContext('2d');
+    ctx.save();
+    ctx.strokeStyle = '#1d8cf8';
+    ctx.setLineDash([14, 10]);
+    ctx.lineWidth = 3 / Math.max(0.2, view.scale);
+    if (selection) {
+      mural.strokes.filter((st) => selection.strokeIds.has(st.id)).forEach((st) => {
+        const b = strokeBounds({ points: (st.points || []).map((pt) => ({ x: pt[0], y: pt[1] })) });
+        if (b) ctx.strokeRect(b.x - 14, b.y - 14, b.w + 28, b.h + 28);
+      });
+      mural.cards.filter((c) => selection.cardIds.has(c.id)).forEach((c) => {
+        ctx.strokeRect(c.x - 14, c.y - 14, c.w + 28, 238);
+      });
+    }
+    if (lassoPoints && lassoPoints.length > 1) {
+      ctx.beginPath();
+      lassoPoints.forEach((pt, i) => { if (i) ctx.lineTo(pt[0], pt[1]); else ctx.moveTo(pt[0], pt[1]); });
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   function distToSegment(px, py, x1, y1, x2, y2) {
@@ -274,11 +317,17 @@ export function mountExegesisMuralView({
         return true;
       }
     }
+    if (dockState.eraserMode === 'area') {
+      const next = eraseStrokeByArea(mural.strokes, { x: point[0], y: point[1] }, tol);
+      const changed = next.length !== mural.strokes.length
+        || next.some((st, i) => st !== mural.strokes[i]);
+      if (changed) { mural.strokes = next; return true; }
+      return false;
+    }
     for (let i = mural.strokes.length - 1; i >= 0; i--) {
-      const pts = mural.strokes[i].points;
-      const hit = pts.some((p, j) => (j === 0
-        ? Math.hypot(point[0] - p[0], point[1] - p[1]) <= tol
-        : distToSegment(point[0], point[1], pts[j - 1][0], pts[j - 1][1], p[0], p[1]) <= tol));
+      const hit = strokeHitTest(
+        { points: (mural.strokes[i].points || []).map((pt) => ({ x: pt[0], y: pt[1] })) },
+        { x: point[0], y: point[1] }, tol);
       if (hit) { mural.strokes.splice(i, 1); return true; }
     }
     return false;
@@ -580,18 +629,20 @@ export function mountExegesisMuralView({
 
   function render() {
     if (destroyed) return;
+    if (dock) { dock.destroy(); dock = null; }
+    if (laser) { laser.destroy(); laser = null; }
+    const tool = toolOf();
     containerEl.innerHTML = `
     <style>
       .mural-root{position:relative;width:100%;height:100%;min-height:520px;display:flex;flex-direction:column;overflow:hidden;background:var(--bg-surface,#fff);color:var(--text-main,#17202b);}
       .mural-wrap{position:relative;flex:1;overflow:hidden;touch-action:none;cursor:grab;}
-      .mural-wrap[data-tool="caneta"],.mural-wrap[data-tool="seta"],.mural-wrap[data-tool="borracha"]{cursor:crosshair;}
+      .mural-wrap:not([data-tool="mover"]){cursor:crosshair;}
       .mural-stage{position:absolute;left:0;top:0;width:${MURAL_WIDTH}px;height:${MURAL_HEIGHT}px;transform-origin:0 0;}
       .mural-stage canvas{position:absolute;inset:0;display:block;}
       .mural-card{position:absolute;background:var(--bg-surface,#fff);color:var(--text-main,#17202b);
         border:1.5px solid var(--border,#c3d0de);border-left:8px solid #1457d9;border-radius:16px;
         padding:16px 20px 18px;box-shadow:0 8px 24px rgba(0,0,0,.14);box-sizing:border-box;}
-      .mural-wrap[data-tool="caneta"] .mural-card,.mural-wrap[data-tool="seta"] .mural-card,
-      .mural-wrap[data-tool="borracha"] .mural-card{pointer-events:none;}
+      .mural-wrap:not([data-tool="mover"]) .mural-card{pointer-events:none;}
       .mural-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:grab;touch-action:none;}
       .mural-card-kind{font-size:24px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;}
       .mural-card-actions{display:flex;gap:8px;}
@@ -648,7 +699,18 @@ export function mountExegesisMuralView({
       </div>
       <div class="mural-head">
         <span class="mural-head-title">${esc(mural.title)}${mural.refLabel ? ` · ${esc(mural.refLabel)}` : ''}</span>
-        <span class="mural-head-btns">
+        <span class="mural-head-btns" style="align-items:center;">
+          <button type="button" class="mural-tool${moveMode ? ' is-active' : ''}" id="mural-move-mode"
+            aria-pressed="${moveMode}" title="Mover cartões e o quadro"
+            style="background:var(--bg-surface,#fff);border:1.5px solid var(--border,#c3d0de);">Mover</button>
+          <button type="button" class="mural-tool${panel === 'cartao' ? ' is-active' : ''}" id="mural-add-card-btn"
+            aria-expanded="${panel === 'cartao'}"
+            style="background:var(--bg-surface,#fff);border:1.5px solid var(--border,#c3d0de);">+ Cartão</button>
+          <button type="button" class="mural-round" id="mural-zoom-out" aria-label="Diminuir o zoom">−</button>
+          <span class="mural-zoom" id="mural-zoom-label">${Math.round(view.scale * 100)}%</span>
+          <button type="button" class="mural-round" id="mural-zoom-in" aria-label="Aumentar o zoom">+</button>
+          <button type="button" class="mural-tool" id="mural-fit"
+            style="background:var(--bg-surface,#fff);border:1.5px solid var(--border,#c3d0de);">Ajustar</button>
           <button type="button" class="mural-round" id="mural-undo" aria-label="Desfazer" ${undoStack.length ? '' : 'disabled'}>↩</button>
           <button type="button" class="mural-round" id="mural-redo" aria-label="Refazer" ${redoStack.length ? '' : 'disabled'}>↪</button>
           <button type="button" class="mural-round" id="mural-menu-btn" aria-label="Menu do mural"
@@ -657,25 +719,41 @@ export function mountExegesisMuralView({
       </div>
       ${menuHtml()}
       ${cardPanelHtml()}
-      <div class="mural-toolbar" role="toolbar" aria-label="Ferramentas do mural">
-        ${TOOLS.map((t) => `
-          <button type="button" class="mural-tool${tool === t.id ? ' is-active' : ''}"
-            data-mural-tool="${t.id}" aria-pressed="${tool === t.id}">${t.label}</button>`).join('')}
-        <span class="mural-sep" aria-hidden="true"></span>
-        ${MURAL_COLORS.map((c) => `
-          <button type="button" class="mural-color" data-mural-pen-color="${c.id}"
-            title="Cor ${esc(c.label)}" aria-label="Cor ${esc(c.label)}"
-            style="background:${c.css};box-shadow:0 0 0 ${color === c.id ? '3px var(--accent,#1457d9)' : '1.5px var(--border,#c3d0de)'};"></button>`).join('')}
-        <span class="mural-sep" aria-hidden="true"></span>
-        <button type="button" class="mural-tool${panel === 'cartao' ? ' is-active' : ''}" id="mural-add-card-btn"
-          aria-expanded="${panel === 'cartao'}">+ Cartão</button>
-        <button type="button" class="mural-tool" id="mural-zoom-out" aria-label="Diminuir o zoom">−</button>
-        <span class="mural-zoom" id="mural-zoom-label">${Math.round(view.scale * 100)}%</span>
-        <button type="button" class="mural-tool" id="mural-zoom-in" aria-label="Aumentar o zoom">+</button>
-        <button type="button" class="mural-tool" id="mural-fit">Ajustar</button>
-      </div>
+      ${selection && (selection.strokeIds.size || selection.cardIds.size || selection.arrowIds.size) ? `
+      <div style="position:absolute;top:64px;left:16px;z-index:8;display:flex;gap:8px;align-items:center;
+        background:var(--bg-surface,#fff);border:1.5px solid var(--border,#c3d0de);border-radius:999px;padding:6px 10px;">
+        <span style="font-size:13px;font-weight:700;">${selection.strokeIds.size + selection.cardIds.size + selection.arrowIds.size} selecionado(s)</span>
+        <button type="button" class="ev-chip" id="mural-sel-recolor">Recolorir</button>
+        <button type="button" class="ev-chip" id="mural-sel-delete">Apagar</button>
+        <button type="button" class="ev-chip" id="mural-sel-clear">Limpar seleção</button>
+      </div>` : ''}
+      <canvas id="mural-laser" aria-hidden="true"
+        style="position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;z-index:5;"></canvas>
+      <div id="mural-dock-host" style="position:absolute;inset:0;z-index:7;pointer-events:none;"></div>
     </div>`;
     bind();
+    const dockHost = containerEl.querySelector('#mural-dock-host');
+    if (dockHost) {
+      dock = mountStylusDock({
+        hostEl: dockHost,
+        context: 'mural',
+        initialState: { ...dockState },
+        onStateChange: (next) => {
+          dockState = { ...dockState, ...next };
+          if (moveMode) { moveMode = false; render(); }
+        }
+      });
+      dock.setHwEraserHeld(hwEraserHeld);
+      const dockEl = dockHost.querySelector('.gb-dock');
+      if (dockEl) dockEl.style.pointerEvents = 'auto';
+    }
+    const laserCanvas = containerEl.querySelector('#mural-laser');
+    if (laserCanvas) {
+      const r = laserCanvas.getBoundingClientRect();
+      laserCanvas.width = Math.max(300, Math.round(r.width));
+      laserCanvas.height = Math.max(300, Math.round(r.height));
+      laser = createLaserOverlay(laserCanvas);
+    }
     applyView();
     drawCanvas();
     initView();
@@ -695,16 +773,32 @@ export function mountExegesisMuralView({
       verseMessage = '';
       render();
     });
-    qa('[data-mural-tool]').forEach((btn) => btn.addEventListener('click', () => {
-      tool = btn.getAttribute('data-mural-tool');
+    q('#mural-move-mode')?.addEventListener('click', () => {
+      moveMode = !moveMode;
       panel = '';
       render();
-    }));
-    qa('[data-mural-pen-color]').forEach((btn) => btn.addEventListener('click', () => {
-      color = btn.getAttribute('data-mural-pen-color');
-      if (tool === 'mover' || tool === 'borracha') tool = 'caneta';
-      render();
-    }));
+    });
+    q('#mural-sel-clear')?.addEventListener('click', () => { selection = null; render(); });
+    q('#mural-sel-delete')?.addEventListener('click', () => {
+      if (!selection) return;
+      pushUndo();
+      mural.strokes = mural.strokes.filter((st) => !selection.strokeIds.has(st.id));
+      mural.cards = mural.cards.filter((c) => !selection.cardIds.has(c.id));
+      mural.arrows = mural.arrows.filter((a) => !selection.arrowIds.has(a.id));
+      selection = null;
+      scheduleSave(); render();
+    });
+    q('#mural-sel-recolor')?.addEventListener('click', () => {
+      if (!selection) return;
+      pushUndo();
+      mural.strokes.forEach((st) => {
+        if (selection.strokeIds.has(st.id)) { st.hex = dockState.color; st.color = dockState.color; }
+      });
+      mural.arrows.forEach((a) => {
+        if (selection.arrowIds.has(a.id)) { a.hex = dockState.color; a.color = dockState.color; }
+      });
+      scheduleSave(); render();
+    });
     q('#mural-zoom-out')?.addEventListener('click', () => zoomBy(1 / 1.25));
     q('#mural-zoom-in')?.addEventListener('click', () => zoomBy(1.25));
     q('#mural-fit')?.addEventListener('click', fitContent);
@@ -894,7 +988,7 @@ export function mountExegesisMuralView({
       }
       if (pointers.size > 2) return;
       const dragHead = ev.target.closest('[data-mural-drag]');
-      if (dragHead && tool === 'mover') {
+      if (dragHead && moveMode) {
         const card = mural.cards.find(
           (c) => c.id === dragHead.getAttribute('data-mural-drag'));
         if (card) {
@@ -907,34 +1001,73 @@ export function mountExegesisMuralView({
           return;
         }
       }
-      if (ev.target.closest('.mural-card') && tool === 'mover') return;
+      if (ev.target.closest('.mural-card') && moveMode) return;
       ev.preventDefault();
       const point = toMuralPoint(ev);
-      if (tool === 'caneta') {
-        pushUndo();
-        const stroke = {
-          id: newMuralId('stroke'), color, width: 5, points: [point]
-        };
-        mural.strokes.push(stroke);
-        gesture = { kind: 'caneta', stroke };
-        drawCanvas();
-      } else if (tool === 'seta') {
-        gesture = {
-          kind: 'seta',
-          arrow: {
-            id: newMuralId('arrow'), fromX: point[0], fromY: point[1],
-            toX: point[0], toY: point[1], color, width: 5
+      const eff = (isStylusEraserHeld(ev) || hwEraserHeld) ? 'eraser' : toolOf();
+      if (eff === 'laser') {
+        gesture = { kind: 'laser' };
+        laser?.addPoint(ev.clientX - wrap.getBoundingClientRect().left,
+          ev.clientY - wrap.getBoundingClientRect().top);
+      } else if (eff === 'lasso') {
+        // arrastar dentro da seleção move o grupo
+        if (selection && (selection.strokeIds.size || selection.cardIds.size)) {
+          const inside = mural.strokes.some((st) => selection.strokeIds.has(st.id)
+            && strokeHitTest({ points: (st.points || []).map((pt) => ({ x: pt[0], y: pt[1] })) },
+              { x: point[0], y: point[1] }, 60 / view.scale))
+            || mural.cards.some((c) => selection.cardIds.has(c.id)
+              && point[0] >= c.x && point[0] <= c.x + c.w
+              && point[1] >= c.y && point[1] <= c.y + 240);
+          if (inside) {
+            pushUndo();
+            gesture = {
+              kind: 'sel-move', start: point, moved: false,
+              strokes: mural.strokes.filter((st) => selection.strokeIds.has(st.id))
+                .map((st) => ({ st, points: st.points.map((pt) => [...pt]) })),
+              cards: mural.cards.filter((c) => selection.cardIds.has(c.id))
+                .map((c) => ({ c, x: c.x, y: c.y })),
+              arrows: mural.arrows.filter((a) => selection.arrowIds.has(a.id))
+                .map((a) => ({ a, fromX: a.fromX, fromY: a.fromY, toX: a.toX, toY: a.toY }))
+            };
+            return;
           }
-        };
-      } else if (tool === 'borracha') {
-        pushUndo();
-        gesture = { kind: 'borracha', erased: eraseAt(point) };
+        }
+        lassoPoints = [point];
+        gesture = { kind: 'lasso' };
         drawCanvas();
-      } else {
+      } else if (eff === 'eraser') {
+        gesture = { kind: 'borracha', erased: false, undoPushed: false };
+        pushUndo(); gesture.undoPushed = true;
+        if (eraseAt(point)) { gesture.erased = true; drawCanvas(); }
+      } else if (eff === 'mover') {
         gesture = {
           kind: 'pan', startX: ev.clientX, startY: ev.clientY,
           tx: view.tx, ty: view.ty
         };
+      } else {
+        // fita: tocar numa existente revela/esconde
+        if (eff === 'tape') {
+          const tape = [...mural.strokes].reverse().find((st) => st.tool === 'tape'
+            && strokeHitTest({ points: (st.points || []).map((pt) => ({ x: pt[0], y: pt[1] })) },
+              { x: point[0], y: point[1] }, 70 / view.scale));
+          if (tape) {
+            pushUndo();
+            tape.revealed = !tape.revealed;
+            scheduleSave(); drawCanvas();
+            gesture = { kind: 'tape-toggle' };
+            return;
+          }
+        }
+        pushUndo();
+        const stroke = {
+          id: newMuralId('stroke'),
+          tool: eff, color: dockState.color, hex: dockState.color,
+          width: Math.max(2, dockState.size * 6), widthMm: dockState.size,
+          points: [point]
+        };
+        mural.strokes.push(stroke);
+        gesture = { kind: 'caneta', stroke, holdTimer: 0, lastMoveAt: Date.now() };
+        drawCanvas();
       }
     });
 
@@ -976,18 +1109,63 @@ export function mountExegesisMuralView({
           el.style.left = `${gesture.card.x}px`;
           el.style.top = `${gesture.card.y}px`;
         }
+      } else if (gesture.kind === 'laser') {
+        const r = wrap.getBoundingClientRect();
+        laser?.addPoint(ev.clientX - r.left, ev.clientY - r.top);
+      } else if (gesture.kind === 'lasso') {
+        lassoPoints.push(toMuralPoint(ev));
+        drawCanvas();
+      } else if (gesture.kind === 'sel-move') {
+        const point = toMuralPoint(ev);
+        const dx = point[0] - gesture.start[0];
+        const dy = point[1] - gesture.start[1];
+        if (Math.abs(dx) + Math.abs(dy) > 2) gesture.moved = true;
+        gesture.strokes.forEach(({ st, points }) => {
+          st.points = points.map((pt) => [pt[0] + dx, pt[1] + dy, pt[2]]);
+        });
+        gesture.cards.forEach(({ c, x, y }) => { c.x = x + dx; c.y = y + dy; });
+        gesture.arrows.forEach((rec) => {
+          rec.a.fromX = rec.fromX + dx; rec.a.fromY = rec.fromY + dy;
+          rec.a.toX = rec.toX + dx; rec.a.toY = rec.toY + dy;
+        });
+        drawCanvas();
+        gesture.cards.forEach(({ c }) => {
+          const el = containerEl.querySelector(`[data-mural-card="${c.id}"]`);
+          if (el) { el.style.left = `${c.x}px`; el.style.top = `${c.y}px`; }
+        });
       } else if (gesture.kind === 'caneta') {
+        if (isStylusEraserHeld(ev) || hwEraserHeld) {
+          // botão físico no meio: vira borracha; soltar para de apagar
+          gesture.kind = 'borracha';
+          gesture.erased = false;
+          gesture.fromHold = true;
+          if (eraseAt(toMuralPoint(ev))) { gesture.erased = true; drawCanvas(); }
+          return;
+        }
         const point = toMuralPoint(ev);
         const last = gesture.stroke.points[gesture.stroke.points.length - 1];
         if (Math.hypot(point[0] - last[0], point[1] - last[1]) < 3) return;
         gesture.stroke.points.push(point);
-        drawCanvas();
-      } else if (gesture.kind === 'seta') {
-        const point = toMuralPoint(ev);
-        gesture.arrow.toX = point[0];
-        gesture.arrow.toY = point[1];
+        gesture.lastMoveAt = Date.now();
+        clearTimeout(gesture.holdTimer);
+        if (gesture.stroke.tool === 'precision' && dockState.precisionMode === 'shape') {
+          const g = gesture;
+          g.holdTimer = setTimeout(() => {
+            if (gesture !== g) return;
+            const shape = detectAutoShape(g.stroke.points.map((pt) => ({ x: pt[0], y: pt[1] })));
+            if (shape) {
+              g.stroke.shape = shape.shape;
+              g.stroke.points = shape.points.map((pt) => [pt.x, pt.y, 0.5]);
+              drawCanvas();
+            }
+          }, 380);
+        }
         drawCanvas();
       } else if (gesture.kind === 'borracha') {
+        if (gesture.fromHold && !isStylusEraserHeld(ev) && !hwEraserHeld) {
+          gesture.kind = 'hold-released';
+          return;
+        }
         if (eraseAt(toMuralPoint(ev))) {
           gesture.erased = true;
           drawCanvas();
@@ -1008,7 +1186,52 @@ export function mountExegesisMuralView({
         if (!done.moved) undoStack.pop();
         else scheduleSave();
         render();
+      } else if (done.kind === 'lasso') {
+        const poly = (lassoPoints || []).map((pt) => ({ x: pt[0], y: pt[1] }));
+        lassoPoints = null;
+        const items = [
+          ...mural.strokes.map((st) => ({
+            id: `s:${st.id}`,
+            points: (st.points || []).map((pt) => ({ x: pt[0], y: pt[1] }))
+          })),
+          ...mural.cards.map((c) => ({
+            id: `c:${c.id}`,
+            points: [{ x: c.x + c.w / 2, y: c.y + 120 }]
+          })),
+          ...mural.arrows.map((a) => ({
+            id: `a:${a.id}`,
+            points: [{ x: (a.fromX + a.toX) / 2, y: (a.fromY + a.toY) / 2 }]
+          }))
+        ];
+        const found = selectItemsInLasso(poly, items);
+        selection = {
+          strokeIds: new Set(found.filter((i) => i.id.startsWith('s:')).map((i) => i.id.slice(2))),
+          cardIds: new Set(found.filter((i) => i.id.startsWith('c:')).map((i) => i.id.slice(2))),
+          arrowIds: new Set(found.filter((i) => i.id.startsWith('a:')).map((i) => i.id.slice(2)))
+        };
+        if (!selection.strokeIds.size && !selection.cardIds.size && !selection.arrowIds.size) {
+          selection = null;
+        }
+        render();
+      } else if (done.kind === 'sel-move') {
+        if (!done.moved) undoStack.pop();
+        else scheduleSave();
+        render();
       } else if (done.kind === 'caneta') {
+        clearTimeout(done.holdTimer);
+        if (done.stroke.tool === 'precision') {
+          if (dockState.precisionMode === 'arrow') {
+            done.stroke.shape = 'arrow';
+          } else if (!done.stroke.shape) {
+            const shape = detectAutoShape(
+              done.stroke.points.map((pt) => ({ x: pt[0], y: pt[1] })));
+            if (shape) {
+              done.stroke.shape = shape.shape;
+              done.stroke.points = shape.points.map((pt) => [pt.x, pt.y, 0.5]);
+            }
+          }
+          drawCanvas();
+        }
         scheduleSave();
         const undoBtn = containerEl.querySelector('#mural-undo');
         if (undoBtn) undoBtn.disabled = !undoStack.length;
@@ -1021,8 +1244,8 @@ export function mountExegesisMuralView({
           scheduleSave();
         }
         render();
-      } else if (done.kind === 'borracha') {
-        if (!done.erased) undoStack.pop();
+      } else if (done.kind === 'borracha' || done.kind === 'hold-released') {
+        if (!done.erased && done.undoPushed) undoStack.pop();
         else scheduleSave();
         render();
       }
@@ -1036,6 +1259,12 @@ export function mountExegesisMuralView({
       }
     }, { passive: false });
   }
+
+  const unsubHw = subscribeStylusEraserHold((held) => {
+    hwEraserHeld = held;
+    if (dock) dock.setHwEraserHeld(held);
+  });
+  const unbindCtx = preventStylusContextMenu(containerEl);
 
   render();
   refreshMurals(true);
@@ -1052,6 +1281,10 @@ export function mountExegesisMuralView({
     },
     destroy() {
       destroyed = true;
+      unsubHw();
+      unbindCtx();
+      if (dock) { dock.destroy(); dock = null; }
+      if (laser) { laser.destroy(); laser = null; }
       clearTimeout(saveTimer);
       if (dirty) {
         dirty = false;

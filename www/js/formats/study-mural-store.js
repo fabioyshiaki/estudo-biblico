@@ -15,6 +15,8 @@
  * registrado no backup consolidado (google-drive-backup-service.js).
  */
 
+import { drawRichStroke } from '../ui/stylus-stroke-renderer.js';
+
 const DB_NAME = 'gobible_study_murals_v1';
 const STORE = 'murals';
 
@@ -38,6 +40,7 @@ export const MURAL_COLORS = Object.freeze([
 ]);
 
 export function muralColorCss(colorId) {
+  if (typeof colorId === 'string' && /^#[0-9a-f]{6}$/i.test(colorId)) return colorId;
   const found = MURAL_COLORS.find((c) => c.id === colorId);
   return found ? found.css : MURAL_COLORS[0].css;
 }
@@ -134,10 +137,19 @@ function normalizeStroke(stroke) {
       clamp(p[2], 0, 1, 0.5)
     ]);
   if (!points.length) return null;
+  const hex = typeof stroke.hex === 'string' && /^#[0-9a-f]{6}$/i.test(stroke.hex)
+    ? stroke.hex : '';
   return {
     id: String(stroke.id),
-    color: MURAL_COLORS.some((c) => c.id === stroke.color) ? stroke.color : 'azul',
-    width: clamp(stroke.width, 1, 24, 5),
+    color: hex || (MURAL_COLORS.some((c) => c.id === stroke.color) ? stroke.color : 'azul'),
+    ...(hex ? { hex } : {}),
+    width: clamp(stroke.width, 1, 40, 5),
+    ...(Number(stroke.widthMm) > 0 ? { widthMm: clamp(stroke.widthMm, 0.4, 4, 1.2) } : {}),
+    ...(['pen', 'pencil', 'highlighter', 'tape', 'precision'].includes(stroke.tool)
+      ? { tool: stroke.tool } : {}),
+    ...(['line', 'arrow', 'rect', 'ellipse'].includes(stroke.shape)
+      ? { shape: stroke.shape } : {}),
+    ...(stroke.revealed ? { revealed: true } : {}),
     points
   };
 }
@@ -150,8 +162,10 @@ function normalizeArrow(arrow) {
     fromY: clamp(arrow.fromY, 0, MURAL_HEIGHT, 0),
     toX: clamp(arrow.toX, 0, MURAL_WIDTH, 0),
     toY: clamp(arrow.toY, 0, MURAL_HEIGHT, 0),
-    color: MURAL_COLORS.some((c) => c.id === arrow.color) ? arrow.color : 'azul',
-    width: clamp(arrow.width, 1, 24, 5)
+    color: (typeof arrow.hex === 'string' && /^#[0-9a-f]{6}$/i.test(arrow.hex))
+      ? arrow.hex
+      : (MURAL_COLORS.some((c) => c.id === arrow.color) ? arrow.color : 'azul'),
+    width: clamp(arrow.width, 1, 40, 5)
   };
 }
 
@@ -340,6 +354,14 @@ export function drawStudyMural(ctx, mural, {
   for (const stroke of m.strokes || []) {
     const pts = stroke.points || [];
     if (!pts.length) continue;
+    if (stroke.widthMm || stroke.hex || stroke.shape || stroke.revealed || stroke.tool) {
+      drawRichStroke(ctx, {
+        ...stroke,
+        hex: muralColorCss(stroke.hex || stroke.color),
+        points: pts.map((pt) => ({ x: pt[0], y: pt[1], pressure: pt[2] }))
+      }, { inkCss: ink, scale: 6 });
+      continue;
+    }
     ctx.strokeStyle = muralColorCss(stroke.color);
     if (pts.length === 1) {
       ctx.fillStyle = ctx.strokeStyle;
