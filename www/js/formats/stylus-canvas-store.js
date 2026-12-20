@@ -15,6 +15,8 @@
  * no backup consolidado (google-drive-backup-service.js).
  */
 
+import { drawRichStroke } from '../ui/stylus-stroke-renderer.js';
+
 const DB_NAME = 'gobible_stylus_boards_v1';
 const STORE = 'boards';
 
@@ -27,6 +29,7 @@ export const STYLUS_COLORS = Object.freeze([
 ]);
 
 export function stylusColorCss(colorId, inkCss = '#1f2328') {
+  if (typeof colorId === 'string' && /^#[0-9a-f]{6}$/i.test(colorId)) return colorId;
   const found = STYLUS_COLORS.find((c) => c.id === colorId);
   return (found && found.css) || inkCss;
 }
@@ -160,6 +163,15 @@ export function drawStylusBoard(ctx, board, { bg = '#ffffff', ink = '#1f2328' } 
   for (const stroke of board.strokes || []) {
     const pts = stroke.points || [];
     if (!pts.length) continue;
+    if (stroke.widthMm || stroke.hex || stroke.shape || stroke.revealed
+        || ['pencil', 'tape', 'precision'].includes(stroke.tool)) {
+      drawRichStroke(ctx, {
+        ...stroke,
+        hex: stylusColorCss(stroke.hex || stroke.color, ink),
+        points: pts.map((pt) => ({ x: pt[0], y: pt[1], pressure: pt[2] }))
+      }, { inkCss: ink, scale: 3.3 });
+      continue;
+    }
     ctx.strokeStyle = stylusColorCss(stroke.color, ink);
     ctx.globalAlpha = stroke.tool === 'highlighter' ? 0.35 : 1;
     if (pts.length === 1) {
@@ -207,8 +219,9 @@ export function exportBoardToSvgString(board, ink = '#1f2328') {
   const lines = (board.strokes || []).map((stroke) => {
     const pts = (stroke.points || []).map((p) => `${Math.round(p[0])},${Math.round(p[1])}`).join(' ');
     if (!pts) return '';
-    const opacity = stroke.tool === 'highlighter' ? ' stroke-opacity="0.35"' : '';
-    return `<polyline points="${pts}" fill="none" stroke="${stylusColorCss(stroke.color, ink)}" stroke-width="${stroke.width || 3}" stroke-linecap="round" stroke-linejoin="round"${opacity}/>`;
+    const opacity = stroke.tool === 'highlighter' ? ' stroke-opacity="0.35"'
+      : stroke.tool === 'tape' ? ` stroke-opacity="${stroke.revealed ? '0.18' : '0.55'}"` : '';
+    return `<polyline points="${pts}" fill="none" stroke="${stylusColorCss(stroke.hex || stroke.color, ink)}" stroke-width="${stroke.tool === 'tape' ? Math.max(18, (stroke.width || 3) * 7) : (stroke.width || 3)}" stroke-linecap="round" stroke-linejoin="round"${opacity}/>`;
   }).join('');
   const escapeXml = (value) => String(value || '')
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
