@@ -54,7 +54,7 @@ function ensureStyles() {
       background:var(--bg-surface); box-sizing:border-box; }
     .pc-track-dot { width:10px; height:10px; border-radius:50%; flex:0 0 auto; }
     .pc-ruler-label { border-top:none; color:var(--text-muted); font-weight:700; }
-    .pc-stage { position:relative; overflow:hidden; touch-action:none;
+    .pc-stage { position:relative; overflow:hidden; touch-action:pan-y;
       border-top:1px solid var(--border); box-sizing:border-box; }
     .pc-ruler { position:relative; height:24px; overflow:hidden;
       border-top:none; background:var(--bg-surface); }
@@ -73,6 +73,8 @@ function ensureStyles() {
       left:8px; font-size:11px; font-weight:800; white-space:nowrap;
       pointer-events:none; }
     .pc-bar.is-outside .pc-bar-label { left:calc(100% + 5px); }
+    .pc-bar.is-clipped-left { border-top-left-radius:0; border-bottom-left-radius:0; }
+    .pc-bar.is-clipped-right { border-top-right-radius:0; border-bottom-right-radius:0; }
     .pc-bar.is-label-left .pc-bar-label { left:auto; right:calc(100% + 5px); }
     .pc-bar.is-evento { background:transparent !important; border-style:dashed; }
     .pc-bar.is-dim { opacity:.25; }
@@ -81,7 +83,7 @@ function ensureStyles() {
       border-radius:999px; padding:0 6px; line-height:16px; }
     .pc-bar.is-selected { box-shadow:0 0 0 2px var(--bg-app), 0 0 0 5px var(--text-main); z-index:3; }
     .pc-zoom { display:flex; gap:6px; align-items:center; }
-    .pc-zoom button { width:36px; height:36px; border-radius:999px;
+    .pc-zoom button { width:44px; height:44px; border-radius:999px;
       border:1px solid var(--border); background:var(--bg-surface);
       color:var(--text-main); font:inherit; font-size:17px; font-weight:800;
       cursor:pointer; display:inline-flex; align-items:center; justify-content:center; }
@@ -186,7 +188,9 @@ export function renderParallelChronologyTab(container, opts = {}) {
     return { placed, rowCount: Math.max(1, rows.length) };
   }
 
+  let measuredStageW = 0;
   function diagramWidthPx() {
+    if (measuredStageW > 200) return measuredStageW;
     const w = container && container.clientWidth ? container.clientWidth : 760;
     return Math.max(260, w - 24 - 92 - 24);
   }
@@ -214,45 +218,72 @@ export function renderParallelChronologyTab(container, opts = {}) {
     const span = state.view.end - state.view.start;
     const stageW = diagramWidthPx();
     const band = sel ? (() => {
-      const left = ((sel.start - state.view.start) / span) * 100;
-      const width = ((sel.end - sel.start) / span) * 100;
-      return `<div class="pc-band" style="left:${left.toFixed(2)}%;width:${Math.max(width, 0.4).toFixed(2)}%;"></div>`;
+      const left = Math.max(0, ((sel.start - state.view.start) / span) * 100);
+      const right = Math.min(100, ((sel.end - state.view.start) / span) * 100);
+      if (right <= 0 || left >= 100) return '';
+      return `<div class="pc-band" style="left:${left.toFixed(2)}%;width:${Math.max(right - left, 0.4).toFixed(2)}%;"></div>`;
     })() : '';
     const inView = entries()
       .filter((e) => e.tracks.includes(track.id))
       .filter((e) => e.end > state.view.start && e.start < state.view.end)
       .sort((a, b) => a.start - b.start);
-    const bars = inView
-      .map((entry) => {
-        const left = ((entry.start - state.view.start) / span) * 100;
-        const widthPct = ((entry.end - entry.start) / span) * 100;
-        const widthPx = (widthPct / 100) * stageW;
-        const labelInside = widthPx >= entry.name.length * 6.4 + 16;
+    // Geometria presa à janela (20/12/2026, captura do Fabio: barra
+    // estourando a trilha e nome cortado na borda): barra que começa
+    // antes ou termina depois da janela é cortada em 0%/100%, com a
+    // ponta reta do lado cortado.
+    const geom = inView.map((entry) => {
+      const rawLeft = ((entry.start - state.view.start) / span) * 100;
+      const rawRight = ((entry.end - state.view.start) / span) * 100;
+      const left = Math.max(0, rawLeft);
+      const right = Math.min(100, rawRight);
+      return {
+        entry, left, right,
+        widthPct: Math.max(right - left, 0.5),
+        clippedLeft: rawLeft < 0, clippedRight: rawRight > 100,
+        row: placed.get(entry.id)
+      };
+    });
+    // Nome sem sobreposição (20/12/2026): cada sub-linha guarda os
+    // intervalos já ocupados por nomes; selecionado e contemporâneos
+    // têm prioridade, o resto só mostra se couber sem encostar em
+    // outro nome nem sair da trilha. Sem nome, a barra segue tocável
+    // e a lista abaixo identifica.
+    const labelW = (name) => name.length * 6.4 + 14;
+    const occupied = new Map();
+    const tryPlace = (g, mode) => {
+      const leftPx = (g.left / 100) * stageW;
+      const rightPx = (g.right / 100) * stageW;
+      const w = labelW(g.entry.name);
+      let x0; let x1;
+      if (mode === 'inside') { x0 = leftPx + 8; x1 = x0 + w; if (x1 > rightPx - 2) return null; }
+      else if (mode === 'right') { x0 = rightPx + 5; x1 = x0 + w; }
+      else { x1 = leftPx - 5; x0 = x1 - w; }
+      if (x0 < 0 || x1 > stageW) return null;
+      const taken = occupied.get(g.row) || [];
+      if (taken.some(([a, b]) => x0 < b + 4 && x1 > a - 4)) return null;
+      taken.push([x0, x1]);
+      occupied.set(g.row, taken);
+      return mode;
+    };
+    const priority = (g) => (sel && g.entry.id === sel.id) ? 0
+      : contemporaryIds.has(g.entry.id) ? 1 : 2;
+    [...geom].sort((a, b) => (priority(a) - priority(b)) || (a.left - b.left))
+      .forEach((g) => {
+        g.labelMode = tryPlace(g, 'inside') || tryPlace(g, 'right') || tryPlace(g, 'left');
+      });
+    const bars = geom
+      .map((g) => {
+        const entry = g.entry;
         const isSel = sel && entry.id === sel.id;
         const isCont = contemporaryIds.has(entry.id);
         const dim = sel && !isSel && !isCont;
+        const labelInside = g.labelMode === 'inside';
         const labelColor = labelInside && entry.kind !== 'evento' ? '#fff' : track.color;
-        // Rótulo fora da barra só quando cabe até a próxima barra da
-        // mesma sub-linha (senão vira sopa de nomes em reinado curto);
-        // selecionado/contemporâneo sempre mostra. Sem rótulo, a barra
-        // continua tocável e a lista abaixo identifica pelo nome.
-        const pxPerYear = stageW / span;
-        const labelYears = (entry.name.length * 6.4 + 22) / Math.max(0.2, pxPerYear);
-        const nextInRow = inView.find((o) => o.id !== entry.id
-          && placed.get(o.id) === placed.get(entry.id) && o.start >= entry.end);
-        const gapYears = nextInRow ? nextInRow.start - entry.end : Infinity;
-        // Marco contemporâneo apertado esconde o rótulo no diagrama
-        // (a ficha nomeia nos chips); marco selecionado sempre mostra.
-        const showLabel = labelInside || isSel
-          || (isCont && entry.kind !== 'evento') || gapYears > labelYears;
-        // Contemporâneo apertado: rótulo à esquerda da barra (com fundo
-        // próprio) em vez de ficar sob a barra seguinte da mesma linha.
-        const labelLeft = showLabel && !labelInside && gapYears <= labelYears;
-        return `<button type="button" class="pc-bar${entry.kind === 'evento' ? ' is-evento' : ''}${labelInside ? '' : ' is-outside'}${labelLeft ? ' is-label-left' : ''}${isSel ? ' is-selected' : ''}${isCont && !isSel ? ' is-contemporary' : ''}${dim ? ' is-dim' : ''}"
+        return `<button type="button" class="pc-bar${entry.kind === 'evento' ? ' is-evento' : ''}${g.labelMode && !labelInside ? ' is-outside' : ''}${g.labelMode === 'left' ? ' is-label-left' : ''}${g.clippedLeft ? ' is-clipped-left' : ''}${g.clippedRight ? ' is-clipped-right' : ''}${isSel ? ' is-selected' : ''}${isCont && !isSel ? ' is-contemporary' : ''}${dim ? ' is-dim' : ''}"
           data-pc-entry="${esc(entry.id)}" aria-pressed="${isSel ? 'true' : 'false'}"
           title="${esc(entry.name)} · ${esc(formatChronologyRange(entry))}"
-          style="left:${left.toFixed(2)}%;width:${Math.max(widthPct, 0.5).toFixed(2)}%;top:${4 + placed.get(entry.id) * rowH}px;background:${track.color};border-color:${track.color};color:${track.color};">
-          ${showLabel ? `<span class="pc-bar-label" style="color:${labelColor};">${esc(entry.name)}</span>` : ''}
+          style="left:${g.left.toFixed(2)}%;width:${g.widthPct.toFixed(2)}%;top:${4 + g.row * rowH}px;background:${track.color};border-color:${track.color};color:${track.color};">
+          ${g.labelMode ? `<span class="pc-bar-label" style="color:${labelColor};">${esc(entry.name)}</span>` : ''}
         </button>`;
       }).join('');
     const emptyNote = inView.length ? ''
@@ -514,69 +545,156 @@ export function renderParallelChronologyTab(container, opts = {}) {
     });
   }
 
-  function bindStagePan() {
-    container.querySelectorAll('[data-pc-stage]').forEach((stage) => {
-      const pointers = new Map();
-      let moved = false;
-      let pinchDist = 0;
-      let panAccum = 0;
-      stage.addEventListener('pointerdown', (ev) => {
-        pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-        moved = false; panAccum = 0;
-        if (pointers.size === 2) {
-          const [a, b] = [...pointers.values()];
-          pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
-        }
-      });
-      stage.addEventListener('pointermove', (ev) => {
-        const prev = pointers.get(ev.pointerId);
-        if (!prev) return;
-        const dx = ev.clientX - prev.x;
-        pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-        if (pointers.size === 2) {
-          const [a, b] = [...pointers.values()];
-          const dist = Math.hypot(a.x - b.x, a.y - b.y);
-          if (pinchDist > 0 && dist > 0 && Math.abs(dist - pinchDist) > 6) {
-            moved = true;
-            const factor = dist / pinchDist;
-            pinchDist = dist;
-            zoomBy(factor);
-          }
-          return;
-        }
-        if (Math.abs(dx) > 0) {
-          panAccum += dx;
-          if (Math.abs(panAccum) > 6) moved = true;
-          if (moved) {
-            const yearsPerPx = (state.view.end - state.view.start) / Math.max(200, stage.clientWidth);
-            const shift = -dx * yearsPerPx;
-            state.view.start += shift;
-            state.view.end += shift;
-            state.periodId = '';
-            clampView();
-            render();
-          }
-        }
-      });
-      const endPointer = (ev) => { pointers.delete(ev.pointerId); pinchDist = 0; };
-      stage.addEventListener('pointerup', endPointer);
-      stage.addEventListener('pointercancel', endPointer);
-      stage.addEventListener('click', (ev) => {
-        if (moved) { ev.stopPropagation(); ev.preventDefault(); moved = false; }
-      }, true);
+  // Arrastar/pinça (20/12/2026, captura do Fabio: "cortando a
+  // imagem e a rolagem está bem lenta, preciso muitos gestos para
+  // mover só um pouco"): antes cada pointermove redesenhava a tela
+  // inteira (innerHTML), o elemento da trilha era trocado no meio do
+  // gesto e o arrastar morria no primeiro movimento. Agora os
+  // ouvintes vivem no contêiner (que não é trocado), o ponteiro é
+  // capturado, durante o gesto só o gráfico é redesenhado (1x por
+  // quadro) e soltar com velocidade continua com inércia. A rolagem
+  // vertical da página segue nativa (touch-action:pan-y na trilha).
+  let panBound = false;
+  let diagramRaf = 0;
+  function renderDiagramOnly() {
+    if (diagramRaf) return;
+    diagramRaf = requestAnimationFrame(() => {
+      diagramRaf = 0;
+      if (destroyed) return;
+      const old = container.querySelector('.pc-diagram');
+      if (!old) { render(); return; }
+      const tpl = document.createElement('template');
+      tpl.innerHTML = diagramHtml().trim();
+      const next = tpl.content.querySelector('.pc-diagram');
+      if (!next) { render(); return; }
+      old.replaceWith(next);
+      bindEntryClicks(next);
+      measureStage();
     });
   }
-
-  function bindBody(root) {
-    bindPassagePills(root, (ref) => {
-      if (typeof opts.onNavigateVerse === 'function') opts.onNavigateVerse(ref);
-    });
+  function measureStage() {
+    const stage = container.querySelector('.pc-stage');
+    if (stage && stage.clientWidth > 200) measuredStageW = stage.clientWidth;
+  }
+  function bindEntryClicks(root) {
     root.querySelectorAll('[data-pc-entry]').forEach((el) => {
       el.addEventListener('click', () => {
         selectEntry(el.getAttribute('data-pc-entry'),
           { reveal: el.classList.contains('pc-bar') });
       });
     });
+  }
+  function bindStagePan() {
+    if (panBound) return;
+    panBound = true;
+    const pointers = new Map();
+    let moved = false;
+    let pinchDist = 0;
+    let lastX = 0;
+    let startX = 0;
+    let lastT = 0;
+    let velocity = 0; // px/ms
+    let momentumRaf = 0;
+    const stopMomentum = () => {
+      if (momentumRaf) cancelAnimationFrame(momentumRaf);
+      momentumRaf = 0;
+    };
+    const shiftViewByPx = (dxPx) => {
+      const stageW = Math.max(200, diagramWidthPx());
+      const shift = -dxPx * ((state.view.end - state.view.start) / stageW);
+      state.view.start += shift;
+      state.view.end += shift;
+      state.periodId = '';
+      clampView();
+    };
+    container.addEventListener('pointerdown', (ev) => {
+      if (!ev.target.closest || !ev.target.closest('[data-pc-stage]')) return;
+      stopMomentum();
+      pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      moved = false;
+      startX = ev.clientX;
+      lastX = ev.clientX;
+      lastT = performance.now();
+      velocity = 0;
+      if (pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+      }
+      try { container.setPointerCapture(ev.pointerId); } catch (err) { /* sem captura */ }
+    });
+    container.addEventListener('pointermove', (ev) => {
+      const prev = pointers.get(ev.pointerId);
+      if (!prev) return;
+      pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        const dist = Math.hypot(a.x - b.x, a.y - b.y);
+        if (pinchDist > 0 && dist > 0 && Math.abs(dist - pinchDist) > 4) {
+          moved = true;
+          const factor = dist / pinchDist;
+          pinchDist = dist;
+          const span = state.view.end - state.view.start;
+          const center = (state.view.start + state.view.end) / 2;
+          const next = Math.min(CHRONOLOGY_MAX_YEAR - CHRONOLOGY_MIN_YEAR,
+            Math.max(40, span / factor));
+          state.view.start = center - next / 2;
+          state.view.end = center + next / 2;
+          state.periodId = '';
+          clampView();
+          renderDiagramOnly();
+        }
+        return;
+      }
+      if (!moved && Math.abs(ev.clientX - startX) < 5) return;
+      const dx = ev.clientX - lastX;
+      if (Math.abs(dx) < 0.5) return;
+      moved = true;
+      const now = performance.now();
+      const dt = Math.max(1, now - lastT);
+      velocity = 0.7 * velocity + 0.3 * (dx / dt);
+      lastX = ev.clientX;
+      lastT = now;
+      shiftViewByPx(dx);
+      renderDiagramOnly();
+    });
+    const endPointer = (ev) => {
+      if (!pointers.has(ev.pointerId)) return;
+      pointers.delete(ev.pointerId);
+      pinchDist = 0;
+      if (pointers.size) return;
+      if (!moved) return;
+      // Inércia: continua deslizando e desacelera, só no gráfico.
+      let v = velocity;
+      let prevT = performance.now();
+      const step = (t) => {
+        momentumRaf = 0;
+        if (destroyed || Math.abs(v) < 0.02) { render(); return; }
+        const dt = Math.min(50, t - prevT);
+        prevT = t;
+        shiftViewByPx(v * dt);
+        v *= Math.pow(0.94, dt / 16.7);
+        renderDiagramOnly();
+        momentumRaf = requestAnimationFrame(step);
+      };
+      if (Math.abs(v) >= 0.05) momentumRaf = requestAnimationFrame(step);
+      else render();
+    };
+    container.addEventListener('pointerup', endPointer);
+    container.addEventListener('pointercancel', endPointer);
+    container.addEventListener('click', (ev) => {
+      if (moved && ev.target.closest && ev.target.closest('[data-pc-stage]')) {
+        ev.stopPropagation();
+        ev.preventDefault();
+        moved = false;
+      }
+    }, true);
+  }
+
+  function bindBody(root) {
+    bindPassagePills(root, (ref) => {
+      if (typeof opts.onNavigateVerse === 'function') opts.onNavigateVerse(ref);
+    });
+    bindEntryClicks(root);
     const search = root.querySelector('[data-pc-search]');
     if (search) {
       search.addEventListener('input', () => {
@@ -617,6 +735,7 @@ export function renderParallelChronologyTab(container, opts = {}) {
       ${bodyHtml()}
     </div>`;
     restoreEvScroll(container, prevScrollTop);
+    measureStage();
     if (!opts.docked) bindControls(container);
     bindBody(container);
     if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
