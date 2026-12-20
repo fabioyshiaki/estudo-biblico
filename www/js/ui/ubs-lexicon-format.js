@@ -16,6 +16,8 @@
  * honesto em pt-BR.
  */
 
+import { limparCodigosReferenciaUbs } from '../core/canon.js';
+
 const MUTED = 'color:var(--text-muted);';
 const SMALL_MUTED = 'color:var(--text-muted);font-size:12px;';
 const ROW = 'padding:7px 0;border-bottom:1px solid var(--border, rgba(31,35,40,0.10));';
@@ -32,7 +34,7 @@ export function parseUbsJsonSafe(text) {
 // {L:palavra<...>} vira a palavra; {S:códigos} (referências
 // codificadas) e {N:nnn} (nota) saem; {D:93.405} vira o domínio.
 export function limparMarcacaoUbs(text) {
-  return String(text || '')
+  return limparCodigosReferenciaUbs(String(text || ''))
     .replace(/\{L:([^<}]+)(?:<[^}]*>)?\}/g, '$1')
     .replace(/\{D:([^}]+)\}/g, '(domínio $1)')
     .replace(/\{[A-Z]:[^}]*\}/g, '')
@@ -46,7 +48,7 @@ export function limparMarcacaoUbs(text) {
 // expressões, palavras relacionadas): o texto normal fica idêntico
 // ao de antes e nenhum código cru chega à tela.
 function limparCodigosUbs(text) {
-  return String(text || '')
+  return limparCodigosReferenciaUbs(String(text || ''))
     .replace(/\{L:([^<}]+)(?:<[^}]*>)?\}/g, '$1')
     .replace(/\{D:([^}]+)\}/g, '(domínio $1)')
     .replace(/\{[A-Z]:[^}]*\}/g, '')

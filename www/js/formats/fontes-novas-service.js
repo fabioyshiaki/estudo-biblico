@@ -6,7 +6,7 @@
  */
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { findEbAppPath, loadEbAppJson } from './ebapp.js';
-import { CANON_BOOKS } from '../core/canon.js';
+import { CANON_BOOKS, limparCodigosReferenciaUbs } from '../core/canon.js';
 
 async function query(id, sql, params = []) {
   const path = await findEbAppPath(id);
@@ -24,9 +24,14 @@ export function usfmDoLivro(bookId) { return USFM[Number(bookId) - 1] || ''; }
 
 /* 1 — UBS Open License */
 export async function ubsHottpDoVersiculo(book, chapter, verse) {
-  return query('ubs-open-license',
+  const rows = await query('ubs-open-license',
     'SELECT id, referencia_pt, observacao_pt, sugestao_pt, alternativas_json FROM UbsHottp WHERE livro_num = CAST(? AS INTEGER) AND capitulo = CAST(? AS INTEGER) AND versiculo = CAST(? AS INTEGER)',
     [book, chapter, verse]);
+  return rows.map((row) => ({
+    ...row,
+    observacao_pt: limparCodigosReferenciaUbs(row.observacao_pt || ''),
+    sugestao_pt: limparCodigosReferenciaUbs(row.sugestao_pt || '')
+  }));
 }
 export async function ubsDicionarioPorStrong(strong) {
   const code = String(strong || '').toUpperCase().replace(/^([GH])0*/, '$1');

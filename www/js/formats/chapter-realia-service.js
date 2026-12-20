@@ -15,6 +15,7 @@
  * recebe selo Inferência — nada é inventado para preencher lacuna.
  */
 import { getMaculaChapterTokens } from './macula-service.js';
+import { limparCodigosReferenciaUbs } from '../core/canon.js';
 import {
   ubsTematicoDoCapitulo, ubsDicionarioPorStrong, objetosMuseusBusca
 } from './fontes-novas-service.js';
@@ -93,7 +94,7 @@ function ubsItem(row, book, chapter, tokensByLemma) {
       const pt = clean(p && p.pt);
       const en = clean(p && p.en);
       if (DEBATED_RE.test(pt) || DEBATED_RE.test(en)) debated = true;
-      if (pt && paragraphs.length < 3) paragraphs.push(pt);
+      if (pt && paragraphs.length < 3) paragraphs.push(limparCodigosReferenciaUbs(pt));
     }
   }
   // Título ainda na forma transliterada/inglesa da fonte (ex.: verbetes

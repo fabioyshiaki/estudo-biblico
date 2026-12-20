@@ -321,4 +321,37 @@ export function clampReference(bookId, chapter, verse, { catholic = false } = {}
   return { book, chapter: ch, verse: vs };
 }
 
+/**
+ * Códigos internos de referência da UBS dentro de texto corrido
+ * (20/12/2026, captura do Fabio no verbete Focinho: "numeração
+ * estranha muito grande veja" — H005000004, G05400501800010...).
+ * Formato: H/G + livro(3) + capítulo(3) + versículo(3) + palavra(5).
+ * Vira referência legível (ex.: 1 Timóteo 5:18); quando a referência
+ * já está escrita logo antes, o código sai sem duplicar. Código sem
+ * livro/capítulo/versículo válidos sai do texto, mantendo a frase.
+ */
+export function limparCodigosReferenciaUbs(text) {
+  const raw = String(text || '');
+  if (!/[HG]\d{9,}/.test(raw)) return raw;
+  const cleaned = raw.replace(/\b[HG](\d{3})(\d{3})(\d{3})(\d{5})\b/g,
+    (match, bookS, chapterS, verseS, wordS, offset, whole) => {
+      const book = Number(bookS);
+      const chapter = Number(chapterS);
+      const verse = Number(verseS);
+      const meta = bookMap.get(book);
+      if (!meta || chapter < 1 || chapter > meta.chapters || verse < 1) return '';
+      const before = whole.slice(Math.max(0, offset - 48), offset);
+      // Referência já escrita logo antes ("(Js 2:2 H00600200301000)"):
+      // não duplicar, só tirar o código.
+      if (/\d+\s*:\s*\d+[^0-9]{0,12}$/.test(before)) return '';
+      return `${meta.abbr} ${chapter}:${verse}`;
+    })
+    .replace(/\b[HG]\d{9,}\b/g, '');
+  return cleaned
+    .replace(/\(\s*\)/g, '')
+    .replace(/\s+([,.;:!?\])])/g, '$1')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
+
 // FIM canon.js

@@ -18,6 +18,7 @@
  */
 
 import { escapeHtml, formatIntBr, ensureVisualStudioStyles } from './visual-studio-renderers.js';
+import { limparCodigosReferenciaUbs } from '../core/canon.js';
 import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
 import {
   moedasBusca, moedaExemplares,
@@ -756,9 +757,9 @@ function ubsSecaoHtml(secao) {
     }).join('');
   const paragrafos = (Array.isArray(secao.paragrafos) ? secao.paragrafos : [])
     .map((p) => {
-      if (p && tem(p.pt)) return `<p style="margin:6px 0;line-height:1.65;">${esc(p.pt)}</p>`;
+      if (p && tem(p.pt)) return `<p style="margin:6px 0;line-height:1.65;">${esc(limparCodigosReferenciaUbs(p.pt))}</p>`;
       if (p && tem(p.en)) {
-        return `<p style="margin:6px 0;line-height:1.65;">${esc(p.en)}</p>
+        return `<p style="margin:6px 0;line-height:1.65;">${esc(limparCodigosReferenciaUbs(p.en))}</p>
           <div class="fn-credit">Parágrafo no original em inglês: a fonte não traz a tradução dele.</div>`;
       }
       return '';
@@ -801,7 +802,7 @@ export function renderLexicosUbsTab(container, opts = {}) {
     detalhe: (item, modo) => {
       const d = ubsDados(item);
       const indice = (Array.isArray(d.indice) ? d.indice : [])
-        .map((i) => limpo(i && (i.descricao_pt || i.descricao_en))).filter(Boolean);
+        .map((i) => limparCodigosReferenciaUbs(limpo(i && (i.descricao_pt || i.descricao_en)))).filter(Boolean);
       const secoes = (Array.isArray(d.secoes) ? d.secoes : []).map(ubsSecaoHtml).join('');
       return `<div class="fn-cat" style="color:#1e9e3a;">${esc({ fauna: 'Animais', flora: 'Plantas', realia: 'Objetos' }[modo] || 'UBS')} · verbete ${esc(limpo(item.chave))}</div>
         <div style="font-size:16px;font-weight:700;color:#1e9e3a;">${esc(limpo(item.titulo_pt) || limpo(d.titulo_pt) || 'Verbete sem título')}</div>
