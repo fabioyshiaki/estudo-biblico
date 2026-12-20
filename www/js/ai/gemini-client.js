@@ -103,30 +103,39 @@ async function executeSingleInstanceCall({
   body,
   signal
 }) {
-  const url = `${API_BASE}/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const url = `${API_BASE}/${encodeURIComponent(modelId)}:generateContent`;
 
   // Timeout padrão de 90s quando o chamador não passa sinal próprio:
   // sem isso um fetch pendurado travava a tela/tarefa para sempre.
   let timeoutController = null;
   let timeoutTimer = null;
   let effectiveSignal = signal || null;
-  if (!effectiveSignal && typeof AbortController !== 'undefined') {
+  if (typeof AbortController !== 'undefined') {
     timeoutController = new AbortController();
-    effectiveSignal = timeoutController.signal;
     timeoutTimer = setTimeout(() => timeoutController.abort(), 90_000);
+    // Timeout sempre, mesmo com sinal do chamador: combina os dois.
+    if (signal && typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function') {
+      effectiveSignal = AbortSignal.any([signal, timeoutController.signal]);
+    } else if (signal) {
+      if (signal.aborted) timeoutController.abort();
+      else signal.addEventListener('abort', () => timeoutController.abort(), { once: true });
+      effectiveSignal = timeoutController.signal;
+    } else {
+      effectiveSignal = timeoutController.signal;
+    }
   }
 
   let res;
   try {
     res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify(body),
       signal: effectiveSignal
     });
   } catch (err) {
     if (timeoutTimer) clearTimeout(timeoutTimer);
-    if (err && err.name === 'AbortError' && timeoutController && timeoutController.signal.aborted && !signal) {
+    if (err && err.name === 'AbortError' && timeoutController && timeoutController.signal.aborted && !(signal && signal.aborted)) {
       throw new GeminiApiError('A API do Gemini demorou demais para responder (90s). Tente novamente.', {
         status: 0, code: 'TIMEOUT', instance
       });
@@ -186,6 +195,17 @@ async function executeSingleInstanceCall({
           : {}
       });
     }
+  }
+
+  if (!textChunks.length && !functionCalls.length) {
+    const blockReason = json && json.promptFeedback && json.promptFeedback.blockReason;
+    const finish = candidate.finishReason || '';
+    throw new GeminiApiError(
+      blockReason
+        ? `Resposta bloqueada pelo filtro de segurança (${blockReason}).`
+        : `A API do Gemini retornou uma resposta vazia${finish ? ` (${finish})` : ''}.`,
+      { status: res.status, code: blockReason || finish || 'EMPTY_RESPONSE', instance, raw: json }
+    );
   }
 
   const usageMetadata = json && json.usageMetadata ? json.usageMetadata : null;
@@ -262,7 +282,7 @@ export async function callGeminiGenerateContent({
   const body = {
     contents: Array.isArray(contents) ? contents : [],
     generationConfig: {
-      maxOutputTokens: Math.max(512, Math.min(32768, Number(maxOutputTokens) || 8192)),
+      maxOutputTokens: Math.max(32, Math.min(32768, Number(maxOutputTokens) || 8192)),
       thinkingConfig: {
         thinkingLevel: ['MINIMAL', 'LOW', 'MEDIUM', 'HIGH'].includes(thinkingLevel)
           ? thinkingLevel
