@@ -1,6 +1,6 @@
 /**
  * Harpa Cristã — aplicação do menu principal (pedido do Fabio,
- * 19/12/2026): hinos 1–640 com Letra | Cifras.
+ * 19/12/2026): hinos 1–640 com Letra | Cifras | Ouvir no YouTube (pedido do Fabio, 20/12/2026 às 07:20: terceira opção que pesquisa no YouTube os hinos da Harpa Cristã pelo número selecionado).
  * Criar/tocar música e as partituras foram retirados a pedido do
  * Fabio (19/12/2026, partituras às 21:26: "deixar letras e cifras,
  * e limpar rastros") — não reintroduzir sem ele pedir; nenhum
@@ -18,7 +18,7 @@
  * escolher abre o hino na mesma tela e fecha o menu. A lista que
  * morava no corpo saiu — duplicava esse menu; a Harpa abre no
  * hino salvo (ou no hino 1) e a lista vive só na primeira caixa.
- * Letra | Cifras moram na segunda caixa: a caixa
+ * Letra | Cifras | Ouvir no YouTube moram na segunda caixa: a caixa
  * mostra a opção atual e abre as opções num menu logo abaixo
  * dela, da largura dela e sem véu de tela cheia; escolher troca
  * o conteúdo na mesma tela, sem página separada. As linhas da
@@ -49,11 +49,15 @@ import {
   loadHarpaCifra,
   clearHarpaServiceCaches
 } from '../formats/harpa-service.js';
+import { searchYouTubeBibleVideos } from '../ai/google-cloud-services.js';
 import { userErrorMessage } from '../core/user-facing-error.js';
 import { resolveDictionaryImageUrl } from '../formats/media-cache.js';
 
 const BATCH = 60;
-const ABAS = [['letra', 'Letra'], ['cifras', 'Cifras']];
+const ABAS = [['letra', 'Letra'], ['cifras', 'Cifras'], ['youtube', 'Ouvir no YouTube']];
+// Resultados do YouTube por hino nesta sessão: trocar de aba e
+// voltar não gasta outra busca da franquia.
+const youtubeCache = new Map();
 
 function abaLabel(id) {
   const found = ABAS.find(([abaId]) => abaId === id);
@@ -80,7 +84,7 @@ function loadSavedState() {
   if (typeof saved.query === 'string') viewState.query = saved.query;
   if (Number(saved.numero) > 0) viewState.numero = Number(saved.numero);
   // Aba salva antiga 'partitura' cai em Letra (removida em 19/12/2026).
-  if (['letra', 'cifras'].includes(saved.aba)) viewState.aba = saved.aba;
+  if (['letra', 'cifras', 'youtube'].includes(saved.aba)) viewState.aba = saved.aba;
 }
 
 function persistState() {
@@ -147,6 +151,14 @@ function ensureHarpaStyles() {
     .harpa-img-inner img{display:block;width:100%;height:auto}
     .harpa-img-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
     .harpa-btn.is-active{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
+    .harpa-yt-row{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--border)}
+    .harpa-yt-row:last-child{border-bottom:0}
+    .harpa-yt-thumb{width:144px;height:82px;object-fit:cover;border-radius:8px;flex-shrink:0}
+    .harpa-yt-main{flex:1;min-width:0}
+    .harpa-yt-title{font-weight:700;line-height:1.35}
+    .harpa-yt-meta{color:var(--text-muted);font-size:13px;margin-top:2px}
+    .harpa-yt-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+    .harpa-yt-actions a{text-decoration:none}
     .harpa-end{text-align:center;color:var(--text-muted);font-size:13px;padding:14px 0 4px}
   `;
   document.head.appendChild(st);
@@ -208,7 +220,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
       onPrevClick: () => openHymn(viewState.numero - 1),
       onNextClick: () => openHymn(viewState.numero + 1),
       secondaryLabel: abaLabel(viewState.aba),
-      secondaryTitle: 'Letra ou cifras',
+      secondaryTitle: 'Letra, cifras ou ouvir no YouTube',
       secondaryActive: menuAberto === 'abas',
       onSecondaryClick: toggleAbaMenu
     });
@@ -391,7 +403,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
     }
   }
 
-  /* Menu da segunda caixa: Letra | Cifras, da mesma
+  /* Menu da segunda caixa: Letra | Cifras | Ouvir no YouTube, da mesma
    * largura da caixa e bordas alinhadas às dela (correção de
    * 19/12/2026 já aprovada no desenho; só o fechamento virou
    * comum com o menu de hinos). */
@@ -408,7 +420,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
       caixaEl?.getBoundingClientRect(), 200);
     menuHostEl.innerHTML = `
       <div class="harpa-menu-backdrop" data-harpa-menu-bg="1" data-bref-skip="1"></div>
-      <div class="harpa-menu-panel" role="menu" aria-label="Letra ou cifras"
+      <div class="harpa-menu-panel" role="menu" aria-label="Letra, cifras ou ouvir no YouTube"
         style="top:${topPx}px;left:${leftPx}px;width:${panelW}px" data-bref-skip="1">
         ${ABAS.map(([id, label]) => `
           <button type="button" class="harpa-menu-item${viewState.aba === id ? ' is-active' : ''}"
@@ -494,6 +506,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
     bodyEl.scrollTop = 0;
     const tabBody = wrapEl.querySelector('#harpa-tab-body');
     if (viewState.aba === 'cifras') await renderCifras(tabBody, hymn, mySeq);
+    else if (viewState.aba === 'youtube') await renderYouTube(tabBody, hymn, mySeq);
     else await renderLetra(tabBody, hymn, mySeq);
   }
 
@@ -514,6 +527,55 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
     } catch (err) {
       if (!destroyed && mySeq === seq) showError(err, renderHymn);
     }
+  }
+
+
+  /* Terceira opção (Fabio, 20/12/2026): pesquisa no YouTube os
+   * hinos da Harpa Cristã pelo número selecionado, com o título
+   * para acertar o hino. Resultados dentro do aplicativo pela
+   * chave já existente; sem chave/franquia, abre a busca. */
+  async function renderYouTube(tabBody, hymn, mySeq) {
+    const busca = `Harpa Cristã ${hymn.n} ${hymn.titulo}`;
+    const buscaUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(busca)}`;
+    tabBody.innerHTML = '<section class="harpa-card"><p class="harpa-muted">Pesquisando no YouTube…</p></section>';
+    let res = youtubeCache.get(hymn.n);
+    if (!res) {
+      res = await searchYouTubeBibleVideos(busca, { maxResults: 8 })
+        .catch(() => ({ ok: false, reason: 'Falha ao buscar vídeos no YouTube.' }));
+      if (res && res.ok) youtubeCache.set(hymn.n, res);
+    }
+    if (destroyed || mySeq !== seq) return;
+    if (!res || !res.ok || !res.items.length) {
+      const motivo = res && !res.ok && res.reason
+        ? `<p class="harpa-muted">${esc(res.reason)}</p>`
+        : '<p class="harpa-muted">Nenhum vídeo encontrado para este hino.</p>';
+      tabBody.innerHTML = `
+        <section class="harpa-card">
+          <div class="harpa-card-title">Ouvir no YouTube</div>
+          ${motivo}
+          <a class="harpa-btn is-primary" href="${esc(buscaUrl)}" target="_blank" rel="noopener noreferrer">Abrir a busca no YouTube</a>
+        </section>`;
+      return;
+    }
+    tabBody.innerHTML = `
+      <section class="harpa-card">
+        <div class="harpa-card-title">Ouvir no YouTube</div>
+        <p class="harpa-muted">Busca: ${esc(busca)} · ${res.items.length} ${res.items.length === 1 ? 'vídeo encontrado' : 'vídeos encontrados'}</p>
+        ${res.items.map((v) => `
+          <div class="harpa-yt-row">
+            ${v.thumbnail ? `<img class="harpa-yt-thumb" src="${esc(v.thumbnail)}" alt="" loading="lazy" decoding="async">` : ''}
+            <div class="harpa-yt-main">
+              <div class="harpa-yt-title">${esc(v.title)}</div>
+              <div class="harpa-yt-meta">${esc(v.channelTitle)}${v.publishedAt ? ` · ${esc(v.publishedAt)}` : ''}</div>
+              <div class="harpa-yt-actions">
+                <a class="harpa-btn is-primary" href="${esc(v.url)}" target="_blank" rel="noopener noreferrer">Assistir</a>
+              </div>
+            </div>
+          </div>`).join('')}
+        <div class="harpa-yt-actions">
+          <a class="harpa-btn" href="${esc(buscaUrl)}" target="_blank" rel="noopener noreferrer">Ver mais no YouTube</a>
+        </div>
+      </section>`;
   }
 
   async function renderCifras(tabBody, hymn, mySeq, force = false) {
