@@ -151,6 +151,8 @@ export function mountExegesisVerbalAspectView({
         <label class="ev-field"><span>Versículo final (0 = até o fim)</span>
           <input class="ev-input" data-va="endVerse" type="number" min="0" max="200"
             value="${state.endVerse}" aria-label="Versículo final"></label>
+      </div>
+      <div class="ev-grid" style="grid-template-columns:1fr;margin-top:8px;">
         ${renderComparisonBibleSelectHtml(SCOPE_KEY)}
       </div>
       <div class="ev-row" style="margin-top:10px;">
@@ -193,6 +195,7 @@ export function mountExegesisVerbalAspectView({
           <strong style="color:${t.to.color};">${esc(t.to.label)}</strong>
           (${esc(t.verb.surface)} · ${esc(t.verb.lemma)}${t.verb.translit ? ` · ${esc(t.verb.translit)}` : ''})
         </div>`).join('')}
+        ${result.transitions.length > 24 ? `<div class="ev-muted">Mostrando os 24 primeiros pontos de ${result.transitions.length}.</div>` : ''}
       </div>
     </section>`;
   }
@@ -207,8 +210,7 @@ export function mountExegesisVerbalAspectView({
       </div>
       <div class="ev-muted">${esc(verb.refPt)}${verb.translit ? ` · ${esc(verb.translit)}` : ''}${verb.strong ? ` · ${esc(verb.strong)}` : ''}
         ${verb.morphPt ? `<br>${esc(verb.morphPt)}` : ''}${verb.gloss ? ` · “${esc(verb.gloss)}”` : ''}
-        <br><strong>${esc(verb.category.label)}:</strong> ${esc(verb.category.role)}.
-        papel no discurso.</div>
+        <br><strong>${esc(verb.category.label)}:</strong> ${esc(verb.category.role)}.</div>
       <div class="ev-row" style="margin-top:8px;">
         ${renderPassagePill(verb.book, verb.chapter, verb.verse, `Abrir ${verb.refPt} na Bíblia`)}
         ${typeof onOpenResource === 'function'
@@ -230,12 +232,12 @@ export function mountExegesisVerbalAspectView({
         title="${esc(tok.category.label)}"
         style="font:inherit;background:${tok.category.color}22;color:inherit;border:1px solid ${tok.category.color};
           border-radius:6px;padding:0 5px;cursor:pointer;${selected ? `outline:2px solid ${tok.category.color};` : ''}">
-        ${esc(tok.surface)}<sup style="font-size:9px;font-weight:800;color:${tok.category.color};"> ${esc(tok.category.abbr)}</sup></button>`;
+        ${esc(tok.surface)}<sup style="font-size:12px;font-weight:800;color:${tok.category.color};"> ${esc(tok.category.abbr)}</sup></button>`;
     }).join(' ');
     return `<article class="ev-card">
       <div class="ev-card-head">
         ${renderPassagePill(state.book, state.chapter, entry.verse)}
-        <span class="ev-muted">${entry.verbs.length} verbo(s)</span>
+        <span class="ev-muted">${entry.verbs.length} ${entry.verbs.length === 1 ? 'verbo' : 'verbos'}</span>
       </div>
       <div class="ev-original"${state.result && state.result.isRtl ? ' dir="rtl" style="text-align:right;line-height:2;"' : ' style="line-height:2;"'}>${tokensHtml}</div>
       ${text ? `<div class="ev-verse">“${esc(text)}” <span class="ev-muted">(${esc(state.comparisonLabel || 'versão escolhida')})</span></div>` : ''}
@@ -277,10 +279,8 @@ export function mountExegesisVerbalAspectView({
     }
     const shown = result.verses.slice(0, state.visible);
     return `
-      <p class="ev-muted"><strong>${result.totalVerbs}</strong> verbo(s) em
+      <p class="ev-muted"><strong>${result.totalVerbs}</strong> ${result.totalVerbs === 1 ? 'verbo' : 'verbos'} em
         ${esc(getBookName(state.book))} ${state.chapter}${state.startVerse ? `:${state.startVerse}${state.endVerse ? `–${state.endVerse}` : ''}` : ''}.
-        morfologia da base ·
-        papel discursivo.
         Toque num verbo destacado para a ficha.</p>
       ${profileHtml(result)}
       ${transitionsHtml(result)}
@@ -288,7 +288,7 @@ export function mountExegesisVerbalAspectView({
       <div style="display:flex;flex-direction:column;gap:9px;">${shown.map(verseHtml).join('')}</div>
       ${state.visible < result.verses.length
         ? buildAutoLoadSentinelHtml({ id: 'va-sentinel' })
-        : renderEndOfList(`Fim da lista — ${result.verses.length} versículo(s) no trecho.`)}
+        : renderEndOfList(`Fim da lista — ${result.verses.length} ${result.verses.length === 1 ? 'versículo' : 'versículos'} no trecho.`)}
       ${renderSourceLicenseFooter([
         { label: 'Texto Original (WLC/SBLGNT, análise Clear-Bible)', license: 'base local do aparelho' },
         { label: 'Texto de comparação', license: 'versão escolhida por você entre as Bíblias instaladas' }
