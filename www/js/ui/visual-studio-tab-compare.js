@@ -116,10 +116,12 @@ export function createCompareTab(host) {
       host.persistStudioState();
       host.refreshActiveControlsUi();
     }));
-    scopeRoot.querySelector('#vs-cmp-sel-A-book')?.addEventListener('change', (ev) => { host.cmpBookA = Number(ev.target.value) || 1; host.cmpActivePresetId = ''; host.persistStudioState(); host.syncUnifiedTopbar(); });
-    scopeRoot.querySelector('#vs-cmp-sel-A-group')?.addEventListener('change', (ev) => { host.cmpGroupA = ev.target.value || 'gospels'; host.cmpActivePresetId = ''; host.persistStudioState(); host.syncUnifiedTopbar(); });
-    scopeRoot.querySelector('#vs-cmp-sel-B-book')?.addEventListener('change', (ev) => { host.cmpBookB = Number(ev.target.value) || 1; host.cmpActivePresetId = ''; host.persistStudioState(); host.syncUnifiedTopbar(); });
-    scopeRoot.querySelector('#vs-cmp-sel-B-group')?.addEventListener('change', (ev) => { host.cmpGroupB = ev.target.value || 'synoptics'; host.cmpActivePresetId = ''; host.persistStudioState(); host.syncUnifiedTopbar(); });
+    // Trocar livro/grupo limpa o preset: reconstruir a caixa aberta
+    // para o chip do preset apagar na hora, sem fechar e abrir.
+    scopeRoot.querySelector('#vs-cmp-sel-A-book')?.addEventListener('change', (ev) => { host.cmpBookA = Number(ev.target.value) || 1; host.cmpActivePresetId = ''; host.persistStudioState(); host.refreshActiveControlsUi(); });
+    scopeRoot.querySelector('#vs-cmp-sel-A-group')?.addEventListener('change', (ev) => { host.cmpGroupA = ev.target.value || 'gospels'; host.cmpActivePresetId = ''; host.persistStudioState(); host.refreshActiveControlsUi(); });
+    scopeRoot.querySelector('#vs-cmp-sel-B-book')?.addEventListener('change', (ev) => { host.cmpBookB = Number(ev.target.value) || 1; host.cmpActivePresetId = ''; host.persistStudioState(); host.refreshActiveControlsUi(); });
+    scopeRoot.querySelector('#vs-cmp-sel-B-group')?.addEventListener('change', (ev) => { host.cmpGroupB = ev.target.value || 'synoptics'; host.cmpActivePresetId = ''; host.persistStudioState(); host.refreshActiveControlsUi(); });
     scopeRoot.querySelector('#vs-cmp-chk-stopwords')?.addEventListener('change', (ev) => { host.filterStopwords = Boolean(ev.target.checked); host.persistStudioState(); host.refreshActiveControlsUi(); runCompareAnalysis(); });
     scopeRoot.querySelector('#vs-cmp-chk-thematic')?.addEventListener('change', (ev) => { host.thematicFocus = Boolean(ev.target.checked); host.persistStudioState(); host.refreshActiveControlsUi(); runCompareAnalysis(); });
     scopeRoot.querySelector('#vs-cmp-btn-strong')?.addEventListener('click', () => { host.analysisMode = host.analysisMode === 'strong' ? 'words' : 'strong'; host.persistStudioState(); host.refreshActiveControlsUi(); runCompareAnalysis(); });

@@ -259,18 +259,30 @@ export function renderSentidoCitacaoTab(container, opts = {}) {
     </div>
     ${cmp.pickerHtml()}`;
 
+  // Clique explícito numa opção da caixa (modo, escopo, buscar) tem
+  // de refletir na caixa aberta na hora, mesmo com o campo de texto
+  // ainda focado no aparelho (Fabio, 20/12/2026: "quando clico a
+  // caixa não muda, mas a aplicação muda atrás"). O render seguinte
+  // força a reconstrução; foco/valor do campo são preservados pelo
+  // mecanismo compartilhado. Render assíncrono sem clique continua
+  // respeitando quem está digitando.
+  let forceControlsOnce = false;
   function bindControls(root) {
     root.querySelectorAll('[data-fd-mode]').forEach((btn) => btn.addEventListener('click', () => {
-      state.mode = btn.getAttribute('data-fd-mode'); state.error = ''; render();
+      state.mode = btn.getAttribute('data-fd-mode'); state.error = '';
+      forceControlsOnce = true; render();
     }));
     root.querySelector('[data-fd-text]')?.addEventListener('input', (ev) => { state.text = ev.target.value; });
     root.querySelector('[data-fd-text]')?.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter' && !ev.shiftKey && !isCitacao()) { ev.preventDefault(); run(); }
     });
     root.querySelectorAll('[data-fd-scope]').forEach((btn) => btn.addEventListener('click', () => {
-      state.scope = btn.getAttribute('data-fd-scope'); render();
+      state.scope = btn.getAttribute('data-fd-scope');
+      forceControlsOnce = true; render();
     }));
-    root.querySelector('[data-fd-run]')?.addEventListener('click', run);
+    root.querySelector('[data-fd-run]')?.addEventListener('click', () => {
+      forceControlsOnce = true; run();
+    });
     cmp.bindPicker(root);
   }
 
@@ -464,7 +476,11 @@ export function renderSentidoCitacaoTab(container, opts = {}) {
       if (isCitacao()) state.visibleCitacao += 12; else state.visibleSentido += 20;
       render();
     });
-    if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
+    if (typeof opts.syncTopControls === 'function') {
+      const force = forceControlsOnce;
+      forceControlsOnce = false;
+      opts.syncTopControls(force ? { rebuildDropdown: true } : undefined);
+    }
     });
   }
 

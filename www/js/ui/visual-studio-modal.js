@@ -292,6 +292,13 @@ export function openVisualStudioModal({
 
   let activeHubTab = resolvedTab;
   let activeTopMenu = ''; // '' | 'tools' | 'controls'
+  // Reconstrução da caixa de controles adiada porque a pessoa estava
+  // digitando/arrastando um campo: fica pendente e é retomada sozinha
+  // quando o foco sai do campo (ver syncTopControls), para a caixa
+  // aberta nunca ficar velha até fechar e abrir (Fabio, 20/12/2026,
+  // Sentido e Citação: "quando clico a caixa não muda, mas a
+  // aplicação muda atrás").
+  let pendingControlsRebuildTimer = null;
   let selectedBiblePath = (savedSub.selectedBiblePath && bibles.some((b) => b.path === savedSub.selectedBiblePath))
     ? savedSub.selectedBiblePath
     : (defaultBible ? defaultBible.path : '');
@@ -782,7 +789,30 @@ export function openVisualStudioModal({
         // toque. { rebuildDropdown: true } força mesmo digitando
         // (quem pede sabe que o campo continua, com foco de volta).
         if (rebuildDropdown === true || !isEditingVisualStudioControls(menuHostEl)) {
+          if (pendingControlsRebuildTimer) {
+            clearTimeout(pendingControlsRebuildTimer);
+            pendingControlsRebuildTimer = null;
+          }
           refreshActiveControlsUi();
+          return;
+        }
+        // Adiada por estar digitando: agenda a retomada. O atraso
+        // deixa o toque que tirou o foco do campo terminar (o clique
+        // na opção reconstrói na hora e este timer vira nada, pois
+        // HTML idêntico não reconstrói); sem clique nenhum, a caixa
+        // acompanha sozinha em vez de esperar fechar e abrir.
+        if (!pendingControlsRebuildTimer) {
+          pendingControlsRebuildTimer = setTimeout(() => {
+            pendingControlsRebuildTimer = null;
+            if (destroyed || activeHubTab !== tabId) return;
+            if (!docked || activeTopMenu !== 'controls') return;
+            if (isEditingVisualStudioControls(menuHostEl)) {
+              // Ainda digitando: tenta de novo no próximo ciclo.
+              createPluginTopControlsBridge(tabId).syncTopControls();
+              return;
+            }
+            refreshActiveControlsUi();
+          }, 450);
         }
       },
       closeTopControls: () => {
