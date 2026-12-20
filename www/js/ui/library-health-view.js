@@ -22,6 +22,7 @@ import {
   renderEndOfList
 } from './evidence-ui.js';
 import { renderUiIcon } from './ui-icons.js';
+import { getBookCoverDataUrl } from '../formats/library-service.js';
 import {
   buildAutoLoadSentinelHtml,
   bindAutoLoadSentinel
@@ -58,7 +59,21 @@ function ensureHealthStyles() {
       align-items:center; font-size:12.5px; color:var(--text-muted); flex-wrap:wrap; }
     .lib-health-book { border:1px solid var(--border); border-radius:10px;
       background:var(--bg-app); padding:10px 12px; display:flex;
-      flex-direction:column; gap:5px; box-sizing:border-box; min-width:0; }
+      flex-direction:row; gap:12px; box-sizing:border-box; min-width:0; }
+    .lib-health-book-data { display:flex; flex-direction:column; gap:5px;
+      flex:1 1 auto; min-width:0; }
+    .lib-health-cover { flex:0 0 auto; width:64px; height:92px; border-radius:6px;
+      overflow:hidden; border:1px solid var(--border); background:var(--bg-panel, var(--bg-app));
+      display:flex; align-items:stretch; justify-content:center; }
+    .lib-health-cover img { width:100%; height:100%; object-fit:cover; display:block; }
+    .lib-health-cover-ph { display:flex; flex-direction:column; align-items:center;
+      justify-content:center; gap:4px; padding:6px 5px; text-align:center; width:100%;
+      box-sizing:border-box; }
+    .lib-health-cover-ph-title { font-size:12px; font-weight:700; line-height:1.25;
+      color:var(--text-main); display:-webkit-box; -webkit-line-clamp:4;
+      -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:break-word; hyphens:auto; }
+    .lib-health-cover-ph-fmt { font-size:12px; font-weight:700; letter-spacing:.05em;
+      color:var(--text-muted); text-transform:uppercase; }
     .lib-health-book-title { font-weight:800; font-size:13.5px; line-height:1.35;
       color:var(--text-main); word-break:break-word; }
     .lib-health-meta { font-size:12px; line-height:1.45; color:var(--text-muted);
@@ -118,6 +133,7 @@ export async function openLibraryHealthDialog({
   const visible = { duplicates: PAGE_ITEMS, errors: PAGE_ITEMS, missing: PAGE_ITEMS, space: PAGE_ITEMS };
   const bookById = new Map();
   let sentinelCleanup = null;
+  let coverObserver = null;
 
   function onKeyDown(ev) {
     if (ev.key !== 'Escape' || closed) return;
@@ -137,6 +153,7 @@ export async function openLibraryHealthDialog({
     cancelRequested = true;
     window.removeEventListener('keydown', onKeyDown);
     if (sentinelCleanup) sentinelCleanup();
+    if (coverObserver) { coverObserver.disconnect(); coverObserver = null; }
     onClose();
   }
   window.addEventListener('keydown', onKeyDown);
@@ -160,6 +177,20 @@ export async function openLibraryHealthDialog({
     </div>`;
   }
 
+  // Capa ao lado dos dados para facilitar o reconhecimento (pedido do
+  // Fabio, 19/12/2026): espaço reservado do mesmo tamanho com o
+  // título quando não há capa; a imagem real entra preguiçosa pelo
+  // mesmo caminho da prateleira (getBookCoverDataUrl).
+  function bookCoverHtml(book) {
+    const title = book.title || book.fileName || 'Sem título';
+    return `<div class="lib-health-cover" data-health-cover="${book.id}" aria-hidden="true">
+      <div class="lib-health-cover-ph">
+        <span class="lib-health-cover-ph-title">${escapeEvidenceHtml(title)}</span>
+        <span class="lib-health-cover-ph-fmt">${escapeEvidenceHtml((book.format || '').toUpperCase())}</span>
+      </div>
+    </div>`;
+  }
+
   function bookCardHtml(book, extraHtml = '') {
     const meta = [
       book.author || '',
@@ -168,11 +199,14 @@ export async function openLibraryHealthDialog({
       book.categoryPath ? `Pessoal: ${book.categoryPath}` : ''
     ].filter(Boolean).join(' · ');
     return `<article class="lib-health-book">
-      <div class="lib-health-book-title">${escapeEvidenceHtml(book.title || book.fileName || 'Sem título')}</div>
-      <div class="lib-health-meta">${escapeEvidenceHtml(meta)}</div>
-      <div class="lib-health-path">${escapeEvidenceHtml(book.path || '(sem caminho no catálogo)')}</div>
-      ${extraHtml}
-      ${bookActionsHtml(book)}
+      ${bookCoverHtml(book)}
+      <div class="lib-health-book-data">
+        <div class="lib-health-book-title">${escapeEvidenceHtml(book.title || book.fileName || 'Sem título')}</div>
+        <div class="lib-health-meta">${escapeEvidenceHtml(meta)}</div>
+        <div class="lib-health-path">${escapeEvidenceHtml(book.path || '(sem caminho no catálogo)')}</div>
+        ${extraHtml}
+        ${bookActionsHtml(book)}
+      </div>
     </article>`;
   }
 
@@ -294,9 +328,14 @@ export async function openLibraryHealthDialog({
       <div class="lib-health-confirm-title">Excluir este arquivo?</div>
       <div class="lib-health-meta">Confira título, tamanho e caminho completo. Depois desta confirmação, a rotina oficial da Biblioteca confirma de novo (inclusive o que acontece com versão corrigida vinculada). Não há desfazer e a exclusão é só deste livro, nunca em lote.</div>
       ${confirmFromDuplicates ? `<div class="lib-health-note">${renderEvidenceBadge('Modelo')}<span>Este livro está num grupo de duplicata provável: confira se as outras cópias são mesmo o mesmo livro antes de excluir.</span></div>` : ''}
-      <div class="lib-health-book-title">${escapeEvidenceHtml(book.title || book.fileName || 'Sem título')}</div>
-      <div class="lib-health-meta">Tamanho: ${escapeEvidenceHtml(formatHealthBytes(book.fileSize))} (${escapeEvidenceHtml(exactBytes(book.fileSize))})</div>
-      <div class="lib-health-path">Caminho completo: ${escapeEvidenceHtml(book.path || '(sem caminho no catálogo)')}</div>
+      <div style="display:flex;gap:12px;align-items:flex-start;">
+        ${bookCoverHtml(book)}
+        <div class="lib-health-book-data">
+          <div class="lib-health-book-title">${escapeEvidenceHtml(book.title || book.fileName || 'Sem título')}</div>
+          <div class="lib-health-meta">Tamanho: ${escapeEvidenceHtml(formatHealthBytes(book.fileSize))} (${escapeEvidenceHtml(exactBytes(book.fileSize))})</div>
+          <div class="lib-health-path">Caminho completo: ${escapeEvidenceHtml(book.path || '(sem caminho no catálogo)')}</div>
+        </div>
+      </div>
       <div class="lib-health-actions">
         <button type="button" class="lib-btn lib-btn--sm" id="lib-health-confirm-cancel">Cancelar — não excluir</button>
         <button type="button" class="lib-btn lib-btn--danger-solid lib-btn--sm" id="lib-health-confirm-delete">Sim, continuar para a exclusão oficial</button>
@@ -435,10 +474,49 @@ export async function openLibraryHealthDialog({
       }
     });
 
+    attachHealthCovers(scrollEl);
     sentinelCleanup = bindAutoLoadSentinel(scrollEl, '#lib-health-sentinel', () => {
       visible[activeTab] += PAGE_ITEMS;
       render();
     }, { root: scrollEl });
+  }
+
+  function attachHealthCovers(scrollEl) {
+    if (coverObserver) { coverObserver.disconnect(); coverObserver = null; }
+    const targets = Array.from(dialogHostEl.querySelectorAll('[data-health-cover]'))
+      .filter((el) => el.dataset.coverRequested !== '1');
+    if (!targets.length) return;
+    const hydrate = (el) => {
+      if (el.dataset.coverRequested === '1') return;
+      el.dataset.coverRequested = '1';
+      const book = bookById.get(Number(el.getAttribute('data-health-cover')))
+        || (confirmBook && Number(confirmBook.id) === Number(el.getAttribute('data-health-cover')) ? confirmBook : null);
+      if (!book || !book.path) return;
+      getBookCoverDataUrl(book, { maxWidth: 280 }).then((coverUrl) => {
+        if (closed || !coverUrl || !el.isConnected) return;
+        const img = document.createElement('img');
+        img.decoding = 'async';
+        img.loading = 'eager';
+        img.alt = book.title || book.fileName || 'Capa';
+        img.src = coverUrl;
+        const swap = () => { if (!closed && el.isConnected) el.replaceChildren(img); };
+        if (typeof img.decode === 'function') img.decode().then(swap, swap);
+        else swap();
+      }).catch(() => { /* sem capa: fica o espaço com o título */ });
+    };
+    if (typeof IntersectionObserver !== 'undefined' && scrollEl) {
+      coverObserver = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            hydrate(entry.target);
+            coverObserver?.unobserve(entry.target);
+          }
+        }
+      }, { root: scrollEl, rootMargin: '420px 0px' });
+      for (const el of targets) coverObserver.observe(el);
+    } else {
+      for (const el of targets.slice(0, 40)) hydrate(el);
+    }
   }
 
   async function runScan() {
