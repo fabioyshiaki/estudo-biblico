@@ -173,7 +173,7 @@ export function renderDictionaryHubTab(container, opts = {}) {
     state.cancelled = false;
     state.error = '';
     state.errorDetail = '';
-    state.progress = `Verificando 0 de ${all.length} dicionário(s)…`;
+    state.progress = `Verificando 0 de ${all.length} ${all.length === 1 ? 'dicionário' : 'dicionários'}…`;
     state.openGroups = new Set();
     state.visibleByGroup = new Map();
     state.expanded = new Set();
@@ -188,7 +188,7 @@ export function renderDictionaryHubTab(container, opts = {}) {
         activePath: (store.getActiveDictionary() || {}).path || '',
         onProgress: (done, total, partial) => {
           if (destroyed || seq !== runSeq) return;
-          state.progress = `Verificando ${done} de ${total} dicionário(s) — ${Array.isArray(partial) ? partial.length : 0} com verbete até aqui…`;
+          state.progress = `Verificando ${done} de ${total} ${total === 1 ? 'dicionário' : 'dicionários'} — ${Array.isArray(partial) ? partial.length : 0} com verbete até aqui…`;
           document.querySelectorAll('[data-dh-progress]').forEach((el) => {
             el.textContent = state.progress;
           });
@@ -276,12 +276,12 @@ export function renderDictionaryHubTab(container, opts = {}) {
         <span class="ev-title">${esc(moduleLabel(match.module))}</span>
         <span class="ev-badge">${esc(match.word || state.searchedTerm)}</span>
       </div>
-      <div class="ev-verse" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${preview}</div>
+      <div class="ev-verse" style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;line-height:1.5;">${preview}</div>
       ${expanded && entry ? `<div class="ev-verse"${entry.isRtl ? ' dir="rtl"' : ''}>${sanitizeHtmlAllowlist(entry.html || '')}</div>` : ''}
       <div class="ev-row">
-        <button type="button" class="ev-btn ghost small" data-dh-expand="${esc(key)}" ${entry ? '' : 'disabled'}>
+        <button type="button" class="ev-btn ghost small" data-dh-expand="${esc(key)}" style="min-height:40px;" ${entry ? '' : 'disabled'}>
           ${expanded ? 'Recolher verbete' : 'Ler verbete aqui'}</button>
-        <button type="button" class="ev-btn ghost small" data-dh-open="${esc(key)}">Abrir no Dicionário</button>
+        <button type="button" class="ev-btn ghost small" data-dh-open="${esc(key)}" style="min-height:40px;">Abrir no Dicionário</button>
       </div>
     </article>`;
   }
@@ -330,21 +330,23 @@ export function renderDictionaryHubTab(container, opts = {}) {
       const body = `<div class="ev-grid">${shown.map(matchCard).join('')}</div>
         ${visible < group.items.length
           ? buildAutoLoadSentinelHtml({ id: `dh-sentinel-${group.id}` })
-          : renderEndOfList(`Fim da lista — ${group.items.length} dicionário(s) nesta categoria.`)}`;
+          : renderEndOfList(`Fim da lista — ${group.items.length} ${group.items.length === 1 ? 'dicionário' : 'dicionários'} nesta categoria.`)}`;
       return renderCollapsibleGroup({
         id: `dh-group-${group.id}`,
         title: group.label,
-        summary: `${group.items.length} dicionário(s)`,
+        summary: `${group.items.length} ${group.items.length === 1 ? 'dicionário' : 'dicionários'}`,
         bodyHtml: body,
         open: state.openGroups.has(group.id)
       });
     }).join('');
     return `
-      <p class="ev-muted"><strong>${state.matches.length}</strong> de ${all.length}
-        dicionário(s) têm verbete para <strong>“${esc(state.searchedTerm)}”</strong>
-        (${esc(KIND_LABEL[detectLookupKind(state.searchedTerm)] || 'termo')})
-        · presença do verbete em cada módulo.
-        Abra uma categoria para ler as prévias.</p>
+      <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;margin:2px 2px 12px;">
+        <span style="font-size:26px;font-weight:800;line-height:1;color:var(--accent);">${state.matches.length}</span>
+        <span style="font-size:15px;">de ${all.length} ${all.length === 1 ? 'dicionário tem' : 'dicionários têm'} verbete para
+          <strong>“${esc(state.searchedTerm)}”</strong>
+          <span class="ev-muted">(${esc(KIND_LABEL[detectLookupKind(state.searchedTerm)] || 'termo')})</span></span>
+      </div>
+      <p class="ev-muted" style="margin:0 2px 12px;">Abra uma categoria para ler as prévias; o verbete completo abre aqui ou no Dicionário.</p>
       <div data-accordion-group="dict-hub" style="display:flex;flex-direction:column;gap:10px;">
         ${groupsHtml}
       </div>
@@ -365,9 +367,10 @@ export function renderDictionaryHubTab(container, opts = {}) {
     restoreEvScroll(container, prevScrollTop);
     if (!opts.docked) bindControls(container);
     bindBody(container);
-    // Lote A13b: redesenho da lista não reconstrói o dropdown da
-    // Caixa 2 (destruía foco/teclado de quem digitava a busca).
-    if (typeof opts.syncTopControls === 'function') opts.syncTopControls({ rebuildDropdown: false });
+    // A caixa de controles acompanha o clique na hora (20/12/2026):
+    // o mecanismo compartilhado preserva foco, seleção e rolagem de
+    // quem está digitando a busca.
+    if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
   }
 
   function bindBody(root) {

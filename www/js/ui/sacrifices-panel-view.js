@@ -1389,10 +1389,10 @@ function mountSacrificesView({
     if (headerPriBtn) headerPriBtn.textContent = `${activeMeta.label} ▾`;
     if (headerSecBtn) headerSecBtn.textContent = `${secLabel} ▾`;
     if (embedded) {
-      // Só o rótulo da 2ª caixa: reconstruir o dropdown a cada render tiraria
-      // o foco de quem digita nos filtros (ex.: pesquisa do Consultor).
+      // A caixa acompanha o clique na hora (20/12/2026); o mecanismo
+      // compartilhado preserva foco/seleção de quem digita nos filtros.
       if (docked && typeof syncTopControls === 'function') {
-        syncTopControls({ rebuildDropdown: false });
+        syncTopControls();
       }
       return;
     }

@@ -950,7 +950,7 @@ export function renderPeoplePlacesView(container, opts = {}) {
     bind(container);
     if (preserveScroll) restoreEvScroll(container, scrollTop);
     if (typeof opts.syncTopControls === 'function') {
-      opts.syncTopControls({ rebuildDropdown: false });
+      opts.syncTopControls(); // caixa acompanha o clique; foco preservado pelo mecanismo
     }
   }
 
