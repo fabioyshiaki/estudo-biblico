@@ -55,6 +55,17 @@
  *    escapavam dos seletores: o menu principal abria por cima do
  *    painel de filtros sem fechá-lo (captura de 19/12/2026). Eles
  *    entram como [class*="-top-panel"] em painel e toque-fora.
+ * 8. Gaveta de opções dos Mapas/Fotos (.map-drawer, ex.: Camadas do
+ *    Mapa) escapava dos seletores: tocar no mapa não fechava as
+ *    opções (captura de Fabio, 20/12/2026). Ela entra em painel e
+ *    toque-fora só quando marcada data-close-outside="1" (gaveta de
+ *    opções: Camadas, rotas, lugares, mapas, pasta, galeria); gaveta
+ *    que é aplicação inteira (Viagens Guiadas, Pessoas e Lugares,
+ *    Viagem e Alcance, Água, Campo de Visão) não fecha ao tocar no
+ *    mapa, que faz parte do uso dela. É elemento reutilizado pelo
+ *    dono, então fora da
+ *    varredura — só o fechador registrado (que zera openDrawer)
+ *    fecha, nunca remover o DOM dela.
  */
 
 const PANEL_SELECTOR = [
@@ -75,6 +86,7 @@ const PANEL_SELECTOR = [
   '.ai-qa-sheet',
   '.fhp-card',
   '.map-layers-popover:not(.hidden)',
+  '.map-drawer:not(.hidden)[data-close-outside="1"]',
   '.modal-sheet',
   '.we-file-menu',
   '.we-ctx-menu.is-open',
@@ -108,8 +120,9 @@ const SWEEP_SELECTOR = [
   '.we-popover',
   '.wap-popover',
   '.vam-panel'
-  // Fora da varredura: .sab-menu e .map-layers-popover são elementos
-  // reutilizados pelo dono — só o fechador registrado os fecha.
+  // Fora da varredura: .sab-menu, .map-layers-popover e .map-drawer
+  // são elementos reutilizados pelo dono — só o fechador registrado
+  // os fecha.
 ].join(',');
 
 const BACKDROP_SELECTOR = [
@@ -143,6 +156,7 @@ const OUTSIDE_PANEL_SELECTOR = [
   '.vam-panel',
   '.fhp-card',
   '.map-layers-popover:not(.hidden)',
+  '.map-drawer:not(.hidden)[data-close-outside="1"]',
   '.we-ctx-menu.is-open',
   '.ms-history-dropdown:not(.hidden)'
 ].join(',');

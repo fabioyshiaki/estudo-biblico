@@ -255,10 +255,20 @@ export function createMapDrawersView(host) {
     if (!host.openDrawer) {
       drawer.classList.add('hidden');
       drawer.innerHTML = '';
+      delete drawer.dataset.closeOutside;
       return;
     }
 
     drawer.classList.remove('hidden');
+    // Toque fora fecha só gaveta de opções (Fabio, 20/12/2026);
+    // gaveta-aplicação (viagens, pessoas e lugares, alcance, água,
+    // campo de visão) usa o mapa e não fecha ao tocar nele.
+    if (['camadas-do-mapa', 'routes', 'places', 'maps', 'folder']
+      .includes(host.openDrawer)) {
+      drawer.dataset.closeOutside = '1';
+    } else {
+      delete drawer.dataset.closeOutside;
+    }
 
     if (host.openDrawer === 'camadas-do-mapa') {
       drawer.innerHTML = `

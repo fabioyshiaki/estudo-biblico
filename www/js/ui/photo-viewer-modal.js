@@ -253,6 +253,15 @@ export function openPhotoViewerModal({
 
   registerMenuCloser('photos', closeTopDropdowns, () => getTopMenuHost(), { pruneWhenDisconnected: true });
 
+  // Gaveta de opções das Fotos (mesma .map-drawer dos Mapas): tocar
+  // fora fecha, zerando openDrawer (Fabio, 20/12/2026).
+  registerMenuCloser('photos-drawer', () => {
+    if (!openDrawer) return;
+    openDrawer = '';
+    renderHeaderAndDrawers();
+  }, () => document.getElementById('photo-drawer'),
+  { pruneWhenDisconnected: true });
+
   function readAerialPlateIdSafe() {
     try {
       if (typeof aerialCtrl.getCurrentPlate === 'function') {
@@ -917,10 +926,13 @@ export function openPhotoViewerModal({
     if (!openDrawer) {
       drawer.classList.add('hidden');
       drawer.innerHTML = '';
+      delete drawer.dataset.closeOutside;
       return;
     }
 
     drawer.classList.remove('hidden');
+    // Galeria/pasta são gavetas de opções: toque fora fecha.
+    drawer.dataset.closeOutside = '1';
 
     if (openDrawer === 'folder') {
       drawer.innerHTML = `

@@ -494,6 +494,18 @@ export function openMapViewerModal({
     return document.getElementById('map-layers-popover');
   }, { pruneWhenDisconnected: true });
 
+  // Gaveta de opções (Camadas do Mapa, rotas, lugares...): tocar fora
+  // fecha (Fabio, 20/12/2026). Fechador próprio porque o de cima só
+  // reconhece o popover de mapa base e os menus do topo; este zera
+  // openDrawer de verdade, sem estado fantasma para o próximo toque.
+  registerMenuCloser('maps-drawer', () => {
+    if (!['camadas-do-mapa', 'routes', 'places', 'maps', 'folder']
+      .includes(openDrawer)) return;
+    openDrawer = '';
+    renderDrawersAndResize();
+  }, () => document.getElementById('map-drawer'),
+  { pruneWhenDisconnected: true });
+
   function persistMapState(extra = {}) {
     let lat = savedLat;
     let lng = savedLng;
