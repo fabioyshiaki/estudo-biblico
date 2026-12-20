@@ -481,7 +481,7 @@ export function renderSemanticExplorer(container, {
     return `
       <section class="vs-card">
         <div class="vs-card-head">
-          <span class="vs-card-title">Índice Tópico de Nave${index ? ` (${formatIntBr(index.records.length)} tópicos)` : ''}</span>
+          <span class="vs-nave-muted">${index ? `${formatIntBr(index.records.length)} ${pluralNave(index.records.length, 'tópico', 'tópicos')} no índice` : ''}</span>
           ${hasActiveFilters() ? '<button type="button" class="vs-chip-btn" data-nave-clear>Limpar</button>' : ''}
         </div>
         <div class="vs-controls-grid">

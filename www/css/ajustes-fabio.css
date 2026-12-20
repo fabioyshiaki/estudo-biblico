@@ -2260,3 +2260,9 @@ html[data-theme] body #vs-body .app-ip-tab {
   min-height: 36px !important;
   font-size: 12.5px !important;
 }
+/* Lote 5, segunda passada: pílula "Em <livro>" do Nave continuava a
+   22px (altura fixa do selo vencia o min-height inline). */
+html[data-theme] body #vs-body [data-nave-book-pill] {
+  min-height: 36px !important;
+  height: auto !important;
+}
