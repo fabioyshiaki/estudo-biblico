@@ -212,7 +212,7 @@ export function renderRealiaTab(container, opts = {}) {
     } else {
       const p = entry.photo;
       body = `<img class="rl-photo" src="${esc(p.imageUrl)}" alt="${esc(p.title)}"
-          data-rl-photo-img="${esc(item.id)}" loading="lazy">
+          data-rl-photo-img="${esc(item.id)}" loading="lazy" decoding="async">
         <p class="ev-muted" style="margin:6px 0 0;">Objeto semelhante (busca pelo nome em inglês
         “${esc(p.term)}”): ${esc(p.title)} ·
         ${esc(p.museum)} · licença ${esc(p.license)}${p.credit ? ` · ${esc(p.credit)}` : ''}.</p>`;

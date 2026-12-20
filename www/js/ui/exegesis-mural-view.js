@@ -468,7 +468,7 @@ export function mountExegesisMuralView({
       created = true;
     }
     const caption = mural.refLabel ? `Mural Visual — ${mural.refLabel}` : 'Mural Visual';
-    doc.html = `${doc.html || ''}<figure style="margin:10px 0;"><img src="${png}" alt="${esc(mural.title)}" style="width:90%;max-width:100%;" /><figcaption>${esc(caption)}</figcaption></figure><p><br></p>`;
+    doc.html = `${doc.html || ''}<figure style="margin:10px 0;"><img src="${png}" alt="${esc(mural.title)}" loading="lazy" decoding="async" style="width:90%;max-width:100%;" /><figcaption>${esc(caption)}</figcaption></figure><p><br></p>`;
     doc.updatedAt = Date.now();
     saveRichStudies(studies);
     onToast(created

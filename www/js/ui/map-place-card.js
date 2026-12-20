@@ -431,7 +431,7 @@ function openPhotoLightbox(photo, placeName, resolvedSrc) {
   overlay.setAttribute('aria-modal', 'true');
 
   overlay.innerHTML = `
-    <img class="mpc-lightbox-img" id="mpc-lightbox-img" src="${escapeHtml(src)}" alt="${escapeHtml(placeName || 'Foto bíblica')}" />
+    <img class="mpc-lightbox-img" decoding="async" id="mpc-lightbox-img" src="${escapeHtml(src)}" alt="${escapeHtml(placeName || 'Foto bíblica')}" />
     <div id="mpc-lightbox-err" class="hidden" style="padding:18px;border-radius:10px;border:1px dashed rgba(255,255,255,0.28);max-width:360px;text-align:center;font-size:13px;line-height:1.45;color:#dbe3ec;">
       Não foi possível carregar esta imagem agora. Verifique sua conexão ou abra a fonte original abaixo.
     </div>
@@ -1004,7 +1004,7 @@ export function renderLocationInfoCard(cardEl, {
                   class="mpc-ob-photo-thumb"
                   src="${escapeHtml(ep.thumbUrl || ep.fullUrl)}"
                   alt="${escapeHtml(capPt || place.name)}"
-                  loading="lazy"
+                  loading="lazy" decoding="async"
                 />
                 <div class="mpc-ob-photo-fallback hidden" data-mpc-ob-fallback="1">
                   <span>Foto indisponível agora</span>
@@ -1269,12 +1269,12 @@ export function renderLocationInfoCard(cardEl, {
         ${gMapsSatImg ? `
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:8px;">
             <a href="${escapeHtml(gMapsLinks.satelliteUrl)}" target="_blank" rel="noopener noreferrer" style="display:block;border-radius:8px;overflow:hidden;border:1px solid var(--border);text-decoration:none;">
-              <img src="${escapeHtml(gMapsSatImg)}" alt="Satélite HD de ${escapeHtml(place.name)}" loading="lazy" style="width:100%;height:110px;object-fit:cover;display:block;" onerror="this.parentElement.style.display='none'" />
+              <img src="${escapeHtml(gMapsSatImg)}" alt="Satélite HD de ${escapeHtml(place.name)}" loading="lazy" decoding="async" style="width:100%;height:110px;object-fit:cover;display:block;" onerror="this.parentElement.style.display='none'" />
               <div style="padding:4px 8px;font-size:11.5px;font-weight:600;color:var(--text-main);background:var(--bg-app);">Satélite / Relevo HD ↗</div>
             </a>
             ${gMapsSvImg ? `
               <a href="${escapeHtml(gMapsLinks.streetViewUrl)}" target="_blank" rel="noopener noreferrer" style="display:block;border-radius:8px;overflow:hidden;border:1px solid var(--border);text-decoration:none;">
-                <img src="${escapeHtml(gMapsSvImg)}" alt="Street View de ${escapeHtml(place.name)}" loading="lazy" style="width:100%;height:110px;object-fit:cover;display:block;" onerror="this.parentElement.style.display='none'" />
+                <img src="${escapeHtml(gMapsSvImg)}" alt="Street View de ${escapeHtml(place.name)}" loading="lazy" decoding="async" style="width:100%;height:110px;object-fit:cover;display:block;" onerror="this.parentElement.style.display='none'" />
                 <div style="padding:4px 8px;font-size:11.5px;font-weight:600;color:var(--text-main);background:var(--bg-app);">Street View 360° ↗</div>
               </a>
             ` : ''}

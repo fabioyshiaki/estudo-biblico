@@ -980,7 +980,7 @@ export function formatMySwordDictionaryData(rawData) {
     const fbAttr = img.fallbackUrl ? ` data-dct-img-fallback="${escapeHtml(img.fallbackUrl)}"` : '';
     return (
       '<figure class="dct-pic" data-bref-skip="1">' +
-        `<img class="dct-img is-loading" data-dct-img-src="${escapeHtml(img.src)}"${fbAttr} alt="${escapeHtml(img.alt)}" />` +
+        `<img class="dct-img is-loading" loading="lazy" decoding="async" data-dct-img-src="${escapeHtml(img.src)}"${fbAttr} alt="${escapeHtml(img.alt)}" />` +
       '</figure>'
     );
   });

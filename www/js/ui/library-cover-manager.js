@@ -189,7 +189,7 @@ export function openSingleBookCoverPickerModal({
 
   getBookCoverDataUrl(book, { maxWidth: 260 }).then((url) => {
     if (closed || !url || !previewEl || !previewEl.isConnected) return;
-    previewEl.innerHTML = `<img src="${url}" alt="" style="width:100%;height:100%;object-fit:cover;display:block;" />`;
+    previewEl.innerHTML = `<img src="${url}" alt="" loading="lazy" decoding="async" style="width:100%;height:100%;object-fit:cover;display:block;" />`;
   });
 
   backdrop.addEventListener('click', (ev) => {
@@ -218,7 +218,7 @@ export function openSingleBookCoverPickerModal({
           } catch (err) { /* fallback abaixo */ }
         }
         if (item.coverUrl && previewEl && previewEl.isConnected) {
-          previewEl.innerHTML = `<img src="${escapeHtml(item.coverUrl)}" alt="" style="width:100%;height:100%;object-fit:cover;display:block;" />`;
+          previewEl.innerHTML = `<img src="${escapeHtml(item.coverUrl)}" alt="" loading="lazy" decoding="async" style="width:100%;height:100%;object-fit:cover;display:block;" />`;
         }
         const metaSummary = [
           item.title,
@@ -557,7 +557,7 @@ export function openLibraryCoverBatchModal({
       if (!box) return;
       getBookCoverDataUrl(it, { maxWidth: 180 }).then((url) => {
         if (destroyed || !url || !box.isConnected) return;
-        box.innerHTML = `<img src="${url}" alt="" decoding="async" style="width:100%;height:100%;object-fit:cover;display:block;" />`;
+        box.innerHTML = `<img src="${url}" alt="" loading="lazy" decoding="async" style="width:100%;height:100%;object-fit:cover;display:block;" />`;
       });
     });
   }

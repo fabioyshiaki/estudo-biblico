@@ -158,7 +158,7 @@ export function mountExegesisManuscriptReaderView({
     const url = state.folioUrls.get(folio.id);
     if (url) {
       return `<div style="overflow:auto;border:1px solid var(--border);border-radius:10px;">
-        <img src="${esc(url)}" alt="${esc(folio.titulo)}"
+        <img src="${esc(url)}" alt="${esc(folio.titulo)}" decoding="async"
           style="display:block;width:${Math.round(state.zoom * 100)}%;max-width:none;height:auto;">
       </div>
       <p class="ev-muted" style="margin:6px 0 0;">${esc(folio.titulo)} · ${esc(folio.licenca)} ·

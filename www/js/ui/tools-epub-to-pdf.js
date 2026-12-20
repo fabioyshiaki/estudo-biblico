@@ -730,7 +730,7 @@ export function createToolsEpubToPdf({
               <div class="tep-book-preview">
                 <div class="tep-cover-box">
                   ${inspectData.coverDataUrl
-                    ? `<img src="${inspectData.coverDataUrl}" alt="Capa" />`
+                    ? `<img src="${inspectData.coverDataUrl}" alt="Capa" loading="lazy" decoding="async" />`
                     : 'EPUB'}
                 </div>
                 <div class="tep-meta-fields">

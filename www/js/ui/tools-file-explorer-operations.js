@@ -52,7 +52,7 @@ export function createFileExplorerOperations(host) {
           const pillHtml = extPill ? extPill.outerHTML : '';
           const checkWrap = box.querySelector('.tfm-card-check-wrap');
           const checkHtml = checkWrap ? checkWrap.outerHTML : '';
-          box.innerHTML = `<img src="${prev.coverDataUrl}" alt="" loading="lazy" />${pillHtml}${checkHtml}`;
+          box.innerHTML = `<img src="${prev.coverDataUrl}" alt="" loading="lazy" decoding="async" />${pillHtml}${checkHtml}`;
         }
       }
     });

@@ -515,7 +515,7 @@ export function createToolsFileExplorer({
             const coverBody = e.isDirectory
               ? renderUiIcon('folder', { size: iconSize })
               : (prev && prev.coverDataUrl
-                  ? `<img src="${prev.coverDataUrl}" alt="" loading="lazy" /><span class="tfm-card-ext-pill">${getExtBadgeLabel(e)}</span>`
+                  ? `<img src="${prev.coverDataUrl}" alt="" loading="lazy" decoding="async" /><span class="tfm-card-ext-pill">${getExtBadgeLabel(e)}</span>`
                   : `<span style="font-size:${extFontSize};font-weight:800;color:var(--accent);">${getExtBadgeLabel(e)}</span><span class="tfm-card-ext-pill">${getExtBadgeLabel(e)}</span>`);
 
             return `
@@ -558,7 +558,7 @@ export function createToolsFileExplorer({
           const thumbBody = e.isDirectory
             ? renderUiIcon('folder', { size: 18 })
             : (prev && prev.coverDataUrl
-                ? `<img src="${prev.coverDataUrl}" alt="" loading="lazy" />`
+                ? `<img src="${prev.coverDataUrl}" alt="" loading="lazy" decoding="async" />`
                 : getExtBadgeLabel(e));
 
           return `

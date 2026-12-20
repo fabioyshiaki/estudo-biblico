@@ -1366,7 +1366,7 @@ export function openPhotoViewerModal({
     main.innerHTML = `
       <div class="photo-stage" id="photo-stage">
         <img
-          class="map-stage-img"
+          class="map-stage-img" decoding="async"
           id="photo-stage-img"
           src="${escapeHtml(activeImg.url)}"
           alt="${escapeHtml(currentEntry.title || activeImg.fileName || 'Foto bíblica')}"

@@ -477,7 +477,7 @@ export function openYouTubeStudyVideosDialog({
     statusEl.textContent = `${res.items.length} vídeo(s) encontrado(s).`;
     listEl.innerHTML = res.items.map((v, idx) => `
       <div style="display:flex;gap:10px;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg-app);align-items:flex-start;">
-        ${v.thumbnail ? `<img src="${escapeHtml(v.thumbnail)}" alt="" loading="lazy" style="width:112px;height:64px;object-fit:cover;border-radius:6px;flex-shrink:0;" />` : ''}
+        ${v.thumbnail ? `<img src="${escapeHtml(v.thumbnail)}" alt="" loading="lazy" decoding="async" style="width:112px;height:64px;object-fit:cover;border-radius:6px;flex-shrink:0;" />` : ''}
         <div style="min-width:0;flex:1;">
           <div style="font-size:13.2px;font-weight:700;line-height:1.3;">${escapeHtml(v.title)}</div>
           <div style="font-size:11.8px;color:var(--text-muted);margin-top:2px;">${escapeHtml(v.channelTitle)}${v.publishedAt ? ` • ${escapeHtml(v.publishedAt)}` : ''}</div>
@@ -572,7 +572,7 @@ export function openGoogleBooksMetadataDialog({
     listEl.innerHTML = res.items.map((b, idx) => `
       <div style="display:flex;gap:12px;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg-app);align-items:flex-start;">
         <div style="width:58px;height:84px;border-radius:6px;overflow:hidden;border:1px solid var(--border);background:var(--bg-surface);flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--text-muted);">
-          ${b.coverUrl ? `<img src="${escapeHtml(b.coverUrl)}" alt="" style="width:100%;height:100%;object-fit:cover;" />` : 'Sem capa'}
+          ${b.coverUrl ? `<img src="${escapeHtml(b.coverUrl)}" alt="" loading="lazy" decoding="async" style="width:100%;height:100%;object-fit:cover;" />` : 'Sem capa'}
         </div>
         <div style="min-width:0;flex:1;">
           <div style="font-size:13.4px;font-weight:700;line-height:1.3;">${escapeHtml(b.title)}${b.subtitle ? `: ${escapeHtml(b.subtitle)}` : ''}</div>

@@ -585,7 +585,7 @@ export function openLibraryManualFixEditor({
                 </div>`
               : `<div class="lmfe-stage" id="lmfe-stage"
                    style="transform: translate(${state.pan.x}px, ${state.pan.y}px) scale(${state.zoom});">
-                  <img id="lmfe-img" src="${escapeHtml(state.imageUrl)}" alt="Página ${state.pageIndex + 1} do PDF" draggable="false" />
+                  <img id="lmfe-img" decoding="async" src="${escapeHtml(state.imageUrl)}" alt="Página ${state.pageIndex + 1} do PDF" draggable="false" />
                   <div class="lmfe-overlay" id="lmfe-overlay">${overlayHtml()}</div>
                 </div>`}
           </div>

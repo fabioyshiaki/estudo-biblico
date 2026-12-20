@@ -298,7 +298,7 @@ function mountBuscaTab(container, opts, cfg) {
     const item = state.selected;
     const ctx = {
       imagem: (key, url, licenca, rotulo) => (shownImages.has(key)
-        ? `<div data-fn-img-wrap="${esc(key)}" data-fn-img-url="${esc(shownImages.get(key))}"><img class="fn-img" data-fn-img-el="${esc(key)}" src="${esc(shownImages.get(key))}" alt="Imagem de ${esc(cfg.titulo)}" loading="lazy" referrerpolicy="no-referrer">
+        ? `<div data-fn-img-wrap="${esc(key)}" data-fn-img-url="${esc(shownImages.get(key))}"><img class="fn-img" data-fn-img-el="${esc(key)}" src="${esc(shownImages.get(key))}" alt="Imagem de ${esc(cfg.titulo)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">
              <div class="fn-credit" style="margin-top:4px;">${esc(licenca)}</div></div>`
         : imagemSobDemandaHtml(key, url, licenca, rotulo))
     };
@@ -431,7 +431,7 @@ function mountBuscaTab(container, opts, cfg) {
       const seq = ++requestSeq;
       cfg.detalheExtra(item, state.modo, {
         imagem: (key, url, licenca, rotulo) => (shownImages.has(key)
-          ? `<div data-fn-img-wrap="${esc(key)}" data-fn-img-url="${esc(shownImages.get(key))}"><img class="fn-img" data-fn-img-el="${esc(key)}" src="${esc(shownImages.get(key))}" alt="Imagem de ${esc(cfg.titulo)}" loading="lazy" referrerpolicy="no-referrer">
+          ? `<div data-fn-img-wrap="${esc(key)}" data-fn-img-url="${esc(shownImages.get(key))}"><img class="fn-img" data-fn-img-el="${esc(key)}" src="${esc(shownImages.get(key))}" alt="Imagem de ${esc(cfg.titulo)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">
                <div class="fn-credit" style="margin-top:4px;">${esc(licenca)}</div></div>`
           : imagemSobDemandaHtml(key, url, licenca, rotulo))
       }).then((html) => {

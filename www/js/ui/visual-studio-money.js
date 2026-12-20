@@ -133,7 +133,7 @@ export function renderMoneyTab(container, opts = {}) {
         + 'MoedasFotosMuseus (ou módulo não instalado) — nenhuma imagem inventada no lugar.</p>';
     }
     return `
-      <img src="${esc(photo.url)}" alt="Exemplar real: ${esc(photo.rotulo)}"
+      <img src="${esc(photo.url)}" loading="lazy" decoding="async" alt="Exemplar real: ${esc(photo.rotulo)}"
         style="max-width:100%;max-height:280px;border-radius:12px;display:block;"
         onerror="this.outerHTML='<p class=&quot;ev-muted&quot;>A foto real não carregou neste aparelho (rede/coleção). Sem substituta inventada.</p>'">
       <p class="ev-muted" style="margin:6px 0 0;">${esc(photo.rotulo)}

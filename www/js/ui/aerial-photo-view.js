@@ -914,7 +914,7 @@ export function createAerialPhotoController({
       stageInnerHtml = `
         <div class="apv-media-box" id="apv-media-box">
           <img
-            class="apv-stage-img"
+            class="apv-stage-img" decoding="async"
             id="apv-stage-img"
             src="${escapeHtml(currentImgState.src)}"
             alt="Prancha ${escapeHtml(currentPlate.plate)} — ${escapeHtml(currentPlate.titlePt)}"

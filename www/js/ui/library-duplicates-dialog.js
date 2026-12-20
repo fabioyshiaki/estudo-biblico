@@ -348,7 +348,7 @@ export async function openDuplicatesLibraryDialog({
 
       getBookCoverDataUrl(book, { maxWidth: 160 }).then((dataUrl) => {
         if (closed || isDestroyed() || !dataUrl || !el.isConnected) return;
-        el.innerHTML = `<img src="${dataUrl}" alt="${escapeHtml(book.title || book.fileName || 'Capa')}" />`;
+        el.innerHTML = `<img src="${dataUrl}" loading="lazy" decoding="async" alt="${escapeHtml(book.title || book.fileName || 'Capa')}" />`;
       });
     };
 

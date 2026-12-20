@@ -552,7 +552,7 @@ export function createWordEngine(getEditorEl, { onMutate = () => {}, onToast = (
 
   function insertImageFromSrc(src, alt = 'Imagem') {
     if (!src) return;
-    insertHtml(`<figure style="margin:10px 0;"><img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" style="width:75%;max-width:100%;" /></figure><p><br></p>`);
+    insertHtml(`<figure style="margin:10px 0;"><img src="${escapeHtml(src)}" loading="lazy" decoding="async" alt="${escapeHtml(alt)}" style="width:75%;max-width:100%;" /></figure><p><br></p>`);
   }
 
   function imageAction(action, value = '') {

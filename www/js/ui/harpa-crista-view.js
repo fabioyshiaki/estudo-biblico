@@ -597,7 +597,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
         <div class="harpa-cifra-full">
           <div class="harpa-img-viewport" id="harpa-img-vp">
             <div class="harpa-img-inner" id="harpa-img-inner">
-              ${resolvidas.map((url, i) => `<img src="${esc(url)}" alt="Cifra do hino ${hymn.n}${resolvidas.length > 1 ? `, parte ${i + 1} de ${resolvidas.length}` : ''}">`).join('')}
+              ${resolvidas.map((url, i) => `<img src="${esc(url)}" decoding="async" alt="Cifra do hino ${hymn.n}${resolvidas.length > 1 ? `, parte ${i + 1} de ${resolvidas.length}` : ''}">`).join('')}
             </div>
           </div>
         </div>

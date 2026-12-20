@@ -326,7 +326,7 @@ export function mountExegesisStylusCanvas({
       created = true;
     }
     const caption = board.refLabel ? `Lousa — ${board.refLabel}` : 'Lousa Caneta';
-    doc.html = `${doc.html || ''}<figure style="margin:10px 0;"><img src="${png}" alt="${esc(board.title)}" style="width:90%;max-width:100%;" /><figcaption>${esc(caption)}</figcaption></figure><p><br></p>`;
+    doc.html = `${doc.html || ''}<figure style="margin:10px 0;"><img src="${png}" alt="${esc(board.title)}" loading="lazy" decoding="async" style="width:90%;max-width:100%;" /><figcaption>${esc(caption)}</figcaption></figure><p><br></p>`;
     doc.updatedAt = Date.now();
     saveRichStudies(studies);
     onToast(created

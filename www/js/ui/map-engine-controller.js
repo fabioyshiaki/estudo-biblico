@@ -609,7 +609,7 @@ export function createMapEngineController(host) {
       return;
     }
     const cleanTitle = stripHtmlToPlainText(host.currentOverlayEntry.title) || 'Mapa';
-    rawStage.innerHTML = `<img id="map-raw-img" class="map-stage-img" src="${escapeHtml(img.url)}" alt="${escapeHtml(cleanTitle)}" draggable="false" />`;
+    rawStage.innerHTML = `<img id="map-raw-img" class="map-stage-img" decoding="async" src="${escapeHtml(img.url)}" alt="${escapeHtml(cleanTitle)}" draggable="false" />`;
     resetRawTransform();
 
     let dragging = false;

@@ -118,7 +118,7 @@ export function mountExegesisReadingHistoryView({
     const url = state.folioUrls.get(folio.id);
     if (url) {
       return `<figure style="margin:8px 0;">
-        <img src="${esc(url)}" alt="${esc(folio.titulo)}"
+        <img src="${esc(url)}" alt="${esc(folio.titulo)}" decoding="async"
           style="width:100%;height:auto;border-radius:10px;border:1px solid var(--border);">
         <figcaption class="ev-muted">${esc(folio.titulo)} · ${esc(folio.licenca)} ·
           ${esc(folio.credito)} · guardado no aparelho para uso offline.</figcaption>
