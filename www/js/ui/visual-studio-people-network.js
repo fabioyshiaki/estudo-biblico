@@ -45,6 +45,10 @@ const KIND_FILTERS = [
   ['versiculo', 'Mesmo versículo']
 ];
 
+function plural(n, singular, pluralForm) {
+  return `${n} ${n === 1 ? singular : pluralForm}`;
+}
+
 function yearLabel(person) {
   if (person.birthYear === null && person.deathYear === null) {
     return 'datas não informadas na base';
@@ -104,7 +108,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
       state.error = String((err && err.message) || 'Não foi possível ler o módulo de pessoas.');
       state.errorDetail = state.error;
     }
-    if (!destroyed) render();
+    if (!destroyed) render(true);
   }
 
   async function openPerson(person) {
@@ -143,7 +147,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
 
   async function runPath() {
     if (!state.pathFrom || !state.pathTo) return;
-    state.busy = true; state.error = ''; state.pathResult = null; render();
+    state.busy = true; state.error = ''; state.pathResult = null; render(true);
     try {
       state.pathResult = await findPeoplePath(state.pathFrom.id, state.pathTo.id);
     } catch (err) {
@@ -156,7 +160,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
   }
 
   async function runHomonyms(name) {
-    state.busy = true; state.error = ''; render();
+    state.busy = true; state.error = ''; render(true);
     try {
       state.homonymGroup = await getHomonymGroup(name);
     } catch (err) {
@@ -189,7 +193,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
         · ${esc(yearLabel(selected))}</p>` : ''}
       ${results.length ? `<div class="ev-row">${results.map((p) => `
         <button type="button" class="ev-chip${selected && selected.id === p.id ? ' is-active' : ''}"
-          data-pn-pick="${slot}:${p.id}">${esc(p.label)} · ${p.verseCount} menção(ões)${p.homonyms ? ` · ${p.homonyms} homônimo(s)` : ''}</button>`).join('')}</div>` : ''}`;
+          data-pn-pick="${slot}:${p.id}">${esc(p.label)} · ${plural(p.verseCount, 'menção', 'menções')}${p.homonyms ? ` · ${plural(p.homonyms, 'homônimo', 'homônimos')}` : ''}</button>`).join('')}</div>` : ''}`;
   }
 
   function findInResults(slot, id) {
@@ -253,7 +257,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
         <span>${renderEvidenceBadge('Fato')}</span>
       </div>
       <p class="ev-muted" style="margin:0;">Relação: ${esc(neighbor.kinds.join(' · '))}.
-        ${neighbor.events.length ? `Evento(s): ${esc(neighbor.events.join('; '))}.` : ''}
+        ${neighbor.events.length ? `Eventos: ${esc(neighbor.events.join('; '))}.` : ''}
         Relação explícita e co-menção são fato da base; mudança de relacionamento ao longo do tempo é ${renderEvidenceBadge('Inferência')} sua.</p>
       ${neighbor.verses.length ? `<div class="ev-row">${neighbor.verses.slice(0, 18)
         .map((v) => renderPassagePill(v[0], v[1], v[2])).join(' ')}</div>` : ''}
@@ -288,12 +292,12 @@ export function renderPeopleNetworkTab(container, opts = {}) {
       <section class="ev-card">
         <div class="ev-card-head">
           <span class="ev-title">${esc(hood.person.label)}</span>
-          <span>${renderEvidenceBadge('Fato')} ${hood.person.verseCount} menção(ões)</span>
+          <span>${renderEvidenceBadge('Fato')} ${plural(hood.person.verseCount, 'menção', 'menções')}</span>
         </div>
         <p class="ev-muted" style="margin:0;">${esc(yearLabel(hood.person))} ${renderEvidenceBadge('Modelo')}
           ${hood.person.alsoCalled ? `· também chamado ${esc(hood.person.alsoCalled)}` : ''}
           ${places.length ? `· lugares: ${esc(places.map((p) => p.name).join(', '))}` : ''}
-          ${hood.homonyms.length ? `· ${hood.homonyms.length} homônimo(s) na base — veja o modo Homônimos` : ''}</p>
+          ${hood.homonyms.length ? `· ${plural(hood.homonyms.length, 'homônimo', 'homônimos')} na base — veja o modo Homônimos` : ''}</p>
         <div class="ev-row" role="group" aria-label="Filtrar por tipo de relação">
           ${KIND_FILTERS.map(([id, label]) => `
             <button type="button" class="ev-chip${state.kindFilter === id ? ' is-active' : ''}"
@@ -313,7 +317,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
             style="cursor:pointer;font:inherit;${state.selectedNeighborId === n.person.id ? 'outline:2px solid var(--accent);' : ''}">
             <span class="ev-card-head">
               <span class="ev-cat">${esc(n.kinds.join(' · '))}</span>
-              <span class="ev-muted">${n.verses.length} versículo(s) em comum</span>
+              <span class="ev-muted">${plural(n.verses.length, 'versículo', 'versículos')} em comum</span>
             </span>
             <span class="ev-title">${esc(n.label)}</span>
             <span class="ev-muted">${esc(yearLabel(n.person))}${n.events.length ? ` · ${esc(n.events[0])}` : ''}</span>
@@ -325,14 +329,14 @@ export function renderPeopleNetworkTab(container, opts = {}) {
       <div data-accordion-group="rede-pessoas" style="display:flex;flex-direction:column;gap:9px;">
         ${renderCollapsibleGroup({
           title: 'Eventos com esta pessoa',
-          summary: hood.eventsAvailable ? `${hood.events.length} evento(s)` : 'módulo de eventos ausente',
+          summary: hood.eventsAvailable ? plural(hood.events.length, 'evento', 'eventos') : 'módulo de eventos ausente',
           bodyHtml: hood.events.length
             ? hood.events.map((ev) => `
               <div class="ev-kv"><span>${esc(ev.title)}${ev.year !== null ? ` (${ev.year < 0 ? `${Math.abs(ev.year)} a.C.` : `${ev.year} d.C.`}, aproximado)` : ''}</span>
               <span>${ev.ranges[0] ? renderPassagePill(ev.ranges[0][0], ev.ranges[0][1], ev.ranges[0][2]) : ''}</span></div>
               <p class="ev-muted" style="margin:0;">Participantes: ${esc(ev.participantNames.join(', ') || '—')}
               ${ev.places.length ? `· Lugares: ${esc(ev.places.join(', '))}` : ''}
-              ${ev.unresolved.length ? `· Não resolvido(s) por homonímia: ${esc(ev.unresolved.join(', '))}` : ''}</p>`).join('')
+              ${ev.unresolved.length ? `· Não resolvidos por homonímia: ${esc(ev.unresolved.join(', '))}` : ''}</p>`).join('')
             : '<p class="ev-muted" style="margin:0;">Nenhum evento da base lista esta pessoa como participante resolvido.</p>'
         })}
       </div>
@@ -386,7 +390,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
       });
     }
     return `
-      ${stepsHtml(res.steps, `Caminho mais curto (${res.steps.length - 1} elo(s))`)}
+      ${stepsHtml(res.steps, `Caminho mais curto (${plural(res.steps.length - 1, 'elo', 'elos')})`)}
       ${res.alternative ? stepsHtml(res.alternative,
         'Alternativa de 2 elos mais forte (intermediário mais ligado aos dois)') : ''}
       <p class="ev-note">Cada elo traz os versículos que o sustentam (${renderEvidenceBadge('Fato')});
@@ -415,7 +419,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
     return `
       <section class="ev-card">
         <div class="ev-card-head">
-          <span class="ev-title">${group.length} pessoa(s) chamada(s) ${esc(state.homonymTerm)}</span>
+          <span class="ev-title">${group.length === 1 ? '1 pessoa chamada' : `${group.length} pessoas chamadas`} ${esc(state.homonymTerm)}</span>
           <span>${renderEvidenceBadge('Modelo')} identificação</span>
         </div>
         <p class="ev-muted" style="margin:0;">Critérios de distinção como vêm na base; onde a base não nomeia a distinção,
@@ -423,15 +427,17 @@ export function renderPeopleNetworkTab(container, opts = {}) {
       </section>
       <div class="ev-grid">
         ${group.map((p) => `
-          <button type="button" class="ev-card" data-pn-homonym-open="${p.id}" style="cursor:pointer;font:inherit;">
+          <section class="ev-card">
             <span class="ev-card-head">
               <span class="ev-cat">${esc(p.certainty)}</span>
-              <span class="ev-muted">${p.verseCount} menção(ões)</span>
+              <span class="ev-muted">${plural(p.verseCount, 'menção', 'menções')}</span>
             </span>
             <span class="ev-title">${esc(p.label)}</span>
-            <span class="ev-muted">${esc(p.criteria.join(' · '))}</span>
+            ${p.criteria.length ? `<span class="ev-muted">${esc(p.criteria.join(' · '))}</span>` : ''}
             <span class="ev-row">${p.verses.slice(0, 6).map((v) => renderPassagePill(v[0], v[1], v[2])).join(' ')}</span>
-          </button>`).join('')}
+            <span><button type="button" class="ev-btn ghost small" data-pn-homonym-open="${p.id}">
+              Abrir a rede de ${esc(p.label)}</button></span>
+          </section>`).join('')}
       </div>
       ${renderEndOfList()}
       ${renderSourceLicenseFooter([
@@ -484,12 +490,12 @@ export function renderPeopleNetworkTab(container, opts = {}) {
       </div>`;
   }
 
-  function render() {
+  function render(rebuildControls = false) {
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
     const body = state.mode === 'caminho' ? pathBodyHtml()
       : state.mode === 'homonimos' ? homonymBodyHtml() : personBodyHtml();
-    container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
+    container.innerHTML = `<style>.pn-wrap .ev-chip{min-height:44px}.pn-wrap .ev-ref-pill{min-height:36px}</style><div class="ev-wrap pn-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Pessoas, eventos e caminhos com os versículos de cada elo.</p>
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Pessoas, eventos e caminhos com os versículos de cada elo.
@@ -501,7 +507,22 @@ export function renderPeopleNetworkTab(container, opts = {}) {
     restoreEvScroll(container, prevScrollTop);
     if (!opts.docked) bindControls(container);
     bindBody(container);
-    if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
+    if (typeof opts.syncTopControls === 'function') {
+      // Sem reconstruir, o menu da 2.ª caixa fica dessincronizado do
+      // corpo (modo trocado não aparece, resultado da busca não surge).
+      const active = document.activeElement;
+      const searchSlot = active && active.getAttribute
+        ? active.getAttribute('data-pn-search') : null;
+      opts.syncTopControls({ rebuildDropdown: rebuildControls });
+      if (rebuildControls && searchSlot) {
+        const input = document.querySelector(`[data-pn-search="${searchSlot}"]`);
+        if (input) {
+          input.focus();
+          const end = input.value.length;
+          try { input.setSelectionRange(end, end); } catch (e) { /* foco basta */ }
+        }
+      }
+    }
   }
 
   function bindControls(root) {
@@ -509,7 +530,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
       btn.addEventListener('click', () => {
         state.mode = btn.getAttribute('data-pn-mode') || 'pessoa';
         state.error = '';
-        render();
+        render(true);
         if (state.mode === 'homonimos' && !state.homonymGroup) runHomonyms(state.homonymTerm);
       });
     });
@@ -530,8 +551,8 @@ export function renderPeopleNetworkTab(container, opts = {}) {
         const person = findInResults(slot, Number(idText));
         if (!person) return;
         if (slot === 'pessoa') openPerson(person);
-        else if (slot === 'from') { state.pathFrom = person; state.pathResult = null; render(); }
-        else { state.pathTo = person; state.pathResult = null; render(); }
+        else if (slot === 'from') { state.pathFrom = person; state.pathResult = null; render(true); }
+        else { state.pathTo = person; state.pathResult = null; render(true); }
       });
     });
     root.querySelectorAll('[data-pn-recipe-person]').forEach((btn) => {
@@ -541,7 +562,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
         const results = await searchNetworkPeople(name, 14).catch(() => []);
         state.results = results;
         if (results[0]) openPerson(results[0]);
-        else render();
+        else render(true);
       });
     });
     root.querySelectorAll('[data-pn-recipe]').forEach((btn) => {
@@ -557,7 +578,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
         state.pathFrom = fromResults[0] || null;
         state.pathTo = toResults[0] || null;
         if (state.pathFrom && state.pathTo) runPath();
-        else render();
+        else render(true);
       });
     });
     root.querySelector('[data-pn-path]')?.addEventListener('click', runPath);
@@ -669,7 +690,11 @@ export function renderPeopleNetworkTab(container, opts = {}) {
 
   if (opts.docked && typeof opts.registerTopControls === 'function') {
     opts.registerTopControls({
-      getLabel: () => 'Rede de Pessoas',
+      getLabel: () => (state.mode === 'caminho'
+        ? `Caminho${state.pathFrom && state.pathTo ? ` · ${state.pathFrom.label || state.pathFrom.name} ↔ ${state.pathTo.label || state.pathTo.name}` : ''}`
+        : state.mode === 'homonimos'
+          ? `Homônimos · ${state.homonymTerm}`
+          : (state.selected ? (state.selected.label || state.selected.name) : 'Uma pessoa')),
       hasDot: () => false,
       buildHtml: () => `<section class="vs-card">${controlsHtml()}</section>`,
       bind: (slot) => bindControls(slot),

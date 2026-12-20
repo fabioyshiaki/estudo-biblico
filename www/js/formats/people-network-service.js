@@ -16,6 +16,7 @@
  * (ex.: "João Marcos", também chamado Marcos).
  */
 import { loadEbAppJson, ebappMissingMessage } from './ebapp.js';
+import { formatReference } from '../core/canon.js';
 
 let cachePromise = null;
 let cache = null;
@@ -253,12 +254,12 @@ export async function getHomonymGroup(name) {
     .map((p) => ({
       ...p, label: personLabel(p),
       criteria: [
-        p.displayTitle && p.displayTitle !== p.name ? p.displayTitle : '',
         p.alsoCalled ? `também chamado ${p.alsoCalled}` : '',
         p.birthYear !== null || p.deathYear !== null
-          ? `${p.birthYear ?? '?'}–${p.deathYear ?? '?'} (datas aproximadas da base)` : '',
-        `${p.verseCount} menção(ões)`,
-        p.verses.length ? `primeira menção no livro ${p.verses[0][0]}` : ''
+          ? `${[p.birthYear, p.deathYear].map((y) => (y === null || y === undefined
+            ? '?' : y < 0 ? `${Math.abs(y)} a.C.` : `${y} d.C.`)).join(' – ')} (datas aproximadas da base)` : '',
+        p.verses.length
+          ? `primeira menção em ${formatReference(p.verses[0][0], p.verses[0][1], p.verses[0][2])}` : ''
       ].filter(Boolean),
       certainty: p.displayTitle && p.displayTitle !== p.name
         ? 'distinção nomeada na base' : 'sem distinção nomeada — confira pelos versículos'
