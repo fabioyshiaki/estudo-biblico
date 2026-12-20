@@ -666,8 +666,8 @@ export function mountExegesisMuralView({
         justify-content:space-between;gap:10px;pointer-events:none;}
       .mural-head-title{pointer-events:auto;background:var(--bg-surface,#fff);color:var(--text-main,#17202b);
         border:1.5px solid var(--border,#c3d0de);border-radius:999px;padding:11px 14px;font-size:14px;font-weight:700;
-        max-width:62%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-      .mural-head-btns{display:flex;gap:8px;pointer-events:auto;}
+        max-width:62%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+      .mural-head-btns{display:flex;gap:6px;flex-shrink:0;pointer-events:auto;}
       .mural-round{width:44px;height:44px;border-radius:50%;border:1.5px solid var(--border,#c3d0de);
         background:var(--bg-surface,#fff);color:var(--text-main,#17202b);font-size:18px;font-weight:700;cursor:pointer;
         display:grid;place-items:center;}
@@ -681,7 +681,7 @@ export function mountExegesisMuralView({
       .mural-tool.is-active{background:var(--accent-soft,rgba(20,87,217,.14));color:var(--accent,#1457d9);box-shadow:inset 0 0 0 1.5px var(--accent,#1457d9);}
       .mural-color{width:24px;height:24px;flex:0 0 auto;border-radius:50%;cursor:pointer;border:3px solid var(--bg-surface,#fff);}
       .mural-sep{width:1px;height:30px;background:var(--border,#c3d0de);flex:0 0 auto;}
-      .mural-zoom{font-size:13px;font-weight:700;min-width:46px;text-align:center;}
+      .mural-zoom{font-size:13px;font-weight:700;min-width:40px;text-align:center;}
       .mural-empty{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);z-index:4;text-align:center;
         max-width:min(520px,calc(100% - 40px));pointer-events:none;font-size:15px;color:var(--text-muted,#5b6672);}
       [data-theme-mode="dark"] .mural-card-kind{filter:brightness(1.7);}
