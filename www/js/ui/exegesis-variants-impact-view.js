@@ -208,7 +208,7 @@ export function mountExegesisVariantsImpactView({
         <button type="button" class="ev-chip" data-vi-recipe="jo5">1 João 5 — a fama do v. 7</button>
         <button type="button" class="ev-chip" data-vi-recipe="mc16">Marcos 16 — o final</button>
       </div>
-      <div class="ev-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));">
+      <div class="ev-grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));">
         <label class="ev-field"><span>Livro</span>
           <select class="ev-select" data-vi="book" aria-label="Livro">
             ${CANON_BOOKS.filter((b) => b.id <= 66).map((b) => `<option value="${b.id}"${b.id === state.book ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}
@@ -249,7 +249,7 @@ export function mountExegesisVariantsImpactView({
           ? `<div><button type="button" class="ev-btn ghost small" data-vi-comments="1">Carregar comentários instalados deste versículo</button></div>`
           : state.comments.length
             ? state.comments.map((c) => `
-              <article class="ev-card"><div class="ev-title">${esc(c.title)}</div>
+              <article style="display:flex;flex-direction:column;gap:5px;padding:10px 0;border-top:1px solid var(--border);"><div class="ev-title">${esc(c.title)}</div>
               <div class="ev-muted">${esc(c.text)}</div></article>`).join('')
             : '<p class="ev-muted">Nenhum comentário instalado traz texto para este versículo.</p>';
     return `<section class="ev-card" style="border-left-color:var(--accent);">
@@ -263,7 +263,7 @@ export function mountExegesisVariantsImpactView({
       <div class="ev-cat" style="margin-top:6px;">Leituras e testemunhas </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:9px;align-items:start;">
         ${item.readings.length ? item.readings.map((reading) => `
-          <article class="ev-card">
+          <article style="display:flex;flex-direction:column;gap:5px;padding:4px 0 4px 12px;border-left:3px solid var(--border);min-width:0;">
             <div class="ev-cat">${esc(reading.witness || 'Testemunha')}</div>
             <div class="ev-original">${esc(reading.text || '(omite o trecho)')}</div>
             ${reading.note ? `<p class="ev-muted" style="margin:0;">${esc(reading.note)}</p>` : ''}
@@ -279,7 +279,9 @@ export function mountExegesisVariantsImpactView({
       ${detail ? `
         <div class="ev-cat" style="margin-top:6px;">Manuscritos gregos antigos (CNTR) </div>
         ${detail.cntrReadings.length
-          ? detail.cntrReadings.slice(0, 6).map((r) => `
+          ? (detail.cntrReadings.length > 6
+              ? `<p class="ev-muted" style="margin:0;">Mostrando 6 de ${detail.cntrReadings.length} leituras CNTR.</p>` : '')
+            + detail.cntrReadings.slice(0, 6).map((r) => `
             <div class="ev-kv"><span>${esc(r.witnesses.join(', ') || 'Testemunhas')}</span>
             <span>${esc(r.text)}</span></div>`).join('')
           : `<p class="ev-muted">${detail.cntrError
@@ -326,8 +328,7 @@ export function mountExegesisVariantsImpactView({
     const visible = items.slice(0, state.visible);
     return `
       <p class="ev-note"><strong>A pontuação é uma régua de organização para estudo — nunca uma medida de importância teológica.</strong>
-      Fórmula declarada: Gramática×30 + Sentido×30 + Tradução×25 + Peso doutrinário aparente×15, cada marcador de 0 a 1 com a razão no cartão.
-      leituras e testemunhas · pontuação de impacto.</p>
+      Fórmula declarada: Gramática×30 + Sentido×30 + Tradução×25 + Peso doutrinário aparente×15, cada marcador de 0 a 1 com a razão no cartão.</p>
       ${result.bibcritMissing ? `<p class="ev-note">${esc(result.bibcritMissing)} As diferenças de edição SBLGNT × Nestle 1904 continuam listadas quando existirem.</p>` : ''}
       ${!items.length ? renderStatusBox({
         kind: 'empty', title: 'Nenhuma variante neste filtro',
