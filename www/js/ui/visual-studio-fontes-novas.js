@@ -35,7 +35,7 @@ function ensureStyles() {
   style.id = 'vs-fontes-novas-styles';
   style.textContent = `
     .fn-muted { color: var(--text-muted, #626d7a); font-size: 12.5px; line-height: 1.5; }
-    .fn-search { width: 100%; box-sizing: border-box; padding: 9px 12px; border-radius: 999px;
+    .fn-search { width: 100%; box-sizing: border-box; min-height: 44px; padding: 9px 12px; border-radius: 999px;
       border: 1px solid var(--border, rgba(0,0,0,.18)); background: var(--bg-app, #f7f5f0);
       color: var(--text-main, #1f242b); font-size: 13.5px; font-family: inherit; }
     .fn-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(255px, 1fr)); gap: 9px; }
@@ -285,7 +285,7 @@ function mountBuscaTab(container, opts, cfg) {
     }
     return `<section class="vs-card">
       <div class="vs-card-head">
-        <span class="vs-card-title">${esc(cfg.titulo)}${cfg.modos.length > 1 ? ` — ${esc(modoAtual().label)}` : ''}</span>
+        <span class="vs-card-title">${esc(modoAtual().label)}</span>
         <span class="fn-muted">${state.loading || state.error ? '' : esc(countText())}</span>
       </div>
       ${intro}
@@ -307,7 +307,7 @@ function mountBuscaTab(container, opts, cfg) {
       : state.detailExtraHtml;
     return `<section class="vs-card">
       <div class="vs-card-head">
-        <span class="vs-card-title">${esc(cfg.titulo)}${cfg.modos.length > 1 ? ` — ${esc(modoAtual().label)}` : ''}</span>
+        <span class="vs-card-title">${esc(modoAtual().label)}</span>
         <button type="button" class="vs-chip-btn" data-fn-back="1">Voltar à lista</button>
       </div>
       <div class="fn-detail" style="border-color:${cfg.cor};">${cfg.detalhe(item, state.modo, ctx)}${extra}
@@ -582,7 +582,7 @@ export function renderMoedasFotosTab(container, opts = {}) {
           [item.denominacao_pt, item.material_pt, anosRotulo(item.ano_inicio, item.ano_fim)].filter(tem).join(' · ')
         ],
         rodape: exemplares
-          ? `${formatIntBr(exemplares)} exemplar(es) conhecido(s); ${livres ? `${formatIntBr(livres)} com imagem liberada` : 'nenhum com imagem liberada'}. Metadados ${limpo(item.licenca_metadados) || 'ODbL-1.0'}.`
+          ? `${formatIntBr(exemplares)} ${exemplares === 1 ? 'exemplar conhecido' : 'exemplares conhecidos'}; ${livres ? `${formatIntBr(livres)} com imagem liberada` : 'nenhum com imagem liberada'}. Metadados ${limpo(item.licenca_metadados) || 'ODbL-1.0'}.`
           : `Sem exemplares registrados. Metadados ${limpo(item.licenca_metadados) || 'ODbL-1.0'}.`
       };
     },
@@ -686,7 +686,7 @@ export function renderEstradasTab(container, opts = {}) {
     ],
     introHtml: (state) => `<div class="fn-muted" style="margin-bottom:9px;">${esc(state.modo === 'lugares'
       ? 'Lugares do gazetteer Pleiades (CC BY 3.0), com a precisão da localização declarada por item. Quando há correspondência com um lugar bíblico conhecido, o nome aparece no cartão.'
-      : 'Segmentos de estradas romanas do Itiner-e (CC BY). A certeza de cada segmento aparece no cartão: a maioria é conjecturada — reconstrução proposta, não fato comprovado. Esta é a aba de busca; a camada sobre o mapa é outra frente.')}</div>`,
+      : 'Segmentos de estradas romanas do Itiner-e (CC BY). A certeza de cada segmento aparece no cartão: a maioria é conjecturada — reconstrução proposta, não fato comprovado. Toque em Ver no mapa para abrir o segmento no mapa.')}</div>`,
     creditHtml: () => creditCardHtml(
       'Dados do módulo EstradasELugaresAntigos.ebapp: estradas do Itiner-e (CC BY), com a certeza de cada segmento preservada da fonte — segmento conjecturado ou hipotético não é fato; lugares do Pleiades (CC BY 3.0), com a precisão declarada por item.'),
     buscar: (modo, termo, limite, deslocamento) => (modo === 'lugares'
