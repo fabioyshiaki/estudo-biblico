@@ -168,7 +168,7 @@ export function mountExegesisManuscriptReaderView({
       return `<p class="ev-muted" data-mr-progress data-mr-progress-inline>Baixando fólios licenciados…
         <span data-mr-progress-text>${state.download.done} de ${state.download.total}.</span></p>`;
     }
-    return `<div class="ev-status is-empty"><div class="ev-status-title">Fólio ainda não baixado</div>
+    return `<div style="display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid var(--border);"><div class="ev-status-title">Fólio ainda não baixado</div>
       <div class="ev-status-msg">Sem internet e sem cache deste fólio no aparelho.
       Conecte-se e toque em tentar de novo; depois ele fica guardado para uso offline.</div>
       <div><button type="button" class="ev-btn ghost small" data-mr-download>Tentar de novo</button></div></div>`;
@@ -220,8 +220,10 @@ export function mountExegesisManuscriptReaderView({
       return `<p class="ev-muted" style="margin:0;">Transcrição CNTR: nenhuma
         testemunha transcrita instalada para esta passagem.</p>`;
     }
-    return `<div class="ev-grid">
-      ${state.cntr.slice(0, 8).map((row) => `<div class="ev-card">
+    return `${state.cntr.length > 8
+      ? `<p class="ev-muted" style="margin:0;">Mostrando 8 de ${state.cntr.length} testemunhas transcritas.</p>` : ''}
+    <div class="ev-grid">
+      ${state.cntr.slice(0, 8).map((row) => `<div style="display:flex;flex-direction:column;gap:5px;padding:4px 0 4px 12px;border-left:3px solid var(--border);min-width:0;">
         <span class="ev-cat">${esc(row.classe_pt || row.tipo_pt || 'CNTR')}</span>
         <span class="ev-title">${esc(row.sigla || row.testemunha || '')} ${esc(row.nome_pt || '')}</span>
         <span class="ev-muted">${esc(String(row.limpo || '').slice(0, 220))}</span>
@@ -303,9 +305,7 @@ export function mountExegesisManuscriptReaderView({
     const prevScrollTop = captureEvScroll(containerEl);
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
               <p class="ev-intro">O fólio original ao lado da transcrição, camada a camada.</p>
-        <p class="ev-muted" style="margin:0;">Passagem atual: ${renderPassagePill(state.book, state.chapter, state.verse)}</p>
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Como usar: escolha a testemunha, alterne entre imagem limpa, transcrição diplomática, texto expandido e tradução, e use o modo treino para ler linha a linha antes de revelar.
-          letra visível no fólio · letra reconstruída.</p></details>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Como usar: escolha a testemunha, alterne entre imagem limpa, transcrição diplomática, texto expandido e tradução, e use o modo treino para ler linha a linha antes de revelar.</p></details>
         ${renderComparisonBibleSelectHtml(SCOPE_KEY, { label: 'Versão da camada de tradução' })}
       
       ${bodyHtml()}
