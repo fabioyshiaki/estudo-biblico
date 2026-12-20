@@ -260,6 +260,18 @@ export function createMapDrawersView(host) {
 
     drawer.classList.remove('hidden');
 
+    if (host.openDrawer === 'camadas-do-mapa') {
+      drawer.innerHTML = `
+        <div class="map-verse-tag"><strong>Camadas do Mapa</strong> — identificações, marcadores, água, estradas, época e camadas históricas. O mapa base fica no botão Camadas.</div>
+        <div id="map-layers-app"></div>
+      `;
+      renderLayersExtrasInto(drawer.querySelector('#map-layers-app'), {
+        rerender: () => renderDrawer(),
+        closePanel: () => { host.openDrawer = ''; renderDrawersAndResize(); }
+      });
+      return;
+    }
+
     if (host.openDrawer === 'routes') {
       host.routesCtrl.renderRoutesDrawer(drawer);
       return;
@@ -839,6 +851,31 @@ export function createMapDrawersView(host) {
       '</button>'
     )).join('');
 
+    pop.innerHTML = `
+      <div class="map-layers-heading">Mapa Base</div>
+      ${baseBtns}
+    `;
+
+    pop.querySelectorAll('[data-base-layer]').forEach((optBtn) => {
+      optBtn.addEventListener('click', () => {
+        const nextId = optBtn.getAttribute('data-base-layer');
+        host.uiPrefs = saveMapUiPrefs({ baseLayerId: nextId });
+        host.applyBaseLayerToLeaflet();
+        updateAttributionBar();
+        renderLayersPopover();
+      });
+    });
+
+    renderLayersExtrasInto(pop, {
+      rerender: () => renderLayersPopover(),
+      closePanel: () => { host.showLayersPopover = false; renderLayersPopover(); }
+    });
+  }
+
+  // Opções que saíram do painel Camadas (ordem do Fabio, 19/12/2026):
+  // vivem na aplicação Camadas do Mapa (gaveta), mesmo estado e funções.
+  function renderLayersExtrasInto(container, { rerender, closePanel }) {
+    if (!container) return;
     const waterOn = host.toolsCtrl.isWaterBodiesVisible();
     const waterCats = host.toolsCtrl.getWaterCategoriesMeta();
     const activeCatsCount = waterCats.filter((c) => c.enabled).length;
@@ -894,9 +931,8 @@ export function createMapDrawersView(host) {
       </div>
     ` : '';
 
-    pop.innerHTML = `
-      <div class="map-layers-heading">Mapa Base</div>
-      ${baseBtns}
+    const section = document.createElement('div');
+    section.innerHTML = `
       ${googleExtrasHtml}
       <div class="map-layers-heading" style="margin-top:6px;">Identificações dos Lugares</div>
       <button type="button" class="map-layer-opt${!host.showAllPossibilities ? ' is-active' : ''}" id="map-possibilities-most-likely" aria-pressed="${!host.showAllPossibilities}">
@@ -926,22 +962,13 @@ export function createMapDrawersView(host) {
       </button>
       ${roadsNoteHtml}
     `;
+    container.appendChild(section);
 
-    pop.querySelectorAll('[data-base-layer]').forEach((optBtn) => {
-      optBtn.addEventListener('click', () => {
-        const nextId = optBtn.getAttribute('data-base-layer');
-        host.uiPrefs = saveMapUiPrefs({ baseLayerId: nextId });
-        host.applyBaseLayerToLeaflet();
-        updateAttributionBar();
-        renderLayersPopover();
-      });
-    });
-
-    pop.querySelector('#map-google-streetview')?.addEventListener('click', () => {
+    section.querySelector('#map-google-streetview')?.addEventListener('click', () => {
       host.enterStreetView();
     });
 
-    pop.querySelector('#map-google-route')?.addEventListener('click', async () => {
+    section.querySelector('#map-google-route')?.addEventListener('click', async () => {
       if (!host.googleEngine) return;
       const pts = host.activePins.filter((pl) => Number.isFinite(Number(pl.lat)) && Number.isFinite(Number(pl.lng)));
       const dest = host.focusedPin && Number.isFinite(Number(host.focusedPin.lat)) ? host.focusedPin : pts[pts.length - 1];
@@ -950,8 +977,7 @@ export function createMapDrawersView(host) {
         eventBus.emit(EVENTS.TOAST, 'Mostre pelo menos dois pinos (capítulo/livro) para traçar a rota.');
         return;
       }
-      host.showLayersPopover = false;
-      renderLayersPopover();
+      closePanel();
       eventBus.emit(EVENTS.TOAST, `Traçando rota de ${orig.name} até ${dest.name}...`);
       const res = await host.googleEngine.directionsBetween(
         { lat: Number(orig.lat), lng: Number(orig.lng) },
@@ -975,10 +1001,9 @@ export function createMapDrawersView(host) {
       host.renderGoogleRouteCard();
     });
 
-    pop.querySelector('#map-google-nearby')?.addEventListener('click', async () => {
+    section.querySelector('#map-google-nearby')?.addEventListener('click', async () => {
       if (!host.googleEngine || !host.focusedPin) return;
-      host.showLayersPopover = false;
-      renderLayersPopover();
+      closePanel();
       const res = await host.googleEngine.searchNearbyPlaces(host.focusedPin.lat, host.focusedPin.lng, 2000);
       if (host.isClosed) return;
       if (!res || !res.ok) {
@@ -991,10 +1016,9 @@ export function createMapDrawersView(host) {
         : `Nenhum lugar atual encontrado perto de ${host.focusedPin.name}.`);
     });
 
-    pop.querySelector('#map-google-address')?.addEventListener('click', async () => {
+    section.querySelector('#map-google-address')?.addEventListener('click', async () => {
       if (!host.googleEngine || !host.focusedPin) return;
-      host.showLayersPopover = false;
-      renderLayersPopover();
+      closePanel();
       const res = await host.googleEngine.reverseGeocode(host.focusedPin.lat, host.focusedPin.lng);
       if (host.isClosed) return;
       eventBus.emit(EVENTS.TOAST, res && res.ok
@@ -1002,36 +1026,38 @@ export function createMapDrawersView(host) {
         : ((res && res.reason) || 'Endereço moderno indisponível.'));
     });
 
-    pop.querySelector('#map-possibilities-most-likely')?.addEventListener('click', () => {
+    section.querySelector('#map-possibilities-most-likely')?.addEventListener('click', () => {
       host.setShowAllPossibilities(false);
+      rerender();
     });
 
-    pop.querySelector('#map-possibilities-all')?.addEventListener('click', () => {
+    section.querySelector('#map-possibilities-all')?.addEventListener('click', () => {
       host.setShowAllPossibilities(true);
+      rerender();
     });
 
-    pop.querySelector('#map-toggle-all-pins')?.addEventListener('click', () => {
+    section.querySelector('#map-toggle-all-pins')?.addEventListener('click', () => {
       host.uiPrefs = saveMapUiPrefs({ showAllPins: !host.uiPrefs.showAllPins });
       host.renderAllPlacesLayer();
-      renderLayersPopover();
+      rerender();
     });
 
-    pop.querySelector('#map-toggle-water-bodies')?.addEventListener('click', () => {
+    section.querySelector('#map-toggle-water-bodies')?.addEventListener('click', () => {
       host.toolsCtrl.toggleWaterBodies();
     });
 
-    pop.querySelector('#map-toggle-roman-roads')?.addEventListener('click', () => {
+    section.querySelector('#map-toggle-roman-roads')?.addEventListener('click', () => {
       host.toolsCtrl.toggleRomanRoads();
     });
 
-    pop.querySelectorAll('[data-water-cat]').forEach((catBtn) => {
+    section.querySelectorAll('[data-water-cat]').forEach((catBtn) => {
       catBtn.addEventListener('click', () => {
         const catId = catBtn.getAttribute('data-water-cat') || '';
         if (catId) host.toolsCtrl.toggleWaterCategory(catId);
       });
     });
 
-    host.routesCtrl.renderLayersMenuExtras(pop);
+    host.routesCtrl.renderLayersMenuExtras(section);
   }
 
   function syncOpacityBar() {
