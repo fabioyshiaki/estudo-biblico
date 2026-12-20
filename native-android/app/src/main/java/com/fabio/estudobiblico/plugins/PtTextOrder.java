@@ -3,6 +3,7 @@ package com.fabio.estudobiblico.plugins;
 import java.text.Normalizer;
 import java.util.Comparator;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * Ordenação alfabética em português (regra do Fabio, 20/12/2026):
@@ -16,11 +17,18 @@ public final class PtTextOrder {
     private PtTextOrder() {
     }
 
+    // Pré-compilado: replaceAll recompila o padrão a cada chamada, e o
+    // preenchimento das chaves da Biblioteca chama sortKey 3× por livro
+    // (24.321 livros = ~73 mil compilações na primeira abertura após a
+    // v12, dentro da checagem de abertura — relato do Fabio, 20/12/2026).
+    private static final Pattern COMBINING_MARKS = Pattern.compile("\\p{M}+");
+
     /** Chave de ordenação sem acentos, em maiúsculas. */
     public static String sortKey(String value) {
         if (value == null) return "";
-        String folded = Normalizer.normalize(value.trim(), Normalizer.Form.NFD)
-                .replaceAll("\\p{M}+", "");
+        String folded = COMBINING_MARKS
+                .matcher(Normalizer.normalize(value.trim(), Normalizer.Form.NFD))
+                .replaceAll("");
         folded = folded.replace("æ", "ae").replace("Æ", "AE")
                 .replace("œ", "oe").replace("Œ", "OE")
                 .replace("ß", "ss")

@@ -5,6 +5,7 @@ import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
+import android.database.sqlite.SQLiteStatement;
 import android.os.Environment;
 
 import com.getcapacitor.JSArray;
@@ -121,15 +122,20 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             }
         }
         if (pending.isEmpty()) return;
+        // Comando compilado uma vez só: ContentValues+update por livro
+        // remontava o SQL 24.321 vezes na primeira abertura após a v12,
+        // dentro da checagem de abertura da Biblioteca (20/12/2026).
         db.beginTransaction();
-        try {
+        try (SQLiteStatement stmt = db.compileStatement(
+            "UPDATE library_books SET title_sort=?, author_sort=?, publisher_sort=? WHERE id=?"
+        )) {
             for (Object[] row : pending) {
-                ContentValues cv = new ContentValues();
-                cv.put("title_sort", PtTextOrder.sortKey((String) row[1]));
-                cv.put("author_sort", PtTextOrder.sortKey((String) row[2]));
-                cv.put("publisher_sort", PtTextOrder.sortKey((String) row[3]));
-                db.update("library_books", cv, "id=?",
-                    new String[] { String.valueOf(row[0]) });
+                stmt.bindString(1, PtTextOrder.sortKey((String) row[1]));
+                stmt.bindString(2, PtTextOrder.sortKey((String) row[2]));
+                stmt.bindString(3, PtTextOrder.sortKey((String) row[3]));
+                stmt.bindLong(4, (Long) row[0]);
+                stmt.executeUpdateDelete();
+                stmt.clearBindings();
             }
             db.setTransactionSuccessful();
         } finally {
@@ -486,6 +492,24 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             .toUpperCase(Locale.ROOT);
         for (int i = 0; i < norm.length(); i++) {
             char ch = norm.charAt(i);
+            if (ch >= 'A' && ch <= 'Z') return String.valueOf(ch);
+            if (ch >= '0' && ch <= '9') return "#";
+        }
+        return "#";
+    }
+
+    /**
+     * Mesma letra inicial a partir da chave title_sort já dobrada
+     * (maiúsculas, sem acentos): evita Normalizer + regex por título
+     * na faceta de letras sobre 24.321 livros. Chave vazia/ausente
+     * (banco somente leitura sem preenchimento) cai para o título.
+     */
+    private static String initialLetterFromSortKey(String titleSort, String title) {
+        if (titleSort == null || titleSort.isEmpty()) {
+            return normalizeInitialLetter(title);
+        }
+        for (int i = 0; i < titleSort.length(); i++) {
+            char ch = titleSort.charAt(i);
             if (ch >= 'A' && ch <= 'Z') return String.valueOf(ch);
             if (ch >= '0' && ch <= '9') return "#";
         }
@@ -1260,12 +1284,21 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             }
         }
 
-        try (Cursor c = db.rawQuery("SELECT category_path, all_categories FROM library_books WHERE is_hidden = 0 AND category_path != ''", null)) {
+        // Agrupado no SQL: combinações distintas de categoria são poucas
+        // perto dos 24.321 livros; decodificar livro a livro a cada
+        // resumo custava a varredura inteira na checagem de abertura.
+        // A contagem do grupo multiplica direto/árvore — mesmo resultado.
+        try (Cursor c = db.rawQuery(
+            "SELECT category_path, all_categories, COUNT(*) FROM library_books " +
+            "WHERE is_hidden = 0 AND category_path != '' GROUP BY category_path, all_categories",
+            null
+        )) {
             while (c.moveToNext()) {
+                int bookCount = c.getInt(2);
                 List<String> cats = decodeAllCategories(c.isNull(1) ? "" : c.getString(1), c.getString(0));
                 Set<String> countedPrefixesForBook = new HashSet<>();
                 for (String cp : cats) {
-                    directCounts.put(cp, (directCounts.containsKey(cp) ? directCounts.get(cp) : 0) + 1);
+                    directCounts.put(cp, (directCounts.containsKey(cp) ? directCounts.get(cp) : 0) + bookCount);
                     String[] segs = cp.split("/");
                     StringBuilder acc = new StringBuilder();
                     for (int i = 0; i < segs.length; i++) {
@@ -1274,7 +1307,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
                         String pref = acc.toString();
                         allPaths.add(pref);
                         if (countedPrefixesForBook.add(pref)) {
-                            treeCounts.put(pref, (treeCounts.containsKey(pref) ? treeCounts.get(pref) : 0) + 1);
+                            treeCounts.put(pref, (treeCounts.containsKey(pref) ? treeCounts.get(pref) : 0) + bookCount);
                         }
                     }
                 }
@@ -1306,11 +1339,22 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         String defaultFolderPath = defDir.getAbsolutePath();
         String defaultDirKey = normalizeDirKey(defaultFolderPath);
 
-        List<String> visiblePaths = new ArrayList<>();
+        // Livros visíveis contados uma vez por pasta-mãe normalizada:
+        // antes cada pasta registrada varria os 24.321 caminhos com
+        // normalizeDirKey por arquivo (pastas × livros) a cada resumo.
+        // Equivale a isFileInFolderRule: recursiva soma a pasta e as
+        // subpastas; não recursiva, só a pasta-mãe exata.
+        Map<String, Integer> booksByParentDir = new HashMap<>();
         try (Cursor c = db.rawQuery("SELECT path FROM library_books WHERE is_hidden = 0", null)) {
             while (c.moveToNext()) {
                 String bp = c.getString(0);
-                if (bp != null && !bp.trim().isEmpty()) visiblePaths.add(bp);
+                if (bp == null || bp.trim().isEmpty()) continue;
+                String fileKey = normalizeDirKey(bp);
+                int slash = fileKey.lastIndexOf('/');
+                if (slash <= 0) continue;
+                String parentDir = fileKey.substring(0, slash);
+                booksByParentDir.put(parentDir,
+                    (booksByParentDir.containsKey(parentDir) ? booksByParentDir.get(parentDir) : 0) + 1);
             }
         } catch (Exception ignored) {
         }
@@ -1329,8 +1373,16 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
                 boolean isDef = defaultDirKey.equals(normalizeDirKey(fp));
 
                 int bCount = 0;
-                for (String bp : visiblePaths) {
-                    if (isFileInFolderRule(bp, fp, rec)) bCount++;
+                String folderKey = normalizeDirKey(fp);
+                if (!folderKey.isEmpty()) {
+                    String prefix = folderKey + "/";
+                    for (Map.Entry<String, Integer> e : booksByParentDir.entrySet()) {
+                        String parentDir = e.getKey();
+                        if (parentDir.equals(folderKey)
+                                || (rec && parentDir.startsWith(prefix))) {
+                            bCount += e.getValue();
+                        }
+                    }
                 }
 
                 JSObject fObj = new JSObject();
@@ -1409,9 +1461,10 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         if ("titles".equals(k)) {
             if (q.isEmpty()) {
                 TreeMap<String, Integer> letterCounts = new TreeMap<>();
-                try (Cursor c = db.rawQuery("SELECT title FROM library_books WHERE is_hidden = 0 AND title != ''", null)) {
+                try (Cursor c = db.rawQuery("SELECT title_sort, title FROM library_books WHERE is_hidden = 0 AND title != ''", null)) {
                     while (c.moveToNext()) {
-                        String key = normalizeInitialLetter(c.getString(0));
+                        String key = initialLetterFromSortKey(
+                            c.isNull(0) ? "" : c.getString(0), c.getString(1));
                         letterCounts.put(key, (letterCounts.containsKey(key) ? letterCounts.get(key) : 0) + 1);
                     }
                 }

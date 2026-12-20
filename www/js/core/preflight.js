@@ -69,6 +69,19 @@ import { appLogger } from './logger.js';
 import { sanitizeUserMessage } from './user-facing-error.js';
 
 const STEP_TIMEOUT_MS = 12000;
+// Biblioteca tem prazo próprio, maior que o genérico: a checagem é
+// resumo + duas facetas em sequência sobre o acervo real do Fabio
+// (24.321 livros), e só o resumo já tem orçamento de 30s no
+// library-service. Na primeira abertura depois de uma atualização que
+// mexe no banco do catálogo (ex.: v12, chaves de ordenação pt-BR em
+// 20/12/2026), a mesma chamada ainda paga a migração: criação dos
+// índices e preenchimento das chaves dos 24.321 registros, disputando
+// CPU com as outras pré-cargas em paralelo. Com 12s isso virava
+// "tempo limite" falso numa Biblioteca saudável (relato do Fabio em
+// 20/12/2026, 17:41). 60s é o prazo certo para essa escala: a
+// checagem continua obrigatória e erro de verdade continua relatado,
+// só não confunde trabalho legítimo de primeira abertura com travamento.
+const LIBRARY_STEP_TIMEOUT_MS = 60000;
 const NAV_TIMEOUT_MS = 30000;
 const NAV_SETTLE_MS = 450;
 
@@ -564,6 +577,7 @@ async function runStartupPreflightOnce(hooks) {
     { name: 'Ocupação Arqueológica', run: async () => { if (!(await ensureOccupationLoaded())) addProblem('warning', 'Ocupação Arqueológica', ebappMissingMessage('ocupacao-arqueologica')); } },
     {
       name: 'Biblioteca (índice e facetas)',
+      timeoutMs: LIBRARY_STEP_TIMEOUT_MS,
       run: async () => {
         await getLibrarySummary();
         await getLibraryFacets('titles').catch(() => []);
@@ -832,7 +846,7 @@ async function runStartupPreflightOnce(hooks) {
         setSplashProgress(done, total, step.name);
         updatePreflightService(done, total, step.name);
         try {
-          await raceStep(step.run(), STEP_TIMEOUT_MS, step.name);
+          await raceStep(step.run(), step.timeoutMs || STEP_TIMEOUT_MS, step.name);
         } catch (err) {
           appLogger.warn('PREFLIGHT', step.name, err);
           addProblem('error', step.name, friendlyReason(err));
