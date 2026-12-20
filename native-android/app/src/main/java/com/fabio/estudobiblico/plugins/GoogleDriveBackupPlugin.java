@@ -967,10 +967,15 @@ public class GoogleDriveBackupPlugin extends Plugin {
         return nextAccess;
     }
 
+    // Drive q: escapar barra invertida antes do apóstrofo (docs do Drive).
+    private static String escapeDriveQueryValue(String value) {
+        return String.valueOf(value).replace("\\", "\\\\").replace("'", "\\'");
+    }
+
     private String findFolderId(String token, String name, String parentId) throws Exception {
         StringBuilder q = new StringBuilder();
         q.append("mimeType='application/vnd.google-apps.folder' and trashed=false and name='")
-         .append(name.replace("'", "\\'")).append("'");
+         .append(escapeDriveQueryValue(name)).append("'");
         if (parentId != null && !parentId.isEmpty()) {
             q.append(" and '").append(parentId).append("' in parents");
         }
@@ -1002,7 +1007,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
     }
 
     private String findFileIdByName(String token, String name, String parentId) throws Exception {
-        String q = "trashed=false and name='" + name.replace("'", "\\'") + "' and '" + parentId + "' in parents";
+        String q = "trashed=false and name='" + escapeDriveQueryValue(name) + "' and '" + parentId + "' in parents";
         String url = DRIVE_FILES_API + "?q=" + urlEnc(q) + "&fields=files(id,name)&pageSize=1";
         JSONObject res = getJson(url, token);
         JSONArray files = res.optJSONArray("files");
