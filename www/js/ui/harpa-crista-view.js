@@ -1,8 +1,10 @@
 /**
  * Harpa Cristã — aplicação do menu principal (pedido do Fabio,
- * 19/12/2026): hinos 1–640 com Letra | Cifras | Partitura.
- * A função de criar/tocar música foi retirada a pedido do Fabio
- * (19/12/2026); dados salvos e módulo ficam intactos. Letra e partitura vêm do módulo `HarpaCrista.ebapp`
+ * 19/12/2026): hinos 1–640 com Letra | Cifras.
+ * Criar/tocar música e as partituras foram retirados a pedido do
+ * Fabio (19/12/2026, partituras às 21:26: "deixar letras e cifras,
+ * e limpar rastros") — não reintroduzir sem ele pedir; nenhum
+ * arquivo do tablet dele é apagado por isso. A letra vem do módulo `HarpaCrista.ebapp`
  * (arquivos enviados pelo Fabio, para uso dele no aparelho; o
  * conteúdo não vai para o GitHub). Cifras são lidas no tablet do
  * `HARPACRISTA-cifrada.bok.mybible` na pasta books do MySword.
@@ -16,11 +18,11 @@
  * escolher abre o hino na mesma tela e fecha o menu. A lista que
  * morava no corpo saiu — duplicava esse menu; a Harpa abre no
  * hino salvo (ou no hino 1) e a lista vive só na primeira caixa.
- * Letra | Cifras | Partitura moram na segunda caixa: a caixa
+ * Letra | Cifras moram na segunda caixa: a caixa
  * mostra a opção atual e abre as opções num menu logo abaixo
  * dela, da largura dela e sem véu de tela cheia; escolher troca
  * o conteúdo na mesma tela, sem página separada. As linhas da
- * lista não têm selos Letra/Cifras/Partitura (Fabio, 19/12/2026
+ * lista não têm selos Letra/Cifras (Fabio, 19/12/2026
  * às 19:23: "não quero as opções aqui"): só número, título e
  * primeiro verso.
  */
@@ -42,7 +44,6 @@ import {
   HARPA_CIFRADA_FOLDER,
   loadHarpaIndice,
   loadHarpaLetra,
-  loadHarpaPartitura,
   searchHarpaHinos,
   findHarpaCifrada,
   loadHarpaCifra,
@@ -52,7 +53,7 @@ import { userErrorMessage } from '../core/user-facing-error.js';
 import { resolveDictionaryImageUrl } from '../formats/media-cache.js';
 
 const BATCH = 60;
-const ABAS = [['letra', 'Letra'], ['cifras', 'Cifras'], ['partitura', 'Partitura']];
+const ABAS = [['letra', 'Letra'], ['cifras', 'Cifras']];
 
 function abaLabel(id) {
   const found = ABAS.find(([abaId]) => abaId === id);
@@ -78,7 +79,8 @@ function loadSavedState() {
   const saved = getWorkspaceState('harpa') || {};
   if (typeof saved.query === 'string') viewState.query = saved.query;
   if (Number(saved.numero) > 0) viewState.numero = Number(saved.numero);
-  if (['letra', 'cifras', 'partitura'].includes(saved.aba)) viewState.aba = saved.aba;
+  // Aba salva antiga 'partitura' cai em Letra (removida em 19/12/2026).
+  if (['letra', 'cifras'].includes(saved.aba)) viewState.aba = saved.aba;
 }
 
 function persistState() {
@@ -139,11 +141,11 @@ function ensureHarpaStyles() {
     .harpa-cifra{font-size:16px;line-height:1.6;overflow-x:auto}
     .harpa-cifra img{max-width:100%;height:auto}
     .harpa-cifra-full{margin:0 -16px}
-    .harpa-cifra-full .harpa-score-viewport{border-left:none;border-right:none;border-radius:0}
-    .harpa-score-viewport{overflow:hidden;border:1px solid var(--border);border-radius:12px;background:#fff;touch-action:pan-y}
-    .harpa-score-inner{transform-origin:0 0}
-    .harpa-score-inner img{display:block;width:100%;height:auto}
-    .harpa-score-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
+    .harpa-cifra-full .harpa-img-viewport{border-left:none;border-right:none;border-radius:0}
+    .harpa-img-viewport{overflow:hidden;border:1px solid var(--border);border-radius:12px;background:#fff;touch-action:pan-y}
+    .harpa-img-inner{transform-origin:0 0}
+    .harpa-img-inner img{display:block;width:100%;height:auto}
+    .harpa-img-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
     .harpa-btn.is-active{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
     .harpa-end{text-align:center;color:var(--text-muted);font-size:13px;padding:14px 0 4px}
   `;
@@ -206,7 +208,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
       onPrevClick: () => openHymn(viewState.numero - 1),
       onNextClick: () => openHymn(viewState.numero + 1),
       secondaryLabel: abaLabel(viewState.aba),
-      secondaryTitle: 'Letra, cifras ou partitura',
+      secondaryTitle: 'Letra ou cifras',
       secondaryActive: menuAberto === 'abas',
       onSecondaryClick: toggleAbaMenu
     });
@@ -389,7 +391,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
     }
   }
 
-  /* Menu da segunda caixa: Letra | Cifras | Partitura, da mesma
+  /* Menu da segunda caixa: Letra | Cifras, da mesma
    * largura da caixa e bordas alinhadas às dela (correção de
    * 19/12/2026 já aprovada no desenho; só o fechamento virou
    * comum com o menu de hinos). */
@@ -406,7 +408,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
       caixaEl?.getBoundingClientRect(), 200);
     menuHostEl.innerHTML = `
       <div class="harpa-menu-backdrop" data-harpa-menu-bg="1" data-bref-skip="1"></div>
-      <div class="harpa-menu-panel" role="menu" aria-label="Letra, cifras ou partitura"
+      <div class="harpa-menu-panel" role="menu" aria-label="Letra ou cifras"
         style="top:${topPx}px;left:${leftPx}px;width:${panelW}px" data-bref-skip="1">
         ${ABAS.map(([id, label]) => `
           <button type="button" class="harpa-menu-item${viewState.aba === id ? ' is-active' : ''}"
@@ -487,12 +489,11 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
     syncTopbar();
     wrapEl.innerHTML = `
       <div class="harpa-hymn-title">${hymn.n}. ${esc(hymn.titulo)}</div>
-      <div class="harpa-hymn-sub">Harpa Cristã${hymn.temPartitura ? '' : ' · sem partitura no arquivo enviado'}</div>
+      <div class="harpa-hymn-sub">Harpa Cristã</div>
       <div id="harpa-tab-body"></div>`;
     bodyEl.scrollTop = 0;
     const tabBody = wrapEl.querySelector('#harpa-tab-body');
     if (viewState.aba === 'cifras') await renderCifras(tabBody, hymn, mySeq);
-    else if (viewState.aba === 'partitura') await renderPartitura(tabBody, hymn, mySeq);
     else await renderLetra(tabBody, hymn, mySeq);
   }
 
@@ -509,13 +510,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
             : b.tipo === 'assinatura'
               ? `<div class="assinatura">${b.linhas.map((l) => esc(l)).join(' ')}</div>`
               : `<div class="estrofe">${b.linhas.map((l) => `<div>${esc(l)}</div>`).join('')}</div>`).join('')}
-        </section>
-        <button type="button" class="harpa-btn" data-harpa-goto-score="1">Ver partitura</button>`;
-      tabBody.querySelector('[data-harpa-goto-score]')?.addEventListener('click', () => {
-        viewState.aba = 'partitura';
-        persistState();
-        renderHymn();
-      });
+        </section>`;
     } catch (err) {
       if (!destroyed && mySeq === seq) showError(err, renderHymn);
     }
@@ -593,21 +588,21 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
     }
     if (resolvidas.length) {
       tabBody.innerHTML = `
-        <div class="harpa-score-tools">
+        <div class="harpa-img-tools">
           <button type="button" class="harpa-btn" data-harpa-zoom="-1" aria-label="Diminuir zoom">−</button>
           <button type="button" class="harpa-btn" data-harpa-zoom="1" aria-label="Aumentar zoom">+</button>
           <button type="button" class="harpa-btn" data-harpa-zoom="0">Ajustar à largura</button>
           <span class="harpa-muted">Role a página normalmente · pinça para ampliar</span>
         </div>
         <div class="harpa-cifra-full">
-          <div class="harpa-score-viewport" id="harpa-score-vp">
-            <div class="harpa-score-inner" id="harpa-score-inner">
+          <div class="harpa-img-viewport" id="harpa-img-vp">
+            <div class="harpa-img-inner" id="harpa-img-inner">
               ${resolvidas.map((url, i) => `<img src="${esc(url)}" alt="Cifra do hino ${hymn.n}${resolvidas.length > 1 ? `, parte ${i + 1} de ${resolvidas.length}` : ''}">`).join('')}
             </div>
           </div>
         </div>
         ${falhas.length ? `<p class="harpa-muted">${falhas.map((f) => esc(f)).join('<br>')}</p>` : ''}`;
-      setupScoreZoom(tabBody);
+      setupImageZoom(tabBody);
     } else if (falhas.length) {
       tabBody.innerHTML = `
         <section class="harpa-card">
@@ -617,55 +612,13 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
     }
   }
 
-  async function renderPartitura(tabBody, hymn, mySeq) {
-    if (!hymn.temPartitura) {
-      tabBody.innerHTML = `
-        <section class="harpa-card">
-          <div class="harpa-card-title">Sem partitura deste hino no arquivo enviado</div>
-          <p class="harpa-muted">O PDF com partituras que você enviou não traz todos os hinos
-          (ele salta faixas inteiras), e este hino não está nele — por isso não há imagem de
-          partitura no módulo. A letra está completa na opção Letra, e as cifras, se o arquivo
-          estiver no tablet, na opção Cifras — na segunda caixa da barra superior.</p>
-        </section>`;
-      return;
-    }
-    tabBody.innerHTML = '<section class="harpa-card"><p class="harpa-muted">Carregando a partitura…</p></section>';
-    let data = null;
-    try {
-      data = await loadHarpaPartitura(hymn.n);
-    } catch (err) {
-      if (!destroyed && mySeq === seq) showError(err, renderHymn);
-      return;
-    }
-    if (destroyed || mySeq !== seq) return;
-    const imagens = Array.isArray(data && data.imagens) ? data.imagens : [];
-    if (!imagens.length) {
-      tabBody.innerHTML = '<section class="harpa-card"><p class="harpa-muted">O módulo não traz imagem de partitura deste hino.</p></section>';
-      return;
-    }
-    tabBody.innerHTML = `
-      <div class="harpa-score-tools">
-        <button type="button" class="harpa-btn" data-harpa-zoom="-1" aria-label="Diminuir zoom">−</button>
-        <button type="button" class="harpa-btn" data-harpa-zoom="1" aria-label="Aumentar zoom">+</button>
-        <button type="button" class="harpa-btn" data-harpa-zoom="0">Ajustar à largura</button>
-        <span class="harpa-muted">Role a página normalmente · pinça para ampliar</span>
-      </div>
-      <div class="harpa-score-viewport" id="harpa-score-vp">
-        <div class="harpa-score-inner" id="harpa-score-inner">
-          ${imagens.map((img, i) => `<img src="${esc(img.dados)}" alt="Partitura do hino ${hymn.n}${imagens.length > 1 ? `, parte ${i + 1} de ${imagens.length}` : ''}">`).join('')}
-        </div>
-      </div>
-      <p class="harpa-muted">Imagem separada do PDF enviado por você${data.paginasPdf ? ` (página(s) ${esc(String(data.paginasPdf))} do PDF)` : ''}, para uso no seu aparelho.</p>`;
-    setupScoreZoom(tabBody);
-  }
-
-  function setupScoreZoom(tabBody) {
-    const vp = tabBody.querySelector('#harpa-score-vp');
-    const inner = tabBody.querySelector('#harpa-score-inner');
+  function setupImageZoom(tabBody) {
+    const vp = tabBody.querySelector('#harpa-img-vp');
+    const inner = tabBody.querySelector('#harpa-img-inner');
     if (!vp || !inner) return;
     // Fabio, 19/12/2026: gesto vertical rola a página normalmente.
     // O zoom muda a largura da imagem (a altura acompanha no fluxo da
-    // página), então rolar continua mostrando a partitura inteira;
+    // página), então rolar continua mostrando a imagem inteira;
     // um dedo só move para o lado quando ampliada, pinça amplia.
     let scale = 1;
     let tx = 0;

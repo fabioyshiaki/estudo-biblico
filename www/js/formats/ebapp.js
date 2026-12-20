@@ -57,7 +57,7 @@ export const EBAPP_SPECS = Object.freeze({
   'elevacao-biblica': { fileName: 'ElevacaoBiblica.ebapp', abbr: 'ElevacaoBiblica', rotulo: 'o módulo de Elevação Bíblica (terreno SRTM)' },
   'metadados-manuscritos': { fileName: 'MetadadosManuscritos.ebapp', abbr: 'MetadadosManuscritos', rotulo: 'o módulo de Metadados de Manuscritos (história da leitura)' },
   'hidrologia-biblica': { fileName: 'HidrologiaBiblica.ebapp', abbr: 'HidrologiaBiblica', rotulo: 'o módulo de Hidrologia Bíblica (água e cerco)' },
-  'harpa-crista': { fileName: 'HarpaCrista.ebapp', abbr: 'HarpaCrista', rotulo: 'o módulo da Harpa Cristã (letra e partituras dos hinos 1–640)' }
+  'harpa-crista': { fileName: 'HarpaCrista.ebapp', abbr: 'HarpaCrista', rotulo: 'o módulo da Harpa Cristã (letra dos hinos 1–640)' }
 });
 
 export function ebappMissingMessage(id) {
@@ -68,7 +68,7 @@ export function ebappMissingMessage(id) {
 }
 
 const pathCache = new Map();
-// LRU com teto de entradas e de bytes estimados: partituras e módulos
+// LRU com teto de entradas e de bytes estimados: módulos
 // grandes não podem acumular na WebView até derrubar o aplicativo.
 // O despejado é relido do módulo quando pedido de novo.
 const dataCache = new Map();
