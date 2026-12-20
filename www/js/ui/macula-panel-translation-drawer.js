@@ -144,7 +144,7 @@ export function createMaculaTranslationDrawer(host) {
         const text = await file.text();
         const res = await importMaculaPtCacheJson(text);
         host.clearAllSourceCaches();
-        eventBus.emit(EVENTS.TOAST, `Backup importado: ${res.totalImported} tradução(ões) PT-BR restaurada(s).`);
+        eventBus.emit(EVENTS.TOAST, `Backup importado: ${res.totalImported} ${res.totalImported === 1 ? 'tradução PT-BR restaurada' : 'traduções PT-BR restauradas'}.`);
         if (host.activeSourceId === 'clear_bible') {
           await host.loadBundle({ preserveSelection: true });
         } else {
@@ -235,7 +235,7 @@ export function createMaculaTranslationDrawer(host) {
     const lxxSubline = lxxData
       ? (lxxChTotal === 0
           ? `Sem glosas LXX para ${lxxScope.label}${lxxTotalUnique > 0 ? ` • Base LXX: ${formatIntPt(lxxTotalUnique)} glosas únicas` : ''}`
-          : `${lxxScope.label}: ${lxxChPend > 0 ? `faltam ${formatIntPt(lxxChPend)} glosa(s) (~${lxxChReqs} req.)` : '100% traduzido na LXX'}${lxxTotalUnique > 0 ? ` • Total na LXX: ${formatIntPt(lxxTotalUnique)} glosas únicas` : ''}`)
+          : `${lxxScope.label}: ${lxxChPend > 0 ? `faltam ${formatIntPt(lxxChPend)} ${lxxChPend === 1 ? 'glosa' : 'glosas'} (~${lxxChReqs} req.)` : '100% traduzido na LXX'}${lxxTotalUnique > 0 ? ` • Total na LXX: ${formatIntPt(lxxTotalUnique)} glosas únicas` : ''}`)
       : `Calculando glosas da Septuaginta em ${lxxScope.label}...`;
 
     // 2C. Métricas de Glosas + Variantes + Longtext (STEPBible Tyndale House)
@@ -252,7 +252,7 @@ export function createMaculaTranslationDrawer(host) {
     const stepSubline = stepData
       ? (stepChTotal === 0
           ? `Sem glosas STEPBible para ${stepScope.label}${stepTotalUnique > 0 ? ` • Base STEPBible: ${formatIntPt(stepTotalUnique)} glosas únicas` : ''}${longSavedPart}`
-          : `${stepScope.label}: ${stepTotalPending > 0 ? `faltam ${formatIntPt(stepChPend || 0)} glosa(s)${stepVarPend > 0 ? ` + ${formatIntPt(stepVarPend)} nota(s) de variante` : ''} (~${Math.max(1, stepChReqs)} req.)` : '100% traduzido (glosas e variantes)'}${longSavedPart}`)
+          : `${stepScope.label}: ${stepTotalPending > 0 ? `faltam ${formatIntPt(stepChPend || 0)} ${(stepChPend || 0) === 1 ? 'glosa' : 'glosas'}${stepVarPend > 0 ? ` + ${formatIntPt(stepVarPend)} ${stepVarPend === 1 ? 'nota' : 'notas'} de variante` : ''} (~${Math.max(1, stepChReqs)} req.)` : '100% traduzido (glosas e variantes)'}${longSavedPart}`)
       : `Calculando glosas do STEPBible em ${stepScope.label}...`;
 
     // 3. Métricas de Notas Condicionais (NT — Clear-Bible) + textos longos (TBES/TIPNR/Peshitta/BibCrit/BDB)
@@ -263,7 +263,7 @@ export function createMaculaTranslationDrawer(host) {
     const noteMetrics = formatProgressMetrics(noteDone, noteTotal);
     const noteSubline = host.trInspect
       ? (notePend > 0
-          ? `Faltam ${formatIntPt(notePend)} nota(s) (~${noteReqs} req.) • Controla também idioma de verbetes TBES/BDB, fichas TIPNR, Peshitta e BibCrit`
+          ? `Faltam ${formatIntPt(notePend)} ${notePend === 1 ? 'nota' : 'notas'} (~${noteReqs} req.) • Controla também idioma de verbetes TBES/BDB, fichas TIPNR, Peshitta e BibCrit`
           : `Todas as notas condicionais do NT traduzidas • Verbetes/fichas/colações sob demanda: ${formatIntPt(stats.longtextCount || 0)}`)
       : `Salvas no cache IA: ${formatIntPt(stats.noteCount)} notas • ${formatIntPt(stats.longtextCount || 0)} textos longos`;
 

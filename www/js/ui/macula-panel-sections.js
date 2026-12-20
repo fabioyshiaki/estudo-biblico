@@ -188,7 +188,7 @@ export function createMaculaPanelSections(host) {
                     return `
                       <button type="button" class="mac-occ-item" data-mac-jump="${it.book}:${it.chapter}:${it.verse}">
                         <span><strong>${escapeHtml(it.refPt)}</strong> • ${escapeHtml(it.surface)}${gTxt ? ` ("${escapeHtml(gTxt)}")` : ''}</span>
-                        <span style="color:var(--text-muted);font-size:11.5px;">${escapeHtml(it.morphPt || '')}</span>
+                        <span style="color:var(--text-muted);font-size:12px;">${escapeHtml(it.morphPt || '')}</span>
                       </button>
                     `;
                   }).join('')}</div>`
@@ -199,19 +199,19 @@ export function createMaculaPanelSections(host) {
 
     const ribbonHtml = buildTokensRibbonHtml(tokens, { colorParticipants: false });
     const hintHtml = host.bundle.conditionals.length
-      ? '<div style="font-size:11.5px;color:var(--text-muted);">Sublinhado azul = Prótase ("se...") • Sublinhado verde = Apódose ("então..."). Toque em qualquer palavra acima.</div>'
+      ? '<div style="font-size:12px;color:var(--text-muted);">Sublinhado azul = Prótase ("se...") • Sublinhado verde = Apódose ("então..."). Toque em qualquer palavra acima.</div>'
       : (tokens.some((t) => t.isImplicit)
-        ? '<div style="font-size:11.5px;color:var(--text-muted);">Morfemas entre parênteses são implícitos/assimilados no texto hebraico.</div>'
+        ? '<div style="font-size:12px;color:var(--text-muted);">Morfemas entre parênteses são implícitos/assimilados no texto hebraico.</div>'
         : '');
     const cardHtml = `
       <section class="mac-card mac-card--accent mac-word-card">
         <div class="mac-card-head">
           <div>
             <span class="mac-card-title" style="font-size:18px;">${escapeHtml(tok.surface)}</span>
-            ${tok.isImplicit ? '<div style="font-size:11.6px;color:var(--text-muted);font-weight:700;">Morfema implícito (assimilado na preposição/vogal do texto hebraico)</div>' : ''}
+            ${tok.isImplicit ? '<div style="font-size:12px;color:var(--text-muted);font-weight:700;">Morfema implícito (assimilado na preposição/vogal do texto hebraico)</div>' : ''}
             ${tok.binyanSummary ? `<div style="font-size:12px;color:var(--accent);font-weight:700;">${escapeHtml(tok.stemOrTensePt)}: ${escapeHtml(tok.binyanSummary)}</div>` : ''}
           </div>
-          <span style="font-size:11.5px;color:var(--text-muted);font-weight:700;">${host.selectedTokenIdx + 1} de ${tokens.length}</span>
+          <span style="font-size:12px;color:var(--text-muted);font-weight:700;">${host.selectedTokenIdx + 1} de ${tokens.length}</span>
         </div>
 
         <div class="mac-kv-grid">
@@ -290,7 +290,7 @@ export function createMaculaPanelSections(host) {
         <div class="mac-tree-span-banner">
           <div>
             <strong>Período sintático contínuo: ${escapeHtml(spanInfo.label)}</strong>
-            <div style="font-size:11.4px;color:var(--text-muted);">
+            <div style="font-size:12px;color:var(--text-muted);">
               ${host.syntaxVerseOnly
                 ? `Mostrando apenas os ramos com palavras do v. ${host.v}.`
                 : `Palavras deste versículo (v. ${host.v}) em destaque; trechos de versículos vizinhos suavizados.`}
@@ -316,7 +316,7 @@ export function createMaculaPanelSections(host) {
         <div class="mac-card-head">
           <span class="mac-card-title">Diagrama de Orações e Sintagmas (${escapeHtml(host.bundle.edition)})</span>
           <span style="font-size:12px;color:var(--text-muted);font-weight:700;">
-            ${host.bundle.syntaxTree.clauseCount} oração(ões) • profundidade ${host.bundle.syntaxTree.clauseDepth}
+            ${host.bundle.syntaxTree.clauseCount} ${host.bundle.syntaxTree.clauseCount === 1 ? 'oração' : 'orações'} • profundidade ${host.bundle.syntaxTree.clauseDepth}
           </span>
         </div>
         ${spanBannerHtml}
@@ -343,7 +343,7 @@ export function createMaculaPanelSections(host) {
         </div>
         ${parts.length
           ? `
-            <div style="font-size:11.8px;color:var(--text-muted);">
+            <div style="font-size:12px;color:var(--text-muted);">
               Cada cor (<strong>P1, P2, P3…</strong>) identifica um participante distinto no texto acima. Toque em um chip para destacar somente as palavras ligadas a ele.
             </div>
             <div class="mac-btn-row">${parts.map((p) => {
@@ -371,7 +371,7 @@ export function createMaculaPanelSections(host) {
               const predGloss = rel.predicateGlossDisplay || rel.predicateGlossEn;
               return `
                 <div style="padding:10px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);display:flex;flex-direction:column;gap:6px;">
-                  <div><strong>${escapeHtml(rel.predicateSurface)}</strong>${predGloss ? ` — "${escapeHtml(predGloss)}"` : ''} <span style="font-size:11.8px;color:var(--text-muted);">(${escapeHtml(rel.predicateMorphPt || rel.predicateLemma)})</span></div>
+                  <div><strong>${escapeHtml(rel.predicateSurface)}</strong>${predGloss ? ` — "${escapeHtml(predGloss)}"` : ''} <span style="font-size:12px;color:var(--text-muted);">(${escapeHtml(rel.predicateMorphPt || rel.predicateLemma)})</span></div>
                   <div style="display:flex;flex-direction:column;gap:5px;padding-left:6px;">
                     ${rel.arguments.map((a) => {
                       const targets = Array.isArray(a.targets) ? a.targets : [];
@@ -464,7 +464,7 @@ export function createMaculaPanelSections(host) {
       <section class="mac-card${host.activeFocusSection === 'criticism' ? ' is-focus-target' : ''}" data-mac-section="criticism">
         <div class="mac-card-head">
           <span class="mac-card-title">Crítica Textual: SBLGNT &times; Nestle 1904 (${escapeHtml(countSummary)})</span>
-          <span style="font-size:11.6px;font-weight:700;color:#b45309;">${escapeHtml(diff.diffKindPt || diff.diffKind)}</span>
+          <span style="font-size:12px;font-weight:700;color:#b45309;">${escapeHtml(diff.diffKindPt || diff.diffKind)}</span>
         </div>
 
         ${variantCardsHtml}
@@ -491,7 +491,7 @@ export function createMaculaPanelSections(host) {
                   <div style="padding:10px 12px;border-radius:9px;border:1px solid var(--border);border-left:4px solid ${escapeHtml(cd.classColor)};background:var(--bg-app);display:flex;flex-direction:column;gap:5px;">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                       <strong style="color:${escapeHtml(cd.classColor)};">${escapeHtml(cd.classLabelPt)}</strong>
-                      <span style="font-size:11.5px;color:var(--text-muted);font-weight:700;">${escapeHtml(cd.refPt)}</span>
+                      <span style="font-size:12px;color:var(--text-muted);font-weight:700;">${escapeHtml(cd.refPt)}</span>
                     </div>
                     <div style="font-weight:700;">${escapeHtml(cd.translationHintPt)}</div>
                     <div style="color:var(--text-muted);">${escapeHtml(cd.explanationPt)}</div>
@@ -802,7 +802,7 @@ export function createMaculaPanelSections(host) {
         Number(r.spanext) ? `extensão ${r.spanext}` : '', Number(r.gapfill) ? `cobertura ${r.gapfill}` : ''].filter(Boolean).join(' · ');
       return `<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:4px 0;border-bottom:1px solid var(--border, rgba(31,35,40,0.10));">
         <div style="min-width:0;"><strong>${escapeHtml(reversa ? `${r.strong} · ${r.lexeme}` : r.surface)}</strong>
-        <div style="font-size:11.8px;color:var(--text-muted);">${escapeHtml(metodos)} · ${Number(r.edicoes || 0)} de 9 edições · confiança ${Math.round(Number(r.hi_conf || 0) * 100)}%</div></div>
+        <div style="font-size:12px;color:var(--text-muted);">${escapeHtml(metodos)} · ${Number(r.edicoes || 0)} de 9 edições · confiança ${Math.round(Number(r.hi_conf || 0) * 100)}%</div></div>
         <div style="font-variant-numeric:tabular-nums;">${total}</div></div>`;
     };
     let inner = '';
@@ -829,8 +829,7 @@ export function createMaculaPanelSections(host) {
         : '');
     return `
       <section class="mac-card" data-mac-section="renderizacoes-pt">
-        <div class="mac-card-title">Como traduções em português renderizam — ${escapeHtml(formatReference(host.b, host.c, host.v))}</div>
-        <div style="color:var(--text-muted);font-size:12.4px;margin-bottom:8px;">
+                <div style="color:var(--text-muted);font-size:12.4px;margin-bottom:8px;">
           9 edições em português agrupadas (bcv-commons/lexeme-alignments, CC0) — <strong>não é a ARC</strong>,
           que não está confirmada entre elas. Agregado por tipo, sem posição no versículo; contagens somadas
           entre edições (o mesmo versículo conta em cada uma), separadas por método.
@@ -855,7 +854,7 @@ export function createMaculaPanelSections(host) {
     const tok = tokens[host.selectedTokenIdx] || tokens[0] || null;
     if (!tok) return '<div class="mac-card">Nenhuma palavra selecionada neste versículo.</div>';
     const ribbon = buildTokensRibbonHtml(tokens, { colorParticipants: mode === 'contexto-relacoes' });
-    const head = `<div class="mac-card-head"><span class="mac-card-title" style="font-size:18px;">${escapeHtml(tok.surface)}</span><span style="font-size:11.5px;color:var(--text-muted);font-weight:700;">${escapeHtml(tok.lemma || '')}${tok.strong ? ` · ${escapeHtml(tok.strong)}` : ''}</span></div>`;
+    const head = `<div class="mac-card-head"><span class="mac-card-title" style="font-size:18px;">${escapeHtml(tok.surface)}</span><span style="font-size:12px;color:var(--text-muted);font-weight:700;">${escapeHtml(tok.lemma || '')}${tok.strong ? ` · ${escapeHtml(tok.strong)}` : ''}</span></div>`;
     const kv = (items) => {
       const rows = items.filter((x) => String(x.v || '').trim());
       return rows.length
@@ -894,7 +893,7 @@ export function createMaculaPanelSections(host) {
         { k: 'Papéis semânticos', v: frames.join(' | ') },
         { k: 'Quem fala', v: speakers.join(' · ') },
         { k: 'Orações condicionais', v: conds ? `${conds} neste versículo` : '' },
-        { k: 'Estrutura da frase', v: tree ? `${tree.clauseCount || 0} oração(ões), profundidade ${tree.clauseDepth || 0}` : '' },
+        { k: 'Estrutura da frase', v: tree ? `${tree.clauseCount || 0} ${(tree.clauseCount || 0) === 1 ? 'oração' : 'orações'}, profundidade ${tree.clauseDepth || 0}` : '' },
         { k: 'Profundidade da citação', v: tok.quoteDepth ? String(tok.quoteDepth) : '' }
       ])}<div class="mac-btn-row">${linkBtn('frase-discurso', 'Abrir Frase e Discurso')}</div></section>`;
     }

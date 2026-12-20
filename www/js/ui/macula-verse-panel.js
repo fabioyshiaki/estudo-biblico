@@ -1237,7 +1237,7 @@ export function openMaculaVersePanel({
         : (activeSourceId === RETORICA_SOURCE_ID
         ? 'Análise computacional por unidade narrativa (Osborne) • Ziemińska 2026, CC BY 4.0'
         : (hasClearBible
-          ? `${bundle.testament === 'OT' ? 'Antigo Testamento (Hebraico/Aramaico • WLC)' : `Novo Testamento (Grego • ${bundle.edition})`} • ${bundle.tokens.length} unidade(s)`
+          ? `${bundle.testament === 'OT' ? 'Antigo Testamento (Hebraico/Aramaico • WLC)' : `Novo Testamento (Grego • ${bundle.edition})`} • ${bundle.tokens.length} ${bundle.tokens.length === 1 ? 'unidade' : 'unidades'}`
           : 'Análise do Texto Original (66 livros off-line)'))));
 
     // Mesa de trabalho (exemplo 4 v2): só no Texto Original —
@@ -1271,7 +1271,9 @@ export function openMaculaVersePanel({
     if (sectionClosed && overflowView !== 'fontes') {
       const emptyMsg = activeFunction === 'fontes-originais'
         ? 'Nenhuma fonte original instalada para este livro. Instale uma das fontes (Septuaginta, STEPBible, Peshitta, BHSA, OpenText ou Nestle 1904) e ela aparece aqui, na seção própria dela.'
-        : 'Nenhum recurso desta aplicação tem conteúdo nesta passagem.';
+        : (!hasClearBible
+          ? 'A base do Texto Original ainda não está instalada, por isso esta aplicação não tem o que mostrar nesta passagem. Copie o arquivo macula_bible.db para EstudoBiblico/Download/ e reabra o aplicativo.'
+          : 'Nenhum recurso desta aplicação tem conteúdo nesta passagem.');
       bodyHtml = sacrificesRedirectHtml + (!visibleSubFunctions().length && hasAnyDb
         ? `<div class="mac-card" style="color:var(--text-muted);">${emptyMsg}</div>`
         : '');
@@ -1317,7 +1319,7 @@ export function openMaculaVersePanel({
       <div class="mac-sheet">
         <div class="mac-head">
           <div style="min-width:0;">
-            <h2 class="mac-title">${escapeHtml((MAC_APPS.find((a) => a.id === activeFunction) || MAC_APPS[0]).label)} — ${escapeHtml(refTitle)}</h2>
+            ${isEmbedded ? '' : `<h2 class="mac-title">${escapeHtml((MAC_APPS.find((a) => a.id === activeFunction) || MAC_APPS[0]).label)} — ${escapeHtml(refTitle)}</h2>`}
             <div class="mac-sub">${escapeHtml(headerSub)}</div>
           </div>
           <div class="mac-btn-row">
