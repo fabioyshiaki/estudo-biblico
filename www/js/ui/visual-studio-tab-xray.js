@@ -21,21 +21,22 @@ export function createXrayTab(host) {
   function buildXrayControlsHtml() {
     return `
       <section class="vs-card">
+        <div style="font-size:12px;font-weight:700;color:var(--text-muted);">Tamanho da barra por</div>
         <div class="vs-card-head">
-          <span class="vs-card-title">Literário &amp; Divisões dos Livros (66 Livros)</span>
           <div class="vs-seg-row">
             <button type="button" class="vs-chip-btn${host.xraySizeMetric === 'chars' ? ' is-active' : ''}" data-xray-metric="chars">Caracteres</button>
             <button type="button" class="vs-chip-btn${host.xraySizeMetric === 'verses' ? ' is-active' : ''}" data-xray-metric="verses">Versículos</button>
             <button type="button" class="vs-chip-btn${host.xraySizeMetric === 'places' ? ' is-active' : ''}" data-xray-metric="places">Locais</button>
           </div>
         </div>
+        <div style="font-size:12px;font-weight:700;color:var(--text-muted);">Livros e ordem</div>
         <div class="vs-controls-grid">
           <div class="vs-seg-row">
             <button type="button" class="vs-chip-btn${host.xrayTestament === 'all' ? ' is-active' : ''}" data-xray-testament="all">Todos</button>
             <button type="button" class="vs-chip-btn${host.xrayTestament === 'AT' ? ' is-active' : ''}" data-xray-testament="AT">AT (39)</button>
             <button type="button" class="vs-chip-btn${host.xrayTestament === 'NT' ? ' is-active' : ''}" data-xray-testament="NT">NT (27)</button>
           </div>
-          <select class="vs-select vs-select--compact" id="vs-xray-sel-sort">
+          <select class="vs-select" id="vs-xray-sel-sort" aria-label="Ordenar os livros">
             <option value="canon" ${host.xraySortBy === 'canon' ? 'selected' : ''}>Ordem Canônica</option>
             <option value="chars" ${host.xraySortBy === 'chars' ? 'selected' : ''}>Mais Caracteres</option>
             <option value="verses" ${host.xraySortBy === 'verses' ? 'selected' : ''}>Mais Versículos</option>
@@ -48,7 +49,7 @@ export function createXrayTab(host) {
   }
 
   function buildXrayResultsHtml() {
-    if (host.xrayLoading) return '<section class="vs-progress-box"><div style="font-weight:700;">Montando estante literária...</div></section>';
+    if (host.xrayLoading) return '<section class="vs-progress-box"><div style="font-weight:700;">Montando a estante literária…</div></section>';
     if (host.xrayError) return `<section class="vs-card"><div style="color:#c62828;font-weight:700;">${escapeHtml(host.xrayError)}</div></section>`;
     if (!host.currentXrayData) return '';
     const selObj = host.xraySelectedBook ? (host.currentXrayData.allBooks || []).find((b) => b.book === host.xraySelectedBook) || null : null;
@@ -58,7 +59,7 @@ export function createXrayTab(host) {
       <section class="vs-card"><div class="vs-card-title">Distribuição por Gênero Literário</div>${buildXrayGenreBarHtml(host.currentXrayData, { activeGenre: host.xrayGenre, sizeMetric: host.xraySizeMetric })}</section>
       <section class="vs-card">
         <div class="vs-card-head">
-          <span class="vs-card-title">Estante Proporcional (${host.currentXrayData.books.length})</span>
+          <span class="vs-card-title">Estante Proporcional (${host.currentXrayData.books.length} ${host.currentXrayData.books.length === 1 ? 'livro' : 'livros'})</span>
           <span style="font-size:12.5px;color:var(--text-muted);">${metricHint}</span>
         </div>
         ${buildXrayShelfHtml(host.currentXrayData, { selectedBook: host.xraySelectedBook, sizeMetric: host.xraySizeMetric })}
@@ -138,21 +139,21 @@ export function createXrayTab(host) {
       }
       const jumpBtn = ev.target.closest('[data-xray-jump]');
       if (jumpBtn) {
-        const host = container.querySelector('#vs-xray-inline-host');
+        const inlineHost = container.querySelector('#vs-xray-inline-host');
         const key = jumpBtn.getAttribute('data-xray-key') || '';
         const refText = jumpBtn.getAttribute('data-xray-ref') || '';
         const title = jumpBtn.getAttribute('data-xray-title') || refText;
         const subtitle = jumpBtn.getAttribute('data-xray-sub') || '';
         const [book, chapter, verse] = (jumpBtn.getAttribute('data-xray-jump') || '').split(':').map(Number);
 
-        if (!host) {
+        if (!inlineHost) {
           host.navigateFromPlugin({ book, chapter, verse });
           return;
         }
 
         if (host.xrayActiveSectionKey && host.xrayActiveSectionKey === key) {
           host.xrayActiveSectionKey = '';
-          host.innerHTML = '';
+          inlineHost.innerHTML = '';
           container.querySelectorAll('[data-xray-key]').forEach((b) => b.classList.remove('is-active'));
           return;
         }
@@ -167,7 +168,7 @@ export function createXrayTab(host) {
           ? refText
           : (book > 0 ? [{ book, chapter: chapter || 1, verse: verse || 1, label: refText }] : []);
 
-        renderInlinePassageBox(host, {
+        renderInlinePassageBox(inlineHost, {
           title,
           subtitle,
           refs: refsPayload,
@@ -180,7 +181,7 @@ export function createXrayTab(host) {
         });
 
         window.requestAnimationFrame(() => {
-          host.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          inlineHost.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         });
         return;
       }
