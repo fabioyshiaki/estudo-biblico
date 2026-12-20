@@ -107,25 +107,86 @@ export async function getCatenaVerseNetwork(book, chapter, verse) {
   };
 }
 
-/** Busca autores da catena por trecho do nome (como na fonte). */
+function normalizeAuthorName(text) {
+  return String(text || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+// Nomes em português dos autores mais procurados: a fonte traz o nome
+// em inglês ("Athanasius of Alexandria"), e quem procura "Atanásio"
+// ou "Agostinho" tem de achar o autor na lista (Fabio, 20/12/2026).
+const AUTHOR_PT_ALIASES = {
+  atanasio: 'athanasius', agostinho: 'augustine', origenes: 'origen',
+  jeronimo: 'jerome', crisostomo: 'chrysostom', 'joao crisostomo': 'chrysostom',
+  basilio: 'basil', gregorio: 'gregory', ambrosio: 'ambrose',
+  eusebio: 'eusebius', ireneu: 'irenaeus', tertuliano: 'tertullian',
+  cipriano: 'cyprian', clemente: 'clement', inacio: 'ignatius',
+  policarpo: 'polycarp', justino: 'justin', hilario: 'hilary',
+  teodoreto: 'theodoret', cirilo: 'cyril', leao: 'leo',
+  afraates: 'aphrahat', efrem: 'ephrem', 'joao damasceno': 'john of damascus',
+  didimo: 'didymus', epifanio: 'epiphanius', procopio: 'procopius',
+  maximo: 'maximus', fotio: 'photius', anselmo: 'anselm',
+  tomas: 'thomas', 'tomas de aquino': 'thomas aquinas'
+};
+
+let authorsCache = null;
+let authorsPromise = null;
+
+async function loadCatenaAuthors() {
+  if (authorsCache) return authorsCache;
+  if (!authorsPromise) {
+    authorsPromise = query(
+      `SELECT a.id, a.nome, a.categoria, a.ano_padrao,
+              COUNT(c.id) AS citacoes
+       FROM CatenaAutores a
+       LEFT JOIN CatenaCitacoes c ON c.autor_id = a.id
+       GROUP BY a.id
+       ORDER BY citacoes DESC, a.nome ASC`, [])
+      .then((rows) => {
+        authorsCache = rows.map((r) => ({
+          id: Number(r.id), name: String(r.nome || ''),
+          category: String(r.categoria || ''),
+          year: r.ano_padrao === null ? null : Number(r.ano_padrao),
+          citations: Number(r.citacoes || 0),
+          century: centuryOfYear(r.ano_padrao)
+        }));
+        return authorsCache;
+      })
+      .finally(() => { authorsPromise = null; });
+  }
+  return authorsPromise;
+}
+
+/**
+ * Lista de autores da catena para escolher tocando (nunca digitar o
+ * nome exato): sem termo, os mais citados primeiro; com termo,
+ * filtro tolerante a acento/caixa e aos nomes em português acima.
+ */
 export async function searchCatenaAuthors(term = '', limit = 30) {
-  const like = `%${String(term || '').trim()}%`;
-  const rows = await query(
-    `SELECT a.id, a.nome, a.categoria, a.ano_padrao,
-            COUNT(c.id) AS citacoes
-     FROM CatenaAutores a
-     LEFT JOIN CatenaCitacoes c ON c.autor_id = a.id
-     WHERE a.nome LIKE ?
-     GROUP BY a.id
-     ORDER BY citacoes DESC, a.nome ASC
-     LIMIT CAST(? AS INTEGER)`, [like, limit]);
-  return rows.map((r) => ({
-    id: Number(r.id), name: String(r.nome || ''),
-    category: String(r.categoria || ''),
-    year: r.ano_padrao === null ? null : Number(r.ano_padrao),
-    citations: Number(r.citacoes || 0),
-    century: centuryOfYear(r.ano_padrao)
-  }));
+  const authors = await loadCatenaAuthors();
+  const norm = normalizeAuthorName(term);
+  if (!norm) return authors.slice(0, limit);
+  const alias = AUTHOR_PT_ALIASES[norm] || '';
+  const tokens = norm.split(' ').filter(Boolean);
+  const scored = [];
+  authors.forEach((author) => {
+    const name = normalizeAuthorName(author.name);
+    const shortName = name.split(' of ')[0];
+    let rank = 0;
+    [name, shortName].forEach((key) => {
+      if (key === norm || (alias && key === alias)) rank = Math.max(rank, 4);
+      else if (key.startsWith(norm) || (alias && key.startsWith(alias))) rank = Math.max(rank, 3);
+      else if (key.split(' ').some((word) => word.startsWith(norm))) rank = Math.max(rank, 2);
+      else if (key.includes(norm) || (alias && key.includes(alias))) rank = Math.max(rank, 1);
+    });
+    if (!rank && tokens.length > 1 && tokens.every((t) => name.includes(t))) rank = 1;
+    if (rank) scored.push({ author, rank });
+  });
+  scored.sort((a, b) => b.rank - a.rank
+    || b.author.citations - a.author.citations
+    || a.author.name.localeCompare(b.author.name, 'pt'));
+  return scored.slice(0, limit).map(({ author }) => author);
 }
 
 /**

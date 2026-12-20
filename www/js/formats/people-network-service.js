@@ -213,7 +213,19 @@ function edgeSummary(net, fromId, toId) {
 export async function searchNetworkPeople(term = '', limit = 24) {
   const net = await loadNetwork();
   const norm = normalizePeopleName(term);
-  if (!norm) return [];
+  // Sem termo é a lista para escolher tocando: mais mencionados
+  // primeiro, nunca campo vazio esperando grafia exata.
+  if (!norm) {
+    return net.people.filter(Boolean)
+      .slice()
+      .sort((a, b) => b.verseCount - a.verseCount
+        || personLabel(a).localeCompare(personLabel(b), 'pt'))
+      .slice(0, limit)
+      .map((person) => ({
+        ...person, label: personLabel(person),
+        homonyms: homonymsOf(net, person).length
+      }));
+  }
   const scored = [];
   net.people.forEach((p) => {
     if (!p) return;
@@ -242,6 +254,40 @@ function homonymsOf(net, person) {
   return ids.filter((id) => id !== person.id)
     .map((id) => net.byId.get(id)).filter(Boolean)
     .filter((p) => normalizePeopleName(p.name) === normalizePeopleName(person.name));
+}
+
+/**
+ * Nomes com homônimos na base, para escolher da lista (Tiago, Maria,
+ * José, Judas…): sem termo, os de mais menções primeiro; com termo,
+ * filtro tolerante a acento/caixa. `id` é o próprio nome, como a
+ * desambiguação o recebe.
+ */
+export async function listHomonymNames(term = '', limit = 30) {
+  const net = await loadNetwork();
+  const norm = normalizePeopleName(term);
+  const groups = [];
+  net.byNormName.forEach((ids, key) => {
+    const people = ids.map((id) => net.byId.get(id)).filter(Boolean)
+      .filter((p) => normalizePeopleName(p.name) === key);
+    if (people.length < 2) return;
+    const top = people.slice().sort((a, b) => b.verseCount - a.verseCount)[0];
+    groups.push({
+      id: top.name, name: top.name, count: people.length,
+      mentions: people.reduce((sum, p) => sum + p.verseCount, 0)
+    });
+  });
+  const scored = groups
+    .map((group) => {
+      if (!norm) return { group, rank: 1 };
+      const key = normalizePeopleName(group.name);
+      const rank = key === norm ? 3 : key.startsWith(norm) ? 2 : key.includes(norm) ? 1 : 0;
+      return { group, rank };
+    })
+    .filter(({ rank }) => rank > 0);
+  scored.sort((a, b) => b.rank - a.rank
+    || b.group.mentions - a.group.mentions
+    || a.group.name.localeCompare(b.group.name, 'pt'));
+  return scored.slice(0, limit).map(({ group }) => group);
 }
 
 /** Desambiguação: todas as pessoas com o mesmo nome, com critérios. */

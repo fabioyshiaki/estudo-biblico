@@ -34,6 +34,7 @@ import {
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
 import { preservedViewState } from './preserved-view-state.js';
+import { entityListPickerHtml, bindEntityListPicker } from './entity-list-picker.js';
 
 const SCOPE_KEY = 'rede-catena';
 const PAGE_SIZE = 15;
@@ -166,19 +167,6 @@ export function renderCatenaNetworkTab(container, opts = {}) {
       state.translating = false;
       if (!destroyed) render();
     }
-  }
-
-  async function searchAuthors(term, slot) {
-    try {
-      const results = await searchCatenaAuthors(term, 12);
-      if (destroyed) return;
-      if (slot === 'autor') state.authorResults = results;
-      else if (slot === 'from') state.pathResultsFrom = results;
-      else state.pathResultsTo = results;
-    } catch (err) {
-      if (slot === 'autor') state.authorResults = [];
-    }
-    if (!destroyed) render();
   }
 
   async function openAuthorNetwork(author) {
@@ -398,21 +386,30 @@ export function renderCatenaNetworkTab(container, opts = {}) {
       ])}`;
   }
 
-  function authorPickerHtml(slot, term, results, selected) {
-    return `
-      <label class="ev-field"><span>${slot === 'autor' ? 'Buscar autor (nome como na fonte)' : slot === 'from' ? 'Autor de partida' : 'Autor de chegada'}</span>
-        <input class="ev-input" data-cn-search="${slot}" value="${esc(term)}"
-          placeholder="Ex.: Athanasius, Augustine, Origen"></label>
-      ${selected ? `<p class="ev-muted" style="margin:0;">Escolhido: <strong>${esc(selected.name)}</strong>${selected.year ? ` (${selected.year} d.C.)` : ''}</p>` : ''}
-      ${results.length ? `<div class="ev-row">${results.map((a) => `
-        <button type="button" class="ev-chip${selected && selected.id === a.id ? ' is-active' : ''}"
-          data-cn-pick="${slot}:${a.id}">${esc(a.name)} · ${a.citations}</button>`).join('')}</div>` : ''}`;
+  function authorRowHtml(author) {
+    const meta = [`${author.citations} ${author.citations === 1 ? 'citação' : 'citações'}`];
+    if (author.year) meta.push(`${author.year} d.C.`);
+    else if (author.century) meta.push(centuryLabel(author.century));
+    return `<span class="elp-name">${esc(author.name)}</span>
+      <span class="elp-meta">${esc(meta.join(' · '))}</span>`;
   }
 
-  function findAuthor(slot, id) {
-    const list = slot === 'autor' ? state.authorResults
-      : slot === 'from' ? state.pathResultsFrom : state.pathResultsTo;
-    return list.find((a) => a.id === id) || null;
+  // Autor se escolhe da lista da base (mais citados primeiro, filtro
+  // tolerante a acento/caixa e a nome em português) — nunca digitando
+  // o nome exato da fonte no escuro (Fabio, 20/12/2026).
+  function authorPickerHtml(slot, term, results, selected) {
+    return entityListPickerHtml({
+      slot: `cn-${slot}`,
+      label: slot === 'autor' ? 'Autor (escolha da lista)'
+        : slot === 'from' ? 'Autor de partida (escolha da lista)'
+          : 'Autor de chegada (escolha da lista)',
+      term, items: results,
+      selectedId: selected ? selected.id : null,
+      selectedLabel: selected
+        ? `${selected.name}${selected.year ? ` (${selected.year} d.C.)` : ''}` : '',
+      placeholder: 'Filtrar a lista — ex.: Atanásio, Agostinho, Origen',
+      renderItem: authorRowHtml
+    });
   }
 
   function authorBodyHtml() {
@@ -426,7 +423,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
     if (!net) {
       return renderStatusBox({
         kind: 'empty', title: 'Escolha um autor',
-        message: 'Busque pelo nome como na fonte (ex.: Athanasius) e toque no autor para ver '
+        message: 'Escolha o autor na lista dos controles (dá para filtrar por Atanásio, Agostinho…) para ver '
           + 'as passagens que ele mais citou, quem cita as mesmas passagens e se ele é autor-ponte entre séculos.'
       });
     }
@@ -488,7 +485,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
       return renderStatusBox({
         kind: 'empty', title: 'Escolha dois autores',
         message: 'O caminho mais curto liga os autores por passagens que ambos citaram. '
-          + 'Exemplo: Athanasius of Alexandria → Augustine of Hippo.'
+          + 'Exemplo: Athanasius of Alexandria → Augustine of Hippo, escolhidos da lista.'
       });
     }
     if (!res.found) {
@@ -590,7 +587,6 @@ export function renderCatenaNetworkTab(container, opts = {}) {
     if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
   }
 
-  let searchTimer = null;
   function bindControls(root) {
     root.querySelectorAll('[data-cn-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -620,25 +616,28 @@ export function renderCatenaNetworkTab(container, opts = {}) {
     root.querySelectorAll('[data-cn-run]').forEach((btn) => {
       btn.addEventListener('click', runVerse);
     });
-    root.querySelectorAll('[data-cn-search]').forEach((input) => {
-      input.addEventListener('input', () => {
-        const slot = input.getAttribute('data-cn-search');
-        const term = input.value;
-        if (slot === 'autor') state.authorTerm = term;
-        else if (slot === 'from') state.pathTermFrom = term;
-        else state.pathTermTo = term;
-        window.clearTimeout(searchTimer);
-        searchTimer = window.setTimeout(() => searchAuthors(term, slot), 350);
-      });
-    });
-    root.querySelectorAll('[data-cn-pick]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const [slot, idText] = String(btn.getAttribute('data-cn-pick') || '').split(':');
-        const author = findAuthor(slot, Number(idText));
-        if (!author) return;
-        if (slot === 'autor') openAuthorNetwork(author);
-        else if (slot === 'from') { state.pathFrom = author; state.pathResult = null; render(); }
-        else { state.pathTo = author; state.pathResult = null; render(); }
+    const pickerSlots = [
+      ['autor', () => state.authorResults, (items) => { state.authorResults = items; },
+        (term) => { state.authorTerm = term; },
+        () => (state.authorNetwork ? state.authorNetwork.author.id : null),
+        (author) => openAuthorNetwork(author)],
+      ['from', () => state.pathResultsFrom, (items) => { state.pathResultsFrom = items; },
+        (term) => { state.pathTermFrom = term; },
+        () => (state.pathFrom ? state.pathFrom.id : null),
+        (author) => { state.pathFrom = author; state.pathResult = null; render(); }],
+      ['to', () => state.pathResultsTo, (items) => { state.pathResultsTo = items; },
+        (term) => { state.pathTermTo = term; },
+        () => (state.pathTo ? state.pathTo.id : null),
+        (author) => { state.pathTo = author; state.pathResult = null; render(); }]
+    ];
+    pickerSlots.forEach(([slot, getItems, setItems, setTerm, getSelectedId, onPick]) => {
+      bindEntityListPicker(root, {
+        slot: `cn-${slot}`,
+        search: (term) => searchCatenaAuthors(term, 30),
+        onPick, onItems: setItems, onTerm: setTerm,
+        getItems, getSelectedId, renderItem: authorRowHtml,
+        emptyText: 'Nenhum autor com esse filtro. Apague o filtro para ver a lista toda.',
+        errorText: 'Não foi possível carregar a lista de autores. Confira se o módulo da catena está instalado.'
       });
     });
     root.querySelector('[data-cn-path]')?.addEventListener('click', runPath);
@@ -729,7 +728,11 @@ export function renderCatenaNetworkTab(container, opts = {}) {
 
   if (opts.docked && typeof opts.registerTopControls === 'function') {
     opts.registerTopControls({
-      getLabel: () => 'Rede da Catena',
+      getLabel: () => (state.mode === 'autor'
+        ? (state.authorNetwork ? state.authorNetwork.author.name : 'Autor')
+        : state.mode === 'caminho'
+          ? `Caminho${state.pathFrom && state.pathTo ? ` · ${state.pathFrom.name.split(' of ')[0]} ↔ ${state.pathTo.name.split(' of ')[0]}` : ' entre autores'}`
+          : formatReference(state.book, state.chapter, state.verse)),
       hasDot: () => false,
       buildHtml: () => `<section class="vs-card">${controlsHtml()}</section>`,
       bind: (slot) => bindControls(slot),
@@ -738,5 +741,5 @@ export function renderCatenaNetworkTab(container, opts = {}) {
   }
   render();
   if (!restoredResult) runVerse();
-  return () => { savePreserved(); destroyed = true; runSeq += 1; sentinels.clearAll(); window.clearTimeout(searchTimer); };
+  return () => { savePreserved(); destroyed = true; runSeq += 1; sentinels.clearAll(); };
 }

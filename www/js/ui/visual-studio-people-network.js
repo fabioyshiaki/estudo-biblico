@@ -17,7 +17,8 @@
 import { CANON_BOOKS, formatReference } from '../core/canon.js';
 import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
 import {
-  searchNetworkPeople, getPersonNeighborhood, findPeoplePath, getHomonymGroup
+  searchNetworkPeople, getPersonNeighborhood, findPeoplePath, getHomonymGroup,
+  listHomonymNames
 } from '../formats/people-network-service.js';
 import {
   getSelectedComparisonBiblePath, renderComparisonBibleSelectHtml,
@@ -30,6 +31,7 @@ import {
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
 import { preservedViewState } from './preserved-view-state.js';
+import { entityListPickerHtml, bindEntityListPicker } from './entity-list-picker.js';
 
 const SCOPE_KEY = 'rede-pessoas';
 const PAGE_SIZE = 15;
@@ -68,6 +70,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
     fromTerm: '', toTerm: '', fromResults: [], toResults: [],
     pathFrom: null, pathTo: null, pathResult: null,
     homonymTerm: 'Tiago', homonymGroup: null,
+    homonymFilter: '', homonymNames: [],
     busy: false, error: '', errorDetail: '',
     zoom: 1, panX: 0, panY: 0,
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY)
@@ -90,26 +93,11 @@ export function renderPeopleNetworkTab(container, opts = {}) {
       toResults: state.toResults, pathFrom: state.pathFrom,
       pathTo: state.pathTo, pathResult: state.pathResult,
       homonymTerm: state.homonymTerm, homonymGroup: state.homonymGroup,
+      homonymFilter: state.homonymFilter, homonymNames: state.homonymNames,
       zoom: state.zoom, panX: state.panX, panY: state.panY
     };
   }
   let destroyed = false;
-  let searchTimer = null;
-
-  async function search(term, slot) {
-    try {
-      const results = await searchNetworkPeople(term, 14);
-      if (destroyed) return;
-      if (slot === 'pessoa') state.results = results;
-      else if (slot === 'from') state.fromResults = results;
-      else state.toResults = results;
-      state.error = '';
-    } catch (err) {
-      state.error = String((err && err.message) || 'Não foi possível ler o módulo de pessoas.');
-      state.errorDetail = state.error;
-    }
-    if (!destroyed) render(true);
-  }
 
   async function openPerson(person) {
     state.selected = person;
@@ -147,7 +135,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
 
   async function runPath() {
     if (!state.pathFrom || !state.pathTo) return;
-    state.busy = true; state.error = ''; state.pathResult = null; render(true);
+    state.busy = true; state.error = ''; state.pathResult = null; render();
     try {
       state.pathResult = await findPeoplePath(state.pathFrom.id, state.pathTo.id);
     } catch (err) {
@@ -160,7 +148,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
   }
 
   async function runHomonyms(name) {
-    state.busy = true; state.error = ''; render(true);
+    state.busy = true; state.error = ''; render();
     try {
       state.homonymGroup = await getHomonymGroup(name);
     } catch (err) {
@@ -184,22 +172,26 @@ export function renderPeopleNetworkTab(container, opts = {}) {
     }
   }
 
-  function personPickerHtml(slot, term, results, selected, label) {
-    return `
-      <label class="ev-field"><span>${esc(label)}</span>
-        <input class="ev-input" data-pn-search="${slot}" value="${esc(term)}"
-          placeholder="Ex.: Paulo, Marcos, Maria, Tiago"></label>
-      ${selected ? `<p class="ev-muted" style="margin:0;">Escolhido: <strong>${esc(selected.label || selected.name)}</strong>
-        · ${esc(yearLabel(selected))}</p>` : ''}
-      ${results.length ? `<div class="ev-row">${results.map((p) => `
-        <button type="button" class="ev-chip${selected && selected.id === p.id ? ' is-active' : ''}"
-          data-pn-pick="${slot}:${p.id}">${esc(p.label)} · ${plural(p.verseCount, 'menção', 'menções')}${p.homonyms ? ` · ${plural(p.homonyms, 'homônimo', 'homônimos')}` : ''}</button>`).join('')}</div>` : ''}`;
+  function personRowHtml(person) {
+    const meta = [plural(person.verseCount, 'menção', 'menções')];
+    if (person.homonyms) meta.push(plural(person.homonyms, 'homônimo', 'homônimos'));
+    return `<span class="elp-name">${esc(person.label || person.name)}</span>
+      <span class="elp-meta">${esc(meta.join(' · '))}</span>`;
   }
 
-  function findInResults(slot, id) {
-    const list = slot === 'pessoa' ? state.results
-      : slot === 'from' ? state.fromResults : state.toResults;
-    return list.find((p) => p.id === id) || null;
+  // Pessoa se escolhe da lista da base (mais mencionadas primeiro,
+  // filtro tolerante a acento/caixa e a "também chamado") — nunca
+  // digitando o nome exato no escuro (Fabio, 20/12/2026).
+  function personPickerHtml(slot, term, results, selected, label) {
+    return entityListPickerHtml({
+      slot: `pn-${slot}`, label: `${label} (escolha da lista)`,
+      term, items: results,
+      selectedId: selected ? selected.id : null,
+      selectedLabel: selected
+        ? `${selected.label || selected.name} · ${yearLabel(selected)}` : '',
+      placeholder: 'Filtrar a lista — ex.: Paulo, Marcos, Maria',
+      renderItem: personRowHtml
+    });
   }
 
   function graphHtml(hood) {
@@ -281,7 +273,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
     if (!hood) {
       return renderStatusBox({
         kind: 'empty', title: 'Escolha uma pessoa',
-        message: 'Busque pelo nome (vale também chamado: "Marcos" acha João Marcos) e toque '
+        message: 'Escolha na lista dos controles (o filtro aceita também chamado: "Marcos" acha João Marcos) '
           + 'para ver família, eventos, lugares e quem aparece nos mesmos versículos.'
       });
     }
@@ -413,7 +405,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
     if (!group.length) {
       return renderStatusBox({
         kind: 'empty', title: 'Nenhuma pessoa com esse nome exato',
-        message: 'Confira a grafia na forma da base (ex.: Tiago, Maria, José, Judas) ou busque no modo Uma pessoa.'
+        message: 'Escolha outro nome na lista dos controles (Tiago, Maria, José, Judas…) ou veja o modo Uma pessoa.'
       });
     }
     return `
@@ -472,10 +464,15 @@ export function renderPeopleNetworkTab(container, opts = {}) {
             <button type="button" class="ev-chip${state.homonymTerm === name ? ' is-active' : ''}"
               data-pn-homonym="${name}">${name}</button>`).join('')}
         </div>
-        <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px;">
-          <label class="ev-field"><span>Outro nome</span>
-            <input class="ev-input" data-pn-homonym-input value="${esc(state.homonymTerm)}"></label>
-          <div><button type="button" class="ev-btn" data-pn-homonym-run="1">Separar homônimos</button></div>
+        <div style="margin-top:10px;">
+          ${entityListPickerHtml({
+            slot: 'pn-homonimos', label: 'Nome com homônimos (escolha da lista)',
+            term: state.homonymFilter, items: state.homonymNames,
+            selectedId: state.homonymTerm, selectedLabel: state.homonymTerm,
+            placeholder: 'Filtrar a lista — ex.: Tiago, Maria, José',
+            renderItem: (group) => `<span class="elp-name">${esc(group.name)}</span>
+              <span class="elp-meta">${plural(group.count, 'pessoa', 'pessoas')} · ${plural(group.mentions, 'menção', 'menções')}</span>`
+          })}
         </div>`;
     }
     return `${modeChips}
@@ -490,7 +487,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
       </div>`;
   }
 
-  function render(rebuildControls = false) {
+  function render() {
     if (destroyed) return;
     const prevScrollTop = captureEvScroll(container);
     const body = state.mode === 'caminho' ? pathBodyHtml()
@@ -507,22 +504,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
     restoreEvScroll(container, prevScrollTop);
     if (!opts.docked) bindControls(container);
     bindBody(container);
-    if (typeof opts.syncTopControls === 'function') {
-      // Sem reconstruir, o menu da 2.ª caixa fica dessincronizado do
-      // corpo (modo trocado não aparece, resultado da busca não surge).
-      const active = document.activeElement;
-      const searchSlot = active && active.getAttribute
-        ? active.getAttribute('data-pn-search') : null;
-      opts.syncTopControls({ rebuildDropdown: rebuildControls });
-      if (rebuildControls && searchSlot) {
-        const input = document.querySelector(`[data-pn-search="${searchSlot}"]`);
-        if (input) {
-          input.focus();
-          const end = input.value.length;
-          try { input.setSelectionRange(end, end); } catch (e) { /* foco basta */ }
-        }
-      }
-    }
+    if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
   }
 
   function bindControls(root) {
@@ -530,30 +512,49 @@ export function renderPeopleNetworkTab(container, opts = {}) {
       btn.addEventListener('click', () => {
         state.mode = btn.getAttribute('data-pn-mode') || 'pessoa';
         state.error = '';
-        render(true);
+        render();
         if (state.mode === 'homonimos' && !state.homonymGroup) runHomonyms(state.homonymTerm);
       });
     });
-    root.querySelectorAll('[data-pn-search]').forEach((input) => {
-      input.addEventListener('input', () => {
-        const slot = input.getAttribute('data-pn-search');
-        const term = input.value;
-        if (slot === 'pessoa') state.term = term;
-        else if (slot === 'from') state.fromTerm = term;
-        else state.toTerm = term;
-        window.clearTimeout(searchTimer);
-        searchTimer = window.setTimeout(() => search(term, slot), 350);
+    const pickerSlots = [
+      ['pessoa', () => state.results, (items) => { state.results = items; },
+        (term) => { state.term = term; },
+        () => (state.selected ? state.selected.id : null),
+        (person) => openPerson(person)],
+      ['from', () => state.fromResults, (items) => { state.fromResults = items; },
+        (term) => { state.fromTerm = term; },
+        () => (state.pathFrom ? state.pathFrom.id : null),
+        (person) => { state.pathFrom = person; state.pathResult = null; render(); }],
+      ['to', () => state.toResults, (items) => { state.toResults = items; },
+        (term) => { state.toTerm = term; },
+        () => (state.pathTo ? state.pathTo.id : null),
+        (person) => { state.pathTo = person; state.pathResult = null; render(); }]
+    ];
+    pickerSlots.forEach(([slot, getItems, setItems, setTerm, getSelectedId, onPick]) => {
+      bindEntityListPicker(root, {
+        slot: `pn-${slot}`,
+        search: (term) => searchNetworkPeople(term, 30),
+        onPick, onItems: setItems, onTerm: setTerm,
+        getItems, getSelectedId, renderItem: personRowHtml,
+        emptyText: 'Nenhuma pessoa com esse filtro. Apague o filtro para ver a lista toda.',
+        errorText: 'Não foi possível carregar a lista de pessoas. Confira se o módulo de pessoas está instalado.'
       });
     });
-    root.querySelectorAll('[data-pn-pick]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const [slot, idText] = String(btn.getAttribute('data-pn-pick') || '').split(':');
-        const person = findInResults(slot, Number(idText));
-        if (!person) return;
-        if (slot === 'pessoa') openPerson(person);
-        else if (slot === 'from') { state.pathFrom = person; state.pathResult = null; render(true); }
-        else { state.pathTo = person; state.pathResult = null; render(true); }
-      });
+    bindEntityListPicker(root, {
+      slot: 'pn-homonimos',
+      search: (term) => listHomonymNames(term, 30),
+      onPick: (group) => {
+        state.homonymTerm = group.name;
+        runHomonyms(group.name);
+      },
+      onItems: (items) => { state.homonymNames = items; },
+      onTerm: (term) => { state.homonymFilter = term; },
+      getItems: () => state.homonymNames,
+      getSelectedId: () => state.homonymTerm,
+      renderItem: (group) => `<span class="elp-name">${esc(group.name)}</span>
+        <span class="elp-meta">${plural(group.count, 'pessoa', 'pessoas')} · ${plural(group.mentions, 'menção', 'menções')}</span>`,
+      emptyText: 'Nenhum nome com homônimos nesse filtro. Apague o filtro para ver a lista toda.',
+      errorText: 'Não foi possível carregar a lista de nomes. Confira se o módulo de pessoas está instalado.'
     });
     root.querySelectorAll('[data-pn-recipe-person]').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -562,7 +563,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
         const results = await searchNetworkPeople(name, 14).catch(() => []);
         state.results = results;
         if (results[0]) openPerson(results[0]);
-        else render(true);
+        else render();
       });
     });
     root.querySelectorAll('[data-pn-recipe]').forEach((btn) => {
@@ -578,7 +579,7 @@ export function renderPeopleNetworkTab(container, opts = {}) {
         state.pathFrom = fromResults[0] || null;
         state.pathTo = toResults[0] || null;
         if (state.pathFrom && state.pathTo) runPath();
-        else render(true);
+        else render();
       });
     });
     root.querySelector('[data-pn-path]')?.addEventListener('click', runPath);
@@ -587,12 +588,6 @@ export function renderPeopleNetworkTab(container, opts = {}) {
         state.homonymTerm = btn.getAttribute('data-pn-homonym') || 'Tiago';
         runHomonyms(state.homonymTerm);
       });
-    });
-    root.querySelector('[data-pn-homonym-input]')?.addEventListener('input', (ev) => {
-      state.homonymTerm = ev.target.value;
-    });
-    root.querySelector('[data-pn-homonym-run]')?.addEventListener('click', () => {
-      runHomonyms(state.homonymTerm.trim() || 'Tiago');
     });
     bindComparisonBibleSelect(root, SCOPE_KEY, (path) => {
       state.comparisonPath = path;
@@ -716,5 +711,5 @@ export function renderPeopleNetworkTab(container, opts = {}) {
       state.errorDetail = state.error;
       render();
     });
-  return () => { savePreserved(); destroyed = true; window.clearTimeout(searchTimer); };
+  return () => { savePreserved(); destroyed = true; };
 }
