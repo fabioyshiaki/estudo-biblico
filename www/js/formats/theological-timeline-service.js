@@ -44,7 +44,7 @@ export const THEOLOGICAL_THEMES = Object.freeze([
 
 export function normalizeThemeKey(value) {
   return String(value || '')
-    .normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
