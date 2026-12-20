@@ -13,6 +13,7 @@
  */
 
 import { enhanceBibleReferences } from '../core/bible-refs.js';
+import { sanitizeHtmlAllowlist } from './word-editor/word-engine.js';
 import { store } from '../core/store.js';
 import {
   getTtsState,
@@ -1320,7 +1321,7 @@ export function mountLibraryReader({
       stageEl.innerHTML = `
         <div class="lib-epub-stage">
           <article class="lib-epub-article" id="lib-epub-article">
-            ${(ch && ch.html) || '<p>(Capítulo sem texto visível)</p>'}
+            ${sanitizeHtmlAllowlist((ch && ch.html) || '<p>(Capítulo sem texto visível)</p>')}
           </article>
         </div>
       `;
@@ -1362,7 +1363,7 @@ export function mountLibraryReader({
         <span>${escapeHtml((chData && chData.title) || `Capítulo ${chIdx + 1}`)} (${chIdx + 1}/${Math.max(1, epubChapterCount)})</span>
       </div>
       <article class="lib-epub-article">
-        ${(chData && chData.html) || '<p>(Capítulo sem texto visível)</p>'}
+        ${sanitizeHtmlAllowlist((chData && chData.html) || '<p>(Capítulo sem texto visível)</p>')}
       </article>
     `;
     bindEpubInternalLinks(sec);
