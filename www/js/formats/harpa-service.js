@@ -92,11 +92,100 @@ export async function loadHarpaIndice() {
   return indiceCache;
 }
 
+
+/* ------------------------------------------------------------------ */
+/* Coros: normalização dos blocos da letra                              */
+/* ------------------------------------------------------------------ */
+
+// No arquivo original do Fabio (HARPA_CRISTA_710.bok) o coro vem em
+// CAIXA ALTA depois da 1.ª estrofe (ou sem número, quando a letra é
+// corrida) e a assinatura do autor são iniciais no fim ("P.L.M.").
+// A geração do módulo assumiu "1.ª estrofe = 4 linhas, resto até a
+// 2.ª = coro", o que errou em três padrões (relato de Fabio,
+// 19/12/2026 21:25, hinos 333/345/338; varredura nos 640):
+//  - hino sem coro com assinatura sozinha no fim: a assinatura virou
+//    "Coro" (23 hinos);
+//  - coro sem estrofe 2 depois (falta ou fora de ordem no original,
+//    ex.: 338 vem 1, coro, 4, 3): o coro engoliu as estrofes
+//    numeradas seguintes (21 hinos);
+//  - 1.ª estrofe com menos de 4 linhas e coro em caixa alta: o coro
+//    foi engolido pela estrofe e o hino ficou sem coro (ex.: 49, 498).
+// A normalização abaixo corrige os blocos na leitura — vale mesmo
+// com o módulo antigo já no tablet — sem inventar nem reordenar
+// linhas: só reparte onde o original marca (número, caixa alta,
+// assinatura, marcador "Coro N").
+const HARPA_ASSINATURA_RE = /^([A-ZÀ-Ú]\.\s*){2,}[.,]?$/;
+const HARPA_ESTROFE_NUM_RE = /^\d+\s*[.)]/;
+const HARPA_CORO_MARCADOR_RE = /^coro\s*\d*\s*[:.-]?$/i;
+
+function harpaLinhaCaixaAlta(linha) {
+  const letras = String(linha || '').replace(/[^\p{L}]/gu, '');
+  if (letras.length < 4 || HARPA_ASSINATURA_RE.test(linha)) return false;
+  const altas = letras.replace(/[^\p{Lu}]/gu, '').length;
+  return altas / letras.length > 0.85;
+}
+
+export function normalizeHarpaBlocos(blocos) {
+  const entrada = Array.isArray(blocos) ? blocos : [];
+  const temCoro = entrada.some((b) => b && b.tipo === 'coro'
+    && !(b.linhas && b.linhas.length === 1 && HARPA_ASSINATURA_RE.test(b.linhas[0])));
+  const saida = [];
+  const empurrar = (tipo, linhas) => {
+    const limpas = (linhas || []).filter((l) => String(l || '').trim());
+    if (limpas.length) saida.push({ tipo, linhas: limpas });
+  };
+  entrada.forEach((bloco, idx) => {
+    const linhas = Array.isArray(bloco && bloco.linhas) ? bloco.linhas : [];
+    let tipo = (bloco && bloco.tipo) || 'estrofe';
+    // Assinatura sozinha nunca é coro nem estrofe.
+    if (linhas.length === 1 && HARPA_ASSINATURA_RE.test(linhas[0])) {
+      empurrar('assinatura', linhas);
+      return;
+    }
+    let atual = [];
+    let atualTipo = tipo;
+    const fechar = () => { empurrar(atualTipo, atual); atual = []; };
+    linhas.forEach((linha, i) => {
+      const texto = String(linha || '');
+      if (HARPA_CORO_MARCADOR_RE.test(texto.trim())) {
+        fechar();
+        atualTipo = 'coro';
+        return; // marcador "Coro 1" do original não é linha cantada
+      }
+      if (i > 0 && HARPA_ESTROFE_NUM_RE.test(texto.trim())) {
+        // Estrofe numerada dentro de outro bloco (coro que engoliu):
+        // ela volta a ser estrofe, na ordem do original.
+        fechar();
+        atualTipo = 'estrofe';
+      } else if (idx === 0 && !temCoro && atualTipo === 'estrofe'
+        && harpaLinhaCaixaAlta(texto)
+        && linhas.slice(i).every((l) => harpaLinhaCaixaAlta(l)
+          || HARPA_ASSINATURA_RE.test(String(l || '')))) {
+        // Coro em caixa alta engolido pela 1.ª estrofe curta.
+        fechar();
+        atualTipo = 'coro';
+      }
+      if (HARPA_ASSINATURA_RE.test(texto.trim()) && i === linhas.length - 1 && atual.length) {
+        fechar();
+        empurrar('assinatura', [texto]);
+        atualTipo = tipo;
+        return;
+      }
+      atual.push(texto);
+    });
+    fechar();
+  });
+  return saida;
+}
+
 export async function loadHarpaLetra(numero) {
   const n = Number(numero) || 0;
   const cachedLetra = lruGet(letraCache, n);
   if (cachedLetra !== undefined) return cachedLetra;
   const data = await loadEbAppJson(HARPA_EBAPP_ID, `letra-${pad3(n)}`);
+  if (data && Array.isArray(data.blocos)) {
+    data.blocos = normalizeHarpaBlocos(data.blocos);
+  }
   lruSet(letraCache, n, data, LETRA_CACHE_MAX);
   return data;
 }

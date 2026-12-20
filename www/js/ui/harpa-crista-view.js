@@ -135,6 +135,7 @@ function ensureHarpaStyles() {
     .harpa-letra .estrofe{margin:0 0 16px}
     .harpa-letra .coro{margin:0 0 16px;padding-left:14px;border-left:3px solid var(--accent)}
     .harpa-letra .coro-label{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin-bottom:4px}
+    .harpa-letra .assinatura{margin:0 0 16px;text-align:right;color:var(--text-muted);font-size:13px}
     .harpa-cifra{font-size:16px;line-height:1.6;overflow-x:auto}
     .harpa-cifra img{max-width:100%;height:auto}
     .harpa-cifra-full{margin:0 -16px}
@@ -505,7 +506,9 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
         <section class="harpa-card harpa-letra">
           ${blocos.map((b) => b.tipo === 'coro'
             ? `<div class="coro"><div class="coro-label">Coro</div>${b.linhas.map((l) => `<div>${esc(l)}</div>`).join('')}</div>`
-            : `<div class="estrofe">${b.linhas.map((l) => `<div>${esc(l)}</div>`).join('')}</div>`).join('')}
+            : b.tipo === 'assinatura'
+              ? `<div class="assinatura">${b.linhas.map((l) => esc(l)).join(' ')}</div>`
+              : `<div class="estrofe">${b.linhas.map((l) => `<div>${esc(l)}</div>`).join('')}</div>`).join('')}
         </section>
         <button type="button" class="harpa-btn" data-harpa-goto-score="1">Ver partitura</button>`;
       tabBody.querySelector('[data-harpa-goto-score]')?.addEventListener('click', () => {
