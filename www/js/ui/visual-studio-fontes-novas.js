@@ -888,6 +888,8 @@ const CP_TABELA_LABEL = {
   eventos: 'Eventos', fontes: 'Fontes', candidatos_sismicos: 'Candidatos sísmicos',
   visibilidade_eclipses: 'Visibilidade de eclipses', contagens_eclipses: 'Contagens de eclipses',
   registro_de_graus: 'Registro de graus', lugares_acrescentados: 'Lugares acrescentados',
+  visibilidades_eclipse: 'Visibilidade de eclipses', contagens_eclipse: 'Contagens de eclipses',
+  pontos_mapa: 'Pontos no mapa',
   livros: 'Livros', frases: 'Frases', manuscritos: 'Manuscritos', picos: 'Picos propostos', anos: 'Anos'
 };
 
