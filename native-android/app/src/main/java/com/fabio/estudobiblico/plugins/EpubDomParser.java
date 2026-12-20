@@ -105,7 +105,7 @@ final class EpubDomParser {
             }
         }
 
-        Document opfDoc = Jsoup.parse(opfXml, "", Parser.xmlParser());
+        Document opfDoc = parseXmlSafely(opfXml);
 
         book.title = firstNonEmptyText(opfDoc, "dc|title, title");
         if (book.title.isEmpty()) {
@@ -918,13 +918,34 @@ final class EpubDomParser {
         return inherited;
     }
 
+
+    // jsoup xmlParser sem teto de profundidade: XML forjado muito aninhado
+    // consome heap sem controle (CVE-2026-75140). Rejeita antes do parse.
+    private static Document parseXmlSafely(String xml) {
+        String safe = xml == null ? "" : xml;
+        int depth = 0;
+        for (int i = 0; i < safe.length(); i++) {
+            if (safe.charAt(i) != '<') continue;
+            if (safe.startsWith("<!--", i) || safe.startsWith("<![CDATA[", i) || safe.startsWith("<?", i) || safe.startsWith("<!", i)) continue;
+            if (safe.startsWith("</", i)) { depth = Math.max(0, depth - 1); continue; }
+            int end = safe.indexOf('>', i);
+            if (end < 0) break;
+            if (end > i && safe.charAt(end - 1) != '/') {
+                depth++;
+                if (depth > 200) throw new IllegalArgumentException("XML do EPUB aninhado demais.");
+            }
+            i = end;
+        }
+        return Jsoup.parse(safe, "", Parser.xmlParser());
+    }
+
     private static void parseNcxTitles(ZipFile zip, String ncxPath, Map<String, String> out) {
         try {
             ZipEntry ze = findZipEntryCaseInsensitive(zip, ncxPath);
             if (ze == null) return;
             String xml = readZipEntryUtf8(zip, ze, 1024 * 1024);
             String ncxDir = getParentDir(ncxPath);
-            Document doc = Jsoup.parse(xml, "", Parser.xmlParser());
+            Document doc = parseXmlSafely(xml);
             for (Element np : doc.select("navPoint")) {
                 Element lbl = np.selectFirst("> navLabel > text, navLabel > text");
                 Element content = np.selectFirst("> content, content");
@@ -988,7 +1009,7 @@ final class EpubDomParser {
             ZipEntry container = findZipEntryCaseInsensitive(zip, "META-INF/container.xml");
             if (container != null) {
                 String xml = readZipEntryUtf8(zip, container, 64 * 1024);
-                Document d = Jsoup.parse(xml, "", Parser.xmlParser());
+                Document d = parseXmlSafely(xml);
                 Element rf = d.selectFirst("rootfile[full-path]");
                 if (rf != null) {
                     String fp = decodeHref(rf.attr("full-path").trim());
