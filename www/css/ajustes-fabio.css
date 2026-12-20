@@ -2251,3 +2251,12 @@ html[data-theme] body #vs-body .vs-q-badge {
 html[data-theme] body #vs-body .vs-xray-genre-bar {
   height: 28px !important;
 }
+
+/* Lote 5: caixa de passagem embutida dos catálogos (Parábolas,
+   Milagres, Profecias) com botões a 30px e abas de referência a
+   28px; pílula contida do padrão é 36px. Só dentro do Estúdio. */
+html[data-theme] body #vs-body .app-ip-btn,
+html[data-theme] body #vs-body .app-ip-tab {
+  min-height: 36px !important;
+  font-size: 12.5px !important;
+}
