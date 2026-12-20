@@ -566,7 +566,7 @@ async function readAndOcrSourceFile(filePath, { onProgress = () => {}, onLog = n
 
     if (typeof onLog === 'function') {
       onLog(
-        `PDF detectado: ${totalPages.toLocaleString('pt-BR')} página(s) (${likelyScanned ? 'escaneado — OCR automático ativo' : 'camada de texto digital'}).`
+        `PDF detectado: ${totalPages.toLocaleString('pt-BR')} ${Number(totalPages)===1?'página':'páginas'} (${likelyScanned ? 'escaneado — OCR automático ativo' : 'camada de texto digital'}).`
       );
     }
 
@@ -1596,7 +1596,7 @@ export async function runAutonomousMySwordPipeline({
       stage: 'cleaning',
       pct: 34,
       message: 'Removendo cabeçalhos repetidos, números de página e notas de rodapé...',
-      detail: `${extracted.pages.length.toLocaleString('pt-BR')} página(s)/seção(ões) analisadas`
+      detail: `${extracted.pages.length.toLocaleString('pt-BR')} ${Number(extracted.pages.length)===1?'página':'páginas'}/seção(ões) analisadas`
     });
 
     const cleanedPages = cleanNoiseAcrossPages(extracted.pages, safeKind);
@@ -1677,7 +1677,7 @@ export async function runAutonomousMySwordPipeline({
     let aiChunksUsed = 0;
     let fallbackChunksUsed = 0;
 
-    logEvent(`Dividido em ${chunks.length.toLocaleString('pt-BR')} bloco(s) para estruturação autônoma.`);
+    logEvent(`Dividido em ${chunks.length.toLocaleString('pt-BR')} ${Number(chunks.length)===1?'bloco':'blocos'} para estruturação autônoma.`);
 
     for (let idx = 0; idx < chunks.length; idx++) {
       await bgTask.waitIfPaused(signal);
@@ -1694,7 +1694,7 @@ export async function runAutonomousMySwordPipeline({
         stage: 'extracting',
         pct: pctNow,
         message: `Estruturando bloco ${idx + 1} de ${chunks.length} (págs. ${pFirst}–${pLast})...`,
-        detail: `${collectedEntries.length.toLocaleString('pt-BR')} registro(s) extraído(s) • IA: ${aiChunksUsed} • Local: ${fallbackChunksUsed}`
+        detail: `${collectedEntries.length.toLocaleString('pt-BR')} ${Number(collectedEntries.length)===1?'registro':'registros'} extraído(s) • IA: ${aiChunksUsed} • Local: ${fallbackChunksUsed}`
       });
 
       const chunkText = chunkPages

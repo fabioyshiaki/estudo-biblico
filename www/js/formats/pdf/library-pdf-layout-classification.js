@@ -401,7 +401,7 @@ export function formatGroupedReasons(groups, {
     ? g.reason
     : formatGroupedReason(g, { maxSheets }));
   const extra = list.length - shown.length;
-  if (extra > 0) parts.push(`e mais ${extra} motivo(s) agrupado(s)`);
+  if (extra > 0) parts.push(`e mais ${extra} ${Number(extra)===1?'motivo':'motivos'} agrupado(s)`);
   return parts.join('; ');
 }
 
@@ -508,7 +508,7 @@ export function formatPreviousDeletionSummary(
     bits.push(
       'Atenção: não foi possível excluir a versão anterior, então ela ' +
       `continua no aparelho e pode aparecer duplicada: ${shown.join('; ')}` +
-      `${extra > 0 ? `; e mais ${extra} falha(s) de exclusão` : ''}. ` +
+      `${extra > 0 ? `; e mais ${extra} ${Number(extra)===1?'falha':'falhas'} de exclusão` : ''}. ` +
       'Nada foi escondido; exclua a antiga manualmente se ela não for mais necessária.');
   }
   return bits.join(' ');
@@ -704,13 +704,13 @@ function buildCorrectionReports(state) {
         : `${uncertainSpreadPages} em dúvida, mantida(s) inteira(s) sem cortar`);
     }
     headlines.push(
-      `restam ${remainingSpreadSheets} folha(s) dupla(s) sem separar` +
+      `restam ${remainingSpreadSheets} ${Number(remainingSpreadSheets)===1?'folha':'folhas'} dupla(s) sem separar` +
       (subsets.length ? ` (${subsets.join('; ')})` : ''));
   } else if (created && uncertainSpreadPages > 0) {
     // Dúvida sem dupla confirmada restante não vira "restam duplas":
     // o pendente é a dúvida, nomeada como dúvida.
     headlines.push(
-      `${uncertainSpreadPages} folha(s) em dúvida mantida(s) inteira(s), sem cortar`);
+      `${uncertainSpreadPages} ${Number(uncertainSpreadPages)===1?'folha':'folhas'} em dúvida mantida(s) inteira(s), sem cortar`);
   }
   if (created && missingTextLayer) {
     const without = pagesWithoutText !== null && pagesWithoutText > 0
@@ -718,12 +718,12 @@ function buildCorrectionReports(state) {
       : outputPages;
     headlines.push(
       'a saída ficou sem camada de texto' +
-      (without > 0 ? ` (${without} página(s) sem texto)` : '') +
+      (without > 0 ? ` (${without} ${Number(without)===1?'página':'páginas'} sem texto)` : '') +
       ' — etapa 3 (OCR local) pendente');
   } else if (created && pagesWithoutText !== null && pagesWithoutText > 0 &&
       (needsStage3 || !complete)) {
     headlines.push(
-      `${pagesWithoutText} página(s) ainda sem camada de texto` +
+      `${pagesWithoutText} ${Number(pagesWithoutText)===1?'página':'páginas'} ainda sem camada de texto` +
       ' — etapa 3 (OCR local) pendente');
   } else if (created && needsStage3) {
     headlines.push(
@@ -736,7 +736,7 @@ function buildCorrectionReports(state) {
   }
   if (created && failedPages > 0 &&
       (pagesWithoutText === null || failedPages < pagesWithoutText)) {
-    headlines.push(`${failedPages} página(s) falharam na leitura/OCR`);
+    headlines.push(`${failedPages} ${Number(failedPages)===1?'página':'páginas'} falharam na leitura/OCR`);
   }
   if (created && unconfirmedSpreads) {
     headlines.push(
@@ -769,26 +769,26 @@ function buildCorrectionReports(state) {
 
   const countsBits = [];
   if (originalPages > 0 && outputPages > 0) {
-    countsBits.push(`${originalPages} folha(s) de origem → ${outputPages} página(s) gerada(s)`);
+    countsBits.push(`${originalPages} ${Number(originalPages)===1?'folha':'folhas'} de origem → ${outputPages} ${Number(outputPages)===1?'página':'páginas'} gerada(s)`);
   } else if (outputPages > 0) {
-    countsBits.push(`${outputPages} página(s) gerada(s)`);
+    countsBits.push(`${outputPages} ${Number(outputPages)===1?'página':'páginas'} gerada(s)`);
   }
   if (separatedSheets !== null && separatedSheets !== undefined) {
-    countsBits.push(`${separatedSheets} folha(s) dupla(s) separada(s)`);
+    countsBits.push(`${separatedSheets} ${Number(separatedSheets)===1?'folha':'folhas'} dupla(s) separada(s)`);
   }
   if (remainingLandscapePages !== null &&
       remainingLandscapePages !== undefined && remainingLandscapePages > 0) {
-    countsBits.push(`${remainingLandscapePages} página(s) em paisagem na saída`);
+    countsBits.push(`${remainingLandscapePages} ${Number(remainingLandscapePages)===1?'página':'páginas'} em paisagem na saída`);
   }
   if (textLayerPages !== null && textLayerPages !== undefined) {
-    countsBits.push(`${textLayerPages} página(s) com camada de texto`);
+    countsBits.push(`${textLayerPages} ${Number(textLayerPages)===1?'página':'páginas'} com camada de texto`);
   }
   if (pagesOcred !== null && pagesOcred !== undefined && pagesOcred > 0) {
-    countsBits.push(`${pagesOcred} página(s) com OCR local`);
+    countsBits.push(`${pagesOcred} ${Number(pagesOcred)===1?'página':'páginas'} com OCR local`);
   }
   if (pagesWithoutText !== null && pagesWithoutText !== undefined &&
       pagesWithoutText > 0 && !missingTextLayer) {
-    countsBits.push(`${pagesWithoutText} página(s) sem texto`);
+    countsBits.push(`${pagesWithoutText} ${Number(pagesWithoutText)===1?'página':'páginas'} sem texto`);
   }
 
   const attemptsSummary = formatAttemptsSummary(attemptsUsed, attemptsReport);
@@ -853,7 +853,7 @@ function buildCorrectionReports(state) {
     noteReport = 'Última correção completa' +
       (countsBits.length ? ` (${countsBits.join(', ')})` : '') + '.';
     logHeadline = 'Completa — etapas 1 a 3' +
-      (outputPages > 0 ? ` (${outputPages} página(s) gerada(s))` : '');
+      (outputPages > 0 ? ` (${outputPages} ${Number(outputPages)===1?'página':'páginas'} gerada(s))` : '');
   } else {
     report = 'Correção parcial — o livro ainda não está pronto' +
       (countsBits.length ? ` (${countsBits.join(', ')})` : '') +
@@ -869,7 +869,7 @@ function buildCorrectionReports(state) {
       ` ${nextStep}${manualBit}.`;
     logHeadline = 'Parcial' +
       (originalPages > 0 && outputPages > 0
-        ? ` (${originalPages} folha(s) → ${outputPages} página(s))`
+        ? ` (${originalPages} ${Number(originalPages)===1?'folha':'folhas'} → ${outputPages} ${Number(outputPages)===1?'página':'páginas'})`
         : '') +
       (headlines.length ? ` — ${headlines[0]}` : '');
   }

@@ -1362,11 +1362,11 @@ export async function reviewCorrectedPdf(book, options = {}) {
     const pendencyBits = [];
     if (remainingLandscapePages > 0) {
       pendencyBits.push(
-        `restam ${remainingLandscapePages} folha(s) dupla(s) sem separar`);
+        `restam ${remainingLandscapePages} ${Number(remainingLandscapePages)===1?'folha':'folhas'} dupla(s) sem separar`);
     }
     if (pagesWithoutText > 0) {
       pendencyBits.push(
-        `${pagesWithoutText} página(s) ainda sem camada de texto ` +
+        `${pagesWithoutText} ${Number(pagesWithoutText)===1?'página':'páginas'} ainda sem camada de texto ` +
         '(etapa 3 pendente)');
     }
     const otherDefects = [
@@ -1412,17 +1412,17 @@ export async function reviewCorrectedPdf(book, options = {}) {
         (keptPreviousBetter
           ? '; a versão mantida já estava melhor e nada foi substituído'
           : '') + '.' +
-        (pages > 0 ? ` ${pages} página(s) conferida(s)` : '') +
+        (pages > 0 ? ` ${pages} ${Number(pages)===1?'página':'páginas'} conferida(s)` : '') +
         (textLayerPages !== null
           ? `, ${textLayerPages} com camada de texto.` : '.');
       shortMessage = `Revisor: corrigido aprovado${attemptsBit}.` + deletionBit;
       noteMessage = 'Revisado e aprovado página por página' +
-        (pages > 0 ? ` (${pages} página(s))` : '') + '.' +
+        (pages > 0 ? ` (${pages} ${Number(pages)===1?'página':'páginas'})` : '') + '.' +
         (previousDeletionFailures.length
           ? ' A versão anterior não pôde ser excluída e continua no aparelho (pode aparecer duplicada).'
           : '');
       logHeadline = 'Revisor: aprovado' +
-        (pages > 0 ? ` (${pages} página(s))` : '');
+        (pages > 0 ? ` (${pages} ${Number(pages)===1?'página':'páginas'})` : '');
     } else {
       message = 'Revisor: o corrigido ainda tem pendência para edição ' +
         `manual: ${pendency}.` +

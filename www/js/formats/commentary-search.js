@@ -1192,7 +1192,7 @@ export async function searchAcrossCommentaries(commentaries, rawQuery, rawOption
   if (errorCount > 0) {
     appLogger.warn(
       'CMT_SEARCH_ALL',
-      `${errorCount} de ${ordered.length} comentário(s) falharam ao buscar "${rawQuery}"`,
+      `${errorCount} de ${ordered.length} ${Number(ordered.length)===1?'comentário':'comentários'} falharam ao buscar "${rawQuery}"`,
       { firstError, options: opts }
     );
   }

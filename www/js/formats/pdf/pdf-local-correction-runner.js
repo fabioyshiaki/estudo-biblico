@@ -280,7 +280,7 @@ export async function startSpreadSeparatorBatch({
   jobState.errors = 0;
   jobState.needsLocalCount = 0;
   jobState.currentTitle = '';
-  jobState.statusMsg = `Etapas 1-2: separando ${queue.length} livro(s) com folha dupla confirmada...`;
+  jobState.statusMsg = `Etapas 1-2: separando ${queue.length} ${Number(queue.length)===1?'livro':'livros'} com folha dupla confirmada...`;
   notifyJobListeners();
 
   (async () => {
@@ -338,18 +338,18 @@ export async function startSpreadSeparatorBatch({
         bgTask.update({
           done: jobState.done,
           total: queue.length,
-          detail: `${created} completo(s) • ${partialBooks} parcial(is) • ${uncertainBooks} com dúvida • ${jobState.errors} erro(s)`
+          detail: `${created} ${Number(created)===1?'completo':'completos'} • ${partialBooks} parcial(is) • ${uncertainBooks} com dúvida • ${jobState.errors} ${Number(jobState.errors)===1?'erro':'erros'}`
         });
         notifyJobListeners();
       }
       if (bgTask.isStopped()) return;
-      const msg = `Etapas 1-2 concluídas: ${created}/${queue.length} livro(s) completo(s)` +
+      const msg = `Etapas 1-2 concluídas: ${created}/${queue.length} ${Number(queue.length)===1?'livro':'livros'} completo(s)` +
         (partialBooks ? `, ${partialBooks} parcial(is) — ainda não pronto(s), original visível, para correção local/manual` : '') +
         (uncertainBooks ? `, ${uncertainBooks} com folha duvidosa mantida inteira` : '') +
         (keptPrevious ? `, ${keptPrevious} com a versão anterior melhor mantida (nova pior descartada)` : '') +
         (replacedPrevious ? `, ${replacedPrevious} versão(ões) anterior(es) excluída(s)` : '') +
         (deletionFailures ? `, ${deletionFailures} versão(ões) anterior(es) NÃO excluída(s) — continuam no aparelho e podem aparecer duplicadas` : '') +
-        (jobState.errors ? `, ${jobState.errors} erro(s)` : '') + '.';
+        (jobState.errors ? `, ${jobState.errors} ${Number(jobState.errors)===1?'erro':'erros'}` : '') + '.';
       jobState.running = false;
       jobState.paused = false;
       jobState.currentTitle = '';
@@ -695,7 +695,7 @@ export async function startLocalCorrectionBatch({
   const bgTask = beginLocalCorrectionJob({
     title: 'Correção local em lote (sem IA)',
     total: queue.length,
-    detail: `Corrigindo ${queue.length} livro(s) no aparelho: duplas confirmadas + OCR local com camada invisível...`
+    detail: `Corrigindo ${queue.length} ${Number(queue.length)===1?'livro':'livros'} no aparelho: duplas confirmadas + OCR local com camada invisível...`
   });
   if (!bgTask) return false;
 
@@ -761,20 +761,20 @@ export async function startLocalCorrectionBatch({
         bgTask.update({
           done: jobState.done,
           total: queue.length,
-          detail: `${created} completo(s) • ${partialBooks} parcial(is) • ${manualEligible} elegível(is) ao manual • ${jobState.errors} erro(s)`
+          detail: `${created} ${Number(created)===1?'completo':'completos'} • ${partialBooks} parcial(is) • ${manualEligible} elegível(is) ao manual • ${jobState.errors} ${Number(jobState.errors)===1?'erro':'erros'}`
         });
         notifyJobListeners();
       }
 
       if (bgTask.isStopped()) return;
       finishLocalCorrectionJob(bgTask,
-        `Correção local em lote concluída: ${created}/${queue.length} livro(s) completo(s) no aparelho` +
+        `Correção local em lote concluída: ${created}/${queue.length} ${Number(queue.length)===1?'livro':'livros'} completo(s) no aparelho` +
         (partialBooks ? `, ${partialBooks} parcial(is) — ainda não pronto(s), original visível` : '') +
         (manualEligible ? `, ${manualEligible} elegível(is) à ferramenta manual` : '') +
         (keptPrevious ? `, ${keptPrevious} com a versão anterior melhor mantida (nova pior descartada)` : '') +
         (replacedPrevious ? `, ${replacedPrevious} versão(ões) anterior(es) excluída(s)` : '') +
         (deletionFailures ? `, ${deletionFailures} versão(ões) anterior(es) NÃO excluída(s) — continuam no aparelho e podem aparecer duplicadas` : '') +
-        (jobState.errors ? `, ${jobState.errors} erro(s)` : '') + '.');
+        (jobState.errors ? `, ${jobState.errors} ${Number(jobState.errors)===1?'erro':'erros'}` : '') + '.');
     } catch (err) {
       if (isLocalStoppedError(err) || (err && err.code === 'ABORTED')) {
         jobState.running = false;

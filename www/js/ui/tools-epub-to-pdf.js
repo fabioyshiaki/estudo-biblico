@@ -738,7 +738,7 @@ export function createToolsEpubToPdf({
                   <input type="text" class="tep-input" id="tep-inp-author" value="${escapeHtml(overrideAuthor)}" placeholder="Autor (opcional)" ${converting ? 'disabled' : ''} />
                   <input type="text" class="tep-input" id="tep-inp-pub" value="${escapeHtml(overridePublisher)}" placeholder="Editora / Nota de rodapé (opcional)" ${converting ? 'disabled' : ''} />
                   <div class="tep-stats-bar">
-                    <span class="tep-stat-chip">${inspectData.chapterCount} capítulo(s)</span>
+                    <span class="tep-stat-chip">${inspectData.chapterCount} ${Number(inspectData.chapterCount)===1?'capítulo':'capítulos'}</span>
                     <span class="tep-stat-chip">~${inspectData.estimatedPages} pág. est.</span>
                     <span class="tep-stat-chip">${(inspectData.totalWords || 0).toLocaleString('pt-BR')} palavras</span>
                     <span class="tep-stat-chip">${formatBytes(inspectData.sizeBytes)}</span>

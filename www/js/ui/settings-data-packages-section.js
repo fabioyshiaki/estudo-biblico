@@ -231,12 +231,12 @@ export function createDataPackagesSection({ onToast, getOpenGroup, onToggleGroup
     const loading = installed === null;
     const installedSummary = loading
       ? 'verificando…'
-      : `${installedPkgs.length.toLocaleString('pt-BR')} pacote(s)`;
+      : `${installedPkgs.length.toLocaleString('pt-BR')} ${Number(installedPkgs.length)===1?'pacote':'pacotes'}`;
     const availableSummary = loading
       ? 'verificando…'
       : availablePkgs.length === 1
         ? `1 · ${String(availablePkgs[0].title || '').split('(')[0].trim()} ${formatBytesPt(availablePkgs[0].sizeBytes || 0)}`
-        : `${availablePkgs.length.toLocaleString('pt-BR')} pacote(s)`;
+        : `${availablePkgs.length.toLocaleString('pt-BR')} ${Number(availablePkgs.length)===1?'pacote':'pacotes'}`;
     const emptyHtml = (text) => `<p class="row-sub" style="padding:4px 0 10px;">${text}</p>`;
     rootEl.innerHTML = `
       ${lastError ? `<p class="row-sub" style="margin:0 0 10px;color:var(--danger,#b42318);">${escapeHtml(lastError)}</p>` : ''}

@@ -427,15 +427,15 @@ function buildMovedToastSummary(res) {
   const parts = [];
   if (moved > 0) parts.push(`${moved} item(ns) organizado(s) de EstudoBiblico/Download`);
   if (repos.length > 0) parts.push(`Texto Original: ${repos.join(', ')}`);
-  if (deleted > 0) parts.push(`${deleted} sobra(s) removida(s) automaticamente`);
+  if (deleted > 0) parts.push(`${deleted} ${Number(deleted)===1?'sobra':'sobras'} removida(s) automaticamente`);
   // Sucesso só com contagem real do registro (18/12/2026): nada de
   // "módulos atualizados" com 0 .ebapp registrados.
   const appsRegistered = Number(res.applicationsRegistered) || 0;
-  if (appsRegistered > 0) parts.push(`${appsRegistered} módulo(s) de Aplicações registrado(s)`);
+  if (appsRegistered > 0) parts.push(`${appsRegistered} ${Number(appsRegistered)===1?'módulo':'módulos'} de Aplicações registrado(s)`);
   else if (res.sourcesUpdated) parts.push('fontes de módulos atualizadas');
   if (res.applicationsRejected) parts.push(`não registrado(s): ${res.applicationsRejected}`);
   const orgErrors = Array.isArray(res.organizeErrors) ? res.organizeErrors : [];
-  if (orgErrors.length) parts.push(`${orgErrors.length} falha(s) ao organizar: ${orgErrors[0]}`);
+  if (orgErrors.length) parts.push(`${orgErrors.length} ${Number(orgErrors.length)===1?'falha':'falhas'} ao organizar: ${orgErrors[0]}`);
   if (res.maculaUpdated) parts.push('base do Texto Original vinculada');
   if (res.peopleUpdated) parts.push('banco de Pessoas vinculado');
   return parts.join(' • ');
@@ -664,7 +664,7 @@ export function openDownloadInboxModal({
     aiErrorText = '';
     aiSummaryText = '';
     const estReqs = Math.max(1, Math.ceil(groups.length / MAX_GROUPS_PER_AI_REQUEST));
-    aiProgressText = `Enviando ${groups.length} grupo(s) em ${estReqs} requisição(ões) para a IA...`;
+    aiProgressText = `Enviando ${groups.length} ${Number(groups.length)===1?'grupo':'grupos'} em ${estReqs} requisição(ões) para a IA...`;
     aiAbort = new AbortController();
     render();
 
@@ -698,7 +698,7 @@ export function openDownloadInboxModal({
       }
 
       aiSummaryText =
-        `IA (${res.modelId || 'Gemini'}) analisou ${res.counts.totalFiles} arquivo(s) em ${res.requestsUsed} requisição(ões): ` +
+        `IA (${res.modelId || 'Gemini'}) analisou ${res.counts.totalFiles} ${Number(res.counts.totalFiles)===1?'arquivo':'arquivos'} em ${res.requestsUsed} requisição(ões): ` +
         `${res.counts.move} para mover • ${res.counts.delete} para excluir • ${res.counts.keep} para manter. ` +
         `Revise se desejar e toque em "Aplicar decisões".`;
       eventBus.emit(EVENTS.TOAST, `IA concluiu em ${res.requestsUsed} requisição(ões).`);
@@ -734,7 +734,7 @@ export function openDownloadInboxModal({
         const slice = actions.slice(i * NATIVE_BATCH_CHUNK_SIZE, (i + 1) * NATIVE_BATCH_CHUNK_SIZE);
         batchProgressText = totalChunks > 1
           ? `Aplicando lote ${i + 1}/${totalChunks} (${slice.length} arquivos)...`
-          : `Aplicando ${slice.length} arquivo(s) no armazenamento...`;
+          : `Aplicando ${slice.length} ${Number(slice.length)===1?'arquivo':'arquivos'} no armazenamento...`;
         render();
 
         const res = await nativeBridge.applyDownloadInboxBatch(slice);
@@ -828,9 +828,9 @@ export function openDownloadInboxModal({
       if (destroyed) return;
 
       const parts = [];
-      if (summary.movedCount > 0) parts.push(`${summary.movedCount} movido(s)`);
-      if (summary.deletedCount > 0) parts.push(`${summary.deletedCount} excluído(s)`);
-      if (summary.failedCount > 0) parts.push(`${summary.failedCount} falha(s)`);
+      if (summary.movedCount > 0) parts.push(`${summary.movedCount} ${Number(summary.movedCount)===1?'movido':'movidos'}`);
+      if (summary.deletedCount > 0) parts.push(`${summary.deletedCount} ${Number(summary.deletedCount)===1?'excluído':'excluídos'}`);
+      if (summary.failedCount > 0) parts.push(`${summary.failedCount} ${Number(summary.failedCount)===1?'falha':'falhas'}`);
       eventBus.emit(EVENTS.TOAST, `Lote concluído: ${parts.join(' • ') || 'sem alterações'}.`);
 
       batchBusy = false;
@@ -888,8 +888,8 @@ export function openDownloadInboxModal({
 
     batchBusy = true;
     batchProgressText = dec.action === 'delete'
-      ? `Excluindo ${grp.count} arquivo(s)...`
-      : `Movendo ${grp.count} arquivo(s)...`;
+      ? `Excluindo ${grp.count} ${Number(grp.count)===1?'arquivo':'arquivos'}...`
+      : `Movendo ${grp.count} ${Number(grp.count)===1?'arquivo':'arquivos'}...`;
     render();
 
     try {
@@ -903,8 +903,8 @@ export function openDownloadInboxModal({
       decisionByGroupId.delete(groupId);
 
       const actionLbl = dec.action === 'delete'
-        ? `${summary.deletedCount} excluído(s)`
-        : `${summary.movedCount} movido(s)`;
+        ? `${summary.deletedCount} ${Number(summary.deletedCount)===1?'excluído':'excluídos'}`
+        : `${summary.movedCount} ${Number(summary.movedCount)===1?'movido':'movidos'}`;
       eventBus.emit(EVENTS.TOAST, `Grupo aplicado: ${actionLbl}.`);
       loadClearBibleStatus();
 
@@ -1003,7 +1003,7 @@ export function openDownloadInboxModal({
     const isLocked = aiBusy || batchBusy || loadingScan;
 
     const titleText = totalUnrec > 0
-      ? `Download: ${totalUnrec} arquivo(s) em ${groups.length} grupo(s)`
+      ? `Download: ${totalUnrec} ${Number(totalUnrec)===1?'arquivo':'arquivos'} em ${groups.length} ${Number(groups.length)===1?'grupo':'grupos'}`
       : 'Pasta EstudoBiblico/Download organizada';
 
     const applyAllLabel = armedApplyAll
@@ -1026,7 +1026,7 @@ export function openDownloadInboxModal({
               <strong>Organização automática concluída:</strong>
               <div>
                 ${moved.length > 0 ? `${Number(currentResult.movedCount) || moved.length} item(ns) movido(s) automaticamente.` : ''}
-                ${deletedAutoCount > 0 ? ` ${deletedAutoCount} sobra(s) de repositório/build removida(s) automaticamente.` : ''}
+                ${deletedAutoCount > 0 ? ` ${deletedAutoCount} ${Number(deletedAutoCount)===1?'sobra':'sobras'} de repositório/build removida(s) automaticamente.` : ''}
               </div>
               ${moved.length > 0 ? `
                 <details>
@@ -1046,7 +1046,7 @@ export function openDownloadInboxModal({
               <div style="min-width:0;flex:1 1 260px;">
                 <div style="font-size:13.2px;font-weight:800;color:var(--accent);">Classificação automática em lote com IA Gemini</div>
                 <div style="font-size:12px;color:var(--text-muted);">
-                  Os ${totalUnrec} arquivo(s) foram agrupados em <strong>${groups.length} grupo(s)</strong> por pasta e extensão — a IA analisa tudo de uma vez em apenas <strong>${estReqs} requisição(ões)</strong>.
+                  Os ${totalUnrec} ${Number(totalUnrec)===1?'arquivo':'arquivos'} foram agrupados em <strong>${groups.length} ${Number(groups.length)===1?'grupo':'grupos'}</strong> por pasta e extensão — a IA analisa tudo de uma vez em apenas <strong>${estReqs} requisição(ões)</strong>.
                 </div>
               </div>
               <div class="ibox-seg-row">
@@ -1062,7 +1062,7 @@ export function openDownloadInboxModal({
             ${aiErrorText ? `<div class="ibox-banner ibox-banner--warn" style="color:#b91c1c;font-weight:700;">${escapeHtml(aiErrorText)}</div>` : ''}
             ${currentResult.unrecognizedTruncated ? `
               <div class="ibox-banner ibox-banner--warn">
-                Exibindo os primeiros ${currentResult.unrecognized.length} de ${totalUnrec} arquivo(s). Ao aplicar este lote, o aplicativo carregará automaticamente os restantes.
+                Exibindo os primeiros ${currentResult.unrecognized.length} de ${totalUnrec} ${Number(totalUnrec)===1?'arquivo':'arquivos'}. Ao aplicar este lote, o aplicativo carregará automaticamente os restantes.
               </div>
             ` : ''}
 

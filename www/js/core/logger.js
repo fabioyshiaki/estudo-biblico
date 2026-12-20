@@ -551,7 +551,7 @@ export const appLogger = {
     if (lastDiagnosticResult) {
       lines.push(
         `Última verificação: ${lastDiagnosticResult.passedChecks}/${lastDiagnosticResult.totalChecks} módulos OK ` +
-        `(${lastDiagnosticResult.removedCount} erro(s) resolvido(s) limpo(s))`
+        `(${lastDiagnosticResult.removedCount} ${Number(lastDiagnosticResult.removedCount)===1?'erro':'erros'} resolvido(s) limpo(s))`
       );
     }
 

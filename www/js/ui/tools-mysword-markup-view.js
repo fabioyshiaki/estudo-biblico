@@ -514,7 +514,7 @@ export function mountMySwordMarkupEditor({
       });
       scheduleAutoSave();
       render();
-      onToast(`${changed} bloco(s) marcados nesta página.`);
+      onToast(`${changed} ${Number(changed)===1?'bloco':'blocos'} marcados nesta página.`);
     });
 
     containerEl.querySelector('#tmsb-mk-auto-page')?.addEventListener('click', () => {

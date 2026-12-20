@@ -466,7 +466,7 @@ export function createPeopleFamilyView(host) {
       return `
         <section class="pt-section-card">
           <div class="pt-section-head">
-            <span class="pt-section-label">Falas na Bíblia (${Number(spkCtx.totalQuotes).toLocaleString('pt-BR')}${spkCtx.booksCount > 0 ? ` em ${spkCtx.booksCount} livro(s)` : ''})</span>
+            <span class="pt-section-label">Falas na Bíblia (${Number(spkCtx.totalQuotes).toLocaleString('pt-BR')}${spkCtx.booksCount > 0 ? ` em ${spkCtx.booksCount} ${Number(spkCtx.booksCount)===1?'livro':'livros'}` : ''})</span>
             ${spkCtx.primaryKindLabelPt ? `<span class="pt-meta-badge" style="background:var(--bg-app);color:var(--text-muted);">${escapeHtml(spkCtx.primaryKindLabelPt)}</span>` : ''}
           </div>
           ${spkCtx.bookCounts && spkCtx.bookCounts.length > 1 ? `

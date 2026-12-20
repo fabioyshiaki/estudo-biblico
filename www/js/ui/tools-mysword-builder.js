@@ -1027,7 +1027,7 @@ export function createToolsMySwordBuilder({
     project.introduction = compiled.introHtml || '';
     project.entries = compiled.entries;
 
-    notify(`Compilando ${compiled.entries.length.toLocaleString('pt-BR')} registro(s) pelas marcações...`);
+    notify(`Compilando ${compiled.entries.length.toLocaleString('pt-BR')} ${Number(compiled.entries.length)===1?'registro':'registros'} pelas marcações...`);
     const saveRes = await nativeBridge.msbSaveProject(project).catch(() => null);
     if (saveRes && saveRes.id) {
       project.id = saveRes.id;
@@ -1049,9 +1049,9 @@ export function createToolsMySwordBuilder({
     refreshProjectsList();
 
     const warnNote = compiled.warnings && compiled.warnings.length
-      ? ` (${compiled.warnings.length} aviso(s))`
+      ? ` (${compiled.warnings.length} ${Number(compiled.warnings.length)===1?'aviso':'avisos'})`
       : '';
-    notify(`Módulo pronto para teste: ${compiled.entries.length.toLocaleString('pt-BR')} registro(s)${warnNote}.`);
+    notify(`Módulo pronto para teste: ${compiled.entries.length.toLocaleString('pt-BR')} ${Number(compiled.entries.length)===1?'registro':'registros'}${warnNote}.`);
     activeStep = 'test';
     emitTopbarChange();
     render();
@@ -1468,7 +1468,7 @@ export function createToolsMySwordBuilder({
                   <div class="tmsb-row">
                     <div class="tmsb-row-main" data-tmsb-open-mk="${escapeHtml(s.id)}">
                       <div class="tmsb-row-title">${escapeHtml(s.title)}</div>
-                      <div class="tmsb-row-sub">${kindLbl} • Pág. ${s.currentPage}/${s.totalPages} • ${s.markedCount.toLocaleString('pt-BR')} marcado(s) • ${formatDateBr(s.updatedAt)}</div>
+                      <div class="tmsb-row-sub">${kindLbl} • Pág. ${s.currentPage}/${s.totalPages} • ${s.markedCount.toLocaleString('pt-BR')} ${Number(s.markedCount)===1?'marcado':'marcados'} • ${formatDateBr(s.updatedAt)}</div>
                     </div>
                     <div style="display:flex;gap:6px;flex-shrink:0;">
                       <button type="button" class="tmsb-btn tmsb-btn--sm tmsb-btn--primary" data-tmsb-open-mk="${escapeHtml(s.id)}">Continuar</button>
@@ -1484,7 +1484,7 @@ export function createToolsMySwordBuilder({
         <section class="tmsb-card">
           <div class="tmsb-card-head">
             <h3 class="tmsb-title">${renderUiIcon('library', { size: 15 })}<span>Módulos Criados / Rascunhos Salvos</span></h3>
-            <span class="tmsb-muted">${loadingProjects ? 'Carregando...' : `${projectsList.length} salvo(s)`}</span>
+            <span class="tmsb-muted">${loadingProjects ? 'Carregando...' : `${projectsList.length} ${Number(projectsList.length)===1?'salvo':'salvos'}`}</span>
           </div>
           ${projectsList.length ? `
             <div class="tmsb-list">

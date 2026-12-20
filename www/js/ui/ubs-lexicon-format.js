@@ -91,7 +91,7 @@ function sentidoHtml(meaning, idx, escapeHtml) {
         <div style="${SMALL_MUTED}">${idx + 1}.${cabecalho ? ` ${escapeHtml(cabecalho)}` : ''}</div>
         ${corpo || `<div style="${MUTED}">Sentido sem definição em português neste módulo.</div>`}
         ${colocacoes.length ? `<div style="${SMALL_MUTED}margin-top:3px;">Expressões: ${escapeHtml(colocacoes.join(' · '))}</div>` : ''}
-        ${refs.length ? `<div style="${SMALL_MUTED}margin-top:3px;">${refs.length} ocorrência(s) em ${refsUnicas.length} referência(s): ${escapeHtml(refsUnicas.join(', '))}</div>` : ''}
+        ${refs.length ? `<div style="${SMALL_MUTED}margin-top:3px;">${refs.length} ${Number(refs.length)===1?'ocorrência':'ocorrências'} em ${refsUnicas.length} ${Number(refsUnicas.length)===1?'referência':'referências'}: ${escapeHtml(refsUnicas.join(', '))}</div>` : ''}
       </div>`;
 }
 

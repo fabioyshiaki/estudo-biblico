@@ -580,9 +580,9 @@ export async function startOfflinePdfAuditScan({
             needs_local: 'Correção local'
           };
           const tags = [labelMap[st] || st];
-          if (cls.rotatedSpreadPagesCount > 0) tags.push(`Etapa 1: ${cls.rotatedSpreadPagesCount} folha(s) dupla(s) girada(s)`);
-          if (cls.normalSpreadPagesCount > 0) tags.push(`Etapa 2: ${cls.normalSpreadPagesCount} folha(s) dupla(s) deitada(s)`);
-          if (cls.uncertainSpreadPagesCount > 0) tags.push(`${cls.uncertainSpreadPagesCount} folha(s) duvidosa(s) sem cortar`);
+          if (cls.rotatedSpreadPagesCount > 0) tags.push(`Etapa 1: ${cls.rotatedSpreadPagesCount} ${Number(cls.rotatedSpreadPagesCount)===1?'folha':'folhas'} dupla(s) girada(s)`);
+          if (cls.normalSpreadPagesCount > 0) tags.push(`Etapa 2: ${cls.normalSpreadPagesCount} ${Number(cls.normalSpreadPagesCount)===1?'folha':'folhas'} dupla(s) deitada(s)`);
+          if (cls.uncertainSpreadPagesCount > 0) tags.push(`${cls.uncertainSpreadPagesCount} ${Number(cls.uncertainSpreadPagesCount)===1?'folha':'folhas'} duvidosa(s) sem cortar`);
           if (cls.singleVerticalPagesCount > 0) tags.push(`${cls.singleVerticalPagesCount} pág. simples vertical(is) sem virar`);
           if (cls.partialCorrection) tags.push('correção parcial anterior — ainda não está pronto');
           if (cls.missingTextLayer) tags.push('sem camada de texto (etapa 3 pendente)');
@@ -629,13 +629,13 @@ export async function startOfflinePdfAuditScan({
         bgTask.update({
           done: jobState.done,
           total: queue.length,
-          detail: `${jobState.ok} analisado(s) • ${foundVertical} etapa 1 • ${foundSpreads} etapa 2 • ${jobState.needsLocalCount} p/ correção local`
+          detail: `${jobState.ok} ${Number(jobState.ok)===1?'analisado':'analisados'} • ${foundVertical} etapa 1 • ${foundSpreads} etapa 2 • ${jobState.needsLocalCount} p/ correção local`
         });
         notifyJobListeners();
       }
 
       if (!bgTask.isStopped()) {
-        const msg = `Etapas 1-3 concluídas: ${jobState.ok} PDF(s), ${foundVertical} com folha dupla girada, ${foundSpreads} com páginas duplas, ${jobState.needsLocalCount} p/ correção local.`;
+        const msg = `Etapas 1-3 concluídas: ${jobState.ok} ${Number(jobState.ok)===1?'PDF':'PDFs'}, ${foundVertical} com folha dupla girada, ${foundSpreads} com páginas duplas, ${jobState.needsLocalCount} p/ correção local.`;
         jobState.running = false;
         jobState.paused = false;
         jobState.currentTitle = '';

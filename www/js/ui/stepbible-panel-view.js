@@ -447,7 +447,7 @@ export function createStepBiblePanelController({
     const bnd = state.bundle;
     if (bnd && bnd.available) {
       const langPart = bnd.testament === 'OT' ? 'AT Hebraico/Aramaico • TAHOT' : 'NT Grego • TAGNT';
-      const countPart = bnd.tokens && bnd.tokens.length ? ` • ${bnd.tokens.length} unidade(s)` : '';
+      const countPart = bnd.tokens && bnd.tokens.length ? ` • ${bnd.tokens.length} ${Number(bnd.tokens.length)===1?'unidade':'unidades'}` : '';
       return `Tyndale House • ${langPart}${countPart}`;
     }
     return 'Tyndale House • STEPBible-Data (TAHOT/TAGNT/TBESH/TBESG/TIPNR)';
@@ -876,7 +876,7 @@ export function createStepBiblePanelController({
                         ${pn.strong ? `<code style="font-size:11px;">${escapeHtml(pn.strong)}</code>` : ''}
                         ${showingPt ? '<span class="mac-step-badge mac-step-badge--lang">PT-BR</span>' : ''}
                       </div>
-                      <span style="font-size:11.2px;color:var(--text-muted);font-weight:700;">${formatIntPt(pn.refsCount)} ref(s)</span>
+                      <span style="font-size:11.2px;color:var(--text-muted);font-weight:700;">${formatIntPt(pn.refsCount)} ${Number(formatIntPt(pn.refsCount))===1?'ref':'refs'}</span>
                     </div>
                     <div style="font-size:11.4px;color:var(--text-muted);">
                       ID único: <code>${escapeHtml(pn.uniqueName)}</code>${pn.firstRef ? ` • 1.ª menção: ${firstRefHtml}` : ''}

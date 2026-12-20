@@ -1394,7 +1394,7 @@ export function createMapRoutesController({
       <div class="mrp-storage-summary">
         <div>
           <strong>Armazenamento local salvo:</strong> ${escapeHtml(offlineStatus.formattedTotal)}
-          ${offlineStatus.cachedMediaCount > 0 ? ` • ${offlineStatus.cachedMediaCount} foto(s) (${escapeHtml(offlineStatus.cachedMediaFormatted)})` : ''}
+          ${offlineStatus.cachedMediaCount > 0 ? ` • ${offlineStatus.cachedMediaCount} ${Number(offlineStatus.cachedMediaCount)===1?'foto':'fotos'} (${escapeHtml(offlineStatus.cachedMediaFormatted)})` : ''}
         </div>
         ${offlineStatus.totalBytes > 0
           ? '<button type="button" class="mrp-btn-danger-sm" id="mrp-clear-all-offline">Limpar tudo</button>'

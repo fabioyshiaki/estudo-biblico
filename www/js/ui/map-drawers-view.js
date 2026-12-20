@@ -914,7 +914,7 @@ export function createMapDrawersView(host) {
         ${host.googleActive ? '<strong>No Google a camada fica ligada, mas só aparece ao voltar a uma camada Leaflet.</strong>' : ''}
         ${roadsStatus.loading ? 'Carregando segmentos da área visível…'
           : roadsStatus.error ? `<strong>${escapeHtml(roadsStatus.error)}</strong>`
-          : `${roadsStatus.count} segmento(s) desenhado(s) na área visível${roadsStatus.truncated
+          : `${roadsStatus.count} ${Number(roadsStatus.count)===1?'segmento':'segmentos'} desenhado(s) na área visível${roadsStatus.truncated
               ? ` — <strong>limite de ${roadsStatus.limit} segmentos atingido: aproxime o mapa para ver o restante da área</strong>`
               : ''}. Ao mover ou ampliar o mapa, a camada recarrega a nova área.`}
         </div>

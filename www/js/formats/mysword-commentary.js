@@ -1571,7 +1571,7 @@ export async function findCommentariesForPassage(commentaries, book, chapter, ve
   if (errorCount > 0) {
     appLogger.warn(
       'CMT_FILTER',
-      `${errorCount} de ${prioritized.length} comentário(s) falharam ao verificar ${formatReference(p.book, p.chapter, p.verse)}`,
+      `${errorCount} de ${prioritized.length} ${Number(prioritized.length)===1?'comentário':'comentários'} falharam ao verificar ${formatReference(p.book, p.chapter, p.verse)}`,
       { firstError }
     );
   }

@@ -254,7 +254,7 @@ export function createOpenTextPanelController({
     const bnd = state.bundle;
     const clCnt = bnd && Array.isArray(bnd.clauses) ? bnd.clauses.length : 0;
     const tokCnt = bnd && Array.isArray(bnd.tokens) ? bnd.tokens.length : 0;
-    return `OpenText.org • SFL NT${clCnt ? ` • ${clCnt} oração(ões)` : ''}${tokCnt ? ` • ${tokCnt} token(s)` : ''}`;
+    return `OpenText.org • SFL NT${clCnt ? ` • ${clCnt} oração(ões)` : ''}${tokCnt ? ` • ${tokCnt} ${Number(tokCnt)===1?'token':'tokens'}` : ''}`;
   }
 
   function getActiveRefLabel() {

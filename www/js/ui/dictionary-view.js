@@ -1479,7 +1479,7 @@ async function openWikipediaTermsModal(active) {
     }
 
     if (metaEl) {
-      metaEl.textContent = `${recents.length} artigo(s) recente(s) • ou digite para pesquisar`;
+      metaEl.textContent = `${recents.length} ${Number(recents.length)===1?'artigo':'artigos'} recente(s) • ou digite para pesquisar`;
     }
     resultsBox.innerHTML = '';
     const frag = document.createDocumentFragment();
@@ -1536,7 +1536,7 @@ async function openWikipediaTermsModal(active) {
       }
 
       if (metaEl) {
-        metaEl.textContent = `${totalCount.toLocaleString('pt-BR')} resultado(s) na Wikipédia para "${q}"`;
+        metaEl.textContent = `${totalCount.toLocaleString('pt-BR')} ${Number(totalCount)===1?'resultado':'resultados'} na Wikipédia para "${q}"`;
       }
 
       const frag = document.createDocumentFragment();
@@ -1775,9 +1775,9 @@ export async function openActiveDictionaryTerms() {
       ? totalCount.toLocaleString('pt-BR')
       : String(loadedCount);
     if (filterQuery) {
-      metaEl.textContent = `${totalLbl} resultado(s) para "${filterQuery}"`;
+      metaEl.textContent = `${totalLbl} ${Number(totalLbl)===1?'resultado':'resultados'} para "${filterQuery}"`;
     } else {
-      metaEl.textContent = `${totalLbl} termo(s) • role para cima ou para baixo`;
+      metaEl.textContent = `${totalLbl} ${Number(totalLbl)===1?'termo':'termos'} • role para cima ou para baixo`;
     }
   }
 

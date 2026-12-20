@@ -1351,7 +1351,7 @@ export function openUnifiedSearchModal({
       const rem = filtered.length - renderedCount;
       wrap.innerHTML = buildAutoLoadSentinelHtml({
         id: 'ms-btn-more',
-        text: `Carregando mais (${rem} restante(s))...`
+        text: `Carregando mais (${rem} ${Number(rem)===1?'restante':'restantes'})...`
       });
       const scrollEl = document.getElementById('ms-results-scroll');
       bindAutoLoadSentinel(wrap, '#ms-btn-more', () => {
@@ -1793,7 +1793,7 @@ export function openUnifiedSearchModal({
             concurrency: 4,
             signal: controller.signal,
             onProgress: (done, total, found) => {
-              setProgress(`Pesquisando "${clean}" (${done}/${total} Bíblias • ${found} versículo(s))...`);
+              setProgress(`Pesquisando "${clean}" (${done}/${total} Bíblias • ${found} ${Number(found)===1?'versículo':'versículos'})...`);
             }
           });
         } else {
@@ -1804,7 +1804,7 @@ export function openUnifiedSearchModal({
             signal: controller.signal,
             onProgress: (done, total, found) => {
               const pct = Math.round((done / Math.max(1, total)) * 100);
-              setProgress(`Pesquisando "${clean}" em ${chosenLabel} (${pct}% • ${found} versículo(s))...`);
+              setProgress(`Pesquisando "${clean}" em ${chosenLabel} (${pct}% • ${found} ${Number(found)===1?'versículo':'versículos'})...`);
             }
           });
         }
@@ -1819,7 +1819,7 @@ export function openUnifiedSearchModal({
             concurrency: 4,
             signal: controller.signal,
             onProgress: (done, total, found) => {
-              setProgress(`Pesquisando "${clean}" (${done}/${total} Comentários • ${found} bloco(s))...`);
+              setProgress(`Pesquisando "${clean}" (${done}/${total} Comentários • ${found} ${Number(found)===1?'bloco':'blocos'})...`);
             }
           });
         } else {
@@ -1829,7 +1829,7 @@ export function openUnifiedSearchModal({
             maxResults: opts.limit,
             signal: controller.signal,
             onProgress: (done, total, found) => {
-              setProgress(`Pesquisando "${clean}" em ${chosenLabel} (${done}/${total} • ${found} bloco(s))...`);
+              setProgress(`Pesquisando "${clean}" em ${chosenLabel} (${done}/${total} • ${found} ${Number(found)===1?'bloco':'blocos'})...`);
             }
           });
         }
@@ -1842,7 +1842,7 @@ export function openUnifiedSearchModal({
             concurrency: 4,
             signal: controller.signal,
             onProgress: (done, total, found) => {
-              setProgress(`Pesquisando "${clean}" (${done}/${total} Dicionários • ${found} verbete(s))...`);
+              setProgress(`Pesquisando "${clean}" (${done}/${total} Dicionários • ${found} ${Number(found)===1?'verbete':'verbetes'})...`);
             }
           });
         } else {
@@ -1850,7 +1850,7 @@ export function openUnifiedSearchModal({
             maxResults: opts.limit,
             signal: controller.signal,
             onProgress: (pages, found) => {
-              setProgress(`Pesquisando "${clean}" em ${chosenLabel} (lote ${pages} • ${found} verbete(s))...`);
+              setProgress(`Pesquisando "${clean}" em ${chosenLabel} (lote ${pages} • ${found} ${Number(found)===1?'verbete':'verbetes'})...`);
             }
           });
         }

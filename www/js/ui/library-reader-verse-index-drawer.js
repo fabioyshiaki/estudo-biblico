@@ -141,7 +141,7 @@ export function renderVerseIndexDrawer({
         <div class="lib-vi-row"><button type="button" class="lib-btn lib-btn--sm" id="lib-vi-reindex">Reindexar</button></div>`;
     }
     return `<p class="lib-vi-note"><strong>${idx.totalRefs}</strong> referência(s) ·
-      ${idx.totalHits} citação(ões) em ${idx.booksCount} livro(s) da Bíblia${rec.complete ? '' : ' (índice parcial)'}.</p>
+      ${idx.totalHits} citação(ões) em ${idx.booksCount} ${Number(idx.booksCount)===1?'livro':'livros'} da Bíblia${rec.complete ? '' : ' (índice parcial)'}.</p>
       <div class="lib-vi-row">
         <label class="lib-vi-note" for="lib-vi-sort">Ordenar:</label>
         <select class="lib-vi-sort" id="lib-vi-sort">
@@ -178,7 +178,7 @@ export function renderVerseIndexDrawer({
           </div>`).join('')}
           ${b.refs.length > shown
             ? `<div data-vi-sentinel="${b.bookId}" style="height:24px;text-align:center;font-size:12px;color:var(--text-muted,#5d646d);">…</div>`
-            : `<p class="lib-vi-note">Fim da lista — ${b.refs.length} referência(s) em ${escapeHtml(b.bookName)}.</p>`}
+            : `<p class="lib-vi-note">Fim da lista — ${b.refs.length} ${Number(b.refs.length)===1?'referência':'referências'} em ${escapeHtml(b.bookName)}.</p>`}
         </div>
       </details>`;
     }).join('');
@@ -325,7 +325,7 @@ export function renderVerseIndexDrawer({
       if (hostEl.isConnected) render();
       if (record.complete && typeof onToast === 'function'
           && record.index && record.index.totalHits > 0) {
-        onToast(`Índice pronto: ${record.index.totalRefs} referência(s) neste livro.`);
+        onToast(`Índice pronto: ${record.index.totalRefs} ${Number(record.index.totalRefs)===1?'referência':'referências'} neste livro.`);
       }
     } catch (err) {
       if (seq !== state.scanSeq) return;

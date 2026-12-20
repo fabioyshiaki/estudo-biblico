@@ -141,7 +141,7 @@ export async function openLocalBackupDialog({
       if (isDestroyed()) return;
       onClose();
       onToast(
-        `Backup restaurado: ${res.totalBooks} livros, ${res.groupsCount} grupos Pessoais e ${res.favCount} favorito(s).`
+        `Backup restaurado: ${res.totalBooks} livros, ${res.groupsCount} grupos Pessoais e ${res.favCount} ${Number(res.favCount)===1?'favorito':'favoritos'}.`
       );
       await onRestored(res);
     } catch (err) {
@@ -327,7 +327,7 @@ export async function openFoldersAndAddDialog({
       });
       if (isDestroyed()) return;
       onClose();
-      onToast(`Pasta escaneada: +${res.addedBooks} novo(s) livro(s) (${res.skippedExisting} já catalogado(s)).`);
+      onToast(`Pasta escaneada: +${res.addedBooks} ${Number(res.addedBooks)===1?'novo':'novos'} livro(s) (${res.skippedExisting} já catalogado(s)).`);
       await onCatalogChanged();
     } catch (err) {
       busy = false;
@@ -491,7 +491,7 @@ export async function openFoldersAndAddDialog({
           setSummary(freshSummary);
           const removed = Number(res && res.removedBooks) || 0;
           onToast(removed > 0
-            ? `Pasta removida da Biblioteca (${removed} livro(s) retirado(s) do catálogo; arquivos preservados no tablet).`
+            ? `Pasta removida da Biblioteca (${removed} ${Number(removed)===1?'livro':'livros'} retirado(s) do catálogo; arquivos preservados no tablet).`
             : 'Pasta removida da Biblioteca (arquivos preservados no tablet).');
           await onCatalogChanged();
           renderDialog();

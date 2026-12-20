@@ -1390,7 +1390,7 @@ export async function startLibraryAiBatch({
     onStop: () => {
       batchState.running = false;
       batchState.paused = false;
-      batchState.statusMsg = `Parado em ${batchState.done}/${batchState.target} (${batchState.ok} organizado(s)${batchState.propagatedParts > 0 ? ` + ${batchState.propagatedParts} partes` : ''}).`;
+      batchState.statusMsg = `Parado em ${batchState.done}/${batchState.target} (${batchState.ok} ${Number(batchState.ok)===1?'organizado':'organizados'}${batchState.propagatedParts > 0 ? ` + ${batchState.propagatedParts} partes` : ''}).`;
       batchState.currentTitle = '';
       activeBgTask = null;
       notifyBatchListeners();
@@ -1557,7 +1557,7 @@ export async function startLibraryAiBatch({
           instance: batchState.activeInstance,
           modelId: batchState.activeModelId,
           addTokens: result ? (result.tokensUsed || 0) : 0,
-          detail: `${batchState.ok} organizado(s)${batchState.propagatedParts > 0 ? ` (+${batchState.propagatedParts} partes)` : ''} • ${batchState.errors} erro(s)`
+          detail: `${batchState.ok} ${Number(batchState.ok)===1?'organizado':'organizados'}${batchState.propagatedParts > 0 ? ` (+${batchState.propagatedParts} partes)` : ''} • ${batchState.errors} ${Number(batchState.errors)===1?'erro':'erros'}`
         });
         notifyBatchListeners();
 
@@ -1573,10 +1573,10 @@ export async function startLibraryAiBatch({
 
       if (!bgTask.isStopped()) {
         const partsTag = batchState.propagatedParts > 0
-          ? ` (+${batchState.propagatedParts} parte(s) de PDF dividido preenchidas off-line)`
+          ? ` (+${batchState.propagatedParts} ${Number(batchState.propagatedParts)===1?'parte':'partes'} de PDF dividido preenchidas off-line)`
           : '';
         const finalMsg = fatalStopMsg ||
-          `Lote concluído: ${batchState.ok} organizado(s)${partsTag}, ${batchState.errors} erro(s).`;
+          `Lote concluído: ${batchState.ok} ${Number(batchState.ok)===1?'organizado':'organizados'}${partsTag}, ${batchState.errors} ${Number(batchState.errors)===1?'erro':'erros'}.`;
         batchState.running = false;
         batchState.paused = false;
         batchState.currentTitle = '';
@@ -1592,7 +1592,7 @@ export async function startLibraryAiBatch({
         batchState.running = false;
         batchState.paused = false;
         batchState.currentTitle = '';
-        batchState.statusMsg = `Parado em ${batchState.done}/${batchState.target} (${batchState.ok} organizado(s)).`;
+        batchState.statusMsg = `Parado em ${batchState.done}/${batchState.target} (${batchState.ok} ${Number(batchState.ok)===1?'organizado':'organizados'}).`;
         activeBgTask = null;
         notifyBatchListeners();
         return;

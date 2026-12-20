@@ -33,8 +33,8 @@ export function buildShelfHeaderHtml({ shelf, booksByPath, shelfSort }) {
     <div class="lib-shelf-head" style="border-left:4px solid ${color};">
       <div class="lib-shelf-head-main">
         <strong class="lib-shelf-head-title">Estante · ${escapeHtml(shelf.name)}</strong>
-        <span class="lib-shelf-head-meta">${progress.total} livro(s) ·
-          ${progress.concluded} concluído(s) · ${progress.reading} em leitura ·
+        <span class="lib-shelf-head-meta">${progress.total} ${Number(progress.total)===1?'livro':'livros'} ·
+          ${progress.concluded} ${Number(progress.concluded)===1?'concluído':'concluídos'} · ${progress.reading} em leitura ·
           ${progress.queued} na fila</span>
         ${shelf.description
           ? `<span class="lib-shelf-head-note">${escapeHtml(shelf.description)}</span>` : ''}
@@ -68,7 +68,7 @@ export function buildShelfExportText(shelf, booksByPath) {
   const lines = [
     `Estante: ${shelf.name}`,
     shelf.description ? `Nota: ${shelf.description}` : '',
-    `${progress.total} livro(s) · ${progress.concluded} concluído(s) · ${progress.pct}% da estante`,
+    `${progress.total} ${Number(progress.total)===1?'livro':'livros'} · ${progress.concluded} ${Number(progress.concluded)===1?'concluído':'concluídos'} · ${progress.pct}% da estante`,
     ''
   ].filter((line, idx) => line || idx > 1);
   shelf.items.forEach((item, idx) => {

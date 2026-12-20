@@ -286,7 +286,7 @@ export function createCenterBlcN1904PanelController({
     const bnd = state.bundle;
     if (!bnd || !bnd.available) return 'CenterBLC • Nestle 1904 (TF)';
     const parts = [];
-    if (bnd.tokens && bnd.tokens.length) parts.push(`${bnd.tokens.length} palavra(s)`);
+    if (bnd.tokens && bnd.tokens.length) parts.push(`${bnd.tokens.length} ${Number(bnd.tokens.length)===1?'palavra':'palavras'}`);
     if (bnd.clauses && bnd.clauses.length) parts.push(`${bnd.clauses.length} oração(ões)`);
     if (bnd.synopNo) parts.push(`Sinopse #${bnd.synopNo}`);
     return `CenterBLC • Nestle 1904 TF${parts.length ? ` • ${parts.join(' • ')}` : ''}`;

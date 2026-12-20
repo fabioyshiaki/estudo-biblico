@@ -692,7 +692,7 @@ async function runAutopilotLoop() {
             bgTask.update({
               done: state.okToday,
               addTokens: result.tokensUsed || 0,
-              detail: `Hoje: ${state.okToday} livro(s)${state.propagatedToday > 0 ? ` (+${state.propagatedToday} partes)` : ''}`
+              detail: `Hoje: ${state.okToday} ${Number(state.okToday)===1?'livro':'livros'}${state.propagatedToday > 0 ? ` (+${state.propagatedToday} partes)` : ''}`
             });
             notify();
           }

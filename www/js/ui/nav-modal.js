@@ -716,12 +716,12 @@ export function openDictionaryPickerModal({
           const hiddenCount = Math.max(0, allDicts.length - freshMatches.length);
           metaEl.textContent = terms.length
             ? `${filtered.length} de ${freshMatches.length} com "${cleanFilter}"`
-            : `${freshMatches.length} com "${cleanFilter}" (${hiddenCount} oculto(s))`;
+            : `${freshMatches.length} com "${cleanFilter}" (${hiddenCount} ${Number(hiddenCount)===1?'oculto':'ocultos'})`;
         }
       } else {
         metaEl.textContent = terms.length
-          ? `${filtered.length} de ${allDicts.length} Dicionário(s) • Ordem: ${sortLabel}`
-          : `${allDicts.length} Dicionário(s) • Ordem: ${sortLabel}`;
+          ? `${filtered.length} de ${allDicts.length} ${Number(allDicts.length)===1?'Dicionário':'Dicionários'} • Ordem: ${sortLabel}`
+          : `${allDicts.length} ${Number(allDicts.length)===1?'Dicionário':'Dicionários'} • Ordem: ${sortLabel}`;
       }
     }
 

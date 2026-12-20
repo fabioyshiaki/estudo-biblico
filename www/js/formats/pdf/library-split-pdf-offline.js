@@ -1647,7 +1647,7 @@ export async function startOfflineSplitPdfPreAnalysis({
   jobState.partsPropagatedOffline = 0;
   jobState.factoryMultiVolSkipped = 0;
   jobState.currentTitle = '';
-  jobState.statusMsg = `Verificando ${candidateSubgroups.length} conjunto(s) candidato(s) (${totalFilesToInspect} de ${allPdfs.length} PDFs • 0 tokens)...`;
+  jobState.statusMsg = `Verificando ${candidateSubgroups.length} ${Number(candidateSubgroups.length)===1?'conjunto':'conjuntos'} candidato(s) (${totalFilesToInspect} de ${allPdfs.length} PDFs • 0 tokens)...`;
   jobState.recentLogs = [];
 
   const bgTask = startBackgroundTask({
@@ -1655,7 +1655,7 @@ export async function startOfflineSplitPdfPreAnalysis({
     kind: 'library_split_pdf_offline',
     instance: 'free',
     total: totalFilesToInspect,
-    detail: `Inspecionando ${totalFilesToInspect} PDF(s) candidatos de ${allPdfs.length} (0 tokens IA)...`,
+    detail: `Inspecionando ${totalFilesToInspect} ${Number(totalFilesToInspect)===1?'PDF':'PDFs'} candidatos de ${allPdfs.length} (0 tokens IA)...`,
     canPause: true,
     onPause: () => {
       jobState.paused = true;
@@ -1869,7 +1869,7 @@ export async function startOfflineSplitPdfPreAnalysis({
       saveStoredSnapshot(finalSnap);
 
       if (!bgTask.isStopped()) {
-        const msg = `Pré-análise concluída (${allPdfs.length} PDFs, ${jobState.done} candidatos inspecionados): ${jobState.clustersFound} obra(s) dividida(s), ${jobState.partsLinked} partes, ${jobState.partsPropagatedOffline} preenchidas off-line, ${jobState.factoryMultiVolSkipped} coleções de fábrica preservadas.`;
+        const msg = `Pré-análise concluída (${allPdfs.length} PDFs, ${jobState.done} candidatos inspecionados): ${jobState.clustersFound} ${Number(jobState.clustersFound)===1?'obra':'obras'} dividida(s), ${jobState.partsLinked} partes, ${jobState.partsPropagatedOffline} preenchidas off-line, ${jobState.factoryMultiVolSkipped} coleções de fábrica preservadas.`;
         jobState.running = false;
         jobState.paused = false;
         jobState.currentTitle = '';

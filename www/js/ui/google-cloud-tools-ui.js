@@ -474,7 +474,7 @@ export function openYouTubeStudyVideosDialog({
       return;
     }
 
-    statusEl.textContent = `${res.items.length} vídeo(s) encontrado(s).`;
+    statusEl.textContent = `${res.items.length} ${Number(res.items.length)===1?'vídeo':'vídeos'} encontrado(s).`;
     listEl.innerHTML = res.items.map((v, idx) => `
       <div style="display:flex;gap:10px;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg-app);align-items:flex-start;">
         ${v.thumbnail ? `<img src="${escapeHtml(v.thumbnail)}" alt="" loading="lazy" decoding="async" style="width:112px;height:64px;object-fit:cover;border-radius:6px;flex-shrink:0;" />` : ''}
@@ -568,7 +568,7 @@ export function openGoogleBooksMetadataDialog({
       return;
     }
 
-    statusEl.textContent = `${res.items.length} resultado(s) encontrado(s).`;
+    statusEl.textContent = `${res.items.length} ${Number(res.items.length)===1?'resultado':'resultados'} encontrado(s).`;
     listEl.innerHTML = res.items.map((b, idx) => `
       <div style="display:flex;gap:12px;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg-app);align-items:flex-start;">
         <div style="width:58px;height:84px;border-radius:6px;overflow:hidden;border:1px solid var(--border);background:var(--bg-surface);flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--text-muted);">

@@ -779,7 +779,7 @@ export function createExternalDbPanelController({
     if (state.projectId === 'centerblc_lxx' && state.bundle && state.bundle.available) {
       const recPart = state.bundle.recension ? ` • Recensão ${state.bundle.recension}` : '';
       const countPart = state.bundle.tokens && state.bundle.tokens.length
-        ? ` • ${state.bundle.tokens.length} palavra(s)`
+        ? ` • ${state.bundle.tokens.length} ${Number(state.bundle.tokens.length)===1?'palavra':'palavras'}`
         : '';
       return `CenterBLC • Septuaginta Rahlfs 1935 (Grego AT${recPart})${countPart}`;
     }

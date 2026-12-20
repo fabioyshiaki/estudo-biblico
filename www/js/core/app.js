@@ -240,7 +240,7 @@ registerDiagnosticProvider('maps', async () => {
     id: 'maps',
     label: 'Serviço de Mapas e Sobreposições',
     ok: hasFilter,
-    detail: hasFilter ? `${visualCount} módulo(s) visual(is)` : 'Serviço incompleto'
+    detail: hasFilter ? `${visualCount} ${Number(visualCount)===1?'módulo':'módulos'} visual(is)` : 'Serviço incompleto'
   };
 });
 registerDiagnosticProvider('study_bases', async () => {
@@ -847,7 +847,7 @@ async function bootstrap() {
       ? `OpenBible.info (${xrefInfo.totalLinks} refs)`
       : 'Não carregado';
     const libraryLabel = libraryInfo.loaded
-      ? `${libraryInfo.totalBooks} livro(s)`
+      ? `${libraryInfo.totalBooks} ${Number(libraryInfo.totalBooks)===1?'livro':'livros'}`
       : 'Não aberta nesta sessão';
     const maculaLabel = appState.maculaDbSnapshot && appState.maculaDbSnapshot.valid
       ? `${getFileNameFromPath(appState.maculaDbSnapshot.path)} (${appState.maculaDbSnapshot.tokensCount || 0} tokens)`
@@ -858,7 +858,7 @@ async function bootstrap() {
       'Permissão arquivos': st.hasStoragePermission ? 'Concedida' : 'Negada',
       'Tela ativa': appState.currentWorkspace,
       'Modo leitor': store.getActiveMode(),
-      'Módulos carregados': `${store.getBibles().length} Bíblia(s), ${store.getCommentaries().length} Comentário(s), ${store.getDictionaries().length} Dicionário(s)`,
+      'Módulos carregados': `${store.getBibles().length} ${Number(store.getBibles().length)===1?'Bíblia':'Bíblias'}, ${store.getCommentaries().length} ${Number(store.getCommentaries().length)===1?'Comentário':'Comentários'}, ${store.getDictionaries().length} ${Number(store.getDictionaries().length)===1?'Dicionário':'Dicionários'}`,
       'Base do Texto Original': maculaLabel,
       'Biblioteca': libraryLabel,
       'Base de locais': placesLabel,

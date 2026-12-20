@@ -601,7 +601,7 @@ export function openLibraryCoverBatchModal({
       const c = computeCounts();
       state.statusMsg = state.stopRequested
         ? `Análise parada em ${state.done}/${state.target}.`
-        : `Concluído: ${c.textOnly} documento(s) de texto sem capa, ${c.noCover} sem capa.`;
+        : `Concluído: ${c.textOnly} ${Number(c.textOnly)===1?'documento':'documentos'} de texto sem capa, ${c.noCover} sem capa.`;
     } finally {
       state.running = false;
       state.paused = false;
@@ -650,7 +650,7 @@ export function openLibraryCoverBatchModal({
         state.done = i + 1;
         if (i % 3 === 0 || i === queue.length - 1) renderStats();
       }
-      state.statusMsg = `Extração concluída: ${state.okCount} capa(s) salva(s), ${state.failCount} falha(s).`;
+      state.statusMsg = `Extração concluída: ${state.okCount} ${Number(state.okCount)===1?'capa':'capas'} salva(s), ${state.failCount} ${Number(state.failCount)===1?'falha':'falhas'}.`;
       onToast(state.statusMsg);
     } finally {
       state.running = false;

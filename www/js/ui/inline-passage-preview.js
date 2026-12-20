@@ -369,7 +369,7 @@ export async function renderInlinePassageBox(hostEl, {
           </p>
         `).join('')}
       </div>
-      ${loaded.truncated > 0 ? `<div class="app-ip-more">+${loaded.truncated} versículo(s) restante(s) — toque em "Abrir na Bíblia" para ler o capítulo completo.</div>` : ''}
+      ${loaded.truncated > 0 ? `<div class="app-ip-more">+${loaded.truncated} ${Number(loaded.truncated)===1?'versículo':'versículos'} restante(s) — toque em "Abrir na Bíblia" para ler o capítulo completo.</div>` : ''}
     `;
   }
 

@@ -973,7 +973,7 @@ export async function buildSacrificesAiGroundingText({
     const tot = calculatorResult.totals;
     lines.push(
       `\n[CALCULADORA SACRIFICIAL PRESCRITIVA] ${calculatorResult.title}`,
-      `Totais prescritos: ${tot.bulls} novilho(s), ${tot.rams} carneiro(s), ${tot.lambs} cordeiro(s), ${tot.goats} bode(s) (Total: ${tot.totalAnimals} animais) | Farinha: ${tot.flourEphah} efas | Azeite: ${tot.oilHin} hins | Vinho: ${tot.wineHin} hins.`,
+      `Totais prescritos: ${tot.bulls} ${Number(tot.bulls)===1?'novilho':'novilhos'}, ${tot.rams} ${Number(tot.rams)===1?'carneiro':'carneiros'}, ${tot.lambs} ${Number(tot.lambs)===1?'cordeiro':'cordeiros'}, ${tot.goats} ${Number(tot.goats)===1?'bode':'bodes'} (Total: ${tot.totalAnimals} animais) | Farinha: ${tot.flourEphah} efas | Azeite: ${tot.oilHin} hins | Vinho: ${tot.wineHin} hins.`,
       'Detalhamento por ocasião:'
     );
     for (const ln of calculatorResult.lines) {

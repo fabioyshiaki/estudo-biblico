@@ -598,7 +598,7 @@ export function openLibraryManualFixEditor({
 
           <div class="lmfe-foot">
             <span class="lmfe-status">${markedCount
-              ? `${markedCount} página(s) marcada(s) em "${MODES.find((m) => m.id === state.mode).label}".`
+              ? `${markedCount} ${Number(markedCount)===1?'página':'páginas'} marcada(s) em "${MODES.find((m) => m.id === state.mode).label}".`
               : 'Marque pelo menos uma página para aplicar.'}</span>
             <span class="lmfe-row">
               <button type="button" class="lib-btn" id="lmfe-cancel" ${state.applying ? 'disabled' : ''}>Cancelar sem salvar</button>
@@ -1139,7 +1139,7 @@ export function openLibraryManualFixEditor({
         // Contagem de OCR já vai no relato; não repetir no toast.
         const ocrInfo = state.mode === 'ocr' && Number(res.pagesOcred) > 0 &&
             !doneMsg.includes(String(res.pagesOcred))
-          ? ` ${res.pagesOcred} página(s) com OCR local.`
+          ? ` ${res.pagesOcred} ${Number(res.pagesOcred)===1?'página':'páginas'} com OCR local.`
           : '';
         onToast(`${doneMsg}${ocrInfo}${dest}`);
         close({

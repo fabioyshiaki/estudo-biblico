@@ -1183,7 +1183,7 @@ export function createAerialPhotoController({
             EVENTS.TOAST,
             res.cancelled
               ? `Download interrompido (${res.saved} salvas).`
-              : `Região concluída: ${res.saved} nova(s), ${res.skipped} já salva(s)${res.failed ? `, ${res.failed} falha(s)${errTail}` : ''}.`
+              : `Região concluída: ${res.saved} ${Number(res.saved)===1?'nova':'novas'}, ${res.skipped} já salva(s)${res.failed ? `, ${res.failed} ${Number(res.failed)===1?'falha':'falhas'}${errTail}` : ''}.`
           );
           if (lastDrawerEl) renderGalleryDrawer(lastDrawerEl);
           if (currentPlate) await resolveAndLoadCurrentImage();

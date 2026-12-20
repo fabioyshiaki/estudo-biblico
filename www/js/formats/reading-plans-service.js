@@ -298,7 +298,7 @@ function defaultTitle(kind, params) {
   const shown = names.length > 3
     ? `${names.slice(0, 3).join(', ')} e mais ${names.length - 3}`
     : names.join(', ');
-  return `${shown || 'Livros escolhidos'} — ${params.chaptersPerDay} capítulo(s) por dia`;
+  return `${shown || 'Livros escolhidos'} — ${params.chaptersPerDay} ${Number(params.chaptersPerDay)===1?'capítulo':'capítulos'} por dia`;
 }
 
 /**

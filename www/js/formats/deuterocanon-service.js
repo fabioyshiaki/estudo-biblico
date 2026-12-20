@@ -326,7 +326,7 @@ export async function getDeuterocanonDiagnosticSummary() {
   if (installed.length) {
     for (const it of installed.slice(0, 5)) {
       const parts = [
-        `${it.dcBooksCount} livro(s) DC`,
+        `${it.dcBooksCount} ${Number(it.dcBooksCount)===1?'livro':'livros'} DC`,
         `Dn 13–14: ${it.hasDanielExtra ? 'Sim' : 'Não'}`,
         `Dn 3:24–90: ${it.hasDaniel3Extra ? 'Sim' : 'Não'}`,
         `Et 11–16: ${it.hasEstherExtra ? 'Sim' : 'Não'}`,

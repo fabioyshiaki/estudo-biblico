@@ -665,7 +665,7 @@ export function createMapToolsController({
     await renderRomanRoadsOnMap({ force: true });
     if (roadsVisible && !isGoogleActive() && !roadsStatus.error) {
       eventBus.emit(EVENTS.TOAST,
-        `Camada de estradas romanas ativada (${roadsStatus.count} segmento(s) na área visível).`);
+        `Camada de estradas romanas ativada (${roadsStatus.count} ${Number(roadsStatus.count)===1?'segmento':'segmentos'} na área visível).`);
     }
     (onRoadsStateChanged || onStateChanged)();
   }

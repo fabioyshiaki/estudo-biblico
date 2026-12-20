@@ -192,7 +192,7 @@ export function createLibraryShelfRenderer(host) {
     return `
       <div class="lib-sel-bar" id="lib-sel-bar">
         <div class="lib-sel-bar-info">
-          <span class="lib-sel-bar-title" id="lib-sel-count">${count.toLocaleString('pt-BR')} livro(s) selecionado(s)</span>
+          <span class="lib-sel-bar-title" id="lib-sel-count">${count.toLocaleString('pt-BR')} ${Number(count)===1?'livro':'livros'} selecionado(s)</span>
           <span class="lib-sel-bar-sub">Remove apenas da Biblioteca — os arquivos no tablet são preservados.</span>
         </div>
         <div class="lib-sel-bar-actions">
@@ -213,7 +213,7 @@ export function createLibraryShelfRenderer(host) {
     const cntEl = host.shelfScrollEl.querySelector('#lib-sel-count');
     const clearBtn = host.shelfScrollEl.querySelector('#lib-sel-clear');
     const remBtn = host.shelfScrollEl.querySelector('#lib-sel-remove');
-    if (cntEl) cntEl.textContent = `${count.toLocaleString('pt-BR')} livro(s) selecionado(s)`;
+    if (cntEl) cntEl.textContent = `${count.toLocaleString('pt-BR')} ${Number(count)===1?'livro':'livros'} selecionado(s)`;
     if (clearBtn) clearBtn.disabled = count === 0 || host.state.removingBatch;
     if (remBtn) {
       remBtn.disabled = count === 0 || host.state.removingBatch;

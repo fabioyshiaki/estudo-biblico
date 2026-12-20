@@ -543,7 +543,7 @@ export async function buildOpenTextAiGroundingText(book, chapter, verse, { maxTo
   }
 
   if (bundle.tokens.length > sliced.length) {
-    lines.push(`(... +${bundle.tokens.length - sliced.length} token(s) omitido(s) por limite de contexto)`);
+    lines.push(`(... +${bundle.tokens.length - sliced.length} ${Number(bundle.tokens.length - sliced.length)===1?'token':'tokens'} omitido(s) por limite de contexto)`);
   }
 
   return lines.join('\n');

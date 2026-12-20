@@ -375,7 +375,7 @@ export function createHebrewLexiconPanelController({
     const cnt = state.bundle && Array.isArray(state.bundle.verseEntries)
       ? state.bundle.verseEntries.length
       : 0;
-    return `Open Scriptures • BDB Raízes AT${cnt ? ` • ${cnt} verbete(s) citado(s)` : ''}`;
+    return `Open Scriptures • BDB Raízes AT${cnt ? ` • ${cnt} ${Number(cnt)===1?'verbete':'verbetes'} citado(s)` : ''}`;
   }
 
   function getActiveRefLabel() {
@@ -423,7 +423,7 @@ export function createHebrewLexiconPanelController({
       ? `
         <section class="mac-card">
           <div class="mac-card-head">
-            <span class="mac-card-title">Árvore da Família de Raiz (${det.familyEntries.length} termo(s))</span>
+            <span class="mac-card-title">Árvore da Família de Raiz (${det.familyEntries.length} ${Number(det.familyEntries.length)===1?'termo':'termos'})</span>
             <span style="font-size:11.4px;color:var(--text-muted);font-weight:700;">Família ${escapeHtml(b.familyKey)}</span>
           </div>
           <div style="font-size:11.4px;color:var(--text-muted);">

@@ -109,7 +109,7 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive, switchToT
       : 'Sem chave configurada';
     const ritmoSummary = `Pro ${cfg.bgMaxRpmPro} RPM \u00b7 Free ${cfg.bgMaxRpmFree} RPM \u00b7 reserva manual ${cfg.bgReserveFreePct}%`;
     const consumoSummary = `${(proDaily.requests + freeDaily.requests).toLocaleString('pt-BR')} requisições \u00b7 reset 05:00 BRT`;
-    const estudosSummary = `${sessions.length.toLocaleString('pt-BR')} conversa(s) neste aparelho`;
+    const estudosSummary = `${sessions.length.toLocaleString('pt-BR')} ${Number(sessions.length)===1?'conversa':'conversas'} neste aparelho`;
 
     const roteamentoBody = `
         <div style="display:flex;justify-content:flex-end;margin-bottom:8px;">
@@ -292,7 +292,7 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive, switchToT
         <div class="setting-row" style="padding:0;">
           <div>
             <div class="row-title">Estudos salvos da IA</div>
-            <div class="row-sub">${sessions.length.toLocaleString('pt-BR')} conversa(s) salva(s) neste aparelho</div>
+            <div class="row-sub">${sessions.length.toLocaleString('pt-BR')} ${Number(sessions.length)===1?'conversa':'conversas'} salva(s) neste aparelho</div>
           </div>
           <button type="button" class="danger-btn" id="cfg-ai-clear-sessions" ${sessions.length ? '' : 'disabled'}>
             Limpar salvos
@@ -470,13 +470,13 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive, switchToT
 
     modal.body.querySelector('#cfg-ai-clear-sessions')?.addEventListener('click', () => {
       const all = listSavedAiSessions();
-      if (!window.confirm(`Limpar os ${all.length.toLocaleString('pt-BR')} estudo(s) salvo(s) da IA neste aparelho?`)) return;
+      if (!window.confirm(`Limpar os ${all.length.toLocaleString('pt-BR')} ${Number(all.length)===1?'estudo':'estudos'} salvo(s) da IA neste aparelho?`)) return;
       for (const s of all) {
         if (s && s.id) deleteSavedAiSession(s.id);
       }
       patchWorkspaceState('gemini_ai', { sessionId: '', view: 'chat', scrollTop: 0 });
       flushWorkspaceState();
-      eventBus.emit(EVENTS.TOAST, `${all.length} estudo(s) da IA removido(s).`);
+      eventBus.emit(EVENTS.TOAST, `${all.length} ${Number(all.length)===1?'estudo':'estudos'} da IA removido(s).`);
       render();
     });
   }

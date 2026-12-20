@@ -615,7 +615,7 @@ function openCompareVersionsModal({ book, chapter, verse }) {
     const filtered = getFiltered();
     if (metaEl) {
       metaEl.textContent = loadedCount < ordered.length
-        ? `Carregando versões (${loadedCount}/${ordered.length}) • ${filtered.length} exibida(s)`
+        ? `Carregando versões (${loadedCount}/${ordered.length}) • ${filtered.length} ${Number(filtered.length)===1?'exibida':'exibidas'}`
         : `${filtered.length} versão(ões) com ${refLabel}`;
     }
     if (!listEl) return;
@@ -772,7 +772,7 @@ function openAddToStudyModal({ book, chapter, verse, refLabel, bibleLabel, verse
               <select class="vam-select" id="vam-std-select">
                 ${studies.map((s) => {
                   const totalItems = (s.sections || []).reduce((acc, sc) => acc + ((sc.items && sc.items.length) || 0), 0);
-                  return `<option value="${escapeHtml(s.id)}" ${s.id === selectedStudyId ? 'selected' : ''}>${escapeHtml(s.title)} (${totalItems} trecho(s))</option>`;
+                  return `<option value="${escapeHtml(s.id)}" ${s.id === selectedStudyId ? 'selected' : ''}>${escapeHtml(s.title)} (${totalItems} ${Number(totalItems)===1?'trecho':'trechos'})</option>`;
                 }).join('')}
               </select>
             </div>
@@ -1232,8 +1232,8 @@ async function openCommentariesForVerseModal({
     }
 
     const statusLine = isScanning
-      ? `Verificando comentários (${scanDone}/${scanTotal}) • ${matches.length} encontrado(s)`
-      : `${matches.length} comentário(s) cobrem ${refLabel}`;
+      ? `Verificando comentários (${scanDone}/${scanTotal}) • ${matches.length} ${Number(matches.length)===1?'encontrado':'encontrados'}`
+      : `${matches.length} ${Number(matches.length)===1?'comentário':'comentários'} cobrem ${refLabel}`;
 
     const rowsHtml = matches.length
       ? matches.map((it, idx) => {

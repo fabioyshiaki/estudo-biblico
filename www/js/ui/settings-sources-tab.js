@@ -291,9 +291,9 @@ export function createSourcesSettingsTab({
         eventBus.emit(
           EVENTS.TOAST,
           added > 0
-            ? `Pasta autorizada na Biblioteca: +${added} livro(s) adicionado(s).`
+            ? `Pasta autorizada na Biblioteca: +${added} ${Number(added)===1?'livro':'livros'} adicionado(s).`
             : (skipped > 0
-              ? `Pasta da Biblioteca sincronizada (${skipped} livro(s) já catalogado(s)).`
+              ? `Pasta da Biblioteca sincronizada (${skipped} ${Number(skipped)===1?'livro':'livros'} já catalogado(s)).`
               : 'Pasta autorizada na Biblioteca (novos PDF/EPUB colocados nela aparecerão automaticamente).')
         );
         browserOpen = false;
@@ -327,7 +327,7 @@ export function createSourcesSettingsTab({
       store.setSourcesAndModules(res.sources, res.modules);
       const count = Number(res.addedCount) || 0;
       eventBus.emit(EVENTS.TOAST, count > 0
-        ? `${count} ${meta.pluralLabel} autorizado(s) em modo somente leitura.`
+        ? `${count} ${meta.pluralLabel} ${Number(meta.pluralLabel)===1?'autorizado':'autorizados'} em modo somente leitura.`
         : `Fonte salva, mas nenhum ${meta.extLabel} válido foi encontrado nela.`);
       browserOpen = false;
     } catch (err) {
@@ -805,7 +805,7 @@ export function createSourcesSettingsTab({
           libSummary = await getLibrarySummary({ force: true }).catch(() => libSummary);
           const added = Number(res && res.addedBooks) || 0;
           eventBus.emit(EVENTS.TOAST, added > 0
-            ? `Pasta da Biblioteca sincronizada: +${added} novo(s) livro(s).`
+            ? `Pasta da Biblioteca sincronizada: +${added} ${Number(added)===1?'novo':'novos'} livro(s).`
             : 'Pasta da Biblioteca verificada e atualizada.');
         } catch (err) {
           eventBus.emit(EVENTS.TOAST, (err && err.message) || 'Erro ao reescanear pasta da Biblioteca.');
@@ -827,7 +827,7 @@ export function createSourcesSettingsTab({
           eventBus.emit(
             EVENTS.TOAST,
             removed > 0
-              ? `Pasta removida da Biblioteca (${removed} livro(s) retirado(s) do catálogo; arquivos preservados no tablet).`
+              ? `Pasta removida da Biblioteca (${removed} ${Number(removed)===1?'livro':'livros'} retirado(s) do catálogo; arquivos preservados no tablet).`
               : 'Pasta removida da Biblioteca (arquivos originais preservados no tablet).'
           );
         } catch (err) {
@@ -846,7 +846,7 @@ export function createSourcesSettingsTab({
         libSummary = await getLibrarySummary({ force: true }).catch(() => libSummary);
         const added = Number(res && res.addedBooks) || 0;
         eventBus.emit(EVENTS.TOAST, added > 0
-          ? `${added} livro(s) restaurado(s) na Biblioteca.`
+          ? `${added} ${Number(added)===1?'livro':'livros'} restaurado(s) na Biblioteca.`
           : 'Lista de livros excluídos limpa e pastas reverificadas.');
       } catch (err) {
         eventBus.emit(EVENTS.TOAST, (err && err.message) || 'Erro ao restaurar livros removidos.');

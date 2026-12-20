@@ -220,7 +220,7 @@ export function createBhsaPanelController({
     const bnd = state.bundle;
     const clCnt = bnd && Array.isArray(bnd.clauses) ? bnd.clauses.length : 0;
     const tokCnt = bnd && Array.isArray(bnd.tokens) ? bnd.tokens.length : 0;
-    return `ETCBC • BHSA (Discurso AT)${clCnt ? ` • ${clCnt} oração(ões)` : ''}${tokCnt ? ` • ${tokCnt} token(s)` : ''}`;
+    return `ETCBC • BHSA (Discurso AT)${clCnt ? ` • ${clCnt} oração(ões)` : ''}${tokCnt ? ` • ${tokCnt} ${Number(tokCnt)===1?'token':'tokens'}` : ''}`;
   }
 
   function getActiveRefLabel() {

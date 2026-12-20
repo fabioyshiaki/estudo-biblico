@@ -1065,7 +1065,7 @@ export async function searchAcrossDictionariesUnified(dictionaries, rawQuery, ra
   if (errorCount > 0) {
     appLogger.warn(
       'DICT_UNIFIED_ALL',
-      `${errorCount} de ${ordered.length} dicionário(s) falharam ao buscar "${rawQuery}"`,
+      `${errorCount} de ${ordered.length} ${Number(ordered.length)===1?'dicionário':'dicionários'} falharam ao buscar "${rawQuery}"`,
       { firstError, options: opts }
     );
   }

@@ -105,7 +105,7 @@ export function createMapPinsLayer(host) {
     host.renderLayersPopover();
     if (value && !result.truncated) {
       eventBus.emit(EVENTS.TOAST, result.total
-        ? `Todas as possibilidades: ${result.total} pino(s) alternativo(s) dos lugares do escopo atual.`
+        ? `Todas as possibilidades: ${result.total} ${Number(result.total)===1?'pino':'pinos'} alternativo(s) dos lugares do escopo atual.`
         : 'Todas as possibilidades: nenhuma identificação alternativa nos lugares do escopo atual.');
     }
   }

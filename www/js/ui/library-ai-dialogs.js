@@ -232,7 +232,7 @@ export function openLibraryResetPendingDialog({
       busy = false;
       closeDialog();
       if (count > 0) {
-        onToast(`${formatCount(count)} livro(s) marcados como pendentes novamente.`);
+        onToast(`${formatCount(count)} ${Number(formatCount(count))===1?'livro':'livros'} marcados como pendentes novamente.`);
       } else {
         onToast('Nenhum livro organizado encontrado neste filtro para voltar a pendente.');
       }

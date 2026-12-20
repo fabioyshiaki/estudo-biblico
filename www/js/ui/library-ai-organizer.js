@@ -1188,7 +1188,7 @@ export async function openLibraryAiOrganizerModal({
         ? 'Off-line (matriz)'
         : (r.instance === 'pro' ? 'Pro' : 'Free');
       const yearToast = formatLibraryPubYear(r.updated.pubYear);
-      const partsTag = r.propagatedParts > 0 ? ` • +${r.propagatedParts} parte(s) atualizada(s)` : '';
+      const partsTag = r.propagatedParts > 0 ? ` • +${r.propagatedParts} ${Number(r.propagatedParts)===1?'parte':'partes'} atualizada(s)` : '';
       const detailToast = [r.updated.author || r.updated.title, yearToast].filter(Boolean).join(' • ');
       onToast(`Organizado [${instTag}]: ${detailToast}${partsTag}`);
     } catch (err) {

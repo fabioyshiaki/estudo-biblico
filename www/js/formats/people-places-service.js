@@ -611,7 +611,7 @@ export async function getJourneyForPerson(personId) {
   }
 
   if (eventsOutsideLife > 0) {
-    gaps.push(`${eventsOutsideLife} evento(s) com este nome fora dos anos `
+    gaps.push(`${eventsOutsideLife} ${Number(eventsOutsideLife)===1?'evento':'eventos'} com este nome fora dos anos `
       + 'de vida registrados ficaram de fora da jornada (menção, '
       + 'profecia ou homônimo — não é presença no lugar).');
   }

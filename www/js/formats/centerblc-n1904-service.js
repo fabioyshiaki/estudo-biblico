@@ -484,7 +484,7 @@ export async function getCenterBlcN1904ChapterSummary(book, chapter) {
         res.push({
           id: 'n1904_syntax',
           label: `Orações & Sintagmas (${slot.clausesCount})`,
-          sub: `${slot.phrasesCount} sintagma(s) com funções gramaticais e regras sintáticas`,
+          sub: `${slot.phrasesCount} ${Number(slot.phrasesCount)===1?'sintagma':'sintagmas'} com funções gramaticais e regras sintáticas`,
           accentColor: '#7c3aed',
           sourceId: 'centerblc_n1904',
           tab: 'interlinear',

@@ -1407,7 +1407,7 @@ export async function searchAcrossBibles(bibles, rawQuery, rawOptions = {}, cont
   if (errorCount > 0) {
     appLogger.warn(
       'BIBLE_SEARCH_ALL',
-      `${errorCount} de ${ordered.length} Bíblia(s) falharam ao buscar "${rawQuery}"`,
+      `${errorCount} de ${ordered.length} ${Number(ordered.length)===1?'Bíblia':'Bíblias'} falharam ao buscar "${rawQuery}"`,
       { firstError, options: opts }
     );
   }

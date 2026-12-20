@@ -1111,7 +1111,7 @@ function mountActiveToolTab() {
           const added = enqueueEpubFiles(list);
           pendingFileByTool.epub_pdf = list[0];
           if (added > 0) {
-            notifyToast(`${added} arquivo(s) EPUB adicionado(s) à fila de conversão.`);
+            notifyToast(`${added} ${Number(added)===1?'arquivo':'arquivos'} EPUB adicionado(s) à fila de conversão.`);
           }
         } else if (path && Object.prototype.hasOwnProperty.call(pendingFileByTool, toolId)) {
           pendingFileByTool[toolId] = path;

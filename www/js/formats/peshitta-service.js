@@ -187,7 +187,7 @@ export async function getEtcbcPeshittaChapterSummary(book, chapter) {
       return [{
         id: 'peshitta_syriac',
         label: 'Peshitta Siríaca (ETCBC)',
-        sub: `${slot.tokenCount} palavra(s) em siríaco + transcrição consonantal`,
+        sub: `${slot.tokenCount} ${Number(slot.tokenCount)===1?'palavra':'palavras'} em siríaco + transcrição consonantal`,
         accentColor: '#9333ea',
         sourceId: 'etcbc_peshitta',
         tab: 'interlinear',
@@ -450,7 +450,7 @@ export async function buildEtcbcPeshittaAiGroundingText(book, chapter, verse, { 
   }
 
   if (bundle.tokens.length > sliced.length) {
-    lines.push(`(... +${bundle.tokens.length - sliced.length} palavra(s) omitida(s) por limite de contexto)`);
+    lines.push(`(... +${bundle.tokens.length - sliced.length} ${Number(bundle.tokens.length - sliced.length)===1?'palavra':'palavras'} omitida(s) por limite de contexto)`);
   }
 
   return lines.join('\n');

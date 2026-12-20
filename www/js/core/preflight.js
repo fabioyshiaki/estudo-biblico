@@ -326,7 +326,7 @@ function showPreflightReport(problems, onRetry) {
   const others = problems.filter((p) => !isMissingModule(p));
   const missingNames = missing.map((p) => String(p.name || '').replace(/^Módulo /, ''));
   const missingHtml = missing.length ? `
-      <p><strong>${missing.length} aviso(s)</strong>: faltam módulos no tablet.</p>
+      <p><strong>${missing.length} ${Number(missing.length)===1?'aviso':'avisos'}</strong>: faltam módulos no tablet.</p>
       <p>Para instalar qualquer um: baixe o arquivo na conversa, mova para
         <strong>EstudoBiblico/Download</strong> e abra o aplicativo.</p>
       <details class="gb-preflight-group">
@@ -340,8 +340,8 @@ function showPreflightReport(problems, onRetry) {
     <div class="gb-preflight-card">
       <div class="gb-preflight-scroll">
         <h2>Verificação de abertura</h2>
-        <p>${errors.length ? `${errors.length} erro(s)` : 'Nenhum erro'}`
-    + `${warnings.length ? ` e ${warnings.length} aviso(s)` : ''} `
+        <p>${errors.length ? `${errors.length} ${Number(errors.length)===1?'erro':'erros'}` : 'Nenhum erro'}`
+    + `${warnings.length ? ` e ${warnings.length} ${Number(warnings.length)===1?'aviso':'avisos'}` : ''} `
     + `ao testar as funções e pré-carregar os recursos:</p>
         ${missingHtml}
         ${items ? `<ul>${items}</ul>` : ''}
@@ -360,11 +360,11 @@ function showPreflightReport(problems, onRetry) {
   // navigator.clipboard e, por último, execCommand.
   const reportText = [
     'Verificação de abertura — Go Bible',
-    `${errors.length ? `${errors.length} erro(s)` : 'Nenhum erro'}`
-      + `${warnings.length ? ` e ${warnings.length} aviso(s)` : ''} `
+    `${errors.length ? `${errors.length} ${Number(errors.length)===1?'erro':'erros'}` : 'Nenhum erro'}`
+      + `${warnings.length ? ` e ${warnings.length} ${Number(warnings.length)===1?'aviso':'avisos'}` : ''} `
       + 'ao testar as funções e pré-carregar os recursos:',
     ...(missing.length ? [
-      `${missing.length} módulo(s) faltando no tablet. Para instalar qualquer um: `
+      `${missing.length} ${Number(missing.length)===1?'módulo':'módulos'} faltando no tablet. Para instalar qualquer um: `
         + 'baixe o arquivo na conversa, mova para EstudoBiblico/Download e abra o aplicativo.',
       `Módulos faltando: ${missingNames.join(' · ')}`
     ] : []),

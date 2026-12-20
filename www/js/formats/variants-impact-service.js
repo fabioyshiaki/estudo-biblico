@@ -120,7 +120,7 @@ export function scoreVariant(item) {
       doutrinario: {
         value: doutrinario,
         reason: theoHits
-          ? `${theoHits} termo(s)-chave teológico(s) na análise`
+          ? `${theoHits} ${Number(theoHits)===1?'termo':'termos'}-chave teológico(s) na análise`
           : 'sem termo-chave teológico na análise'
       }
     }

@@ -205,7 +205,7 @@ function classifyRole(block, evidence, index, previousRole) {
   if (evidence.imperatives >= 2) {
     return {
       role: 'aplicacao',
-      reason: `${evidence.imperatives} imperativo(s) no versículo de abertura`
+      reason: `${evidence.imperatives} ${Number(evidence.imperatives)===1?'imperativo':'imperativos'} no versículo de abertura`
     };
   }
   if (index <= 1 && functions.includes('fundamento')) {

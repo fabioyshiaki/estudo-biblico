@@ -866,7 +866,7 @@ export async function openEpigraphsBrowserModal({
 
     if (metaTxt) {
       const scopeLabel = bookFilter > 0 ? getBookName(bookFilter) : 'toda a Bíblia';
-      metaTxt.textContent = `${entries.length} epígrafe(s) em ${scopeLabel}${opt.tag ? ` • ${opt.tag}` : ''}`;
+      metaTxt.textContent = `${entries.length} ${Number(entries.length)===1?'epígrafe':'epígrafes'} em ${scopeLabel}${opt.tag ? ` • ${opt.tag}` : ''}`;
     }
 
     if (!listEl) return;

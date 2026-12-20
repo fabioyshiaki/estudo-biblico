@@ -703,7 +703,7 @@ function enrichmentSectionHtml(place) {
           const metaBits = [
             ident.confiancaRotulo ? `confiança ${ident.confiancaRotulo}` : '',
             Number.isFinite(Number(ident.confianca)) ? `índice ${ident.confianca}` : '',
-            votos.contagem ? `${votos.contagem} voto(s) de fontes` : '',
+            votos.contagem ? `${votos.contagem} ${Number(votos.contagem)===1?'voto':'votos'} de fontes` : '',
             Array.isArray(ident.tipos) && ident.tipos.length ? ident.tipos.join(', ') : '',
             ident.classe || '',
             ident.modificador || '',

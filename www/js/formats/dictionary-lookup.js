@@ -615,7 +615,7 @@ export async function findDictionariesWithTerm(dictionaries, rawTerm, options = 
   if (errorCount > 0) {
     appLogger.warn(
       'DICT_FILTER',
-      `${errorCount} de ${ranked.length} dicionário(s) falharam ao verificar "${clean}"`,
+      `${errorCount} de ${ranked.length} ${Number(ranked.length)===1?'dicionário':'dicionários'} falharam ao verificar "${clean}"`,
       { firstError, options: opts }
     );
   }
@@ -711,7 +711,7 @@ export async function lookupExactAcrossDictionaries(dictionaries, rawTerm, optio
   if (errorCount > 0) {
     appLogger.warn(
       'DICT_LOOKUP',
-      `Falha em ${errorCount} dicionário(s) ao buscar verbete exato "${rawTerm}"`,
+      `Falha em ${errorCount} ${Number(errorCount)===1?'dicionário':'dicionários'} ao buscar verbete exato "${rawTerm}"`,
       { firstError, options: opts }
     );
   }
@@ -792,7 +792,7 @@ export async function searchAcrossDictionaries(dictionaries, rawQuery, options =
   if (errorCount > 0) {
     appLogger.warn(
       'DICT_SEARCH_ALL',
-      `${errorCount} de ${ranked.length} dicionário(s) falharam ao buscar "${clean}"`,
+      `${errorCount} de ${ranked.length} ${Number(ranked.length)===1?'dicionário':'dicionários'} falharam ao buscar "${clean}"`,
       { firstError, options: opts }
     );
   }

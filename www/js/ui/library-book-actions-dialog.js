@@ -335,7 +335,7 @@ export function createLibraryBookActionsDialog(host) {
         <label style="display:flex;align-items:center;gap:9px;padding:9px 10px;border:1px solid var(--border,rgba(31,35,40,.14));border-left:4px solid ${shelfColorCss(s.color)};border-radius:8px;background:var(--bg-app,#f5f1e8);cursor:pointer;font-size:13.5px;">
           <input type="checkbox" data-shelf-check="${host.escapeHtml(s.id)}"${inShelf.has(s.id) ? ' checked' : ''} style="width:18px;height:18px;">
           <span style="flex:1;min-width:0;">${host.escapeHtml(s.name)}</span>
-          <span style="font-size:12px;color:var(--text-muted,#5d646d);">${s.items.length} livro(s)</span>
+          <span style="font-size:12px;color:var(--text-muted,#5d646d);">${s.items.length} ${Number(s.items.length)===1?'livro':'livros'}</span>
         </label>`).join('')
       : '<p class="lib-book-action-text">Nenhuma estante ainda. Crie a primeira abaixo — o mesmo livro pode estar em várias estantes, sem mexer no arquivo.</p>';
     renderBookActionDialogShell(

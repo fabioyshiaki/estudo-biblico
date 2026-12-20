@@ -631,7 +631,7 @@ export function openMapViewerModal({
       hostEl: getTopMenuHost(),
       activeArea: 'maps',
       mapHint: (focusedPin && focusedPin.name) ? focusedPin.name : 'Atlas',
-      photoHint: totalPhotosHere > 0 ? `${totalPhotosHere} foto(s)` : 'Fotos e Aéreas',
+      photoHint: totalPhotosHere > 0 ? `${totalPhotosHere} ${Number(totalPhotosHere)===1?'foto':'fotos'}` : 'Fotos e Aéreas',
       onSelectArea: (nextArea) => {
         if (nextArea === 'photos') {
           openPhotosForFocusedPin();
@@ -897,7 +897,7 @@ export function openMapViewerModal({
 
     renderMapsOverflowSection(hostEl, {
       openDrawer,
-      routesBadge: badgeCount > 0 ? `${badgeCount} ativa(s)` : 'Rotas e Épocas',
+      routesBadge: badgeCount > 0 ? `${badgeCount} ${Number(badgeCount)===1?'ativa':'ativas'}` : 'Rotas e Épocas',
       placesCount: allPlaces.length,
       folderHint: shortFolderHint(dirPath),
       layersOpen: showLayersPopover,

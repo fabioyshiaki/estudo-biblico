@@ -274,7 +274,7 @@ export function createDocTranslatorViews(host) {
           <span class="tdt-chip">Pendentes: ${pending}</span>
           ${errCount > 0 ? `<span class="tdt-chip tdt-chip--err">Com erro: ${errCount}</span>` : ''}
           <span class="tdt-chip">Capítulos: ${host.activeJob.chapterCount || 0}</span>
-          <span class="tdt-chip">Glossário: ${glossCount} termo(s)</span>
+          <span class="tdt-chip">Glossário: ${glossCount} ${Number(glossCount)===1?'termo':'termos'}</span>
         </div>
 
         <div class="tdt-grid-2">

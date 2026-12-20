@@ -1698,7 +1698,7 @@ export async function openLibraryModal({
       const ids = Array.from(state.selectedBookIds);
       if (!ids.length || state.removingBatch) return;
       const ok = window.confirm(
-        `Remover ${ids.length.toLocaleString('pt-BR')} livro(s) da Biblioteca?\n\n` +
+        `Remover ${ids.length.toLocaleString('pt-BR')} ${Number(ids.length)===1?'livro':'livros'} da Biblioteca?\n\n` +
         'Os arquivos continuarão preservados no seu tablet e não voltarão automaticamente ao reescanear.'
       );
       if (!ok) return;
@@ -1710,7 +1710,7 @@ export async function openLibraryModal({
         const removed = Number(res && res.removedCount) || ids.length;
         state.selectedBookIds.clear();
         state.selectionMode = false;
-        emitToast(`${removed.toLocaleString('pt-BR')} livro(s) removido(s) da Biblioteca (arquivos preservados no tablet).`);
+        emitToast(`${removed.toLocaleString('pt-BR')} ${Number(removed)===1?'livro':'livros'} removido(s) da Biblioteca (arquivos preservados no tablet).`);
         await refreshAll({ keepScroll: true, forceSummary: true });
       } catch (err) {
         emitToast((err && err.message) || 'Erro ao remover livros selecionados.');

@@ -244,7 +244,7 @@ export function createSystemManualTabs({
         <div class="cfg-grid-3">
           <div class="cfg-stat-tile">
             <strong>Módulos locais</strong>
-            <div class="row-sub">${store.getBibles().length.toLocaleString('pt-BR')} Bíblia(s) • ${store.getCommentaries().length.toLocaleString('pt-BR')} Com. • ${store.getDictionaries().length.toLocaleString('pt-BR')} Dic.</div>
+            <div class="row-sub">${store.getBibles().length.toLocaleString('pt-BR')} ${Number(store.getBibles().length)===1?'Bíblia':'Bíblias'} • ${store.getCommentaries().length.toLocaleString('pt-BR')} Com. • ${store.getDictionaries().length.toLocaleString('pt-BR')} Dic.</div>
           </div>
           <div class="cfg-stat-tile">
             <strong>Pessoas &amp; Grupos</strong>
@@ -297,10 +297,10 @@ export function createSystemManualTabs({
           </div>
           <div style="font-family:var(--font-ui);font-size:12.5px;color:var(--text-muted);margin-bottom:6px;">
             ${diag.removedCount > 0
-              ? `${diag.removedCount} erro(s) já resolvido(s) foram removidos automaticamente.`
+              ? `${diag.removedCount} ${Number(diag.removedCount)===1?'erro':'erros'} já resolvido(s) foram removidos automaticamente.`
               : (diag.remainingErrors === 0
                 ? 'Nenhum erro pendente encontrado.'
-                : `${diag.remainingErrors} erro(s) ainda permanecem registrados.`)}
+                : `${diag.remainingErrors} ${Number(diag.remainingErrors)===1?'erro':'erros'} ainda permanecem registrados.`)}
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:6px;">
             ${(diag.checks || []).map((chk) => `
@@ -352,11 +352,11 @@ export function createSystemManualTabs({
       : '<p class="row-sub" style="margin:8px 0;">Nenhum log registrado neste filtro. Quando ocorrer um erro no app, ele aparecerá salvo aqui com a versão correspondente.</p>';
 
     const statusTitle = stats.errors > 0 ? 'Há erros no registro' : 'Tudo funcionando';
-    const statusSummary = `${stats.errors.toLocaleString('pt-BR')} erro(s) \u00b7 ${stats.warns.toLocaleString('pt-BR')} aviso(s) no registro \u00b7 versão ${currentVerBadge}`;
+    const statusSummary = `${stats.errors.toLocaleString('pt-BR')} ${Number(stats.errors)===1?'erro':'erros'} \u00b7 ${stats.warns.toLocaleString('pt-BR')} ${Number(stats.warns)===1?'aviso':'avisos'} no registro \u00b7 versão ${currentVerBadge}`;
     const versionSummary = [currentVerBadge, buildInfo.buildDate ? `compilada em ${buildInfo.buildDate}` : '']
       .filter(Boolean).join(' \u00b7 ');
-    const acervoSummary = `${store.getBibles().length.toLocaleString('pt-BR')} Bíblia(s) \u00b7 ${store.getCommentaries().length.toLocaleString('pt-BR')} comentários \u00b7 ${store.getDictionaries().length.toLocaleString('pt-BR')} dicionários`;
-    const registroSummary = `${stats.errors.toLocaleString('pt-BR')} erro(s) \u00b7 ${stats.warns.toLocaleString('pt-BR')} aviso(s)`;
+    const acervoSummary = `${store.getBibles().length.toLocaleString('pt-BR')} ${Number(store.getBibles().length)===1?'Bíblia':'Bíblias'} \u00b7 ${store.getCommentaries().length.toLocaleString('pt-BR')} comentários \u00b7 ${store.getDictionaries().length.toLocaleString('pt-BR')} dicionários`;
+    const registroSummary = `${stats.errors.toLocaleString('pt-BR')} ${Number(stats.errors)===1?'erro':'erros'} \u00b7 ${stats.warns.toLocaleString('pt-BR')} ${Number(stats.warns)===1?'aviso':'avisos'}`;
 
     const registroBodyHtml = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
@@ -369,7 +369,7 @@ export function createSystemManualTabs({
             style="border:none;background:none;box-shadow:none;padding:6px 10px;font-size:18px;line-height:1;color:var(--text-muted);">&#8942;</button>
         </div>
         <p class="row-sub" style="margin: 0 0 10px;font-variant-numeric:tabular-nums;">
-          Salvo automaticamente no dispositivo (${stats.total.toLocaleString('pt-BR')} registro(s) \u2022 ${stats.errors.toLocaleString('pt-BR')} erro(s) \u2022 ${stats.warns.toLocaleString('pt-BR')} aviso(s)).
+          Salvo automaticamente no dispositivo (${stats.total.toLocaleString('pt-BR')} ${Number(stats.total)===1?'registro':'registros'} \u2022 ${stats.errors.toLocaleString('pt-BR')} ${Number(stats.errors)===1?'erro':'erros'} \u2022 ${stats.warns.toLocaleString('pt-BR')} ${Number(stats.warns)===1?'aviso':'avisos'}).
         </p>
         <div class="browser-actions" style="margin:0;">
           <button type="button" class="primary-btn" id="btn-copy-logs" ${items.length ? '' : 'disabled'}>Copiar logs</button>
@@ -462,7 +462,7 @@ export function createSystemManualTabs({
               if (res.removedCount > 0) {
                 eventBus.emit(
                   EVENTS.TOAST,
-                  `Verificado (${res.passedChecks}/${res.totalChecks} OK): ${res.removedCount} erro(s) já resolvido(s) apagado(s).`
+                  `Verificado (${res.passedChecks}/${res.totalChecks} OK): ${res.removedCount} ${Number(res.removedCount)===1?'erro':'erros'} já resolvido(s) apagado(s).`
                 );
               } else if (res.remainingErrors === 0) {
                 eventBus.emit(
@@ -472,7 +472,7 @@ export function createSystemManualTabs({
               } else {
                 eventBus.emit(
                   EVENTS.TOAST,
-                  `Verificado (${res.passedChecks}/${res.totalChecks} OK): ${res.remainingErrors} erro(s) ainda pendente(s).`
+                  `Verificado (${res.passedChecks}/${res.totalChecks} OK): ${res.remainingErrors} ${Number(res.remainingErrors)===1?'erro':'erros'} ainda pendente(s).`
                 );
               }
             } catch (err) {
@@ -491,7 +491,7 @@ export function createSystemManualTabs({
           danger: true,
           disabled: !stats.total || checkingLogs,
           action: () => {
-            if (!window.confirm(`Limpar os ${stats.total.toLocaleString('pt-BR')} registro(s) de erro e aviso salvos no dispositivo?`)) return;
+            if (!window.confirm(`Limpar os ${stats.total.toLocaleString('pt-BR')} ${Number(stats.total)===1?'registro':'registros'} de erro e aviso salvos no dispositivo?`)) return;
             appLogger.clearLogs();
             logVersionFilter = 'all';
             if (typeof syncTabs === 'function') syncTabs();
@@ -558,7 +558,7 @@ export function createSystemManualTabs({
           return `<div class="settings-card"><p class="row-sub" style="margin:0;">Nenhum tópico encontrado para "${escapeHtml(manualQuery.trim())}".</p></div>`;
         }
         return `
-          <p class="row-sub" style="margin:0 0 10px;">Exibindo ${matched.length} seção(ões) \u2022 ${shownTopics} tópico(s) encontrado(s)</p>
+          <p class="row-sub" style="margin:0 0 10px;">Exibindo ${matched.length} seção(ões) \u2022 ${shownTopics} ${Number(shownTopics)===1?'tópico':'tópicos'} encontrado(s)</p>
           ${matched.map((sec) => `
             <div class="settings-card" style="padding:13px 15px;">
               <span style="display:inline-flex;align-items:center;padding:2px 7px;border-radius:var(--v3-radius-tag, 6px);background:var(--accent-soft);color:var(--accent);border:1px solid var(--border);font-size:11.5px;font-weight:600;">${escapeHtml(sec.category)}</span>

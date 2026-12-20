@@ -647,7 +647,7 @@ export function createModulesSettingsTab({ modal, isModalOpen, isTabActive }) {
     const errorCount = allGroups.filter((g) => g.error).length;
     const statusSub = groups
       ? `${appCount.toLocaleString('pt-BR')} aplicações do Go Bible \u00b7 ${errorCount
-        ? `${errorCount.toLocaleString('pt-BR')} fonte(s) com erro de leitura`
+        ? `${errorCount.toLocaleString('pt-BR')} ${Number(errorCount)===1?'fonte':'fontes'} com erro de leitura`
         : 'nenhum módulo com erro'}`
       : 'Lendo os módulos instalados no aparelho...';
 

@@ -367,7 +367,7 @@ function buildClearBibleResourcesForVerse(maculaMarkers, verseNum) {
     resources.push({
       id: 'interlinear',
       label: 'Palavra por palavra — Interlinear & Sentido',
-      sub: `${tokenCount} unidade(s) • ${isNT ? 'Grego (SBLGNT / Nestle 1904)' : 'Hebraico/Aramaico (WLC)'}`,
+      sub: `${tokenCount} ${Number(tokenCount)===1?'unidade':'unidades'} • ${isNT ? 'Grego (SBLGNT / Nestle 1904)' : 'Hebraico/Aramaico (WLC)'}`,
       accentColor: '#274c77',
       sourceId: 'clear_bible',
       tab: 'interlinear',
@@ -462,7 +462,7 @@ function buildStepBibleResourcesForVerse(stepSummary, verseNum) {
     resources.push({
       id: 'step_interlinear',
       label: 'Palavra por palavra — Interlinear & Strong+',
-      sub: `${slot.tokenCount} unidade(s) • ${isOT ? 'TAHOT + léxico TBESH' : 'TAGNT + léxico TBESG'}`,
+      sub: `${slot.tokenCount} ${Number(slot.tokenCount)===1?'unidade':'unidades'} • ${isOT ? 'TAHOT + léxico TBESH' : 'TAGNT + léxico TBESG'}`,
       accentColor: '#059669',
       sourceId: 'stepbible_data',
       tab: 'interlinear',
@@ -516,7 +516,7 @@ function buildLxxResourcesForVerse(lxxSummary, verseNum) {
     return [{
       id: 'lxx_interlinear',
       label: 'Palavra por palavra — Interlinear Grego (LXX — Rahlfs 1935)',
-      sub: `${r.tokenCount} palavra(s) gregas${r.label ? ` • ${r.label}` : ''}`,
+      sub: `${r.tokenCount} ${Number(r.tokenCount)===1?'palavra':'palavras'} gregas${r.label ? ` • ${r.label}` : ''}`,
       accentColor: '#0284c7',
       sourceId: 'centerblc_lxx',
       tab: 'interlinear',
@@ -529,7 +529,7 @@ function buildLxxResourcesForVerse(lxxSummary, verseNum) {
   return slot.recensions.map((r) => ({
     id: `lxx_rec_${r.recension || 'default'}`,
     label: `Palavra por palavra — Septuaginta ${r.label || r.recension || 'Texto Principal'}`,
-    sub: `${r.tokenCount} palavra(s) gregas (Rahlfs 1935) • recensão escolhida no interlinear`,
+    sub: `${r.tokenCount} ${Number(r.tokenCount)===1?'palavra':'palavras'} gregas (Rahlfs 1935) • recensão escolhida no interlinear`,
     accentColor: '#0284c7',
     sourceId: 'centerblc_lxx',
     tab: 'interlinear',
@@ -803,7 +803,7 @@ export function openOriginalSourceResourcePicker({
       <div class="osrc-head">
         <div style="min-width:0;">
           <h3 class="osrc-title">${escapeHtml(sourceEntry.fullName)} — ${escapeHtml(refPt)}</h3>
-          <div class="osrc-sub">${sourceEntry.resources.length} recurso(s) neste versículo • função → subfunção → fonte</div>
+          <div class="osrc-sub">${sourceEntry.resources.length} ${Number(sourceEntry.resources.length)===1?'recurso':'recursos'} neste versículo • função → subfunção → fonte</div>
         </div>
         <button type="button" class="osrc-close" id="osrc-btn-close" aria-label="Fechar">&times;</button>
       </div>

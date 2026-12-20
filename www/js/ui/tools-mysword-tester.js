@@ -749,7 +749,7 @@ export function mountMySwordTester({
     let bodyHtml = '';
     if (bibleSearchHits) {
       bodyHtml = bibleSearchHits.length
-        ? `<div class="tmsb-muted" style="margin-bottom:10px;">${fmtNum(bibleSearchHits.length)} resultado(s) para "${escapeHtml(bibleSearch)}"</div>` +
+        ? `<div class="tmsb-muted" style="margin-bottom:10px;">${fmtNum(bibleSearchHits.length)} ${Number(fmtNum(bibleSearchHits.length))===1?'resultado':'resultados'} para "${escapeHtml(bibleSearch)}"</div>` +
           bibleSearchHits.map((v) => `
             <div class="tmsbt-verse">
               <button type="button" class="tmsb-btn tmsb-btn--sm" data-tb-jump="${v.book}:${v.chapter}" style="margin-right:6px;">
@@ -818,7 +818,7 @@ export function mountMySwordTester({
     let bodyHtml = '';
     if (cmtSearchHits) {
       bodyHtml = cmtSearchHits.length
-        ? `<div class="tmsb-muted" style="margin-bottom:10px;">${fmtNum(cmtSearchHits.length)} resultado(s) para "${escapeHtml(cmtSearch)}"</div>` +
+        ? `<div class="tmsb-muted" style="margin-bottom:10px;">${fmtNum(cmtSearchHits.length)} ${Number(fmtNum(cmtSearchHits.length))===1?'resultado':'resultados'} para "${escapeHtml(cmtSearch)}"</div>` +
           cmtSearchHits.map((p) => {
             const parsed = formatMySwordDictionaryData(p.text);
             return `

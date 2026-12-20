@@ -1661,7 +1661,7 @@ export function openAiQuickAssistant({
         </div>
         <div class="ai-qa-muted">
           ${hasOut
-            ? `<strong>${escapeHtml(maintOutputOrigin || 'Relatório pronto')}</strong>${maintOutputModel ? ` • ${escapeHtml(maintOutputModel)}` : ''} • ${outLines} linha(s) (${outChars.toLocaleString('pt-BR')} caracteres)`
+            ? `<strong>${escapeHtml(maintOutputOrigin || 'Relatório pronto')}</strong>${maintOutputModel ? ` • ${escapeHtml(maintOutputModel)}` : ''} • ${outLines} ${Number(outLines)===1?'linha':'linhas'} (${outChars.toLocaleString('pt-BR')} caracteres)`
             : 'O relatório coletado pela Parte 1 ou pela Parte 2 aparecerá aqui pronto para copiar e enviar no chat.'}
         </div>
         <textarea

@@ -496,7 +496,7 @@ export function mountLibraryOcrAuditView({
       <div class="lib-ocr-e1-summary-cols">
         <span>Digital ${formatNumber(c.digital)} • OCR Local ${formatNumber(c.ocrCached)}</span>
         <span>Corrigidos p/ revisar ${formatNumber(c.correctedBooks || 0)}</span>
-        <span>Cache local ${formatBytes(gc.sizeBytes)} (${formatNumber(gc.cachedPages)} pág. em ${formatNumber(gc.cachedBooks)} PDF(s))</span>
+        <span>Cache local ${formatBytes(gc.sizeBytes)} (${formatNumber(gc.cachedPages)} pág. em ${formatNumber(gc.cachedBooks)} ${Number(formatNumber(gc.cachedBooks))===1?'PDF':'PDFs'})</span>
       </div>
     `;
   }
@@ -547,7 +547,7 @@ export function mountLibraryOcrAuditView({
             <div class="lib-ocr-e1-stage${state.subTab === 'stage1_rotated_spread' ? ' is-active' : ''}" data-ocr-stage-card="stage1_rotated_spread" role="button" tabindex="0">
               <div class="lib-ocr-e1-stage-text">
                 <strong>2.1 Girar e separar folha dupla</strong>
-                <span>${formatNumber(c.stage1RotatedSpread)} livro(s) — girar primeiro, depois separar</span>
+                <span>${formatNumber(c.stage1RotatedSpread)} ${Number(formatNumber(c.stage1RotatedSpread))===1?'livro':'livros'} — girar primeiro, depois separar</span>
               </div>
               <span class="lib-ocr-a-corrigir">${batchSelectHtml('stage1')}
               <button type="button" class="lib-btn lib-btn--soft lib-btn--sm lib-ocr-sep-btn" data-sep-stage="stage1" ${(!geomOk || isRunning || c.separatorOnlyQueue <= 0) ? 'disabled' : ''} title="Etapas 1 e 2 somente para livro cujo texto já está bom: girar folha dupla girada primeiro e separar somente folhas confirmadas. Livro sem OCR vai para a correção local 1-3, porque separar sozinho geraria PDF sem texto (parcial).">${corrigirLabel('stage1', c.separatorOnlyQueue)}</button></span>
@@ -555,7 +555,7 @@ export function mountLibraryOcrAuditView({
             <div class="lib-ocr-e1-stage${state.subTab === 'stage2_double_pages' ? ' is-active' : ''}" data-ocr-stage-card="stage2_double_pages" role="button" tabindex="0">
               <div class="lib-ocr-e1-stage-text">
                 <strong>2.2 Separar páginas duplas</strong>
-                <span>${formatNumber(c.stage2DoublePages)} confirmado(s)${c.uncertainSpread ? ` + ${formatNumber(c.uncertainSpread)} em dúvida` : ''} — só separa com a calha confirmada</span>
+                <span>${formatNumber(c.stage2DoublePages)} ${Number(formatNumber(c.stage2DoublePages))===1?'confirmado':'confirmados'}${c.uncertainSpread ? ` + ${formatNumber(c.uncertainSpread)} em dúvida` : ''} — só separa com a calha confirmada</span>
               </div>
               <span class="lib-ocr-a-corrigir">${batchSelectHtml('stage2')}
               <button type="button" class="lib-btn lib-btn--soft lib-btn--sm lib-ocr-sep-btn" data-sep-stage="stage2" ${(!geomOk || isRunning || c.separatorOnlyQueue <= 0) ? 'disabled' : ''} title="Separar somente folhas duplas confirmadas pelo conteúdo e pela calha central. Na dúvida, a folha fica inteira.">${corrigirLabel('stage2', c.separatorOnlyQueue)}</button></span>
@@ -838,8 +838,8 @@ export function mountLibraryOcrAuditView({
         const toDeleteCount = Number(plan && plan.toDeleteCount) || toDelete.length;
         const preservedCount = Number(plan && plan.preservedCount) || preserved.length;
         const msg = [
-          `Resetar correções: serão apagados ${formatNumber(toDeleteCount)} PDF(s) gerado(s) pelo app nas pastas de destino.`,
-          preservedCount ? `${formatNumber(preservedCount)} arquivo(s) serão preservados por dúvida (não apagados).` : '',
+          `Resetar correções: serão apagados ${formatNumber(toDeleteCount)} ${Number(formatNumber(toDeleteCount))===1?'PDF':'PDFs'} gerado(s) pelo app nas pastas de destino.`,
+          preservedCount ? `${formatNumber(preservedCount)} ${Number(formatNumber(preservedCount))===1?'arquivo':'arquivos'} serão preservados por dúvida (não apagados).` : '',
           'Os PDFs originais NÃO serão apagados nem alterados, e o estado de auditoria será limpo para avaliar tudo do zero.',
           'Continuar?'
         ].filter(Boolean).join('\n\n');
@@ -856,7 +856,7 @@ export function mountLibraryOcrAuditView({
           removedRecords: Number(res && res.removedRecords) || 0
         };
         invalidatePdfAuditListCache();
-        onToast(`Reset concluído: ${formatNumber(state.resetReport.deletedCount)} PDF(s) gerado(s) apagado(s), ${formatNumber(state.resetReport.preservedCount)} preservado(s), ${formatNumber(state.resetReport.errorsCount)} erro(s). Originais intactos.`);
+        onToast(`Reset concluído: ${formatNumber(state.resetReport.deletedCount)} ${Number(formatNumber(state.resetReport.deletedCount))===1?'PDF':'PDFs'} gerado(s) apagado(s), ${formatNumber(state.resetReport.preservedCount)} ${Number(formatNumber(state.resetReport.preservedCount))===1?'preservado':'preservados'}, ${formatNumber(state.resetReport.errorsCount)} ${Number(formatNumber(state.resetReport.errorsCount))===1?'erro':'erros'}. Originais intactos.`);
         onCatalogMutated();
         await refreshData({ preservePlace: true });
       } catch (err) {
@@ -1443,12 +1443,12 @@ export function mountLibraryOcrAuditView({
         const cls = classifyPdfAudit(item, res || null);
         const pendencies = [];
         if (cls.remainingSpreadSheets > 0) {
-          pendencies.push(`${cls.remainingSpreadSheets} folha(s) dupla(s) sem separar` +
+          pendencies.push(`${cls.remainingSpreadSheets} ${Number(cls.remainingSpreadSheets)===1?'folha':'folhas'} dupla(s) sem separar` +
             (cls.uncertainSpreadPagesCount > 0
               ? ` (${cls.uncertainSpreadPagesCount} em dúvida, mantida(s) inteira(s))`
               : ''));
         } else if (cls.uncertainSpreadPagesCount > 0) {
-          pendencies.push(`${cls.uncertainSpreadPagesCount} folha(s) em dúvida mantida(s) inteira(s)`);
+          pendencies.push(`${cls.uncertainSpreadPagesCount} ${Number(cls.uncertainSpreadPagesCount)===1?'folha':'folhas'} em dúvida mantida(s) inteira(s)`);
         }
         if (cls.missingTextLayer) pendencies.push('sem camada de texto (etapa 3 pendente)');
         else if (cls.needsLocalText) pendencies.push('falta OCR/texto (etapa 3 pendente)');

@@ -187,7 +187,7 @@ export function createBibCritPanelController({
     const cnt = bnd && bnd.matchScope !== 'none' && Array.isArray(bnd.collations)
       ? bnd.collations.length
       : 0;
-    return `Jossifresben • BibCrit (Colação Crítica)${cnt ? ` • ${cnt} registro(s)` : ''}`;
+    return `Jossifresben • BibCrit (Colação Crítica)${cnt ? ` • ${cnt} ${Number(cnt)===1?'registro':'registros'}` : ''}`;
   }
 
   function getActiveRefLabel() {

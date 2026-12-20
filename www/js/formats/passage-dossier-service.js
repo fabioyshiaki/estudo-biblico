@@ -314,9 +314,9 @@ function sectionLines(section) {
     else if (section.id === 'pericope') {
       lines.push(`${item.titulo} (${item.inicio} – ${item.fim}; fonte: ${item.fonte})`);
     } else if (section.id === 'referencias') {
-      lines.push(`${item.fullLabel || item.label} — ${item.votes} voto(s), a partir de v. ${item.fromVerses.join(', ')}`);
+      lines.push(`${item.fullLabel || item.label} — ${item.votes} ${Number(item.votes)===1?'voto':'votos'}, a partir de v. ${item.fromVerses.join(', ')}`);
     } else if (section.id === 'palavras') {
-      lines.push(`${item.lemma}${item.translit ? ` (${item.translit})` : ''}${item.strong ? ` ${item.strong}` : ''} — ${item.gloss || item.posPt || ''} · ${item.total} ocorrência(s) no Texto Original, v. ${item.verses.join(', ')}`);
+      lines.push(`${item.lemma}${item.translit ? ` (${item.translit})` : ''}${item.strong ? ` ${item.strong}` : ''} — ${item.gloss || item.posPt || ''} · ${item.total} ${Number(item.total)===1?'ocorrência':'ocorrências'} no Texto Original, v. ${item.verses.join(', ')}`);
     } else if (section.id === 'notas') {
       lines.push(`${item.title} (${item.where})${item.excerpt ? `: ${item.excerpt}` : ''}`);
     } else if (section.id === 'catena') {

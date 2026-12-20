@@ -1005,7 +1005,7 @@ export function openGeminiStudioModal({
           ${trace.length ? `
             <details class="ai-trace-box">
               <summary style="cursor:pointer;font-weight:600;">
-                ${trace.length} ferramenta(s) local(is) consultada(s)
+                ${trace.length} ${Number(trace.length)===1?'ferramenta':'ferramentas'} local(is) consultada(s)
               </summary>
               <div style="margin-top:5px;display:flex;flex-direction:column;gap:3px;">
                 ${trace.map((t) => `<div>${t.ok ? '&#10003;' : '&#8212;'} ${escapeHtml(t.label)} <span style="opacity:0.7;">(${t.ms}ms)</span></div>`).join('')}
@@ -1144,7 +1144,7 @@ export function openGeminiStudioModal({
                     <div style="min-width:0;flex:1;">
                       <strong style="font-size:14px;">${escapeHtml(s.title)}</strong>
                       <div style="font-size:12.5px;color:var(--text-muted);">
-                        ${escapeHtml(modeObj.label)} • ${s.messageCount} msg(s) • ${new Date(s.updatedAt).toLocaleString('pt-BR')}
+                        ${escapeHtml(modeObj.label)} • ${s.messageCount} ${Number(s.messageCount)===1?'msg':'msgs'} • ${new Date(s.updatedAt).toLocaleString('pt-BR')}
                       </div>
                     </div>
                     <div class="vs-seg-row">

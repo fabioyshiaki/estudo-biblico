@@ -220,7 +220,7 @@ export async function startReviewCorrectedBatch({
   const bgTask = beginLocalCorrectionJob({
     title: 'Revisor dos corrigidos (lote)',
     total: queue.length,
-    detail: `Revisando ${queue.length} livro(s) já corrigido(s), página por página, com reparo automático do que der...`,
+    detail: `Revisando ${queue.length} ${Number(queue.length)===1?'livro':'livros'} já corrigido(s), página por página, com reparo automático do que der...`,
     pauseMsg: 'Revisor pausado (vale entre páginas). Os corrigidos anteriores foram mantidos.',
     resumeMsg: 'Retomando o revisor dos corrigidos...',
     stopMsg: 'Revisor parado. Os corrigidos anteriores foram mantidos.'
@@ -269,19 +269,19 @@ export async function startReviewCorrectedBatch({
         bgTask.update({
           done: jobState.done,
           total: queue.length,
-          detail: `${approved} aprovado(s) • ${repaired} reparado(s) • ${manual} p/ manual • ${jobState.errors} erro(s)`
+          detail: `${approved} ${Number(approved)===1?'aprovado':'aprovados'} • ${repaired} ${Number(repaired)===1?'reparado':'reparados'} • ${manual} p/ manual • ${jobState.errors} ${Number(jobState.errors)===1?'erro':'erros'}`
         });
         notifyJobListeners();
       }
       if (bgTask.isStopped()) return;
       finishLocalCorrectionJob(bgTask,
-        `Revisor concluído: ${approved}/${queue.length} corrigido(s) aprovado(s)` +
-        (repaired ? `, ${repaired} reparado(s) automaticamente` : '') +
+        `Revisor concluído: ${approved}/${queue.length} ${Number(queue.length)===1?'corrigido':'corrigidos'} aprovado(s)` +
+        (repaired ? `, ${repaired} ${Number(repaired)===1?'reparado':'reparados'} automaticamente` : '') +
         (manual ? `, ${manual} com pendência para edição manual (parcial, não é livro pronto)` : '') +
         (keptPrevious ? `, ${keptPrevious} com o corrigido anterior melhor mantido (reparo pior descartado)` : '') +
         (replacedPrevious ? `, ${replacedPrevious} versão(ões) anterior(es) excluída(s)` : '') +
         (deletionFailures ? `, ${deletionFailures} versão(ões) anterior(es) NÃO excluída(s) — continuam no aparelho e podem aparecer duplicadas` : '') +
-        (jobState.errors ? `, ${jobState.errors} erro(s)` : '') + '.');
+        (jobState.errors ? `, ${jobState.errors} ${Number(jobState.errors)===1?'erro':'erros'}` : '') + '.');
     } catch (err) {
       if (isLocalStoppedError(err) || (err && err.code === 'ABORTED')) {
         jobState.running = false;

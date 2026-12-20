@@ -332,7 +332,7 @@ export function createChJensenPanelController({
     if (bnd.roles.length) parts.push(`${bnd.roles.length} papel(is)`);
     if (bnd.aktionsart.length) parts.push(`${bnd.aktionsart.length} Aktionsart`);
     if (bnd.locDir.length) parts.push(`${bnd.locDir.length} Loc/Dir`);
-    if (bnd.participles.length) parts.push(`${bnd.participles.length} particípio(s)`);
+    if (bnd.participles.length) parts.push(`${bnd.participles.length} ${Number(bnd.participles.length)===1?'particípio':'particípios'}`);
     return `C. H. Jensen • ${parts.length ? parts.join(' • ') : 'Papéis Cognitivos & Aktionsart AT'}`;
   }
 

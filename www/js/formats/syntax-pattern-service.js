@@ -236,7 +236,7 @@ async function resolveTerm(term, { books, verbOnly }) {
     kind: PT_TO_GLOSS[key] ? 'portugues' : 'glosa',
     lemmas,
     note: lemmas.length
-      ? `“${clean}” foi ligado pela glosa da base${PT_TO_GLOSS[key] ? ` (“${glossTerm}”)` : ''} a ${lemmas.length} lema(s); confira o lema em cada cartão.`
+      ? `“${clean}” foi ligado pela glosa da base${PT_TO_GLOSS[key] ? ` (“${glossTerm}”)` : ''} a ${lemmas.length} ${Number(lemmas.length)===1?'lema':'lemas'}; confira o lema em cada cartão.`
       : `Não achei lema para “${clean}” neste escopo. Tente o lema no original, o código Strong (ex.: G4100) ou outra palavra.`
   };
 }

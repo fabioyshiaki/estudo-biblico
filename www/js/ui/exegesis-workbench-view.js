@@ -727,7 +727,7 @@ function createExegesisWorkbenchViewLegacy(containerEl, {
             ${BIBLE_FEATURES.map((f) => `<option value="${f.id}" ${state.bibleFeatFilter === f.id ? 'selected' : ''}>${escapeHtml(f.label)}</option>`).join('')}
           </select>
           ${hasActiveFilter ? '<button type="button" class="exg-ctrl-btn" id="exg-bf-clear">Limpar</button>' : ''}
-          <span style="font-size:12px;color:var(--text-muted);">${filteredBibles.length} Bíblia(s)</span>
+          <span style="font-size:12px;color:var(--text-muted);">${filteredBibles.length} ${Number(filteredBibles.length)===1?'Bíblia':'Bíblias'}</span>
         `;
 
         filterBar.querySelector('#exg-bf-lang')?.addEventListener('change', (ev) => {

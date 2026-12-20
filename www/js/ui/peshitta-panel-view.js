@@ -222,7 +222,7 @@ export function createPeshittaPanelController({
     const bnd = state.bundle;
     if (bnd && bnd.available) {
       const witPart = bnd.witness ? ` • Ms. ${bnd.witness}` : '';
-      const countPart = bnd.tokens && bnd.tokens.length ? ` • ${bnd.tokens.length} palavra(s)` : '';
+      const countPart = bnd.tokens && bnd.tokens.length ? ` • ${bnd.tokens.length} ${Number(bnd.tokens.length)===1?'palavra':'palavras'}` : '';
       return `ETCBC • Peshitta Siríaca (AT)${witPart}${countPart}`;
     }
     return 'ETCBC • Peshitta Siríaca (AT Text-Fabric)';

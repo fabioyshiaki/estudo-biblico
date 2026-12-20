@@ -639,8 +639,8 @@ export async function analyzeChapterWordplay(book, chapter) {
       kind: 'raiz',
       title: lemmas.join(' · '),
       subtitle: b <= 39
-        ? `mesma raiz consonantal (${root}), ${occ.length} ocorrência(s)`
-        : `mesmo radical (${root}…), ${occ.length} ocorrência(s)`,
+        ? `mesma raiz consonantal (${root}), ${occ.length} ${Number(occ.length)===1?'ocorrência':'ocorrências'}`
+        : `mesmo radical (${root}…), ${occ.length} ${Number(occ.length)===1?'ocorrência':'ocorrências'}`,
       count: occ.length,
       lemmas,
       occurrences: occ

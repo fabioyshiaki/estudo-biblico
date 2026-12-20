@@ -270,7 +270,7 @@ export async function openLibraryHealthDialog({
     return rows.map((row) => `<div class="lib-health-space-row">
       <div class="lib-health-space-head">
         <span>${escapeEvidenceHtml(row.name)}</span>
-        <span>${escapeEvidenceHtml(formatHealthBytes(row.bytes))} · ${row.count.toLocaleString('pt-BR')} livro(s) · ${row.pct.toFixed(1).replace('.', ',')}%</span>
+        <span>${escapeEvidenceHtml(formatHealthBytes(row.bytes))} · ${row.count.toLocaleString('pt-BR')} ${Number(row.count)===1?'livro':'livros'} · ${row.pct.toFixed(1).replace('.', ',')}%</span>
       </div>
       <div class="ev-bar-track"><div class="ev-bar-fill" style="width:${Math.max(0, Math.min(100, row.pct)).toFixed(1)}%"></div></div>
     </div>`).join('');
@@ -293,12 +293,12 @@ export async function openLibraryHealthDialog({
       + listTailHtml(folders.length, shownFolders.length)
       + renderCollapsibleGroup({
         title: 'Espaço por categoria (Pessoal)',
-        summary: `${result.space.byCategory.length.toLocaleString('pt-BR')} categoria(s)`,
+        summary: `${result.space.byCategory.length.toLocaleString('pt-BR')} ${Number(result.space.byCategory.length)===1?'categoria':'categorias'}`,
         bodyHtml: spaceRowsHtml(result.space.byCategory.slice(0, 60))
       })
       + renderCollapsibleGroup({
         title: 'Espaço por formato',
-        summary: `${result.space.byFormat.length.toLocaleString('pt-BR')} formato(s)`,
+        summary: `${result.space.byFormat.length.toLocaleString('pt-BR')} ${Number(result.space.byFormat.length)===1?'formato':'formatos'}`,
         bodyHtml: spaceRowsHtml(result.space.byFormat)
       });
   }

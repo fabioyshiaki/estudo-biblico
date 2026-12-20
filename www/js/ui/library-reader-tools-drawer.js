@@ -153,7 +153,7 @@ export function renderPdfSearchDrawer({
               : (hits.length
                 ? `
                   <div style="font-size:12px;font-weight:700;color:var(--text-muted);">
-                    ${hits.length} página(s) encontrada(s) para "${escapeHtml(searchState.query)}"
+                    ${hits.length} ${Number(hits.length)===1?'página':'páginas'} encontrada(s) para "${escapeHtml(searchState.query)}"
                   </div>
                   ${hits.map((h, idx) => `
                     <button type="button" class="lib-search-hit${searchState.activeHitIdx === idx ? ' is-active' : ''}" data-pdf-hit-idx="${idx}">
@@ -166,7 +166,7 @@ export function renderPdfSearchDrawer({
                   `).join('')}
                 `
                 : (searchState.query
-                  ? `<p style="font-size:13px;color:var(--text-muted);">Nenhuma ocorrência nas ${formatNumberPt(cachedPages)} página(s) indexadas.${cachedPages < totalPages ? ' Toque em "Indexar PDF inteiro" para varrer o livro completo.' : ''}</p>`
+                  ? `<p style="font-size:13px;color:var(--text-muted);">Nenhuma ocorrência nas ${formatNumberPt(cachedPages)} ${Number(formatNumberPt(cachedPages))===1?'página':'páginas'} indexadas.${cachedPages < totalPages ? ' Toque em "Indexar PDF inteiro" para varrer o livro completo.' : ''}</p>`
                   : '<p style="font-size:13px;color:var(--text-muted);">Digite pelo menos 2 letras para pesquisar no texto digital e no OCR local deste PDF.</p>'))}
           </div>
         `}
@@ -482,13 +482,13 @@ export function renderReaderDisplayDrawer({
                   ? 'Verificando na ordem: 1) folha dupla girada, 2) páginas duplas, 3) OCR nativo...'
                   : (audit
                     ? (auditCls.rotatedSpreadPagesCount > 0
-                      ? `<strong>Etapa 1:</strong> ${auditCls.rotatedSpreadPagesCount} folha(s) dupla(s) girada(s) na vertical. Primeiro girar para a orientação de leitura; depois separar esquerda/direita.`
+                      ? `<strong>Etapa 1:</strong> ${auditCls.rotatedSpreadPagesCount} ${Number(auditCls.rotatedSpreadPagesCount)===1?'folha':'folhas'} dupla(s) girada(s) na vertical. Primeiro girar para a orientação de leitura; depois separar esquerda/direita.`
                       : auditCls.normalSpreadPagesCount > 0
-                        ? `<strong>Etapa 2:</strong> ${auditCls.normalSpreadPagesCount} folha(s) dupla(s) deitada(s) confirmada(s) em ${audit.pageCount} folhas.`
+                        ? `<strong>Etapa 2:</strong> ${auditCls.normalSpreadPagesCount} ${Number(auditCls.normalSpreadPagesCount)===1?'folha':'folhas'} dupla(s) deitada(s) confirmada(s) em ${audit.pageCount} folhas.`
                         : auditCls.uncertainSpreadPagesCount > 0
-                          ? `${auditCls.uncertainSpreadPagesCount} folha(s) possivelmente dupla(s) sem confirmação segura (dúvida). Não será cortada automaticamente${auditCls.manualEligible ? '; use a edição manual abaixo para marcar a folha e a calha você mesmo' : '; a correção local no Organizador tenta primeiro e, persistindo a dúvida, libera a edição manual'}.`
+                          ? `${auditCls.uncertainSpreadPagesCount} ${Number(auditCls.uncertainSpreadPagesCount)===1?'folha':'folhas'} possivelmente dupla(s) sem confirmação segura (dúvida). Não será cortada automaticamente${auditCls.manualEligible ? '; use a edição manual abaixo para marcar a folha e a calha você mesmo' : '; a correção local no Organizador tenta primeiro e, persistindo a dúvida, libera a edição manual'}.`
                           : auditCls.singleVerticalPagesCount > 0
-                            ? `${auditCls.singleVerticalPagesCount} página(s) simples com texto na vertical. Não entra na etapa 1 e não é virada/cortada automaticamente.`
+                            ? `${auditCls.singleVerticalPagesCount} ${Number(auditCls.singleVerticalPagesCount)===1?'página':'páginas'} simples com texto na vertical. Não entra na etapa 1 e não é virada/cortada automaticamente.`
                             : auditCls.pendingLayoutCheck
                               ? 'Este livro foi analisado com a lógica antiga. Reverifique as etapas 1-3 para confirmar folha girada, duplas e OCR nativo, nesta ordem.'
                               : 'Nenhuma folha dupla detectada. A etapa 3 confere o OCR/texto nativo por último.')

@@ -182,7 +182,7 @@ export function openGeminiSectionDropdown({
           ${renderUiIcon('geminiAi', { size: 16 })}
           <span>Chat</span>
         </span>
-        <span class="ai-menu-badge">${msgCount > 0 ? `${msgCount} msg(s)` : 'Pesquisa'}</span>
+        <span class="ai-menu-badge">${msgCount > 0 ? `${msgCount} ${Number(msgCount)===1?'msg':'msgs'}` : 'Pesquisa'}</span>
       </button>
     </div>
   `;

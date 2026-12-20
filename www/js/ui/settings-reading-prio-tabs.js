@@ -229,7 +229,7 @@ export function createReadingPrioDataTabs({
     const excluded = Number(appFoldersPreview.excludedSecretCount || 0);
     const unreadable = Number(appFoldersPreview.unreadableCount || 0);
     return `${Number(appFoldersPreview.fileCount || 0).toLocaleString('pt-BR')} arquivo(s), ${formatBytes(appFoldersPreview.totalBytes)} (${roots}).`
-      + (excluded ? ` ${excluded} arquivo(s) com nome de segredo/chave ficam fora.` : '')
+      + (excluded ? ` ${excluded} ${Number(excluded)===1?'arquivo':'arquivos'} com nome de segredo/chave ficam fora.` : '')
       + (unreadable ? ` ${unreadable} item(ns) ilegível(is) não entram.` : '');
   }
 
@@ -399,7 +399,7 @@ export function createReadingPrioDataTabs({
     });
 
     modal.body.querySelector('#cfg-prio-clear-all')?.addEventListener('click', () => {
-      if (!window.confirm(`Limpar as ${configuredCount} prioridade(s) configurada(s) e voltar tudo para automático?`)) return;
+      if (!window.confirm(`Limpar as ${configuredCount} ${Number(configuredCount)===1?'prioridade':'prioridades'} configurada(s) e voltar tudo para automático?`)) return;
       for (const cat of ROUTING_CATEGORIES) {
         setRoutingPreference(cat.id, { primary: '', secondary: '' });
       }
@@ -557,9 +557,9 @@ export function createReadingPrioDataTabs({
           <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px;">
             <div class="browser-path" style="margin:0;">
               <strong>Total salvo offline:</strong> ${escapeHtml(offlineStatus.formattedTotal || '0 B')}
-              • ${downloadedPkgs} pacote(s) GeoJSON
-              ${customCount > 0 ? ` • ${customCount} camada(s) importada(s)` : ''}
-              ${offlineStatus.cachedMediaCount > 0 ? ` • ${offlineStatus.cachedMediaCount} foto(s) aérea(s) (${escapeHtml(offlineStatus.cachedMediaFormatted)})` : ''}
+              • ${downloadedPkgs} ${Number(downloadedPkgs)===1?'pacote':'pacotes'} GeoJSON
+              ${customCount > 0 ? ` • ${customCount} ${Number(customCount)===1?'camada':'camadas'} importada(s)` : ''}
+              ${offlineStatus.cachedMediaCount > 0 ? ` • ${offlineStatus.cachedMediaCount} ${Number(offlineStatus.cachedMediaCount)===1?'foto':'fotos'} aérea(s) (${escapeHtml(offlineStatus.cachedMediaFormatted)})` : ''}
             </div>
             <div class="browser-actions" style="margin:0;align-items:center;">
               <button type="button" class="secondary-btn" id="cfg-refresh-offline">Atualizar uso</button>
@@ -609,7 +609,7 @@ export function createReadingPrioDataTabs({
         </p>
         ${offlineCardHtml}`)}
       <div data-data-packages-section></div>
-      ${dataGroupHtml('historicos', 'Históricos e memória', `${totalHist.toLocaleString('pt-BR')} termo(s)`, historicosBody)}
+      ${dataGroupHtml('historicos', 'Históricos e memória', `${totalHist.toLocaleString('pt-BR')} ${Number(totalHist)===1?'termo':'termos'}`, historicosBody)}
     `;
 
     modal.body.querySelectorAll('[data-data-group]').forEach((btn) => {
@@ -726,7 +726,7 @@ export function createReadingPrioDataTabs({
         await ensureDriveStatusLoaded(true);
         const parts = [];
         if (res.libraryRestored) parts.push('Biblioteca');
-        if (res.notebooksCount > 0) parts.push(`${res.notebooksCount} caderno(s)`);
+        if (res.notebooksCount > 0) parts.push(`${res.notebooksCount} ${Number(res.notebooksCount)===1?'caderno':'cadernos'}`);
         if (res.translationsCount > 0) parts.push(`${res.translationsCount} tradução(ões)`);
         if (res.prefsCount > 0) parts.push('Preferências');
         if (res.authorialCount > 0 || res.richStudiesCount > 0) {
@@ -838,7 +838,7 @@ export function createReadingPrioDataTabs({
         danger: true,
         disabled: totalHist <= 0,
         action: () => {
-          if (!window.confirm(`Limpar os ${totalHist.toLocaleString('pt-BR')} termo(s) dos históricos de pesquisa?`)) return;
+          if (!window.confirm(`Limpar os ${totalHist.toLocaleString('pt-BR')} ${Number(totalHist)===1?'termo':'termos'} dos históricos de pesquisa?`)) return;
           clearUnifiedHistory('bible');
           clearUnifiedHistory('commentary');
           clearUnifiedHistory('dictionary');

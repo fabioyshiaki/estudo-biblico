@@ -789,7 +789,7 @@ export function createToolsFileExplorer({
           <div class="tfm-dialog-card">
             <h3 class="tfm-dialog-title">Categoria Pessoal (Biblioteca)</h3>
             <div style="font-size:12px;color:var(--text-muted);">
-              ${count} arquivo(s) selecionado(s). Toque em uma opção salva para preencher e editar antes de salvar:
+              ${count} ${Number(count)===1?'arquivo':'arquivos'} selecionado(s). Toque em uma opção salva para preencher e editar antes de salvar:
             </div>
             ${inlineDialog.loading ? `
               <div style="font-size:12px;color:var(--text-muted);">Carregando categorias pessoais salvas...</div>

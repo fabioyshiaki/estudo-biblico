@@ -389,7 +389,7 @@ export async function startEpubQueue() {
     title: 'Conversor EPUB → PDF',
     instance: 'free',
     total: initialCounts.total,
-    detail: `Iniciando lote (${initialCounts.pending} pendente(s))`,
+    detail: `Iniciando lote (${initialCounts.pending} ${Number(initialCounts.pending)===1?'pendente':'pendentes'})`,
     canPause: true,
     onPause: () => {
       applyPausedLocally(true);
@@ -488,15 +488,15 @@ export async function startEpubQueue() {
       state.paused = false;
       eventBus.emit(
         EVENTS.TOAST,
-        `Fila EPUB → PDF concluída: ${finalCounts.done} convertido(s)${finalCounts.errors ? `, ${finalCounts.errors} erro(s)` : ''}.`
+        `Fila EPUB → PDF concluída: ${finalCounts.done} ${Number(finalCounts.done)===1?'convertido':'convertidos'}${finalCounts.errors ? `, ${finalCounts.errors} ${Number(finalCounts.errors)===1?'erro':'erros'}` : ''}.`
       );
     }
     stopRequested = false;
     persistQueue();
     if (bgTask && !bgTask.isStopped()) {
       bgTask.finish(
-        `Fila EPUB → PDF: ${finalCounts.done} convertido(s)` +
-        `${finalCounts.errors ? `, ${finalCounts.errors} erro(s)` : ''}.`);
+        `Fila EPUB → PDF: ${finalCounts.done} ${Number(finalCounts.done)===1?'convertido':'convertidos'}` +
+        `${finalCounts.errors ? `, ${finalCounts.errors} ${Number(finalCounts.errors)===1?'erro':'erros'}` : ''}.`);
     }
     bgTask = null;
     emitChange();
@@ -512,7 +512,7 @@ export function initEpubPdfQueueAutoResume() {
   const counts = getBatchCounts();
   if (state.wasRunning && !state.paused && counts.pending > 0) {
     window.setTimeout(() => {
-      eventBus.emit(EVENTS.TOAST, `Retomando fila EPUB → PDF (${counts.pending} pendente(s))...`);
+      eventBus.emit(EVENTS.TOAST, `Retomando fila EPUB → PDF (${counts.pending} ${Number(counts.pending)===1?'pendente':'pendentes'})...`);
       startEpubQueue();
     }, 1800);
   }

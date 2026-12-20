@@ -103,7 +103,7 @@ export function createFileExplorerOperations(host) {
       const errs = Array.isArray(res && res.errors) ? res.errors : [];
 
       if (failed > 0 && errs.length) {
-        host.notify(`${count} concluído(s), ${failed} erro(s): ${errs[0]}`);
+        host.notify(`${count} ${Number(count)===1?'concluído':'concluídos'}, ${failed} ${Number(failed)===1?'erro':'erros'}: ${errs[0]}`);
       } else {
         host.notify(
           mode === 'move'
@@ -165,7 +165,7 @@ export function createFileExplorerOperations(host) {
       const errs = Array.isArray(res && res.errors) ? res.errors : [];
       host.notify(
         failed > 0
-          ? `${deleted} apagado(s), ${failed} falha(s)${errs.length ? `: ${errs[0]}` : '.'}`
+          ? `${deleted} ${Number(deleted)===1?'apagado':'apagados'}, ${failed} ${Number(failed)===1?'falha':'falhas'}${errs.length ? `: ${errs[0]}` : '.'}`
           : deleted === 1 ? '1 item apagado.' : `${deleted} itens apagados.`
       );
       activePane.selected.clear();
@@ -320,8 +320,8 @@ export function createFileExplorerOperations(host) {
         }
         host.notify(
           savedCat
-            ? `Categoria pessoal "${savedCat}" salva em ${targetPaths.length} arquivo(s). Seleção mantida para mover.`
-            : `Categoria pessoal removida de ${targetPaths.length} arquivo(s). Seleção mantida.`
+            ? `Categoria pessoal "${savedCat}" salva em ${targetPaths.length} ${Number(targetPaths.length)===1?'arquivo':'arquivos'}. Seleção mantida para mover.`
+            : `Categoria pessoal removida de ${targetPaths.length} ${Number(targetPaths.length)===1?'arquivo':'arquivos'}. Seleção mantida.`
         );
       } catch (err) {
         host.notify((err && err.message) || 'Erro ao salvar categoria pessoal.');

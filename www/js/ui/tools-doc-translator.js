@@ -384,7 +384,7 @@ export function createToolsDocTranslator({
         lastExportResult = null;
         activeStep = 'translate';
         emitTopbarChange();
-        notify(`Livro dividido em ${activeJob.totalChunks} bloco(s) e salvo para tradução retomável.`);
+        notify(`Livro dividido em ${activeJob.totalChunks} ${Number(activeJob.totalChunks)===1?'bloco':'blocos'} e salvo para tradução retomável.`);
         refreshJobsList();
       }
     } catch (err) {
@@ -727,7 +727,7 @@ export function createToolsDocTranslator({
         glossary: nextGlossary
       });
       glossaryDraftText = glossaryToLines(nextGlossary);
-      notify(`Contexto e glossário salvos (${nextGlossary.length} termo(s)).`);
+      notify(`Contexto e glossário salvos (${nextGlossary.length} ${Number(nextGlossary.length)===1?'termo':'termos'}).`);
     } catch (err) {
       notify((err && err.message) || 'Erro ao salvar contexto/glossário.');
     } finally {
@@ -840,7 +840,7 @@ export function createToolsDocTranslator({
     try {
       await nativeBridge.dtSaveChunk(activeJob.id, -1, { resetErrors: true });
       recomputeActiveJobStats();
-      notify(`${count} bloco(s) com erro reaberto(s) para nova tentativa.`);
+      notify(`${count} ${Number(count)===1?'bloco':'blocos'} com erro reaberto(s) para nova tentativa.`);
       render();
     } catch (err) {
       notify((err && err.message) || 'Erro ao reabrir blocos com falha.');

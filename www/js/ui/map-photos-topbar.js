@@ -724,7 +724,7 @@ export function openMapSecondaryDropdown({
             `<button type="button" class="mp-menu-chip${p.isActive ? ' is-active' : ''}" data-mp-pin-idx="${p.index}">${escapeHtml(p.name)}</button>`
           )).join('')}
         </div>
-        ${extraPinsCount > 0 ? `<div class="mp-menu-subhint">+${extraPinsCount} outro(s) local(is) visíveis no mapa</div>` : ''}
+        ${extraPinsCount > 0 ? `<div class="mp-menu-subhint">+${extraPinsCount} ${Number(extraPinsCount)===1?'outro':'outros'} local(is) visíveis no mapa</div>` : ''}
       </div>
     `
     : '';
