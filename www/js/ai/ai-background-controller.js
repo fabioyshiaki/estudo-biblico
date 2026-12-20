@@ -1125,7 +1125,7 @@ export function openAiBackgroundControlSheet({
               <span style="color:var(--accent);display:inline-flex;">${renderUiIcon('geminiAi', { size: 17 })}</span>
               <span class="ai-bg-title">Tarefas da IA</span>
             </div>
-            <button type="button" class="ai-bg-btn" id="ai-bg-close" style="min-height:30px;padding:0 8px;">${renderUiIcon('close', { size: 14 })}</button>
+            <button type="button" class="ai-bg-btn" id="ai-bg-close" aria-label="Fechar tarefas da IA" style="min-height:30px;padding:0 8px;">${renderUiIcon('close', { size: 14 })}</button>
           </div>
           <div class="ai-bg-body">
             ${lf ? `

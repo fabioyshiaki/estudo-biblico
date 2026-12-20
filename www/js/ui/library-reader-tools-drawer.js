@@ -444,9 +444,9 @@ export function renderReaderDisplayDrawer({
           <div class="lib-field">
             <span class="lib-field-label">Zoom (${Math.round(prefs.pdfZoom * 100)}%)</span>
             <div class="lib-toolbar-row">
-              <button type="button" class="lib-btn" id="lib-pdf-z-out">-</button>
-              <button type="button" class="lib-btn" id="lib-pdf-z-fit">100%</button>
-              <button type="button" class="lib-btn" id="lib-pdf-z-in">+</button>
+              <button type="button" class="lib-btn" id="lib-pdf-z-out" aria-label="Diminuir zoom">-</button>
+              <button type="button" class="lib-btn" id="lib-pdf-z-fit" aria-label="Zoom em 100%">100%</button>
+              <button type="button" class="lib-btn" id="lib-pdf-z-in" aria-label="Aumentar zoom">+</button>
             </div>
           </div>
 

@@ -391,22 +391,22 @@ function openCopyRangeModal({
           <div>
             <div style="font-size:12px;font-weight:600;color:var(--text-muted);margin-bottom:4px;">Versículo inicial</div>
             <div class="vam-row-inline" style="flex-wrap:nowrap;">
-              <button type="button" class="secondary-btn" id="vam-from-dec" style="min-height:38px;padding:0 12px;" ${fromV <= minV ? 'disabled' : ''}>−</button>
-              <select class="vam-select" id="vam-from-sel">
+              <button type="button" class="secondary-btn" id="vam-from-dec" aria-label="Diminuir versículo inicial" style="min-height:38px;padding:0 12px;" ${fromV <= minV ? 'disabled' : ''}>−</button>
+              <select class="vam-select" id="vam-from-sel" aria-label="Versículo inicial">
                 ${validVerses.map((v) => `<option value="${v.verse}" ${v.verse === fromV ? 'selected' : ''}>v. ${v.verse}</option>`).join('')}
               </select>
-              <button type="button" class="secondary-btn" id="vam-from-inc" style="min-height:38px;padding:0 12px;" ${fromV >= maxV ? 'disabled' : ''}>+</button>
+              <button type="button" class="secondary-btn" id="vam-from-inc" aria-label="Aumentar versículo inicial" style="min-height:38px;padding:0 12px;" ${fromV >= maxV ? 'disabled' : ''}>+</button>
             </div>
           </div>
 
           <div>
             <div style="font-size:12px;font-weight:600;color:var(--text-muted);margin-bottom:4px;">Versículo final</div>
             <div class="vam-row-inline" style="flex-wrap:nowrap;">
-              <button type="button" class="secondary-btn" id="vam-to-dec" style="min-height:38px;padding:0 12px;" ${toV <= minV ? 'disabled' : ''}>−</button>
-              <select class="vam-select" id="vam-to-sel">
+              <button type="button" class="secondary-btn" id="vam-to-dec" aria-label="Diminuir versículo final" style="min-height:38px;padding:0 12px;" ${toV <= minV ? 'disabled' : ''}>−</button>
+              <select class="vam-select" id="vam-to-sel" aria-label="Versículo final">
                 ${validVerses.map((v) => `<option value="${v.verse}" ${v.verse === toV ? 'selected' : ''}>v. ${v.verse}</option>`).join('')}
               </select>
-              <button type="button" class="secondary-btn" id="vam-to-inc" style="min-height:38px;padding:0 12px;" ${toV >= maxV ? 'disabled' : ''}>+</button>
+              <button type="button" class="secondary-btn" id="vam-to-inc" aria-label="Aumentar versículo final" style="min-height:38px;padding:0 12px;" ${toV >= maxV ? 'disabled' : ''}>+</button>
             </div>
           </div>
         </div>
