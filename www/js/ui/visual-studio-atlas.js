@@ -190,7 +190,7 @@ export function renderAtlasTab(containerEl, {
     const catCounts = getCategoryCounts();
     return `
       <section class="vs-card">
-        <div class="vs-card-title">Escopo Geográfico</div>
+        <div class="vs-card-title">Escopo geográfico</div>
         <div class="vs-seg-row">
           <button type="button" class="vs-chip-btn${scopeType === 'all' ? ' is-active' : ''}" data-atl-scope="all">Toda a Bíblia</button>
           <button type="button" class="vs-chip-btn${scopeType === 'group' ? ' is-active' : ''}" data-atl-scope="group">Coleção</button>
@@ -199,7 +199,7 @@ export function renderAtlasTab(containerEl, {
         </div>
         ${buildScopeInputsHtml()}
 
-        <div class="vs-card-title" style="margin-top:6px;">Filtrar Locais</div>
+        <div class="vs-card-title" style="margin-top:6px;">Filtrar locais</div>
         <div class="vs-controls-grid">
           <input
             type="search"
@@ -550,7 +550,7 @@ export function renderAtlasTab(containerEl, {
               <div style="font-size:17px;font-weight:800;color:var(--accent);">${escapeHtml(selectedPlace.name)}</div>
               <div style="font-size:13px;color:var(--text-muted);">
                 ${selectedPlace.mentions > 0 ? `${formatIntBr(selectedPlace.mentions)} ${selectedPlace.mentions === 1 ? 'menção encontrada' : 'menções encontradas'}` : 'Presente na base geográfica deste escopo'}
-                ${selectedPlace.coords ? ` • GPS: ${selectedPlace.coords.lat.toFixed(2)}°, ${selectedPlace.coords.lon.toFixed(2)}°` : ''}
+                ${selectedPlace.coords ? ` • coordenadas ${selectedPlace.coords.lat.toFixed(2)}°, ${selectedPlace.coords.lon.toFixed(2)}°` : ''}
               </div>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -636,10 +636,10 @@ export function renderAtlasTab(containerEl, {
         ${withCoords.length >= 2 ? `
           <section class="vs-card">
             <div class="vs-card-head">
-              <div class="vs-card-title">Calculadora de Distância Bíblica (GPS Real)</div>
+              <div class="vs-card-title">Distância entre dois locais</div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <button type="button" class="vs-chip-btn" id="vs-atl-swap" title="Inverter origem e destino">Inverter ⇄</button>
-                <button type="button" class="vs-chip-btn" id="vs-atl-elev" title="Consultar perfil de relevo real entre os dois locais (Google Maps)">Relevo Real</button>
+                <button type="button" class="vs-chip-btn" id="vs-atl-elev" title="Consultar o perfil de relevo entre os dois locais">Ver relevo</button>
               </div>
             </div>
             <div class="vs-controls-grid">
@@ -659,7 +659,7 @@ export function renderAtlasTab(containerEl, {
 
         <section class="vs-card">
           <div class="vs-card-head">
-            <span class="vs-card-title">Locais Encontrados (${formatIntBr(filtered.length)})</span>
+            <span class="vs-card-title">Locais encontrados (${formatIntBr(filtered.length)})</span>
             ${docked
               ? (hasInlineFilter ? '<button type="button" class="vs-chip-btn" id="vs-atl-clear-inline">Limpar filtro</button>' : '')
               : `<input type="text" class="vs-select vs-select--compact" id="vs-atl-search" value="${escapeHtml(searchQuery)}" placeholder="Filtrar nome..." style="max-width:240px;" />`}
@@ -685,7 +685,7 @@ export function renderAtlasTab(containerEl, {
                     <strong>${escapeHtml(p.name)}</strong>
                     <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
                       ${p.coords ? `<button type="button" class="vs-chip-btn" data-atl-map="${escapeHtml(p.key)}" style="min-height:40px;">Ver no mapa</button>` : ''}
-                      <button type="button" class="app-open-ref-btn${isSel ? ' is-active' : ''}" data-atl-inspect="${escapeHtml(p.key)}" style="min-height:40px;">Abrir (${p.mentions > 0 ? formatIntBr(p.mentions) : 'ver'})</button>
+                      <button type="button" class="app-open-ref-btn${isSel ? ' is-active' : ''}" data-atl-inspect="${escapeHtml(p.key)}" style="min-height:40px;">Abrir</button>
                     </span>
                   </div>
                   <div style="font-size:12.5px;font-weight:700;color:${cat.color};">${escapeHtml(cat.label)}${p.coords ? ` • ${p.coords.lat.toFixed(2)}°, ${p.coords.lon.toFixed(2)}°` : ''}</div>
