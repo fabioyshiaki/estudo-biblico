@@ -346,7 +346,7 @@ export function mountExegesisStylusCanvas({
           aria-label="Título da prancha" style="flex:1;min-width:160px;">
       </div>
       <p class="ev-muted" style="margin:8px 0;">${board.refLabel ? `Vinculada a ${esc(board.refLabel)}` : 'Sem vínculo'}
-        · ${(board.strokes || []).length} traço(s) · ${(board.texts || []).length} texto(s)</p>
+        · ${(board.strokes || []).length} ${(board.strokes || []).length === 1 ? 'traço' : 'traços'} · ${(board.texts || []).length} ${(board.texts || []).length === 1 ? 'texto' : 'textos'}</p>
       <div class="ev-row">
         <button type="button" class="ev-chip" id="lousa-link">Vincular ${esc(formatReference(passage.book, passage.chapter, passage.verse))}</button>
         <button type="button" class="ev-chip${onlyPen ? ' is-active' : ''}" id="lousa-only-pen"
@@ -366,7 +366,7 @@ export function mountExegesisStylusCanvas({
         : boards.length ? boards.map((b) => `
         <div class="ev-row" style="align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);">
           <span><strong>${esc(b.title)}</strong>
-            <span class="ev-muted">${b.refLabel ? ` · ${esc(b.refLabel)}` : ''} · ${(b.strokes || []).length} traço(s) ·
+            <span class="ev-muted">${b.refLabel ? ` · ${esc(b.refLabel)}` : ''} · ${(b.strokes || []).length} ${(b.strokes || []).length === 1 ? 'traço' : 'traços'} ·
             ${new Date(b.updatedAt).toLocaleString('pt-BR')}</span></span>
           <span class="ev-row">
             <button type="button" class="ev-chip" data-lousa-open="${esc(b.id)}">Abrir</button>
@@ -413,26 +413,26 @@ export function mountExegesisStylusCanvas({
       <div style="position:absolute;top:14px;left:16px;right:16px;z-index:5;display:flex;
         align-items:center;justify-content:space-between;gap:10px;pointer-events:none;">
         <span style="pointer-events:auto;background:var(--bg-surface,#fff);color:var(--text-main,#17202b);
-          border:1.5px solid var(--border,#c3d0de);border-radius:999px;padding:7px 14px;font-size:14px;font-weight:700;
+          border:1.5px solid var(--border,#c3d0de);border-radius:999px;padding:11px 14px;font-size:14px;font-weight:700;
           max-width:62%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
           ${esc(board.title)}${board.refLabel ? ` · ${esc(board.refLabel)}` : ''}</span>
         <span style="display:flex;gap:8px;pointer-events:auto;align-items:center;">
           <button type="button" id="lousa-text-mode" aria-pressed="${textMode}"
             title="Texto digitado: tocar na prancha e escrever onde tocou"
-            style="height:40px;border-radius:999px;padding:0 14px;border:1.5px solid var(--border,#c3d0de);
+            style="height:44px;border-radius:999px;padding:0 14px;border:1.5px solid var(--border,#c3d0de);
             background:${textMode ? '#174a7c' : 'var(--bg-surface,#fff)'};color:${textMode ? '#fff' : 'var(--text-main,#17202b)'};
             font-weight:800;cursor:pointer;">T Texto</button>
           <button type="button" id="lousa-save" title="Salvar a prancha"
-            style="height:40px;border-radius:999px;padding:0 14px;border:1.5px solid var(--border,#c3d0de);
+            style="height:44px;border-radius:999px;padding:0 14px;border:1.5px solid var(--border,#c3d0de);
             background:var(--bg-surface,#fff);color:var(--text-main,#17202b);font-weight:700;cursor:pointer;">Salvar</button>
           <button type="button" id="lousa-undo" aria-label="Desfazer" ${undoStack.length ? '' : 'disabled'}
-            style="width:40px;height:40px;border-radius:50%;border:1.5px solid var(--border,#c3d0de);
+            style="width:44px;height:44px;border-radius:50%;border:1.5px solid var(--border,#c3d0de);
             background:var(--bg-surface,#fff);color:var(--text-main,#17202b);display:grid;place-items:center;">${undoIcon(false)}</button>
           <button type="button" id="lousa-redo" aria-label="Refazer" ${redoStack.length ? '' : 'disabled'}
-            style="width:40px;height:40px;border-radius:50%;border:1.5px solid var(--border,#c3d0de);
+            style="width:44px;height:44px;border-radius:50%;border:1.5px solid var(--border,#c3d0de);
             background:var(--bg-surface,#fff);color:var(--text-main,#17202b);display:grid;place-items:center;">${undoIcon(true)}</button>
           <button type="button" id="lousa-menu-btn" aria-label="Menu da lousa" aria-expanded="${menuOpen}"
-            style="width:40px;height:40px;border-radius:50%;border:1.5px solid var(--border,#c3d0de);
+            style="width:44px;height:44px;border-radius:50%;border:1.5px solid var(--border,#c3d0de);
             background:var(--bg-surface,#fff);color:var(--text-main,#17202b);font-size:20px;font-weight:700;">⋮</button>
         </span>
       </div>
@@ -444,7 +444,7 @@ export function mountExegesisStylusCanvas({
       ${selection && (selection.strokeIds.size || selection.textIds.size) ? `
       <div style="position:absolute;top:64px;left:16px;z-index:6;display:flex;gap:8px;align-items:center;
         background:var(--bg-surface,#fff);border:1.5px solid var(--border,#c3d0de);border-radius:999px;padding:6px 10px;">
-        <span style="font-size:13px;font-weight:700;">${selection.strokeIds.size + selection.textIds.size} selecionado(s)</span>
+        <span style="font-size:13px;font-weight:700;">${selection.strokeIds.size + selection.textIds.size} ${selection.strokeIds.size + selection.textIds.size === 1 ? 'selecionado' : 'selecionados'}</span>
         <button type="button" class="ev-chip" id="lousa-sel-recolor">Recolorir</button>
         <button type="button" class="ev-chip" id="lousa-sel-delete">Apagar</button>
         <button type="button" class="ev-chip" id="lousa-sel-clear">Limpar seleção</button>
