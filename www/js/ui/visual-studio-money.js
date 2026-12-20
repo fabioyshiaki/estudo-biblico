@@ -200,7 +200,7 @@ export function renderMoneyTab(container, opts = {}) {
             dessas referências do próprio texto.</p>`
         })}
       </div>
-      ${renderEndOfList()}
+      ${renderEndOfList(`Fim da lista — ${MONEY_EXAMPLES.length} exemplos do texto.`)}
       ${renderSourceLicenseFooter([
         { label: 'Pesos e relações', license: 'numismática geral das denominações' },
         { label: 'Poder de compra', license: 'estimativa com premissas declaradas na tela' },
@@ -253,8 +253,7 @@ export function renderMoneyTab(container, opts = {}) {
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Quanto a quantia comprava na época — em faixa, nunca em moeda de hoje.</p>
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Quanto a quantia comprava na época — em faixa,
-          nunca em moeda de hoje. </p></details>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Peso, metal e relação entre denominações vêm da numismática geral; o poder de compra é estimativa com as premissas declaradas na própria tela (trigo, pães, pombas e ovelha por diária), ajustáveis nos controles. Preço variava por ano, cidade e safra — por isso o resultado é sempre faixa, e a foto, quando há, é de exemplar real de museu.</p></details>
       
       ${bodyHtml()}
       ${crossLinksHtml()}
