@@ -73,7 +73,7 @@ async function fetchLatestRelease() {
   const timer = controller ? setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS) : 0;
   try {
     const res = await fetch(RELEASES_LATEST_URL, {
-      headers: { Accept: 'application/vnd.github+json' },
+      headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
       signal: controller ? controller.signal : undefined
     });
     if (res.status === 404) return { status: 'no-release' };
