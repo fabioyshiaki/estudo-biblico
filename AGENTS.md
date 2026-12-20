@@ -35,6 +35,7 @@ Este arquivo define a arquitetura, as regras obrigatórias, as convenções de i
    * As áreas acopladas (*docked*) usam a barra superior unificada de **2 caixas** (`workspace-topbar-bridge.js`). Não crie barras de ferramentas redundantes abaixo da barra superior quando o controle pertencer à 1.ª ou 2.ª caixa.
 
 7. **Notebook/Cadernos removido (19/12/2026, ordem do Fabio):** a área IA tem só o Chat; não reintroduzir a aba Notebook nem os arquivos `gemini-notebook-*` sem ele pedir. Cadernos salvos no tablet (IndexedDB `estudo_biblico_ai_notebooks_v1`) e no backup do Drive não foram apagados e o backup continua cobrindo-os.
+8. **Genealogia dos Comentários removida (20/12/2026, ordem do Fabio):** não reintroduzir a aba nem os arquivos `visual-studio-commentary-genealogy.js`/`commentary-genealogy-service.js` sem ele pedir.
 
 ---
 

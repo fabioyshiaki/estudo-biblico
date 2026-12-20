@@ -1465,9 +1465,6 @@ export async function openVerseActionsMenu({
       <button type="button" class="vam-item" data-vam-act="rede-catena">
         <span>Rede da Catena</span>
       </button>
-      <button type="button" class="vam-item" data-vam-act="genealogia-comentarios">
-        <span>Genealogia dos comentários</span>
-      </button>
       <button type="button" class="vam-item" data-vam-act="grafo">
         <span>Ver no grafo</span>
       </button>
@@ -1599,13 +1596,6 @@ export async function openVerseActionsMenu({
       window.dispatchEvent(new CustomEvent('app:open-visual-studio', {
         detail: {
           initialTab: 'realia-capitulo',
-          initialBook: book, initialChapter: chapter, initialVerse: verse
-        }
-      }));
-    } else if (act === 'genealogia-comentarios') {
-      window.dispatchEvent(new CustomEvent('app:open-visual-studio', {
-        detail: {
-          initialTab: 'genealogia-comentarios',
           initialBook: book, initialChapter: chapter, initialVerse: verse
         }
       }));

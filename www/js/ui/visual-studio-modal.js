@@ -144,7 +144,6 @@ import { renderRealiaTab } from './visual-studio-realia.js';
 import { renderMoneyTab } from './visual-studio-money.js';
 import { renderDemographyTab } from './visual-studio-demography.js';
 import { renderAgricultureTab } from './visual-studio-agriculture.js';
-import { renderCommentaryGenealogyTab } from './visual-studio-commentary-genealogy.js';
 import { renderPeopleNetworkTab } from './visual-studio-people-network.js';
 import { renderCatenaNetworkTab } from './visual-studio-catena-network.js';
 import {
@@ -1343,7 +1342,6 @@ function navigateFromPlugin(pos) {
       'mapa-argumento': 'Mapa de Argumento — progressão do livro em blocos editáveis e roteiro de ensino',
       'rede-catena': 'Rede da Catena — autores, séculos e passagens associadas',
       'rede-pessoas': 'Rede de Pessoas — vizinhança, caminho entre duas e homônimos',
-      'genealogia-comentarios': 'Genealogia dos Comentários — linhagens de reutilização no versículo',
       'agricultura-calendario': 'Agricultura e Calendário — roda do ano, chuvas e culturas',
       'demografia-estimada': 'Demografia Estimada — população em faixa, residentes × multidões',
       'dinheiro-poder-compra': 'Dinheiro e Poder de Compra — faixas da época, foto real de moeda',
@@ -1727,15 +1725,6 @@ function navigateFromPlugin(pos) {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('rede-pessoas')
-      }) || null;
-      applyPendingScrollIfAny();
-      return;
-          },
-      'genealogia-comentarios': () => {
-      activePluginCleanup = renderCommentaryGenealogyTab(bodyEl, {
-        initialBook, initialChapter, initialVerse,
-        onNavigateVerse: navigateFromPlugin,
-        ...createPluginTopControlsBridge('genealogia-comentarios')
       }) || null;
       applyPendingScrollIfAny();
       return;

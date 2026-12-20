@@ -626,7 +626,6 @@ async function runStartupPreflightOnce(hooks) {
     ['mapa-argumento', 'Estúdio Visual · Mapa de Argumento'],
     ['rede-catena', 'Estúdio Visual · Rede da Catena'],
     ['rede-pessoas', 'Estúdio Visual · Rede de Pessoas'],
-    ['genealogia-comentarios', 'Estúdio Visual · Genealogia dos Comentários'],
     ['agricultura-calendario', 'Estúdio Visual · Agricultura e Calendário'],
     ['demografia-estimada', 'Estúdio Visual · Demografia Estimada'],
     ['dinheiro-poder-compra', 'Estúdio Visual · Dinheiro e Poder de Compra'],
