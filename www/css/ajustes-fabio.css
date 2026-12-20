@@ -2188,3 +2188,50 @@ html[data-theme] body .xr-badge,
 html[data-theme] body .ev-badge {
   font-size: 12px !important;
 }
+
+/* Lote 4 (20/12/2026): base compartilhada do Estúdio Visual — medido
+   no render 800×1280: pílula vs-chip-btn a 34px com fonte de 11,8px
+   (regra do sistema v3 com !important), segmentado cfg-seg-btn a
+   24–28px, campo vs-select a 40px, botão de referência a 30px,
+   título da 2.ª caixa a 11px e rótulos do mini-gráfico a 9,5px.
+   Padrão dos lotes 1–3: pílula contida de 36px, campo de 44px,
+   piso de fonte de 12px. Escopo só do Estúdio (corpo + painel da
+   2.ª caixa), sem tocar nas caixas do topo nem no menu principal. */
+html[data-theme] body #vs-body .vs-chip-btn,
+html[data-theme] body .vs-top-panel .vs-chip-btn,
+html[data-theme] body #vs-body .cfg-seg-btn,
+html[data-theme] body .vs-top-panel .cfg-seg-btn,
+html[data-theme] body #vs-body .app-open-ref-btn,
+html[data-theme] body #vs-body .vs-excluded-pill {
+  min-height: 36px !important;
+  font-size: 12.5px !important;
+}
+html[data-theme] body #vs-body .vs-select,
+html[data-theme] body .vs-top-panel .vs-select,
+html[data-theme] body #vs-body .vs-cooc-input,
+html[data-theme] body .vs-top-panel .vs-cooc-input,
+html[data-theme] body .vs-top-panel .ev-select,
+html[data-theme] body .vs-top-panel .ev-input {
+  min-height: 44px !important;
+  height: 44px !important;
+}
+html[data-theme] body .vs-top-panel .vs-top-sec {
+  font-size: 12px !important;
+}
+html[data-theme] body #vs-body .vs-dist-val,
+html[data-theme] body #vs-body .vs-dist-lbl,
+html[data-theme] body #vs-body .vs-kpi-sub {
+  font-size: 12px !important;
+}
+/* Subtítulo de cartão KPI não trunca nome de Bíblia/escopo. */
+html[data-theme] body #vs-body .vs-kpi-sub {
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+}
+html[data-theme] body #vs-body .vs-toggle-label,
+html[data-theme] body .vs-top-panel .vs-toggle-label {
+  min-height: 36px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+}
