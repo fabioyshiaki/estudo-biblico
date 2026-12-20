@@ -866,10 +866,8 @@ export function createMapDrawersView(host) {
       });
     });
 
-    renderLayersExtrasInto(pop, {
-      rerender: () => renderLayersPopover(),
-      closePanel: () => { host.showLayersPopover = false; renderLayersPopover(); }
-    });
+    // Só mapa base aqui (ordem do Fabio, 19/12/2026): o resto vive
+    // na aplicação Camadas do Mapa, pelo menu ⋮ dos Mapas.
   }
 
   // Opções que saíram do painel Camadas (ordem do Fabio, 19/12/2026):

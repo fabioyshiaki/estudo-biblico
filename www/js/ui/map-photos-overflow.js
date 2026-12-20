@@ -457,7 +457,7 @@ export function renderMapsOverflowSection(hostEl, opts = {}, { close, rerender }
           <span class="ms-ov-label-muted">${openDrawer === 'camadas-do-mapa' ? 'Aberto' : 'Identificações, água, estradas e épocas'}</span>
         </button>
         <button type="button" class="ms-ov-row" style="width:100%;border-left:0;border-right:0;border-top:0;background:transparent;cursor:pointer;text-align:left;" id="mov-layers">
-          <span class="ms-ov-label">Camadas do Mapa (Base / Água / Pinos)</span>
+          <span class="ms-ov-label">Mapa Base</span>
           <span class="ms-ov-label-muted">${layersOpen ? 'Aberto' : 'Abrir'}</span>
         </button>
         ${hasActiveOverlay ? `

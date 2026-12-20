@@ -1351,13 +1351,13 @@ function renderShell() {
           </div>
 
           <div class="map-float-right" id="map-float-right">
-            <button type="button" class="map-float-single" id="map-layers-btn" aria-label="Camadas do mapa" title="Camadas e pinos">
+            <button type="button" class="map-float-single" id="map-layers-btn" aria-label="Mapa base" title="Mapa base">
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
                 <polyline points="2 17 12 22 22 17"></polyline>
                 <polyline points="2 12 12 17 22 12"></polyline>
               </svg>
-              <span>Camadas</span>
+              <span>Mapa Base</span>
             </button>
             <button type="button" class="map-float-single" id="map-ruler-btn" aria-label="Régua de distância bíblica" title="Medir distância e tempo de viagem bíblico">
               <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1456,7 +1456,7 @@ function renderShell() {
 
     document.getElementById('map-ruler-btn')?.addEventListener('click', () => {
       if (googleActive) {
-        eventBus.emit(EVENTS.TOAST, 'A Régua Bíblica funciona nas camadas OpenStreetMap/Esri/DARE; no Google use Rota e distância entre pinos (Camadas).');
+        eventBus.emit(EVENTS.TOAST, 'A Régua Bíblica funciona nas camadas OpenStreetMap/Esri/DARE; no Google use Rota e distância entre pinos (Camadas do Mapa).');
         return;
       }
       if (viewMode !== 'geo') {
