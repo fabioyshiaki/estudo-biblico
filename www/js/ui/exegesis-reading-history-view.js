@@ -128,7 +128,7 @@ export function mountExegesisReadingHistoryView({
       return `<p class="ev-muted" data-rh-progress data-rh-progress-inline>Baixando fólios licenciados…
         <span data-rh-progress-text>${state.download.done} de ${state.download.total}.</span></p>`;
     }
-    return `<div class="ev-status is-empty"><div class="ev-status-title">Fólio ainda não baixado</div>
+    return `<div style="display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid var(--border);"><div class="ev-status-title">Fólio ainda não baixado</div>
       <div class="ev-status-msg">Sem internet e sem cache deste fólio no aparelho.
       Conecte-se e toque em tentar de novo; depois ele fica guardado para uso offline.</div>
       <div><button type="button" class="ev-btn ghost small" data-rh-download>Tentar de novo</button></div></div>`;
@@ -168,10 +168,10 @@ export function mountExegesisReadingHistoryView({
         <p class="ev-muted" style="margin:0;">Barra = faixa de datação estimada.
           Toque numa testemunha para a ficha física.</p>
         ${testemunhas.map((t) => `
-          <button type="button" data-rh-witness="${esc(t.sigla)}"
-            style="display:block;width:100%;text-align:left;background:transparent;border:0;padding:7px 0;cursor:pointer;color:var(--text-main);">
+          <button type="button" data-rh-witness="${esc(t.sigla)}" aria-pressed="${t.sigla === state.selected}"
+            style="display:block;width:100%;text-align:left;background:transparent;border:0;padding:10px 0;cursor:pointer;color:var(--text-main);font:inherit;">
             <span style="display:flex;justify-content:space-between;gap:10px;">
-              <strong>${esc(t.sigla)} · ${esc(t.nome)}</strong>
+              <strong${t.sigla === state.selected ? ' style="color:var(--accent);"' : ''}>${esc(t.sigla)} · ${esc(t.nome)}</strong>
               <span class="ev-muted">${esc(t.datacao)}</span></span>
             <span style="position:relative;display:block;height:8px;background:var(--bg-subtle);border-radius:99px;margin-top:5px;">
               <span style="position:absolute;left:${pct(t.anoInicio)}%;width:${Math.max(2, pct(t.anoFim) - pct(t.anoInicio))}%;
@@ -225,7 +225,7 @@ export function mountExegesisReadingHistoryView({
             </select></label>
         </div>
         <div class="ev-grid">
-          ${[selected, compare].map((t) => `<div class="ev-card">
+          ${[selected, compare].map((t) => `<div style="display:flex;flex-direction:column;gap:5px;padding:4px 0 4px 12px;border-left:3px solid var(--border);min-width:0;">
             <span class="ev-cat">${esc(t.material)} · ${esc(t.datacao)}</span>
             <span class="ev-title">${esc(t.nome)}</span>
             <span class="ev-muted">${esc(t.sinais)}</span>
@@ -255,8 +255,7 @@ export function mountExegesisReadingHistoryView({
     const prevScrollTop = captureEvScroll(containerEl);
     containerEl.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
               <p class="ev-intro">As testemunhas como objetos: suporte, escribas, correções e sinais de uso.</p>
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Como usar: percorra a linha do tempo, abra a ficha física de cada testemunha e compare duas lado a lado.
-          dado material observável · debate e interpretação.</p></details>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Como usar: percorra a linha do tempo, abra a ficha física de cada testemunha e compare duas lado a lado.</p></details>
         ${renderComparisonBibleSelectHtml(SCOPE_KEY, { label: 'Versão das passagens' })}
       
       ${bodyHtml()}
