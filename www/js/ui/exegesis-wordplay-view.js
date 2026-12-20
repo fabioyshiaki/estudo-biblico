@@ -206,7 +206,7 @@ export function mountExegesisWordplayView({
     }
     if (state.error) {
       return renderStatusBox({
-        kind: 'error', title: 'Raízes e Jogos',
+        kind: 'error', title: 'Não foi possível carregar esta tela',
         message: state.error, copyableDetail: state.errorDetail
       });
     }

@@ -537,7 +537,7 @@ export function ensureExegesisPenMarkupStyles() {
       background: var(--bg-app, #f5f1e8);
       color: var(--text-main, #1f2328);
       font-family: inherit;
-      font-size: 11.4px;
+      font-size: 12px;
       font-weight: 700;
       flex-shrink: 0;
       box-sizing: border-box;
@@ -609,7 +609,7 @@ export function ensureExegesisPenMarkupStyles() {
       color: var(--text-muted, #5a616a);
     }
     .exg-pm-hint {
-      font-size: 11.4px;
+      font-size: 12px;
       line-height: 1.4;
       color: var(--text-muted, #5a616a);
       background: var(--bg-app, #f5f1e8);
@@ -652,7 +652,7 @@ export function ensureExegesisPenMarkupStyles() {
       color: var(--text-main, #1f2328);
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
       font-family: var(--font-ui, system-ui, sans-serif);
-      font-size: 11.8px;
+      font-size: 12px;
       font-weight: 700;
     }
     .exg-pen-status-pill.hidden,
@@ -740,7 +740,7 @@ export function ensureExegesisPenMarkupStyles() {
       background: var(--bg-app, #f5f1e8);
       color: var(--text-main, #1f2328);
       font-family: inherit;
-      font-size: 11.4px;
+      font-size: 12px;
       font-weight: 700;
     }
     .exg-pen-pill-btn {
@@ -751,7 +751,7 @@ export function ensureExegesisPenMarkupStyles() {
       background: var(--bg-app, #f5f1e8);
       color: var(--text-main, #1f2328);
       font-family: inherit;
-      font-size: 11.4px;
+      font-size: 12px;
       font-weight: 700;
       cursor: pointer;
       display: inline-flex;
@@ -1476,10 +1476,10 @@ export function createExegesisMarkupController({
       return;
     }
     const total = lassoSelection.strokeIds.size + lassoSelection.markIds.size;
-    selBar.innerHTML = `<span>${total} selecionado(s)</span>
-      <button type="button" data-sel="recolor" style="border:0;border-radius:999px;padding:7px 12px;font-weight:700;cursor:pointer;">Recolorir</button>
-      <button type="button" data-sel="delete" style="border:0;border-radius:999px;padding:7px 12px;font-weight:700;cursor:pointer;">Apagar</button>
-      <button type="button" data-sel="clear" style="border:0;border-radius:999px;padding:7px 12px;font-weight:700;cursor:pointer;">Cancelar</button>`;
+    selBar.innerHTML = `<span>${total} ${total === 1 ? 'selecionado' : 'selecionados'}</span>
+      <button type="button" data-sel="recolor" style="border:0;border-radius:999px;padding:7px 12px;min-height:36px;font-weight:700;cursor:pointer;">Recolorir</button>
+      <button type="button" data-sel="delete" style="border:0;border-radius:999px;padding:7px 12px;min-height:36px;font-weight:700;cursor:pointer;">Apagar</button>
+      <button type="button" data-sel="clear" style="border:0;border-radius:999px;padding:7px 12px;min-height:36px;font-weight:700;cursor:pointer;">Cancelar</button>`;
     selBar.style.display = 'flex';
     selBar.querySelectorAll('[data-sel]').forEach((btn) => {
       btn.addEventListener('click', () => {

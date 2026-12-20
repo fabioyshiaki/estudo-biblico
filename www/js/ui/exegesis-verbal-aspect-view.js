@@ -253,7 +253,7 @@ export function mountExegesisVerbalAspectView({
     }
     if (state.error) {
       return renderStatusBox({
-        kind: 'error', title: 'Tempos e Aspecto',
+        kind: 'error', title: 'Não foi possível carregar esta tela',
         message: state.error, copyableDetail: state.errorDetail
       });
     }

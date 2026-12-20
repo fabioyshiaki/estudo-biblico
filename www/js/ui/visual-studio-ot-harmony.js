@@ -224,7 +224,7 @@ export function renderOtHarmonyTab(container, opts = {}) {
     }
     if (state.error) {
       return renderStatusBox({
-        kind: 'error', title: 'Harmonia do AT',
+        kind: 'error', title: 'Não foi possível carregar esta tela',
         message: state.error, copyableDetail: state.errorDetail
       });
     }

@@ -268,7 +268,7 @@ export function renderHapaxTab(container, opts = {}) {
     if (info.lxx) {
       parts.push(info.lxx.total > 0
         ? `<div><strong>Septuaginta:</strong> o lema aparece
-            ${info.lxx.total} vez(es) (${esc(info.lxx.scopeLabel)}).
+            ${info.lxx.total} ${info.lxx.total === 1 ? 'vez' : 'vezes'} (${esc(info.lxx.scopeLabel)}).
             <span class="ev-row" style="margin-top:4px;">${info.lxx.refs.map((r) => renderPassagePill(r.book, r.chapter, r.verse, r.label)).join('')}</span></div>`
         : `<div><strong>Septuaginta:</strong> o lema não aparece
             (${esc(info.lxx.scopeLabel)}).</div>`);

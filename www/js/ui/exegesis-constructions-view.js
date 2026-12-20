@@ -302,7 +302,7 @@ export function mountExegesisConstructionsView({
     }
     if (state.error) {
       return renderStatusBox({
-        kind: 'error', title: 'Construções Gramaticais',
+        kind: 'error', title: 'Não foi possível carregar esta tela',
         message: state.error, copyableDetail: state.errorDetail
       });
     }

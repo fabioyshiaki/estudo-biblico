@@ -284,7 +284,7 @@ export function mountExegesisTranslatorProfileView({
     if (state.busy) return `<div data-pt-progress="1">${progressHtml()}</div>`;
     if (state.error) {
       return renderStatusBox({
-        kind: 'error', title: 'Perfil da Tradução',
+        kind: 'error', title: 'Não foi possível carregar esta tela',
         message: state.error, copyableDetail: state.errorDetail
       });
     }

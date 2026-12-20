@@ -949,7 +949,7 @@ export function openVisualStudioModal({
     const bibleSel = bibles.length > 1 && bible
       ? `
         <div style="display:flex;flex-direction:column;gap:4px;">
-          <span style="font-size:11.5px;font-weight:700;color:var(--text-muted);text-transform:uppercase;">Bíblia base</span>
+          <span style="font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;">Bíblia base</span>
           <select class="vs-select" id="vs-plg-sel-bible">
             ${bibles.map((b) => `<option value="${escapeHtml(b.path)}" ${b.path === bible.path ? 'selected' : ''}>${escapeHtml(getPreferredBibleLabel(b))}</option>`).join('')}
           </select>
