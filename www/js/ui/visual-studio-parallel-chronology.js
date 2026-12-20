@@ -49,7 +49,7 @@ function ensureStyles() {
       background:var(--bg-app); }
     @media (max-width:560px) { .pc-diagram { grid-template-columns:72px 1fr; } }
     .pc-track-label { display:flex; align-items:center; gap:6px; padding:6px 8px;
-      font-size:11.5px; font-weight:800; line-height:1.25; color:var(--text-main);
+      font-size:12px; font-weight:800; line-height:1.25; color:var(--text-main);
       border-right:1px solid var(--border); border-top:1px solid var(--border);
       background:var(--bg-surface); box-sizing:border-box; }
     .pc-track-dot { width:10px; height:10px; border-radius:50%; flex:0 0 auto; }
@@ -61,16 +61,16 @@ function ensureStyles() {
     .pc-tick { position:absolute; top:0; bottom:0; width:0;
       border-left:1px solid var(--border); }
     .pc-tick span { position:absolute; top:5px; transform:translateX(-50%);
-      font-size:10.5px; font-weight:700; color:var(--text-muted);
+      font-size:12px; font-weight:700; color:var(--text-muted);
       white-space:nowrap; font-variant-numeric:tabular-nums; }
     .pc-band { position:absolute; top:0; bottom:0; z-index:0;
       background:var(--accent-soft); border-left:2px solid var(--accent);
       border-right:2px solid var(--accent); box-sizing:border-box; }
-    .pc-bar { position:absolute; z-index:1; height:20px; min-width:6px;
+    .pc-bar { position:absolute; z-index:1; height:24px; min-width:6px;
       border-radius:999px; border:2px solid transparent; padding:0;
       cursor:pointer; font:inherit; box-sizing:border-box; }
     .pc-bar-label { position:absolute; top:50%; transform:translateY(-50%);
-      left:8px; font-size:11px; font-weight:800; white-space:nowrap;
+      left:8px; font-size:12px; font-weight:800; white-space:nowrap;
       pointer-events:none; }
     .pc-bar.is-outside .pc-bar-label { left:calc(100% + 5px); }
     .pc-bar.is-clipped-left { border-top-left-radius:0; border-bottom-left-radius:0; }
@@ -80,7 +80,7 @@ function ensureStyles() {
     .pc-bar.is-dim { opacity:.25; }
     .pc-bar.is-contemporary { z-index:2; box-shadow:0 0 0 1.5px var(--bg-app), 0 0 0 3px currentColor; }
     .pc-bar.is-outside .pc-bar-label { background:var(--bg-surface); border:1px solid currentColor;
-      border-radius:999px; padding:0 6px; line-height:16px; }
+      border-radius:999px; padding:0 6px; line-height:18px; }
     .pc-bar.is-selected { box-shadow:0 0 0 2px var(--bg-app), 0 0 0 5px var(--text-main); z-index:3; }
     .pc-zoom { display:flex; gap:6px; align-items:center; }
     .pc-zoom button { width:44px; height:44px; border-radius:999px;
@@ -213,7 +213,7 @@ export function renderParallelChronologyTab(container, opts = {}) {
 
   function trackHtml(track, contemporaryIds, sel) {
     const { placed, rowCount } = packRows(track.id);
-    const rowH = 26;
+    const rowH = 30;
     const height = rowCount * rowH + 8;
     const span = state.view.end - state.view.start;
     const stageW = diagramWidthPx();
@@ -248,7 +248,7 @@ export function renderParallelChronologyTab(container, opts = {}) {
     // têm prioridade, o resto só mostra se couber sem encostar em
     // outro nome nem sair da trilha. Sem nome, a barra segue tocável
     // e a lista abaixo identifica.
-    const labelW = (name) => name.length * 6.4 + 14;
+    const labelW = (name) => name.length * 7.1 + 14;
     const occupied = new Map();
     const tryPlace = (g, mode) => {
       const leftPx = (g.left / 100) * stageW;
@@ -332,7 +332,7 @@ export function renderParallelChronologyTab(container, opts = {}) {
         || [p.birthYear !== null && p.birthYear !== undefined ? formatChronologyYear(p.birthYear) : '',
           p.deathYear !== null && p.deathYear !== undefined ? formatChronologyYear(p.deathYear) : '']
           .filter(Boolean).join(' – ');
-      moduleBits.push(`<p class="ev-muted" style="margin:0;">PessoasTheographic: ${esc(p.name)}${life ? ` · vida ${esc(life)}` : ''} · ${p.verseCount} versículos.</p>`);
+      moduleBits.push(`<p class="ev-muted" style="margin:0;">PessoasTheographic: ${esc(p.name)}${life ? ` · vida ${esc(life)}` : ''} · ${p.verseCount} ${p.verseCount === 1 ? 'versículo' : 'versículos'}.</p>`);
     }
     if (sel.moduleEvent) {
       const ev = sel.moduleEvent;
@@ -351,7 +351,6 @@ export function renderParallelChronologyTab(container, opts = {}) {
     return `<section class="ev-card" style="border-left-color:${mainColor};" data-pc-detail="1">
       <div class="ev-card-head">
         <span class="ev-title">${esc(sel.name)}</span>
-        <span>${sel.sync ? `` : ''}</span>
       </div>
       <p class="ev-muted" style="margin:0;"><strong>${esc(trackNames)}</strong> ·
         período aproximado <strong>${esc(formatChronologyRange(sel))}</strong>
@@ -390,7 +389,7 @@ export function renderParallelChronologyTab(container, opts = {}) {
       </button>`).join('');
     const tail = all.length > shown.length
       ? buildAutoLoadSentinelHtml({ id: 'pc-list-sentinel', text: `Carregando mais… (${shown.length} de ${all.length})` })
-      : renderEndOfList(`Fim da lista · ${all.length} faixas`);
+      : renderEndOfList(`Fim da lista — ${all.length} ${all.length === 1 ? 'faixa' : 'faixas'}.`);
     return `<section class="ev-card">
       <div class="ev-card-head"><span class="ev-title">Todas as faixas</span>
         <span class="ev-muted">${all.length} no total</span></div>
@@ -406,7 +405,7 @@ export function renderParallelChronologyTab(container, opts = {}) {
   function modulesHtml() {
     const m = (state.data && state.data.modules) || {};
     const line = (label, info) => info && info.available
-      ? `${label}: instalado (${info.count} registros; ${info.matched} casados nesta tela).`
+      ? `${label}: instalado (${info.count} ${info.count === 1 ? 'registro' : 'registros'}; ${info.matched} ${info.matched === 1 ? 'casado' : 'casados'} nesta tela).`
       : `${label}: não instalado ou sem dados aproveitáveis — degradação declarada abaixo, a tabela segue valendo.`;
     return `<div data-accordion-group="cronologia-paralela" style="display:flex;flex-direction:column;gap:9px;">
       ${renderCollapsibleGroup({
@@ -452,13 +451,13 @@ export function renderParallelChronologyTab(container, opts = {}) {
       </section>
       ${degraded.length ? renderStatusBox({
         kind: 'empty', title: 'Enriquecimento parcial (declarado)',
-        message: degraded.join(' ') + ' Para enriquecer, baixe o(s) arquivo(s) na conversa, mova para EstudoBiblico/Download e abra o aplicativo.'
+        message: degraded.join(' ') + ' Para enriquecer, baixe os arquivos na conversa, mova para EstudoBiblico/Download e abra o aplicativo.'
       }) + '<button type="button" class="ev-btn ghost small" data-pc-retry="1">Tentar de novo</button>' : ''}
       ${detailHtml()}
       ${listHtml()}
       ${modulesHtml()}
       ${renderSourceLicenseFooter([
-        { label: 'Tabela das 4 faixas', license: 'cronologia aproximada tipo Thiele/tradicional, margem declarada por faixa' },
+        { label: 'Tabela das 4 trilhas', license: 'cronologia aproximada tipo Thiele/tradicional, margem declarada por faixa' },
         { label: 'EventosTheographic + PessoasTheographic (Theographic Bible Metadata)', license: 'CC BY-SA 4.0, quando instalados' },
         { label: 'IntroducoesLivros', license: 'módulo instalado, quando presente' },
         { label: 'Texto das passagens', license: 'versão de comparação escolhida por você' }
@@ -727,8 +726,7 @@ export function renderParallelChronologyTab(container, opts = {}) {
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Reis de Israel × Judá × Profetas × Impérios na mesma régua de anos.</p>
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Reis de Israel × Judá × Profetas × Impérios
-          na mesma régua de anos. Toque em Isaías: Uzias, Jotão, Acaz e Ezequias em Judá,
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Toque em Isaías: Uzias, Jotão, Acaz e Ezequias em Judá,
           a queda de Samaria no Norte e a Assíria nos Impérios acendem juntos.
           </p></details>
       
