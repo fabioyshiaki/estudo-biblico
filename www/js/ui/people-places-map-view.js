@@ -43,6 +43,7 @@ import {
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
 import { preservedViewState } from './preserved-view-state.js';
+import { BASE_MAP_LAYERS, getSavedMapUiPrefs } from '../formats/map-service.js';
 
 const PAGE_SIZE = 12;
 const CMP_SCOPE = 'pessoas-lugares';
@@ -336,34 +337,92 @@ export function renderPeoplePlacesView(container, opts = {}) {
           + 'GeografiaBiblica.ebapp em EstudoBiblico/Download para ver o mapa.'
       });
     }
-    const meanLat = withCoords.reduce((s, p) => s + p.lat, 0) / withCoords.length;
-    const kx = Math.max(0.35, Math.cos((meanLat * Math.PI) / 180));
-    const projected = withCoords.map((p) => ({
-      ...p, x: p.lng * kx, y: -p.lat
-    }));
-    let minX = Math.min(...projected.map((p) => p.x));
-    let maxX = Math.max(...projected.map((p) => p.x));
-    let minY = Math.min(...projected.map((p) => p.y));
-    let maxY = Math.max(...projected.map((p) => p.y));
-    if (focus === 'parada' && selectedIdx >= 0) {
-      const sel = projected.find((p) => p.idx === selectedIdx) || projected[0];
-      const spanX = Math.max(1.2, (maxX - minX) / 3);
-      const spanY = Math.max(0.9, (maxY - minY) / 3);
-      minX = sel.x - spanX / 2; maxX = sel.x + spanX / 2;
-      minY = sel.y - spanY / 2; maxY = sel.y + spanY / 2;
-    }
-    const padX = Math.max(0.35, (maxX - minX) * 0.14);
-    const padY = Math.max(0.3, (maxY - minY) * 0.16);
-    minX -= padX; maxX += padX; minY -= padY; maxY += padY;
+    // Projeção Web Mercator (a mesma dos tiles): mapa de fundo de
+    // verdade atrás da rota, enquadrando a rota inteira (ou a parada
+    // selecionada no foco "parada"), sem parada fora da área visível.
     const W = 800;
-    const H = projected.length === 1 ? 240 : 500;
-    const sx = (x) => ((x - minX) / (maxX - minX)) * W;
-    const sy = (y) => ((y - minY) / (maxY - minY)) * H;
+    const H = withCoords.length === 1 ? 320 : 500;
+    const mercX = (lng) => (lng + 180) / 360;
+    const mercY = (lat) => {
+      const rad = (Math.max(-85, Math.min(85, lat)) * Math.PI) / 180;
+      return 0.5 - Math.log(Math.tan(Math.PI / 4 + rad / 2)) / (2 * Math.PI);
+    };
+    const projected = withCoords.map((pt) => ({
+      ...pt, mx: mercX(pt.lng), my: mercY(pt.lat)
+    }));
+    let minMx = Math.min(...projected.map((pt) => pt.mx));
+    let maxMx = Math.max(...projected.map((pt) => pt.mx));
+    let minMy = Math.min(...projected.map((pt) => pt.my));
+    let maxMy = Math.max(...projected.map((pt) => pt.my));
+    if (focus === 'parada' && selectedIdx >= 0) {
+      const sel = projected.find((pt) => pt.idx === selectedIdx) || projected[0];
+      const spanX = Math.max(0.004, (maxMx - minMx) / 3);
+      const spanY = Math.max(0.003, (maxMy - minMy) / 3);
+      minMx = sel.mx - spanX / 2; maxMx = sel.mx + spanX / 2;
+      minMy = sel.my - spanY / 2; maxMy = sel.my + spanY / 2;
+    }
+    // Respiro para pinos e nomes não encostarem na borda.
+    const padMx = Math.max(0.0015, (maxMx - minMx) * 0.16);
+    const padMy = Math.max(0.0012, (maxMy - minMy) * 0.16);
+    minMx -= padMx; maxMx += padMx; minMy -= padMy; maxMy += padMy;
+    const scale = Math.min(W / (maxMx - minMx), H / (maxMy - minMy));
+    const offX = (W - (maxMx - minMx) * scale) / 2;
+    const offY = (H - (maxMy - minMy) * scale) / 2;
+    const sx = (mx) => offX + (mx - minMx) * scale;
+    const sy = (my) => offY + (my - minMy) * scale;
+    // Tiles do mapa base escolhido nos Mapas; Google não tem tile
+    // direto (proibido fora da API), então cai para o OpenStreetMap;
+    // "Sem mapa base (Offline)" é respeitado e fica só o fundo.
+    const savedBase = BASE_MAP_LAYERS.find(
+      (l) => l.id === getSavedMapUiPrefs().baseLayerId
+    );
+    const baseLayer = savedBase && savedBase.url
+      ? savedBase
+      : (savedBase && savedBase.id === 'offline'
+        ? null
+        : BASE_MAP_LAYERS.find((l) => l.id === 'osm'));
+    let tilesHtml = '';
+    let baseLabel = 'sem mapa base (escolha Offline nos Mapas)';
+    if (baseLayer) {
+      baseLabel = baseLayer.name;
+      const maxNative = baseLayer.maxNativeZoom || 18;
+      const zoom = Math.max(3, Math.min(maxNative, 12,
+        Math.floor(Math.log2(scale / 256))));
+      const worldPx = 256 * (2 ** zoom);
+      const tileSize = (256 / worldPx) * scale;
+      const leftMx = minMx - offX / scale;
+      const topMy = minMy - offY / scale;
+      const tx0 = Math.floor(leftMx * (2 ** zoom));
+      const ty0 = Math.floor(topMy * (2 ** zoom));
+      const tx1 = Math.floor((leftMx + W / scale) * (2 ** zoom));
+      const ty1 = Math.floor((topMy + H / scale) * (2 ** zoom));
+      const tileUrl = (tpl, x, y) => tpl
+        .replace('{z}', String(zoom)).replace('{x}', String(x))
+        .replace('{y}', String(y));
+      const imgs = [];
+      for (let ty = ty0; ty <= ty1; ty += 1) {
+        for (let tx = tx0; tx <= tx1; tx += 1) {
+          const px = sx(tx / (2 ** zoom));
+          const py = sy(ty / (2 ** zoom));
+          imgs.push(`<image href="${esc(tileUrl(baseLayer.url, tx, ty))}"
+            x="${px.toFixed(1)}" y="${py.toFixed(1)}"
+            width="${(tileSize + 1).toFixed(1)}" height="${(tileSize + 1).toFixed(1)}"
+            preserveAspectRatio="none"></image>`);
+          if (baseLayer.overlayUrl) {
+            imgs.push(`<image href="${esc(tileUrl(baseLayer.overlayUrl, tx, ty))}"
+              x="${px.toFixed(1)}" y="${py.toFixed(1)}"
+              width="${(tileSize + 1).toFixed(1)}" height="${(tileSize + 1).toFixed(1)}"
+              preserveAspectRatio="none"></image>`);
+          }
+        }
+      }
+      tilesHtml = imgs.join('');
+    }
     const dense = projected.length > 28;
     const fontSize = dense ? 13 : 16;
     const line = projected.length > 1
       ? `<polyline points="${projected.map(
-        (p) => `${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`
+        (p) => `${sx(p.mx).toFixed(1)},${sy(p.my).toFixed(1)}`
       ).join(' ')}" fill="none" stroke="var(--accent)" stroke-width="2.4"
         stroke-dasharray="7 6" stroke-linejoin="round" opacity="0.85"></polyline>`
       : '';
@@ -376,7 +435,9 @@ export function renderPeoplePlacesView(container, opts = {}) {
       const w = Math.min(220, text.length * fontSize * 0.58 + 8);
       const h = fontSize + 4;
       const anchorEnd = cx + r + 4 + w > W - 6;
-      const baseX = anchorEnd ? cx - r - 4 - w : cx + r + 4;
+      const baseX = Math.max(2, Math.min(W - w - 2,
+        anchorEnd ? cx - r - 4 - w : cx + r + 4));
+      const labelX = anchorEnd ? baseX + w : baseX;
       const offsets = [0, -20, 20, -40, 40, -60, 60, -84, 84, -110, 110];
       const startAbove = i % 2 === 0;
       for (const off of offsets) {
@@ -389,24 +450,24 @@ export function renderPeoplePlacesView(container, opts = {}) {
           && box.y + box.h > other.y);
         if (!collides) {
           placedLabels.push(box);
-          return { anchorEnd, labelY: y };
+          return { anchorEnd, labelY: y, labelX };
         }
       }
       const y = Math.max(fontSize + 2, Math.min(H - 4,
         cy + (startAbove ? -r - 6 : r + fontSize + 3)));
       placedLabels.push({ x: baseX, y: y - h + 4, w, h });
-      return { anchorEnd, labelY: y };
+      return { anchorEnd, labelY: y, labelX };
     };
     const orderedPins = projected.slice().sort(
       (a, b) => Number(a.idx === selectedIdx) - Number(b.idx === selectedIdx)
     );
     const pins = orderedPins.map((p) => {
       const i = p.idx;
-      const cx = sx(p.x);
-      const cy = sy(p.y);
+      const cx = sx(p.mx);
+      const cy = sy(p.my);
       const selected = p.idx === selectedIdx;
       const r = selected ? 15 : 12;
-      const { anchorEnd, labelY } = labelPos(
+      const { anchorEnd, labelY, labelX } = labelPos(
         cx, cy, r, `${p.name}${p.uncertain ? ' (incerto)' : ''}`, i
       );
       return `<g class="pp-pin" data-pp-pin="${p.idx}" role="button"
@@ -419,22 +480,27 @@ export function renderPeoplePlacesView(container, opts = {}) {
           font-size="13" text-anchor="middle"
           fill="${selected ? 'var(--accent-text, #fff)' : 'var(--text-main)'}"
           style="stroke:none;">${p.order}</text>
-        <text x="${(anchorEnd ? cx - r - 4 : cx + r + 4).toFixed(1)}"
+        <text x="${labelX.toFixed(1)}"
           y="${labelY.toFixed(1)}" font-size="${fontSize}"
           ${anchorEnd ? 'text-anchor="end"' : ''}>${esc(p.name)}${p.uncertain ? ' (incerto)' : ''}</text>
       </g>`;
     }).join('');
     return `<svg class="pp-map" viewBox="0 0 ${W} ${H}" role="img"
-      aria-label="Mini-mapa esquemático com pinos numerados e nomes permanentes">
+      aria-label="Mapa com pinos numerados, nomes permanentes e linha da rota">
+      <rect x="0" y="0" width="${W}" height="${H}" fill="#e8e2d0"></rect>
+      ${tilesHtml}
       ${line}${pins}
+      <text x="${W - 8}" y="${H - 8}" font-size="12" text-anchor="end"
+        fill="var(--text-muted)">${esc(baseLabel)}</text>
       <text x="${W - 34}" y="24" font-size="15" fill="var(--text-muted)"
         font-weight="700">N ↑</text>
     </svg>
-    <p class="ev-muted" style="margin:6px 0 0;">Mini-mapa esquemático
-      (padrão das ferramentas de Mapas, sem tiles novos): pinos numerados
-      na ordem das paradas, nome permanente em cada pino e linha tracejada
-      ligando a sequência. Pino tracejado = sítio de identificação incerta.
-      Para camadas, rota e Street View, use “Abrir no Mapa Principal”.</p>`;
+    <p class="ev-muted" style="margin:6px 0 0;">Mapa base: ${esc(baseLabel)}
+      (o escolhido nos Mapas; sem rede, o fundo pode não carregar e os
+      pinos continuam). Pinos numerados na ordem das paradas, nome
+      permanente em cada pino e linha tracejada ligando a sequência.
+      Pino tracejado = sítio de identificação incerta. Para camadas,
+      rota e Street View, use “Abrir no Mapa Principal”.</p>`;
   }
 
   // -------------------------------------------------------------------
