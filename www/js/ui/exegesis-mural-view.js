@@ -1,0 +1,1062 @@
+/**
+ * Estudo → Mural Visual (Fase 3, lote F3-9, 19/12/2026): quadro
+ * amplo 3200×2200 com cartões reais arrastáveis (versículo na versão
+ * de comparação escolhida, palavra do Texto Original, nota, lugar do
+ * Mapa), caneta stylus com rejeição de palma, seta, borracha por
+ * traço, zoom 40%–200% e pan. Aplicação irmã da Lousa Caneta — o
+ * layout D4 aprovado dela não é tocado. Murais em IndexedDB próprio
+ * (study-mural-store.js) + backup consolidado; abrir versículo/lugar
+ * segue a regra do painel, sem popup.
+ */
+import {
+  MURAL_WIDTH, MURAL_HEIGHT, MURAL_COLORS, muralColorCss, newMuralId,
+  newStudyMural, listStudyMurals, saveStudyMural, deleteStudyMural,
+  exportMuralToPngDataUrl
+} from '../formats/study-mural-store.js';
+import { formatReference } from '../core/canon.js';
+import {
+  ensureEvidenceUiStyles, escapeEvidenceHtml as esc, renderStatusBox
+} from './evidence-ui.js';
+import {
+  renderComparisonBibleSelectHtml, bindComparisonBibleSelect,
+  getSelectedComparisonBiblePath, getComparisonBibleLabel, readVersePlainText
+} from './comparison-version-picker.js';
+import {
+  ensureBiblePlacesLoaded, searchKnownPlaces, getBiblePlacesLoadError
+} from '../formats/map-gazetteer.js';
+import {
+  loadRichStudiesMerged, saveRichStudies, createStudyDoc
+} from './word-editor/word-io.js';
+
+const BACKGROUNDS = [
+  { id: 'dots', label: 'Pontilhado' },
+  { id: 'grid', label: 'Grade' },
+  { id: 'blank', label: 'Liso' }
+];
+const KIND_LABEL = {
+  versiculo: 'Versículo', original: 'Texto Original', nota: 'Nota', lugar: 'Lugar'
+};
+const TOOLS = [
+  { id: 'mover', label: 'Mover' },
+  { id: 'caneta', label: 'Caneta' },
+  { id: 'seta', label: 'Seta' },
+  { id: 'borracha', label: 'Borracha' }
+];
+
+export function mountExegesisMuralView({
+  containerEl, book = 1, chapter = 1, verse = 1,
+  activeStudyId = '', sharedToken = null,
+  onNavigateVerse = null, onOpenResource = null, onToast = () => {}
+} = {}) {
+  if (!containerEl) return { destroy() {} };
+  ensureEvidenceUiStyles();
+  let destroyed = false;
+  let passage = { book, chapter, verse };
+  let mural = newStudyMural({
+    refKey: `${book}:${chapter}:${verse}`,
+    refLabel: formatReference(book, chapter, verse)
+  });
+  let murals = [];
+  let loadError = '';
+  let tool = 'mover';
+  let color = 'azul';
+  let onlyPen = false;
+  let panel = ''; // '' | 'menu' | 'cartao'
+  let cardKind = 'versiculo';
+  let noteColor = 'verde';
+  let placeQuery = '';
+  let placeResults = [];
+  let placeMessage = '';
+  let verseMessage = '';
+  let confirmDeleteId = '';
+  let undoStack = [];
+  let redoStack = [];
+  let view = { scale: 0.5, tx: 24, ty: 24 };
+  let viewInitialized = false;
+  let saveTimer = 0;
+  let dirty = false;
+  let lastPenAt = 0;
+  let gesture = null;
+  const pointers = new Map();
+
+  const themeVar = (name, fallback) => getComputedStyle(document.documentElement)
+    .getPropertyValue(name).trim() || fallback;
+  const inkCss = () => themeVar('--text-main', '#1f2328');
+  const bgCss = () => themeVar('--bg-surface', themeVar('--bg-app', '#ffffff'));
+
+  function snapshot() {
+    return JSON.stringify({
+      cards: mural.cards, strokes: mural.strokes, arrows: mural.arrows
+    });
+  }
+  function pushUndo() {
+    undoStack.push(snapshot());
+    if (undoStack.length > 40) undoStack.shift();
+    redoStack = [];
+  }
+  function restoreSnapshot(raw) {
+    const parsed = JSON.parse(raw);
+    mural.cards = parsed.cards || [];
+    mural.strokes = parsed.strokes || [];
+    mural.arrows = parsed.arrows || [];
+  }
+
+  function scheduleSave() {
+    dirty = true;
+    clearTimeout(saveTimer);
+    const target = mural;
+    saveTimer = setTimeout(async () => {
+      try {
+        const saved = await saveStudyMural(target);
+        if (mural.id === target.id) mural = { ...saved, cards: mural.cards, strokes: mural.strokes, arrows: mural.arrows, title: mural.title, background: mural.background, refKey: mural.refKey, refLabel: mural.refLabel };
+        dirty = false;
+        await refreshMurals(false);
+      } catch (err) {
+        onToast('Não foi possível salvar o mural. Toque em Salvar no menu para tentar de novo.');
+      }
+    }, 500);
+  }
+
+  async function refreshMurals(rerender = true) {
+    try {
+      murals = await listStudyMurals();
+      loadError = '';
+    } catch (err) {
+      loadError = err && err.message ? err.message : 'Erro ao ler os murais salvos.';
+      murals = [];
+    }
+    if (rerender && !destroyed) render();
+  }
+
+  function wrapEl() { return containerEl.querySelector('#mural-wrap'); }
+  function stageEl() { return containerEl.querySelector('#mural-stage'); }
+
+  function applyView() {
+    const stage = stageEl();
+    if (stage) {
+      stage.style.transform = `translate(${view.tx}px, ${view.ty}px) scale(${view.scale})`;
+    }
+    const zoomEl = containerEl.querySelector('#mural-zoom-label');
+    if (zoomEl) zoomEl.textContent = `${Math.round(view.scale * 100)}%`;
+  }
+
+  function initView() {
+    const wrap = wrapEl();
+    if (!wrap || viewInitialized) return;
+    const rect = wrap.getBoundingClientRect();
+    if (rect.width < 50) return;
+    view.scale = Math.max(0.4, Math.min(1, rect.width / 2000));
+    view.tx = 24;
+    view.ty = 24;
+    viewInitialized = true;
+    applyView();
+  }
+
+  function fitContent() {
+    const wrap = wrapEl();
+    if (!wrap) return;
+    const rect = wrap.getBoundingClientRect();
+    let minX = MURAL_WIDTH; let minY = MURAL_HEIGHT; let maxX = 0; let maxY = 0;
+    const grow = (x, y) => {
+      minX = Math.min(minX, x); minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+    };
+    mural.cards.forEach((c) => { grow(c.x, c.y); grow(c.x + c.w, c.y + 260); });
+    mural.strokes.forEach((s) => s.points.forEach((p) => grow(p[0], p[1])));
+    mural.arrows.forEach((a) => { grow(a.fromX, a.fromY); grow(a.toX, a.toY); });
+    if (maxX <= 0) { minX = 0; minY = 0; maxX = 1600; maxY = 1100; }
+    const pad = 80;
+    const scale = Math.max(0.4, Math.min(2, Math.min(
+      rect.width / Math.max(200, maxX - minX + pad * 2),
+      rect.height / Math.max(200, maxY - minY + pad * 2)
+    )));
+    view.scale = scale;
+    view.tx = (rect.width - (maxX - minX) * scale) / 2 - minX * scale;
+    view.ty = (rect.height - (maxY - minY) * scale) / 2 - minY * scale;
+    applyView();
+  }
+
+  function zoomBy(factor) {
+    const wrap = wrapEl();
+    const rect = wrap ? wrap.getBoundingClientRect() : { width: 800, height: 600 };
+    const cx = rect.width / 2;
+    const cy = rect.height / 2;
+    const next = Math.max(0.4, Math.min(2, view.scale * factor));
+    const ratio = next / view.scale;
+    view.tx = cx - (cx - view.tx) * ratio;
+    view.ty = cy - (cy - view.ty) * ratio;
+    view.scale = next;
+    applyView();
+  }
+
+  function toMuralPoint(ev) {
+    const wrap = wrapEl();
+    const rect = wrap.getBoundingClientRect();
+    return [
+      Math.max(0, Math.min(MURAL_WIDTH, (ev.clientX - rect.left - view.tx) / view.scale)),
+      Math.max(0, Math.min(MURAL_HEIGHT, (ev.clientY - rect.top - view.ty) / view.scale)),
+      ev.pressure > 0 ? ev.pressure : 0.5
+    ];
+  }
+
+  function drawCanvas() {
+    const canvas = containerEl.querySelector('#mural-canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, MURAL_WIDTH, MURAL_HEIGHT);
+    if (mural.background === 'dots') {
+      ctx.fillStyle = 'rgba(127,127,127,0.4)';
+      for (let y = 60; y < MURAL_HEIGHT; y += 60) {
+        for (let x = 60; x < MURAL_WIDTH; x += 60) {
+          ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    } else if (mural.background === 'grid') {
+      ctx.strokeStyle = 'rgba(127,127,127,0.28)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let y = 60; y < MURAL_HEIGHT; y += 60) { ctx.moveTo(0, y); ctx.lineTo(MURAL_WIDTH, y); }
+      for (let x = 60; x < MURAL_WIDTH; x += 60) { ctx.moveTo(x, 0); ctx.lineTo(x, MURAL_HEIGHT); }
+      ctx.stroke();
+    }
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const drawArrow = (a) => {
+      const angle = Math.atan2(a.toY - a.fromY, a.toX - a.fromX);
+      ctx.strokeStyle = muralColorCss(a.color);
+      ctx.fillStyle = muralColorCss(a.color);
+      ctx.lineWidth = a.width;
+      ctx.beginPath(); ctx.moveTo(a.fromX, a.fromY); ctx.lineTo(a.toX, a.toY); ctx.stroke();
+      const head = 34;
+      ctx.beginPath();
+      ctx.moveTo(a.toX, a.toY);
+      ctx.lineTo(a.toX - head * Math.cos(angle - 0.45), a.toY - head * Math.sin(angle - 0.45));
+      ctx.lineTo(a.toX - head * Math.cos(angle + 0.45), a.toY - head * Math.sin(angle + 0.45));
+      ctx.closePath(); ctx.fill();
+    };
+    mural.arrows.forEach(drawArrow);
+    if (gesture && gesture.kind === 'seta' && gesture.arrow) drawArrow(gesture.arrow);
+    for (const stroke of mural.strokes) {
+      const pts = stroke.points || [];
+      if (!pts.length) continue;
+      ctx.strokeStyle = muralColorCss(stroke.color);
+      if (pts.length === 1) {
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.beginPath();
+        ctx.arc(pts[0][0], pts[0][1], Math.max(2, stroke.width / 2), 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
+      for (let i = 1; i < pts.length; i++) {
+        const pressure = Number(pts[i][2]) > 0 ? Number(pts[i][2]) : 0.5;
+        ctx.lineWidth = Math.max(1, stroke.width * (0.55 + pressure));
+        ctx.beginPath();
+        ctx.moveTo(pts[i - 1][0], pts[i - 1][1]);
+        ctx.lineTo(pts[i][0], pts[i][1]);
+        ctx.stroke();
+      }
+    }
+  }
+
+  function distToSegment(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1; const dy = y2 - y1;
+    const len2 = dx * dx + dy * dy;
+    const t = len2 ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2)) : 0;
+    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+  }
+
+  function eraseAt(point) {
+    const tol = 36 / view.scale;
+    for (let i = mural.arrows.length - 1; i >= 0; i--) {
+      const a = mural.arrows[i];
+      if (distToSegment(point[0], point[1], a.fromX, a.fromY, a.toX, a.toY) <= tol) {
+        mural.arrows.splice(i, 1);
+        return true;
+      }
+    }
+    for (let i = mural.strokes.length - 1; i >= 0; i--) {
+      const pts = mural.strokes[i].points;
+      const hit = pts.some((p, j) => (j === 0
+        ? Math.hypot(point[0] - p[0], point[1] - p[1]) <= tol
+        : distToSegment(point[0], point[1], pts[j - 1][0], pts[j - 1][1], p[0], p[1]) <= tol));
+      if (hit) { mural.strokes.splice(i, 1); return true; }
+    }
+    return false;
+  }
+
+  function visibleCenter() {
+    const wrap = wrapEl();
+    const rect = wrap ? wrap.getBoundingClientRect() : { width: 800, height: 600 };
+    const col = mural.cards.length % 2;
+    const row = Math.floor(mural.cards.length / 2) % 3;
+    return {
+      x: Math.max(40, Math.min(MURAL_WIDTH - 560,
+        (40 - view.tx) / view.scale + col * 540)),
+      y: Math.max(40, Math.min(MURAL_HEIGHT - 320,
+        (90 - view.ty) / view.scale + row * 360))
+    };
+  }
+
+  function addCard(card) {
+    pushUndo();
+    mural.cards.push({ id: newMuralId('card'), w: 460, ...visibleCenter(), ...card });
+    panel = '';
+    scheduleSave();
+    render();
+    onToast(`Cartão de ${KIND_LABEL[card.kind] || 'nota'} adicionado ao mural.`);
+  }
+
+  async function addVerseCard() {
+    verseMessage = '';
+    const path = getSelectedComparisonBiblePath('mural-visual');
+    if (!path) {
+      verseMessage = 'Nenhuma Bíblia instalada para ler o versículo.';
+      render();
+      return;
+    }
+    const text = await readVersePlainText(path, passage.book, passage.chapter, passage.verse)
+      .catch(() => '');
+    if (destroyed) return;
+    if (!text) {
+      verseMessage = 'Sem texto deste versículo na versão escolhida. Troque a versão ou a passagem (2.ª caixa) e tente de novo.';
+      render();
+      return;
+    }
+    addCard({
+      kind: 'versiculo',
+      color: 'azul',
+      title: formatReference(passage.book, passage.chapter, passage.verse),
+      body: text,
+      ref: {
+        book: passage.book, chapter: passage.chapter, verse: passage.verse,
+        label: formatReference(passage.book, passage.chapter, passage.verse)
+      },
+      meta: { versionLabel: getComparisonBibleLabel('mural-visual') }
+    });
+  }
+
+  function addOriginalCard() {
+    const tok = sharedToken || {};
+    if (!tok.strong && !tok.lemma && !tok.surface) {
+      onToast('Selecione uma palavra no Texto Original primeiro; depois volte e adicione o cartão.');
+      return;
+    }
+    const title = [tok.surface || tok.lemma || '', tok.strong ? `(${tok.strong})` : '']
+      .filter(Boolean).join(' ');
+    addCard({
+      kind: 'original',
+      color: 'roxo',
+      title: title || 'Texto Original',
+      body: [tok.lemma ? `Lema: ${tok.lemma}` : '',
+        tok.translit ? `Transliteração: ${tok.translit}` : '',
+        tok.gloss ? `Glosa: ${tok.gloss}` : '',
+        `Em ${formatReference(passage.book, passage.chapter, passage.verse)}`]
+        .filter(Boolean).join('\n'),
+      ref: {
+        book: passage.book, chapter: passage.chapter, verse: passage.verse,
+        label: formatReference(passage.book, passage.chapter, passage.verse)
+      },
+      meta: {
+        strong: tok.strong || '', lemma: tok.lemma || '',
+        surface: tok.surface || '', translit: tok.translit || ''
+      }
+    });
+  }
+
+  async function searchPlaces() {
+    placeMessage = 'Buscando lugares…';
+    render();
+    const loaded = await ensureBiblePlacesLoaded().catch(() => false);
+    if (destroyed) return;
+    if (!loaded) {
+      placeResults = [];
+      placeMessage = getBiblePlacesLoadError()
+        || 'A base de lugares não está disponível neste aparelho.';
+      render();
+      return;
+    }
+    placeResults = searchKnownPlaces(placeQuery, { limit: 12 });
+    placeMessage = placeResults.length ? '' : 'Nenhum lugar com esse nome na base.';
+    render();
+  }
+
+  function addPlaceCard(place) {
+    const name = place.name || place.originalName || 'Lugar';
+    const coords = Number.isFinite(Number(place.lat)) && Number.isFinite(Number(place.lng))
+      ? `${Number(place.lat).toFixed(4)}, ${Number(place.lng).toFixed(4)}` : '';
+    addCard({
+      kind: 'lugar',
+      color: 'turquesa',
+      title: name,
+      body: [place.modernName ? `Hoje: ${place.modernName}` : '',
+        place.info || '', coords ? `Coordenadas: ${coords}` : '']
+        .filter(Boolean).join('\n'),
+      ref: null,
+      meta: {
+        placeName: name,
+        placeNameEn: place.nameEn || place.originalName || name,
+        lat: Number.isFinite(Number(place.lat)) ? Number(place.lat) : null,
+        lng: Number.isFinite(Number(place.lng)) ? Number(place.lng) : null
+      }
+    });
+  }
+
+  async function insertIntoStudy() {
+    if (!mural.cards.length && !mural.strokes.length && !mural.arrows.length) {
+      onToast('Adicione um cartão ou desenhe algo no mural antes de inserir no Editor de Texto.');
+      return;
+    }
+    const png = exportMuralToPngDataUrl(mural, {
+      bg: bgCss(), ink: inkCss(), cardBg: bgCss(),
+      muted: themeVar('--text-muted', '#5b6672')
+    });
+    const studies = await loadRichStudiesMerged();
+    let doc = studies.find((s) => s.id === activeStudyId) || null;
+    let created = false;
+    if (!doc) {
+      doc = createStudyDoc(mural.title || 'Mural Visual');
+      studies.unshift(doc);
+      created = true;
+    }
+    const caption = mural.refLabel ? `Mural Visual — ${mural.refLabel}` : 'Mural Visual';
+    doc.html = `${doc.html || ''}<figure style="margin:10px 0;"><img src="${png}" alt="${esc(mural.title)}" style="width:90%;max-width:100%;" /><figcaption>${esc(caption)}</figcaption></figure><p><br></p>`;
+    doc.updatedAt = Date.now();
+    saveRichStudies(studies);
+    onToast(created
+      ? `Mural inserido no novo Estudo "${doc.title}".`
+      : `Mural inserido no Editor de Texto "${doc.title}".`);
+    if (typeof onOpenResource === 'function') onOpenResource('study', doc.id);
+  }
+
+  function cardHtml(card) {
+    const colorCss = muralColorCss(card.color);
+    const openBtn = card.kind === 'versiculo' && card.ref && card.ref.book
+      ? `<button type="button" class="mural-card-btn" data-mural-open-verse="${esc(card.id)}">Abrir na Bíblia</button>`
+      : card.kind === 'lugar'
+        ? `<button type="button" class="mural-card-btn" data-mural-open-place="${esc(card.id)}">Abrir no Mapa</button>`
+        : card.kind === 'original' && card.ref && card.ref.book
+          ? `<button type="button" class="mural-card-btn" data-mural-open-verse="${esc(card.id)}">Abrir na Bíblia</button>`
+          : '';
+    const bodyHtml = card.kind === 'nota'
+      ? `<textarea class="mural-card-note" data-mural-note="${esc(card.id)}"
+          aria-label="Texto da nota" rows="4"
+          placeholder="Escreva a nota…">${esc(card.body)}</textarea>`
+      : `<p class="mural-card-body">${esc(card.body).replace(/\n/g, '<br>')}</p>`;
+    const footer = card.meta && card.meta.versionLabel
+      ? `<p class="mural-card-foot">${esc(card.meta.versionLabel)}</p>` : '';
+    return `
+    <article class="mural-card" data-mural-card="${esc(card.id)}"
+      style="left:${card.x}px;top:${card.y}px;width:${card.w}px;border-left-color:${colorCss};">
+      <header class="mural-card-head" data-mural-drag="${esc(card.id)}"
+        title="Arraste para mover o cartão">
+        <span class="mural-card-kind" style="color:${colorCss};">${esc(KIND_LABEL[card.kind] || 'Nota')}</span>
+        <span class="mural-card-actions">
+          <button type="button" class="mural-card-icon" data-mural-color="${esc(card.id)}"
+            aria-label="Trocar a cor do cartão" title="Trocar a cor">●</button>
+          <button type="button" class="mural-card-icon" data-mural-delete-card="${esc(card.id)}"
+            aria-label="Excluir o cartão" title="Excluir o cartão">×</button>
+        </span>
+      </header>
+      ${card.kind === 'nota'
+        ? `<input class="mural-card-title-input" data-mural-note-title="${esc(card.id)}"
+            type="text" value="${esc(card.title)}" aria-label="Título da nota"
+            placeholder="Título da nota">`
+        : `<h3 class="mural-card-title">${esc(card.title)}</h3>`}
+      ${bodyHtml}
+      ${footer}
+      ${openBtn ? `<div class="mural-card-open">${openBtn}</div>` : ''}
+    </article>`;
+  }
+
+  function menuHtml() {
+    if (panel !== 'menu') return '';
+    return `
+    <div class="mural-panel" role="dialog" aria-label="Menu do mural">
+      <div class="ev-row" style="align-items:center;">
+        <input class="ev-input" id="mural-title" type="text" value="${esc(mural.title)}"
+          aria-label="Título do mural" style="flex:1;min-width:160px;">
+      </div>
+      <p class="ev-muted" style="margin:8px 0;">${mural.refLabel ? `Vinculado a ${esc(mural.refLabel)}` : 'Sem vínculo'}
+        · ${mural.cards.length} cartão(ões) · ${mural.strokes.length} traço(s) · ${mural.arrows.length} seta(s)
+        · ${murals.length} mural(is) salvo(s)</p>
+      <div class="ev-row">
+        <button type="button" class="ev-chip" id="mural-link">Vincular ${esc(formatReference(passage.book, passage.chapter, passage.verse))}</button>
+        <button type="button" class="ev-chip${onlyPen ? ' is-active' : ''}" id="mural-only-pen"
+          aria-pressed="${onlyPen}">Só caneta</button>
+      </div>
+      <div class="ev-row" style="margin-top:8px;" role="group" aria-label="Fundo do mural">
+        ${BACKGROUNDS.map((b) => `<button type="button" class="ev-chip${mural.background === b.id ? ' is-active' : ''}" data-mural-bg="${b.id}">${b.label}</button>`).join('')}
+      </div>
+      <div class="ev-row" style="margin-top:10px;">
+        <button type="button" class="ev-btn" id="mural-new">Novo mural</button>
+        <button type="button" class="ev-btn" id="mural-save">Salvar</button>
+        <button type="button" class="ev-btn" id="mural-insert">Inserir no Editor de Texto</button>
+      </div>
+      <h3 style="margin:14px 0 6px;font-size:15px;">Murais salvos (${murals.length})</h3>
+      ${loadError ? renderStatusBox({ kind: 'error', title: 'Não foi possível ler os murais', message: loadError, copyableDetail: loadError })
+        : murals.length ? murals.map((m) => `
+        <div class="ev-row" style="align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);">
+          <span><strong>${esc(m.title)}</strong>
+            <span class="ev-muted">${m.refLabel ? ` · ${esc(m.refLabel)}` : ''} · ${m.cards.length} cartão(ões) ·
+            ${new Date(m.updatedAt).toLocaleString('pt-BR')}</span></span>
+          <span class="ev-row">
+            <button type="button" class="ev-chip" data-mural-open="${esc(m.id)}">Abrir</button>
+            ${confirmDeleteId === m.id
+              ? `<button type="button" class="ev-chip is-active" data-mural-delete-confirm="${esc(m.id)}">Excluir "${esc(m.title)}"?</button>`
+              : `<button type="button" class="ev-chip" data-mural-delete="${esc(m.id)}">Excluir</button>`}
+          </span>
+        </div>`).join('')
+        : '<p class="ev-muted">Nenhum mural salvo ainda. Adicione um cartão: o salvamento é automático.</p>'}
+    </div>`;
+  }
+
+  function cardPanelHtml() {
+    if (panel !== 'cartao') return '';
+    const tok = sharedToken || {};
+    let body = '';
+    if (cardKind === 'versiculo') {
+      body = `
+        <p class="ev-muted" style="margin:8px 0;">Versículo atual:
+          <strong>${esc(formatReference(passage.book, passage.chapter, passage.verse))}</strong>
+          (troque na 2.ª caixa). O texto vem da versão escolhida:</p>
+        ${renderComparisonBibleSelectHtml('mural-visual', { id: 'mural-cmp-bible' })}
+        ${verseMessage ? `<p class="ev-muted" role="status" style="margin:8px 0;">${esc(verseMessage)}</p>` : ''}
+        <div class="ev-row" style="margin-top:10px;">
+          <button type="button" class="ev-btn" id="mural-add-verse">Adicionar versículo</button>
+        </div>`;
+    } else if (cardKind === 'original') {
+      body = (tok.strong || tok.lemma || tok.surface) ? `
+        <p class="ev-muted" style="margin:8px 0;">Palavra selecionada no Texto Original:
+          <strong>${esc(tok.surface || tok.lemma || '')}${tok.strong ? ` (${esc(tok.strong)})` : ''}</strong>
+          ${tok.gloss ? `· ${esc(tok.gloss)}` : ''}</p>
+        <div class="ev-row" style="margin-top:10px;">
+          <button type="button" class="ev-btn" id="mural-add-original">Adicionar palavra</button>
+        </div>` : `
+        <p class="ev-muted" style="margin:8px 0;">Nenhuma palavra selecionada ainda.
+          Abra o Texto Original, toque numa palavra e volte aqui para colá-la no mural.</p>`;
+    } else if (cardKind === 'nota') {
+      body = `
+        <div class="ev-row" style="margin-top:8px;">
+          <input class="ev-input" id="mural-note-title" type="text" placeholder="Título da nota"
+            aria-label="Título da nota" style="flex:1;min-width:160px;">
+        </div>
+        <div class="ev-row" style="margin-top:8px;">
+          <textarea class="ev-input" id="mural-note-body" rows="3" placeholder="Texto da nota…"
+            aria-label="Texto da nota" style="flex:1;min-width:200px;"></textarea>
+        </div>
+        <div class="ev-row" style="margin-top:8px;" role="group" aria-label="Cor da nota">
+          ${MURAL_COLORS.map((c) => `<button type="button" class="ev-chip${noteColor === c.id ? ' is-active' : ''}" data-mural-note-color="${c.id}">${c.label}</button>`).join('')}
+        </div>
+        <div class="ev-row" style="margin-top:10px;">
+          <button type="button" class="ev-btn" id="mural-add-note">Adicionar nota</button>
+        </div>`;
+    } else {
+      body = `
+        <div class="ev-row" style="margin-top:8px;">
+          <input class="ev-input" id="mural-place-query" type="search" value="${esc(placeQuery)}"
+            placeholder="Buscar lugar (ex.: Filipos)" aria-label="Buscar lugar bíblico"
+            style="flex:1;min-width:160px;">
+          <button type="button" class="ev-btn" id="mural-place-search">Buscar</button>
+        </div>
+        ${placeMessage ? `<p class="ev-muted" role="status" style="margin:8px 0;">${esc(placeMessage)}</p>` : ''}
+        ${placeResults.map((p, i) => `
+          <div class="ev-row" style="align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);">
+            <span><strong>${esc(p.name || '')}</strong>
+              <span class="ev-muted">${p.modernName ? ` · hoje ${esc(p.modernName)}` : ''}</span></span>
+            <button type="button" class="ev-chip" data-mural-add-place="${i}">Adicionar</button>
+          </div>`).join('')}`;
+    }
+    return `
+    <div class="mural-panel" role="dialog" aria-label="Adicionar cartão ao mural">
+      <h3 style="margin:0 0 8px;font-size:16px;">Adicionar cartão</h3>
+      <div class="ev-row" role="group" aria-label="Tipo de cartão">
+        ${Object.entries(KIND_LABEL).map(([id, label]) => `
+          <button type="button" class="ev-chip${cardKind === id ? ' is-active' : ''}"
+            data-mural-card-kind="${id}" aria-pressed="${cardKind === id}">${label}</button>`).join('')}
+      </div>
+      ${body}
+    </div>`;
+  }
+
+  function render() {
+    if (destroyed) return;
+    containerEl.innerHTML = `
+    <style>
+      .mural-root{position:relative;width:100%;height:100%;min-height:520px;display:flex;flex-direction:column;overflow:hidden;background:var(--bg-surface,#fff);color:var(--text-main,#17202b);}
+      .mural-wrap{position:relative;flex:1;overflow:hidden;touch-action:none;cursor:grab;}
+      .mural-wrap[data-tool="caneta"],.mural-wrap[data-tool="seta"],.mural-wrap[data-tool="borracha"]{cursor:crosshair;}
+      .mural-stage{position:absolute;left:0;top:0;width:${MURAL_WIDTH}px;height:${MURAL_HEIGHT}px;transform-origin:0 0;}
+      .mural-stage canvas{position:absolute;inset:0;display:block;}
+      .mural-card{position:absolute;background:var(--bg-surface,#fff);color:var(--text-main,#17202b);
+        border:1.5px solid var(--border,#c3d0de);border-left:8px solid #1457d9;border-radius:16px;
+        padding:16px 20px 18px;box-shadow:0 8px 24px rgba(0,0,0,.14);box-sizing:border-box;}
+      .mural-wrap[data-tool="caneta"] .mural-card,.mural-wrap[data-tool="seta"] .mural-card,
+      .mural-wrap[data-tool="borracha"] .mural-card{pointer-events:none;}
+      .mural-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:grab;touch-action:none;}
+      .mural-card-kind{font-size:24px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;}
+      .mural-card-actions{display:flex;gap:8px;}
+      .mural-card-icon{width:44px;height:44px;border-radius:50%;border:1.5px solid var(--border,#c3d0de);
+        background:var(--bg-surface,#fff);color:var(--text-main,#17202b);font-size:28px;line-height:1;cursor:pointer;}
+      .mural-card-title{margin:8px 0 6px;font-size:34px;line-height:1.2;}
+      .mural-card-title-input{width:100%;box-sizing:border-box;margin:8px 0 6px;font-size:32px;font-weight:700;
+        border:0;border-bottom:1.5px solid var(--border,#c3d0de);background:transparent;color:inherit;padding:4px 0;}
+      .mural-card-body{margin:0;font-size:29px;line-height:1.45;white-space:normal;}
+      .mural-card-note{width:100%;box-sizing:border-box;font-size:29px;line-height:1.45;border:0;background:transparent;
+        color:inherit;resize:vertical;padding:0;font-family:inherit;}
+      .mural-card-foot{margin:10px 0 0;font-size:24px;color:var(--text-muted,#5b6672);}
+      .mural-card-open{margin-top:14px;}
+      .mural-card-btn{font-size:26px;font-weight:700;border:1.5px solid var(--border,#c3d0de);border-radius:999px;
+        background:var(--bg-surface,#fff);color:var(--accent,#1457d9);padding:10px 22px;cursor:pointer;}
+      .mural-panel{position:absolute;top:64px;right:14px;z-index:8;width:min(480px,calc(100% - 28px));
+        max-height:calc(100% - 170px);overflow-y:auto;background:var(--bg-surface,#fff);color:var(--text-main,#17202b);
+        border:1px solid var(--border,#d3dde8);border-radius:16px;padding:14px;box-shadow:0 12px 32px rgba(0,0,0,.22);font-size:14px;}
+      .mural-head{position:absolute;top:14px;left:16px;right:16px;z-index:6;display:flex;align-items:center;
+        justify-content:space-between;gap:10px;pointer-events:none;}
+      .mural-head-title{pointer-events:auto;background:var(--bg-surface,#fff);color:var(--text-main,#17202b);
+        border:1.5px solid var(--border,#c3d0de);border-radius:999px;padding:7px 14px;font-size:14px;font-weight:700;
+        max-width:62%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+      .mural-head-btns{display:flex;gap:8px;pointer-events:auto;}
+      .mural-round{width:40px;height:40px;border-radius:50%;border:1.5px solid var(--border,#c3d0de);
+        background:var(--bg-surface,#fff);color:var(--text-main,#17202b);font-size:18px;font-weight:700;cursor:pointer;
+        display:grid;place-items:center;}
+      .mural-round:disabled{opacity:.45;cursor:default;}
+      .mural-toolbar{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);z-index:7;display:flex;
+        align-items:center;gap:5px;background:var(--bg-surface,#fff);color:var(--text-main,#17202b);
+        border:1.5px solid var(--border,#c3d0de);border-radius:999px;padding:8px 12px;
+        box-shadow:0 8px 24px rgba(0,0,0,.18);max-width:calc(100% - 20px);overflow-x:auto;}
+      .mural-tool{border:0;background:transparent;color:inherit;font-size:13px;font-weight:700;border-radius:999px;
+        padding:8px 9px;cursor:pointer;white-space:nowrap;min-height:40px;}
+      .mural-tool.is-active{background:var(--accent-soft,rgba(20,87,217,.14));color:var(--accent,#1457d9);box-shadow:inset 0 0 0 1.5px var(--accent,#1457d9);}
+      .mural-color{width:24px;height:24px;flex:0 0 auto;border-radius:50%;cursor:pointer;border:3px solid var(--bg-surface,#fff);}
+      .mural-sep{width:1px;height:30px;background:var(--border,#c3d0de);flex:0 0 auto;}
+      .mural-zoom{font-size:13px;font-weight:700;min-width:46px;text-align:center;}
+      .mural-empty{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);z-index:4;text-align:center;
+        max-width:min(520px,calc(100% - 40px));pointer-events:none;font-size:15px;color:var(--text-muted,#5b6672);}
+      [data-theme-mode="dark"] .mural-card-kind{filter:brightness(1.7);}
+      .mural-root :focus-visible{outline:2.5px solid var(--focus-ring,var(--accent,#1457d9));outline-offset:2px;}
+    </style>
+    <div class="mural-root">
+      <div class="mural-wrap" id="mural-wrap" data-tool="${tool}"
+        aria-label="Quadro amplo do Mural Visual: arraste para mover, pinça para ampliar">
+        <div class="mural-stage" id="mural-stage">
+          <canvas id="mural-canvas" width="${MURAL_WIDTH}" height="${MURAL_HEIGHT}"></canvas>
+          ${mural.cards.map(cardHtml).join('')}
+        </div>
+        ${!mural.cards.length && !mural.strokes.length && !mural.arrows.length ? `
+          <p class="mural-empty">Mural vazio. Toque em <strong>+ Cartão</strong> para colar um versículo,
+            uma palavra do Texto Original, uma nota ou um lugar — e desenhe setas com a caneta.</p>` : ''}
+      </div>
+      <div class="mural-head">
+        <span class="mural-head-title">${esc(mural.title)}${mural.refLabel ? ` · ${esc(mural.refLabel)}` : ''}</span>
+        <span class="mural-head-btns">
+          <button type="button" class="mural-round" id="mural-undo" aria-label="Desfazer" ${undoStack.length ? '' : 'disabled'}>↩</button>
+          <button type="button" class="mural-round" id="mural-redo" aria-label="Refazer" ${redoStack.length ? '' : 'disabled'}>↪</button>
+          <button type="button" class="mural-round" id="mural-menu-btn" aria-label="Menu do mural"
+            aria-expanded="${panel === 'menu'}">⋮</button>
+        </span>
+      </div>
+      ${menuHtml()}
+      ${cardPanelHtml()}
+      <div class="mural-toolbar" role="toolbar" aria-label="Ferramentas do mural">
+        ${TOOLS.map((t) => `
+          <button type="button" class="mural-tool${tool === t.id ? ' is-active' : ''}"
+            data-mural-tool="${t.id}" aria-pressed="${tool === t.id}">${t.label}</button>`).join('')}
+        <span class="mural-sep" aria-hidden="true"></span>
+        ${MURAL_COLORS.map((c) => `
+          <button type="button" class="mural-color" data-mural-pen-color="${c.id}"
+            title="Cor ${esc(c.label)}" aria-label="Cor ${esc(c.label)}"
+            style="background:${c.css};box-shadow:0 0 0 ${color === c.id ? '3px var(--accent,#1457d9)' : '1.5px var(--border,#c3d0de)'};"></button>`).join('')}
+        <span class="mural-sep" aria-hidden="true"></span>
+        <button type="button" class="mural-tool${panel === 'cartao' ? ' is-active' : ''}" id="mural-add-card-btn"
+          aria-expanded="${panel === 'cartao'}">+ Cartão</button>
+        <button type="button" class="mural-tool" id="mural-zoom-out" aria-label="Diminuir o zoom">−</button>
+        <span class="mural-zoom" id="mural-zoom-label">${Math.round(view.scale * 100)}%</span>
+        <button type="button" class="mural-tool" id="mural-zoom-in" aria-label="Aumentar o zoom">+</button>
+        <button type="button" class="mural-tool" id="mural-fit">Ajustar</button>
+      </div>
+    </div>`;
+    bind();
+    applyView();
+    drawCanvas();
+    initView();
+  }
+
+  function bind() {
+    const q = (sel) => containerEl.querySelector(sel);
+    const qa = (sel) => containerEl.querySelectorAll(sel);
+
+    q('#mural-menu-btn')?.addEventListener('click', () => {
+      panel = panel === 'menu' ? '' : 'menu';
+      confirmDeleteId = '';
+      render();
+    });
+    q('#mural-add-card-btn')?.addEventListener('click', () => {
+      panel = panel === 'cartao' ? '' : 'cartao';
+      verseMessage = '';
+      render();
+    });
+    qa('[data-mural-tool]').forEach((btn) => btn.addEventListener('click', () => {
+      tool = btn.getAttribute('data-mural-tool');
+      panel = '';
+      render();
+    }));
+    qa('[data-mural-pen-color]').forEach((btn) => btn.addEventListener('click', () => {
+      color = btn.getAttribute('data-mural-pen-color');
+      if (tool === 'mover' || tool === 'borracha') tool = 'caneta';
+      render();
+    }));
+    q('#mural-zoom-out')?.addEventListener('click', () => zoomBy(1 / 1.25));
+    q('#mural-zoom-in')?.addEventListener('click', () => zoomBy(1.25));
+    q('#mural-fit')?.addEventListener('click', fitContent);
+    q('#mural-undo')?.addEventListener('click', () => {
+      if (!undoStack.length) return;
+      redoStack.push(snapshot());
+      restoreSnapshot(undoStack.pop());
+      scheduleSave(); render();
+    });
+    q('#mural-redo')?.addEventListener('click', () => {
+      if (!redoStack.length) return;
+      undoStack.push(snapshot());
+      restoreSnapshot(redoStack.pop());
+      scheduleSave(); render();
+    });
+
+    // Menu do mural
+    q('#mural-title')?.addEventListener('change', (ev) => {
+      mural.title = ev.target.value.trim() || 'Mural sem título';
+      scheduleSave(); render();
+    });
+    q('#mural-link')?.addEventListener('click', () => {
+      mural.refKey = `${passage.book}:${passage.chapter}:${passage.verse}`;
+      mural.refLabel = formatReference(passage.book, passage.chapter, passage.verse);
+      scheduleSave(); render();
+      onToast(`Mural vinculado a ${mural.refLabel}.`);
+    });
+    q('#mural-only-pen')?.addEventListener('click', () => { onlyPen = !onlyPen; render(); });
+    qa('[data-mural-bg]').forEach((btn) => btn.addEventListener('click', () => {
+      mural.background = btn.getAttribute('data-mural-bg');
+      scheduleSave(); render();
+    }));
+    q('#mural-new')?.addEventListener('click', () => {
+      mural = newStudyMural({
+        refKey: `${passage.book}:${passage.chapter}:${passage.verse}`,
+        refLabel: formatReference(passage.book, passage.chapter, passage.verse)
+      });
+      undoStack = []; redoStack = []; panel = '';
+      viewInitialized = false;
+      render();
+    });
+    q('#mural-save')?.addEventListener('click', async () => {
+      try {
+        mural = await saveStudyMural(mural);
+        dirty = false;
+        await refreshMurals(false);
+        render();
+        onToast(`Mural "${mural.title}" salvo.`);
+      } catch (err) {
+        onToast('Não foi possível salvar o mural neste aparelho.');
+      }
+    });
+    q('#mural-insert')?.addEventListener('click', insertIntoStudy);
+    qa('[data-mural-open]').forEach((btn) => btn.addEventListener('click', () => {
+      const found = murals.find((m) => m.id === btn.getAttribute('data-mural-open'));
+      if (!found) return;
+      mural = JSON.parse(JSON.stringify(found));
+      undoStack = []; redoStack = []; panel = '';
+      render();
+      fitContent();
+    }));
+    qa('[data-mural-delete]').forEach((btn) => btn.addEventListener('click', () => {
+      confirmDeleteId = btn.getAttribute('data-mural-delete');
+      render();
+    }));
+    qa('[data-mural-delete-confirm]').forEach((btn) => btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-mural-delete-confirm');
+      const found = murals.find((m) => m.id === id);
+      confirmDeleteId = '';
+      try {
+        await deleteStudyMural(id);
+        if (mural.id === id) {
+          mural = newStudyMural({
+            refKey: `${passage.book}:${passage.chapter}:${passage.verse}`,
+            refLabel: formatReference(passage.book, passage.chapter, passage.verse)
+          });
+          undoStack = []; redoStack = [];
+        }
+        await refreshMurals(false);
+        render();
+        onToast(found ? `Mural "${found.title}" excluído.` : 'Mural excluído.');
+      } catch (err) {
+        onToast('Não foi possível excluir o mural.');
+      }
+    }));
+
+    // Painel + Cartão
+    qa('[data-mural-card-kind]').forEach((btn) => btn.addEventListener('click', () => {
+      cardKind = btn.getAttribute('data-mural-card-kind');
+      verseMessage = ''; placeMessage = '';
+      render();
+    }));
+    if (panel === 'cartao' && cardKind === 'versiculo') {
+      bindComparisonBibleSelect(containerEl, 'mural-visual', () => { verseMessage = ''; });
+    }
+    q('#mural-add-verse')?.addEventListener('click', addVerseCard);
+    q('#mural-add-original')?.addEventListener('click', addOriginalCard);
+    qa('[data-mural-note-color]').forEach((btn) => btn.addEventListener('click', () => {
+      noteColor = btn.getAttribute('data-mural-note-color');
+      render();
+    }));
+    q('#mural-add-note')?.addEventListener('click', () => {
+      const title = (q('#mural-note-title')?.value || '').trim() || 'Nota';
+      const body = (q('#mural-note-body')?.value || '').trim();
+      addCard({ kind: 'nota', color: noteColor, title, body, ref: null, meta: null });
+    });
+    q('#mural-place-query')?.addEventListener('input', (ev) => { placeQuery = ev.target.value; });
+    q('#mural-place-query')?.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') { ev.preventDefault(); searchPlaces(); }
+    });
+    q('#mural-place-search')?.addEventListener('click', searchPlaces);
+    qa('[data-mural-add-place]').forEach((btn) => btn.addEventListener('click', () => {
+      const place = placeResults[Number(btn.getAttribute('data-mural-add-place'))];
+      if (place) addPlaceCard(place);
+    }));
+
+    // Cartões no quadro
+    qa('[data-mural-open-verse]').forEach((btn) => btn.addEventListener('click', () => {
+      const card = mural.cards.find((c) => c.id === btn.getAttribute('data-mural-open-verse'));
+      if (card && card.ref && card.ref.book && typeof onNavigateVerse === 'function') {
+        onNavigateVerse({
+          book: card.ref.book, chapter: card.ref.chapter, verse: card.ref.verse || 1
+        });
+      }
+    }));
+    qa('[data-mural-open-place]').forEach((btn) => btn.addEventListener('click', () => {
+      const card = mural.cards.find((c) => c.id === btn.getAttribute('data-mural-open-place'));
+      if (!card || !card.meta) return;
+      window.dispatchEvent(new CustomEvent('app:open-maps', {
+        detail: {
+          initialPlace: {
+            name: card.meta.placeName,
+            originalName: card.meta.placeNameEn || card.meta.placeName,
+            nameEn: card.meta.placeNameEn || card.meta.placeName,
+            lat: card.meta.lat, lng: card.meta.lng
+          }
+        }
+      }));
+    }));
+    qa('[data-mural-color]').forEach((btn) => btn.addEventListener('click', () => {
+      const card = mural.cards.find((c) => c.id === btn.getAttribute('data-mural-color'));
+      if (!card) return;
+      pushUndo();
+      const idx = MURAL_COLORS.findIndex((c) => c.id === card.color);
+      card.color = MURAL_COLORS[(idx + 1) % MURAL_COLORS.length].id;
+      scheduleSave(); render();
+    }));
+    qa('[data-mural-delete-card]').forEach((btn) => btn.addEventListener('click', () => {
+      pushUndo();
+      mural.cards = mural.cards.filter(
+        (c) => c.id !== btn.getAttribute('data-mural-delete-card'));
+      scheduleSave(); render();
+    }));
+    qa('[data-mural-note]').forEach((el) => el.addEventListener('change', () => {
+      const card = mural.cards.find((c) => c.id === el.getAttribute('data-mural-note'));
+      if (card) { card.body = el.value; scheduleSave(); }
+    }));
+    qa('[data-mural-note-title]').forEach((el) => el.addEventListener('change', () => {
+      const card = mural.cards.find(
+        (c) => c.id === el.getAttribute('data-mural-note-title'));
+      if (card) { card.title = el.value.trim() || 'Nota'; scheduleSave(); }
+    }));
+
+    bindStageGestures();
+  }
+
+  function bindStageGestures() {
+    const wrap = wrapEl();
+    if (!wrap) return;
+    wrap.addEventListener('pointerdown', (ev) => {
+      const isPen = ev.pointerType === 'pen';
+      if (isPen) lastPenAt = Date.now();
+      if (!isPen && ev.pointerType === 'touch'
+        && (onlyPen || Date.now() - lastPenAt < 600)) return;
+      if (ev.target.closest('button, input, textarea, select, a')) return;
+      pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      try { wrap.setPointerCapture(ev.pointerId); } catch (err) { /* sem captura */ }
+      if (pointers.size === 2) {
+        const [a, b] = Array.from(pointers.values());
+        gesture = {
+          kind: 'pinch',
+          dist: Math.hypot(a.x - b.x, a.y - b.y),
+          cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2,
+          view: { ...view }
+        };
+        return;
+      }
+      if (pointers.size > 2) return;
+      const dragHead = ev.target.closest('[data-mural-drag]');
+      if (dragHead && tool === 'mover') {
+        const card = mural.cards.find(
+          (c) => c.id === dragHead.getAttribute('data-mural-drag'));
+        if (card) {
+          pushUndo();
+          gesture = {
+            kind: 'card', card,
+            startX: ev.clientX, startY: ev.clientY,
+            cardX: card.x, cardY: card.y, moved: false
+          };
+          return;
+        }
+      }
+      if (ev.target.closest('.mural-card') && tool === 'mover') return;
+      ev.preventDefault();
+      const point = toMuralPoint(ev);
+      if (tool === 'caneta') {
+        pushUndo();
+        const stroke = {
+          id: newMuralId('stroke'), color, width: 5, points: [point]
+        };
+        mural.strokes.push(stroke);
+        gesture = { kind: 'caneta', stroke };
+        drawCanvas();
+      } else if (tool === 'seta') {
+        gesture = {
+          kind: 'seta',
+          arrow: {
+            id: newMuralId('arrow'), fromX: point[0], fromY: point[1],
+            toX: point[0], toY: point[1], color, width: 5
+          }
+        };
+      } else if (tool === 'borracha') {
+        pushUndo();
+        gesture = { kind: 'borracha', erased: eraseAt(point) };
+        drawCanvas();
+      } else {
+        gesture = {
+          kind: 'pan', startX: ev.clientX, startY: ev.clientY,
+          tx: view.tx, ty: view.ty
+        };
+      }
+    });
+
+    wrap.addEventListener('pointermove', (ev) => {
+      if (pointers.has(ev.pointerId)) {
+        pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      }
+      if (!gesture) return;
+      if (gesture.kind === 'pinch' && pointers.size === 2) {
+        const [a, b] = Array.from(pointers.values());
+        const dist = Math.hypot(a.x - b.x, a.y - b.y);
+        const rect = wrap.getBoundingClientRect();
+        const cx = (a.x + b.x) / 2 - rect.left;
+        const cy = (a.y + b.y) / 2 - rect.top;
+        const startCx = gesture.cx - rect.left;
+        const startCy = gesture.cy - rect.top;
+        const next = Math.max(0.4, Math.min(2,
+          gesture.view.scale * (dist / Math.max(1, gesture.dist))));
+        const ratio = next / gesture.view.scale;
+        view.scale = next;
+        view.tx = cx - (startCx - gesture.view.tx) * ratio;
+        view.ty = cy - (startCy - gesture.view.ty) * ratio;
+        applyView();
+        return;
+      }
+      if (gesture.kind === 'pan') {
+        view.tx = gesture.tx + (ev.clientX - gesture.startX);
+        view.ty = gesture.ty + (ev.clientY - gesture.startY);
+        applyView();
+      } else if (gesture.kind === 'card') {
+        const dx = (ev.clientX - gesture.startX) / view.scale;
+        const dy = (ev.clientY - gesture.startY) / view.scale;
+        if (Math.abs(dx) + Math.abs(dy) > 2) gesture.moved = true;
+        gesture.card.x = Math.max(0, Math.min(MURAL_WIDTH - 120, gesture.cardX + dx));
+        gesture.card.y = Math.max(0, Math.min(MURAL_HEIGHT - 80, gesture.cardY + dy));
+        const el = containerEl.querySelector(
+          `[data-mural-card="${gesture.card.id}"]`);
+        if (el) {
+          el.style.left = `${gesture.card.x}px`;
+          el.style.top = `${gesture.card.y}px`;
+        }
+      } else if (gesture.kind === 'caneta') {
+        const point = toMuralPoint(ev);
+        const last = gesture.stroke.points[gesture.stroke.points.length - 1];
+        if (Math.hypot(point[0] - last[0], point[1] - last[1]) < 3) return;
+        gesture.stroke.points.push(point);
+        drawCanvas();
+      } else if (gesture.kind === 'seta') {
+        const point = toMuralPoint(ev);
+        gesture.arrow.toX = point[0];
+        gesture.arrow.toY = point[1];
+        drawCanvas();
+      } else if (gesture.kind === 'borracha') {
+        if (eraseAt(toMuralPoint(ev))) {
+          gesture.erased = true;
+          drawCanvas();
+        }
+      }
+    });
+
+    const endPointer = (ev) => {
+      pointers.delete(ev.pointerId);
+      if (!gesture) return;
+      if (gesture.kind === 'pinch') {
+        if (pointers.size < 2) gesture = null;
+        return;
+      }
+      const done = gesture;
+      gesture = null;
+      if (done.kind === 'card') {
+        if (!done.moved) undoStack.pop();
+        else scheduleSave();
+        render();
+      } else if (done.kind === 'caneta') {
+        scheduleSave();
+        const undoBtn = containerEl.querySelector('#mural-undo');
+        if (undoBtn) undoBtn.disabled = !undoStack.length;
+      } else if (done.kind === 'seta') {
+        const len = Math.hypot(done.arrow.toX - done.arrow.fromX,
+          done.arrow.toY - done.arrow.fromY);
+        if (len > 30) {
+          pushUndo();
+          mural.arrows.push(done.arrow);
+          scheduleSave();
+        }
+        render();
+      } else if (done.kind === 'borracha') {
+        if (!done.erased) undoStack.pop();
+        else scheduleSave();
+        render();
+      }
+    };
+    wrap.addEventListener('pointerup', endPointer);
+    wrap.addEventListener('pointercancel', endPointer);
+    wrap.addEventListener('wheel', (ev) => {
+      if (ev.ctrlKey) {
+        ev.preventDefault();
+        zoomBy(ev.deltaY < 0 ? 1.1 : 1 / 1.1);
+      }
+    }, { passive: false });
+  }
+
+  render();
+  refreshMurals(true);
+
+  return {
+    getTopbarInfo: () => ({ muralTitle: mural.title, totalMurals: murals.length }),
+    navigateTo(nextBook, nextChapter, nextVerse) {
+      passage = {
+        book: Number(nextBook) || passage.book,
+        chapter: Number(nextChapter) || passage.chapter,
+        verse: Number(nextVerse) || passage.verse
+      };
+      if (panel === 'cartao') render();
+    },
+    destroy() {
+      destroyed = true;
+      clearTimeout(saveTimer);
+      if (dirty) {
+        dirty = false;
+        saveStudyMural(mural).catch(() => {});
+      }
+    }
+  };
+}

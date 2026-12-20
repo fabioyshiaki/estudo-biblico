@@ -525,6 +525,13 @@ async function runStartupPreflightOnce(hooks) {
       }
     },
     {
+      name: 'Mural Visual (cartões, traços e setas)',
+      run: async () => {
+        const mod = await import('../formats/study-mural-store.js');
+        mod.studyMuralSelfTest();
+      }
+    },
+    {
       name: 'Harmonia do AT (catálogo de paralelos)',
       run: async () => {
         const mod = await import('../formats/ot-harmony-service.js');
@@ -563,6 +570,7 @@ async function runStartupPreflightOnce(hooks) {
     ['notes', 'Estudo · Notas'],
     ['study', 'Estudo · Editor de Texto'],
     ['lousa-caneta', 'Estudo · Lousa Caneta'],
+    ['mural-visual', 'Estudo · Mural Visual'],
     ['raizes-jogos', 'Estudo · Raízes e Jogos'],
     ['tempos-aspecto', 'Estudo · Tempos e Aspecto'],
     ['at-lxx-nt', 'Estudo · AT × LXX × NT'],

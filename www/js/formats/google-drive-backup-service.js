@@ -30,6 +30,10 @@ import {
   exportShelvesSnapshot,
   importShelvesSnapshot
 } from './library-shelves-store.js';
+import {
+  exportMuralsSnapshot,
+  importMuralsSnapshot
+} from './study-mural-store.js';
 
 const NOTEBOOKS_DB = 'estudo_biblico_ai_notebooks_v1';
 const NOTEBOOKS_STORE = 'notebooks';
@@ -407,6 +411,12 @@ export async function collectSafePreferencesAndExegesisPayload({ includePrefs = 
     libraryShelves = await exportShelvesSnapshot().catch(() => null);
   }
 
+  // F3-9: murais visuais de estudo (cartões, traços e setas).
+  let studyMurals = null;
+  if (includeExegesis) {
+    studyMurals = await exportMuralsSnapshot().catch(() => null);
+  }
+
   const richStudies = includeExegesis
     ? await readRichStudiesSnapshot().catch(() => null)
     : null;
@@ -418,6 +428,7 @@ export async function collectSafePreferencesAndExegesisPayload({ includePrefs = 
     exegesisAnnotations,
     stylusBoards,
     libraryShelves,
+    studyMurals,
     richStudies
   };
 }
@@ -480,6 +491,10 @@ export async function restoreSafePreferencesAndExegesisPayload(jsonStr, { restor
 
     if (restoreExegesis && parsed && parsed.libraryShelves) {
       await importShelvesSnapshot(parsed.libraryShelves).catch(() => null);
+    }
+
+    if (restoreExegesis && parsed && parsed.studyMurals) {
+      await importMuralsSnapshot(parsed.studyMurals).catch(() => null);
     }
 
     let richStudiesCount = 0;

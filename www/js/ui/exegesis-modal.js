@@ -56,6 +56,7 @@ import { mountExegesisTranslationQuestionsView } from './exegesis-translation-qu
 import { mountExegesisNotesApp } from './exegesis-notes-app.js';
 import { mountExegesisStudyEditor } from './exegesis-study-editor.js';
 import { mountExegesisStylusCanvas } from './exegesis-stylus-canvas.js';
+import { mountExegesisMuralView } from './exegesis-mural-view.js';
 import { mountExegesisWordplayView } from './exegesis-wordplay-view.js';
 import { mountExegesisVerbalAspectView } from './exegesis-verbal-aspect-view.js';
 import { mountExegesisOtLxxNtView } from './exegesis-ot-lxx-nt-view.js';
@@ -84,7 +85,7 @@ const LOCAL_SIMPLE_NOTES_KEY = 'estudo_biblico_exegesis_simple_notes_v1';
 const VALID_RESOURCES = new Set([
   'macula', 'fontes-originais', 'renderizacoes',
   'frase-discurso', 'construcoes-gramaticais', 'conectivos', 'sintaxe-pontuacao', 'variantes-impacto', 'historia-leitura', 'leitor-manuscrito', 'biografia-palavra', 'perguntas-traducao',
-  'variantes-versoes', 'referencias', 'notes', 'study', 'lousa-caneta', 'raizes-jogos', 'tempos-aspecto', 'at-lxx-nt', 'perfil-traducao', 'dossie-passagem'
+  'variantes-versoes', 'referencias', 'notes', 'study', 'lousa-caneta', 'mural-visual', 'raizes-jogos', 'tempos-aspecto', 'at-lxx-nt', 'perfil-traducao', 'dossie-passagem'
 ]);
 // Design 1 (16/12/2026): Texto Original dividido em aplicações;
 // 18/12/2026: Fontes Originais e Renderizações saem de dentro do
@@ -111,7 +112,7 @@ const SHORT_BOOK_ABBR = [
   'Tb', 'Jt', 'Sb', 'Eclo', 'Br', '1Mc', '2Mc'
 ];
 
-// EE-4: metadado único das 22 aplicações. usesPassageBox = a 2.ª
+// EE-4: metadado único das aplicações (22 + Mural Visual, F3-9). usesPassageBox = a 2.ª
 // caixa escolhe Livro/Capítulo/Versículo (20 aplicações; Notas e
 // Editor de Texto têm opções próprias na 2.ª caixa). hintKind
 // 'ref' = selo do menu da 1.ª caixa mostra a referência atual;
@@ -134,6 +135,7 @@ const RESOURCE_TABS = Object.freeze([
   { id: 'notes', label: 'Notas', usesPassageBox: false, hintKind: 'custom', customHint: 'Bloco de Notas' },
   { id: 'study', label: 'Editor de Texto', usesPassageBox: false, hintKind: 'custom', customHint: 'Editor de Texto' },
   { id: 'lousa-caneta', label: 'Lousa Caneta', usesPassageBox: true, hintKind: 'custom', customHint: 'Caneta Stylus' },
+  { id: 'mural-visual', label: 'Mural Visual', usesPassageBox: true, hintKind: 'custom', customHint: 'Cartões e Caneta' },
   { id: 'raizes-jogos', label: 'Raízes e Jogos', usesPassageBox: true, hintKind: 'ref' },
   { id: 'tempos-aspecto', label: 'Tempos e Aspecto', usesPassageBox: true, hintKind: 'ref' },
   { id: 'at-lxx-nt', label: 'AT × LXX × NT', usesPassageBox: true, hintKind: 'ref' },
@@ -660,7 +662,7 @@ export function openExegesisModal({
     const GROUPS = [
       ['Texto e língua', ['macula', 'fontes-originais', 'renderizacoes', 'biografia-palavra', 'construcoes-gramaticais', 'frase-discurso', 'conectivos', 'sintaxe-pontuacao', 'tempos-aspecto', 'raizes-jogos']],
       ['Análise', ['variantes-versoes', 'variantes-impacto', 'leitor-manuscrito', 'historia-leitura', 'at-lxx-nt', 'perguntas-traducao', 'perfil-traducao', 'dossie-passagem', 'referencias']],
-      ['Escrita', ['notes', 'study', 'lousa-caneta']]
+      ['Escrita', ['notes', 'study', 'lousa-caneta', 'mural-visual']]
     ];
     let recents = [];
     try { recents = JSON.parse(window.localStorage.getItem('gobible_estudo_recentes_v1') || '[]'); } catch (e) { recents = []; }
@@ -1447,6 +1449,21 @@ export function openExegesisModal({
         chapter: exgState.chapter,
         verse: exgState.verse,
         activeStudyId: exgState.activeStudyId,
+        onOpenResource: openExegesisResource,
+        onToast: toast
+      });
+      return;
+    }
+
+    if (resId === 'mural-visual') {
+      primaryCtrl = mountExegesisMuralView({
+        containerEl: primaryPaneEl,
+        book: exgState.book,
+        chapter: exgState.chapter,
+        verse: exgState.verse,
+        activeStudyId: exgState.activeStudyId,
+        sharedToken: macSharedState.selectedToken,
+        onNavigateVerse: navigateFromExegesisApp,
         onOpenResource: openExegesisResource,
         onToast: toast
       });
