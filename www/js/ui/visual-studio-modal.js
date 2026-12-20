@@ -131,6 +131,7 @@ import { renderTempleTab } from './visual-studio-temple.js';
 import { renderHapaxTab } from './visual-studio-hapax.js';
 import { renderEchoesTab } from './visual-studio-echoes.js';
 import { renderTheologicalTimelineTab } from './visual-studio-theological-timeline.js';
+import { renderPrayersSongsTab } from './visual-studio-prayers-songs.js';
 import { renderDivergenceTab } from './visual-studio-divergence.js';
 import { renderCommentaryCompareTab } from './commentary-compare-view.js';
 import { renderDictionaryHubTab } from './dictionary-hub-search-view.js';
@@ -1325,6 +1326,7 @@ function navigateFromPlugin(pos) {
       'harmonia-at': 'Harmonia do AT — relatos paralelos lado a lado na versão escolhida',
       parables: 'Mapa Completo das Parábolas de Jesus',
       miracles: 'Matriz dos Milagres (AT & NT)',
+      'oracoes-canticos': 'Orações e Cânticos — orações, discursos e hinos com ocasião e estrutura',
       prophecies: 'Explorador Completo de Profecias — Modos C e B',
       semantic: 'Índice Tópico de Nave — passagens por tema',
       sacrifices: 'Sistema Sacrificial Bíblico — tipos, ritos, calculadora e relatos',
@@ -1583,6 +1585,14 @@ function navigateFromPlugin(pos) {
       activePluginCleanup = renderMiraclesTab(bodyEl, {
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('miracles')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+          },
+      'oracoes-canticos': () => {
+      activePluginCleanup = renderPrayersSongsTab(bodyEl, {
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('oracoes-canticos')
       }) || null;
       applyPendingScrollIfAny();
       return;

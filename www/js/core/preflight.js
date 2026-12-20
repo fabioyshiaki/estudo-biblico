@@ -585,6 +585,7 @@ async function runStartupPreflightOnce(hooks) {
     ['harmonia-at', 'Estúdio Visual · Harmonia do AT'],
     ['parables', 'Estúdio Visual · Parábolas'],
     ['miracles', 'Estúdio Visual · Milagres'],
+    ['oracoes-canticos', 'Estúdio Visual · Orações e Cânticos'],
     ['prophecies', 'Estúdio Visual · Profecias'],
     ['feasts', 'Estúdio Visual · Festas'],
     ['converter', 'Estúdio Visual · Conversor de Medidas'],
