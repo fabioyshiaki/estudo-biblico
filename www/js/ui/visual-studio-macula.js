@@ -249,7 +249,7 @@ export function renderMaculaTab(containerEl, {
 
     return `
       <section class="vs-card">
-        <div class="vs-card-title">Análise Linguística — Texto Original (66 Livros Off-line)</div>
+        <div style="font-size:12px;font-weight:700;color:var(--text-muted);">Análise (66 livros, fora da internet)</div>
         <div class="vs-seg-row">
           ${SUBMODES.map((m) => `
             <button type="button" class="vs-chip-btn${subMode === m.id ? ' is-active' : ''}" data-mac-sub="${m.id}">
@@ -517,13 +517,13 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
       <div class="vs-kpi-grid">
         <div class="vs-kpi-card"><span class="vs-kpi-label">Recorte</span><span class="vs-kpi-value" style="font-size:16px;">${escapeHtml(getScopeSummaryLabel())}</span></div>
         <div class="vs-kpi-card"><span class="vs-kpi-label">Sistema</span><span class="vs-kpi-value" style="font-size:16px;">${escapeHtml(systems)}</span></div>
-        <div class="vs-kpi-card"><span class="vs-kpi-label">Domínios Top</span><span class="vs-kpi-value">${formatIntBr(items.length)}</span></div>
-        <div class="vs-kpi-card"><span class="vs-kpi-label">Ocorrências</span><span class="vs-kpi-value">${formatIntBr(totalOcc)}</span></div>
+        <div class="vs-kpi-card"><span class="vs-kpi-label">Domínios</span><span class="vs-kpi-value">${formatIntBr(items.length)}</span><span class="vs-kpi-sub">${items.length >= 30 ? 'os 30 mais frequentes do recorte' : 'no recorte'}</span></div>
+        <div class="vs-kpi-card"><span class="vs-kpi-label">Ocorrências</span><span class="vs-kpi-value">${formatIntBr(totalOcc)}</span><span class="vs-kpi-sub">somando os domínios acima</span></div>
       </div>
 
       <section class="vs-card vs-mac-chart-card">
         <div class="vs-card-head">
-          <span class="vs-card-title">DNA Semântico — Campos Conceituais Dominantes</span>
+          <span class="vs-card-title">Campos de Sentido Dominantes</span>
           <span style="font-size:12px;color:var(--text-muted);">toque em um domínio</span>
         </div>
         ${renderHorizontalBarsHtml(
@@ -633,12 +633,12 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
                 grammarKind: 'chapter_mood',
                 chapter: ch.chapter,
                 title: `${p.bookName} ${ch.chapter} — Indicativo × Imperativo`,
-                subtitle: `${ch.indicative} indicativo(s) • ${ch.imperative} imperativo(s)`,
+                subtitle: `${ch.indicative} ${ch.indicative === 1 ? 'indicativo' : 'indicativos'} • ${ch.imperative} ${ch.imperative === 1 ? 'imperativo' : 'imperativos'}`,
                 defaultViewMode: 'occurrences'
               });
               const isAct = activeDrillKey === dKey;
               return `
-                <button type="button" class="vs-mac-bar-btn${isAct ? ' is-active' : ''}" data-mac-drill-key="${escapeHtml(dKey)}" style="display:grid;grid-template-columns:58px 1fr 86px;align-items:center;gap:8px;font-size:12.5px;">
+                <button type="button" class="vs-mac-bar-btn${isAct ? ' is-active' : ''}" data-mac-drill-key="${escapeHtml(dKey)}" style="display:grid;grid-template-columns:64px 1fr 96px;align-items:center;gap:8px;font-size:12.5px;">
                   <strong>Cap. ${ch.chapter}</strong>
                   <div style="display:flex;flex-direction:column;gap:3px;">
                     <div style="height:6px;border-radius:999px;background:var(--bg-app);overflow:hidden;">
@@ -648,7 +648,7 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
                       <div style="height:100%;width:${Math.max(ch.imperative ? 3 : 0, impPct)}%;background:#e11d48;"></div>
                     </div>
                   </div>
-                  <span style="text-align:right;font-size:11.6px;color:var(--text-muted);font-weight:700;">${ch.indicative} / ${ch.imperative} &rsaquo;</span>
+                  <span style="text-align:right;font-size:12.5px;color:var(--text-muted);font-weight:700;">${ch.indicative} / ${ch.imperative} &rsaquo;</span>
                 </button>
               `;
             }).join('')}
@@ -662,14 +662,14 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
         <section class="vs-card vs-mac-chart-card">
           <div class="vs-card-head">
             <span class="vs-card-title">Tempos Verbais (SBLGNT)</span>
-            <span style="font-size:11.5px;color:var(--text-muted);">toque para explorar</span>
+            <span style="font-size:12px;color:var(--text-muted);">toque para explorar</span>
           </div>
           ${renderHorizontalBarsHtml(tenseBars, { color: '#0d9488', activeDrillKey, compact: true })}
         </section>
         <section class="vs-card vs-mac-chart-card">
           <div class="vs-card-head">
             <span class="vs-card-title">Vozes Verbais (SBLGNT)</span>
-            <span style="font-size:11.5px;color:var(--text-muted);">toque para explorar</span>
+            <span style="font-size:12px;color:var(--text-muted);">toque para explorar</span>
           </div>
           ${renderHorizontalBarsHtml(voiceBars, { color: '#7c3aed', activeDrillKey, compact: true })}
         </section>
@@ -715,7 +715,7 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
                       data-mac-title="${escapeHtml(`Condicional (${cd.classShortPt}) — ${cd.refPt}`)}"
                       data-mac-sub="${escapeHtml(cd.translationHintPt)}"
                     >${escapeHtml(cd.refPt)}</button>
-                    <button type="button" class="vs-chip-btn" data-mac-open-panel="${cd.book}:${cd.chapter}:${cd.verseStart}:discourse" style="padding:2px 7px;font-size:11px;">Texto Original</button>
+                    <button type="button" class="vs-chip-btn" data-mac-open-panel="${cd.book}:${cd.chapter}:${cd.verseStart}:discourse">Texto Original</button>
                   </span>
                 </div>
                 <div style="font-weight:600;">${escapeHtml(cd.translationHintPt)}</div>
@@ -726,7 +726,8 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
             `;
           }).join('') || '<div style="padding:14px;color:var(--text-muted);">Nenhuma condicional encontrada neste recorte.</div>'}
         </div>
-        ${items.length > visibleLimit ? buildAutoLoadSentinelHtml({ id: 'vs-mac-more', text: `Carregando mais (${formatIntBr(items.length - visibleLimit)} restantes)...` }) : ''}
+        ${items.length > visibleLimit ? buildAutoLoadSentinelHtml({ id: 'vs-mac-more', text: `Carregando mais (${formatIntBr(items.length - visibleLimit)} restantes)…` }) : ''}
+        ${items.length >= 300 ? '<p style="margin:0;font-size:12.5px;color:var(--text-muted);">Consulta limitada às 300 primeiras condicionais do recorte; escolha um livro ou coleção menor para ver o restante.</p>' : ''}
       </section>
     `;
   }
@@ -745,13 +746,13 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
         books,
         speakerKey,
         title: `${s.speakerLabelPt} (${s.speakerKindLabelPt})`,
-        subtitle: `${getScopeSummaryLabel()} • ${s.booksCount} livro(s)`,
+        subtitle: `${getScopeSummaryLabel()} • ${s.booksCount} ${s.booksCount === 1 ? 'livro' : 'livros'}`,
         defaultViewMode: 'quotes'
       });
       return {
         labelPt: `${s.speakerLabelPt} (${s.speakerKindLabelPt})`,
         count: s.quoteCount,
-        sub: `${s.booksCount} livro(s) • aninhamento até nível ${s.maxNesting}`,
+        sub: `${s.booksCount} ${s.booksCount === 1 ? 'livro' : 'livros'} • aninhamento até nível ${s.maxNesting}`,
         barColor: s.speakerColor,
         drillKey
       };
@@ -760,12 +761,16 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
     return `
       <div class="vs-kpi-grid">
         <div class="vs-kpi-card"><span class="vs-kpi-label">Recorte</span><span class="vs-kpi-value" style="font-size:16px;">${escapeHtml(getScopeSummaryLabel())}</span></div>
-        <div class="vs-kpi-card"><span class="vs-kpi-label">Falantes Distintos</span><span class="vs-kpi-value">${formatIntBr(items.length)}</span></div>
+        <div class="vs-kpi-card"><span class="vs-kpi-label">Falantes</span><span class="vs-kpi-value">${formatIntBr(items.length)}</span><span class="vs-kpi-sub">${items.length >= 60 ? 'os 60 com mais citações do recorte' : 'no recorte'}</span></div>
         <div class="vs-kpi-card"><span class="vs-kpi-label">Citações Diretas</span><span class="vs-kpi-value">${formatIntBr(totalQuotes)}</span></div>
         <div class="vs-kpi-card"><span class="vs-kpi-label">Aninhamento Máx.</span><span class="vs-kpi-value">Nível ${maxNest}</span></div>
       </div>
 
-      <section class="vs-card">
+      <section class="vs-card vs-mac-chart-card">
+        <div class="vs-card-head">
+          <span class="vs-card-title">Quem Mais Fala no Recorte (Citações Diretas)</span>
+          <span style="font-size:12px;color:var(--text-muted);">toque em um falante</span>
+        </div>
         <p style="margin:0;color:var(--text-muted);line-height:1.55;font-size:13px;">
           Este recurso conta só as <strong>citações diretas anotadas</strong> na base de falantes
           (Clear-Bible/FCBH): trechos entre aspas nas traduções inglesas, projetados no texto
@@ -775,13 +780,6 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
           saudações como a de <strong>Tércio em Romanos 16:22</strong> não aparecem: na base, ela não
           é anotada como citação direta. Livros narrativos (Gênesis, Atos) têm centenas de citações.
         </p>
-      </section>
-
-      <section class="vs-card vs-mac-chart-card">
-        <div class="vs-card-head">
-          <span class="vs-card-title">Quem Mais Fala no Recorte (Citações Diretas)</span>
-          <span style="font-size:12px;color:var(--text-muted);">toque em um falante</span>
-        </div>
         ${renderHorizontalBarsHtml(
           barItems,
           { labelKey: 'labelPt', valueKey: 'count', subKey: 'sub', activeDrillKey }
@@ -822,7 +820,7 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
                       data-mac-title="${escapeHtml(`Variante SBLGNT × N1904 — ${d.refPt}`)}"
                       data-mac-sub="${escapeHtml(`Tipo: ${d.diffKind}`)}"
                     >${escapeHtml(d.refPt)}</button>
-                    <button type="button" class="vs-chip-btn" data-mac-open-panel="${d.book}:${d.chapter}:${d.verse}:discourse" style="padding:2px 7px;font-size:11px;">Texto Original</button>
+                    <button type="button" class="vs-chip-btn" data-mac-open-panel="${d.book}:${d.chapter}:${d.verse}:discourse">Texto Original</button>
                   </span>
                   <span class="vs-q-badge" style="background:rgba(217,119,6,0.15);color:#b45309;border:0;">${escapeHtml(d.diffKind)}</span>
                 </div>
@@ -832,7 +830,8 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
             `;
           }).join('') || '<div style="padding:14px;color:var(--text-muted);">Nenhuma diferença textual registrada (ou edição Nestle 1904 não incluída na compilação do banco).</div>'}
         </div>
-        ${items.length > visibleLimit ? buildAutoLoadSentinelHtml({ id: 'vs-mac-more', text: `Carregando mais (${formatIntBr(items.length - visibleLimit)} restantes)...` }) : ''}
+        ${items.length > visibleLimit ? buildAutoLoadSentinelHtml({ id: 'vs-mac-more', text: `Carregando mais (${formatIntBr(items.length - visibleLimit)} restantes)…` }) : ''}
+        ${items.length >= 300 ? '<p style="margin:0;font-size:12.5px;color:var(--text-muted);">Consulta limitada aos 300 primeiros versículos com variante do recorte; escolha um livro para ver o restante.</p>' : ''}
       </section>
     `;
   }

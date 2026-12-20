@@ -105,7 +105,7 @@ const DRILL_CSS = `
 }
 
 .vs-mac-bar-sub {
-  font-size: 11.6px;
+  font-size: 12px;
   color: var(--text-muted);
 }
 
@@ -166,8 +166,8 @@ const DRILL_CSS = `
 
 .vs-mac-drill-close {
   flex: 0 0 auto;
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-app);
@@ -328,7 +328,7 @@ const DRILL_CSS = `
 }
 
 .vs-mac-detail-k {
-  font-size: 10.8px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.03em;
@@ -354,7 +354,8 @@ const DRILL_CSS = `
 }
 
 .vs-mac-ref-chip {
-  padding: 3px 8px;
+  min-height: 36px;
+  padding: 6px 10px;
   border-radius: 7px;
   border: 1px solid var(--border);
   background: var(--bg-app);
@@ -382,7 +383,7 @@ const DRILL_CSS = `
 }
 
 .vs-mac-verse-head {
-  font-size: 11.6px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--accent, #274c77);
   display: flex;
@@ -405,12 +406,13 @@ const DRILL_CSS = `
 }
 
 .vs-mac-action-btn {
-  padding: 5px 10px;
+  min-height: 36px;
+  padding: 6px 12px;
   border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-app);
   color: var(--text-main);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 700;
   cursor: pointer;
 }
@@ -606,7 +608,7 @@ export async function renderMaculaDrilldownBox(hostEl, selection, {
         return;
       }
       const truncatedHint = (verseEnd > verseStart && (verseEnd - verseStart + 1) > loaded.verses.length)
-        ? `<div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">Exibindo os primeiros ${loaded.verses.length} versículos da fala — toque em "Abrir na Bíblia" para ler o trecho completo.</div>`
+        ? `<div style="font-size:12.5px;color:var(--text-muted);margin-top:2px;">Exibindo os primeiros ${loaded.verses.length} versículos da fala — toque em "Abrir na Bíblia" para ler o trecho completo.</div>`
         : '';
       vBox.innerHTML = `
         <div class="vs-mac-verse-head">
@@ -645,7 +647,7 @@ export async function renderMaculaDrilldownBox(hostEl, selection, {
     const refChipsHtml = occs.length
       ? `
         <div style="display:flex;flex-direction:column;gap:5px;">
-          <div style="font-size:11.6px;font-weight:700;color:var(--text-muted);">
+          <div style="font-size:12.5px;font-weight:700;color:var(--text-muted);">
             Ocorrências neste recorte (${formatIntBr(wordItem.count)}${wordItem.count > occs.length ? `, exibindo ${occs.length}` : ''}) — toque para ler:
           </div>
           <div class="vs-mac-detail-refs">
@@ -784,10 +786,10 @@ export async function renderMaculaDrilldownBox(hostEl, selection, {
               Ocorrências (${formatIntBr(occurrences.length)})
             </button>
           </div>
-          <span style="font-size:11.6px;color:var(--text-muted);">Toque em um item para ver detalhes abaixo</span>
+          <span style="font-size:12.5px;color:var(--text-muted);">Toque em um item para ver detalhes abaixo</span>
         </div>
       `
-      : `<div style="font-size:11.8px;color:var(--text-muted);">Toque em qualquer fala abaixo para ler o texto e os detalhes</div>`;
+      : `<div style="font-size:12.5px;color:var(--text-muted);">Toque em qualquer fala abaixo para ler o texto e os detalhes</div>`;
 
     let listItemsHtml = '';
     let hasMore = false;
@@ -857,7 +859,7 @@ export async function renderMaculaDrilldownBox(hostEl, selection, {
                 <span class="vs-mac-item-line1">
                   <span class="vs-mac-item-orig"${dirAttr}>${escapeHtml(w.lemma)}</span>
                   ${w.translit ? `<span class="vs-mac-item-translit">${escapeHtml(w.translit)}</span>` : ''}
-                  ${w.strong ? `<span style="font-size:11.5px;font-weight:700;color:var(--accent);">${escapeHtml(w.strong)}</span>` : ''}
+                  ${w.strong ? `<span style="font-size:12px;font-weight:700;color:var(--accent);">${escapeHtml(w.strong)}</span>` : ''}
                 </span>
                 <span class="vs-mac-item-gloss">${escapeHtml([w.glossDisplay || w.glossEn, w.posPt].filter(Boolean).join(' • '))}</span>
               </span>
@@ -894,7 +896,7 @@ export async function renderMaculaDrilldownBox(hostEl, selection, {
                   <span class="vs-mac-item-orig"${dirAttr}>${escapeHtml(occ.surface)}</span>
                   ${occ.translit ? `<span class="vs-mac-item-translit">${escapeHtml(occ.translit)}</span>` : ''}
                   ${occ.moodPt && selection.kind === 'grammar' && selection.grammarKind === 'chapter_mood'
-                    ? `<span style="font-size:11.2px;font-weight:700;color:${/imperat/i.test(occ.moodPt) ? '#e11d48' : '#2563eb'};">${escapeHtml(occ.moodPt)}</span>`
+                    ? `<span style="font-size:12px;font-weight:700;color:${/imperat/i.test(occ.moodPt) ? '#e11d48' : '#2563eb'};">${escapeHtml(occ.moodPt)}</span>`
                     : ''}
                 </span>
                 <span class="vs-mac-item-gloss">${escapeHtml([occ.glossDisplay || occ.glossEn, occ.morphPt || occ.posPt].filter(Boolean).join(' • '))}</span>
@@ -911,8 +913,8 @@ export async function renderMaculaDrilldownBox(hostEl, selection, {
     }
 
     const subtitleLine = isSpeaker
-      ? `${formatIntBr(totalCount)} fala(s) direta(s) no recorte`
-      : `${selection.subtitle ? `${selection.subtitle} • ` : ''}${formatIntBr(totalCount)} ocorrência(s) no recorte${totalCount > occurrences.length ? ` (analisando as primeiras ${formatIntBr(occurrences.length)})` : ''}`;
+      ? `${formatIntBr(totalCount)} ${totalCount === 1 ? 'fala direta' : 'falas diretas'} no recorte`
+      : `${selection.subtitle ? `${selection.subtitle} • ` : ''}${formatIntBr(totalCount)} ${totalCount === 1 ? 'ocorrência' : 'ocorrências'} no recorte${totalCount > occurrences.length ? ` (analisando as primeiras ${formatIntBr(occurrences.length)})` : ''}`;
 
     hostEl.innerHTML = `
       <section class="vs-card vs-mac-drill-card">
