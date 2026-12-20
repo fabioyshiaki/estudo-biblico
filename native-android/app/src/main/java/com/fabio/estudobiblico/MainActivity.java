@@ -1,5 +1,6 @@
 package com.fabio.estudobiblico;
 
+import android.content.ComponentCallbacks2;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -20,6 +21,11 @@ import com.fabio.estudobiblico.plugins.GoogleDriveBackupPlugin;
 import com.fabio.estudobiblico.plugins.LibraryReaderPlugin;
 import com.fabio.estudobiblico.plugins.MapReaderPlugin;
 import com.fabio.estudobiblico.plugins.PreflightBackgroundService;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 public class MainActivity extends BridgeActivity {
     private boolean lastStylusPrimary = false;
@@ -79,6 +85,84 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AiBackgroundPlugin.class);
         registerPlugin(GoogleDriveBackupPlugin.class);
         super.onCreate(savedInstanceState);
+        // Limpeza automática do cache regenerável (pedido do Fabio em
+        // 20/12/2026, depois de limpar 2 GB de cache na mão): em
+        // segundo plano, sem travar a abertura.
+        new Thread(this::trimRegenerableCache, "gb-cache-trim").start();
+    }
+
+    // Só as pastas de cache do Android (interna e externa): capas,
+    // páginas renderizadas, mapas e temporários que o aplicativo
+    // regenera sozinho. Nunca toca em módulos, livros, bancos,
+    // anotações nem arquivos do Fabio (isso fica fora do cache).
+    // Regra: apaga o que tem mais de 7 dias e, se o total passar de
+    // 500 MB, apaga os mais antigos até caber — poupando o que foi
+    // mexido na última hora (temporário em uso).
+    private void trimRegenerableCache() {
+        try {
+            List<File> files = new ArrayList<>();
+            collectCacheFiles(getCacheDir(), files);
+            collectCacheFiles(getExternalCacheDir(), files);
+            long now = System.currentTimeMillis();
+            long maxAgeMs = 7L * 24L * 60L * 60L * 1000L;
+            long total = 0L;
+            List<File> kept = new ArrayList<>();
+            for (File f : files) {
+                long len = f.length();
+                if (now - f.lastModified() > maxAgeMs) {
+                    if (!f.delete()) {
+                        kept.add(f);
+                        total += len;
+                    }
+                } else {
+                    kept.add(f);
+                    total += len;
+                }
+            }
+            long maxBytes = 500L * 1024L * 1024L;
+            if (total <= maxBytes) return;
+            Collections.sort(kept,
+                (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+            long protectMs = 60L * 60L * 1000L;
+            for (File f : kept) {
+                if (total <= maxBytes) break;
+                if (now - f.lastModified() < protectMs) continue;
+                long len = f.length();
+                if (f.delete()) total -= len;
+            }
+        } catch (Exception ignored) {
+            // Cache é regenerável: falhar a limpeza nunca quebra o uso.
+        }
+    }
+
+    private void collectCacheFiles(File dir, List<File> out) {
+        if (dir == null) return;
+        File[] children = dir.listFiles();
+        if (children == null) return;
+        for (File child : children) {
+            if (child.isDirectory()) {
+                collectCacheFiles(child, out);
+            } else if (child.isFile()) {
+                out.add(child);
+            }
+        }
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        // Pressão de memória: soltar o cache em memória da WebView e
+        // podar o cache em disco, em vez de esperar o Android matar
+        // o processo em segundo plano.
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            try {
+                if (getBridge() != null && getBridge().getWebView() != null) {
+                    getBridge().getWebView().clearCache(false);
+                }
+            } catch (Exception ignored) {
+            }
+            new Thread(this::trimRegenerableCache, "gb-cache-trim").start();
+        }
     }
 
     @Override
