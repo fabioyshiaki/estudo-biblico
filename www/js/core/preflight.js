@@ -615,6 +615,7 @@ async function runStartupPreflightOnce(hooks) {
     ['templo-camadas', 'Estúdio Visual · Templo em Camadas'],
     ['hapax-exclusivos', 'Estúdio Visual · Hapax e Exclusivos'],
     ['ecos-lexicais', 'Estúdio Visual · Ecos Lexicais'],
+    ['linha-teologica', 'Estúdio Visual · Linha Teológica'],
     ['radar-divergencia', 'Estúdio Visual · Radar de Divergência'],
     ['comentarios-paralelos', 'Estúdio Visual · Comentários Paralelos'],
     ['todos-dicionarios', 'Estúdio Visual · Todos os Dicionários'],

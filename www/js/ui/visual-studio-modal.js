@@ -130,6 +130,7 @@ import { renderArgumentMapTab } from './visual-studio-argument-map.js';
 import { renderTempleTab } from './visual-studio-temple.js';
 import { renderHapaxTab } from './visual-studio-hapax.js';
 import { renderEchoesTab } from './visual-studio-echoes.js';
+import { renderTheologicalTimelineTab } from './visual-studio-theological-timeline.js';
 import { renderDivergenceTab } from './visual-studio-divergence.js';
 import { renderCommentaryCompareTab } from './commentary-compare-view.js';
 import { renderDictionaryHubTab } from './dictionary-hub-search-view.js';
@@ -1347,6 +1348,7 @@ function navigateFromPlugin(pos) {
       'templo-camadas': 'Templo em Camadas — Salomão, Herodes e plataforma na mesma escala',
       'hapax-exclusivos': 'Hapax e Exclusivos — vocabulário que só aparece aqui, contado no Texto Original',
       'ecos-lexicais': 'Ecos Lexicais — alusões e ecos por raridade de vocabulário, com escore',
+      'linha-teologica': 'Linha Teológica — um tema atravessando as 7 épocas canônicas',
       'radar-divergencia': 'Radar de Divergência — onde as suas Bíblias mais diferem no capítulo',
       'comentarios-paralelos': 'Comentários Paralelos — 2 ou 3 comentários lado a lado no versículo',
       'todos-dicionarios': 'Todos os Dicionários — um termo em todos os dicionários instalados',
@@ -1788,6 +1790,14 @@ function navigateFromPlugin(pos) {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('ecos-lexicais')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+          },
+      'linha-teologica': () => {
+      activePluginCleanup = renderTheologicalTimelineTab(bodyEl, {
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('linha-teologica')
       }) || null;
       applyPendingScrollIfAny();
       return;

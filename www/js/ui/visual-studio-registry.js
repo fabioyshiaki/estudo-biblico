@@ -59,6 +59,7 @@ export const VS_TABS = Object.freeze([
   { id: 'sentido-citacao', category: 'referencias', label: 'Sentido e Citação', hint: 'Sentido ou eco sem referência', plugin: true, staticCurated: true },
   { id: 'busca-construcao', category: 'texto', label: 'Busca por Construção', hint: 'Ação + objeto + voz + agente', plugin: true, staticCurated: true },
   { id: 'estrutura-retorica', category: 'texto', label: 'Estrutura Retórica', hint: 'Quiasmo, paralelismo e inclusio', plugin: true, staticCurated: true },
+  { id: 'linha-teologica', category: 'texto', label: 'Linha Teológica', hint: 'Um tema do Pentateuco ao Apocalipse', plugin: true, staticCurated: true },
   { id: 'mapa-argumento', category: 'texto', label: 'Mapa de Argumento', hint: 'Progressão do livro e roteiro', plugin: true, staticCurated: true },
   { id: 'rede-catena', category: 'redes', label: 'Rede da Catena', hint: 'Patrística × versículo × século', plugin: true, staticCurated: true },
   { id: 'rede-pessoas', category: 'redes', label: 'Rede de Pessoas', hint: 'Pessoas, eventos e caminhos', plugin: true, staticCurated: true },
