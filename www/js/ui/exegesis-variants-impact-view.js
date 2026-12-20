@@ -208,14 +208,14 @@ export function mountExegesisVariantsImpactView({
         <button type="button" class="ev-chip" data-vi-recipe="jo5">1 João 5 — a fama do v. 7</button>
         <button type="button" class="ev-chip" data-vi-recipe="mc16">Marcos 16 — o final</button>
       </div>
-      <div class="ev-grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr));">
+      <div class="ev-grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));">
         <label class="ev-field"><span>Livro</span>
           <select class="ev-select" data-vi="book" aria-label="Livro">
             ${CANON_BOOKS.filter((b) => b.id <= 66).map((b) => `<option value="${b.id}"${b.id === state.book ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}
           </select></label>
         <label class="ev-field"><span>Capítulo</span>
           <input class="ev-input" type="number" min="1" data-vi="chapter" value="${state.chapter}"></label>
-        ${renderComparisonBibleSelectHtml(SCOPE_KEY)}
+        <div style="grid-column:1/-1;">${renderComparisonBibleSelectHtml(SCOPE_KEY)}</div>
       </div>
       <div class="ev-row" style="margin-top:10px;">
         <button type="button" class="ev-btn" data-vi-run="1" ${state.busy ? 'disabled' : ''}>
