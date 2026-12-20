@@ -526,8 +526,8 @@ export function mountExegesisMuralView({
           aria-label="Título do mural" style="flex:1;min-width:160px;">
       </div>
       <p class="ev-muted" style="margin:8px 0;">${mural.refLabel ? `Vinculado a ${esc(mural.refLabel)}` : 'Sem vínculo'}
-        · ${mural.cards.length} cartão(ões) · ${mural.strokes.length} traço(s) · ${mural.arrows.length} seta(s)
-        · ${murals.length} mural(is) salvo(s)</p>
+        · ${mural.cards.length} ${mural.cards.length === 1 ? 'cartão' : 'cartões'} · ${mural.strokes.length} ${mural.strokes.length === 1 ? 'traço' : 'traços'} · ${mural.arrows.length} ${mural.arrows.length === 1 ? 'seta' : 'setas'}
+        · ${murals.length} ${murals.length === 1 ? 'mural salvo' : 'murais salvos'}</p>
       <div class="ev-row">
         <button type="button" class="ev-chip" id="mural-link">Vincular ${esc(formatReference(passage.book, passage.chapter, passage.verse))}</button>
         <button type="button" class="ev-chip${onlyPen ? ' is-active' : ''}" id="mural-only-pen"
@@ -546,7 +546,7 @@ export function mountExegesisMuralView({
         : murals.length ? murals.map((m) => `
         <div class="ev-row" style="align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);">
           <span><strong>${esc(m.title)}</strong>
-            <span class="ev-muted">${m.refLabel ? ` · ${esc(m.refLabel)}` : ''} · ${m.cards.length} cartão(ões) ·
+            <span class="ev-muted">${m.refLabel ? ` · ${esc(m.refLabel)}` : ''} · ${m.cards.length} ${m.cards.length === 1 ? 'cartão' : 'cartões'} ·
             ${new Date(m.updatedAt).toLocaleString('pt-BR')}</span></span>
           <span class="ev-row">
             <button type="button" class="ev-chip" data-mural-open="${esc(m.id)}">Abrir</button>
@@ -608,6 +608,7 @@ export function mountExegesisMuralView({
           <button type="button" class="ev-btn" id="mural-place-search">Buscar</button>
         </div>
         ${placeMessage ? `<p class="ev-muted" role="status" style="margin:8px 0;">${esc(placeMessage)}</p>` : ''}
+        ${placeResults.length >= 12 ? '<p class="ev-muted" style="margin:8px 0;">Mostrando os 12 primeiros lugares — refine a busca para ver outros.</p>' : ''}
         ${placeResults.map((p, i) => `
           <div class="ev-row" style="align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);">
             <span><strong>${esc(p.name || '')}</strong>
@@ -664,10 +665,10 @@ export function mountExegesisMuralView({
       .mural-head{position:absolute;top:14px;left:16px;right:16px;z-index:6;display:flex;align-items:center;
         justify-content:space-between;gap:10px;pointer-events:none;}
       .mural-head-title{pointer-events:auto;background:var(--bg-surface,#fff);color:var(--text-main,#17202b);
-        border:1.5px solid var(--border,#c3d0de);border-radius:999px;padding:7px 14px;font-size:14px;font-weight:700;
+        border:1.5px solid var(--border,#c3d0de);border-radius:999px;padding:11px 14px;font-size:14px;font-weight:700;
         max-width:62%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
       .mural-head-btns{display:flex;gap:8px;pointer-events:auto;}
-      .mural-round{width:40px;height:40px;border-radius:50%;border:1.5px solid var(--border,#c3d0de);
+      .mural-round{width:44px;height:44px;border-radius:50%;border:1.5px solid var(--border,#c3d0de);
         background:var(--bg-surface,#fff);color:var(--text-main,#17202b);font-size:18px;font-weight:700;cursor:pointer;
         display:grid;place-items:center;}
       .mural-round:disabled{opacity:.45;cursor:default;}
@@ -676,7 +677,7 @@ export function mountExegesisMuralView({
         border:1.5px solid var(--border,#c3d0de);border-radius:999px;padding:8px 12px;
         box-shadow:0 8px 24px rgba(0,0,0,.18);max-width:calc(100% - 20px);overflow-x:auto;}
       .mural-tool{border:0;background:transparent;color:inherit;font-size:13px;font-weight:700;border-radius:999px;
-        padding:8px 9px;cursor:pointer;white-space:nowrap;min-height:40px;}
+        padding:8px 12px;cursor:pointer;white-space:nowrap;min-height:44px;}
       .mural-tool.is-active{background:var(--accent-soft,rgba(20,87,217,.14));color:var(--accent,#1457d9);box-shadow:inset 0 0 0 1.5px var(--accent,#1457d9);}
       .mural-color{width:24px;height:24px;flex:0 0 auto;border-radius:50%;cursor:pointer;border:3px solid var(--bg-surface,#fff);}
       .mural-sep{width:1px;height:30px;background:var(--border,#c3d0de);flex:0 0 auto;}
@@ -722,7 +723,7 @@ export function mountExegesisMuralView({
       ${selection && (selection.strokeIds.size || selection.cardIds.size || selection.arrowIds.size) ? `
       <div style="position:absolute;top:64px;left:16px;z-index:8;display:flex;gap:8px;align-items:center;
         background:var(--bg-surface,#fff);border:1.5px solid var(--border,#c3d0de);border-radius:999px;padding:6px 10px;">
-        <span style="font-size:13px;font-weight:700;">${selection.strokeIds.size + selection.cardIds.size + selection.arrowIds.size} selecionado(s)</span>
+        <span style="font-size:13px;font-weight:700;">${selection.strokeIds.size + selection.cardIds.size + selection.arrowIds.size} ${selection.strokeIds.size + selection.cardIds.size + selection.arrowIds.size === 1 ? 'selecionado' : 'selecionados'}</span>
         <button type="button" class="ev-chip" id="mural-sel-recolor">Recolorir</button>
         <button type="button" class="ev-chip" id="mural-sel-delete">Apagar</button>
         <button type="button" class="ev-chip" id="mural-sel-clear">Limpar seleção</button>
