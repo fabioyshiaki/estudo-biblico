@@ -50,6 +50,7 @@ export function ensureVisualCooccurrenceStyles() {
     }
     .vs-cooc-bar-list { display: flex; flex-direction: column; gap: 7px; }
     .vs-cooc-bar-row {
+      min-height: 44px;
       display: grid;
       grid-template-columns: minmax(95px, 145px) 1fr auto;
       align-items: center;
@@ -76,17 +77,16 @@ export function ensureVisualCooccurrenceStyles() {
     }
     .vs-cooc-fill { display: block; height: 100%; border-radius: 999px; min-width: 4px; }
     .vs-cooc-orbit-tier {
-      padding: 10px 11px;
-      border-radius: 11px;
-      border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
-      border-left-width: 4px;
-      background: var(--bg-app, #f7f5f0);
+      padding: 10px 2px 2px 12px;
+      border-top: 1px solid var(--border, rgba(0, 0, 0, 0.1));
+      border-left: 4px solid var(--border, rgba(0, 0, 0, 0.1));
       display: flex;
       flex-direction: column;
       gap: 7px;
     }
     .vs-cooc-pill {
-      padding: 5px 10px;
+      min-height: 36px;
+      padding: 6px 12px;
       border-radius: 999px;
       border: 1px solid var(--border, rgba(0, 0, 0, 0.14));
       background: var(--bg-surface, #ffffff);
@@ -130,7 +130,7 @@ export function buildCoocSummaryCardsHtml(data) {
       <div class="vs-kpi-card">
         <span class="vs-kpi-label">Versículos-Âncora</span>
         <span class="vs-kpi-value">${formatIntBr(data.anchorVerseCount)}</span>
-        <span class="vs-kpi-sub">Raio ±${data.windowRadius} vers.</span>
+        <span class="vs-kpi-sub">${data.windowRadius === 0 ? 'só o mesmo versículo' : `até ${data.windowRadius} ${data.windowRadius === 1 ? 'versículo' : 'versículos'} ao redor`}</span>
       </div>
       <div class="vs-kpi-card">
         <span class="vs-kpi-label">Conexão Mais Forte</span>
@@ -155,12 +155,12 @@ function buildCoocBarsHtml(data, selectedKey) {
       ${list.map((n, idx) => {
         const pct = Math.max(4, Math.round((n.count / maxCnt) * 100));
         const isSel = selectedKey && n.key === selectedKey;
-        const barColor = idx < 5 ? '#2563eb' : (idx < 12 ? '#0d9488' : '#7c3aed');
+        const barColor = isSel ? '#e11d48' : '#2563eb';
         return `
           <button type="button" class="vs-cooc-bar-row${isSel ? ' is-selected' : ''}" data-cooc-node="${escapeHtml(n.key)}">
             <strong style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${idx + 1}. ${escapeHtml(n.label)}</strong>
             <span class="vs-cooc-track"><span class="vs-cooc-fill" style="width:${pct}%;background:${barColor};"></span></span>
-            <span style="font-size:12px;font-weight:800;white-space:nowrap;">${formatIntBr(n.count)}× <span style="font-weight:500;color:var(--text-muted);font-size:11px;">(${String(n.affinityPct).replace('.', ',')}%)</span></span>
+            <span style="font-size:12.5px;font-weight:800;white-space:nowrap;">${formatIntBr(n.count)}× <span style="font-weight:500;color:var(--text-muted);font-size:12px;">(${String(n.affinityPct).replace('.', ',')}%)</span></span>
           </button>
         `;
       }).join('')}
@@ -180,12 +180,12 @@ function buildCoocOrbitsHtml(data, selectedKey) {
       <div class="vs-cooc-orbit-tier" style="border-left-color:${color};">
         <div style="display:flex;align-items:baseline;justify-content:space-between;gap:6px;flex-wrap:wrap;">
           <strong style="font-size:13px;color:${color};">${escapeHtml(title)}</strong>
-          <span style="font-size:11px;color:var(--text-muted);">${escapeHtml(sub)}</span>
+          <span style="font-size:12px;color:var(--text-muted);">${escapeHtml(sub)}</span>
         </div>
         <div class="vs-seg-row">
           ${items.map((n) => `
             <button type="button" class="vs-cooc-pill${selectedKey === n.key ? ' is-selected' : ''}" data-cooc-node="${escapeHtml(n.key)}">
-              ${escapeHtml(n.label)} <span style="opacity:0.75;font-size:11px;">(${n.count}×)</span>
+              ${escapeHtml(n.label)} <span style="opacity:0.75;font-size:12px;">(${n.count}×)</span>
             </button>
           `).join('')}
         </div>
@@ -229,13 +229,14 @@ function buildCoocRadialSvgInner(data, selectedKey) {
     nodes.push(`
       <g data-cooc-node="${escapeHtml(n.key)}" pointer-events="all" style="cursor:pointer;">
         <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" fill="${isSel ? '#e11d48' : '#0d9488'}" fill-opacity="0.92" stroke="var(--bg-surface,#fff)" stroke-width="${isSel ? '2.5' : '1.5'}"></circle>
-        <text x="${x.toFixed(1)}" y="${(y - 1).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="800" fill="#ffffff" style="pointer-events:none;">${escapeHtml(n.label.slice(0, 12))}</text>
-        <text x="${x.toFixed(1)}" y="${(y + 10).toFixed(1)}" text-anchor="middle" font-size="9" fill="#ffffff" opacity="0.92" style="pointer-events:none;">${n.count}×</text>
+        <text x="${x.toFixed(1)}" y="${(y - 1).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="800" fill="#ffffff" style="pointer-events:none;">${escapeHtml(n.label.slice(0, 12))}</text>
+        <text x="${x.toFixed(1)}" y="${(y + 11).toFixed(1)}" text-anchor="middle" font-size="10" fill="#ffffff" opacity="0.92" style="pointer-events:none;">${n.count}×</text>
       </g>
     `);
   });
 
   return `
+    <p style="margin:0 0 8px;font-size:12.5px;color:var(--text-muted);">A teia mostra as ${list.length} conexões mais fortes; nome longo aparece abreviado no círculo — toque para ver o detalhe completo abaixo.</p>
     <div class="vs-cooc-svg-wrap">
       <svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:520px;display:block;margin:0 auto;user-select:none;" role="img" aria-label="Grafo radial de coocorrência">
         ${lines.join('')}
@@ -255,11 +256,11 @@ function buildCoocVizInnerHtml(data, selectedKey) {
   const toolbar = `
     <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;margin-bottom:8px;">
       <div class="vs-seg-row">
-        <button type="button" class="vs-chip-btn${coocVisualMode === 'bars' ? ' is-active' : ''}" data-cooc-vmode="bars" style="padding:4px 9px;font-size:11.5px;">Barras</button>
-        <button type="button" class="vs-chip-btn${coocVisualMode === 'orbits' ? ' is-active' : ''}" data-cooc-vmode="orbits" style="padding:4px 9px;font-size:11.5px;">Órbitas</button>
-        <button type="button" class="vs-chip-btn${coocVisualMode === 'radial' ? ' is-active' : ''}" data-cooc-vmode="radial" style="padding:4px 9px;font-size:11.5px;">&#65039; Teia Radial</button>
+        <button type="button" class="vs-chip-btn${coocVisualMode === 'bars' ? ' is-active' : ''}" data-cooc-vmode="bars">Barras</button>
+        <button type="button" class="vs-chip-btn${coocVisualMode === 'orbits' ? ' is-active' : ''}" data-cooc-vmode="orbits">Órbitas</button>
+        <button type="button" class="vs-chip-btn${coocVisualMode === 'radial' ? ' is-active' : ''}" data-cooc-vmode="radial">&#65039; Teia Radial</button>
       </div>
-      <span style="font-size:11px;color:var(--text-muted);">toque numa palavra para ver versículos</span>
+      <span style="font-size:12px;color:var(--text-muted);">toque numa palavra para ver versículos</span>
     </div>
   `;
 
@@ -287,13 +288,13 @@ export function buildCoocDetailPanelHtml(neighbor, data) {
             "${escapeHtml(data.centerTerm)}" &harr; "${escapeHtml(neighbor.label)}"
           </div>
           <div style="font-size:12px;color:var(--text-muted);">
-            <strong>${formatIntBr(neighbor.count)}</strong> encontro(s) • afinidade de <strong>${String(neighbor.affinityPct).replace('.', ',')}%</strong>
+            <strong>${formatIntBr(neighbor.count)}</strong> ${neighbor.count === 1 ? 'encontro' : 'encontros'} • afinidade de <strong>${String(neighbor.affinityPct).replace('.', ',')}%</strong>${(neighbor.samples || []).length && neighbor.count > neighbor.samples.length ? ` • exemplos: ${neighbor.samples.length} de ${formatIntBr(neighbor.count)} versículos` : ''}
           </div>
         </div>
         <div class="vs-seg-row">
-          <button type="button" class="vs-chip-btn" data-cooc-recenter="${escapeHtml(neighbor.label)}" style="padding:3px 9px;font-size:11.2px;">Centralizar em "${escapeHtml(neighbor.label)}"</button>
-          <button type="button" class="vs-chip-btn" data-cooc-dict="${escapeHtml(neighbor.label)}" style="padding:3px 9px;font-size:11.2px;">Dicionário</button>
-          <button type="button" class="vs-chip-btn" id="vs-cooc-close-detail">&times;</button>
+          <button type="button" class="vs-chip-btn" data-cooc-recenter="${escapeHtml(neighbor.label)}">Centralizar em "${escapeHtml(neighbor.label)}"</button>
+          <button type="button" class="vs-chip-btn" data-cooc-dict="${escapeHtml(neighbor.label)}">Dicionário</button>
+          <button type="button" class="vs-chip-btn" id="vs-cooc-close-detail" aria-label="Fechar detalhe da conexão">&times;</button>
         </div>
       </div>
       <div class="vs-occ-list">
@@ -316,7 +317,7 @@ export function buildStrongSummaryCardsHtml(data) {
   return `
     <div class="vs-kpi-grid">
       <div class="vs-kpi-card"><span class="vs-kpi-label">Código Strong</span><span class="vs-kpi-value" style="color:#2563eb;">${escapeHtml(data.strongCode)}</span><span class="vs-kpi-sub">${escapeHtml(data.bibleLabel)}</span></div>
-      <div class="vs-kpi-card"><span class="vs-kpi-label">Ocorrências</span><span class="vs-kpi-value">${formatIntBr(data.totalHits)}</span><span class="vs-kpi-sub">em ${formatIntBr(data.verseHits)} vers.</span></div>
+      <div class="vs-kpi-card"><span class="vs-kpi-label">Ocorrências</span><span class="vs-kpi-value">${formatIntBr(data.totalHits)}</span><span class="vs-kpi-sub">em ${formatIntBr(data.verseHits)} ${data.verseHits === 1 ? 'versículo' : 'versículos'}</span></div>
       <div class="vs-kpi-card"><span class="vs-kpi-label">Formas Traduzidas</span><span class="vs-kpi-value">${formatIntBr(data.uniqueTranslations)}</span><span class="vs-kpi-sub">palavras diferentes</span></div>
       <div class="vs-kpi-card"><span class="vs-kpi-label">Mais Comum</span><span class="vs-kpi-value" style="font-size:16px;">${top ? escapeHtml(top.label) : '—'}</span><span class="vs-kpi-sub">${top ? `${formatIntBr(top.count)}× (${String(top.sharePct).replace('.', ',')}%)` : 'Sem tags Strong'}</span></div>
     </div>
@@ -338,7 +339,7 @@ export function buildStrongTranslationsHtml(data, { selectedKey = '' } = {}) {
           <button type="button" class="vs-cooc-bar-row${isSel ? ' is-selected' : ''}" data-strong-word="${escapeHtml(t.key)}">
             <strong style="font-size:13px;">${escapeHtml(t.label)}</strong>
             <span class="vs-cooc-track"><span class="vs-cooc-fill" style="width:${pct}%;background:#7c3aed;"></span></span>
-            <span style="font-size:12px;font-weight:800;">${formatIntBr(t.count)}× <span style="font-weight:500;color:var(--text-muted);font-size:11px;">(${String(t.sharePct).replace('.', ',')}%)</span></span>
+            <span style="font-size:12.5px;font-weight:800;">${formatIntBr(t.count)}× <span style="font-weight:500;color:var(--text-muted);font-size:12px;">(${String(t.sharePct).replace('.', ',')}%)</span></span>
           </button>
         `;
       }).join('')}
@@ -353,11 +354,11 @@ export function buildStrongDetailPanelHtml(trObj, data) {
       <div class="vs-card-head">
         <div>
           <div style="font-size:16px;font-weight:900;color:var(--accent);">${escapeHtml(data.strongCode)} &rarr; "${escapeHtml(trObj.label)}"</div>
-          <div style="font-size:12px;color:var(--text-muted);">${formatIntBr(trObj.count)} ocorrência(s) (${String(trObj.sharePct).replace('.', ',')}%)</div>
+          <div style="font-size:12.5px;color:var(--text-muted);">${formatIntBr(trObj.count)} ${trObj.count === 1 ? 'ocorrência' : 'ocorrências'} (${String(trObj.sharePct).replace('.', ',')}%)${(trObj.samples || []).length && trObj.count > trObj.samples.length ? ` • exemplos: ${trObj.samples.length} de ${formatIntBr(trObj.count)} versículos` : ''}</div>
         </div>
         <div class="vs-seg-row">
-          <button type="button" class="vs-chip-btn" data-cooc-dict="${escapeHtml(data.strongCode)}" data-cooc-dict-strong="1" style="padding:3px 9px;font-size:11.2px;">Abrir Léxico Strong</button>
-          <button type="button" class="vs-chip-btn" id="vs-strong-close-detail">&times;</button>
+          <button type="button" class="vs-chip-btn" data-cooc-dict="${escapeHtml(data.strongCode)}" data-cooc-dict-strong="1">Abrir Léxico Strong</button>
+          <button type="button" class="vs-chip-btn" id="vs-strong-close-detail" aria-label="Fechar detalhe da tradução">&times;</button>
         </div>
       </div>
       <div class="vs-occ-list">

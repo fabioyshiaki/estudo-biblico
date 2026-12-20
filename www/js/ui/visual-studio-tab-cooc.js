@@ -22,7 +22,7 @@ export function createCoocTab(host) {
     const bible = host.getSelectedBible();
     if (!bible) return '<div class="vs-card"><div class="vs-card-title">Nenhuma Bíblia disponível</div></div>';
     const bibleSel = host.bibles.length > 1
-      ? `<select class="vs-select vs-select--compact" id="vs-cooc-sel-bible" style="max-width:240px;">${host.bibles.map((b) => `<option value="${escapeHtml(b.path)}" ${b.path === bible.path ? 'selected' : ''}>${escapeHtml(host.getPreferredBibleLabel(b))}${b.hasStrongs ? ' (Strong)' : ''}</option>`).join('')}</select>`
+      ? `<label style="display:flex;flex-direction:column;gap:4px;"><span style="font-size:12px;font-weight:700;color:var(--text-muted);">Bíblia analisada</span><select class="vs-select" id="vs-cooc-sel-bible" style="width:100%;">${host.bibles.map((b) => `<option value="${escapeHtml(b.path)}" ${b.path === bible.path ? 'selected' : ''}>${escapeHtml(host.getPreferredBibleLabel(b))}${b.hasStrongs ? ' (Strong)' : ''}</option>`).join('')}</select></label>`
       : '';
     const isStrongSub = host.coocSubMode === 'strong';
     const curScopeType = isStrongSub ? host.strongScopeType : host.coocScopeType;
@@ -34,28 +34,26 @@ export function createCoocTab(host) {
 
     return `
       <section class="vs-card">
-        <div class="vs-card-head">
-          <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn${!isStrongSub ? ' is-active' : ''}" data-cooc-sub="network">Rede Semântica</button>
-            <button type="button" class="vs-chip-btn${isStrongSub ? ' is-active' : ''}" data-cooc-sub="strong">Traduções Strong</button>
-          </div>
-          ${bibleSel}
+        <div class="vs-seg-row">
+          <button type="button" class="vs-chip-btn${!isStrongSub ? ' is-active' : ''}" data-cooc-sub="network">Rede Semântica</button>
+          <button type="button" class="vs-chip-btn${isStrongSub ? ' is-active' : ''}" data-cooc-sub="strong">Traduções Strong</button>
         </div>
+        ${bibleSel}
         ${isStrongSub ? `
           <div class="vs-cooc-input-row">
-            <input type="text" class="vs-cooc-input" id="vs-strong-input" value="${escapeHtml(host.strongCode)}" placeholder="Ex.: H7307, G26, G4102..." autocomplete="off" />
+            <input type="text" class="vs-cooc-input" id="vs-strong-input" value="${escapeHtml(host.strongCode)}" placeholder="Ex.: H7307, G26, G4102…" autocomplete="off" aria-label="Código Strong" />
             <button type="button" class="vs-chip-btn is-active" id="vs-cooc-btn-run">Analisar</button>
           </div>
           <div class="vs-seg-row">${STRONG_PRESETS.map((p) => `<button type="button" class="vs-chip-btn${host.strongCode.toUpperCase() === p.code ? ' is-active' : ''}" data-strong-preset="${escapeHtml(p.code)}">${escapeHtml(p.label)}</button>`).join('')}</div>
         ` : `
           <div class="vs-cooc-input-row">
-            <input type="text" class="vs-cooc-input" id="vs-cooc-input" value="${escapeHtml(host.coocTerm)}" placeholder="Palavra ou grupo (ex: graça, fé ou fé + obras)..." autocomplete="off" />
-            <select class="vs-select vs-select--compact" id="vs-cooc-sel-radius">
-              <option value="0" ${host.coocWindowRadius === 0 ? 'selected' : ''}>Mesmo vers.</option>
-              <option value="1" ${host.coocWindowRadius === 1 ? 'selected' : ''}>Raio ±1</option>
-              <option value="2" ${host.coocWindowRadius === 2 ? 'selected' : ''}>Raio ±2</option>
-              <option value="3" ${host.coocWindowRadius === 3 ? 'selected' : ''}>Raio ±3</option>
-              <option value="5" ${host.coocWindowRadius === 5 ? 'selected' : ''}>Raio ±5</option>
+            <input type="text" class="vs-cooc-input" id="vs-cooc-input" value="${escapeHtml(host.coocTerm)}" placeholder="Palavra ou grupo (ex.: graça, fé ou fé + obras)…" autocomplete="off" aria-label="Palavra ou grupo de palavras" />
+            <select class="vs-select" id="vs-cooc-sel-radius" aria-label="Distância dos versículos vizinhos">
+              <option value="0" ${host.coocWindowRadius === 0 ? 'selected' : ''}>Mesmo versículo</option>
+              <option value="1" ${host.coocWindowRadius === 1 ? 'selected' : ''}>Até 1 versículo ao redor</option>
+              <option value="2" ${host.coocWindowRadius === 2 ? 'selected' : ''}>Até 2 versículos ao redor</option>
+              <option value="3" ${host.coocWindowRadius === 3 ? 'selected' : ''}>Até 3 versículos ao redor</option>
+              <option value="5" ${host.coocWindowRadius === 5 ? 'selected' : ''}>Até 5 versículos ao redor</option>
             </select>
             <button type="button" class="vs-chip-btn is-active" id="vs-cooc-btn-run">Mapear</button>
           </div>
@@ -77,17 +75,17 @@ export function createCoocTab(host) {
     }
     if (host.coocRunning) {
       const pct = Math.max(2, Math.min(100, Number(host.coocProgress.percent) || 0));
-      return `<section class="vs-progress-box"><div style="font-weight:700;">Processando...</div><div style="font-size:13px;color:var(--text-muted);">${host.coocProgress.done} de ${host.coocProgress.total} caps. (${pct}%)</div><div class="vs-progress-track"><div class="vs-progress-fill" style="width:${pct}%;"></div></div><button type="button" class="vs-chip-btn" id="vs-cooc-btn-cancel">Cancelar</button></section>`;
+      return `<section class="vs-progress-box"><div style="font-weight:700;">Processando…</div><div style="font-size:13px;color:var(--text-muted);">${host.coocProgress.done} de ${host.coocProgress.total} ${host.coocProgress.total === 1 ? 'capítulo' : 'capítulos'} (${pct}%)</div><div class="vs-progress-track"><div class="vs-progress-fill" style="width:${pct}%;"></div></div><button type="button" class="vs-chip-btn" id="vs-cooc-btn-cancel">Cancelar</button></section>`;
     }
     if (host.coocError) return `<section class="vs-card"><div style="color:#c62828;font-weight:700;">${escapeHtml(host.coocError)}</div></section>`;
     if (host.coocSubMode === 'strong') {
       if (!host.currentStrongData) return '';
       const selTr = host.strongSelectedKey ? (host.currentStrongData.translations || []).find((t) => t.key === host.strongSelectedKey) || null : null;
-      return `${buildStrongSummaryCardsHtml(host.currentStrongData)}<section class="vs-card"><div class="vs-card-title">Traduções de ${escapeHtml(host.currentStrongData.strongCode)}</div>${buildStrongTranslationsHtml(host.currentStrongData, { selectedKey: host.strongSelectedKey })}</section>${selTr ? buildStrongDetailPanelHtml(selTr, host.currentStrongData) : ''}`;
+      return `${buildStrongSummaryCardsHtml(host.currentStrongData)}<section class="vs-card"><div class="vs-card-head"><span class="vs-card-title">Traduções de ${escapeHtml(host.currentStrongData.strongCode)}</span><span style="font-size:12px;color:var(--text-muted);">até 30 formas mais frequentes; toque para ver versículos</span></div>${buildStrongTranslationsHtml(host.currentStrongData, { selectedKey: host.strongSelectedKey })}</section>${selTr ? buildStrongDetailPanelHtml(selTr, host.currentStrongData) : ''}`;
     }
     if (!host.currentCoocData) return '';
     const selN = host.coocSelectedNodeKey ? (host.currentCoocData.neighbors || []).find((n) => n.key === host.coocSelectedNodeKey) || null : null;
-    return `${buildCoocSummaryCardsHtml(host.currentCoocData)}<section class="vs-card"><div class="vs-card-title">Coocorrência Semântica</div>${buildCoocNetworkSvgHtml(host.currentCoocData, { selectedKey: host.coocSelectedNodeKey })}</section>${selN ? buildCoocDetailPanelHtml(selN, host.currentCoocData) : ''}`;
+    return `${buildCoocSummaryCardsHtml(host.currentCoocData)}<section class="vs-card"><div class="vs-card-head"><span class="vs-card-title">Palavras que Andam Juntas</span><span style="font-size:12px;color:var(--text-muted);">até 24 conexões mais fortes</span></div>${buildCoocNetworkSvgHtml(host.currentCoocData, { selectedKey: host.coocSelectedNodeKey })}</section>${selN ? buildCoocDetailPanelHtml(selN, host.currentCoocData) : ''}`;
   }
 
   function renderCoocResultsOnly() {
