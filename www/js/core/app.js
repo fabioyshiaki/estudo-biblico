@@ -11,6 +11,7 @@ import {
 
 
 import { initGlobalBibleRefs } from './bible-refs.js';
+import { initA11yNames } from './a11y-names.js';
 import {
   getActiveWorkspace,
   setActiveWorkspace,
@@ -748,6 +749,7 @@ async function restoreInitialWorkspace() {
 
 async function bootstrap() {
   applyVisualPrefs(store.getPrefs());
+  initA11yNames();
   initWorkspaceTopbarBridge();
 
   initAppTabsAndResources({
