@@ -346,6 +346,24 @@ export function ensureAppTabsStyles() {
       font-size: 10.5px;
       font-weight: 700;
     }
+    .app-tab-thumb-fallback-main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      text-align: center;
+    }
+    .app-tab-thumb-fallback-ic {
+      color: var(--accent);
+      display: inline-flex;
+    }
+    .app-tab-thumb-fallback-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text-main);
+    }
     .app-tab-thumb-sub {
       font-size: 12px;
       line-height: 1.38;
@@ -379,11 +397,30 @@ function captureElementPreviewHtml(el) {
     while (clone.children.length > 24) {
       clone.lastElementChild.remove();
     }
+    // Elementos escondidos (menus fechados, gavetas) não ocupam a
+    // miniatura nem fingem conteúdo.
+    clone.querySelectorAll('[hidden], .hidden').forEach((n) => n.remove());
+    clone.querySelectorAll('[style]').forEach((n) => {
+      if (/display\s*:\s*none/i.test(n.getAttribute('style') || '')) n.remove();
+    });
 
-    return clone.innerHTML || '';
+    // Sem texto nem imagem não há miniatura: devolve vazio para o
+    // cartão de reserva (ícone + nome) aparecer, nunca branco vazio
+    // (relato de Fabio, 19/12/2026 21:19).
+    const text = (clone.textContent || '').replace(/\s+/g, ' ').trim();
+    if (text.length < 8 && !clone.querySelector('img')) return '';
+    // Envolve com as classes da área e altura cheia: sem isso,
+    // telas montadas em flex (Estudo) colapsam na miniatura e
+    // aparecem em branco mesmo com texto capturado.
+    const wrapClass = String(el.className || '').replace(/[^a-zA-Z0-9 _-]/g, ' ').trim();
+    return `<div class="${wrapClass}" style="position:relative;inset:auto;width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden;">${clone.innerHTML}</div>`;
   } catch (err) {
     return '';
   }
+}
+
+export function captureActiveTabSnapshot() {
+  captureCurrentActiveTabSnapshot();
 }
 
 function captureCurrentActiveTabSnapshot() {
@@ -790,7 +827,11 @@ function renderTabsOverviewContent() {
         stage.innerHTML = `
           <div class="app-tab-thumb-fallback">
             <span class="app-tab-thumb-kind">${escapeHtml(getKindBadgeLabel(tab.kind))}</span>
-            <div class="app-tab-thumb-sub">${escapeHtml(subText || tab.title)}</div>
+            <div class="app-tab-thumb-fallback-main">
+              <span class="app-tab-thumb-fallback-ic">${renderUiIcon(tab.icon || 'bible', { size: 34 })}</span>
+              <div class="app-tab-thumb-fallback-title">${escapeHtml(tab.title)}</div>
+              <div class="app-tab-thumb-sub">${escapeHtml(subText || '')}</div>
+            </div>
           </div>
         `;
       }

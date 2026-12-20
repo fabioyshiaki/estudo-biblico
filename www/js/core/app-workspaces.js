@@ -21,7 +21,7 @@ import { closeAiQuickAssistant } from '../ui/ai-quick-assistant.js';
 import { closeMaculaVersePanel } from '../ui/macula-verse-panel.js';
 import { closeVerseActionsMenu } from '../ui/verse-actions-menu.js';
 import { hideSelectionActionBar } from '../ui/selection-action-bar.js';
-import { openBibleFromApp } from './app-tabs-bridge.js';
+import { openBibleFromApp, captureActiveTabSnapshot } from './app-tabs-bridge.js';
 import { renderReader } from '../ui/reader-view.js';
 
 import { buildPersonDictionaryCandidates } from '../ui/selection-notes-helper.js';
@@ -136,6 +136,12 @@ export function createAppWorkspaces(ctx) {
 
 
   function closeAllDockedWorkspaces({ keep = '' } = {}) {
+    // Miniatura da aba que está saindo: captura ANTES de fechar e
+    // destruir a área acoplada. Capturar depois (na marcação da
+    // área nova) achava o overlay já removido e Estudo, Linha do
+    // Tempo e Personagens ficavam sem imagem nas Abas abertas
+    // (relato de Fabio, 19/12/2026 21:19).
+    captureActiveTabSnapshot();
     closeAiQuickAssistant();
     closeMaculaVersePanel();
     closeVerseActionsMenu();

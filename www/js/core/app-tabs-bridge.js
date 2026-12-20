@@ -19,7 +19,8 @@ import {
   updateTabMeta,
   getOpenTabs,
   snapshotOpenTabIds,
-  pruneTabsToSnapshot
+  pruneTabsToSnapshot,
+  captureActiveTabSnapshot
 } from '../ui/app-tabs-manager.js';
 
 // Abertura limpa: o pré-voo visita todas as áreas atrás da imagem de
@@ -27,7 +28,7 @@ import {
 // ele criou, preservando a área restaurada e tarefas fixas (ver
 // app-tabs-manager.js). IDs são únicos no mapa, então não há duplicata
 // nem pilha antiga restaurada — a contagem era só o inventário do pré-voo.
-export { snapshotOpenTabIds, pruneTabsToSnapshot };
+export { snapshotOpenTabIds, pruneTabsToSnapshot, captureActiveTabSnapshot };
 import {
   getResourceOpenTarget,
   sendResourceToOtherPane
@@ -79,10 +80,10 @@ function getWorkspacePreviewEl(ws) {
     return document.querySelector('.sac-overlay');
   }
   if (ws === 'timeline') {
-    return document.querySelector('.evt-overlay, #events-timeline-overlay, #modal-root');
+    return document.querySelector('.ev-overlay');
   }
   if (ws === 'people') {
-    return document.querySelector('.ppl-overlay, #people-tree-overlay, #modal-root');
+    return document.querySelector('.pt-overlay');
   }
   if (ws === 'visual_studio') {
     return document.querySelector('.vs-overlay, #visual-studio-overlay');
@@ -90,8 +91,11 @@ function getWorkspacePreviewEl(ws) {
   if (ws === 'harpa') {
     return document.querySelector('.harpa-overlay, #harpa-overlay');
   }
+  if (ws === 'tools') {
+    return document.getElementById('tools-workspace-overlay');
+  }
   if (ws === 'gemini_ai') {
-    return document.querySelector('.gem-overlay, #gemini-studio-overlay');
+    return document.querySelector('.ai-overlay, #gemini-studio-overlay');
   }
   return document.getElementById('reader-scroll');
 }
