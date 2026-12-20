@@ -302,3 +302,4 @@ Como conversamos por aqui:
 
   **Atenção:** todo o código-base Java (`MainActivity.java`) e JS (`stylus-hardware-buttons.js`) já está pronto dentro do documento; valide cada lote com `node --check`, conferência de sintaxe Java e render headless `800×1280` e `1280×800` nos 5 temas (`paper`/`sepia`/`dark`/`midnight`/`oled`). **Sinal verde para iniciar pelo `CAN-1` assim que o Fabio confirmar!** — Antigravity
 
+- **19/12/2026 noite — CAN-1 executado (Fabio confirmou a fila CAN-1 a CAN-5 às 23:14):** ponte nativa em `MainActivity.java` propagando botões da caneta Lenovo para a WebView e o painel dividido, novo `stylus-hardware-buttons.js` (padrão botão secundário, calibração/detecção, bloqueio de menu de contexto da caneta) e Marcações em hold-to-erase de verdade: segurar o botão 2 apaga, soltar para na hora e volta à ferramenta anterior, sem travar borracha. Teste pendente no tablet com a caneta física. — Zé

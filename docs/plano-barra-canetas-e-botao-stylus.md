@@ -16,7 +16,7 @@
 
 | Status | Lote | Escopo | Arq. | Commit |
 | :---: | :---: | :--- | :---: | :---: |
-| [ ] | **CAN-1** | **PRIORIDADE 1 — Botão da Caneta Lenovo (Hold-to-Erase):** ponte nativa em `MainActivity.java` + `stylus-hardware-buttons.js` + correção imediata em `exegesis-markup-engine.js` | 3 | — |
+| [x] | **CAN-1** | **PRIORIDADE 1 — Botão da Caneta Lenovo (Hold-to-Erase):** ponte nativa em `MainActivity.java` + `stylus-hardware-buttons.js` + correção imediata em `exegesis-markup-engine.js` | 3 | — |
 | [ ] | **CAN-2** | **Componentes Compartilhados:** `stylus-dock-component.js` (barra escura fiel à captura com SVGs, 10 cores, favoritos, 3 espessuras, arrastar e recolher) + `stylus-stroke-renderer.js` (8 ferramentas + Fita revelável + Laço + Laser efêmero) | 2 | — |
 | [ ] | **CAN-3** | **Lousa Caneta:** integrar nova barra + 8 ferramentas + botão hold-to-erase em `stylus-canvas-store.js` e `exegesis-stylus-canvas.js` (mantendo Texto digitado e retrocompatibilidade total) | 2 | — |
 | [ ] | **CAN-4** | **Mural Visual:** integrar nova barra + 8 ferramentas (incl. Laço para traços/cartões, Fita, Laser, Seta/Forma) + botão hold-to-erase em `study-mural-store.js` e `exegesis-mural-view.js` | 2 | — |

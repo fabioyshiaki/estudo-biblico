@@ -1,7 +1,7 @@
 /**
  * Motor de Marcações da Exegese para Caneta de Tablet (v3.2 — Lenovo Pen).
- * - Botão lateral da caneta (`ev.buttons & 2` ou `ev.buttons & 32` / `button === 2|5`)
- *   ativa automaticamente a borracha enquanto estiver pressionado.
+ * - Botão 2 da caneta Lenovo (secundário, configurável) apaga somente enquanto
+ *   estiver pressionado (hold-to-erase); soltar volta à ferramenta anterior.
  * - Apagamento contínuo sem tirar a caneta da tela (usa `elementsFromPoint` sob a ponta
  *   da caneta em cada `pointermove`).
  * - Pílula flutuante compacta: exibe a letra "A" com a formatação ativa quando recolhida,
@@ -14,6 +14,11 @@ import {
   hasAnyMarkStyle,
   deleteExegesisMark
 } from '../formats/exegesis-annotations-store.js';
+import {
+  isStylusEraserHeld,
+  subscribeStylusEraserHold,
+  preventStylusContextMenu
+} from './stylus-hardware-buttons.js';
 
 const PEN_TEXT_MARKS_KEY = 'estudo_biblico_exegesis_pen_text_marks_v1';
 const PEN_FREE_STROKES_KEY = 'estudo_biblico_exegesis_pen_strokes_v1';
@@ -1310,12 +1315,6 @@ export function readSelectionInsideExegesis() {
   return null;
 }
 
-function isStylusBarrelOrEraserPressed(ev) {
-  if (!ev || ev.pointerType !== 'pen') return false;
-  const btns = Number(ev.buttons) || 0;
-  const btn = Number(ev.button);
-  return (btns & 32) !== 0 || (btns & 2) !== 0 || btn === 5 || btn === 2;
-}
 
 export function createExegesisMarkupController({
   scopeEl,
@@ -1678,7 +1677,7 @@ export function createExegesisMarkupController({
     if (ev.pointerType !== 'pen') return;
 
     const st = getPenMarkupState();
-    const isHardwareEraser = isStylusBarrelOrEraserPressed(ev);
+    const isHardwareEraser = isStylusEraserHeld(ev);
     barrelEraserActive = isHardwareEraser;
 
     if (!st.active && !isHardwareEraser) return;
@@ -1700,7 +1699,7 @@ export function createExegesisMarkupController({
     const effectiveTool = isHardwareEraser ? 'eraser' : st.tool;
 
     if (effectiveTool === 'eraser') {
-      penSession = { mode: 'eraser', undoRecorded: false };
+      penSession = { mode: 'eraser', fromHold: isHardwareEraser, undoRecorded: false };
       renderStatusPill();
       applyPenEraseAtPoint(ev, penSession);
       return;
@@ -1779,7 +1778,7 @@ export function createExegesisMarkupController({
     if (destroyed || ev.pointerType !== 'pen') return;
 
     if (activePenPointerId === null) {
-      const hoverBarrel = isStylusBarrelOrEraserPressed(ev);
+      const hoverBarrel = isStylusEraserHeld(ev);
       if (hoverBarrel !== barrelEraserActive) {
         barrelEraserActive = hoverBarrel;
         renderStatusPill();
@@ -1790,12 +1789,18 @@ export function createExegesisMarkupController({
     if (ev.pointerId !== activePenPointerId || !penSession) return;
     ev.preventDefault();
 
-    const barrelNow = isStylusBarrelOrEraserPressed(ev);
+    const barrelNow = isStylusEraserHeld(ev);
     if (barrelNow && penSession.mode !== 'eraser') {
       barrelEraserActive = true;
       clearLivePreview();
-      penSession = { mode: 'eraser', undoRecorded: false };
+      penSession = { mode: 'eraser', fromHold: true, undoRecorded: false };
       renderStatusPill();
+    } else if (!barrelNow && penSession.mode === 'eraser' && penSession.fromHold) {
+      // Soltou o botão: para de apagar na hora e volta à ferramenta anterior.
+      barrelEraserActive = false;
+      penSession = { mode: 'hold-released', undoRecorded: false };
+      renderStatusPill();
+      return;
     }
 
     if (penSession.mode === 'eraser') {
@@ -1846,7 +1851,7 @@ export function createExegesisMarkupController({
     const sess = penSession;
     penSession = null;
     activePenPointerId = null;
-    barrelEraserActive = false;
+    barrelEraserActive = isStylusEraserHeld(null);
     clearLivePreview();
     unlockScrollEl();
 
@@ -1915,6 +1920,15 @@ export function createExegesisMarkupController({
   scopeEl.addEventListener('pointercancel', finishPenGesture);
   scopeEl.addEventListener('touchmove', onTouchMoveGuard, { passive: false });
 
+  const unsubStylusHold = subscribeStylusEraserHold((held) => {
+    if (destroyed) return;
+    barrelEraserActive = held;
+    if (!held && penSession && penSession.mode === 'eraser' && penSession.fromHold) {
+      penSession = { mode: 'hold-released', undoRecorded: false };
+    }
+    renderStatusPill();
+  });
+  const unpreventContextMenu = preventStylusContextMenu(scopeEl);
   const unsubState = subscribePenMarkupState(renderStatusPill);
   renderStatusPill();
 
@@ -1947,6 +1961,8 @@ export function createExegesisMarkupController({
       clearLivePreview();
       unlockScrollEl();
       unsubState();
+      unsubStylusHold();
+      unpreventContextMenu();
       document.removeEventListener('pointerdown', onDocOutsideClick);
       scopeEl.removeEventListener('pointerdown', onPointerDown);
       scopeEl.removeEventListener('pointermove', onPointerMove);
