@@ -26,6 +26,7 @@ import { analyzeEntitiesWithCloudNl } from '../ai/google-cloud-services.js';
 import { registerMenuCloser } from './menu-coordinator.js';
 import { sanitizeHtmlAllowlist } from './word-editor/word-engine.js';
 import { openPulpitMode } from './pulpit-mode-view.js';
+import { formatReference, getChapterMaxVerse } from '../core/canon.js';
 
 const LOCAL_NOTES_KEY = 'estudo_biblico_exegesis_simple_notes_v1';
 
@@ -77,6 +78,30 @@ function formatDateLong(ts) {
   } catch (err) {
     return '';
   }
+}
+
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+function toDateInputValue(ts) {
+  const d = new Date(Number(ts) || Date.now());
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+function toTimeInputValue(ts) {
+  const d = new Date(Number(ts) || Date.now());
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+function parseDateTimeInputs(dateValue, timeValue, fallbackTs) {
+  const when = new Date(`${dateValue}T${timeValue || '00:00'}`);
+  return Number.isNaN(when.getTime()) ? (Number(fallbackTs) || Date.now()) : when.getTime();
+}
+
+function verseAnchorOf(note) {
+  const anchors = note && Array.isArray(note.anchors) ? note.anchors : [];
+  return anchors.find((a) => a && (a.type === 'verse' || a.type === 'verse_range') && a.book && a.chapter && a.verse) || null;
 }
 
 function plainTextToHtml(txt) {
@@ -250,6 +275,61 @@ function ensureExegesisNotesAppStyles() {
     .ena-note-date {
       font-size: 14.5px;
       color: var(--text-muted);
+    }
+    .ena-note-datetime {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .ena-note-datetime label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+    .ena-note-datetime input {
+      min-height: 36px;
+      padding: 2px 8px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--bg-surface);
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 13px;
+    }
+    .ena-range-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+    .ena-range-row label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .ena-range-row input {
+      width: 72px;
+      min-height: 36px;
+      padding: 2px 8px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--bg-surface);
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 13px;
+      box-sizing: border-box;
+    }
+    .ena-range-quote {
+      flex: 1 1 220px;
+      font-weight: 400;
+      line-height: 1.4;
     }
     .ena-title-input {
       width: 100%;
@@ -543,6 +623,7 @@ export function mountExegesisNotesApp({
       body: plainBody,
       tags: Array.isArray(cur.tags) ? cur.tags : [],
       anchors: Array.isArray(cur.anchors) ? cur.anchors : [],
+      createdAt: Number(cur.createdAt) > 0 ? Number(cur.createdAt) : undefined,
       updatedAt: cur.updatedAt
     })
       .catch(() => {})
@@ -685,7 +766,25 @@ export function mountExegesisNotesApp({
         <section class="ena-main">
           <div class="ena-editor-scroll">
             <div class="ena-editor-inner">
-              <div class="ena-note-date">${escapeHtml(formatDateLong(cur && cur.createdAt))}</div>
+              <div class="ena-note-datetime" title="${escapeHtml(formatDateLong(cur && cur.createdAt))}">
+                <label>Data <input type="date" id="ena-note-date" value="${toDateInputValue(cur && cur.createdAt)}" aria-label="Data da nota" /></label>
+                <label>Hora <input type="time" id="ena-note-time" value="${toTimeInputValue(cur && cur.createdAt)}" aria-label="Hora da nota" /></label>
+              </div>
+              ${(() => {
+                const anchor = verseAnchorOf(cur);
+                if (!anchor) return '';
+                const fromV = Math.max(1, Number(anchor.verse) || 1);
+                const toV = Math.max(fromV, Number(anchor.verseEnd) || fromV);
+                const maxV = Math.max(toV, getChapterMaxVerse(anchor.book, anchor.chapter) || toV);
+                const ref = toV > fromV
+                  ? `${formatReference(anchor.book, anchor.chapter, fromV)}-${toV}`
+                  : formatReference(anchor.book, anchor.chapter, fromV);
+                return `<div class="ena-range-row">
+                  <label>De <input type="number" id="ena-range-from" min="1" max="${maxV}" value="${fromV}" aria-label="Versículo inicial" /></label>
+                  <label>Até <input type="number" id="ena-range-to" min="1" max="${maxV}" value="${toV}" aria-label="Versículo final" /></label>
+                  <span class="ena-range-quote">${escapeHtml(ref)}${anchor.quote ? ` — ${escapeHtml(anchor.quote)}` : ''}</span>
+                </div>`;
+              })()}
               <input
                 type="text"
                 class="ena-title-input"
@@ -786,6 +885,50 @@ export function mountExegesisNotesApp({
       updateWordCount(editorEl, countEl);
       scheduleAutoSave(statusEl);
     };
+
+    const noteDateInp = containerEl.querySelector('#ena-note-date');
+    const noteTimeInp = containerEl.querySelector('#ena-note-time');
+    const syncDateTime = () => {
+      const active = getActiveNote();
+      if (!active) return;
+      active.createdAt = parseDateTimeInputs(
+        noteDateInp ? noteDateInp.value : toDateInputValue(active.createdAt),
+        noteTimeInp ? noteTimeInp.value : toTimeInputValue(active.createdAt),
+        active.createdAt
+      );
+      scheduleAutoSave(statusEl);
+    };
+    noteDateInp?.addEventListener('change', syncDateTime);
+    noteTimeInp?.addEventListener('change', syncDateTime);
+
+    const rangeFromInp = containerEl.querySelector('#ena-range-from');
+    const rangeToInp = containerEl.querySelector('#ena-range-to');
+    const syncRange = () => {
+      const active = getActiveNote();
+      const anchor = verseAnchorOf(active);
+      if (!active || !anchor) return;
+      const maxV = Math.max(1, getChapterMaxVerse(anchor.book, anchor.chapter) || 1);
+      const clamp = (v, fallback) => Math.min(Math.max(maxV, fallback), Math.max(1, Math.trunc(Number(v) || fallback)));
+      const fromV = Math.min(
+        clamp(rangeFromInp ? rangeFromInp.value : anchor.verse, anchor.verse),
+        clamp(rangeToInp ? rangeToInp.value : anchor.verse, anchor.verse)
+      );
+      const toV = Math.max(
+        clamp(rangeFromInp ? rangeFromInp.value : anchor.verse, anchor.verse),
+        clamp(rangeToInp ? rangeToInp.value : anchor.verse, anchor.verse)
+      );
+      anchor.verse = fromV;
+      anchor.verseEnd = toV > fromV ? toV : 0;
+      anchor.type = toV > fromV ? 'verse_range' : 'verse';
+      anchor.label = toV > fromV
+        ? `${formatReference(anchor.book, anchor.chapter, fromV)}-${toV}`
+        : formatReference(anchor.book, anchor.chapter, fromV);
+      scheduleAutoSave(statusEl);
+      const quoteEl = containerEl.querySelector('.ena-range-quote');
+      if (quoteEl) quoteEl.textContent = anchor.quote ? `${anchor.label} — ${anchor.quote}` : anchor.label;
+    };
+    rangeFromInp?.addEventListener('change', syncRange);
+    rangeToInp?.addEventListener('change', syncRange);
 
     titleInp?.addEventListener('input', syncFromDom);
     tagsInp?.addEventListener('input', syncFromDom);

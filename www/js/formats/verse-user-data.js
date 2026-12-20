@@ -373,26 +373,36 @@ export async function createNoteWithVerse({
   book = 1,
   chapter = 1,
   verse = 1,
+  verseEnd = 0,
   refLabel = '',
   bibleLabel = '',
   text = '',
+  createdAt = 0,
   keepOpen = true
 } = {}) {
-  const cleanTitle = String(title || '').trim() || `Nota — ${refLabel || 'Bíblia'}`;
-  const body = buildVerseQuoteLine({ refLabel, bibleLabel, text, comment });
+  const vStart = Math.max(1, Number(verse) || 1);
+  const vEnd = Math.max(vStart, Number(verseEnd) || vStart);
+  const isRange = vEnd > vStart;
+  const rangeLabel = isRange
+    ? `${String(refLabel || '').trim()}-${vEnd}`.replace(/^-/, '')
+    : String(refLabel || '').trim();
+  const cleanTitle = String(title || '').trim() || `Nota — ${rangeLabel || 'Bíblia'}`;
+  const body = buildVerseQuoteLine({ refLabel: rangeLabel, bibleLabel, text, comment });
 
   const saved = await saveExegesisNote({
     title: cleanTitle,
     body,
     tags: [],
+    createdAt: Number(createdAt) > 0 ? Number(createdAt) : undefined,
     anchors: [
       {
-        type: 'verse',
+        type: isRange ? 'verse_range' : 'verse',
         resourceKind: 'bible',
         book: Number(book) || 1,
         chapter: Number(chapter) || 1,
-        verse: Number(verse) || 1,
-        label: String(refLabel || '').trim(),
+        verse: vStart,
+        verseEnd: isRange ? vEnd : 0,
+        label: rangeLabel,
         quote: String(text || '').slice(0, 320)
       }
     ]

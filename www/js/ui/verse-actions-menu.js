@@ -18,7 +18,7 @@
 
 import { store } from '../core/store.js';
 import { eventBus, EVENTS } from '../core/events.js';
-import { formatReference } from '../core/canon.js';
+import { formatReference, getChapterMaxVerse } from '../core/canon.js';
 import { getAdapterForModule } from '../formats/format-registry.js';
 import { formatMySwordScripture, fetchMySwordVerseScriptureRaw } from '../formats/mysword-bible.js';
 import {
@@ -915,6 +915,19 @@ async function handleAddToNoteAction({
   let newTitle = `Nota — ${refLabel}`;
   let newComment = '';
   let showNewForm = !allNotes.length;
+  // Ideia da captura do Fabio (20/12/2026), no padrao do Go Bible:
+  // De/Ate (faixa de versiculos), Titulo, Data e Hora ao criar a nota.
+  // Sem campo de etiquetas neste formulario.
+  const maxVerse = Math.max(verse, getChapterMaxVerse(book, chapter) || verse);
+  let newFromVerse = verse;
+  let newToVerse = verse;
+  const nowLocal = new Date();
+  const pad2 = (n) => String(n).padStart(2, '0');
+  let newDate = `${nowLocal.getFullYear()}-${pad2(nowLocal.getMonth() + 1)}-${pad2(nowLocal.getDate())}`;
+  let newTime = `${pad2(nowLocal.getHours())}:${pad2(nowLocal.getMinutes())}`;
+  const versePreview = (v) => (v === verse && verseText
+    ? `${formatReference(book, chapter, v)} — ${verseText}`
+    : formatReference(book, chapter, v));
 
   function render() {
     const q = searchQuery.trim().toLowerCase();
@@ -945,11 +958,33 @@ async function handleAddToNoteAction({
         ${showNewForm ? `
           <div class="vam-card">
             <strong style="font-size:13.5px;">Nova nota</strong>
-            <input type="text" id="vam-note-new-title" class="vam-input" value="${escapeHtml(newTitle)}" placeholder="Título da nota" />
+            <label style="font-size:12.5px;font-weight:600;">De
+              <span class="vam-row-inline" style="margin-top:4px;">
+                <input type="number" id="vam-note-from" class="vam-input" style="flex:0 0 84px;" min="1" max="${maxVerse}" value="${newFromVerse}" aria-label="Versículo inicial" />
+                <span id="vam-note-from-preview" style="flex:1 1 180px;font-size:12.5px;color:var(--text-muted);">${escapeHtml(versePreview(newFromVerse))}</span>
+              </span>
+            </label>
+            <label style="font-size:12.5px;font-weight:600;">Até
+              <span class="vam-row-inline" style="margin-top:4px;">
+                <input type="number" id="vam-note-to" class="vam-input" style="flex:0 0 84px;" min="1" max="${maxVerse}" value="${newToVerse}" aria-label="Versículo final" />
+                <span id="vam-note-to-preview" style="flex:1 1 180px;font-size:12.5px;color:var(--text-muted);">${escapeHtml(versePreview(newToVerse))}</span>
+              </span>
+            </label>
+            <label style="font-size:12.5px;font-weight:600;">Título
+              <input type="text" id="vam-note-new-title" class="vam-input" style="margin-top:4px;" value="${escapeHtml(newTitle)}" placeholder="Título da nota" />
+            </label>
+            <div class="vam-row-inline">
+              <label style="flex:1 1 150px;font-size:12.5px;font-weight:600;">Data
+                <input type="date" id="vam-note-date" class="vam-input" style="margin-top:4px;" value="${newDate}" />
+              </label>
+              <label style="flex:1 1 110px;font-size:12.5px;font-weight:600;">Hora
+                <input type="time" id="vam-note-time" class="vam-input" style="margin-top:4px;" value="${newTime}" />
+              </label>
+            </div>
             <textarea id="vam-note-new-comment" class="vam-textarea" style="min-height:84px;" placeholder="Comentário opcional...">${escapeHtml(newComment)}</textarea>
             <div class="vam-row-inline" style="justify-content:flex-end;">
               <button type="button" class="secondary-btn" id="vam-note-cancel">Cancelar</button>
-              <button type="button" class="primary-btn" id="vam-note-create-btn">Criar e adicionar</button>
+              <button type="button" class="primary-btn" id="vam-note-create-btn">Salvar</button>
             </div>
           </div>
         ` : `
@@ -1007,21 +1042,44 @@ async function handleAddToNoteAction({
       newTitle = ev.target.value || '';
     });
 
+    const clampVerse = (v) => Math.min(maxVerse, Math.max(1, Math.trunc(Number(v) || verse)));
+    modal.body.querySelector('#vam-note-from')?.addEventListener('input', (ev) => {
+      newFromVerse = clampVerse(ev.target.value);
+      const prev = modal.body.querySelector('#vam-note-from-preview');
+      if (prev) prev.textContent = versePreview(newFromVerse);
+    });
+    modal.body.querySelector('#vam-note-to')?.addEventListener('input', (ev) => {
+      newToVerse = clampVerse(ev.target.value);
+      const prev = modal.body.querySelector('#vam-note-to-preview');
+      if (prev) prev.textContent = versePreview(newToVerse);
+    });
+    modal.body.querySelector('#vam-note-date')?.addEventListener('input', (ev) => {
+      newDate = ev.target.value || newDate;
+    });
+    modal.body.querySelector('#vam-note-time')?.addEventListener('input', (ev) => {
+      newTime = ev.target.value || newTime;
+    });
+
     modal.body.querySelector('#vam-note-new-comment')?.addEventListener('input', (ev) => {
       newComment = ev.target.value || '';
     });
 
     modal.body.querySelector('#vam-note-cancel')?.addEventListener('click', closeModal);
     modal.body.querySelector('#vam-note-create-btn')?.addEventListener('click', async () => {
+      const fromVerse = Math.min(newFromVerse, newToVerse);
+      const toVerse = Math.max(newFromVerse, newToVerse);
+      const when = new Date(`${newDate}T${newTime || '00:00'}`);
       const saved = await createNoteWithVerse({
         title: newTitle,
         comment: newComment,
         book,
         chapter,
-        verse,
-        refLabel,
+        verse: fromVerse,
+        verseEnd: toVerse,
+        refLabel: formatReference(book, chapter, fromVerse),
         bibleLabel,
-        text: verseText,
+        text: fromVerse === verse ? verseText : '',
+        createdAt: Number.isNaN(when.getTime()) ? 0 : when.getTime(),
         keepOpen
       });
       closeModal();

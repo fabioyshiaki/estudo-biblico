@@ -178,7 +178,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Notas e Editor de Texto',
-        desc: 'Notas: toda nota nova, inclusive criada a partir de um versículo, já nasce com data e hora automáticas e lugar para título opcional antes do texto; apagar uma nota é definitivo e ela não volta ao sair e retornar. Editor de Texto: estudo novo sempre nasce em branco, com o título pedido na criação; renomear pelo lápis e excluir pelo × no cartão do estudo; busca de estudos no painel lateral filtra a lista sem perder o foco do campo. Modo Púlpito apresenta estudo ou nota em tela de leitura com avanço por toque lateral e caneta, cronômetro e versão de exibição escolhível nos ajustes.'
+        desc: 'Notas: toda nota nova, inclusive criada a partir de um versículo, já nasce com data e hora automáticas (editáveis no topo da nota) e lugar para título opcional antes do texto; ao criar a partir de um versículo ou de um trecho selecionado, o formulário oferece De/Até (faixa de versículos do capítulo), Título, Data e Hora, sem campo de etiquetas, e a faixa aparece e pode ser ajustada no topo da nota; apagar uma nota é definitivo e ela não volta ao sair e retornar. Editor de Texto: estudo novo sempre nasce em branco, com o título pedido na criação; renomear pelo lápis e excluir pelo × no cartão do estudo; busca de estudos no painel lateral filtra a lista sem perder o foco do campo. Modo Púlpito apresenta estudo ou nota em tela de leitura com avanço por toque lateral e caneta, cronômetro e versão de exibição escolhível nos ajustes.'
       },
       {
         name: 'Marcações Simultâneas em 4 Camadas Combináveis (HTML + PDF)',

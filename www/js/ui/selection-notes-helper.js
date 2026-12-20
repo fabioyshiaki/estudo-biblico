@@ -7,6 +7,7 @@
  */
 
 import { openModalShell, closeModal } from './nav-modal.js';
+import { formatReference, getChapterMaxVerse } from '../core/canon.js';
 import {
   ensureBiblePlacesLoaded,
   findPlaceByName
@@ -198,6 +199,16 @@ export async function sendSelectedTextToNote(selectedText, {
   let showNew = !allNotes.length;
   let newTitle = `Nota — ${ctx.refLabel || 'Estudo'}`;
   let keepOpen = true;
+  // Mesmos campos da criacao de nota do versiculo (20/12/2026):
+  // De/Ate, Titulo, Data e Hora, sem etiquetas, no padrao do Go Bible.
+  const ctxVerse = Math.max(1, Number(ctx.verse) || 1);
+  const maxVerse = Math.max(ctxVerse, getChapterMaxVerse(ctx.book || 1, ctx.chapter || 1) || ctxVerse);
+  let newFromVerse = ctxVerse;
+  let newToVerse = ctxVerse;
+  const nowLocal = new Date();
+  const pad2 = (n) => String(n).padStart(2, '0');
+  let newDate = `${nowLocal.getFullYear()}-${pad2(nowLocal.getMonth() + 1)}-${pad2(nowLocal.getDate())}`;
+  let newTime = `${pad2(nowLocal.getHours())}:${pad2(nowLocal.getMinutes())}`;
 
   function render() {
     const curOpenId = getOpenNoteId();
@@ -221,10 +232,28 @@ export async function sendSelectedTextToNote(selectedText, {
 
         ${showNew ? `
           <div class="vam-card">
-            <input type="text" id="sab-note-title" class="vam-input" value="${escapeHtml(newTitle)}" placeholder="Título da nota" />
+            <div class="vam-row-inline">
+              <label style="flex:1 1 110px;font-size:12.5px;font-weight:600;">De
+                <input type="number" id="sab-note-from" class="vam-input" style="margin-top:4px;" min="1" max="${maxVerse}" value="${newFromVerse}" aria-label="Versículo inicial" />
+              </label>
+              <label style="flex:1 1 110px;font-size:12.5px;font-weight:600;">Até
+                <input type="number" id="sab-note-to" class="vam-input" style="margin-top:4px;" min="1" max="${maxVerse}" value="${newToVerse}" aria-label="Versículo final" />
+              </label>
+            </div>
+            <label style="font-size:12.5px;font-weight:600;">Título
+              <input type="text" id="sab-note-title" class="vam-input" style="margin-top:4px;" value="${escapeHtml(newTitle)}" placeholder="Título da nota" />
+            </label>
+            <div class="vam-row-inline">
+              <label style="flex:1 1 150px;font-size:12.5px;font-weight:600;">Data
+                <input type="date" id="sab-note-date" class="vam-input" style="margin-top:4px;" value="${newDate}" />
+              </label>
+              <label style="flex:1 1 110px;font-size:12.5px;font-weight:600;">Hora
+                <input type="time" id="sab-note-time" class="vam-input" style="margin-top:4px;" value="${newTime}" />
+              </label>
+            </div>
             <div class="vam-row-inline" style="justify-content:flex-end;">
               <button type="button" class="secondary-btn" id="sab-note-cancel">Cancelar</button>
-              <button type="button" class="primary-btn" id="sab-note-create">Criar e adicionar</button>
+              <button type="button" class="primary-btn" id="sab-note-create">Salvar</button>
             </div>
           </div>
         ` : `
@@ -253,16 +282,34 @@ export async function sendSelectedTextToNote(selectedText, {
     modal.body.querySelector('#sab-note-title')?.addEventListener('input', (ev) => {
       newTitle = ev.target.value || '';
     });
+    const clampVerse = (v) => Math.min(maxVerse, Math.max(1, Math.trunc(Number(v) || ctxVerse)));
+    modal.body.querySelector('#sab-note-from')?.addEventListener('input', (ev) => {
+      newFromVerse = clampVerse(ev.target.value);
+    });
+    modal.body.querySelector('#sab-note-to')?.addEventListener('input', (ev) => {
+      newToVerse = clampVerse(ev.target.value);
+    });
+    modal.body.querySelector('#sab-note-date')?.addEventListener('input', (ev) => {
+      newDate = ev.target.value || newDate;
+    });
+    modal.body.querySelector('#sab-note-time')?.addEventListener('input', (ev) => {
+      newTime = ev.target.value || newTime;
+    });
     modal.body.querySelector('#sab-note-cancel')?.addEventListener('click', closeModal);
     modal.body.querySelector('#sab-note-create')?.addEventListener('click', async () => {
+      const fromVerse = Math.min(newFromVerse, newToVerse);
+      const toVerse = Math.max(newFromVerse, newToVerse);
+      const when = new Date(`${newDate}T${newTime || '00:00'}`);
       const saved = await createNoteWithVerse({
         title: newTitle,
         book: ctx.book || 1,
         chapter: ctx.chapter || 1,
-        verse: ctx.verse || 1,
-        refLabel: ctx.refLabel || '',
+        verse: fromVerse,
+        verseEnd: toVerse,
+        refLabel: formatReference(ctx.book || 1, ctx.chapter || 1, fromVerse),
         bibleLabel: ctx.sourceLabel || '',
         text: cleanText,
+        createdAt: Number.isNaN(when.getTime()) ? 0 : when.getTime(),
         keepOpen
       });
       closeModal();

@@ -609,7 +609,11 @@ export async function saveExegesisNote(input = {}) {
     body: String(input.body || '').trim(),
     tags: Array.from(new Set(tags)).slice(0, 20),
     anchors,
-    createdAt: (existing && existing.createdAt) || now,
+    // Data/hora da nota editaveis pelo Fabio (20/12/2026): quem chama
+    // pode passar createdAt; sem ele, vale o da nota existente ou agora.
+    createdAt: Number(input.createdAt) > 0
+      ? Number(input.createdAt)
+      : ((existing && existing.createdAt) || now),
     updatedAt: now
   };
 
