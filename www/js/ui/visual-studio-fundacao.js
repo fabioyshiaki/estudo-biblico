@@ -92,7 +92,7 @@ function ensureStyles() {
     .fd-btn { border:1px solid var(--accent,#2561a0); background:var(--accent,#2561a0); color:var(--accent-text,#fff);
       border-radius:999px; padding:9px 16px; font:inherit; font-weight:800; cursor:pointer; }
     .fd-btn.ghost { background:transparent; color:var(--accent,#2561a0); }
-    .fd-btn.small { padding:5px 11px; font-size:12.5px; }
+    .fd-btn.small { padding:5px 11px; font-size:12.5px; min-height:36px; }
     .fd-btn:disabled { opacity:.55; cursor:default; }
     .fd-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(255px,1fr)); gap:9px; }
     .fd-card { border:1px solid var(--border,rgba(0,0,0,.11)); border-left:4px solid var(--accent,#2561a0);
@@ -105,7 +105,7 @@ function ensureStyles() {
     .fd-track { height:5px; border-radius:999px; background:rgba(128,128,128,.18); overflow:hidden; }
     .fd-fill { height:100%; border-radius:999px; background:var(--accent,#2561a0); }
     .fd-chip { border:1px solid var(--border,rgba(0,0,0,.18)); background:transparent; color:inherit;
-      border-radius:999px; padding:4px 10px; font:inherit; font-size:12.5px; cursor:pointer; }
+      border-radius:999px; padding:4px 10px; font:inherit; font-size:12.5px; cursor:pointer; min-height:36px; }
     .fd-chip.is-active { background:var(--accent,#2561a0); border-color:var(--accent,#2561a0); color:var(--accent-text,#fff); font-weight:800; }
     .fd-group { border:1px solid var(--border,rgba(0,0,0,.11)); border-radius:10px;
       background:var(--bg-app,#f7f5f0); padding:0; }
@@ -649,7 +649,8 @@ export function renderGrafoTab(container, opts = {}) {
       <g transform="translate(${state.view.x} ${state.view.y}) scale(${state.view.k})">${lines}${circles}
       <circle cx="${cx}" cy="${cy}" r="26" fill="#b45309"/>
       <text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="12" font-weight="800" fill="#fff">${escapeHtml(refLabel(state.book, state.chapter, state.verse))}</text></g></svg>
-      <p class="fd-muted">Toque num nó para ver a evidência; nó de versículo recentra o grafo. Arraste para mover, pinça ou botões para zoom.</p>
+      <p class="fd-muted">Toque num nó para ver a evidência; nó de versículo recentra o grafo. Arraste para mover, pinça ou botões para zoom.
+      Nó forte: ligação registrada nas fontes. Nó claro: mesmo sentido, proximidade calculada pelo modelo local.${edges.length > shown.length ? ` O desenho mostra ${shown.length} de ${edges.length} ligações; todas estão nas listas abaixo.` : ''}</p>
       <div class="fd-row"><button type="button" class="fd-btn small ghost" data-fdg-zoom="in">Zoom +</button>
       <button type="button" class="fd-btn small ghost" data-fdg-zoom="out">Zoom −</button>
       <button type="button" class="fd-btn small ghost" data-fdg-zoom="reset">Recentrar vista</button>
@@ -664,7 +665,7 @@ export function renderGrafoTab(container, opts = {}) {
     const groups = GRAPH_SOURCES
       .map(([id, label]) => [id, label, edges.filter((e) => e.source === id)])
       .filter(([, , list]) => list.length);
-    const evidenceHtml = state.evidence ? `<article class="fd-card" style="border-left-color:var(--ev-inferencia,#b45309);">
+    const evidenceHtml = state.evidence ? `<article class="fd-card" style="border-left-color:var(--accent,#2561a0);">
       <div class="fd-card-head"><span class="fd-ref">${escapeHtml(state.evidence.label)}</span></div>
       <p class="fd-muted">Relação: <strong>${escapeHtml(state.evidence.rel)}</strong> · fonte: ${escapeHtml(GRAPH_SOURCES.find(([id]) => id === state.evidence.source)?.[1] || state.evidence.source)}</p>
       <p class="fd-snip">${escapeHtml(state.evidence.evidence)}</p>
@@ -674,7 +675,7 @@ export function renderGrafoTab(container, opts = {}) {
         <button type="button" class="fd-btn small ghost" data-fdg-remove="1">Remover esta ligação</button>
       </div></article>` : '';
     container.innerHTML = `<div class="fd-wrap">
-      <section class="vs-card"><div class="vs-card-head"><span class="vs-card-title">Grafo de Conhecimento</span></div>
+      <section class="vs-card">
         ${opts.docked ? '' : controlsHtml()}
         <p class="fd-muted" style="margin-top:8px;">Centro: <strong>${escapeHtml(formatReference(state.book, state.chapter, state.verse))}</strong>
         ${state.centerText ? (() => { const d = cmp.display(state.book, state.chapter, state.verse, state.centerText); return `— “${escapeHtml(d.text)}” (${escapeHtml(d.label)})`; })() : ''}</p>
