@@ -215,7 +215,7 @@ export function renderPrayersSongsTab(container, opts = {}) {
       ${opts.docked ? '' : `<section class="vs-card">${controlsHtml()}</section>`}
       <p class="ev-intro">Orações, discursos e cânticos da Bíblia com quem fala, ocasião
         e pontos principais — leia o trecho aqui na versão escolhida ou abra na Bíblia.</p>
-      <p class="ev-muted">Exibindo <strong>${shown.length}</strong> de ${filtered.length} registro(s)
+      <p class="ev-muted">Exibindo <strong>${shown.length}</strong> de ${filtered.length} ${filtered.length === 1 ? 'registro' : 'registros'}
         de ${PRAYERS_SPEECHES_SONGS.length} no catálogo.</p>
       ${filtered.length
         ? `<div class="ps-grid">${shown.map(entryCard).join('')}</div>`
@@ -225,7 +225,7 @@ export function renderPrayersSongsTab(container, opts = {}) {
         })}
       ${state.visible < filtered.length
         ? buildAutoLoadSentinelHtml({ id: 'ps-sentinel' })
-        : (filtered.length ? renderEndOfList(`Fim da lista — ${filtered.length} registro(s).`) : '')}
+        : (filtered.length ? renderEndOfList(`Fim da lista — ${filtered.length} ${filtered.length === 1 ? 'registro' : 'registros'}.`) : '')}
       ${renderSourceLicenseFooter([
         { label: 'Catálogo de orações, discursos e cânticos', license: 'curadoria do aplicativo, referências conferíveis na Bíblia' },
         { label: 'Texto da passagem', license: 'versão escolhida por você entre as Bíblias instaladas' }
