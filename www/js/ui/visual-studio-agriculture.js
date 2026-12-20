@@ -126,7 +126,7 @@ export function renderAgricultureTab(container, opts = {}) {
     return `<section class="ev-card" style="margin:10px 0 6px;">
       <div class="ev-card-head">
         <span class="ev-title">${esc(data.meses[state.month - 1])} na ${esc(reg.nome)}</span>
-        <span>ciclo geral</span>
+        <span></span>
       </div>
       <div class="ev-kv"><span>Chuva</span><span>${esc(data.chuvaLegenda[reg.chuva[state.month - 1]] || '')}</span></div>
       <div class="ev-kv"><span>Plantio</span><span>${cycle.plantio && cycle.plantio.length ? esc(cycle.plantio.join(', ')) : '—'}</span></div>
@@ -143,7 +143,7 @@ export function renderAgricultureTab(container, opts = {}) {
     return `<section class="ev-card" style="margin:10px 0 6px;border-left-color:#1e9e3a;">
       <div class="ev-card-head">
         <span class="ev-title">${esc(crop.nome)}</span>
-        <span>ciclo documentado</span>
+        <span></span>
       </div>
       <p class="ev-muted" style="margin:0;">${esc(crop.descricao)}</p>
       <div class="ev-kv"><span>Solo</span><span>${esc(crop.solo)}</span></div>
@@ -208,7 +208,7 @@ export function renderAgricultureTab(container, opts = {}) {
             <span>${m.festas.length ? esc(m.festas.join(', ')) : '—'}</span></div>`).join('')
         })}
       </div>
-      ${renderEndOfList()}
+      ${renderEndOfList(`Fim da lista — 12 meses e ${data.culturas.length} culturas.`)}
       ${renderSourceLicenseFooter([
         { label: 'ClimaAgricola.ebapp', license: 'base textual Lv 23/Dt 16/Dt 11:14 e calendário de Gezer; chuva em média moderna qualitativa (modelo)' },
         { label: 'Texto das passagens', license: 'versão de comparação escolhida por você' }
@@ -252,10 +252,7 @@ export function renderAgricultureTab(container, opts = {}) {
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">A roda do ano produtivo: chuvas iniciais e tardias, plantio, colheita, armazenamento e festas.</p>
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">A roda do ano produtivo: chuvas iniciais e tardias,
-          plantio, colheita, armazenamento e festas.
-          ciclos documentados ·
-          médias regionais.</p></details>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">O ciclo de plantio e colheita segue os textos (Lv 23, Dt 16, Dt 11:14) e o calendário de Gezer; o nível de chuva de cada mês é média climática moderna da região, em faixa qualitativa — não é medição antiga. A correspondência entre meses hebraicos e os nossos é aproximada, e as festas ligam esta tela à de Festas Bíblicas.</p></details>
       
       ${bodyHtml()}
       ${crossLinksHtml()}
