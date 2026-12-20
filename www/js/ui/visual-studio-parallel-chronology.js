@@ -66,7 +66,12 @@ function ensureStyles() {
     .pc-band { position:absolute; top:0; bottom:0; z-index:0;
       background:var(--accent-soft); border-left:2px solid var(--accent);
       border-right:2px solid var(--accent); box-sizing:border-box; }
-    .pc-bar { position:absolute; z-index:1; height:24px; min-width:6px;
+    /* min-height/min-width com !important: a regra global de alvo de
+       44px para botões dentro de ev-* estourava as barras do diagrama
+       (bolhas sobrepostas); a barra é faixa de gráfico, alvo é a
+       lista de faixas abaixo e o arrastar. */
+    .pc-bar { position:absolute; z-index:1; height:24px;
+      min-height:24px !important; min-width:6px !important;
       border-radius:999px; border:2px solid transparent; padding:0;
       cursor:pointer; font:inherit; box-sizing:border-box; }
     .pc-bar-label { position:absolute; top:50%; transform:translateY(-50%);
