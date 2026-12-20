@@ -23,7 +23,8 @@ import {
 } from '../core/auto-load-more.js';
 import { startTtsReading } from '../core/tts-service.js';
 import {
-  PLAN_KINDS, loadReadingPlans, saveReadingPlans, buildReadingPlan,
+  PLAN_KINDS, READING_PLAN_PRESETS, presetsForGroup,
+  loadReadingPlans, saveReadingPlans, buildReadingPlan,
   planProgress, currentPlanDay, recalculatePlanFromToday,
   toIsoDate, formatIsoDatePt
 } from '../formats/reading-plans-service.js';
@@ -69,15 +70,28 @@ function ensurePlanStyles() {
     .rp-progress-line { display:flex; align-items:center; gap:10px;
       flex-wrap:wrap; }
     .rp-progress-line .ev-bar-track { flex:1 1 160px; }
+    .rp-track-band { display:flex; align-items:center; gap:8px; margin:10px 0 2px;
+      font-size:12px; font-weight:800; letter-spacing:.04em; text-transform:uppercase;
+      color:var(--accent); }
+    .rp-track-band::after { content:''; flex:1 1 auto; height:1px;
+      background:var(--border); }
+    .rp-plan-chip { text-align:left; white-space:normal; line-height:1.3; }
+    .rp-compact-row { display:flex; align-items:center; gap:10px; min-height:44px;
+      padding:6px 2px; border-bottom:1px solid var(--border); box-sizing:border-box; }
+    .rp-compact-row:last-child { border-bottom:0; }
   `;
   document.head.appendChild(st);
 }
 
 const KIND_HINT = {
   canonico: 'Bíblia inteira, só AT ou só NT, na ordem dos livros.',
+  diario: 'Vários percursos ao mesmo tempo, um pouco de cada por dia.',
+  classicos: "Planos conhecidos — M'Cheyne, Horner, 5x5x5, 52 semanas — e temáticos.",
   cronologico: 'Capítulos na ordem dos eventos (módulo EventosTheographic).',
   'por-livro': 'Livros que você escolher, no seu ritmo de capítulos por dia.',
-  sabedoria: 'Salmos e Provérbios entrelaçados, um pouco de cada por dia.'
+  sabedoria: 'Salmos e Provérbios entrelaçados, um pouco de cada por dia.',
+  personalizado: 'Você monta os percursos e quantas vezes cada um se repete.',
+  importado: 'Cole um plano em texto, uma linha por dia, e ele vira plano aqui.'
 };
 
 export function renderReadingPlansTab(container, opts = {}) {
@@ -97,12 +111,28 @@ export function renderReadingPlansTab(container, opts = {}) {
     visibleDays: PAGE_SIZE,
     confirmDeleteId: '',
     formOpen: false,
+    compactDays: false,
+    compactToday: false,
+    tapAction: 'abrir',
+    browseDayN: 0,
+    confirmClearId: '',
+    extraBook: 40,
+    extraChapter: 1,
     form: {
       kind: 'canonico',
       scope: 'nt',
       days: 90,
       wisdomDays: 30,
       chronoDays: 365,
+      preset: 'diario-4',
+      presetDays: 365,
+      repeatAt: 1,
+      repeatGospels: 1,
+      repeatPsalms: 1,
+      repeatProverbs: 1,
+      repeatNt: 1,
+      rhythmDays: 365,
+      importText: '',
       books: new Set(),
       chaptersPerDay: 2,
       startDate: toIsoDate(),
@@ -147,6 +177,19 @@ export function renderReadingPlansTab(container, opts = {}) {
       </div>
       <button type="button" class="ev-chip" data-rp-refresh="1"
         title="Reler os planos salvos">${renderUiIcon('refresh', { size: 14 })} Atualizar</button>
+    </div>
+    <div class="ev-row" style="align-items:end;">
+      <label class="ev-field" style="flex:1 1 180px;"><span>Ao tocar numa leitura</span>
+        <select class="ev-select" data-rp-tap-action aria-label="Ação ao tocar numa leitura">
+          <option value="abrir"${state.tapAction === 'abrir' ? ' selected' : ''}>Abrir na Bíblia</option>
+          <option value="marcar"${state.tapAction === 'marcar' ? ' selected' : ''}>Marcar como lida</option>
+          <option value="ouvir"${state.tapAction === 'ouvir' ? ' selected' : ''}>Ouvir o capítulo</option>
+        </select>
+      </label>
+      <button type="button" class="ev-chip${state.compactDays ? ' is-active' : ''}"
+        data-rp-compact-days="1" aria-pressed="${state.compactDays}">Visão compacta dos dias</button>
+      <button type="button" class="ev-chip${state.compactToday ? ' is-active' : ''}"
+        data-rp-compact-today="1" aria-pressed="${state.compactToday}">Leitura de hoje compacta</button>
     </div>`;
   }
 
@@ -160,6 +203,18 @@ export function renderReadingPlansTab(container, opts = {}) {
       render();
     });
     bindComparisonBibleSelect(root, CMP_SCOPE, () => render());
+    root.querySelector('[data-rp-tap-action]')?.addEventListener('change', (ev) => {
+      state.tapAction = ev.target.value;
+      render();
+    });
+    root.querySelector('[data-rp-compact-days]')?.addEventListener('click', () => {
+      state.compactDays = !state.compactDays;
+      render();
+    });
+    root.querySelector('[data-rp-compact-today]')?.addEventListener('click', () => {
+      state.compactToday = !state.compactToday;
+      render();
+    });
     root.querySelector('[data-rp-refresh]')?.addEventListener('click', () => {
       const fresh = loadReadingPlans();
       state.plans = fresh.plans;
@@ -185,15 +240,56 @@ export function renderReadingPlansTab(container, opts = {}) {
     </div>`;
   }
 
+  function activePlansHtml() {
+    if (state.plans.length < 2) return '';
+    const chips = state.plans.map((p) => {
+      const prog = planProgress(p);
+      return `<button type="button"
+        class="ev-chip rp-plan-chip${p.id === state.activeId ? ' is-active' : ''}"
+        data-rp-open-plan="${esc(p.id)}" aria-pressed="${p.id === state.activeId}">
+        ${esc(p.title)} · ${prog.percent}%</button>`;
+    }).join('');
+    return `<section class="ev-card">
+      <div class="ev-card-head"><span class="ev-cat">Planos ativos (${state.plans.length})</span></div>
+      <div class="ev-row">${chips}</div>
+      <p class="ev-muted" style="margin:0;">Vários planos podem ficar ativos ao mesmo
+        tempo; toque num deles para abrir.</p>
+    </section>`;
+  }
+
+  function behindDays(plan) {
+    const todayIso = toIsoDate();
+    return plan.days.filter((d) => d.date && d.date < todayIso
+      && d.items.some((it) => !it.done)).length;
+  }
+
+  function itemsByTrackHtml(plan, day) {
+    let lastTrack = null;
+    return day.items.map((item, idx) => {
+      const band = item.track && item.track !== lastTrack
+        ? `<div class="rp-track-band">${esc(item.extra ? 'Leitura adicional' : item.track)}</div>`
+        : (item.extra && lastTrack !== 'Leitura adicional'
+          ? '<div class="rp-track-band">Leitura adicional</div>' : '');
+      lastTrack = item.extra ? 'Leitura adicional' : (item.track || lastTrack);
+      return band + itemRowHtml(plan, day, item, idx);
+    }).join('');
+  }
+
   function todayCardHtml(plan) {
     const todayIso = toIsoDate();
-    const { day, relation } = currentPlanDay(plan, todayIso);
+    const current = currentPlanDay(plan, todayIso);
+    const browsed = state.browseDayN
+      ? plan.days.find((d) => d.n === state.browseDayN) : null;
+    const day = browsed || current.day;
+    const relation = browsed && browsed.n !== (current.day && current.day.n)
+      ? 'navegando' : current.relation;
     if (!day) return '';
     const progress = planProgress(plan);
     const headings = {
       hoje: 'Leitura de Hoje',
       inicio: 'Primeira leitura do plano',
       proximo: 'Próxima leitura',
+      navegando: 'Navegando pelos dias',
       concluido: 'Plano concluído'
     };
     const sub = relation === 'concluido'
@@ -207,7 +303,34 @@ export function renderReadingPlansTab(container, opts = {}) {
         <span class="ev-cat">${esc(headings[relation])}</span>
       </div>
       <div class="ev-title">${esc(sub)}</div>
-      <div>${day.items.map((item, idx) => itemRowHtml(plan, day, item, idx)).join('')}</div>
+      ${state.compactToday
+        ? `<p class="ev-muted" style="margin:0;">${day.items
+          .map((it) => esc(formatReference(it.book, it.chapter))).join(' · ')}
+          — ${day.items.filter((it) => it.done).length} de ${day.items.length}
+          ${day.items.length === 1 ? 'capítulo lido' : 'capítulos lidos'}.</p>`
+        : `<div>${itemsByTrackHtml(plan, day)}</div>`}
+      <div class="ev-row" style="align-items:center;">
+        <button type="button" class="ev-chip" data-rp-browse-prev="1"
+          ${day.n <= 1 ? 'disabled' : ''}>‹ Dia anterior</button>
+        <span class="ev-muted">Dia ${day.n} de ${progress.totalDays}</span>
+        <button type="button" class="ev-chip" data-rp-browse-next="1"
+          ${day.n >= progress.totalDays ? 'disabled' : ''}>Próximo dia ›</button>
+        ${browsed ? '<button type="button" class="ev-chip" data-rp-browse-today="1">Voltar ao dia atual</button>' : ''}
+      </div>
+      <div class="ev-row" style="align-items:end;">
+        <label class="ev-field" style="flex:2 1 180px;"><span>Leitura adicional neste dia</span>
+          <select class="ev-select" data-rp-extra-book aria-label="Livro da leitura adicional">
+            ${CANON_BOOKS.filter((b) => b.id <= 66).map((b) => (
+              `<option value="${b.id}"${b.id === state.extraBook ? ' selected' : ''}>${esc(b.name)}</option>`
+            )).join('')}
+          </select>
+        </label>
+        <label class="ev-field" style="flex:1 1 90px;"><span>Capítulo</span>
+          <input class="ev-input" type="number" min="1" max="150" step="1"
+            data-rp-extra-chapter value="${state.extraChapter}" inputmode="numeric">
+        </label>
+        <button type="button" class="ev-btn ghost small" data-rp-extra-add="1">Adicionar leitura</button>
+      </div>
       <div class="ev-row">
         <button type="button" class="ev-btn small" data-rp-open-bible="1">
           Abrir na Bíblia${firstOpen ? ` (${esc(formatReference(firstOpen.book, firstOpen.chapter))})` : ''}
@@ -245,14 +368,29 @@ export function renderReadingPlansTab(container, opts = {}) {
         início em ${esc(formatIsoDatePt(plan.startDate))}
         ${endDate ? `· último dia em ${esc(formatIsoDatePt(endDate))}` : ''}.
       </p>
+      ${behindDays(plan) ? `<p class="ev-muted" style="margin:0;">${behindDays(plan)}
+        ${behindDays(plan) === 1 ? 'dia ficou' : 'dias ficaram'} para trás no calendário —
+        sem cobrança: ressincronize quando quiser.</p>` : ''}
       ${plan.note ? `<p class="ev-note" style="margin:0;">${esc(plan.note)}</p>` : ''}
       <div class="ev-row">
         <button type="button" class="ev-btn ghost small" data-rp-recalc="1"
-          ${p.finished ? 'disabled' : ''}>Recalcular a partir de hoje</button>
+          ${p.finished ? 'disabled' : ''}>Ressincronizar a partir de hoje</button>
+        <button type="button" class="ev-btn ghost small" data-rp-clear="1"
+          ${p.doneChapters ? '' : 'disabled'}>Limpar leituras marcadas</button>
         <button type="button" class="ev-btn ghost small" data-rp-delete="1">Excluir plano</button>
       </div>
-      <p class="ev-muted" style="margin:0;">Recalcular redistribui os capítulos que
-        faltam pelos dias restantes começando hoje. Dia não lido não vira atraso:
+      ${state.confirmClearId === plan.id ? `
+        <div class="ev-status is-error" role="alert">
+          <div class="ev-status-title">Limpar as marcações de “${esc(plan.title)}”?</div>
+          <div class="ev-status-msg">Todos os capítulos marcados como lidos neste plano
+            voltam a ficar sem marca. O plano e as datas continuam.</div>
+          <div class="ev-row">
+            <button type="button" class="ev-btn small" data-rp-clear-confirm="1">Limpar marcações</button>
+            <button type="button" class="ev-btn ghost small" data-rp-clear-cancel="1">Manter marcações</button>
+          </div>
+        </div>` : ''}
+      <p class="ev-muted" style="margin:0;">Ressincronizar redistribui os capítulos que
+        faltam pelos dias restantes começando hoje. Dia não lido não vira cobrança:
         o plano se ajusta à sua vida.</p>
       ${state.confirmDeleteId === plan.id ? `
         <div class="ev-status is-error" role="alert">
@@ -289,11 +427,29 @@ export function renderReadingPlansTab(container, opts = {}) {
     </article>`;
   }
 
+  function compactDayRowHtml(plan, day) {
+    const todayIso = toIsoDate();
+    const done = day.items.every((it) => it.done);
+    const refs = day.items
+      .map((it) => esc(formatReference(it.book, it.chapter))).join(' · ');
+    return `<div class="rp-compact-row">
+      <input type="checkbox" data-rp-day-check="${day.n}" ${done ? 'checked' : ''}
+        aria-label="Marcar o Dia ${day.n} como lido"
+        style="width:22px;height:22px;accent-color:var(--accent);flex:0 0 auto;cursor:pointer;">
+      <span style="flex:1 1 auto;min-width:0;font-size:14px;${done ? 'color:var(--text-muted);text-decoration:line-through;' : ''}">
+        <strong>Dia ${day.n}${day.date === todayIso ? ' · hoje' : ''}</strong>
+        <span class="ev-muted"> ${esc(formatIsoDatePt(day.date))}</span><br>${refs}</span>
+      <button type="button" class="ev-chip" data-rp-browse-day="${day.n}">Abrir dia</button>
+    </div>`;
+  }
+
   function daysListHtml(plan) {
     const shown = plan.days.slice(0, state.visibleDays);
     return `<section>
       <div class="ev-cat" style="margin-bottom:6px;">Todos os dias do plano</div>
-      <div class="ev-grid">${shown.map((day) => dayCardHtml(plan, day)).join('')}</div>
+      ${state.compactDays
+        ? `<section class="ev-card">${shown.map((day) => compactDayRowHtml(plan, day)).join('')}</section>`
+        : `<div class="ev-grid">${shown.map((day) => dayCardHtml(plan, day)).join('')}</div>`}
       ${state.visibleDays < plan.days.length
         ? buildAutoLoadSentinelHtml({ id: 'rp-sentinel' })
         : renderEndOfList(`Fim da lista — ${plan.days.length} ${plan.days.length === 1 ? 'dia' : 'dias'}.`)}
@@ -323,6 +479,60 @@ export function renderReadingPlansTab(container, opts = {}) {
         <div class="ev-field"><span>Duração</span>
           ${chipsHtml('days', [[30, '30 dias'], [90, '90 dias'], [180, '180 dias'], [365, '365 dias']], f.days)}
         </div>`;
+    } else if (f.kind === 'diario' || f.kind === 'classicos') {
+      const presets = presetsForGroup(f.kind);
+      const current = presets.find((preset) => preset.id === f.preset)
+        || presets[0];
+      const fixed = ['weekdays', 'days25', 'weekday-genres'].includes(current.mode);
+      specific = `
+        <label class="ev-field"><span>Plano</span>
+          <select class="ev-select" data-rp-form-preset aria-label="Plano escolhido">
+            ${presets.map((preset) => `<option value="${esc(preset.id)}"${preset.id === current.id ? ' selected' : ''}>${esc(preset.label)}</option>`).join('')}
+          </select>
+        </label>
+        <p class="ev-muted" style="margin:0;">${esc(current.desc)}</p>
+        <p class="ev-muted" style="margin:0;">Percursos: ${current.tracks
+          .map((t) => `${esc(t.label)}${t.repeats > 1 ? ` (${t.repeats} vezes)` : ''}`)
+          .join(' · ')}</p>
+        ${fixed
+          ? `<p class="ev-muted" style="margin:0;">Duração própria deste plano: ${current.days} dias de leitura.</p>`
+          : `<label class="ev-field"><span>Dias do plano</span>
+              <input class="ev-input" type="number" min="7" max="3650" step="1"
+                data-rp-form-preset-days value="${f.presetDays}" inputmode="numeric">
+            </label>`}`;
+    } else if (f.kind === 'personalizado') {
+      const repeatField = (attr, label, value) => `
+        <label class="ev-field" style="flex:1 1 150px;"><span>${label}</span>
+          <select class="ev-select" data-rp-form-${attr} aria-label="${label}">
+            ${[0, 1, 2, 3].map((n) => `<option value="${n}"${n === value ? ' selected' : ''}>${n === 0 ? 'Não ler' : n === 1 ? '1 vez' : `${n} vezes`}</option>`).join('')}
+          </select>
+        </label>`;
+      specific = `
+        <div class="ev-row" style="align-items:end;">
+          ${repeatField('repeat-at', 'Antigo Testamento', f.repeatAt)}
+          ${repeatField('repeat-gospels', 'Evangelhos', f.repeatGospels)}
+          ${repeatField('repeat-psalms', 'Salmos', f.repeatPsalms)}
+          ${repeatField('repeat-proverbs', 'Provérbios', f.repeatProverbs)}
+          ${repeatField('repeat-nt', 'Atos a Apocalipse', f.repeatNt)}
+        </div>
+        <label class="ev-field"><span>Dias do plano</span>
+          <input class="ev-input" type="number" min="7" max="3650" step="1"
+            data-rp-form-rhythm-days value="${f.rhythmDays}" inputmode="numeric">
+        </label>
+        <p class="ev-muted" style="margin:0;">Cada percurso anda em paralelo, um pouco
+          por dia, repetindo quantas vezes você escolher.</p>`;
+    } else if (f.kind === 'importado') {
+      specific = `
+        <label class="ev-field"><span>Texto do plano (uma linha por dia)</span>
+          <textarea class="ev-input" rows="8" data-rp-form-import
+            placeholder="Dia 1: Gênesis 1-3; Salmos 1&#10;Dia 2: Gênesis 4-7; Mateus 1">${esc(f.importText)}</textarea>
+        </label>
+        <div class="ev-row">
+          <button type="button" class="ev-btn ghost small" data-rp-paste="1">
+            Pegar o texto da área de transferência</button>
+        </div>
+        <p class="ev-muted" style="margin:0;">Aceita referências em português ou inglês
+          (Gen 1-3, Gn 1, Salmos 1). Linhas sem referência são ignoradas e contadas no plano.</p>`;
     } else if (f.kind === 'cronologico') {
       specific = `
         <div class="ev-field"><span>Duração</span>
@@ -385,7 +595,7 @@ export function renderReadingPlansTab(container, opts = {}) {
     return renderCollapsibleGroup({
       id: 'rp-create-group',
       title: 'Criar novo plano',
-      summary: 'Canônico · Cronológico · Por Livro · Sabedoria & Salmos',
+      summary: 'Percursos diários · Clássicos · Cronológico · Meu ritmo · Importar',
       bodyHtml: formFieldsHtml(),
       open: state.formOpen
     });
@@ -419,12 +629,13 @@ export function renderReadingPlansTab(container, opts = {}) {
       parts.push(renderStatusBox({
         kind: 'empty', title: 'Nenhum plano de leitura ainda',
         message: 'Crie o primeiro plano em “Criar novo plano” abaixo: '
-          + 'Bíblia inteira, Antigo ou Novo Testamento em 30 a 365 dias; ordem cronológica '
-          + 'pelos eventos; livros escolhidos no seu ritmo; ou Salmos e '
-          + 'Provérbios entrelaçados. O plano fica salvo neste aparelho '
-          + 'e entra no backup consolidado.'
+          + 'percursos diários em paralelo, planos clássicos, ordem cronológica '
+          + 'pelos eventos, livros no seu ritmo ou um plano importado por texto. '
+          + 'Vários planos podem ficar ativos ao mesmo tempo. O plano fica salvo '
+          + 'neste aparelho e entra no backup consolidado.'
       }));
     } else {
+      parts.push(activePlansHtml());
       parts.push(todayCardHtml(plan));
       parts.push(progressHtml(plan));
       parts.push(daysListHtml(plan));
@@ -446,7 +657,7 @@ export function renderReadingPlansTab(container, opts = {}) {
         <p class="ev-intro">Planos flexíveis, sem cobrança: marque os capítulos do dia, ouça a leitura na versão escolhida e, quando a rotina apertar, recalcule a partir de hoje.</p>
         <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">O plano vive só nesta tela,
           salvo neste aparelho e no backup consolidado. Dia não lido não vira atraso:
-          recalcular redistribui os capítulos que faltam a partir de hoje.</p></details>
+          ressincronizar redistribui os capítulos que faltam a partir de hoje.</p></details>
       
       ${bodyHtml()}
     </div>`;
@@ -486,7 +697,9 @@ export function renderReadingPlansTab(container, opts = {}) {
   }
 
   async function listenToday(plan) {
-    const { day } = currentPlanDay(plan, toIsoDate());
+    const day = (state.browseDayN
+      ? plan.days.find((d) => d.n === state.browseDayN) : null)
+      || currentPlanDay(plan, toIsoDate()).day;
     if (!day || state.busy) return;
     const path = getSelectedComparisonBiblePath(CMP_SCOPE);
     if (!path) {
@@ -541,11 +754,48 @@ export function renderReadingPlansTab(container, opts = {}) {
     }
   }
 
+  async function listenChapter(plan, ref) {
+    if (state.busy) return;
+    const path = getSelectedComparisonBiblePath(CMP_SCOPE);
+    if (!path) {
+      state.notice = 'Nenhuma Bíblia instalada para ouvir. Escolha a versão '
+        + 'em “Versão para ouvir”.';
+      render();
+      return;
+    }
+    state.busy = true;
+    state.busyLabel = 'Preparando o capítulo…';
+    render();
+    try {
+      const verses = await readChapterPlainVerses(path, ref.book, ref.chapter);
+      const text = [...verses.entries()].sort((a, b) => a[0] - b[0])
+        .map(([, t]) => t).join(' ');
+      if (!text) {
+        state.notice = 'A versão escolhida não trouxe o texto deste capítulo.';
+        return;
+      }
+      await startTtsReading({
+        title: `${plan.title} — ${formatReference(ref.book, ref.chapter)}`,
+        segments: [{
+          text: `${getBookName(ref.book)}, capítulo ${ref.chapter}. ${text}`,
+          anchor: { book: ref.book, chapter: ref.chapter, verse: 1 }
+        }]
+      });
+    } catch (err) {
+      state.notice = 'Não foi possível preparar o capítulo agora.';
+    } finally {
+      state.busy = false;
+      state.busyLabel = '';
+      render();
+    }
+  }
+
   async function createPlan() {
     if (state.busy) return;
     const f = state.form;
     state.busy = true;
-    state.busyLabel = f.kind === 'cronologico'
+    state.browseDayN = 0;
+      state.busyLabel = f.kind === 'cronologico'
       ? 'Ordenando os capítulos pelos eventos…'
       : 'Criando plano…';
     state.notice = '';
@@ -555,12 +805,20 @@ export function renderReadingPlansTab(container, opts = {}) {
         kind: f.kind,
         scope: f.scope,
         days: f.days,
-        chronoDays: f.chronoDays,
-        wisdomDays: f.wisdomDays,
+        preset: f.preset,
+        repeatAt: f.repeatAt,
+        repeatGospels: f.repeatGospels,
+        repeatPsalms: f.repeatPsalms,
+        repeatProverbs: f.repeatProverbs,
+        repeatNt: f.repeatNt,
+        importText: f.importText,
         books: [...f.books],
         chaptersPerDay: f.chaptersPerDay,
         startDate: f.startDate,
         title: f.title,
+        ...((f.kind === 'diario' || f.kind === 'classicos')
+          ? { days: f.presetDays } : {}),
+        ...(f.kind === 'personalizado' ? { days: f.rhythmDays } : {}),
         ...(f.kind === 'cronologico' ? { days: f.chronoDays } : {}),
         ...(f.kind === 'sabedoria' ? { days: f.wisdomDays } : {})
       });
@@ -591,7 +849,84 @@ export function renderReadingPlansTab(container, opts = {}) {
       group.addEventListener('toggle', () => { state.formOpen = group.open; });
     }
 
+    root.querySelectorAll('[data-rp-open-plan]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.activeId = btn.getAttribute('data-rp-open-plan');
+        state.visibleDays = PAGE_SIZE;
+        state.browseDayN = 0;
+        state.confirmDeleteId = '';
+        state.confirmClearId = '';
+        persist();
+        render();
+      });
+    });
+
     if (plan) {
+      const shownDay = () => (state.browseDayN
+        ? plan.days.find((d) => d.n === state.browseDayN)
+        : currentPlanDay(plan, toIsoDate()).day);
+      root.querySelector('[data-rp-browse-prev]')?.addEventListener('click', () => {
+        const day = shownDay();
+        if (day && day.n > 1) { state.browseDayN = day.n - 1; render(); }
+      });
+      root.querySelector('[data-rp-browse-next]')?.addEventListener('click', () => {
+        const day = shownDay();
+        if (day && day.n < plan.days.length) {
+          state.browseDayN = day.n + 1; render();
+        }
+      });
+      root.querySelector('[data-rp-browse-today]')?.addEventListener('click', () => {
+        state.browseDayN = 0;
+        render();
+      });
+      root.querySelectorAll('[data-rp-browse-day]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.browseDayN = Number(btn.getAttribute('data-rp-browse-day')) || 0;
+          render();
+        });
+      });
+      root.querySelector('[data-rp-extra-book]')?.addEventListener('change', (ev) => {
+        state.extraBook = Number(ev.target.value) || 40;
+      });
+      root.querySelector('[data-rp-extra-chapter]')?.addEventListener('change', (ev) => {
+        state.extraChapter = Math.max(1, Math.floor(Number(ev.target.value) || 1));
+      });
+      root.querySelector('[data-rp-extra-add]')?.addEventListener('click', () => {
+        const day = shownDay();
+        if (!day) return;
+        const book = CANON_BOOKS.find((b) => b.id === state.extraBook);
+        const chapter = Math.min(book ? book.chapters : 1, state.extraChapter);
+        const next = {
+          ...plan,
+          days: plan.days.map((d) => (d.n === day.n
+            ? { ...d, items: [...d.items,
+              { book: state.extraBook, chapter, done: false, extra: true }] }
+            : d))
+        };
+        replacePlan(next);
+        state.notice = `Leitura adicional ${formatReference(state.extraBook, chapter)} `
+          + `acrescentada ao Dia ${day.n}.`;
+        render();
+      });
+      root.querySelector('[data-rp-clear]')?.addEventListener('click', () => {
+        state.confirmClearId = plan.id;
+        render();
+      });
+      root.querySelector('[data-rp-clear-cancel]')?.addEventListener('click', () => {
+        state.confirmClearId = '';
+        render();
+      });
+      root.querySelector('[data-rp-clear-confirm]')?.addEventListener('click', () => {
+        replacePlan({
+          ...plan,
+          days: plan.days.map((d) => ({
+            ...d, items: d.items.map((it) => ({ ...it, done: false }))
+          }))
+        });
+        state.confirmClearId = '';
+        state.notice = `Marcações de “${plan.title}” limpas.`;
+        render();
+      });
       root.querySelectorAll('[data-rp-check]').forEach((box) => {
         box.addEventListener('change', () => {
           const [dayN, idx] = String(box.getAttribute('data-rp-check'))
@@ -605,7 +940,7 @@ export function renderReadingPlansTab(container, opts = {}) {
         });
       });
       root.querySelector('[data-rp-open-bible]')?.addEventListener('click', () => {
-        const { day } = currentPlanDay(plan, toIsoDate());
+        const day = shownDay();
         const item = day && (day.items.find((it) => !it.done) || day.items[0]);
         if (item && typeof opts.onNavigateVerse === 'function') {
           opts.onNavigateVerse({ book: item.book, chapter: item.chapter, verse: 1 });
@@ -615,14 +950,15 @@ export function renderReadingPlansTab(container, opts = {}) {
         listenToday(plan);
       });
       root.querySelector('[data-rp-day-done]')?.addEventListener('click', () => {
-        const { day } = currentPlanDay(plan, toIsoDate());
+        const day = shownDay();
         if (day) toggleDay(plan, day.n, true);
       });
       root.querySelector('[data-rp-recalc]')?.addEventListener('click', () => {
         const next = recalculatePlanFromToday(plan, toIsoDate());
         replacePlan(next);
         state.visibleDays = PAGE_SIZE;
-        state.notice = 'Plano recalculado a partir de hoje: os capítulos que '
+        state.browseDayN = 0;
+        state.notice = 'Plano ressincronizado a partir de hoje: os capítulos que '
           + 'faltam foram redistribuídos pelos dias restantes.';
         render();
       });
@@ -645,6 +981,19 @@ export function renderReadingPlansTab(container, opts = {}) {
         render();
       });
       bindPassagePills(root, (ref) => {
+        if (state.tapAction === 'marcar') {
+          const day = shownDay();
+          const idx = day ? day.items.findIndex(
+            (it) => it.book === ref.book && it.chapter === ref.chapter) : -1;
+          if (day && idx >= 0) {
+            toggleItem(plan, day.n, idx, !day.items[idx].done);
+            return;
+          }
+        }
+        if (state.tapAction === 'ouvir') {
+          listenChapter(plan, ref);
+          return;
+        }
         if (typeof opts.onNavigateVerse === 'function') opts.onNavigateVerse(ref);
       });
       const sentinel = root.querySelector('#rp-sentinel');
@@ -662,6 +1011,11 @@ export function renderReadingPlansTab(container, opts = {}) {
     root.querySelectorAll('[data-rp-form-kind]').forEach((btn) => {
       btn.addEventListener('click', () => {
         f.kind = btn.getAttribute('data-rp-form-kind');
+        const presets = presetsForGroup(f.kind);
+        if (presets.length && !presets.some((preset) => preset.id === f.preset)) {
+          f.preset = presets[0].id;
+          f.presetDays = presets[0].days;
+        }
         rerenderForm();
       });
     });
@@ -696,6 +1050,45 @@ export function renderReadingPlansTab(container, opts = {}) {
         else f.books.add(id);
         rerenderForm();
       });
+    });
+    root.querySelector('[data-rp-form-preset]')?.addEventListener('change', (ev) => {
+      f.preset = ev.target.value;
+      const preset = READING_PLAN_PRESETS.find((preset) => preset.id === f.preset);
+      if (preset) f.presetDays = preset.days;
+      rerenderForm();
+    });
+    root.querySelector('[data-rp-form-preset-days]')?.addEventListener('change', (ev) => {
+      f.presetDays = Math.max(7, Math.min(3650,
+        Math.floor(Number(ev.target.value) || 365)));
+    });
+    root.querySelector('[data-rp-form-rhythm-days]')?.addEventListener('change', (ev) => {
+      f.rhythmDays = Math.max(7, Math.min(3650,
+        Math.floor(Number(ev.target.value) || 365)));
+    });
+    [['repeat-at', 'repeatAt'], ['repeat-gospels', 'repeatGospels'],
+      ['repeat-psalms', 'repeatPsalms'], ['repeat-proverbs', 'repeatProverbs'],
+      ['repeat-nt', 'repeatNt']].forEach(([attr, key]) => {
+      root.querySelector(`[data-rp-form-${attr}]`)?.addEventListener('change', (ev) => {
+        f[key] = Number(ev.target.value) || 0;
+      });
+    });
+    root.querySelector('[data-rp-form-import]')?.addEventListener('input', (ev) => {
+      f.importText = ev.target.value;
+    });
+    root.querySelector('[data-rp-paste]')?.addEventListener('click', async () => {
+      try {
+        const text = await navigator.clipboard.readText();
+        if (text) {
+          f.importText = text;
+          state.notice = 'Texto colado da área de transferência. Confira e toque em Criar plano.';
+        } else {
+          state.notice = 'A área de transferência está vazia. Cole o texto no campo acima.';
+        }
+      } catch (err) {
+        state.notice = 'Não foi possível ler a área de transferência aqui. '
+          + 'Toque no campo de texto e cole manualmente.';
+      }
+      rerenderForm();
     });
     root.querySelector('[data-rp-form-perday]')?.addEventListener('change', (ev) => {
       f.chaptersPerDay = Math.max(1, Math.min(50,
