@@ -30,7 +30,7 @@ function ensurePonto5Styles() {
   style.textContent = `
     .p5-muted { color: var(--text-muted, #626d7a); font-size: 12.5px; line-height: 1.5; }
     .p5-search {
-      width: 100%; box-sizing: border-box; padding: 9px 12px; border-radius: 999px;
+      width: 100%; box-sizing: border-box; padding: 9px 12px; border-radius: 999px; min-height: 44px;
       border: 1px solid var(--border, rgba(0,0,0,.18)); background: var(--bg-app, #f7f5f0);
       color: var(--text-main, #1f242b); font-size: 13.5px; font-family: inherit;
     }
@@ -43,7 +43,7 @@ function ensurePonto5Styles() {
     .p5-row:first-of-type { border-top: 0; }
     .p5-row-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
     .p5-row-name { font-weight: 800; font-size: 13.5px; overflow-wrap: anywhere; }
-    .p5-row-meta { font-size: 11.5px; color: var(--text-muted, #626d7a); white-space: nowrap; }
+    .p5-row-meta { font-size: 12px; color: var(--text-muted, #626d7a); white-space: nowrap; }
     .p5-row-sub { font-size: 12.5px; color: var(--text-muted, #626d7a); line-height: 1.45; overflow-wrap: anywhere; }
     .p5-chip {
       display: inline-block; margin: 2px; padding: 3px 9px; border-radius: 999px;
@@ -59,7 +59,7 @@ function ensurePonto5Styles() {
     .p5-texto p { margin: 0 0 10px; }
     .p5-texto h3 { font-size: 14.5px; margin: 14px 0 6px; }
     .p5-texto ul, .p5-texto ol { margin: 0 0 10px; padding-left: 20px; }
-    .p5-credit { font-size: 11.5px; color: var(--text-muted, #626d7a); line-height: 1.55; }
+    .p5-credit { font-size: 12px; color: var(--text-muted, #626d7a); line-height: 1.55; }
     .p5-arc { font-style: italic; font-size: 13.5px; line-height: 1.6; }
   `;
   document.head.appendChild(style);
@@ -363,7 +363,7 @@ export function renderMandamentosTab(container, opts = {}) {
             <div>${descricao}</div>
             <div class="vs-seg-row" style="margin-top:4px;">
               <button type="button" class="vs-q-badge" data-p5-pol="${state.polaridade === pol ? 'all' : pol}"
-                style="background:var(--bg-surface);border:1px solid ${cor};color:${cor};cursor:pointer;font-family:inherit;">${state.polaridade === pol ? 'Ver todos' : rotulo}</button>
+                style="background:var(--bg-surface);border:1px solid ${cor};color:${cor};cursor:pointer;font-family:inherit;min-height:36px;padding:6px 12px;">${state.polaridade === pol ? 'Ver todos' : rotulo}</button>
             </div>
           </div>`;
       return `
@@ -374,7 +374,7 @@ export function renderMandamentosTab(container, opts = {}) {
         })}
         <section class="vs-card">
           <div class="vs-card-head">
-            <span class="vs-card-title">Os 613 Mandamentos</span>
+            <span class="vs-card-title">Filtrar por tipo</span>
             <span style="color:var(--text-muted);">toque num painel para filtrar</span>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:stretch;justify-content:center;">
@@ -384,7 +384,7 @@ export function renderMandamentosTab(container, opts = {}) {
         </section>
         <section class="vs-card">
           <div class="vs-card-head">
-            <span class="vs-card-title">Os 613 Mandamentos — ${formatIntBr(list.length)} encontrado(s)</span>
+            <span class="vs-card-title">${formatIntBr(list.length)} ${list.length === 1 ? 'mandamento encontrado' : 'mandamentos encontrados'}</span>
             <span style="color:var(--text-muted);">toque na referência para abrir na Bíblia</span>
           </div>
           <div class="p5-muted">Enumeração tradicional (${formatIntBr(totalPos)} positivos e ${formatIntBr(totalNeg)} negativos), conceitos em português e texto exato da ARC na referência citada.</div>
