@@ -40,7 +40,7 @@ function ensureStyles() {
   style.id = 'vs-mar-morto-styles';
   style.textContent = `
     .mm-muted { color: var(--text-muted, #626d7a); font-size: 12.5px; line-height: 1.5; }
-    .mm-search { width: 100%; box-sizing: border-box; padding: 9px 12px; border-radius: 999px;
+    .mm-search { width: 100%; box-sizing: border-box; min-height: 44px; padding: 9px 12px; border-radius: 999px;
       border: 1px solid var(--border, rgba(0,0,0,.18)); background: var(--bg-app, #f7f5f0);
       color: var(--text-main, #1f242b); font-size: 13.5px; font-family: inherit; }
     .mm-rtl { direction: rtl; text-align: right; font-size: 16.5px; line-height: 1.85;
@@ -48,9 +48,17 @@ function ensureStyles() {
     .mm-trecho { border-top: 1px solid var(--border, rgba(0,0,0,.09)); padding: 9px 2px; }
     .mm-trecho:first-of-type { border-top: 0; }
     .mm-arc { font-style: italic; font-size: 13.5px; line-height: 1.6; color: var(--text-muted, #626d7a); }
-    .mm-credit { font-size: 11.5px; color: var(--text-muted, #626d7a); line-height: 1.55; overflow-wrap: anywhere; }
+    .mm-credit { font-size: 12px; color: var(--text-muted, #626d7a); line-height: 1.55; overflow-wrap: anywhere; }
   `;
   document.head.appendChild(style);
+}
+
+function erroPt(err) {
+  const msg = String((err && err.message) || '').trim();
+  if (!msg || /failed to fetch|networkerror|load failed|typeerror|syntaxerror/i.test(msg)) {
+    return 'Não foi possível ler o módulo MarMorto.ebapp instalado no tablet. Confira se o arquivo está em EstudoBiblico/Download e toque em Tentar de novo.';
+  }
+  return msg;
 }
 
 function creditHtml() {
@@ -78,7 +86,7 @@ function listHtml(banco, state) {
   const cor = '#8a6d3b';
   return `<section class="vs-card">
     <div class="vs-card-head">
-      <span class="vs-card-title">Manuscritos do Mar Morto — ${formatIntBr(list.length)} rolo(s)</span>
+      <span class="vs-card-title">${formatIntBr(list.length)} ${list.length === 1 ? 'rolo' : 'rolos'}</span>
       <span style="color:var(--text-muted);">toque num rolo para abrir</span>
     </div>
     <div class="mm-muted">Dataset inteiro, sem poda: 1.001 registros, 500.995 palavras, transcrição com marcas crítico-textuais e morfologia. Trechos bíblicos alinhados à ARC; sectários com glosa pt-BR palavra a palavra. Uso não comercial (CC BY-NC 4.0).</div>
@@ -88,7 +96,7 @@ function listHtml(banco, state) {
         style="text-align:left;cursor:pointer;font-family:inherit;color:inherit;padding:12px;border-radius:10px;border:1px solid var(--border);border-left:4px solid ${cor};background:var(--bg-app);display:flex;flex-direction:column;gap:5px;">
         <span style="font-size:12px;font-weight:700;text-transform:uppercase;color:${cor};">${escapeHtml(TIPO_LABEL[r.tipo] || r.tipo || 'Rolo')}${r.lingua ? ` · ${escapeHtml(r.lingua)}` : ''}</span>
         <strong>${escapeHtml(r.nomePt || r.id)}</strong>
-        <span class="mm-muted" style="margin-top:auto;">${formatIntBr(r.totalPalavras || 0)} palavras • ${formatIntBr(r.totalTrechos || 0)} trechos</span>
+        <span class="mm-muted" style="margin-top:auto;">${formatIntBr(r.totalPalavras || 0)} ${(r.totalPalavras || 0) === 1 ? 'palavra' : 'palavras'} • ${formatIntBr(r.totalTrechos || 0)} ${(r.totalTrechos || 0) === 1 ? 'trecho' : 'trechos'}</span>
       </button>`).join('') || '<div class="mm-muted">Nenhum rolo encontrado para esta busca.</div>'}
     </div>
     ${list.length > shown.length ? buildAutoLoadSentinelHtml({ attrs: 'data-mm-more-list="1"', text: `Carregando mais rolos (${formatIntBr(list.length - shown.length)} restantes)…` }) : ''}
@@ -125,7 +133,7 @@ function detailHtml(rolo, state) {
         <span class="vs-card-title">${escapeHtml(rolo.nomePt || rolo.id)}</span>
         <button type="button" class="vs-chip-btn" data-mm-back="1">Voltar à lista</button>
       </div>
-      <div class="mm-muted">${escapeHtml(TIPO_LABEL[rolo.tipo] || '')}${rolo.lingua ? ` • ${escapeHtml(rolo.lingua)}` : ''} • ${formatIntBr(rolo.totalPalavras || 0)} palavras • ${formatIntBr(trechos.length)} trechos. [letra] = reconstruído; ponto sobre a letra = leitura incerta.</div>
+      <div class="mm-muted">${escapeHtml(TIPO_LABEL[rolo.tipo] || '')}${rolo.lingua ? ` • ${escapeHtml(rolo.lingua)}` : ''} • ${formatIntBr(rolo.totalPalavras || 0)} ${(rolo.totalPalavras || 0) === 1 ? 'palavra' : 'palavras'} • ${formatIntBr(trechos.length)} ${trechos.length === 1 ? 'trecho' : 'trechos'}. [letra] = reconstruído; ponto sobre a letra = leitura incerta.</div>
     </section>
     <section class="vs-card">
       ${shown.map(trechoHtml).join('') || '<div class="mm-muted">Sem trechos neste rolo.</div>'}
@@ -188,7 +196,7 @@ export function renderMarMortoTab(container, opts = {}) {
     }
     if (loadError || !banco) {
       container.innerHTML = `<section class="vs-card"><div class="vs-card-title">Módulo não instalado</div>
-        <div class="mm-muted">${escapeHtml((loadError && loadError.message) || 'Não foi possível ler o módulo instalado no tablet.')}</div>
+        <div class="mm-muted">${escapeHtml(erroPt(loadError))}</div>
         <div><button type="button" class="vs-chip-btn" data-mm-retry="1">Tentar de novo</button></div></section>`;
       container.querySelector('[data-mm-retry]')?.addEventListener('click', () => load());
       return;
@@ -282,7 +290,7 @@ export function renderMarMortoTab(container, opts = {}) {
       buildHtml: () => (loading
         ? '<section class="vs-card"><div class="mm-muted">Carregando o índice…</div></section>'
         : (loadError || !banco)
-          ? `<section class="vs-card"><div class="mm-muted">${escapeHtml((loadError && loadError.message) || 'Módulo indisponível.')}</div>
+          ? `<section class="vs-card"><div class="mm-muted">${escapeHtml(erroPt(loadError))}</div>
               <div><button type="button" class="vs-chip-btn" data-mm-retry="1">Tentar de novo</button></div></section>`
           : searchControlsHtml(state)),
       bind: (slotEl) => {
