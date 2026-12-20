@@ -54,7 +54,7 @@ export function closeXrefModal() {
 
 function buildPassagesHtml(resolved) {
   if (!resolved) {
-    return '<div class="xr-card-loading">Carregando texto bíblico...</div>';
+    return '<div class="xr-card-loading">Carregando texto bíblico…</div>';
   }
   if (!Array.isArray(resolved.verses) || !resolved.verses.length) {
     return '<div class="xr-card-empty-text">Texto indisponível nas Bíblias instaladas para este livro.</div>';
@@ -65,7 +65,7 @@ function buildPassagesHtml(resolved) {
   )).join('');
 
   const truncNote = resolved.truncatedCount > 0
-    ? `<div class="xr-card-truncated">(+${resolved.truncatedCount} versículo(s) no trecho — toque em "Abrir na Bíblia" para ler completo)</div>`
+    ? `<div class="xr-card-truncated">(+${resolved.truncatedCount} ${resolved.truncatedCount === 1 ? 'versículo' : 'versículos'} no trecho — toque em "Abrir na Bíblia" para ler completo)</div>`
     : '';
 
   return `${lines}${truncNote}`;
@@ -140,8 +140,8 @@ function createXrefPanel({
           </svg>
         </button>`}
         <div class="xr-title-wrap">
-          <span class="xr-title" id="xr-header-title">Referências Cruzadas</span>
-          <span class="xr-subtitle" id="xr-header-sub">Carregando...</span>
+          ${isEmbedded ? '' : '<span class="xr-title" id="xr-header-title">Referências Cruzadas</span>'}
+          <span class="xr-subtitle" id="xr-header-sub">Carregando…</span>
         </div>
         <div class="xr-sort-switch" role="tablist" aria-label="Ordenação">
           <button type="button" class="xr-sort-btn is-active" data-xr-sort="relevance">Relevância</button>
@@ -152,7 +152,7 @@ function createXrefPanel({
       <div class="xr-top-fixed" id="xr-top-fixed"></div>
 
       <div class="xr-list-scroll" id="xr-list-scroll">
-        <div class="xr-empty-card"><p>Carregando referências cruzadas...</p></div>
+        <div class="xr-empty-card"><p>Carregando referências cruzadas…</p></div>
       </div>
 
       <button type="button" class="xr-back-fab" id="xr-back-fab" title="Voltar" aria-label="Voltar">
@@ -301,7 +301,7 @@ function createXrefPanel({
 
     const originTextHtml = state.originText
       ? `<p class="xr-origin-text">${escapeHtml(state.originText)}</p>`
-      : '<p class="xr-origin-text" style="opacity:0.65;font-style:italic;">Carregando versículo de origem...</p>';
+      : '<p class="xr-origin-text" style="opacity:0.65;font-style:italic;">Carregando versículo de origem…</p>';
 
     topFixedEl.innerHTML = `
       <div class="xr-origin-card">
@@ -417,7 +417,7 @@ function createXrefPanel({
     const loadMoreHtml = remainingCount > 0
       ? buildAutoLoadSentinelHtml({
           id: 'xr-btn-show-all',
-          text: `Carregando mais referências (${remainingCount} restantes)...`
+          text: `Carregando mais referências (${remainingCount} restantes)…`
         })
       : '';
 
