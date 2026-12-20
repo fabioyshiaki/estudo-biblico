@@ -23,18 +23,28 @@
  * Segundo plano do Android: durante a verificação roda o serviço em
  * primeiro plano dedicado (PreflightBackgroundService, via plugin
  * AiBackground: startPreflightService/updatePreflightService/
- * stopPreflightService) com WakeLock parcial e notificação discreta, e a
- * MainActivity retoma os timers da WebView ao sair de foco. Assim,
- * organização, pré-cargas, consultas e a montagem das telas de teste
- * (DOM) continuam se o Fabio sair para outro aplicativo no meio; ao
- * voltar, a imagem continua de onde estava até concluir. Limite honesto:
- * pintura e requestAnimationFrame da tela oculta só voltam ao reabrir —
- * por isso a imagem só sai e o relatório só aparece com o aplicativo
- * visível. Prazos de verificação contam tempo visível, para o tempo fora
- * nunca virar "tempo limite" falso nem travar para sempre ao voltar.
- * Sem permissão de notificação, o serviço roda igual e só a notificação
- * não aparece; se o Android recusar o serviço, a verificação segue atrás
- * da imagem e o relatório avisa que em segundo plano ela pode pausar.
+ * stopPreflightService) com WakeLock parcial e notificação discreta.
+ * Defeito relatado pelo Fabio em 20/12/2026 (parado em 111/150 ao sair
+ * para outro aplicativo): retomar os timers uma única vez no
+ * onPause/onStop não bastava — com a atividade parada, o Chromium
+ * estrangula/congela setTimeout e requestAnimationFrame da página
+ * oculta, os prazos contados só em tempo visível nunca venciam fora de
+ * foco e a abertura de tela não tinha prazo nenhum, então a verificação
+ * ficava onde estava. Correção: a MainActivity mantém um batimento
+ * nativo de 1s enquanto a verificação roda fora de foco (onResume +
+ * resumeTimers + chamada a window.__gbBackgroundTick), e os prazos e a
+ * espera entre telas vencem por relógio de verdade, acordados pelo
+ * batimento mesmo com os timers da página estrangulados; abertura de
+ * tela também ganhou prazo. Assim organização, pré-cargas, consultas e
+ * a montagem das telas de teste (DOM) continuam se o Fabio sair para
+ * outro aplicativo no meio; ao voltar, a imagem continua de onde estava
+ * até concluir. Limite honesto: pintura da tela oculta só volta ao
+ * reabrir — por isso a imagem só sai e o relatório só aparece com o
+ * aplicativo visível. Sem o serviço (Android recusou), os prazos voltam
+ * a contar só tempo visível, para o tempo fora nunca virar "tempo
+ * limite" falso, e o relatório avisa que em segundo plano ela pode
+ * pausar. Sem permissão de notificação, o serviço roda igual e só a
+ * notificação não aparece.
  *
  * Limites seguros: nada destrutivo, nenhuma nota/estudo criado ou apagado,
  * nenhum OCR/organização pesada, nenhum download; Biblioteca pré-carrega
@@ -59,6 +69,7 @@ import { appLogger } from './logger.js';
 import { sanitizeUserMessage } from './user-facing-error.js';
 
 const STEP_TIMEOUT_MS = 12000;
+const NAV_TIMEOUT_MS = 30000;
 const NAV_SETTLE_MS = 450;
 
 const EBAPP_KEYS = {
@@ -223,6 +234,62 @@ function withActiveTimeout(clock, promise, ms, label) {
     if (token.timerId) window.clearTimeout(token.timerId);
     if (typeof token.wake === 'function') token.wake();
   });
+}
+
+/**
+ * Prazos por relógio de verdade, acordados pelo batimento nativo.
+ * Com a atividade parada, o Chromium estrangula/congela os timers da
+ * página oculta: um setTimeout de 450ms pode não disparar enquanto o
+ * Fabio está em outro aplicativo, e a verificação fica parada onde
+ * estava (defeito de 20/12/2026, 111/150). A MainActivity chama
+ * window.__gbBackgroundTick a cada segundo fora de foco; cada espera
+ * abaixo resolve pelo timer normal OU pelo batimento ao vencer o
+ * prazo, o que vier primeiro. Só é usado com o serviço em primeiro
+ * plano rodando — sem ele, vale o prazo em tempo visível de antes.
+ */
+const deadlineWaiters = new Set();
+
+function backgroundTick() {
+  const now = Date.now();
+  for (const waiter of [...deadlineWaiters]) {
+    if (now >= waiter.deadline) waiter.finish();
+  }
+}
+
+function waitRealMs(ms) {
+  let waiter = null;
+  const promise = new Promise((resolve) => {
+    waiter = {
+      deadline: Date.now() + Math.max(0, Number(ms) || 0),
+      timerId: 0,
+      finish() {
+        if (!deadlineWaiters.has(waiter)) return;
+        deadlineWaiters.delete(waiter);
+        if (waiter.timerId) window.clearTimeout(waiter.timerId);
+        resolve();
+      },
+      cancel() {
+        if (!deadlineWaiters.has(waiter)) return;
+        deadlineWaiters.delete(waiter);
+        if (waiter.timerId) window.clearTimeout(waiter.timerId);
+      }
+    };
+    waiter.timerId = window.setTimeout(waiter.finish, Math.max(0, Number(ms) || 0));
+    deadlineWaiters.add(waiter);
+  });
+  promise.cancel = () => { if (waiter) waiter.cancel(); };
+  return promise;
+}
+
+function withRealTimeout(promise, ms, label) {
+  let settled = false;
+  const wait = waitRealMs(ms);
+  const timeout = wait.then(() => {
+    if (settled) return undefined;
+    throw new Error(`tempo limite (${Math.round(ms / 1000)}s) em ${label}`);
+  });
+  return Promise.race([Promise.resolve(promise), timeout])
+    .finally(() => { settled = true; wait.cancel(); });
 }
 
 function friendlyReason(err) {
@@ -453,10 +520,11 @@ async function runStartupPreflightOnce(hooks) {
   window.addEventListener('error', onError);
   window.addEventListener('unhandledrejection', onRejection);
 
-  // Relógio de visibilidade só para os prazos: o trabalho NÃO espera o
-  // aplicativo ficar visível (o serviço em primeiro plano mantém os
-  // timers vivos fora de foco), mas o tempo fora não conta como prazo —
-  // sair no meio nunca vira "tempo limite" falso ao voltar.
+  // Relógio de visibilidade: o trabalho NÃO espera o aplicativo ficar
+  // visível. Com o serviço rodando, os prazos vencem por relógio de
+  // verdade pelo batimento nativo; sem ele, este relógio faz o prazo
+  // contar só tempo visível, sem "tempo limite" falso ao voltar. A
+  // saída da imagem continua esperando o aplicativo ficar visível.
   const clock = createVisibilityClock();
   const cleanupListeners = () => {
     window.removeEventListener('error', onError);
@@ -666,10 +734,31 @@ async function runStartupPreflightOnce(hooks) {
 
   const total = preloadSteps.length + navSteps.length;
   let done = 0;
+  let currentLabel = 'Verificando e pré-carregando';
   const tick = (label) => {
     done += 1;
+    currentLabel = label;
     setSplashProgress(done, total, label);
     updatePreflightService(done, total, label);
+  };
+
+  // Batimento nativo (MainActivity, 1s fora de foco): vence os prazos
+  // por relógio de verdade e mantém a notificação com o progresso atual
+  // mesmo se um passo demorar. Instalado antes de iniciar o serviço e
+  // retirado ao fim, restaurando o que houvesse antes.
+  const previousBackgroundTick = window.__gbBackgroundTick;
+  let lastTickNotifyAt = 0;
+  window.__gbBackgroundTick = () => {
+    backgroundTick();
+    const now = Date.now();
+    if (now - lastTickNotifyAt >= 5000) {
+      lastTickNotifyAt = now;
+      updatePreflightService(done, total, currentLabel);
+    }
+  };
+  const removeBackgroundTick = () => {
+    if (previousBackgroundTick) window.__gbBackgroundTick = previousBackgroundTick;
+    else delete window.__gbBackgroundTick;
   };
 
   // A imagem de abertura FICA até concluir (pedido do Fabio, 18/12/2026).
@@ -691,14 +780,25 @@ async function runStartupPreflightOnce(hooks) {
     appLogger.warn('PREFLIGHT', 'serviço da verificação', err);
   }
 
+  // Com o serviço rodando, prazo é relógio de verdade acordado pelo
+  // batimento nativo: passo travado fora de foco vence o prazo e a
+  // verificação anda, em vez de ficar parada onde o Fabio saiu. Sem o
+  // serviço, prazo só em tempo visível, como antes (sem falso limite).
+  const raceStep = (promise, ms, label) => (serviceStarted
+    ? withRealTimeout(promise, ms, label)
+    : withActiveTimeout(clock, promise, ms, label));
+  const waitStep = (ms) => (serviceStarted
+    ? waitRealMs(ms)
+    : new Promise((resolve) => { window.setTimeout(resolve, ms); }));
+
   try {
     // Organizar EstudoBiblico/Download ANTES de testar os módulos, atrás da
     // imagem (só essa pasta; nunca o Downloads do Android — regra do Fabio).
-    // Prazo em tempo visível: sair no meio não gera timeout.
+    // Prazo pelo raceStep: relógio de verdade com o serviço rodando.
     if (nativeBridge.isNative && nativeBridge.isNative()) {
       try {
-        const org = await withActiveTimeout(
-          clock, nativeBridge.processDownloadInbox(), 60000,
+        const org = await raceStep(
+          nativeBridge.processDownloadInbox(), 60000,
           'organizar módulos baixados');
         if (org && org.permissionRequired) {
           addProblem('warning', 'Permissão de arquivos',
@@ -721,17 +821,18 @@ async function runStartupPreflightOnce(hooks) {
     }
 
     // Pré-carga com paralelismo limitado (memória do Legion Y700). Os
-    // passos rodam também fora de foco (serviço + timers vivos); o prazo
-    // conta tempo visível e passo concluído nunca repete.
+    // passos rodam também fora de foco (serviço + batimento nativo) e
+    // passo concluído nunca repete.
     let nextPreload = 0;
     const workers = Array.from({ length: 3 }, async () => {
       while (nextPreload < preloadSteps.length) {
         const step = preloadSteps[nextPreload];
         nextPreload += 1;
+        currentLabel = step.name;
         setSplashProgress(done, total, step.name);
         updatePreflightService(done, total, step.name);
         try {
-          await withActiveTimeout(clock, step.run(), STEP_TIMEOUT_MS, step.name);
+          await raceStep(step.run(), STEP_TIMEOUT_MS, step.name);
         } catch (err) {
           appLogger.warn('PREFLIGHT', step.name, err);
           addProblem('error', step.name, friendlyReason(err));
@@ -743,8 +844,8 @@ async function runStartupPreflightOnce(hooks) {
 
     // Navegação real em cada área, atrás da imagem de abertura: o Fabio
     // não vê as telas de teste nem precisa esperar ociosidade. A montagem
-    // (DOM) continua fora de foco com os timers vivos; pintura/rAF da tela
-    // oculta só voltam ao reabrir. Ao fim, restaura área/memória/passagem
+    // (DOM) continua fora de foco com o batimento nativo; a pintura da
+    // tela oculta só volta ao reabrir. Ao fim, restaura área/memória/passagem
     // de antes — ele entra onde estava, nunca numa tela de teste.
     let capturedState = null;
     try {
@@ -753,14 +854,18 @@ async function runStartupPreflightOnce(hooks) {
     } catch (err) { capturedState = null; }
 
     for (const step of navSteps) {
+      currentLabel = step.name;
       setSplashProgress(done, total, step.name);
       updatePreflightService(done, total, step.name);
       const before = captured.length;
       try {
-        await step.open(); // abertura pode carregar a área sob demanda (A23c)
-        // Espera real (não em tempo visível): com os timers vivos em
-        // segundo plano, a navegação anda fora de foco também.
-        await new Promise((resolve) => { window.setTimeout(resolve, NAV_SETTLE_MS); });
+        // Abertura com prazo: sem ele, uma tela esperando pintura/rAF da
+        // página oculta travava a verificação inteira fora de foco
+        // (111/150 em 20/12/2026). Vencido o prazo, registra e anda.
+        await raceStep(step.open(), NAV_TIMEOUT_MS, step.name);
+        // Espera entre telas pelo batimento nativo fora de foco: o
+        // setTimeout da página oculta é estrangulado pelo Chromium.
+        await waitStep(NAV_SETTLE_MS);
         const fresh = captured.slice(before);
         if (fresh.length) {
           appLogger.warn('PREFLIGHT', step.name, fresh.join(' | '));
@@ -792,8 +897,8 @@ async function runStartupPreflightOnce(hooks) {
         && nativeBridge.isNative && nativeBridge.isNative()
         && typeof nativeBridge.diagnoseEbAppModules === 'function') {
       try {
-        const diag = await withActiveTimeout(
-          clock, nativeBridge.diagnoseEbAppModules(), STEP_TIMEOUT_MS,
+        const diag = await raceStep(
+          nativeBridge.diagnoseEbAppModules(), STEP_TIMEOUT_MS,
           'diagnóstico de módulos');
         if (diag) {
           const folders = Array.isArray(diag.folders) ? diag.folders : [];
@@ -835,6 +940,7 @@ async function runStartupPreflightOnce(hooks) {
     // Serviço e WakeLock só durante a verificação: libera ao concluir,
     // falhar ou cancelar, sem tocar nas tarefas de IA/auditoria.
     if (serviceStarted) await stopPreflightService();
+    removeBackgroundTick();
     cleanupListeners();
   }
 }

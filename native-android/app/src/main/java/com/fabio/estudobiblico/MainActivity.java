@@ -2,6 +2,8 @@ package com.fabio.estudobiblico;
 
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.ActionMode;
 import android.view.Menu;
 import android.view.MenuInflater;
@@ -204,34 +206,95 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    @Override
-    public void onPause() {
-        super.onPause();
-        keepWebViewTimersAliveIfNeeded();
-    }
+    // Batimento nativo fora de foco (defeito relatado pelo Fabio em
+    // 20/12/2026: verificação parada em 111/150 ao sair para outro
+    // aplicativo). Retomar os timers uma única vez no onPause/onStop
+    // não bastava: com a atividade parada, o Chromium estrangula/
+    // congela setTimeout e requestAnimationFrame da página oculta e o
+    // JavaScript fica onde estava, mesmo com o serviço em primeiro
+    // plano e o WakeLock vivos. Enquanto houver tarefa de IA/auditoria
+    // ou verificação de abertura ativa e a atividade fora de foco, este
+    // batimento de 1s reacorda a WebView (onResume + resumeTimers) e
+    // chama window.__gbBackgroundTick, que vence os prazos da
+    // verificação por relógio de verdade. Para ao voltar o foco, ao
+    // encerrar a tarefa/serviço ou ao destruir a atividade.
+    private final Handler backgroundTickHandler = new Handler(Looper.getMainLooper());
+    private boolean backgroundTickRunning = false;
+    private final Runnable backgroundTick = new Runnable() {
+        @Override
+        public void run() {
+            if (!AiBackgroundService.isTaskActive()
+                    && !PreflightBackgroundService.isActive()) {
+                backgroundTickRunning = false;
+                return;
+            }
+            wakeWebViewOnce();
+            backgroundTickHandler.postDelayed(this, 1000L);
+        }
+    };
 
-    @Override
-    public void onStop() {
-        super.onStop();
-        keepWebViewTimersAliveIfNeeded();
-    }
-
-    private void keepWebViewTimersAliveIfNeeded() {
-        // Tarefa de IA/auditoria OU verificação de abertura em andamento:
-        // sem isto, o Android suspende os timers da WebView fora de foco e
-        // o JavaScript para onde estava (defeito relatado em 18/12/2026).
-        if (!AiBackgroundService.isTaskActive()
-                && !PreflightBackgroundService.isActive()) return;
+    private void wakeWebViewOnce() {
         try {
             if (getBridge() != null) {
                 WebView wv = getBridge().getWebView();
                 if (wv != null) {
                     wv.onResume();
                     wv.resumeTimers();
+                    wv.evaluateJavascript(
+                        "window.__gbBackgroundTick&&window.__gbBackgroundTick();",
+                        null);
                 }
             }
         } catch (Exception ignored) {
         }
+    }
+
+    private void startBackgroundTickIfNeeded() {
+        if (!AiBackgroundService.isTaskActive()
+                && !PreflightBackgroundService.isActive()) return;
+        wakeWebViewOnce();
+        if (!backgroundTickRunning) {
+            backgroundTickRunning = true;
+            backgroundTickHandler.postDelayed(backgroundTick, 1000L);
+        }
+    }
+
+    private void stopBackgroundTick() {
+        backgroundTickRunning = false;
+        backgroundTickHandler.removeCallbacks(backgroundTick);
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        // De volta ao foco: timers normais da página bastam.
+        stopBackgroundTick();
+    }
+
+    @Override
+    public void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        // Saiu para outro aplicativo: começa a reacordar antes mesmo do
+        // onPause/onStop, sem esperar a atividade parar por completo.
+        startBackgroundTickIfNeeded();
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        startBackgroundTickIfNeeded();
+    }
+
+    @Override
+    public void onStop() {
+        super.onStop();
+        startBackgroundTickIfNeeded();
+    }
+
+    @Override
+    public void onDestroy() {
+        stopBackgroundTick();
+        super.onDestroy();
     }
 }
 

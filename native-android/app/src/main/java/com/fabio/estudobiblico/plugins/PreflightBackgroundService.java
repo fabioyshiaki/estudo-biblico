@@ -31,11 +31,15 @@ import com.fabio.estudobiblico.MainActivity;
  *   Sem permissão de notificação (Android 13+), o serviço roda igual e a
  *   notificação simplesmente não aparece — nada de pedir permissão só para
  *   uma verificação de abertura.
- * - Quem mantém os timers da WebView vivos fora de foco é a MainActivity
- *   (onPause/onStop chamam onResume/resumeTimers enquanto isActive()).
- *   Limite honesto: pintura e requestAnimationFrame da tela oculta só
- *   voltam ao reabrir; organização, pré-cargas, consultas e a montagem das
- *   telas de teste (DOM) continuam em segundo plano.
+ * - Quem mantém o JavaScript andando fora de foco é a MainActivity:
+ *   batimento nativo de 1s enquanto isActive() e a atividade fora de
+ *   foco (onResume + resumeTimers + window.__gbBackgroundTick), porque
+ *   retomar os timers uma única vez não impedia o Chromium de
+ *   estrangular/congelar os timers da página oculta (defeito relatado
+ *   em 20/12/2026, verificação parada em 111/150). Limite honesto:
+ *   pintura da tela oculta só volta ao reabrir; organização, pré-cargas,
+ *   consultas e a montagem das telas de teste (DOM) continuam em
+ *   segundo plano, com prazos vencendo por relógio de verdade.
  */
 public class PreflightBackgroundService extends Service {
 
