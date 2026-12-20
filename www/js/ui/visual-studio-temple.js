@@ -9,8 +9,11 @@
  * ficha com passagem na versão escolhida, dimensões em faixa e grau
  * de certeza. Côvado ajustável 44,5–52,5 cm recalcula metros.
  * Reconstruído tracejado. Botão de posição no terreno em Mapas.
- * Selos Fato/Inferência/Modelo; sem popup; rolagem preservada;
- * "Fim da lista"; degradação honesta sem o TemploCamadas.ebapp.
+ * Monte do Templo em 3D (c. 30 d.C.) do OpenBible.info, MIT,
+ * copiado fiel em www/vendor/temple-mount-3d/ por ordem expressa
+ * do Fabio (20/12/2026); carrega só ao abrir, sem rede.
+ * Sem popup; rolagem preservada; "Fim da lista"; degradação
+ * honesta sem o TemploCamadas.ebapp.
  */
 import { loadTempleData, cubitsToMeters, formatMeters } from '../formats/temple-service.js';
 import {
@@ -37,7 +40,7 @@ export function renderTempleTab(container, opts = {}) {
     selectedLayer: 'salomao', selectedElement: 'casa',
     panelOpen: true, opacityLayer: 'herodes',
     view: { x: -380, y: -380, w: 760 },
-    verseTexts: new Map(),
+    verseTexts: new Map(), show3d: false,
     comparisonPath: getSelectedComparisonBiblePath(SCOPE_KEY)
   };
   let destroyed = false;
@@ -194,13 +197,37 @@ export function renderTempleTab(container, opts = {}) {
       </section>`;
   }
 
+  // 3D do OpenBible.info: iframe preguiçoso (só nasce ao abrir) e o
+  // mesmo nó é reaproveitado entre redesenhos, para a cena/câmera não
+  // recarregarem quando o resto da tela redesenha.
+  let frame3d = null;
+  function temple3dHtml() {
+    return `
+      <section class="ev-card" style="margin-top:10px;">
+        <div class="ev-card-head"><span class="ev-title">Monte do Templo em 3D — c. 30 d.C.</span></div>
+        <p class="ev-muted" style="margin:0 0 8px;">Reconstrução interativa do Monte do Templo de Herodes,
+          como no site do OpenBible.info: arraste para girar, pinça ou roda para aproximar e toque nos
+          pontos para identificar cada lugar. Funciona sem rede, dentro do aplicativo.</p>
+        <div class="ev-row" style="margin-bottom:8px;">
+          <button type="button" class="ev-btn" data-temple-3d="toggle">${state.show3d ? 'Fechar o 3D' : 'Abrir em 3D'}</button>
+          ${state.show3d ? '<button type="button" class="ev-btn" data-temple-3d="fullscreen">Tela cheia</button>' : ''}
+        </div>
+        ${state.show3d ? '<div data-temple-3d-slot style="border:1px solid var(--border);border-radius:12px;overflow:hidden;background:#0b0a08;"></div>' : ''}
+        <p class="ev-muted" style="margin:8px 0 0;">Crédito: visualizador 3D do
+          <strong>OpenBible.info</strong> (openbible.info/labs/3d-temple-mount), código-fonte
+          openbibleinfo/3D-Temple-Mount sob <strong>licença MIT</strong> — texto completo em
+          vendor/temple-mount-3d/LICENSE.md.</p>
+      </section>`;
+  }
+
   function bodyHtml() {
     if (state.data === undefined) {
       return renderStatusBox({ kind: 'loading', title: 'Carregando as camadas…', message: 'Lendo o módulo TemploCamadas instalado.' });
     }
     if (!state.data) {
       return renderStatusBox({ kind: 'error', title: 'Módulo não instalado', message: state.error, copyableDetail: state.error })
-        + '<button type="button" class="ev-btn" data-temple-retry>Tentar de novo</button>';
+        + '<button type="button" class="ev-btn" data-temple-retry>Tentar de novo</button>'
+        + temple3dHtml();
     }
     const layers = state.data.camadas || [];
     const ezequielOn = state.visible.ezequiel;
@@ -226,6 +253,7 @@ export function renderTempleTab(container, opts = {}) {
           botões +/− para zoom. Toque num elemento para a ficha.</p>
       </section>
       ${detailHtml()}
+      ${temple3dHtml()}
       <div data-accordion-group="templo" style="display:flex;flex-direction:column;gap:9px;">
         ${renderCollapsibleGroup({
           title: 'Sobre cada camada',
@@ -259,7 +287,8 @@ export function renderTempleTab(container, opts = {}) {
       ${renderSourceLicenseFooter([
         { label: 'Dimensões dos textos', license: '1Rs 6–7, 2Cr 3–4, Ed 6:3, Ez 40–48 (referências)' },
         { label: 'Pátios/plataforma', license: 'relatos antigos e medidas atuais aproximadas, em faixa declarada' },
-        { label: 'Texto das passagens', license: 'versão de comparação escolhida por você' }
+        { label: 'Texto das passagens', license: 'versão de comparação escolhida por você' },
+        { label: 'Monte do Templo em 3D', license: 'OpenBible.info (openbibleinfo/3D-Temple-Mount), licença MIT' }
       ])}`;
   }
 
@@ -306,6 +335,28 @@ export function renderTempleTab(container, opts = {}) {
   }
 
   function bindBody(root) {
+    root.querySelectorAll('[data-temple-3d]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const action = btn.getAttribute('data-temple-3d');
+        if (action === 'toggle') { state.show3d = !state.show3d; render(); }
+        if (action === 'fullscreen' && frame3d && frame3d.parentElement
+            && frame3d.parentElement.requestFullscreen) {
+          frame3d.parentElement.requestFullscreen().catch(() => {});
+        }
+      });
+    });
+    const slot3d = root.querySelector('[data-temple-3d-slot]');
+    if (slot3d) {
+      if (!frame3d) {
+        frame3d = document.createElement('iframe');
+        frame3d.src = new URL('../../vendor/temple-mount-3d/index.html', import.meta.url).href;
+        frame3d.title = 'Monte do Templo em 3D — OpenBible.info';
+        frame3d.setAttribute('sandbox', 'allow-scripts allow-popups');
+        frame3d.setAttribute('allowfullscreen', '');
+        frame3d.style.cssText = 'width:100%;height:min(72vh,760px);border:0;display:block;';
+      }
+      slot3d.appendChild(frame3d);
+    }
     bindPassagePills(root, (ref) => {
       if (typeof opts.onNavigateVerse === 'function') opts.onNavigateVerse(ref);
     });
@@ -421,5 +472,5 @@ export function renderTempleTab(container, opts = {}) {
   }
   render();
   load();
-  return () => { destroyed = true; verseLoader.dispose(); };
+  return () => { destroyed = true; verseLoader.dispose(); if (frame3d) { frame3d.remove(); frame3d = null; } };
 }

@@ -343,3 +343,7 @@ Ao receber qualquer solicitação de correção ou nova funcionalidade:
 ### 4.34. Demografia Estimada removida (20/12/2026)
 
 * Ordem do Fabio às 00:28: "remover". A aplicação Demografia Estimada saiu do Estúdio Visual com os rastros limpos (registro, rota, pré-voo, estado de área, botão no cartão do lugar dos Mapas e os arquivos `visual-studio-demography.js`/`demography-service.js`). Nenhum dado dele foi apagado. Não reintroduzir sem ele pedir.
+
+### 4.35. Monte do Templo em 3D do OpenBible.info dentro do Templo em Camadas (20/12/2026)
+
+* Ordem expressa do Fabio às 00:22 ("esse dentro da aplicação, copiar exatamente como está no site") e confirmação às 00:42 para copiar o código baixado com crédito e licença MIT. O visualizador de https://www.openbible.info/labs/3d-temple-mount/ (repositório `openbibleinfo/3D-Temple-Mount`, MIT, `index.html` autocontido de ~489 KB, WebGL2 próprio, sem rede) vive copiado fiel e sem alterações em `www/vendor/temple-mount-3d/` (com `LICENSE.md` e `PROVENIENCIA.md`), aberto em iframe preguiçoso — só carrega ao tocar "Abrir em 3D" — na aplicação **Templo em Camadas**, com crédito ao OpenBible.info e licença MIT declarados na tela e no rodapé de fontes. O mesmo nó do iframe é reaproveitado entre redesenhos para a cena não recarregar. Não editar a cópia à mão nem remover crédito/licença; atualizar substituindo o arquivo pela versão nova do repositório de origem.
