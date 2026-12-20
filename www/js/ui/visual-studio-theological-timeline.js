@@ -53,9 +53,8 @@ function ensureStyles() {
       background:var(--accent-soft); }
     .tt-era:disabled { opacity:.55; cursor:default; }
     .tt-era-name { font-size:var(--fs-1); font-weight:800;
-      text-transform:uppercase; letter-spacing:.03em;
-      color:var(--text-muted); white-space:nowrap; overflow:hidden;
-      text-overflow:ellipsis; }
+      text-transform:uppercase; letter-spacing:.03em; line-height:1.3;
+      color:var(--text-muted); min-height:2.6em; overflow-wrap:break-word; }
     .tt-era-count { font-size:var(--fs-4); font-weight:800; }
     .tt-era:focus-visible, .ev-chip:focus-visible {
       outline:2px solid var(--focus-ring, var(--accent)); outline-offset:2px; }
@@ -186,11 +185,11 @@ export function renderTheologicalTimelineTab(container, opts = {}) {
           data-tt-era="${bucket.era.id}" ${bucket.count ? '' : 'disabled'}
           aria-pressed="${state.activeEra === bucket.era.id ? 'true' : 'false'}"
           title="${esc(bucket.era.label)}">
-          <span class="tt-era-name">${esc(bucket.era.short)}</span>
+          <span class="tt-era-name">${esc(bucket.era.label)}</span>
           <span class="tt-era-count">${bucket.count}</span>
           <span class="ev-bar-track"><span class="ev-bar-fill"
             style="display:block;width:${Math.round((bucket.count / max) * 100)}%;"></span></span>
-          <span class="ev-muted">ocorrência(s)</span>
+          <span class="ev-muted">${bucket.count === 1 ? 'ocorrência' : 'ocorrências'}</span>
         </button>`).join('')}
     </div>
     <p class="ev-muted">Toque numa faixa para filtrar as passagens daquela época canônica;
@@ -233,7 +232,7 @@ export function renderTheologicalTimelineTab(container, opts = {}) {
     return `<div class="ev-grid">${shown.map(occurrenceCard).join('')}</div>
       ${state.visible < verses.length
         ? buildAutoLoadSentinelHtml({ id: 'tt-sentinel' })
-        : renderEndOfList(`Fim da lista — ${verses.length} versículo(s) nesta seleção.`)}`;
+        : renderEndOfList(`Fim da lista — ${verses.length} ${verses.length === 1 ? 'versículo' : 'versículos'} nesta seleção.`)}`;
   }
 
   function groupHtml({ title, summary, bodyHtml }) {
@@ -251,7 +250,7 @@ export function renderTheologicalTimelineTab(container, opts = {}) {
       : nave.length
         ? nave.map((topic) => `<div class="ev-card">
             <div class="ev-card-head"><strong>${esc(topic.name)}</strong>
-              <span class="ev-badge">${topic.refCount} referência(s)</span></div>
+              <span class="ev-badge">${topic.refCount} ${topic.refCount === 1 ? 'referência' : 'referências'}</span></div>
             <div class="ev-row">${topic.refs.map((ref) => renderPassagePill(ref.book, ref.chapter, ref.verse)).join('')}</div>
           </div>`).join('')
         : '<p class="ev-muted">Nenhum tópico de Nave com este termo.</p>';
@@ -307,7 +306,7 @@ export function renderTheologicalTimelineTab(container, opts = {}) {
     }
     if (state.error) {
       return renderStatusBox({
-        kind: 'error', title: 'Linha Teológica',
+        kind: 'error', title: 'Não foi possível cruzar o tema',
         message: state.error, copyableDetail: state.errorDetail
       });
     }
@@ -323,7 +322,7 @@ export function renderTheologicalTimelineTab(container, opts = {}) {
     return `
       <p class="ev-muted"><strong>${esc(result.resolved.label)}</strong>${esc(strongs)} ·
         <strong>${result.totalOccurrences}</strong>
-        ocorrência(s) no Texto Original${result.truncated ? ' (lista longa: contagem parcial nas primeiras 500 por código)' : ''}
+        ${result.totalOccurrences === 1 ? 'ocorrência' : 'ocorrências'} no Texto Original${result.truncated ? ' (lista longa: contagem parcial nas primeiras 500 por código)' : ''}
         · cruzamento por termo nos catálogos.</p>
       ${erasHtml(result)}
       ${occurrencesHtml(result)}
