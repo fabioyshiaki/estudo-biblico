@@ -9,7 +9,36 @@
 import { updateLibraryPrefs } from '../formats/library-service.js';
 import { renderUiIcon } from './ui-icons.js';
 
+let filterLineStylesInjected = false;
+function ensureFilterLineStyles() {
+  if (filterLineStylesInjected || typeof document === 'undefined') return;
+  filterLineStylesInjected = true;
+  const st = document.createElement('style');
+  st.id = 'lib-flt-line-styles';
+  st.textContent = `
+    .lib-flt-line { display:flex; justify-content:space-between; align-items:center;
+      gap:12px; width:100%; padding:15px 2px; border:0; border-bottom:1px solid var(--border);
+      background:transparent; color:var(--text-main); font-size:16px; cursor:pointer;
+      min-height:56px; text-align:left; box-sizing:border-box; }
+    .lib-flt-line-val { color:var(--text-muted); font-size:14.5px; text-align:right;
+      white-space:nowrap; }
+    .lib-flt-accbody { padding:12px 2px; border-bottom:1px solid var(--border); }
+    .lib-flt-line--plain { cursor:default; }
+    html[data-theme] body .lib-flt-accbody .ds-chips-wrap { flex-wrap:wrap !important;
+      overflow-x:visible !important; border:0 !important; background:transparent !important;
+      padding:0 !important; border-radius:0 !important; gap:8px !important; }
+    html[data-theme] body .lib-flt-accbody [data-flt-tab].lib-chip { flex:0 1 auto !important;
+      min-height:44px !important; padding:9px 15px !important;
+      border:1.5px solid var(--border) !important; }
+  `;
+  document.head.appendChild(st);
+}
+
 export function createLibraryFilterPopover(host) {
+  // Exemplo 2 escolhido pelo Fabio (19/12/2026): lista de linhas —
+  // quatro linhas com a escolha atual à direita, cada uma abrindo só
+  // o próprio grupo, padrão das Configurações. Nascem fechadas.
+  let openGroup = '';
   function getFilterBoxLabel() {
     const viewMap = { shelf: 'Estante', grid: 'Grade', list: 'Lista' };
     const viewLbl = viewMap[host.state.viewMode] || 'Estante';
@@ -96,81 +125,81 @@ export function createLibraryFilterPopover(host) {
       { id: 'added', label: 'Recentes na pasta' }
     ];
 
+    const currentTab = tabs.find((t) => t.id === host.state.tab) || tabs[0];
+    const currentFormat = formats.find((f) => f.id === host.state.format) || formats[0];
+    const currentView = views.find((v) => v.id === host.state.viewMode) || views[0];
+    const currentSort = sorts.find((so) => so.id === host.state.sortBy) || sorts[0];
+    const line = (group, label, value) => `
+      <button type="button" class="lib-flt-line" data-flt-line="${group}" aria-expanded="${openGroup === group}">
+        <span>${label}</span>
+        <span class="lib-flt-line-val">${host.escapeHtml(value)} ${openGroup === group ? '▴' : '▾'}</span>
+      </button>`;
+    const accBody = (group, inner) => (openGroup === group
+      ? `<div class="lib-flt-accbody">${inner}</div>` : '');
+
+    ensureFilterLineStyles();
     host.menuHostEl.innerHTML = `
       <div class="lib-menu-backdrop" id="lib-menu-backdrop"></div>
       <div class="lib-popover-panel" style="${posStyle}">
         <div class="lib-flt-body">
-          <div class="ds-surface-group">
-            <div class="ds-surface-title">Buscar na Biblioteca</div>
-            <div style="display:flex;align-items:center;gap:6px;">
-              <input
-                type="search"
-                class="lib-search-input"
-                id="lib-pop-search-input"
-                placeholder="Título, autor, gênero, assunto ou editora..."
-                value="${host.escapeHtml(host.state.query)}"
-                autocomplete="off"
-                style="min-height:36px;font-size:13.2px;"
-              />
-              ${host.state.query.trim() ? '<button type="button" class="lib-btn lib-btn--sm" id="lib-pop-search-clear" title="Limpar busca">&times;</button>' : ''}
-            </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <input
+              type="search"
+              class="lib-search-input"
+              id="lib-pop-search-input"
+              placeholder="Buscar na biblioteca..."
+              value="${host.escapeHtml(host.state.query)}"
+              autocomplete="off"
+              style="min-height:44px;font-size:15px;border-radius:999px;"
+            />
+            ${host.state.query.trim() ? '<button type="button" class="lib-btn lib-btn--sm" id="lib-pop-search-clear" title="Limpar busca">&times;</button>' : ''}
           </div>
 
-          <div class="ds-surface-group">
-            <div class="ds-surface-title">Filtro rápido</div>
-            <div class="ds-chips-wrap">
-              ${tabs.map((t) => `
-                <button type="button" class="lib-chip${host.state.tab === t.id ? ' is-active' : ''}" data-flt-tab="${t.id}">
-                  <span>${t.label}</span>${pill(t.count)}
-                </button>
-              `).join('')}
-            </div>
-          </div>
+          ${line('tab', 'Filtro rápido', `${currentTab.label} · ${fmtNum(currentTab.count)}`)}
+          ${accBody('tab', `<div class="ds-chips-wrap">
+            ${tabs.map((t) => `
+              <button type="button" class="lib-chip${host.state.tab === t.id ? ' is-active' : ''}" data-flt-tab="${t.id}">
+                <span>${t.label}</span>${pill(t.count)}
+              </button>
+            `).join('')}
+          </div>`)}
 
-          <div class="ds-grid-2 ds-grid-2--stack-xs">
-            <div class="ds-surface-group">
-              <div class="ds-surface-title">Formato</div>
-              <div class="ds-chips-wrap">
-                ${formats.map((f) => `
-                  <button type="button" class="lib-chip${host.state.format === f.id ? ' is-active' : ''}" data-flt-fmt="${f.id}">
-                    <span>${f.label}</span>${f.count !== null ? pill(f.count) : ''}
-                  </button>
-                `).join('')}
-              </div>
-            </div>
+          ${line('format', 'Formato', currentFormat.count !== null ? `${currentFormat.label} · ${fmtNum(currentFormat.count)}` : currentFormat.label)}
+          ${accBody('format', `<div class="ds-chips-wrap">
+            ${formats.map((f) => `
+              <button type="button" class="lib-chip${host.state.format === f.id ? ' is-active' : ''}" data-flt-fmt="${f.id}">
+                <span>${f.label}</span>${f.count !== null ? pill(f.count) : ''}
+              </button>
+            `).join('')}
+          </div>`)}
 
-            <div class="ds-surface-group">
-              <div class="ds-surface-title">Visualização</div>
-              <div class="ds-chips-wrap">
-                ${views.map((v) => `
-                  <button type="button" class="lib-chip${host.state.viewMode === v.id ? ' is-active' : ''}" data-flt-view="${v.id}">
-                    <span>${v.label}</span>
-                  </button>
-                `).join('')}
-              </div>
-            </div>
-          </div>
+          ${line('view', 'Visualização', currentView.label)}
+          ${accBody('view', `<div class="ds-chips-wrap">
+            ${views.map((v) => `
+              <button type="button" class="lib-chip${host.state.viewMode === v.id ? ' is-active' : ''}" data-flt-view="${v.id}">
+                <span>${v.label}</span>
+              </button>
+            `).join('')}
+          </div>`)}
 
-          <div class="ds-surface-group">
-            <div class="ds-surface-title">Ordenar por</div>
-            <div class="ds-sort-grid">
-              ${sorts.map((so) => `
-                <button type="button" class="ds-sort-btn${host.state.sortBy === so.id ? ' is-active' : ''}" data-flt-sort="${so.id}">
-                  <span>${so.label}</span>
-                </button>
-              `).join('')}
-            </div>
-          </div>
+          ${line('sort', 'Ordenar por', currentSort.label)}
+          ${accBody('sort', `<div class="ds-sort-grid">
+            ${sorts.map((so) => `
+              <button type="button" class="ds-sort-btn${host.state.sortBy === so.id ? ' is-active' : ''}" data-flt-sort="${so.id}">
+                <span>${so.label}</span>${host.state.sortBy === so.id ? '<span>✓</span>' : ''}
+              </button>
+            `).join('')}
+          </div>`)}
 
-          <label class="ds-toggle-card">
+          <label class="lib-flt-line lib-flt-line--plain">
             <span>Incluir subgrupos ao selecionar Pessoal</span>
             <input type="checkbox" id="lib-flt-inc-sub" ${host.state.includeSubgroups ? 'checked' : ''} />
           </label>
 
           ${host.state.categoryPath ? `
-            <button type="button" class="ds-toggle-card" id="lib-more-manage-cur-group" style="width:100%;">
+            <button type="button" class="lib-flt-line" id="lib-more-manage-cur-group" style="border-bottom:0;">
               <span>Gerenciar "${host.escapeHtml(host.state.categoryPath)}"</span>
-              <span>${renderUiIcon('settings', { size: 16 })}</span>
+              <span class="lib-flt-line-val">${renderUiIcon('settings', { size: 16 })}</span>
             </button>
           ` : ''}
         </div>
@@ -178,6 +207,14 @@ export function createLibraryFilterPopover(host) {
     `;
 
     host.menuHostEl.querySelector('#lib-menu-backdrop')?.addEventListener('click', host.closeMenus);
+
+    host.menuHostEl.querySelectorAll('[data-flt-line]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const group = btn.getAttribute('data-flt-line') || '';
+        openGroup = openGroup === group ? '' : group;
+        renderFilterPopover();
+      });
+    });
 
     const popSearchInp = host.menuHostEl.querySelector('#lib-pop-search-input');
     popSearchInp?.addEventListener('input', () => {
@@ -252,7 +289,7 @@ export function createLibraryFilterPopover(host) {
         updateLibraryPrefs({ sortBy: host.state.sortBy });
         host.savedShelfScrollTop = 0;
         host.persistState({ scrollTop: 0, loadedCount: host.PAGE_SIZE });
-        host.closeMenus();
+        renderFilterPopover();
         host.loadBooks({ append: false, resetScroll: true });
       });
     });
@@ -278,6 +315,7 @@ export function createLibraryFilterPopover(host) {
       return;
     }
     host.closeMenus();
+    openGroup = '';
     host.state.activeMenu = 'filter';
     host.filterMenuBtn?.classList.add('is-active');
     host.syncTopChrome();
