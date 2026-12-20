@@ -72,7 +72,7 @@ function ensureHeatmapStyles() {
       display:flex; flex-direction:column; align-items:center; gap:1px;
       min-width:0; box-sizing:border-box; }
     .hm-cell .hm-abbr { font-weight:800; font-size:13.5px; line-height:1.2; }
-    .hm-cell .hm-count { font-size:11.5px; line-height:1.2;
+    .hm-cell .hm-count { font-size:12px; line-height:1.2;
       font-variant-numeric:tabular-nums; opacity:.85; }
     .hm-cell.hm-l0 { color:var(--text-muted); }
     .hm-cell.hm-l1 { background:var(--accent-soft);
@@ -223,7 +223,7 @@ export function buildHeatmapRecords({ notes = [], marks = [], studies = [], boar
     records.push({
       kind: 'board', id: String(board.id || ''),
       title: String(board.title || 'Prancha sem título'),
-      detail: `Prancha da Lousa${strokes ? ` · ${strokes} traço(s)` : ''}`,
+      detail: `Prancha da Lousa${strokes ? ` · ${strokes} ${strokes === 1 ? 'traço' : 'traços'}` : ''}`,
       book, chapter, verse,
       updatedAt: Number(board.updatedAt) || 0
     });
@@ -371,7 +371,7 @@ export function renderStudyHeatmapTab(container, opts = {}) {
           return `<button type="button"
             class="hm-cell hm-l${level}${state.selectedBook === b.id ? ' is-selected' : ''}"
             data-hm-book="${b.id}" aria-pressed="${state.selectedBook === b.id}"
-            title="${esc(b.name)} — ${count} registro(s) neste filtro">
+            title="${esc(b.name)} — ${count} ${count === 1 ? 'registro' : 'registros'} neste filtro">
             <span class="hm-abbr">${esc(b.abbr)}</span>
             <span class="hm-count">${count || '·'}</span>
           </button>`;
@@ -409,7 +409,7 @@ export function renderStudyHeatmapTab(container, opts = {}) {
     return `<div class="ev-grid">${shown.map(recordCard).join('')}</div>
       ${state.visibleRecords < sorted.length
         ? buildAutoLoadSentinelHtml({ id: 'hm-sentinel' })
-        : renderEndOfList(`Fim da lista — ${sorted.length} registro(s).`)}`;
+        : renderEndOfList(`Fim da lista — ${sorted.length} ${sorted.length === 1 ? 'registro' : 'registros'}.`)}`;
   }
 
   function bookPanelHtml(records) {
@@ -426,8 +426,8 @@ export function renderStudyHeatmapTab(container, opts = {}) {
     return `<section class="hm-panel" id="hm-book-panel">
       <div class="ev-card-head">
         <span class="ev-title">${esc(meta.name)}</span>
-        <span class="ev-muted">${bookRecords.length} registro(s) neste filtro ·
-          ${byChapter.size} de ${meta.chapters} capítulo(s) com estudo</span>
+        <span class="ev-muted">${bookRecords.length} ${bookRecords.length === 1 ? 'registro' : 'registros'} neste filtro ·
+          ${byChapter.size} de ${meta.chapters} ${meta.chapters === 1 ? 'capítulo' : 'capítulos'} com estudo</span>
       </div>
       <div class="hm-chapters" role="group" aria-label="Capítulos de ${esc(meta.name)}">
         ${Array.from({ length: meta.chapters }, (_, i) => i + 1).map((c) => {
@@ -435,7 +435,7 @@ export function renderStudyHeatmapTab(container, opts = {}) {
           return `<button type="button"
             class="hm-cell hm-l${heatLevel(count, maxChapter)}${chapter === c ? ' is-selected' : ''}"
             data-hm-chapter="${c}" aria-pressed="${chapter === c}"
-            title="${esc(formatReference(book, c))} — ${count} registro(s)">
+            title="${esc(formatReference(book, c))} — ${count} ${count === 1 ? 'registro' : 'registros'}">
             <span class="hm-abbr">${c}</span>
             <span class="hm-count">${count || '·'}</span>
           </button>`;
@@ -444,7 +444,7 @@ export function renderStudyHeatmapTab(container, opts = {}) {
       ${chapter > 0 ? `
         <div class="ev-row" style="align-items:center;">
           <strong>${esc(formatReference(book, chapter))}</strong>
-          <span class="ev-muted">${chapterRecords.length} registro(s) neste filtro</span>
+          <span class="ev-muted">${chapterRecords.length} ${chapterRecords.length === 1 ? 'registro' : 'registros'} neste filtro</span>
           <button type="button" class="ev-btn small" data-hm-open-chapter="1">Abrir capítulo na Bíblia</button>
         </div>
         ${recordListHtml(chapterRecords,
@@ -452,21 +452,22 @@ export function renderStudyHeatmapTab(container, opts = {}) {
       : '<p class="ev-muted">Toque num capítulo para ver suas notas, marcações, estudos e pranchas daquele capítulo.</p>'}
       ${wholeBook.length ? `
         <div class="ev-cat">Do livro inteiro</div>
-        <div class="ev-grid">${wholeBook.map(recordCard).join('')}</div>` : ''}
+        <div class="ev-grid">${wholeBook.map(recordCard).join('')}</div>
+        ${renderEndOfList(`Fim da lista — ${wholeBook.length} ${wholeBook.length === 1 ? 'registro' : 'registros'} do livro inteiro.`)}` : ''}
     </section>`;
   }
 
   function unmappedNoteHtml() {
     const parts = [];
     const labels = {
-      note: 'nota(s) sem âncora nos 66 livros',
-      mark: 'marcação(ões) fora da Bíblia/comentário',
-      study: 'estudo(s) sem referência detectada no texto',
-      board: 'prancha(s) sem passagem vinculada'
+      note: ['nota sem âncora nos 66 livros', 'notas sem âncora nos 66 livros'],
+      mark: ['marcação fora da Bíblia/comentário', 'marcações fora da Bíblia/comentário'],
+      study: ['estudo sem referência detectada no texto', 'estudos sem referência detectada no texto'],
+      board: ['prancha sem passagem vinculada', 'pranchas sem passagem vinculada']
     };
     for (const kind of Object.keys(labels)) {
       if (state.unmapped[kind] > 0) {
-        parts.push(`${state.unmapped[kind]} ${labels[kind]}`);
+        parts.push(`${state.unmapped[kind]} ${labels[kind][state.unmapped[kind] === 1 ? 0 : 1]}`);
       }
     }
     if (!parts.length) return '';
@@ -482,7 +483,7 @@ export function renderStudyHeatmapTab(container, opts = {}) {
     }
     if (state.error) {
       return renderStatusBox({
-        kind: 'error', title: 'Mapa dos Meus Estudos',
+        kind: 'error', title: 'Não foi possível ler seus registros',
         message: state.error, copyableDetail: state.errorDetail
       });
     }
@@ -515,10 +516,10 @@ export function renderStudyHeatmapTab(container, opts = {}) {
         })
         : '');
     const summary = `<p class="ev-muted" style="margin:0;">
-      contagem exata dos seus registros salvos neste aparelho:
-      <strong>${state.totals.note}</strong> nota(s) · <strong>${state.totals.mark}</strong> marcação(ões) ·
-      <strong>${state.totals.study}</strong> estudo(s) · <strong>${state.totals.board}</strong> prancha(s).
-      Neste filtro, <strong>${booksWithStudy}</strong> de 66 livros têm estudo.
+      Contagem exata dos seus registros salvos neste aparelho:
+      <strong>${state.totals.note}</strong> ${state.totals.note === 1 ? 'nota' : 'notas'} · <strong>${state.totals.mark}</strong> ${state.totals.mark === 1 ? 'marcação' : 'marcações'} ·
+      <strong>${state.totals.study}</strong> ${state.totals.study === 1 ? 'estudo' : 'estudos'} · <strong>${state.totals.board}</strong> ${state.totals.board === 1 ? 'prancha' : 'pranchas'}.
+      Neste filtro, <strong>${booksWithStudy}</strong> de 66 ${booksWithStudy === 1 ? 'livro tem' : 'livros têm'} estudo.
       Cor mais forte = mais registros, em 5 intensidades da mesma cor.</p>
       <div class="hm-legend"><span>menos</span>
         ${[1, 2, 3, 4, 5].map((l) => `<span class="hm-swatch hm-l${l}"></span>`).join('')}
@@ -548,9 +549,10 @@ export function renderStudyHeatmapTab(container, opts = {}) {
     container.innerHTML = `<div class="ev-wrap" style="overflow-y:auto;max-height:100%;box-sizing:border-box;">
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Onde você já estudou: cada livro ganha cor conforme suas notas, marcações, estudos e pranchas.</p>
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Onde você já estudou: cada livro ganha cor
-          conforme suas notas, marcações, estudos e pranchas. Toque num livro para abrir os
-          capítulos e num capítulo para ver os registros.</p></details>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">Toque num livro para abrir os
+          capítulos e num capítulo para ver os registros. Nota conta uma vez por capítulo
+          ancorado e estudo, uma vez por capítulo citado; registro sem referência nos
+          66 livros é declarado fora do mapa, nunca escondido.</p></details>
       
       ${bodyHtml()}
     </div>`;
