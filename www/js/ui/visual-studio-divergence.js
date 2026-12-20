@@ -110,8 +110,8 @@ export function renderDivergenceTab(container, opts = {}) {
       : ordered;
     const shown = filtered.slice(0, LIST_CAP);
     const rows = shown.map((b) => `
-      <label class="ev-row" style="align-items:center;gap:8px;padding:4px 0;">
-        <input type="checkbox" data-rd-bible="${esc(b.path)}"
+      <label class="ev-row" style="align-items:center;gap:8px;padding:4px 0;min-height:44px;box-sizing:border-box;cursor:pointer;">
+        <input type="checkbox" style="width:20px;height:20px;flex:none;" data-rd-bible="${esc(b.path)}"
           ${state.selected.includes(b.path) ? 'checked' : ''}>
         <span style="font-size:13px;">${esc(b.label)}</span>
       </label>`).join('');
