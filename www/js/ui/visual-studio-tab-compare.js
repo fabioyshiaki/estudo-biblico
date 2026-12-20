@@ -42,11 +42,12 @@ export function createCompareTab(host) {
     const bible = host.getSelectedBible();
     if (!bible) return '<div class="vs-card"><div class="vs-card-title">Nenhuma Bíblia disponível</div></div>';
     const bibleSel = host.bibles.length > 1
-      ? `<select class="vs-select vs-select--compact" id="vs-cmp-sel-bible" style="max-width:240px;">${host.bibles.map((b) => `<option value="${escapeHtml(b.path)}" ${b.path === bible.path ? 'selected' : ''}>${escapeHtml(host.getPreferredBibleLabel(b))}${b.hasStrongs ? ' (Strong)' : ''}</option>`).join('')}</select>`
+      ? `<label style="display:flex;flex-direction:column;gap:4px;"><span style="font-size:12px;font-weight:700;color:var(--text-muted);">Bíblia analisada</span><select class="vs-select" id="vs-cmp-sel-bible" style="width:100%;">${host.bibles.map((b) => `<option value="${escapeHtml(b.path)}" ${b.path === bible.path ? 'selected' : ''}>${escapeHtml(host.getPreferredBibleLabel(b))}${b.hasStrongs ? ' (Strong)' : ''}</option>`).join('')}</select></label>`
       : '';
     return `
       <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Comparador Lexical (Assinatura TF-IDF)</span>${bibleSel}</div>
+        <div style="font-size:12px;font-weight:700;color:var(--text-muted);">Vocabulário característico de cada lado (TF-IDF)</div>
+        ${bibleSel}
         <div class="vs-seg-row">${COMPARE_PRESETS.map((p) => `<button type="button" class="vs-chip-btn${host.cmpActivePresetId === p.id ? ' is-active' : ''}" data-cmp-preset="${escapeHtml(p.id)}">${escapeHtml(p.label)}</button>`).join('')}</div>
         <div class="vs-cmp-sides-grid">${buildCompareSideSelectorHtml('A')}${buildCompareSideSelectorHtml('B')}</div>
         <div class="vs-seg-row" style="justify-content:space-between;">
@@ -66,14 +67,14 @@ export function createCompareTab(host) {
     }
     if (host.cmpRunning) {
       const pct = Math.max(2, Math.min(100, Number(host.cmpProgress.percent) || 0));
-      return `<section class="vs-progress-box"><div style="font-size:14.5px;font-weight:700;">Comparando Lado ${escapeHtml(host.cmpProgress.phase || 'A')}...</div><div style="font-size:13px;color:var(--text-muted);">${pct}%</div><div class="vs-progress-track"><div class="vs-progress-fill" style="width:${pct}%;"></div></div><button type="button" class="vs-chip-btn" id="vs-cmp-btn-cancel">Cancelar</button></section>`;
+      return `<section class="vs-progress-box"><div style="font-size:14.5px;font-weight:700;">Comparando o lado ${escapeHtml(host.cmpProgress.phase || 'A')}…</div><div style="font-size:13px;color:var(--text-muted);">${pct}%</div><div class="vs-progress-track"><div class="vs-progress-fill" style="width:${pct}%;"></div></div><button type="button" class="vs-chip-btn" id="vs-cmp-btn-cancel">Cancelar</button></section>`;
     }
     if (host.cmpError) return `<section class="vs-card"><div style="color:#c62828;font-weight:700;">${escapeHtml(host.cmpError)}</div></section>`;
     if (!host.currentCompareData) return '';
     return `
       ${buildCompareSummaryCardsHtml(host.currentCompareData)}
       ${buildCompareDistinctiveHtml(host.currentCompareData)}
-      <section class="vs-card"><div class="vs-card-head"><span class="vs-card-title">Vocabulário Compartilhado (Ponte)</span></div>${buildCompareSharedHtml(host.currentCompareData)}</section>`;
+      <section class="vs-card"><div class="vs-card-head"><span class="vs-card-title">Vocabulário Compartilhado</span><span style="font-size:12px;color:var(--text-muted);">até 32 palavras mais fortes nos dois lados</span></div>${buildCompareSharedHtml(host.currentCompareData)}</section>`;
   }
 
   function renderCompareResultsOnly() {

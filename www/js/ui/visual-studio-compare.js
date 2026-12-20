@@ -11,11 +11,8 @@ export function ensureVisualCompareStyles() {
       gap: 10px;
     }
     .vs-cmp-side-box {
-      padding: 10px;
-      border-radius: 11px;
-      border: 1px solid var(--border, rgba(0, 0, 0, 0.12));
-      border-top-width: 3px;
-      background: var(--bg-app, #f7f5f0);
+      padding: 10px 2px 2px;
+      border-top: 3px solid var(--border, rgba(0, 0, 0, 0.12));
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -42,6 +39,7 @@ export function ensureVisualCompareStyles() {
     }
     .vs-cmp-word-summary {
       list-style: none;
+      min-height: 44px;
       padding: 8px 10px;
       display: flex;
       align-items: center;
@@ -79,28 +77,31 @@ export function buildCompareSummaryCardsHtml(data) {
       <div class="vs-kpi-card">
         <span class="vs-kpi-label">Lado A</span>
         <span class="vs-kpi-value" style="font-size:15px;color:#2563eb;">${escapeHtml(data.sideA.scopeLabel)}</span>
-        <span class="vs-kpi-sub">${formatIntBr(data.sideA.uniqueWords)} termos únicos</span>
+        <span class="vs-kpi-sub">${formatIntBr(data.sideA.uniqueWords)} ${data.sideA.uniqueWords === 1 ? 'termo único' : 'termos únicos'}</span>
       </div>
       <div class="vs-kpi-card">
         <span class="vs-kpi-label">Lado B</span>
         <span class="vs-kpi-value" style="font-size:15px;color:#0d9488;">${escapeHtml(data.sideB.scopeLabel)}</span>
-        <span class="vs-kpi-sub">${formatIntBr(data.sideB.uniqueWords)} termos únicos</span>
+        <span class="vs-kpi-sub">${formatIntBr(data.sideB.uniqueWords)} ${data.sideB.uniqueWords === 1 ? 'termo único' : 'termos únicos'}</span>
       </div>
       <div class="vs-kpi-card">
         <span class="vs-kpi-label">Similaridade</span>
         <span class="vs-kpi-value">${data.similarityPct}%</span>
-        <span class="vs-kpi-sub">${formatIntBr(data.sharedCount)} termos em comum</span>
+        <span class="vs-kpi-sub">${formatIntBr(data.sharedCount)} ${data.sharedCount === 1 ? 'termo em comum' : 'termos em comum'}</span>
       </div>
     </div>
   `;
 }
 
-function buildVerseListHtml(samples = [], labelPrefix = '') {
+function buildVerseListHtml(samples = [], labelPrefix = '', totalCount = 0) {
   if (!samples.length) {
-    return '<div style="font-size:11.5px;color:var(--text-muted);">Sem amostras de versículos disponíveis.</div>';
+    return '<div style="font-size:12.5px;color:var(--text-muted);">Sem exemplos de versículos disponíveis.</div>';
   }
+  const cutNote = totalCount > samples.length
+    ? `Exemplos: ${samples.length} de ${formatIntBr(totalCount)} versículos`
+    : `Exemplos: ${samples.length} ${samples.length === 1 ? 'versículo' : 'versículos'}`;
   return `
-    ${labelPrefix ? `<div style="font-size:11px;font-weight:800;color:var(--text-muted);">${escapeHtml(labelPrefix)}</div>` : ''}
+    <div style="font-size:12px;font-weight:800;color:var(--text-muted);">${labelPrefix ? `${escapeHtml(labelPrefix)} — ` : ''}${cutNote}</div>
     <div class="vs-occ-list" style="max-height:210px;">
       ${samples.map((s) => `
         <button type="button" class="vs-occ-item" data-cmp-jump="${s.book}:${s.chapter}:${s.verse}">
@@ -117,7 +118,7 @@ function buildDistinctiveColumnHtml(title, color, list, isSideA) {
     <section class="vs-card" style="border-top:3px solid ${color};">
       <div class="vs-card-head">
         <span class="vs-card-title" style="color:${color};">${escapeHtml(title)}</span>
-        <span style="font-size:11px;color:var(--text-muted);">toque na palavra p/ versículos</span>
+        <span style="font-size:12px;color:var(--text-muted);">até 28 palavras mais características; toque para ver versículos</span>
       </div>
       <div style="display:flex;flex-direction:column;gap:7px;">
         ${list.map((item) => {
@@ -128,17 +129,17 @@ function buildDistinctiveColumnHtml(title, color, list, isSideA) {
               <summary class="vs-cmp-word-summary">
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                   <strong style="font-size:13.5px;">${escapeHtml(item.label)}</strong>
-                  ${item.exclusive ? `<span style="padding:1px 6px;border-radius:999px;font-size:10px;font-weight:800;color:#fff;background:${color};">Exclusiva</span>` : ''}
+                  ${item.exclusive ? `<span style="padding:2px 8px;border-radius:999px;font-size:12px;font-weight:800;color:#fff;background:${color};">Exclusiva</span>` : ''}
                 </div>
-                <span style="font-size:11.8px;font-weight:800;color:${color};white-space:nowrap;">
-                  ${formatIntBr(mainCount)}× <span style="color:var(--text-muted);font-weight:600;">(vs ${formatIntBr(otherCount)}×)</span> &#9662;
+                <span style="font-size:12.5px;font-weight:800;color:${color};white-space:nowrap;">
+                  ${formatIntBr(mainCount)}× <span style="color:var(--text-muted);font-weight:600;">(no outro lado: ${formatIntBr(otherCount)}×)</span> &#9662;
                 </span>
               </summary>
               <div class="vs-cmp-word-body">
                 <div style="display:flex;justify-content:flex-end;">
-                  <button type="button" class="vs-chip-btn" data-cmp-dict="${escapeHtml(item.label)}" style="padding:2px 8px;font-size:11px;">Dicionário</button>
+                  <button type="button" class="vs-chip-btn" data-cmp-dict="${escapeHtml(item.label)}">Dicionário</button>
                 </div>
-                ${buildVerseListHtml(item.samples)}
+                ${buildVerseListHtml(item.samples, '', mainCount)}
               </div>
             </details>
           `;
@@ -170,7 +171,7 @@ export function buildCompareSharedHtml(data) {
           <summary class="vs-cmp-word-summary" style="flex-direction:column;align-items:stretch;gap:5px;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
               <strong style="font-size:13.4px;">${escapeHtml(item.label)}</strong>
-              <span style="font-size:11.5px;font-weight:700;">
+              <span style="font-size:12.5px;font-weight:700;">
                 <span style="color:#2563eb;">A: ${formatIntBr(item.countA)}×</span> • <span style="color:#0d9488;">B: ${formatIntBr(item.countB)}×</span> &#9662;
               </span>
             </div>
@@ -181,10 +182,10 @@ export function buildCompareSharedHtml(data) {
           </summary>
           <div class="vs-cmp-word-body">
             <div style="display:flex;justify-content:flex-end;">
-              <button type="button" class="vs-chip-btn" data-cmp-dict="${escapeHtml(item.label)}" style="padding:2px 8px;font-size:11px;">Dicionário</button>
+              <button type="button" class="vs-chip-btn" data-cmp-dict="${escapeHtml(item.label)}">Dicionário</button>
             </div>
-            ${buildVerseListHtml(item.samplesA, `Em ${data.sideA.scopeLabel} (${formatIntBr(item.countA)}×):`)}
-            ${buildVerseListHtml(item.samplesB, `Em ${data.sideB.scopeLabel} (${formatIntBr(item.countB)}×):`)}
+            ${buildVerseListHtml(item.samplesA, `Em ${data.sideA.scopeLabel}`, item.countA)}
+            ${buildVerseListHtml(item.samplesB, `Em ${data.sideB.scopeLabel}`, item.countB)}
           </div>
         </details>
       `).join('')}
