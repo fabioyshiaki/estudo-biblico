@@ -132,7 +132,7 @@ export function mountExegesisTranslationQuestionsView({
         <button type="button" class="ev-chip" data-tq-recipe="rm5">Romanos 5:1</button>
         <button type="button" class="ev-chip" data-tq-recipe="jo1">João 1:1</button>
       </div>
-      <div class="ev-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));">
+      <div class="ev-grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));">
         <label class="ev-field"><span>Livro</span>
           <select class="ev-select" data-tq="book" aria-label="Livro">
             ${CANON_BOOKS.filter((b) => b.id <= 66).map((b) => `<option value="${b.id}"${b.id === state.book ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}
@@ -173,6 +173,7 @@ export function mountExegesisTranslationQuestionsView({
               : chosenText ? esc(chosenText)
                 : 'esta versão não traz o versículo ou não pôde ser lida.'}</div>
         ${extras.length ? `
+          ${extras.length > 12 ? `<p class="ev-muted" style="margin:0;">Mostrando 12 de ${extras.length} outras Bíblias instaladas.</p>` : ''}
           <div class="ev-row" role="group" aria-label="Outras Bíblias instaladas">
             ${extras.slice(0, 12).map((b) => `
               <button type="button" class="ev-chip${state.extraPaths.has(b.path) ? ' is-active' : ''}"
@@ -222,7 +223,7 @@ export function mountExegesisTranslationQuestionsView({
         ${evidenceHtml(result)}
         ${renderStatusBox({
           kind: 'empty', title: `Sem pergunta de tradução para ${result.refPt}`,
-          message: `Nenhuma fonte instalada traz pergunta ou questão de tradução para este versículo${result.uwNotesTotal ? ` (${result.uwNotesTotal} nota(s) unfoldingWord existem, mas nenhuma é pergunta/questão de tradução)` : ''}. Nenhuma pergunta é inventada aqui: troque de versículo ou confira os módulos UnfoldingWordNotas e UBSOpenLicense.`
+          message: `Nenhuma fonte instalada traz pergunta ou questão de tradução para este versículo${result.uwNotesTotal ? ` (${result.uwNotesTotal} ${result.uwNotesTotal === 1 ? 'nota unfoldingWord existe' : 'notas unfoldingWord existem'}, mas nenhuma é pergunta/questão de tradução)` : ''}. Nenhuma pergunta é inventada aqui: troque de versículo ou confira os módulos UnfoldingWordNotas e UBSOpenLicense.`
         })}
         ${result.uwError ? `<p class="ev-note">Notas unfoldingWord indisponíveis: confira o módulo UnfoldingWordNotas em EstudoBiblico/Download.</p>` : ''}
         ${result.hottpError ? `<p class="ev-note">HOTTP indisponível: confira o módulo UBSOpenLicense em EstudoBiblico/Download.</p>` : ''}
@@ -234,7 +235,6 @@ export function mountExegesisTranslationQuestionsView({
       <section class="vs-card">
         <div class="vs-card-head">
           <span class="vs-card-title">${esc(KIND_LABELS[question.kind] || 'Questão')} ${state.index + 1} de ${questions.length}</span>
-          <span>fonte rotulada</span>
         </div>
         <div class="ev-row">
           <button type="button" class="ev-btn ghost small" data-tq-prev="1" ${state.index === 0 ? 'disabled' : ''}>Anterior</button>
@@ -243,9 +243,7 @@ export function mountExegesisTranslationQuestionsView({
         <div class="ev-cat">${esc(question.source)}${question.language ? ` · ${esc(question.language)}` : ''}</div>
         <div class="ev-title">${esc(question.title)}</div>
         <p class="ev-muted" style="margin:0;white-space:pre-wrap;">${esc(question.body)}</p>
-        <p class="ev-note">formas e traduções publicadas ·
-        análise sintática ·
-        agrupamento das decisões das versões.</p>
+        <p class="ev-note">Confira as formas no Texto Original e como as versões instaladas resolveram, acima, antes de decidir.</p>
         <label class="ev-field"><span>Minha decisão</span>
           <input class="ev-input" data-tq-decision="1" value="${esc(state.decision)}"
             placeholder="Ex.: oração independente, ligada ao v. 3"></label>
@@ -265,10 +263,10 @@ export function mountExegesisTranslationQuestionsView({
       <div data-accordion-group="perguntas-grupos" style="display:flex;flex-direction:column;gap:9px;">
         ${renderCollapsibleGroup({
           title: 'Todas as questões deste versículo',
-          summary: `${questions.length} item(ns)`,
+          summary: `${questions.length} ${questions.length === 1 ? 'item' : 'itens'}`,
           bodyHtml: questions.map((q, i) => `
-            <button type="button" class="ev-card" data-tq-goto="${i}"
-              style="cursor:pointer;width:100%;font:inherit;text-align:left;${i === state.index ? 'outline:2px solid var(--accent);' : ''}">
+            <button type="button" data-tq-goto="${i}" aria-pressed="${i === state.index}"
+              style="display:flex;flex-direction:column;gap:4px;cursor:pointer;width:100%;font:inherit;text-align:left;background:transparent;border:0;border-top:1px solid var(--border);padding:10px 0;color:var(--text-main);${i === state.index ? 'box-shadow:inset 3px 0 0 var(--accent);padding-left:10px;' : ''}">
               <span class="ev-cat">${i + 1}. ${esc(KIND_LABELS[q.kind] || 'Questão')} · ${esc(q.source)}</span>
               <span class="ev-title">${esc(q.title)}</span>
             </button>`).join('')
