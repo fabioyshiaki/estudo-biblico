@@ -39,10 +39,10 @@ Todos os 9 recursos abaixo seguem rigorosamente os contratos visuais e arquitetu
 
 | Status | Lote | Item do Fabio | Escopo | Arq. | Commit |
 | :---: | :---: | :---: | :--- | :---: | :---: |
-| [ ] | **F3-1** | **#8** | Harmonia do AT — domínio + catálogo completo de relatos paralelos do AT + motor de comparação textual | 4 | — |
-| [ ] | **F3-2** | **#8** | Harmonia do AT — tela visual lado a lado + registro no Estúdio Visual + `preflight.js` | 4 | — |
-| [ ] | **F3-3** | **#9** | Linha do Tempo Teológica de um Tema — motor de cruzamento canônico + tela horizontal + registro | 5 | — |
-| [ ] | **F3-4** | **#11** | Catálogo de Orações, Discursos e Cânticos — domínio/catálogo + tela padrão Festas + pontes Mapa/Retórica | 5 | — |
+| [x] | **F3-1** | **#8** | Harmonia do AT — domínio + catálogo completo de relatos paralelos do AT + motor de comparação textual | 4 | `3e788b2` |
+| [x] | **F3-2** | **#8** | Harmonia do AT — tela visual lado a lado + registro no Estúdio Visual + `preflight.js` | 4 | `b1bf2db` |
+| [x] | **F3-3** | **#9** | Linha do Tempo Teológica de um Tema — motor de cruzamento canônico + tela horizontal + registro | 5 | `0186cf4 + 191d3b4` |
+| [x] | **F3-4** | **#11** | Catálogo de Orações, Discursos e Cânticos — domínio/catálogo + tela padrão Festas + pontes Mapa/Retórica | 5 | `64d62fa` |
 | [ ] | **F3-5** | **#12** | Painel de Alianças e Promessas — domínio/catálogo (7 grandes alianças) + tela + elo Genealogia/Profecias | 5 | — |
 | [ ] | **F3-6** | **#14** | Índice Automático de Versículos do Livro (PDF/EPUB) — extrator incremental + cache IndexedDB + gaveta no leitor | 5 | — |
 | [ ] | **F3-7** | **#16** | Estantes e Coleções Temáticas da Biblioteca — store IndexedDB + backup consolidado + ação no cartão do livro | 4 | — |

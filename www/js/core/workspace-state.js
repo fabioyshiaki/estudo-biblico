@@ -230,7 +230,8 @@ function loadInitialState() {
       'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
       'grafo', 'concordancia-biblioteca', 'sentido-citacao',
       'busca-construcao', 'estrutura-retorica', 'mapa-argumento',
-      'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada', 'dinheiro-poder-compra', 'templo-camadas', 'hapax-exclusivos', 'ecos-lexicais', 'radar-divergencia', 'comentarios-paralelos', 'todos-dicionarios', 'mapa-estudos', 'planos-leitura', 'pessoas-lugares', 'cronologia-paralela', 'realia-capitulo'
+      'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada', 'dinheiro-poder-compra', 'templo-camadas', 'hapax-exclusivos', 'ecos-lexicais', 'radar-divergencia', 'comentarios-paralelos', 'todos-dicionarios', 'mapa-estudos', 'planos-leitura', 'pessoas-lugares', 'cronologia-paralela', 'realia-capitulo',
+      'harmonia-at', 'linha-teologica', 'oracoes-canticos'
     ];
     // Busca por Sentido e Citação Disfarçada viraram uma tela só
     // (Sentido e Citação, 19/12/2026): estado salvo antigo cai nela.
