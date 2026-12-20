@@ -301,6 +301,46 @@ export function closeAllMenus({ exceptOwner = '', anchorEl = null } = {}) {
   closeOthers({ exceptOwner: String(exceptOwner || ''), anchorEl });
 }
 
+// Painéis que o Voltar do Android fecha antes de voltar de tela:
+// menus/popovers do toque-fora mais folhas/diálogos com fechador
+// registrado. Folha sem fechador que feche de verdade não consome
+// o Voltar (senão o gesto ficava preso nela para sempre).
+const BACK_PANEL_SELECTOR = [
+  OUTSIDE_PANEL_SELECTOR,
+  '.modal-sheet',
+  '.app-tabs-sheet',
+  '.ai-qa-sheet',
+  '.ai-bg-sheet',
+  '.lib-ai-sheet',
+  '.lib-book-action-sheet',
+  '.lib-dialog-sheet',
+  '.lib-dup-sheet',
+  '.nb-dialog-sheet',
+  '.osrc-sheet',
+  '.eri-sheet',
+  '.ibox-sheet',
+  '[class*="-dialog-sheet"]'
+].join(',');
+
+/**
+ * Fecha o que estiver aberto (menu/painel/folha) para o Voltar do
+ * Android. Devolve true só se algo realmente fechou — painel
+ * visível que nenhum fechador fecha não consome o gesto.
+ */
+export function closeOpenMenusForBack() {
+  if (typeof document === 'undefined') return false;
+  ensureMenuCoordinator();
+  const before = Array.from(
+    document.querySelectorAll(BACK_PANEL_SELECTOR)
+  ).filter(panelIsVisible);
+  if (!before.length) return false;
+  closeOthers({});
+  const stillOpen = before.filter(
+    (el) => el.isConnected && !el.classList.contains('hidden') &&
+      panelIsVisible(el));
+  return stillOpen.length < before.length;
+}
+
 /**
  * Marca um painel como aninhado dentro do menu/folha que contém a
  * âncora (seletor temático aberto de dentro de uma folha): abrir

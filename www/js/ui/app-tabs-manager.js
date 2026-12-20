@@ -8,7 +8,11 @@
  */
 
 import { renderUiIcon } from './ui-icons.js';
-import { claimMenu, registerMenuCloser } from './menu-coordinator.js';
+import {
+  claimMenu,
+  closeOpenMenusForBack,
+  registerMenuCloser
+} from './menu-coordinator.js';
 
 const MAX_NAV_HISTORY = 40;
 const tabsMap = new Map(); // id -> TabEntry
@@ -915,11 +919,19 @@ export function registerAndroidBackInterceptor(fn) {
 }
 
 export function handleAndroidBackNavigation() {
+  // Voltar em camadas (Fabio, 20/12/2026): primeiro o que estiver
+  // aberto por cima (interceptador da tela, menu/painel/folha),
+  // depois volta de tela/aba; só sem nada aberto e sem aba anterior
+  // é que sai (minimizeApp, no ouvinte do plugin App).
   for (let i = androidBackInterceptors.length - 1; i >= 0; i -= 1) {
     try {
       if (androidBackInterceptors[i]()) return true;
     } catch (err) { /* interceptador quebrado não trava o Voltar */ }
   }
+
+  try {
+    if (closeOpenMenusForBack()) return true;
+  } catch (err) { /* coordenador quebrado não trava o Voltar */ }
 
   if (overviewEl) {
     closeTabsOverview();

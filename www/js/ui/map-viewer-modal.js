@@ -1263,8 +1263,15 @@ export function openMapViewerModal({
   // por aqui (ouvinte visible_changed do motor), com a mesma restauração.
   // Voltar do Android dentro do Street View só sai do panorama.
   unregisterBackInterceptor = registerAndroidBackInterceptor(() => {
-    if (!streetViewActive) return false;
-    return exitStreetView();
+    if (streetViewActive) return exitStreetView();
+    // Gaveta aberta (opções ou aplicação): Voltar fecha a gaveta
+    // antes de voltar de tela (Fabio, 20/12/2026).
+    if (openDrawer) {
+      openDrawer = '';
+      renderDrawersAndResize();
+      return true;
+    }
+    return false;
   });
 
   keyHandler = (ev) => {
