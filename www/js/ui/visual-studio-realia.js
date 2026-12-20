@@ -501,7 +501,6 @@ export function renderRealiaTab(container, opts = {}) {
     return `<div class="ev-row" style="margin-top:4px;">
         <span class="ev-muted">Ferramentas irmãs:</span>
         <button type="button" class="ev-btn ghost small" data-cross-tab="lexicos-ubs">Léxicos da Natureza (UBS)</button>
-        <button type="button" class="ev-btn ghost small" data-cross-tab="casa-cotidiano">Casa e Cotidiano</button>
       </div>`;
   }
   function bindCrossLinks(root) {

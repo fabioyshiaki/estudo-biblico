@@ -140,7 +140,6 @@ import { renderReadingPlansTab } from './visual-studio-reading-plans.js';
 import { renderPeoplePlacesTab } from './people-places-map-view.js';
 import { renderParallelChronologyTab } from './visual-studio-parallel-chronology.js';
 import { renderRealiaTab } from './visual-studio-realia.js';
-import { renderHouseTab } from './visual-studio-house.js';
 import { renderMoneyTab } from './visual-studio-money.js';
 import { renderDemographyTab } from './visual-studio-demography.js';
 import { renderAgricultureTab } from './visual-studio-agriculture.js';
@@ -1346,7 +1345,6 @@ function navigateFromPlugin(pos) {
       'agricultura-calendario': 'Agricultura e Calendário — roda do ano, chuvas e culturas',
       'demografia-estimada': 'Demografia Estimada — população em faixa, residentes × multidões',
       'dinheiro-poder-compra': 'Dinheiro e Poder de Compra — faixas da época, foto real de moeda',
-      'casa-cotidiano': 'Casa e Cotidiano — plantas clicáveis e objetos com foto real CC0',
       'templo-camadas': 'Templo em Camadas — Salomão, Herodes e plataforma na mesma escala',
       'hapax-exclusivos': 'Hapax e Exclusivos — vocabulário que só aparece aqui, contado no Texto Original',
       'ecos-lexicais': 'Ecos Lexicais — alusões e ecos por raridade de vocabulário, com escore',
@@ -1764,15 +1762,6 @@ function navigateFromPlugin(pos) {
         initialBook, initialChapter, initialVerse,
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('dinheiro-poder-compra')
-      }) || null;
-      applyPendingScrollIfAny();
-      return;
-          },
-      'casa-cotidiano': () => {
-      activePluginCleanup = renderHouseTab(bodyEl, {
-        initialBook, initialChapter, initialVerse,
-        onNavigateVerse: navigateFromPlugin,
-        ...createPluginTopControlsBridge('casa-cotidiano')
       }) || null;
       applyPendingScrollIfAny();
       return;
