@@ -25,6 +25,37 @@ import {
 } from './evidence-ui.js';
 
 const SCOPE_KEY = 'dinheiro-poder-compra';
+const STYLE_ID = 'mn-money-styles';
+
+function ensureStyles() {
+  if (typeof document === 'undefined' || document.getElementById(STYLE_ID)) return;
+  const st = document.createElement('style');
+  st.id = STYLE_ID;
+  st.textContent = `
+    .mn-hero { padding:18px 16px 14px; }
+    .mn-hero-quantia { font-size:15px; font-weight:700; color:var(--text-muted); }
+    .mn-hero-num { font-size:34px; font-weight:800; line-height:1.15;
+      color:var(--text-main); font-variant-numeric:tabular-nums; margin:2px 0; }
+    .mn-hero-sub { font-size:14px; color:var(--text-muted); line-height:1.5; }
+    .mn-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+      gap:10px; margin-top:14px; }
+    .mn-tile { border:1px solid var(--border); border-radius:12px;
+      padding:12px; background:var(--bg-app); }
+    .mn-tile-num { font-size:21px; font-weight:800; color:var(--text-main);
+      font-variant-numeric:tabular-nums; line-height:1.2; }
+    .mn-tile-label { font-size:12.5px; font-weight:700; color:var(--text-muted);
+      text-transform:uppercase; letter-spacing:.04em; margin-top:2px; }
+    .mn-premises { font-size:13px; color:var(--text-muted); line-height:1.6;
+      margin:14px 0 0; }
+    .mn-example { padding:12px 0; border-bottom:1px solid var(--border); }
+    .mn-example:last-child { border-bottom:none; padding-bottom:0; }
+  `;
+  document.head.appendChild(st);
+}
+
+function plural(range, singular, pluralForm) {
+  return range.max <= 1 ? singular : pluralForm;
+}
 
 function fmtRange(range, digits = 0) {
   const f = (n) => Number(n).toLocaleString('pt-BR', {
@@ -37,6 +68,7 @@ function fmtRange(range, digits = 0) {
 export function renderMoneyTab(container, opts = {}) {
   if (!container) return () => {};
   ensureEvidenceUiStyles();
+  ensureStyles();
   const state = {
     unitId: 'denario', quantia: 300,
     trigoMin: 6, trigoMax: 14,
@@ -60,20 +92,33 @@ export function renderMoneyTab(container, opts = {}) {
     return verseLoader.textFor(book, chapter, verse);
   }
 
-  function powerHtml(quantia, current) {
-    const power = purchasingPower({
+  function powerOf(quantia, current) {
+    return purchasingPower({
       quantia, unidade: current,
       trigoKgPorDiaMin: state.trigoMin, trigoKgPorDiaMax: state.trigoMax
     });
+  }
+
+  function tilesHtml(power) {
+    const tiles = [
+      [fmtRange(power.trigoKg), 'kg de trigo'],
+      [fmtRange(power.paes), plural(power.paes, 'pão comum', 'pães comuns')],
+      [fmtRange(power.ovelhas, power.ovelhas.max < 10 ? 1 : 0),
+        plural(power.ovelhas, 'ovelha', 'ovelhas')],
+      [fmtRange(power.pombas), plural(power.pombas, 'pomba', 'pombas')]
+    ];
+    return `<div class="mn-grid">${tiles.map(([num, label]) => `
+      <div class="mn-tile"><div class="mn-tile-num">${num}</div>
+        <div class="mn-tile-label">${label}</div></div>`).join('')}</div>`;
+  }
+
+  function powerHtml(quantia, current) {
+    const power = powerOf(quantia, current);
     const anos = power.anosDiarista.max >= 0.5
-      ? ` (${fmtRange(power.anosDiarista, power.anosDiarista.max < 2 ? 1 : 0)} ano(s) de diarista, contando ~300 dias de trabalho/ano)`
+      ? ` — ${fmtRange(power.anosDiarista, power.anosDiarista.max < 2 ? 1 : 0)} ${plural(power.anosDiarista, 'ano', 'anos')} de diarista (contando ~300 dias de trabalho por ano)`
       : '';
-    return `
-      <div class="ev-kv"><span>Dias de diarista</span><span>${fmtRange(power.dias, power.dias.max < 1 ? 3 : 0)} dia(s)${esc(anos)}</span></div>
-      <div class="ev-kv"><span>Trigo</span><span>${fmtRange(power.trigoKg)} kg</span></div>
-      <div class="ev-kv"><span>Pães comuns</span><span>${fmtRange(power.paes)} pão(ões)</span></div>
-      <div class="ev-kv"><span>Ovelhas</span><span>${fmtRange(power.ovelhas, power.ovelhas.max < 10 ? 1 : 0)}</span></div>
-      <div class="ev-kv"><span>Pombas (oferta dos pobres)</span><span>${fmtRange(power.pombas)}</span></div>`;
+    return `<p class="ev-muted" style="margin:0;"><strong style="color:var(--text-main);">${fmtRange(power.dias, power.dias.max < 1 ? 3 : 0)} ${plural(power.dias, 'dia', 'dias')} de diarista</strong>${esc(anos)}</p>
+      ${tilesHtml(power)}`;
   }
 
   function photoHtml(current) {
@@ -99,33 +144,32 @@ export function renderMoneyTab(container, opts = {}) {
 
   function bodyHtml() {
     const current = unit();
+    const power = powerOf(state.quantia, current);
+    const anos = power.anosDiarista.max >= 0.5
+      ? `, ou ${fmtRange(power.anosDiarista, power.anosDiarista.max < 2 ? 1 : 0)} ${plural(power.anosDiarista, 'ano', 'anos')} de trabalho de diarista`
+      : '';
     return `
-      <p class="ev-note"><strong>Nunca em reais ou dólares:</strong> conversão moderna finge precisão que
-        não existe. Aqui a quantia vira compra da época, em faixa.
-        peso e relação entre unidades ·
-        o que comprava.</p>
-      <section class="ev-card" style="margin:10px 0 6px;">
-        <div class="ev-card-head">
-          <span class="ev-title">${Number(state.quantia).toLocaleString('pt-BR')} × ${esc(current.nome)}</span>
-          <span></span>
-        </div>
-        ${powerHtml(state.quantia, current)}
-        <p class="ev-muted" style="margin:0;">Premissas: 1 dia de diarista compra
+      <section class="ev-card mn-hero">
+        <div class="mn-hero-quantia">${Number(state.quantia).toLocaleString('pt-BR')} × ${esc(current.nome)} comprava</div>
+        <div class="mn-hero-num">${fmtRange(power.dias, power.dias.max < 1 ? 3 : 0)} ${plural(power.dias, 'dia', 'dias')} de diarista</div>
+        <div class="mn-hero-sub">Trabalho de um diarista da época${esc(anos)}. Em compra da época, em faixa — nunca em reais ou dólares, que fingem precisão que não existe.</div>
+        ${tilesHtml(power)}
+        <p class="mn-premises">Premissas: 1 dia de diarista compra
           ${state.trigoMin}–${state.trigoMax} kg de trigo (ajustável nos controles),
-          5–10 pães comuns, 2–4 pombas; uma ovelha custa 6–12 diárias. Preço variava por ano,
-          cidade e safra — por isso faixa, nunca número único.</p>
+          5–10 pães comuns e 2–4 pombas; uma ovelha custa 6–12 diárias.
+          Preço variava por ano, cidade e safra — por isso faixa, nunca número único.</p>
       </section>
       <section class="ev-card">
         <div class="ev-card-head">
-          <span class="ev-title">${esc(current.nome)} — ${esc(current.sistema)}</span>
-          <span></span>
+          <span class="ev-title">${esc(current.nome)}</span>
+          <span class="ev-muted">${esc(current.sistema)}</span>
         </div>
         <div class="ev-kv"><span>Período</span><span>${esc(current.periodo)}</span></div>
         <div class="ev-kv"><span>Onde circulava</span><span>${esc(current.ondeCirculava)}</span></div>
-        <div class="ev-kv"><span>Peso/metal</span><span>${esc(current.peso)}</span></div>
+        <div class="ev-kv"><span>Peso e metal</span><span>${esc(current.peso)}</span></div>
         <div class="ev-kv"><span>Relação</span><span>${esc(current.relacao)}</span></div>
-        <p class="ev-muted" style="margin:0;">${esc(current.nota)}</p>
-        <div style="margin-top:8px;">${photoHtml(current)}</div>
+        <p class="ev-muted" style="margin:8px 0 0;line-height:1.6;">${esc(current.nota)}</p>
+        <div style="margin-top:12px;">${photoHtml(current)}</div>
         ${current.passagens.map(([b, c, v]) => {
           const text = verseTextFor(b, c, v);
           return `<div class="ev-verse">${renderPassagePill(b, c, v)}
@@ -138,8 +182,8 @@ export function renderMoneyTab(container, opts = {}) {
           summary: `${MONEY_EXAMPLES.length} quantias`,
           bodyHtml: MONEY_EXAMPLES.map((example) => {
             const exampleUnit = MONEY_UNITS.find((u) => u.id === example.unidadeId);
-            return `<div style="margin-bottom:10px;">
-              <p class="ev-muted" style="margin:0;"><strong>${esc(example.rotulo)}</strong>
+            return `<div class="mn-example">
+              <p class="ev-muted" style="margin:0 0 6px;"><strong style="color:var(--text-main);">${esc(example.rotulo)}</strong>
                 ${example.passagens.map(([b, c, v]) => renderPassagePill(b, c, v)).join(' ')}</p>
               ${powerHtml(example.quantia, exampleUnit)}
             </div>`;
@@ -148,7 +192,7 @@ export function renderMoneyTab(container, opts = {}) {
         ${renderCollapsibleGroup({
           title: 'Tributos e salários da época',
           summary: 'referências',
-          bodyHtml: `<p class="ev-muted" style="margin:0;">
+          bodyHtml: `<p class="ev-muted" style="margin:0;line-height:1.65;">
             Diária do trabalhador braçal: 1 denário/dracma (Mt 20:2). Imposto do templo:
             meio siclo/didracma por homem adulto ao ano (Mt 17:24). Tributo a César pago
             em denário (Mt 22:19). Soldo e impostos provinciais variavam por região e ano;
@@ -158,8 +202,8 @@ export function renderMoneyTab(container, opts = {}) {
       </div>
       ${renderEndOfList()}
       ${renderSourceLicenseFooter([
-        { label: 'Pesos e relações', license: 'numismática geral das denominações (fato documentado)' },
-        { label: 'Poder de compra', license: 'modelo com premissas declaradas na tela' },
+        { label: 'Pesos e relações', license: 'numismática geral das denominações' },
+        { label: 'Poder de compra', license: 'estimativa com premissas declaradas na tela' },
         { label: 'Foto de exemplar', license: 'coleção indicada na legenda, imagem liberada do MoedasFotosMuseus' },
         { label: 'Texto das passagens', license: 'versão de comparação escolhida por você' }
       ])}`;
