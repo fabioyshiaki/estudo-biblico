@@ -2235,3 +2235,13 @@ html[data-theme] body .vs-top-panel .vs-toggle-label {
   display: inline-flex !important;
   align-items: center !important;
 }
+
+/* Lote 4, segunda passada: chip de gênero do Literário continuava a
+   34px (min-height com !important do sistema v3 vencia o estilo da
+   tela) e o selo de referência da divisão a 11,8px. */
+html[data-theme] body #vs-body .vs-xray-genre-chip {
+  min-height: 36px !important;
+}
+html[data-theme] body #vs-body .vs-q-badge {
+  font-size: 12px !important;
+}

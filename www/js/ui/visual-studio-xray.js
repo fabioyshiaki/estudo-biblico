@@ -12,7 +12,7 @@ export function ensureVisualXrayStyles() {
     .vs-xray-genre-bar {
       display: flex;
       width: 100%;
-      height: 16px;
+      height: 28px;
       border-radius: 8px;
       overflow: hidden;
       background: rgba(128, 128, 128, 0.16);
