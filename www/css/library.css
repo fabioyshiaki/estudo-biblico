@@ -1879,6 +1879,11 @@
   overflow: hidden;
 }
 
+/* Gaveta Versículos (F3-6): um pouco mais larga p/ referência + páginas */
+.lib-reader-drawer--verses {
+  width: min(430px, calc(100vw - 20px));
+}
+
 .lib-reader-drawer-head {
   display: flex;
   align-items: center;

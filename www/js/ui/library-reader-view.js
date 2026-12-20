@@ -51,6 +51,7 @@ import {
   renderReaderDisplayDrawer
 } from './library-reader-tools-drawer.js';
 import { attachLibraryReaderGestures } from './library-reader-gestures.js';
+import { renderVerseIndexDrawer } from './library-reader-verse-index-drawer.js';
 import {
   attachPdfTextSelection,
   clearPdfTextLayerSessionCache,
@@ -156,7 +157,7 @@ export function mountLibraryReader({
   let prefs = getLibraryPrefs();
 
   // Estado comum do leitor
-  let activeDrawer = ''; // '' | 'toc' | 'bookmarks' | 'search' | 'display'
+  let activeDrawer = ''; // '' | 'toc' | 'bookmarks' | 'search' | 'display' | 'verses'
   let bookState = { ...book };
 
   // Estado de leitura em voz alta (TTS)
@@ -258,6 +259,9 @@ export function mountLibraryReader({
           </button>
           <button type="button" class="lib-btn lib-btn--icon" id="lib-rd-bookmarks" title="Marcações e Anotações" aria-label="Marcações e Anotações">
             ${ICON_BOOKMARK_SVG}
+          </button>
+          <button type="button" class="lib-btn lib-btn--icon" id="lib-rd-verses" title="Versículos citados no livro" aria-label="Versículos citados no livro">
+            ${renderUiIcon('bible', { size: 17 })}
           </button>
           <button type="button" class="lib-btn lib-btn--icon" id="lib-rd-search" title="Buscar no livro" aria-label="Buscar no livro">
             ${renderUiIcon('search', { size: 17 })}
@@ -1847,6 +1851,23 @@ export function mountLibraryReader({
       return;
     }
 
+    if (activeDrawer === 'verses') {
+      renderVerseIndexDrawer({
+        hostEl: drawerHostEl,
+        book: bookState,
+        isPdf,
+        totalUnits: isPdf ? pdfPageCount : epubChapterCount,
+        onJumpPdfPage: (pageIdx) => goToPdfPage(pageIdx),
+        onJumpEpubChapter: (chIdx) => goToEpubChapter(chIdx),
+        onNavigateBible: (parsed) => {
+          if (typeof onNavigateBible === 'function') onNavigateBible(parsed);
+        },
+        onClose: closeDrawer,
+        onToast
+      });
+      return;
+    }
+
     renderReaderDisplayDrawer({
       hostEl: drawerHostEl,
       isPdf,
@@ -1918,6 +1939,11 @@ export function mountLibraryReader({
 
   containerEl.querySelector('#lib-rd-bookmarks')?.addEventListener('click', () => {
     activeDrawer = activeDrawer === 'bookmarks' ? '' : 'bookmarks';
+    renderDrawer();
+  });
+
+  containerEl.querySelector('#lib-rd-verses')?.addEventListener('click', () => {
+    activeDrawer = activeDrawer === 'verses' ? '' : 'verses';
     renderDrawer();
   });
 
