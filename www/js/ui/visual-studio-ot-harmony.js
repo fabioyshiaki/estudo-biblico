@@ -44,9 +44,8 @@ function ensureStyles() {
     @media (max-width: 860px) {
       .oth-cols:not(.is-side) { grid-template-columns:1fr; }
     }
-    .oth-col { border:1px solid var(--border); border-radius:var(--radius-card);
-      background:var(--bg-surface); padding:11px 12px; min-width:0;
-      box-sizing:border-box; }
+    .oth-col { min-width:0; box-sizing:border-box; }
+    .oth-cols.is-side .oth-col + .oth-col { border-left:1px solid var(--border); padding-left:12px; }
     .oth-col-title { font-weight:800; font-size:var(--fs-3); margin-bottom:6px; }
     .oth-verse { font-size:var(--fs-3); line-height:1.55; margin:0 0 6px; }
     .oth-verse sup { color:var(--text-muted); font-size:var(--fs-1);
@@ -209,7 +208,7 @@ export function renderOtHarmonyTab(container, opts = {}) {
       <div class="oth-col-title">${esc(column.refLabel)}
         <span class="ev-muted">(${esc(state.comparisonLabel || 'versão escolhida')})</span></div>
       ${body}
-      ${column.truncated ? '<p class="ev-muted">Trecho longo: mostrando os primeiros versículos; abra na Bíblia para ler tudo.</p>' : ''}
+      ${column.truncated ? '<p class="ev-muted">Trecho longo: mostrando os primeiros ${column.verses.length} versículos; abra na Bíblia para ler tudo.</p>' : ''}
       <button type="button" class="ev-btn ghost small"
         data-oth-open="${column.book}:${column.chapter}:${column.verse}">
         Abrir ${esc(column.refLabel)} na Bíblia</button>
@@ -284,7 +283,7 @@ export function renderOtHarmonyTab(container, opts = {}) {
       <p class="ev-intro">Relatos paralelos do Antigo Testamento — Reis × Crônicas, Lei,
         Salmos e Profetas — comparados no texto real da versão que você escolher.
         Toque em “Comparar lado a lado” num relato.</p>
-      <p class="ev-muted">Exibindo <strong>${shown.length}</strong> de ${filtered.length} relato(s)
+      <p class="ev-muted">Exibindo <strong>${shown.length}</strong> de ${filtered.length} ${filtered.length === 1 ? 'relato' : 'relatos'}
         ${state.group !== 'todos' ? `em ${esc(getOtHarmonyGroup(state.group).label)}` : 'em todos os grupos'}.</p>
       ${filtered.length
         ? `<div style="display:flex;flex-direction:column;gap:9px;">${shown.map(entryCard).join('')}</div>`
@@ -294,7 +293,7 @@ export function renderOtHarmonyTab(container, opts = {}) {
         })}
       ${state.visible < filtered.length
         ? buildAutoLoadSentinelHtml({ id: 'oth-sentinel' })
-        : (filtered.length ? renderEndOfList(`Fim da lista — ${filtered.length} relato(s).`) : '')}
+        : (filtered.length ? renderEndOfList(`Fim da lista — ${filtered.length} ${filtered.length === 1 ? 'relato' : 'relatos'}.`) : '')}
       ${renderSourceLicenseFooter([
         { label: 'Catálogo de relatos paralelos', license: 'curadoria do aplicativo, referências conferíveis na Bíblia' },
         { label: 'Texto dos relatos', license: 'versão escolhida por você entre as Bíblias instaladas' }
