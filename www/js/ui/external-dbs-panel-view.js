@@ -1228,6 +1228,12 @@ export function createExternalDbPanelController({
     buildAiGrounding,
     getHeaderSubtitle,
     getActiveRefLabel,
+    // Contagem da árvore de raiz já carregada, para o índice
+    // lateral do Texto Original (sem disparar carga nova).
+    getHebrewFamilyCount() {
+      const det = hebrewLexCtrl.state && hebrewLexCtrl.state.detail;
+      return det && Array.isArray(det.familyEntries) ? det.familyEntries.length : 0;
+    },
     hasDataForAi() {
       if (state.projectId === 'stepbible_data') {
         return stepCtrl.hasDataForAi();

@@ -194,6 +194,77 @@ export function ensureMaculaPanelStyles() {
       font-size: 16px;
       flex-shrink: 0;
     }
+
+    /* Mesa de trabalho do Texto Original — Palavra (exemplo 4 v2):
+       índice lateral fixo com estado + conteúdo ao lado. Em painel
+       estreito (tela dividida) o índice vira faixa horizontal. */
+    .mac-body { container-type: inline-size; }
+    .mac-rail-layout {
+      display: grid;
+      grid-template-columns: 230px minmax(0, 1fr);
+      gap: 14px;
+      align-items: start;
+    }
+    .mac-rail {
+      position: sticky;
+      top: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .mac-rail-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      min-height: 52px;
+      padding: 10px 12px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+      border-radius: 12px;
+      background: var(--bg-surface, #fbf9f4);
+      color: var(--text-main, #1f2328);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      text-align: left;
+      cursor: pointer;
+    }
+    .mac-rail-item.is-open {
+      background: var(--accent, #274c77);
+      border-color: var(--accent, #274c77);
+      color: var(--accent-text, #ffffff);
+      font-weight: 800;
+    }
+    .mac-rail-label { min-width: 0; }
+    .mac-rail-status {
+      flex-shrink: 0;
+      max-width: 46%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted, #5a616a);
+    }
+    .mac-rail-item.is-open .mac-rail-status { color: inherit; opacity: 0.85; }
+    .mac-rail-content {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    @container (max-width: 720px) {
+      .mac-rail-layout { grid-template-columns: minmax(0, 1fr); }
+      .mac-rail {
+        position: static;
+        flex-direction: row;
+        overflow-x: auto;
+        padding-bottom: 2px;
+        -webkit-overflow-scrolling: touch;
+      }
+      .mac-rail-item { width: auto; flex-shrink: 0; }
+    }
     .mac-body {
       flex: 1 1 auto;
       min-height: 0;

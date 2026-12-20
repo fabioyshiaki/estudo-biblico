@@ -443,6 +443,20 @@ export function createFontesNovasSections({ escapeHtml, formatReference, onUpdat
       const builder = builders[sectionId];
       return builder ? builder(ctx) : '';
     },
-    retry
+    retry,
+    // Estado para o índice lateral do Texto Original: só o que já
+    // foi consultado, sem disparar carga nova.
+    estadoResumo(sectionId) {
+      const estado = estados.get(sectionId);
+      if (!estado || !estado.chave) return '';
+      if (estado.error) return 'erro';
+      if (estado.loading || !estado.dados) return 'consultando';
+      if (Array.isArray(estado.dados)) {
+        return estado.dados.length
+          ? `${estado.dados.length} verbete${estado.dados.length === 1 ? '' : 's'}`
+          : 'sem verbete';
+      }
+      return '';
+    }
   };
 }

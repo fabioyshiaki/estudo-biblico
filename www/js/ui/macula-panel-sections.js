@@ -547,6 +547,59 @@ export function createMaculaPanelSections(host) {
     `;
   }
 
+
+  // Mesa de trabalho do Texto Original — Palavra (exemplo 4 v2,
+  // escolha do Fabio em 19/12/2026): índice lateral fixo com o
+  // estado de cada seção; o conteúdo troca ao lado sem perder a
+  // palavra selecionada (estado compartilhado intacto).
+  const MAC_RAIL_LABELS = {
+    interlinear: 'Interlinear',
+    dicionario: 'Significado',
+    'ubs-dicionario': 'UBS',
+    raizes: 'Raízes BDB',
+    buscar: 'Ocorrências',
+    'pesquisa-bdb': 'Pesquisa'
+  };
+
+  function railStatusHtml(x) {
+    const tok = host.bundle && Array.isArray(host.bundle.tokens)
+      ? (host.bundle.tokens[host.selectedTokenIdx] || host.bundle.tokens[0])
+      : null;
+    const strong = tok ? String(tok.strong || tok.strongExt || '') : '';
+    let status = '›';
+    if (x.id === 'interlinear') status = formatReference(host.b, host.c, host.v);
+    else if (x.id === 'dicionario') status = (tok && (tok.glossDisplay || tok.glossEn)) || '›';
+    else if (x.id === 'ubs-dicionario') {
+      status = (host.fontesNovas && host.fontesNovas.estadoResumo('ubs-dicionario'))
+        || strong || '›';
+    } else if (x.id === 'raizes') {
+      const n = host.extCtrl && typeof host.extCtrl.getHebrewFamilyCount === 'function'
+        ? host.extCtrl.getHebrewFamilyCount() : 0;
+      status = n > 1 ? `${n} termos` : ((tok && tok.lemma) || 'BDB');
+    } else if (x.id === 'buscar') {
+      status = host.occState && Array.isArray(host.occState.items)
+        ? `${host.occState.items.length} ocorrência${host.occState.items.length === 1 ? '' : 's'}`
+        : (strong || (tok && tok.lemma) || '›');
+    } else if (x.id === 'pesquisa-bdb') status = strong || 'buscar';
+    const clean = String(status).trim();
+    const short = clean.length > 22 ? `${clean.slice(0, 21)}…` : clean;
+    return `<span class="mac-rail-status">${escapeHtml(short)}</span>`;
+  }
+
+  function buildRailHtml() {
+    const subs = host.visibleSubFunctions();
+    if (!subs.length) return '';
+    const sf = host.currentSubFunction();
+    return `
+      <nav class="mac-rail" aria-label="Seções do Texto Original">
+        ${subs.map((x) => {
+          const isOpen = !host.sectionClosed && sf && x.id === sf.id;
+          return `<button type="button" class="mac-rail-item${isOpen ? ' is-open' : ''}" data-mac-subfunction="${escapeHtml(x.id)}" aria-expanded="${isOpen ? 'true' : 'false'}" title="${escapeHtml(x.label)}"><span class="mac-rail-label">${escapeHtml(MAC_RAIL_LABELS[x.id] || x.label)}</span>${railStatusHtml(x)}</button>`;
+        }).join('')}
+      </nav>
+    `;
+  }
+
   function buildSourcePillsHtml(hasClearBible) {
     const sf = host.currentSubFunction();
     if (!sf || !sf.sources.length) return '';
@@ -807,5 +860,5 @@ export function createMaculaPanelSections(host) {
     return buildInterlinearTabHtml('palavra');
   }
 
-  return { buildTokensRibbonHtml, buildInterlinearTabHtml, buildSyntaxTabHtml, buildParticipantsTabHtml, buildClearBibleCriticismSectionHtml, buildConditionalsSectionHtml, buildDiscourseTabHtml, buildSectionRowHtml, buildOpenSectionHeaderHtml, buildSectionListHtml, buildSourcePillsHtml, buildInstalledSourcesHtml, ensureAcaiLoaded, buildAcaiSectionHtml, ensureRetoricaLoaded, buildRetoricaSectionHtml, buildRenderizacoesPtSectionHtml, buildClearFunctionHtml };
+  return { buildTokensRibbonHtml, buildInterlinearTabHtml, buildSyntaxTabHtml, buildParticipantsTabHtml, buildClearBibleCriticismSectionHtml, buildConditionalsSectionHtml, buildDiscourseTabHtml, buildSectionRowHtml, buildOpenSectionHeaderHtml, buildSectionListHtml, buildRailHtml, buildSourcePillsHtml, buildInstalledSourcesHtml, ensureAcaiLoaded, buildAcaiSectionHtml, ensureRetoricaLoaded, buildRetoricaSectionHtml, buildRenderizacoesPtSectionHtml, buildClearFunctionHtml };
 }

@@ -539,6 +539,7 @@ export function openMaculaVersePanel({
     buildSectionRowHtml: (...args) => buildSectionRowHtml(...args),
     buildOpenSectionHeaderHtml: (...args) => buildOpenSectionHeaderHtml(...args),
     buildSectionListHtml: (...args) => buildSectionListHtml(...args),
+    buildRailHtml: (...args) => buildRailHtml(...args),
     buildSourcePillsHtml: (...args) => buildSourcePillsHtml(...args),
     buildInstalledSourcesHtml: (...args) => buildInstalledSourcesHtml(...args),
     ensureAcaiLoaded: (...args) => ensureAcaiLoaded(...args),
@@ -551,7 +552,7 @@ export function openMaculaVersePanel({
   const maculaTranslationDrawer = createMaculaTranslationDrawer(panelHost);
   const { openTranslation, refreshTranslationInspection, applyDisplayModeChange, runTranslationTask, handleExportTranslationsBackup, handleImportTranslationsBackup, buildModeSegmentedHtml, buildTranslationDrawerHtml } = maculaTranslationDrawer;
   const maculaPanelSections = createMaculaPanelSections(panelHost);
-  const { buildTokensRibbonHtml, buildInterlinearTabHtml, buildSyntaxTabHtml, buildParticipantsTabHtml, buildClearBibleCriticismSectionHtml, buildConditionalsSectionHtml, buildDiscourseTabHtml, buildSectionRowHtml, buildOpenSectionHeaderHtml, buildSectionListHtml, buildSourcePillsHtml, buildInstalledSourcesHtml, ensureAcaiLoaded, buildAcaiSectionHtml, ensureRetoricaLoaded, buildRetoricaSectionHtml, buildRenderizacoesPtSectionHtml, buildClearFunctionHtml } = maculaPanelSections;
+  const { buildTokensRibbonHtml, buildInterlinearTabHtml, buildSyntaxTabHtml, buildParticipantsTabHtml, buildClearBibleCriticismSectionHtml, buildConditionalsSectionHtml, buildDiscourseTabHtml, buildSectionRowHtml, buildOpenSectionHeaderHtml, buildSectionListHtml, buildRailHtml, buildSourcePillsHtml, buildInstalledSourcesHtml, ensureAcaiLoaded, buildAcaiSectionHtml, ensureRetoricaLoaded, buildRetoricaSectionHtml, buildRenderizacoesPtSectionHtml, buildClearFunctionHtml } = maculaPanelSections;
 
   const backdrop = document.createElement('div');
   if (isEmbedded) {
@@ -994,7 +995,9 @@ export function openMaculaVersePanel({
     overflowView = '';
     pendingSacrificesRedirect = false;
     // Tocar na seção aberta recolhe: tudo volta à ordem original.
-    if (!sectionClosed && currentSubFunction() && currentSubFunction().id === nextSubFunction) {
+    // Na mesa de trabalho do Texto Original — Palavra não recolhe:
+    // o índice lateral troca o conteúdo sem esvaziar a tela.
+    if (activeFunction !== 'palavra' && !sectionClosed && currentSubFunction() && currentSubFunction().id === nextSubFunction) {
       sectionClosed = true;
       pendingSectionScroll = true;
       render();
@@ -1234,8 +1237,12 @@ export function openMaculaVersePanel({
           ? `${bundle.testament === 'OT' ? 'Antigo Testamento (Hebraico/Aramaico • WLC)' : `Novo Testamento (Grego • ${bundle.edition})`} • ${bundle.tokens.length} unidade(s)`
           : 'Análise do Texto Original (66 livros off-line)'))));
 
-    const sectionListHtml = hasAnyDb ? buildSectionListHtml() : '';
-    const openSectionHeaderHtml = hasAnyDb && overflowView !== 'fontes' ? buildOpenSectionHeaderHtml() : '';
+    // Mesa de trabalho (exemplo 4 v2): só no Texto Original —
+    // Palavra o índice lateral substitui a lista recolhível; as
+    // demais aplicações mantêm o Design 1 de seções em linhas.
+    const isPalavraRail = activeFunction === 'palavra' && hasAnyDb && overflowView !== 'fontes';
+    const sectionListHtml = hasAnyDb && !isPalavraRail ? buildSectionListHtml() : '';
+    const openSectionHeaderHtml = hasAnyDb && overflowView !== 'fontes' && !isPalavraRail ? buildOpenSectionHeaderHtml() : '';
     const sourceBarHtml = sectionClosed && overflowView !== 'fontes' ? '' : buildSourcePillsHtml(hasClearBible);
 
     const trHtml = buildTranslationDrawerHtml();
@@ -1310,9 +1317,11 @@ export function openMaculaVersePanel({
           </div>
         </div>
 
-        ${sourceBarHtml}
+        ${isPalavraRail ? '' : sourceBarHtml}
 
-        <div class="mac-body">${openSectionHeaderHtml}${bodyHtml}${overflowView === 'fontes' ? '' : sectionListHtml}</div>
+        <div class="mac-body">${isPalavraRail
+          ? `<div class="mac-rail-layout">${buildRailHtml()}<div class="mac-rail-content">${sourceBarHtml}${openSectionHeaderHtml}${bodyHtml}</div></div>`
+          : `${openSectionHeaderHtml}${bodyHtml}${overflowView === 'fontes' ? '' : sectionListHtml}`}</div>
 
         <div class="mac-foot">
           <div class="mac-btn-row">
@@ -1330,7 +1339,7 @@ export function openMaculaVersePanel({
 
     // Ao abrir/trocar/recolher, leva o cabeçalho da seção (aberta
     // no topo, ou a recolhida de volta na lista) para a vista.
-    if (pendingSectionScroll && !loading) {
+    if (pendingSectionScroll && !loading && activeFunction !== 'palavra') {
       pendingSectionScroll = false;
       const sfNow = currentSubFunction();
       const row = sfNow
