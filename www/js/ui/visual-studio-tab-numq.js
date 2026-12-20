@@ -21,7 +21,7 @@ export function createNumqTab(host) {
     const bible = host.getSelectedBible();
     if (!bible) return '<div class="vs-card"><div class="vs-card-title">Nenhuma Bíblia disponível</div></div>';
     const bibleSel = host.bibles.length > 1
-      ? `<select class="vs-select vs-select--compact" id="vs-numq-sel-bible" style="max-width:240px;">${host.bibles.map((b) => `<option value="${escapeHtml(b.path)}" ${b.path === bible.path ? 'selected' : ''}>${escapeHtml(host.getPreferredBibleLabel(b))}</option>`).join('')}</select>`
+      ? `<label style="display:flex;flex-direction:column;gap:4px;"><span style="font-size:12px;font-weight:700;color:var(--text-muted);">Bíblia analisada</span><select class="vs-select" id="vs-numq-sel-bible" style="width:100%;">${host.bibles.map((b) => `<option value="${escapeHtml(b.path)}" ${b.path === bible.path ? 'selected' : ''}>${escapeHtml(host.getPreferredBibleLabel(b))}</option>`).join('')}</select></label>`
       : '';
     const scopePicker = host.numqScopeType === 'book'
       ? `<select class="vs-select" id="vs-numq-sel-book">${host.availableBooks.map((b) => `<option value="${b}" ${b === host.numqBook ? 'selected' : ''}>${escapeHtml(getBookName(b))}</option>`).join('')}</select>`
@@ -41,13 +41,11 @@ export function createNumqTab(host) {
       : '';
     return `
       <section class="vs-card">
-        <div class="vs-card-head">
-          <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn${host.numqSubMode === 'numbers' ? ' is-active' : ''}" data-numq-sub="numbers">Números Bíblicos</button>
-            <button type="button" class="vs-chip-btn${host.numqSubMode === 'questions' ? ' is-active' : ''}" data-numq-sub="questions">Radar de Perguntas</button>
-          </div>
-          ${bibleSel}
+        <div class="vs-seg-row">
+          <button type="button" class="vs-chip-btn${host.numqSubMode === 'numbers' ? ' is-active' : ''}" data-numq-sub="numbers">Números Bíblicos</button>
+          <button type="button" class="vs-chip-btn${host.numqSubMode === 'questions' ? ' is-active' : ''}" data-numq-sub="questions">Radar de Perguntas</button>
         </div>
+        ${bibleSel}
         <div class="vs-controls-grid">
           <div class="vs-seg-row">
             <button type="button" class="vs-chip-btn${host.numqScopeType === 'group' ? ' is-active' : ''}" data-numq-scope-type="group">Conjunto</button>
@@ -65,7 +63,7 @@ export function createNumqTab(host) {
     }
     if (host.numqRunning) {
       const pct = Math.max(2, Math.min(100, Number(host.numqProgress.percent) || 0));
-      return `<section class="vs-progress-box"><div style="font-weight:700;">Processando...</div><div style="font-size:13px;color:var(--text-muted);">${host.numqProgress.done} de ${host.numqProgress.total} caps. (${pct}%)</div><div class="vs-progress-track"><div class="vs-progress-fill" style="width:${pct}%;"></div></div><button type="button" class="vs-chip-btn" id="vs-numq-btn-cancel">Cancelar</button></section>`;
+      return `<section class="vs-progress-box"><div style="font-weight:700;">Processando…</div><div style="font-size:13px;color:var(--text-muted);">${host.numqProgress.done} de ${host.numqProgress.total} ${host.numqProgress.total === 1 ? 'capítulo' : 'capítulos'} (${pct}%)</div><div class="vs-progress-track"><div class="vs-progress-fill" style="width:${pct}%;"></div></div><button type="button" class="vs-chip-btn" id="vs-numq-btn-cancel">Cancelar</button></section>`;
     }
     if (host.numqError) return `<section class="vs-card"><div style="color:#c62828;font-weight:700;">${escapeHtml(host.numqError)}</div></section>`;
     if (host.numqSubMode === 'questions') {

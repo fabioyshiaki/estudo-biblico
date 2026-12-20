@@ -95,7 +95,7 @@ export function ensureVisualNumqStyles() {
     }
     .vs-num-fill { display: block; height: 100%; border-radius: 999px; min-width: 4px; }
     [data-theme="dark"] .vs-num-track { background: rgba(255, 255, 255, 0.12); }
-    .vs-num-sub { font-size: 11px; color: var(--text-muted, #626d7a); display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+    .vs-num-sub { font-size: 12px; color: var(--text-muted, #626d7a); display: flex; align-items: center; justify-content: space-between; gap: 4px; }
     .vs-num-detail {
       border-radius: 14px;
       border: 1.5px solid var(--accent, #2561a0);
@@ -106,16 +106,15 @@ export function ensureVisualNumqStyles() {
       gap: 10px;
     }
     .vs-num-meaning {
-      padding: 8px 10px;
-      border-radius: 10px;
-      background: var(--bg-app, #f7f5f0);
-      border: 1px solid var(--border, rgba(0, 0, 0, 0.08));
+      padding: 2px 10px 2px 12px;
+      border-left: 3px solid var(--accent, #2561a0);
       font-size: 12.5px;
       line-height: 1.42;
       color: var(--text-main, #1f242b);
     }
     .vs-q-cat-list { display: flex; flex-direction: column; gap: 7px; }
     .vs-q-cat-row {
+      min-height: 44px;
       display: grid;
       grid-template-columns: minmax(110px, 160px) minmax(70px, 1fr) auto;
       align-items: center;
@@ -160,9 +159,9 @@ export function ensureVisualNumqStyles() {
     .vs-q-item-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
     .vs-q-ref { font-size: 12px; font-weight: 800; color: var(--accent, #2561a0); }
     .vs-q-badge {
-      padding: 2px 7px;
+      padding: 3px 9px;
       border-radius: 999px;
-      font-size: 10.5px;
+      font-size: 12px;
       font-weight: 700;
       border: 1px solid var(--border, rgba(0, 0, 0, 0.12));
       background: var(--bg-surface, #ffffff);
@@ -180,13 +179,13 @@ function buildDistributionMiniChartHtml(distribution = [], { color = '#2561a0', 
 
   return `
     <div>
-      ${title ? `<div style="font-size:11.5px;font-weight:700;color:var(--text-muted);margin-bottom:5px;">${escapeHtml(title)} (pico: ${formatIntBr(maxVal)}×)</div>` : ''}
+      ${title ? `<div style="font-size:12.5px;font-weight:700;color:var(--text-muted);margin-bottom:5px;">${escapeHtml(title)} (pico: ${formatIntBr(maxVal)}×)</div>` : ''}
       <div class="vs-dist-chart">
         ${list.map((d) => {
           const hPct = Math.round((d.count / maxVal) * 100);
           const isPeak = d.count === maxVal && maxVal > 0;
           return `
-            <div class="vs-dist-col" title="${escapeHtml(d.label)}: ${formatIntBr(d.count)} ocorrência(s)">
+            <div class="vs-dist-col" title="${escapeHtml(d.label)}: ${formatIntBr(d.count)} ${d.count === 1 ? 'ocorrência' : 'ocorrências'}">
               <span class="vs-dist-val">${d.count > 0 ? d.count : ''}</span>
               <span class="vs-dist-bar${d.count === 0 ? ' is-zero' : (isPeak ? ' is-peak' : '')}" style="height:${Math.max(4, Math.round(hPct * 0.62))}px;${d.count > 0 && !isPeak ? `background:${escapeHtml(color)};` : ''}"></span>
               <span class="vs-dist-lbl">${escapeHtml(d.label)}</span>
@@ -210,7 +209,7 @@ export function buildNumbersSummaryCardsHtml(data) {
       <div class="vs-kpi-card">
         <span class="vs-kpi-label">Ocorrências Totais</span>
         <span class="vs-kpi-value">${formatIntBr(data.totalNumberHits)}</span>
-        <span class="vs-kpi-sub">em ${formatIntBr(data.totalChapters)} cap(s).</span>
+        <span class="vs-kpi-sub">em ${formatIntBr(data.totalChapters)} ${data.totalChapters === 1 ? 'capítulo' : 'capítulos'}</span>
       </div>
       <div class="vs-kpi-card">
         <span class="vs-kpi-label">Numerais Diferentes</span>
@@ -220,7 +219,7 @@ export function buildNumbersSummaryCardsHtml(data) {
       <div class="vs-kpi-card">
         <span class="vs-kpi-label">Mais Frequente</span>
         <span class="vs-kpi-value" style="font-size:15px;">${topObj ? escapeHtml(topObj.label) : '—'}</span>
-        <span class="vs-kpi-sub">${topObj ? `${formatIntBr(topObj.count)}× em ${formatIntBr(topObj.verseCount)} vers.` : 'Sem ocorrências'}</span>
+        <span class="vs-kpi-sub">${topObj ? `${formatIntBr(topObj.count)}× em ${formatIntBr(topObj.verseCount)} ${topObj.verseCount === 1 ? 'versículo' : 'versículos'}` : 'Sem ocorrências'}</span>
       </div>
       <div class="vs-kpi-card">
         <span class="vs-kpi-label">Escopo</span>
@@ -254,10 +253,10 @@ function buildNumbersGridInnerHtml(data, selectedId = '') {
 
   return `
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px;">
-      <input type="text" class="vs-select vs-select--compact" id="vs-num-search-inp" value="${escapeHtml(numSearchQuery)}" placeholder="Buscar (ex: 7, 40, 1º, dobro, metade)..." style="max-width:240px;" />
+      <input type="text" class="vs-select" id="vs-num-search-inp" value="${escapeHtml(numSearchQuery)}" placeholder="Buscar numeral (ex.: 7, 40, 1º, dobro, metade)…" aria-label="Buscar numeral" style="flex:1;min-width:200px;" />
       <div class="vs-seg-row">
         ${[10, 20, 50, 9999].map((lim) => `
-          <button type="button" class="vs-chip-btn${numGridLimit === lim ? ' is-active' : ''}" data-num-limit="${lim}" style="padding:3px 9px;font-size:11.2px;">
+          <button type="button" class="vs-chip-btn${numGridLimit === lim ? ' is-active' : ''}" data-num-limit="${lim}">
             ${lim >= 9999 ? `Todos (${filtered.length})` : `Top ${lim}`}
           </button>
         `).join('')}
@@ -273,17 +272,17 @@ function buildNumbersGridInnerHtml(data, selectedId = '') {
             type="button"
             class="vs-num-card${isSel ? ' is-selected' : ''}"
             data-numq-number="${escapeHtml(n.id)}"
-            style="border-left-color:${escapeHtml(n.color)};"
+            style="border-left-color:${km.color};"
           >
             <div class="vs-num-card-head">
               <span class="vs-num-val">${escapeHtml(n.label)}${n.meaning ? ' ★' : ''}</span>
               <span class="vs-num-cnt">${formatIntBr(n.count)}×</span>
             </div>
             <span class="vs-num-track">
-              <span class="vs-num-fill" style="width:${pct}%;background:${escapeHtml(n.color)};"></span>
+              <span class="vs-num-fill" style="width:${pct}%;background:${km.color};"></span>
             </span>
             <span class="vs-num-sub">
-              <span>${formatIntBr(n.verseCount)} vers.</span>
+              <span>${formatIntBr(n.verseCount)} ${n.verseCount === 1 ? 'versículo' : 'versículos'}</span>
               ${n.kind && n.kind !== 'cardinal' ? `<span style="font-weight:800;color:${km.color};">${escapeHtml(km.label)}</span>` : ''}
             </span>
           </button>
@@ -312,15 +311,15 @@ export function buildNumberDetailPanelHtml(numObj, data) {
       <div class="vs-card-head">
         <div>
           <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
-            <span style="font-size:16px;font-weight:900;color:${escapeHtml(numObj.color)};">${escapeHtml(numObj.label)}</span>
-            <span style="padding:2px 7px;border-radius:999px;font-size:10.5px;font-weight:800;color:#fff;background:${km.color};">${escapeHtml(km.label)}</span>
+            <span style="font-size:16px;font-weight:900;color:${km.color};">${escapeHtml(numObj.label)}</span>
+            <span style="padding:3px 9px;border-radius:999px;font-size:12px;font-weight:800;color:#fff;background:${km.color};">${escapeHtml(km.label)}</span>
           </div>
           <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">
-            <strong>${formatIntBr(numObj.count)}</strong> ocorrência(s) em <strong>${formatIntBr(numObj.verseCount)}</strong> versículo(s)
+            <strong>${formatIntBr(numObj.count)}</strong> ${numObj.count === 1 ? 'ocorrência' : 'ocorrências'} em <strong>${formatIntBr(numObj.verseCount)}</strong> ${numObj.verseCount === 1 ? 'versículo' : 'versículos'}
             ${numObj.otCount > 0 || numObj.ntCount > 0 ? ` • AT: ${formatIntBr(numObj.otCount)} | NT: ${formatIntBr(numObj.ntCount)}` : ''}
           </div>
         </div>
-        <button type="button" class="vs-chip-btn" id="vs-num-close-detail">&times;</button>
+        <button type="button" class="vs-chip-btn" id="vs-num-close-detail" aria-label="Fechar detalhe do numeral">&times;</button>
       </div>
 
       ${numObj.meaning ? `
@@ -329,10 +328,10 @@ export function buildNumberDetailPanelHtml(numObj, data) {
         </div>
       ` : ''}
 
-      ${buildDistributionMiniChartHtml(numObj.distribution, { color: numObj.color, title: unitTitle })}
+      ${buildDistributionMiniChartHtml(numObj.distribution, { color: km.color, title: unitTitle })}
 
       <div>
-        <div style="font-size:11.5px;font-weight:700;color:var(--text-muted);margin-bottom:6px;">
+        <div style="font-size:12.5px;font-weight:700;color:var(--text-muted);margin-bottom:6px;">
           Passagens encontradas (${samples.length}${numObj.verseCount > samples.length ? ` exibidas de ${formatIntBr(numObj.verseCount)}` : ''}) — toque para abrir no leitor:
         </div>
         ${samples.length
@@ -362,12 +361,12 @@ export function buildQuestionsSummaryCardsHtml(data) {
       <div class="vs-kpi-card">
         <span class="vs-kpi-label">Perguntas Encontradas</span>
         <span class="vs-kpi-value">${formatIntBr(data.totalQuestions)}</span>
-        <span class="vs-kpi-sub">em ${formatIntBr(data.versesWithQuestions)} versículo(s)</span>
+        <span class="vs-kpi-sub">em ${formatIntBr(data.versesWithQuestions)} ${data.versesWithQuestions === 1 ? 'versículo' : 'versículos'}</span>
       </div>
       <div class="vs-kpi-card">
         <span class="vs-kpi-label">Média / Capítulo</span>
         <span class="vs-kpi-value">${String(data.questionsPerChapter).replace('.', ',')}</span>
-        <span class="vs-kpi-sub">${formatIntBr(data.totalChapters)} caps. analisados</span>
+        <span class="vs-kpi-sub">${formatIntBr(data.totalChapters)} ${data.totalChapters === 1 ? 'capítulo analisado' : 'capítulos analisados'}</span>
       </div>
       <div class="vs-kpi-card">
         <span class="vs-kpi-label">Tipo Dominante</span>
@@ -392,7 +391,7 @@ export function buildQuestionsCategoriesHtml(data, { activeCategory = 'all' } = 
 
   return `
     <div class="vs-seg-row" style="margin-bottom:6px;">
-      <button type="button" class="vs-chip-btn${activeCategory === 'all' ? ' is-active' : ''}" data-q-cat="all" style="padding:4px 10px;font-size:11.5px;">
+      <button type="button" class="vs-chip-btn${activeCategory === 'all' ? ' is-active' : ''}" data-q-cat="all">
         Todas (${formatIntBr(data.totalQuestions)})
       </button>
     </div>
@@ -409,7 +408,7 @@ export function buildQuestionsCategoriesHtml(data, { activeCategory = 'all' } = 
             <span class="vs-num-track">
               <span class="vs-num-fill" style="width:${pct}%;background:${escapeHtml(c.color)};"></span>
             </span>
-            <span class="vs-bar-val">${formatIntBr(c.count)}× <span style="font-weight:500;color:var(--text-muted);font-size:11px;">(${String(c.sharePct).replace('.', ',')}%)</span></span>
+            <span class="vs-bar-val">${formatIntBr(c.count)}× <span style="font-weight:500;color:var(--text-muted);font-size:12px;">(${String(c.sharePct).replace('.', ',')}%)</span></span>
           </button>
         `;
       }).join('')}
@@ -435,7 +434,13 @@ export function buildQuestionsListHtml(data, { activeCategory = 'all' } = {}) {
     return '<div style="padding:16px;text-align:center;font-size:12.5px;color:var(--text-muted);">Nenhuma pergunta nesta categoria.</div>';
   }
 
+  const catTotal = activeCategory && activeCategory !== 'all'
+    ? ((data.categories || []).find((c) => c.id === activeCategory)?.count || filtered.length)
+    : (Number(data.totalQuestions) || filtered.length);
   return `
+    <p style="margin:0 0 8px;font-size:12.5px;color:var(--text-muted);">${catTotal > filtered.length
+      ? `Mostrando ${filtered.length} de ${formatIntBr(catTotal)} perguntas (as primeiras do recorte); escolha um livro ou conjunto menor para ver o restante.`
+      : `${filtered.length} ${filtered.length === 1 ? 'pergunta' : 'perguntas'} neste recorte.`}</p>
     <div class="vs-q-list">
       ${filtered.map((q) => `
         <button type="button" class="vs-q-item" data-numq-jump="${q.book}:${q.chapter}:${q.verse}" style="border-left-color:${escapeHtml(q.categoryColor)};">
