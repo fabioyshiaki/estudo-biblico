@@ -47,10 +47,10 @@ Todos os 9 recursos abaixo seguem rigorosamente os contratos visuais e arquitetu
 | [x] | **F3-6** | **#14** | Índice Automático de Versículos do Livro (PDF/EPUB) — extrator incremental + cache IndexedDB + gaveta no leitor | 5 | `149901a` |
 | [x] | **F3-7** | **#16** | Estantes e Coleções Temáticas da Biblioteca — store IndexedDB + backup consolidado + ação no cartão do livro | 4 | `8badb5f` |
 | [x] | **F3-8** | **#16** | Estantes da Biblioteca — interface no menu 1.ª caixa, cartão de progresso, fila de leitura e filtro | 4 | `6c4db20` |
-| [ ] | **F3-9** | **#19** | Mural Visual de Estudo (Quadro Amplo com Cartões + Caneta) — store + tela + registro no Estudo (*Escrita*) | 5 | — |
-| [ ] | **F3-10** | **#20** | "Mesas de Estudo" Salvas — snapshot/restauração de abas, tela dividida, passagem, livro e estudo + UI no `⋮`/Abas | 5 | — |
-| [ ] | **F3-11** | **#22** | Viagens e Rotas Bíblicas Guiadas — catálogo completo das **42 viagens/rotas** + motor de etapas/terreno | 4 | — |
-| [ ] | **F3-12** | **#22** | Viagens e Rotas Bíblicas Guiadas — tela passo a passo sobre o Mapa + desenho animado/focado + menu `⋮` Mapas | 5 | — |
+| [x] | **F3-9** | **#19** | Mural Visual de Estudo (Quadro Amplo com Cartões + Caneta) — store + tela + registro no Estudo (*Escrita*) | 5 | `48386a9` |
+| [x] | **F3-10** | **#20** | "Mesas de Estudo" Salvas — snapshot/restauração de abas, tela dividida, passagem, livro e estudo + UI no `⋮`/Abas | 6 | `43b5218` |
+| [x] | **F3-11** | **#22** | Viagens e Rotas Bíblicas Guiadas — catálogo completo das **42 viagens/rotas** + motor de etapas/terreno | 5 | `f25ab7f` |
+| [x] | **F3-12** | **#22** | Viagens e Rotas Bíblicas Guiadas — tela passo a passo sobre o Mapa + desenho animado/focado + menu `⋮` Mapas | 4 | `d0421c3` |
 
 *(12 lotes curtos, 4–5 arquivos por lote, 100% aderente à skill `arquitetura-modular`.)*
 
