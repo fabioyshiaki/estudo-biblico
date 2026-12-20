@@ -536,7 +536,7 @@ export function renderAtlasTab(containerEl, {
           </div>
           <div style="font-size:13.5px;line-height:1.45;">
             <div><strong>Rota terrestre aprox.:</strong> ~${roadKm.toLocaleString('pt-BR', { maximumFractionDigits: 0 })} km</div>
-            <div><strong>Caminhada bíblica (~30 km/dia):</strong> ~${walkDays < 1 ? `${Math.max(1, Math.round(roadKm / 4))} h` : `${walkDays.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} dia(s)`}</div>
+            <div><strong>Caminhada bíblica (~30 km/dia):</strong> ~${walkDays < 1 ? `${Math.max(1, Math.round(roadKm / 4))} h` : `${walkDays.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} ${walkDays >= 1.95 ? 'dias' : 'dia'}`}</div>
           </div>
         </div>
       `;
@@ -549,11 +549,14 @@ export function renderAtlasTab(containerEl, {
             <div>
               <div style="font-size:17px;font-weight:800;color:var(--accent);">${escapeHtml(selectedPlace.name)}</div>
               <div style="font-size:13px;color:var(--text-muted);">
-                ${selectedPlace.mentions > 0 ? `${formatIntBr(selectedPlace.mentions)} menção(ões) encontrada(s)` : 'Presente na base geográfica deste escopo'}
+                ${selectedPlace.mentions > 0 ? `${formatIntBr(selectedPlace.mentions)} ${selectedPlace.mentions === 1 ? 'menção encontrada' : 'menções encontradas'}` : 'Presente na base geográfica deste escopo'}
                 ${selectedPlace.coords ? ` • GPS: ${selectedPlace.coords.lat.toFixed(2)}°, ${selectedPlace.coords.lon.toFixed(2)}°` : ''}
               </div>
             </div>
-            <button type="button" class="vs-chip-btn" id="vs-atl-close-detail">&times;</button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${selectedPlace.coords ? `<button type="button" class="vs-chip-btn" data-atl-map="${escapeHtml(selectedPlace.key)}">Ver no mapa</button>` : ''}
+              <button type="button" class="vs-chip-btn" id="vs-atl-close-detail" aria-label="Fechar detalhe">&times;</button>
+            </div>
           </div>
 
           <div id="vs-atl-inline-host"></div>
@@ -616,7 +619,7 @@ export function renderAtlasTab(containerEl, {
       ${loading ? `
         <section class="vs-progress-box">
           <div style="font-weight:700;">Mapeando locais e contando menções reais...</div>
-          <div style="font-size:13px;color:var(--text-muted);">${progress.done} de ${progress.total} cap(s). (${progress.percent}%)</div>
+          <div style="font-size:13px;color:var(--text-muted);">${progress.done} de ${progress.total} ${progress.total === 1 ? 'capítulo' : 'capítulos'} (${progress.percent}%)</div>
           <div class="vs-progress-track"><div class="vs-progress-fill" style="width:${Math.max(4, progress.percent)}%;"></div></div>
           <button type="button" class="vs-chip-btn" id="vs-atl-cancel">Cancelar</button>
         </section>
@@ -680,14 +683,18 @@ export function renderAtlasTab(containerEl, {
                 <article style="padding:11px 12px;border-radius:10px;border:1px solid ${isSel ? 'var(--accent)' : 'var(--border)'};border-left:4px solid ${cat.color};background:${isSel ? 'var(--bg-surface)' : 'var(--bg-app)'};display:flex;flex-direction:column;gap:5px;">
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
                     <strong>${escapeHtml(p.name)}</strong>
-                    <button type="button" class="app-open-ref-btn${isSel ? ' is-active' : ''}" data-atl-inspect="${escapeHtml(p.key)}">Abrir (${p.mentions > 0 ? formatIntBr(p.mentions) : 'ver'})</button>
+                    <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+                      ${p.coords ? `<button type="button" class="vs-chip-btn" data-atl-map="${escapeHtml(p.key)}" style="min-height:40px;">Ver no mapa</button>` : ''}
+                      <button type="button" class="app-open-ref-btn${isSel ? ' is-active' : ''}" data-atl-inspect="${escapeHtml(p.key)}" style="min-height:40px;">Abrir (${p.mentions > 0 ? formatIntBr(p.mentions) : 'ver'})</button>
+                    </span>
                   </div>
                   <div style="font-size:12.5px;font-weight:700;color:${cat.color};">${escapeHtml(cat.label)}${p.coords ? ` • ${p.coords.lat.toFixed(2)}°, ${p.coords.lon.toFixed(2)}°` : ''}</div>
-                  <div style="font-size:12.5px;color:var(--text-muted);">${p.mentions > 0 ? `${formatIntBr(p.mentions)} menção(ões)` : 'Citado na região'} • ${escapeHtml(bookList)}${extraBooks}</div>
+                  <div style="font-size:12.5px;color:var(--text-muted);">${p.mentions > 0 ? `${formatIntBr(p.mentions)} ${p.mentions === 1 ? 'menção' : 'menções'}` : 'Citado na região'} • ${escapeHtml(bookList)}${extraBooks}</div>
                 </article>
               `;
             }).join('') || `<div style="padding:18px;text-align:center;color:var(--text-muted);">${escapeHtml(getBiblePlacesLoadError() || 'Nenhum local geográfico encontrado para este filtro.')}</div>`}
           </div>
+          ${filtered.length > 140 ? `<p style="margin:10px 2px 0;font-size:13px;color:var(--text-muted);">Mostrando os 140 mais citados de ${formatIntBr(filtered.length)} locais. Use a busca ou a categoria na caixa de controles para chegar aos demais.</p>` : ''}
         </section>
       `}
     `;
@@ -763,6 +770,15 @@ export function renderAtlasTab(containerEl, {
             if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
           });
         }
+      });
+    });
+    containerEl.querySelectorAll('[data-atl-map]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const place = places.find((x) => x.key === btn.getAttribute('data-atl-map'));
+        if (!place?.coords) return;
+        window.dispatchEvent(new CustomEvent('app:open-maps', {
+          detail: { initialPlace: place.name, lat: place.coords.lat, lng: place.coords.lon }
+        }));
       });
     });
     containerEl.querySelector('#vs-atl-close-detail')?.addEventListener('click', () => {
