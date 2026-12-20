@@ -1246,7 +1246,10 @@ html[data-theme] body .we-editor-body:focus { outline: none; }
   font-size: 12.5px;
   box-sizing: border-box;
 }
+.we-rbtn sub, .we-rbtn sup { font-size: 12px; }
 .we-btn-primary {
+  white-space: nowrap;
+  flex-shrink: 0;
   min-height: 36px;
   padding: 8px 12px;
   border-radius: 7px;
@@ -1259,6 +1262,8 @@ html[data-theme] body .we-editor-body:focus { outline: none; }
   cursor: pointer;
 }
 .we-btn-ghost {
+  white-space: nowrap;
+  flex-shrink: 0;
   min-height: 36px;
   padding: 7px 10px;
   border-radius: 7px;
