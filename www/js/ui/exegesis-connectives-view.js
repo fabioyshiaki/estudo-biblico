@@ -157,7 +157,7 @@ export function mountExegesisConnectivesView({
         <button type="button" class="ev-chip" data-cn-pericope="1">Usar a perícope atual</button>
         ${state.pericopeTitle ? `<span class="ev-muted">Perícope: ${esc(state.pericopeTitle)}</span>` : ''}
       </div>
-      <div class="ev-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));">
+      <div class="ev-grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));">
         <label class="ev-field"><span>Livro</span>
           <select class="ev-select" data-cn="book" aria-label="Livro">
             ${CANON_BOOKS.filter((b) => b.id <= 66).map((b) => `<option value="${b.id}"${b.id === state.book ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}
