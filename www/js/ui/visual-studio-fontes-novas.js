@@ -1030,11 +1030,11 @@ export function renderChristianPureTab(container, opts = {}) {
 
   function resultsHtml() {
     if (state.loading) {
-      return `<section class="vs-card"><div class="vs-card-head"><span class="vs-card-title">Christian Pure — ${esc(conjuntoLabel())}</span></div>
+      return `<section class="vs-card"><div class="vs-card-head"><span class="vs-card-title">${esc(conjuntoLabel())}</span></div>
         <div class="fn-muted">Lendo o conjunto do módulo instalado no tablet…</div></section>`;
     }
     if (state.error || !dados()) {
-      return `<section class="vs-card"><div class="vs-card-head"><span class="vs-card-title">Christian Pure — ${esc(conjuntoLabel())}</span></div>
+      return `<section class="vs-card"><div class="vs-card-head"><span class="vs-card-title">${esc(conjuntoLabel())}</span></div>
         <div class="fn-warn">${esc(state.error || 'Não foi possível ler este conjunto do módulo.')}</div>
         <div style="margin-top:10px;"><button type="button" class="vs-chip-btn" data-cp-retry="1">Tentar de novo</button></div></section>`;
     }
@@ -1046,7 +1046,7 @@ export function renderChristianPureTab(container, opts = {}) {
     const contagens = d.contagens && typeof d.contagens === 'object'
       ? Object.entries(d.contagens)
         .filter(([, v]) => typeof v === 'number')
-        .map(([k, v]) => `<span class="vs-q-badge" style="background:var(--bg-surface);border:1px solid #7b2cbf;color:var(--text-main);">${esc(k.replace(/_/g, ' '))}: ${formatIntBr(v)}</span>`)
+        .map(([k, v]) => `<span class="vs-q-badge" style="background:var(--bg-surface);border:1px solid #7b2cbf;color:var(--text-main);">${esc(CP_TABELA_LABEL[k] || k.replace(/_/g, ' '))}: ${formatIntBr(v)}</span>`)
         .join(' ')
       : '';
     const corpo = !lista.length
@@ -1056,18 +1056,18 @@ export function renderChristianPureTab(container, opts = {}) {
       : `<div class="fn-grid">${mostrados.map((r) => registroHtml(colunas, Array.isArray(r) ? r : [r])).join('')}</div>
         ${lista.length > mostrados.length
           ? buildAutoLoadSentinelHtml({ attrs: 'data-cp-more="1"', text: `Carregando mais (${formatIntBr(mostrados.length)} de ${formatIntBr(lista.length)})…` })
-          : ''}`;
+          : `<p class="fn-muted" style="text-align:center;padding:10px 12px;margin:0;">Fim da lista — ${formatIntBr(lista.length)} de ${formatIntBr(lista.length)} ${lista.length === 1 ? 'registro' : 'registros'}.</p>`}`;
     return `<section class="vs-card">
       <div class="vs-card-head">
         <span class="vs-card-title">${esc(limpo(d.titulo) || `Christian Pure — ${conjuntoLabel()}`)}</span>
-        <span class="fn-muted">${formatIntBr(lista.length)} registro(s)${state.termo.trim() ? ` para “${esc(state.termo.trim())}”` : ''} — mostrando ${formatIntBr(mostrados.length)}</span>
+        <span class="fn-muted">${formatIntBr(lista.length)} ${lista.length === 1 ? 'registro' : 'registros'}${state.termo.trim() ? ` para “${esc(state.termo.trim())}”` : ''} — mostrando ${formatIntBr(mostrados.length)}</span>
       </div>
-      ${tem(d.rotulo_modelo) ? `<div class="fn-warn" style="margin-bottom:9px;"><strong>Rótulo do modelo/inferência:</strong> ${esc(d.rotulo_modelo)}</div>` : ''}
+      ${tem(d.rotulo_modelo) ? `<div class="fn-warn" style="margin-bottom:9px;"><strong>Como ler este conjunto (rótulo da fonte, Christian Pure):</strong> ${esc(d.rotulo_modelo)}</div>` : ''}
       ${contagens ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:9px;">${contagens}</div>` : ''}
       ${tem(d.notas) ? `<div class="fn-muted" style="margin-bottom:9px;">${esc(d.notas)}</div>` : ''}
       ${corpo}
     </section>
-    ${creditCardHtml(`Licença deste conjunto: <strong>${esc(limpo(d.licenca) || 'não informada na fonte')}</strong>. Créditos: ${esc(limpo(d.creditos) || 'Christian Pure, Bible Data.')} O rótulo de modelo/inferência acima faz parte dos dados: avaliação, hipótese ou cálculo da fonte não é fato assentado.`)}`;
+    ${creditCardHtml(`Licença deste conjunto: <strong>${esc(limpo(d.licenca) || 'não informada na fonte')}</strong>. Créditos: ${esc(limpo(d.creditos) || 'Christian Pure, Bible Data.')} O rótulo acima faz parte dos dados da fonte: avaliação, hipótese ou cálculo dela não é fato assentado.`)}`;
   }
 
   function renderResults(preserveScroll = false) {
