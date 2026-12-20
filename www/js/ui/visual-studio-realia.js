@@ -19,7 +19,7 @@ import {
 } from '../formats/chapter-realia-service.js';
 import { CANON_BOOKS, formatReference } from '../core/canon.js';
 import { store } from '../core/store.js';
-import { findDictionariesWithTerm } from '../formats/dictionary-lookup.js';
+import { findDictionariesWithTerm, lookupExactAcrossDictionaries } from '../formats/dictionary-lookup.js';
 import {
   getSelectedComparisonBiblePath, renderComparisonBibleSelectHtml,
   bindComparisonBibleSelect, createVerseTextLoader
@@ -171,13 +171,18 @@ export function renderRealiaTab(container, opts = {}) {
     } else if (!entry.matches.length) {
       body = `<p class="ev-muted" style="margin:0;">Nenhum dicionário instalado traz verbete para “${esc(term)}” — vazio, não erro.</p>`;
     } else {
-      body = `<p class="ev-muted" style="margin:0 0 6px;">${entry.matches.length} ${entry.matches.length === 1 ? 'dicionário' : 'dicionários'} com verbete para “${esc(term)}” (abra em Todos os Dicionários para ler):</p>`
-        + entry.matches.slice(0, 12).map((m) => `<div class="ev-muted" style="margin:2px 0;">
-            <strong style="color:var(--text-main);">${esc(m.label)}</strong> · ${esc(m.word)}</div>`).join('')
-        + (entry.matches.length > 12 ? `<p class="ev-muted" style="margin:6px 0 0;">e mais ${entry.matches.length - 12}…</p>` : '');
+      const withText = entry.matches.filter((m) => m.text);
+      body = `<p class="ev-muted" style="margin:0 0 6px;">${entry.matches.length} ${entry.matches.length === 1 ? 'dicionário instalado traz' : 'dicionários instalados trazem'} verbete para “${esc(term)}”${withText.length ? `; texto de ${withText.length} deles aqui, com a fonte de cada um (verbete igual em mais de um dicionário aparece uma vez só)` : ''}:</p>`
+        + entry.matches.slice(0, 12).map((m) => m.text
+          ? `<div style="margin:8px 0;"><strong style="color:var(--text-main);">${esc(m.label)}</strong>
+              <span class="ev-muted">· verbete “${esc(m.word)}”</span>
+              <p class="ev-muted" style="margin:4px 0;line-height:1.6;">${esc(m.text)}</p></div>`
+          : `<div class="ev-muted" style="margin:2px 0;">
+              <strong style="color:var(--text-main);">${esc(m.label)}</strong> · ${esc(m.word)}</div>`).join('')
+        + (entry.matches.length > 12 ? `<p class="ev-muted" style="margin:6px 0 0;">e mais ${entry.matches.length - 12} dicionário(s) com o verbete…</p>` : '');
     }
     return renderCollapsibleGroup({
-      title: 'Dicionários instalados',
+      title: 'Nos dicionários instalados',
       summary: `“${term}”`,
       bodyHtml: body
     });
@@ -225,7 +230,7 @@ export function renderRealiaTab(container, opts = {}) {
     ].filter(Boolean).join(' ');
     const sourceNote = item.source === 'ubs'
       ? `Verbete UBS ${esc(item.colecao)} ${esc(item.chave)}${item.nameEn && !item.untranslated ? ` · na fonte: ${esc(item.nameEn)}` : ''}${item.untranslated ? ' · título ainda transliterado na fonte: identificação não assentada' : ''}${item.debated && !item.untranslated ? ' · identificação debatida na discussão da UBS' : ''}${item.tokenMatched ? '' : ' · sem token casado pelo lema neste capítulo (Strong/glosa não mostrados)'}`
-      : 'Candidato do Texto Original pelo domínio semântico, sem verbete UBS citando este capítulo: a ocorrência é fato, a classificação é inferência.';
+      : 'Candidato do Texto Original pelo domínio semântico, sem verbete UBS citando este capítulo: a palavra ocorre aqui, a categoria vem do domínio.';
     const explanation = item.explanation.length
       ? renderCollapsibleGroup({
         title: 'Explicação da UBS',
@@ -257,13 +262,13 @@ export function renderRealiaTab(container, opts = {}) {
   function bodyHtml() {
     if (state.data === undefined) {
       return renderStatusBox({
-        kind: 'loading', title: `Lendo a realia de ${chapterLabel()}…`,
-        message: 'Cruzando os léxicos UBS (fauna, flora e realia) com os tokens do Texto Original deste capítulo.'
+        kind: 'loading', title: `Lendo plantas, animais e objetos de ${chapterLabel()}…`,
+        message: 'Cruzando os dicionários UBS de animais, plantas e objetos com as palavras do Texto Original deste capítulo.'
       });
     }
     if (!state.data) {
       return renderStatusBox({
-        kind: 'error', title: 'Não foi possível ler a realia do capítulo',
+        kind: 'error', title: 'Não foi possível ler as plantas, animais e objetos do capítulo',
         message: state.error, copyableDetail: state.error
       }) + '<button type="button" class="ev-btn" data-rl-retry="1">Tentar de novo</button>';
     }
@@ -278,7 +283,7 @@ export function renderRealiaTab(container, opts = {}) {
     let list;
     if (!data.items.length) {
       list = renderStatusBox({
-        kind: 'empty', title: `Nenhuma realia encontrada em ${chapterLabel()}`,
+        kind: 'empty', title: `Nenhuma planta, animal ou objeto encontrado em ${chapterLabel()}`,
         message: data.ubsAvailable
           ? 'Os léxicos UBS não citam este capítulo e nenhum token caiu nos domínios de plantas, animais, minerais, objetos ou alimentos. Vazio não é erro: troque o capítulo acima para conferir outro.'
           : 'Sem o UBSOpenLicense.ebapp e sem candidatos do Texto Original neste capítulo, não há o que listar. Instale o módulo nomeado acima e tente de novo.'
@@ -305,10 +310,10 @@ export function renderRealiaTab(container, opts = {}) {
         + ${data.candidateCount} ${data.candidateCount === 1 ? 'candidato' : 'candidatos'} só do Texto Original
         (${data.tokenCount} ${data.tokenCount === 1 ? 'token lido' : 'tokens lidos'}${data.edition ? `, edição ${esc(data.edition)}` : ''}).
         ${gaps.length ? `Sem item neste capítulo: ${esc(gaps.join(', '))} — lacuna declarada, nada inventado.` : ''}
-        ocorrência e verbete; identificação debatida ou candidato por domínio.</p>
+        Cada cartão junta o verbete UBS, a palavra no Texto Original e, ao tocar, o verbete dos dicionários instalados — fonte declarada em cada dado.</p>
       ${list}
       ${renderSourceLicenseFooter([
-        { label: 'UBSOpenLicense.ebapp (fauna, flora, realia e dicionário semântico)', license: 'UBS Open License, CC BY-SA; português da UBS, não necessariamente a forma da ARC' },
+        { label: 'UBSOpenLicense.ebapp (dicionários UBS de animais, plantas e objetos e dicionário semântico)', license: 'UBS Open License, CC BY-SA; português da UBS, não necessariamente a forma da ARC' },
         { label: 'Texto Original (macula_bible.db)', license: 'tokens, Strong, glosa e domínio do capítulo' },
         { label: 'MoedasFotosMuseus.ebapp (foto sob demanda)', license: 'Met, Cleveland e Smithsonian, CC0-1.0; imagem buscada na internet ao tocar' },
         { label: 'Texto do versículo', license: 'versão de comparação escolhida por você' }
@@ -388,11 +393,31 @@ export function renderRealiaTab(container, opts = {}) {
         const matches = await findDictionariesWithTerm(all, term, {
           activePath: (store.getActiveDictionary() || {}).path || ''
         });
+        const list = (Array.isArray(matches) ? matches : []).map((m) => ({
+          module: m.module || null,
+          label: (m.module && (m.module.title || m.module.abbr || m.module.fileName)) || 'Dicionário',
+          word: m.word || term,
+          text: ''
+        }));
+        // Junta o texto do verbete no próprio cartão (20/12/2026):
+        // até 8 dicionários, verbete repetido aparece uma vez só.
+        const seenTexts = new Set();
+        for (const m of list.slice(0, 8)) {
+          if (!m.module) continue;
+          try {
+            const hit = await lookupExactAcrossDictionaries([m.module], term);
+            const raw = hit && hit.entry ? String(hit.entry.html || hit.entry.text || '') : '';
+            const text = raw.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+            if (!text) continue;
+            const key = text.slice(0, 160).toLowerCase();
+            if (seenTexts.has(key)) continue;
+            seenTexts.add(key);
+            m.word = String((hit.entry && hit.entry.word) || m.word);
+            m.text = text.length > 900 ? `${text.slice(0, 900)}…` : text;
+          } catch (err) { /* sem texto deste dicionário; o nome fica */ }
+        }
         state.dictInstalled.set(item.id, {
-          matches: (Array.isArray(matches) ? matches : []).map((m) => ({
-            label: (m.module && (m.module.title || m.module.abbr || m.module.fileName)) || 'Dicionário',
-            word: m.word || term
-          }))
+          matches: list.map(({ label, word, text }) => ({ label, word, text }))
         });
       }
     } catch (err) {
@@ -531,7 +556,7 @@ export function renderRealiaTab(container, opts = {}) {
 
   if (opts.docked && typeof opts.registerTopControls === 'function') {
     opts.registerTopControls({
-      getLabel: () => `Realia · ${chapterLabel()}`,
+      getLabel: () => `Plantas e animais · ${chapterLabel()}`,
       hasDot: () => false,
       buildHtml: () => `<section class="vs-card">${controlsHtml()}</section>`,
       bind: (slot) => bindControls(slot),

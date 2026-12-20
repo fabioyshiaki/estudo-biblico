@@ -54,7 +54,7 @@ export const VS_TABS = Object.freeze([
   { id: 'moedas-fotos', category: 'mundo', label: 'Moedas e Museus', hint: 'Moedas e objetos CC0', plugin: true, staticCurated: true },
   { id: 'estradas', category: 'mundo', label: 'Estradas e Lugares Antigos', hint: 'Itiner-e e Pleiades', plugin: true, staticCurated: true },
   { id: 'christian-pure', category: 'referencias', label: 'Christian Pure', hint: 'Conjuntos com rótulo de modelo', plugin: true, staticCurated: true },
-  { id: 'lexicos-ubs', category: 'mundo', label: 'Léxicos da Natureza (UBS)', hint: 'Fauna, flora e realia', plugin: true, staticCurated: true },
+  { id: 'lexicos-ubs', category: 'mundo', label: 'Léxicos da Natureza (UBS)', hint: 'Animais, plantas e objetos', plugin: true, staticCurated: true },
   { id: 'grafo', category: 'redes', label: 'Grafo de Conhecimento', hint: 'Ligações com evidência', plugin: true, staticCurated: true },
   { id: 'concordancia-biblioteca', category: 'estudo', label: 'Concordância da Biblioteca', hint: 'Onde o versículo aparece', plugin: true, staticCurated: true },
   { id: 'sentido-citacao', category: 'referencias', label: 'Sentido e Citação', hint: 'Sentido ou eco sem referência', plugin: true, staticCurated: true },
@@ -77,7 +77,7 @@ export const VS_TABS = Object.freeze([
   { id: 'planos-leitura', category: 'estudo', label: 'Planos de Leitura', hint: 'Planos flexíveis, sem cobrança', plugin: true, staticCurated: true },
   { id: 'pessoas-lugares', category: 'redes', label: 'Pessoas e Lugares', hint: 'Onde passaram ↔ quem passou', plugin: true, staticCurated: true },
   { id: 'cronologia-paralela', category: 'mundo', label: 'Cronologia Paralela', hint: 'Reis × profetas × impérios', plugin: true, staticCurated: true },
-  { id: 'realia-capitulo', category: 'mundo', label: 'Realia do Capítulo', hint: 'Plantas, animais e objetos', plugin: true, staticCurated: true },
+  { id: 'realia-capitulo', category: 'mundo', label: 'Plantas, Animais e Objetos do Capítulo', hint: 'Minerais, alimentos e vestes também', plugin: true, staticCurated: true },
 ]);
 
 export const VS_TAB_IDS = Object.freeze(VS_TABS.map((t) => t.id));

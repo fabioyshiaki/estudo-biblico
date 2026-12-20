@@ -778,7 +778,7 @@ export function renderLexicosUbsTab(container, opts = {}) {
     modos: [
       { id: 'fauna', label: 'Fauna', placeholder: 'Buscar animal pelo nome em português ou inglês (ex.: camaleão)…', exemplos: ['camaleão', 'ovelha'] },
       { id: 'flora', label: 'Flora', placeholder: 'Buscar planta pelo nome em português ou inglês (ex.: oliveira)…', exemplos: ['oliveira', 'figueira'] },
-      { id: 'realia', label: 'Realia (objetos e costumes)', placeholder: 'Buscar objeto ou costume (ex.: vinho)…', exemplos: ['vinho', 'altar'] }
+      { id: 'realia', label: 'Objetos e costumes', placeholder: 'Buscar objeto ou costume (ex.: vinho)…', exemplos: ['vinho', 'altar'] }
     ],
     introHtml: () => `<div class="fn-muted" style="margin-bottom:9px;">Léxicos temáticos da UBS (fauna, flora e realia): verbetes com os termos hebraicos/gregos, as passagens onde aparecem e a discussão de identificação. O português é o da UBS, não necessariamente a forma da ARC; as referências abrem na Bíblia pela regra do painel.</div>`,
     creditHtml: () => creditCardHtml(
@@ -793,7 +793,7 @@ export function renderLexicosUbsTab(container, opts = {}) {
     cartao: (item, modo) => {
       const d = ubsDados(item);
       return {
-        categoria: `${{ fauna: 'Fauna', flora: 'Flora', realia: 'Realia' }[modo] || 'UBS'} · verbete ${limpo(item.chave)}`,
+        categoria: `${{ fauna: 'Animais', flora: 'Plantas', realia: 'Objetos' }[modo] || 'UBS'} · verbete ${limpo(item.chave)}`,
         titulo: limpo(item.titulo_pt) || limpo(d.titulo_pt) || 'Verbete sem título',
         linhas: [tem(d.titulo_en) ? `Na fonte (inglês): ${d.titulo_en}` : '']
       };
@@ -803,7 +803,7 @@ export function renderLexicosUbsTab(container, opts = {}) {
       const indice = (Array.isArray(d.indice) ? d.indice : [])
         .map((i) => limpo(i && (i.descricao_pt || i.descricao_en))).filter(Boolean);
       const secoes = (Array.isArray(d.secoes) ? d.secoes : []).map(ubsSecaoHtml).join('');
-      return `<div class="fn-cat" style="color:#1e9e3a;">${esc({ fauna: 'Fauna', flora: 'Flora', realia: 'Realia' }[modo] || 'UBS')} · verbete ${esc(limpo(item.chave))}</div>
+      return `<div class="fn-cat" style="color:#1e9e3a;">${esc({ fauna: 'Animais', flora: 'Plantas', realia: 'Objetos' }[modo] || 'UBS')} · verbete ${esc(limpo(item.chave))}</div>
         <div style="font-size:16px;font-weight:700;color:#1e9e3a;">${esc(limpo(item.titulo_pt) || limpo(d.titulo_pt) || 'Verbete sem título')}</div>
         ${tem(d.titulo_en) ? `<div class="fn-muted">Na fonte (inglês): ${esc(d.titulo_en)}</div>` : ''}
         ${indice.length ? `<h4 style="margin:12px 0 4px;">Neste verbete</h4><ul style="margin:0;padding-left:18px;line-height:1.6;">${indice.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}
@@ -814,7 +814,7 @@ export function renderLexicosUbsTab(container, opts = {}) {
       ? `Nenhum verbete encontrado para “${termo}” nesta coleção. Tente o nome em português ou em inglês, ou deixe a busca vazia para navegar pelos verbetes.`
       : 'Nenhum verbete nesta coleção.'),
     rotuloTopo: (state) => {
-      const label = { fauna: 'Fauna (UBS)', flora: 'Flora (UBS)', realia: 'Realia (UBS)' }[state.modo] || 'UBS';
+      const label = { fauna: 'Animais (UBS)', flora: 'Plantas (UBS)', realia: 'Objetos (UBS)' }[state.modo] || 'UBS';
       return state.termo.trim() ? `${label} · “${state.termo.trim()}”` : label;
     }
   });

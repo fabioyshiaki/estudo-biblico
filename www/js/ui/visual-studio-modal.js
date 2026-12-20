@@ -1379,11 +1379,11 @@ function navigateFromPlugin(pos) {
       'planos-leitura': 'Planos de Leitura — planos flexíveis, sem cobrança, com leitura do dia para abrir e ouvir',
       'pessoas-lugares': 'Pessoas e Lugares — onde cada pessoa passou e quem passou por cada lugar',
       'cronologia-paralela': 'Cronologia Paralela — Reis de Israel × Judá × Profetas × Impérios na mesma régua',
-      'realia-capitulo': 'Realia do Capítulo — plantas, animais, pedras e objetos do capítulo (UBS × Texto Original)',
+      'realia-capitulo': 'Plantas, Animais e Objetos do Capítulo — também minerais, alimentos e vestes, com os dicionários instalados (UBS × Texto Original)',
       'moedas-fotos': 'Moedas e Museus — ODbL e museus CC0',
       estradas: 'Estradas e Lugares Antigos — Itiner-e com certeza por segmento e lugares do Pleiades',
       'christian-pure': 'Christian Pure — conjuntos com rótulo de modelo/inferência e licença sempre visíveis',
-      'lexicos-ubs': 'Léxicos da Natureza (UBS) — fauna, flora e realia com passagens'
+      'lexicos-ubs': 'Léxicos da Natureza (UBS) — animais, plantas e objetos com passagens'
     };
     if (staticTitles[activeHubTab]) {
       subtitleEl.textContent = staticTitles[activeHubTab];

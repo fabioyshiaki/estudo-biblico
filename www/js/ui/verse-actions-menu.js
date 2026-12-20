@@ -1460,7 +1460,7 @@ export async function openVerseActionsMenu({
         <span>Ecos lexicais</span>
       </button>
       <button type="button" class="vam-item" data-vam-act="realia-capitulo">
-        <span>Realia do capítulo</span>
+        <span>Plantas, animais e objetos do capítulo</span>
       </button>
       <button type="button" class="vam-item" data-vam-act="rede-catena">
         <span>Rede da Catena</span>

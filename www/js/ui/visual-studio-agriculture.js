@@ -235,7 +235,7 @@ export function renderAgricultureTab(container, opts = {}) {
     return `<div class="ev-row" style="margin-top:4px;">
         <span class="ev-muted">Ferramentas irmãs:</span>
         <button type="button" class="ev-btn ghost small" data-cross-tab="feasts">Ver Festas Bíblicas</button>
-        <button type="button" class="ev-btn ghost small" data-cross-tab="realia-capitulo">Ver Realia do Capítulo</button>
+        <button type="button" class="ev-btn ghost small" data-cross-tab="realia-capitulo">Ver Plantas, Animais e Objetos do Capítulo</button>
       </div>`;
   }
   function bindCrossLinks(root) {
