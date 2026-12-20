@@ -532,6 +532,17 @@ async function runStartupPreflightOnce(hooks) {
       }
     },
     {
+      name: 'Viagens Guiadas (42 rotas e paradas)',
+      run: async () => {
+        const mod = await import('../formats/guided-journeys-service.js');
+        const result = mod.guidedJourneysSelfTest();
+        if (!result.ok) {
+          const failed = result.checks.filter((item) => !item.ok).map((item) => item.name).join('; ');
+          throw new Error(`Catálogo de viagens inconsistente: ${failed}`);
+        }
+      }
+    },
+    {
       name: 'Harmonia do AT (catálogo de paralelos)',
       run: async () => {
         const mod = await import('../formats/ot-harmony-service.js');
