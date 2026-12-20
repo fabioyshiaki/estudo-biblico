@@ -386,7 +386,7 @@ function renderConsultTabHtml(atlas, state, { hasDict = false, hideInlineControl
   const inlineControls = hideInlineControls ? '' : `
     <section class="sac-card">
       <div class="sac-head-row">
-        <span class="sac-title">Consultor "Quem / Condição → Oferta" (${filtered.length} prescrição(ões))</span>
+        <span class="sac-title">Consultor "Quem / Condição → Oferta" (${filtered.length} ${filtered.length === 1 ? 'prescrição' : 'prescrições'})</span>
         ${hasActiveFilter ? '<button type="button" class="sac-btn" id="sac-consult-reset">Limpar filtros</button>' : ''}
       </div>
       <div class="sac-filters-grid">
@@ -588,7 +588,7 @@ function renderCalculatorTabHtml(state, { hasAi = false, hideInlineControls = fa
               <tr>
                 <td>
                   <strong>${escapeHtml(ln.label)}</strong>
-                  ${ln.note ? `<div style="font-size:11px;color:var(--text-muted);margin-top:2px;">${escapeHtml(ln.note)}</div>` : ''}
+                  ${ln.note ? `<div style="font-size:12px;color:var(--text-muted);margin-top:2px;">${escapeHtml(ln.note)}</div>` : ''}
                 </td>
                 <td style="white-space:nowrap;">${escapeHtml(ln.ref)}</td>
                 <td class="num">${formatNumPt(ln.bulls)}</td>
@@ -742,14 +742,14 @@ function renderContextTabHtml(atlas, state, { hideInlineControls = false } = {})
         ? '<div class="sac-card">Consultando mandamentos e tópicos...</div>'
         : `
           <section class="sac-card">
-            <div class="sac-title">Mandamentos da Torá — BibleData CC BY 4.0 (${cmds.length} exibidos)</div>
+            <div class="sac-title">Mandamentos da Torá — BibleData CC BY 4.0 (${cmds.length} ${cmds.length === 1 ? 'exibido' : 'exibidos'})</div>
             <div style="display:flex;flex-direction:column;gap:6px;">
               ${cmds.map((cm) => `
                 <div style="padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);display:flex;flex-direction:column;gap:4px;">
                   <div class="sac-head-row">
                     <div>
                       <span class="sac-badge" style="--sac-col:${cm.polarity === 'N' ? '#c2410c' : '#059669'};">#${cm.cmd_number} • ${cm.polarity === 'N' ? 'Negativo (Proibição)' : 'Positivo (Ordem)'}</span>
-                      ${cm.mishneh_torah_cat ? `<span style="font-size:11px;color:var(--text-muted);margin-left:5px;">${escapeHtml(cm.mishneh_torah_cat)}</span>` : ''}
+                      ${cm.mishneh_torah_cat ? `<span style="font-size:12px;color:var(--text-muted);margin-left:5px;">${escapeHtml(cm.mishneh_torah_cat)}</span>` : ''}
                     </div>
                     <button type="button" class="sac-btn" data-sac-jump="${cm.book}:${cm.chapter}:${cm.verse}">${escapeHtml(cm.refPt)}</button>
                   </div>
@@ -763,12 +763,13 @@ function renderContextTabHtml(atlas, state, { hideInlineControls = false } = {})
             <div class="sac-title">Tópicos Temáticos — Nave's Topical Dictionary (${topics.length})</div>
             ${topics.map((tp) => `
               <details style="padding:7px 9px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);">
-                <summary style="font-weight:800;font-size:12.8px;cursor:pointer;">${escapeHtml(tp.subject)} (${tp.refs.length} ref.)</summary>
+                <summary style="font-weight:800;font-size:12.8px;cursor:pointer;min-height:36px;display:flex;align-items:center;">${escapeHtml(tp.subject)} (${tp.refs.length} ${tp.refs.length === 1 ? 'referência' : 'referências'})</summary>
                 <div style="margin-top:6px;font-size:12px;white-space:pre-wrap;color:var(--text-muted);">${escapeHtml(tp.entry_text)}</div>
                 ${tp.refs.length ? `
                   <div class="sac-btn-row" style="margin-top:6px;">
                     ${tp.refs.slice(0, 14).map((rf) => `<button type="button" class="sac-btn" data-sac-jump="${rf.book}:${rf.chapter}:${rf.verse}">${escapeHtml(rf.label)}</button>`).join('')}
                   </div>
+                  ${tp.refs.length > 14 ? `<div style="margin-top:6px;font-size:12px;color:var(--text-muted);">Mostrando as 14 primeiras de ${tp.refs.length} referências deste tópico.</div>` : ''}
                 ` : ''}
               </details>
             `).join('')}
@@ -789,7 +790,7 @@ function renderContextTabHtml(atlas, state, { hideInlineControls = false } = {})
           <div style="font-size:12.4px;"><strong>Espécies / Motivo:</strong> ${escapeHtml(ar.species_or_motif)}</div>
           <div>${escapeHtml(ar.summary_pt)}</div>
           <div style="font-size:12px;color:var(--accent);font-weight:700;">Passagens relacionadas: ${escapeHtml(ar.related_refs)}</div>
-          <div style="font-size:11px;color:var(--text-muted);">Fonte: ${escapeHtml(ar.citation_text)} • Licença: ${escapeHtml(ar.license)}</div>
+          <div style="font-size:12px;color:var(--text-muted);">Fonte: ${escapeHtml(ar.citation_text)} • Licença: ${escapeHtml(ar.license)}</div>
         </article>
       `).join('')}
       <section class="sac-card">
@@ -826,7 +827,7 @@ function renderVerseBundleHtml(bnd, { hasAi = false, hasDict = false, showOpenFu
         <div>
           <div class="sac-title">Análise Sacrificial — ${escapeHtml(bnd.refPt)}</div>
           <div style="font-size:12px;color:var(--text-muted);">
-            ${bnd.rules.length} prescrição(ões) • ${bnd.historicalRecords.length} relato(s) • ${bnd.commandments.length} mandamento(s) • ${bnd.mishnah.length} Mishná • ${bnd.crossrefs.length} conexão(ões) AT↔NT
+            ${bnd.rules.length} ${bnd.rules.length === 1 ? 'prescrição' : 'prescrições'} • ${bnd.historicalRecords.length} ${bnd.historicalRecords.length === 1 ? 'relato' : 'relatos'} • ${bnd.commandments.length} ${bnd.commandments.length === 1 ? 'mandamento' : 'mandamentos'} • ${bnd.mishnah.length} Mishná • ${bnd.crossrefs.length} ${bnd.crossrefs.length === 1 ? 'conexão' : 'conexões'} AT↔NT
           </div>
         </div>
         <div class="sac-btn-row">
@@ -907,6 +908,7 @@ function renderVerseBundleHtml(bnd, { hasAi = false, hasDict = false, showOpenFu
             <div style="font-size:12px;color:var(--text-muted);">${escapeHtml(ms.license)}</div>
           </div>
         `).join('')}
+        ${bnd.mishnah.length > 6 ? `<div style="font-size:12px;color:var(--text-muted);">Mostrando os 6 primeiros de ${bnd.mishnah.length} trechos da Mishná ligados a este versículo.</div>` : ''}
       </section>
     ` : ''}
     ${bnd.crossrefs.length ? `
@@ -1306,7 +1308,7 @@ function mountSacrificesView({
   function buildEmbeddedControlsHtml({ includeMissingNote = true } = {}) {
     const showSecondary = includeMissingNote || Boolean(atlas && atlas.available);
     return `
-      <div style="padding:8px 12px 4px;font-size:11px;font-weight:800;text-transform:uppercase;color:var(--text-muted);">
+      <div style="padding:8px 12px 4px;font-size:12px;font-weight:800;text-transform:uppercase;color:var(--text-muted);">
         Seções do Sistema Sacrificial
       </div>
       ${SAC_TABS.map((t) => `
@@ -1816,8 +1818,8 @@ export function createSacrificesPanelController({
     const bnd = state.bundle;
     if (!bnd || !bnd.available) return 'Sistema Sacrificial Bíblico';
     const parts = [];
-    if (bnd.rules.length) parts.push(`${bnd.rules.length} prescrição(ões)`);
-    if (bnd.historicalRecords.length) parts.push(`${bnd.historicalRecords.length} relato(s)`);
+    if (bnd.rules.length) parts.push(`${bnd.rules.length} ${bnd.rules.length === 1 ? 'prescrição' : 'prescrições'}`);
+    if (bnd.historicalRecords.length) parts.push(`${bnd.historicalRecords.length} ${bnd.historicalRecords.length === 1 ? 'relato' : 'relatos'}`);
     if (bnd.mishnah.length) parts.push(`${bnd.mishnah.length} Mishná`);
     if (bnd.crossrefs.length) parts.push(`${bnd.crossrefs.length} AT↔NT`);
     return `Sistema Sacrificial${parts.length ? ` • ${parts.join(' • ')}` : ''}`;
