@@ -391,7 +391,10 @@ async function signJwtRs256(serviceAccount, scope = CLOUD_PLATFORM_SCOPE) {
   }
 
   const nowSec = Math.floor(Date.now() / 1000);
-  const tokenUri = serviceAccount.token_uri || DEFAULT_TOKEN_URI;
+  // token_uri vem do JSON importado: só o endpoint oficial do Google.
+  const tokenUri = serviceAccount.token_uri === DEFAULT_TOKEN_URI
+    ? serviceAccount.token_uri
+    : DEFAULT_TOKEN_URI;
 
   const header = { alg: 'RS256', typ: 'JWT' };
   const payload = {
@@ -401,7 +404,7 @@ async function signJwtRs256(serviceAccount, scope = CLOUD_PLATFORM_SCOPE) {
     // Lote A14b: relógio do aparelho adiantado gerava invalid_grant;
     // iat 60s no passado é a tolerância padrão a clock skew.
     iat: nowSec - 60,
-    exp: nowSec + 3600
+    exp: nowSec - 60 + 3600
   };
 
   const signingInput = `${base64UrlEncodeJson(header)}.${base64UrlEncodeJson(payload)}`;
@@ -461,7 +464,7 @@ export async function getGoogleCloudAccessToken({ forceRefresh = false, signal =
 
   const promise = (async () => {
     const assertion = await signJwtRs256(sa, CLOUD_PLATFORM_SCOPE);
-    const tokenUri = sa.token_uri || DEFAULT_TOKEN_URI;
+    const tokenUri = sa.token_uri === DEFAULT_TOKEN_URI ? sa.token_uri : DEFAULT_TOKEN_URI;
 
     // Lote A14b: timeout próprio (20s) — fetch de token pendurado
     // não trava toda chamada Google atrás dele.

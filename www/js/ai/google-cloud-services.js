@@ -101,8 +101,8 @@ function resourceErrorReason(resourceId, { status = 0, apiMsg = '', authMode = '
   return `${shortName} indisponível${status ? ` (${status})` : ''}${detail ? `: ${detail}` : ''}`;
 }
 
-// POST autenticado: com chave específica do recurso, usa a chave
-// (x-goog-api-key; Translation v2 pede ?key= na URL); sem específica,
+// POST autenticado: com chave específica do recurso, usa a chave no
+// header x-goog-api-key (inclusive Translation v2); sem específica,
 // OAuth2 da Conta de Serviço, como antes.
 // Lote A14b: fetch com timeout próprio combinado ao signal de quem
 // chamou — chamada Google pendurada não trava a tela para sempre.
@@ -131,15 +131,12 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 60_000) {
 
 async function fetchGoogleCloudPost(url, payload, { signal = null, resourceId = '' } = {}) {
   const specificKey = specificResourceApiKey(resourceId);
-  let requestUrl = url;
-  if (specificKey && resourceId === 'translation') {
-    requestUrl = `${url}?key=${encodeURIComponent(specificKey)}`;
-  }
+  const requestUrl = url;
 
   async function attempt(forceRefreshToken) {
     const headers = { 'Content-Type': 'application/json' };
     if (specificKey) {
-      if (resourceId !== 'translation') headers['x-goog-api-key'] = specificKey;
+      headers['x-goog-api-key'] = specificKey;
     } else {
       const tokenInfo = await getGoogleCloudAccessToken({
         signal, forceRefresh: forceRefreshToken
