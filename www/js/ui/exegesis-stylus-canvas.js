@@ -170,9 +170,9 @@ export function mountExegesisStylusCanvas({
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = Math.max(300, Math.round(rect.width));
     const h = Math.max(300, Math.round(rect.height));
-    if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
-      canvas.width = w * dpr;
-      canvas.height = h * dpr;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
     }
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

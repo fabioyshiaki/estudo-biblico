@@ -501,6 +501,11 @@ export async function loadPortugueseTtsVoices() {
       // mantém cache atual
     }
   } else if (typeof window !== 'undefined' && window.speechSynthesis) {
+    // getVoices() pode vir vazio na 1ª chamada; repovoa quando a lista chega.
+    if (!window.__gbVoicesChangedBound && typeof window.speechSynthesis.addEventListener === 'function') {
+      window.__gbVoicesChangedBound = true;
+      window.speechSynthesis.addEventListener('voiceschanged', () => { loadPortugueseTtsVoices(); });
+    }
     const all = window.speechSynthesis.getVoices() || [];
     localVoicesCache = all
       .filter((v) => v && String(v.lang || '').toLowerCase().startsWith('pt'))

@@ -931,7 +931,7 @@ export function openPulpitMode({
     document.removeEventListener('keydown', onKeyDown, true);
     document.removeEventListener('visibilitychange', onVisibilityChange);
     try { window.speechSynthesis?.cancel(); } catch (err) { /* sem TTS */ }
-    try { wakeLock?.release(); } catch (err) { /* já liberado */ }
+    try { wakeLock?.release()?.catch(() => {}); } catch (err) { /* já liberado */ }
     wakeLock = null;
     if (document.fullscreenElement === root) {
       document.exitFullscreen?.().catch(() => {});
