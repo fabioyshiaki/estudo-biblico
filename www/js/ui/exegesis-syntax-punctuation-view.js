@@ -38,13 +38,13 @@ const SCOPE_KEY = 'sintaxe-pontuacao';
 // SYNTAX_DEPTH_COLORS da aplicação original, sem paleta nova).
 function depthTagHtml(depth) {
   const pal = getSyntaxDepthColor(depth);
-  return `<span style="display:inline-flex;align-items:center;justify-content:center;padding:0 5px;border-radius:4px;background:${pal.color};color:#ffffff;font-size:9.8px;font-weight:800;line-height:1.5;">N${depth + 1}</span>`;
+  return `<span style="display:inline-flex;align-items:center;justify-content:center;padding:0 5px;border-radius:4px;background:${pal.color};color:#ffffff;font-size:12px;font-weight:800;line-height:1.5;">N${depth + 1}</span>`;
 }
 
 function depthLegendHtml() {
   return `<div class="ev-row" style="margin:4px 0 8px;" aria-label="Legenda das camadas">
     ${SYNTAX_DEPTH_COLORS.map((col, idx) => `
-      <span style="display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;border:1px solid ${col.color};background:${col.bg};color:${col.color};font-size:10.8px;font-weight:800;">
+      <span style="display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;border:1px solid ${col.color};background:${col.bg};color:${col.color};font-size:12px;font-weight:800;">
         N${idx + 1} · ${esc(col.label)}</span>`).join('')}
   </div>`;
 }
@@ -78,7 +78,7 @@ function realTreeHtml(node, highlight, depth = 0) {
     const surf = String(node.s || '').trim() || '(implícito)';
     const hit = highlight.has(normalizeWord(surf));
     const role = node.r ? translateSyntaxRolePt(node.r) : '';
-    return `<span style="display:inline-flex;align-items:baseline;gap:5px;margin:2px 6px 2px 0;padding:3px 8px;border:1px solid var(--border);border-left:2.5px solid ${pal.color};border-radius:6px;background:var(--bg-surface,#ffffff);font-size:13px;${hit ? 'background:var(--accent-soft);border-color:var(--accent);font-weight:800;' : ''}"><strong>${esc(surf)}</strong>${role ? ` <span style="font-size:10.5px;font-weight:800;color:${pal.color};">${esc(role)}</span>` : ''}</span>`;
+    return `<span style="display:inline-flex;align-items:baseline;gap:5px;margin:2px 6px 2px 0;padding:3px 8px;border:1px solid var(--border);border-left:2.5px solid ${pal.color};border-radius:6px;background:var(--bg-surface,#ffffff);font-size:13px;${hit ? 'background:var(--accent-soft);border-color:var(--accent);font-weight:800;' : ''}"><strong>${esc(surf)}</strong>${role ? ` <span style="font-size:12px;font-weight:800;color:${pal.color};">${esc(role)}</span>` : ''}</span>`;
   }
   const children = Array.isArray(node.ch) ? node.ch : [];
   if (!children.length) return '';
@@ -95,7 +95,7 @@ function realTreeHtml(node, highlight, depth = 0) {
     || String(node.c || '').toLowerCase() === 'clause'
     || String(node.ru || '').toLowerCase().includes('cl');
   return `<div style="margin:5px 0 5px ${depth ? 6 : 0}px;padding:6px 8px 6px 10px;border-left:3.5px solid ${pal.color};background:${pal.bg};border-radius:0 8px 8px 0;${isClause ? 'box-shadow:inset 0 0 0 1px rgba(0,0,0,0.05);' : ''}">
-    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.3px;font-weight:800;text-transform:uppercase;color:${pal.color};margin-bottom:4px;">
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;font-weight:800;text-transform:uppercase;color:${pal.color};margin-bottom:4px;">
       ${depthTagHtml(depth)}<span>${esc(label)}</span></div>
     <div>${children.map((ch) => realTreeHtml(ch, highlight, depth + 1)).join('')}</div>
   </div>`;
@@ -191,7 +191,7 @@ export function mountExegesisSyntaxPunctuationView({
         ${PUNCTUATION_CASES.map((item) => `
           <button type="button" class="ev-chip" data-sp-case="${item.book}:${item.chapter}:${item.verse}">${esc(formatReference(item.book, item.chapter, item.verse))}</button>`).join('')}
       </div>
-      <div class="ev-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));">
+      <div class="ev-grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));">
         <label class="ev-field"><span>Livro</span>
           <select class="ev-select" data-sp="book" aria-label="Livro">
             ${CANON_BOOKS.filter((b) => b.id <= 66).map((b) => `<option value="${b.id}"${b.id === state.book ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}
@@ -272,7 +272,7 @@ export function mountExegesisSyntaxPunctuationView({
           : 'Nenhuma colação do BibCrit para este versículo.'}</p>`}
       ${result.cntrReadings.length ? `
         <p class="ev-muted" style="margin:8px 0 0;"><strong>Manuscritos (CNTR):</strong>
-        ${result.cntrReadings.length} leitura(s) distinta(s) neste versículo.</p>
+        ${result.cntrReadings.length} ${result.cntrReadings.length === 1 ? 'leitura distinta' : 'leituras distintas'} neste versículo.</p>
         ${result.cntrReadings.slice(0, 6).map((r) => `
           <div class="ev-kv"><span>${esc(r.witnesses.join(', ') || 'Testemunhas')}</span><span>${esc(r.text)}</span></div>`).join('')}`
         : `<p class="ev-muted">${result.cntrError
@@ -315,7 +315,7 @@ export function mountExegesisSyntaxPunctuationView({
       <div data-accordion-group="sintaxe-pontuacao" style="display:flex;flex-direction:column;gap:9px;">
         ${renderCollapsibleGroup({
           title: 'Variantes e testemunhas deste versículo',
-          summary: `${result.collations.length} colação(ões) · ${result.cntrReadings.length} leitura(s) CNTR`,
+          summary: `${result.collations.length} ${result.collations.length === 1 ? 'colação' : 'colações'} · ${result.cntrReadings.length} ${result.cntrReadings.length === 1 ? 'leitura' : 'leituras'} CNTR`,
           bodyHtml: variantsBody
         })}
         ${renderCollapsibleGroup({
