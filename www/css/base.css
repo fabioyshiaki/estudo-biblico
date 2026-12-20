@@ -295,4 +295,28 @@ summary:focus-visible,
   margin-top: 8px;
 }
 
+/* Auditoria acessibilidade 20/12/2026: movimento reduzido do sistema.
+   Sem isto, as 10 animações (5 em loop infinito: brilho da IA, pulso de
+   aba fixada, onda da leitura em voz alta) e as ~95 transições rodavam
+   mesmo com "reduzir movimento" ligado no Android. Transição vira
+   instantânea e animação decorativa para; os dois indicadores de
+   carregamento (sentinela de lista e leitura em voz alta) continuam
+   girando, porque são o único sinal de "ainda carregando". */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .app-auto-load-sentinel::before,
+  .tts-spinner {
+    animation-duration: 0.85s !important;
+    animation-iteration-count: infinite !important;
+  }
+}
+
 /* FIM base.css */
