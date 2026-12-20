@@ -9,6 +9,7 @@ import { getCatenaPage, getCatenaAuthors, getCatenaManifesto, translateCatenaCit
 import { ebappMissingMessage } from '../formats/ebapp.js';
 import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
 import { mountUnfoldingWordSection } from './unfoldingword-section.js';
+import { applyMarkupRoots } from './markup-areas.js';
 
 const SHORT_BOOK_ABBR = [
   '',
@@ -272,7 +273,7 @@ function buildSectionsStripHtml(book, chapter, verse) {
   return `<div class="cmt-sections-strip" id="cmt-sections-strip">${chips.join('')}</div>`;
 }
 
-function buildEntriesCardsHtml(entries) {
+function buildEntriesCardsHtml(entries, modulePath = '') {
   return entries.map((entry, idx) => {
     const dirAttr = entry.isRtl ? ' dir="rtl"' : '';
     const badgeCls = `cmt-scope-badge cmt-scope-badge--${entry.scopeKind || 'verse'}`;
@@ -282,7 +283,7 @@ function buildEntriesCardsHtml(entries) {
           `<h2 class="cmt-entry-ref">${escapeHtml(entry.label)}</h2>` +
           `<span class="${badgeCls}">${escapeHtml(entry.badge)}</span>` +
         '</div>' +
-        `<div class="cmt-entry-body"${dirAttr}>${entry.html}</div>` +
+        `<div class="cmt-entry-body exg-markup-root"${dirAttr} data-exg-target-key="commentary:${escapeHtml(modulePath)}:${escapeHtml(entry.label || idx)}">${entry.html}</div>` +
       '</section>'
     );
   }).join('');
@@ -700,7 +701,7 @@ export async function renderCommentaryView({
     }
 
     const bodyHtml = entries.length
-      ? buildEntriesCardsHtml(entries)
+      ? buildEntriesCardsHtml(entries, mod.path)
       : buildEmptyPassageMessageHtml(book, chapter, verse);
 
     container.innerHTML =
@@ -709,6 +710,7 @@ export async function renderCommentaryView({
         bodyHtml +
       '</div>';
 
+    applyMarkupRoots(container);
     const rootEl = container.querySelector('.cmt-reader');
     if (rootEl) {
       bindCommentaryEvents(rootEl, mod, book, chapter, verse);

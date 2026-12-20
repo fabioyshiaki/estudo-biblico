@@ -35,7 +35,6 @@ import {
   setOpenNoteId
 } from '../formats/verse-user-data.js';
 import {
-  createExegesisMarkupController,
   renderExegesisMarkupMenuSection,
   getPenMarkupState
 } from './exegesis-markup-engine.js';
@@ -1499,11 +1498,12 @@ export function openExegesisModal({
     syncUnifiedTopbar();
   }
 
-  markupCtrl = createExegesisMarkupController({
-    scopeEl: panesStageEl,
-    onMarksChanged: () => refreshPrimaryApp(),
-    onToast: toast
-  });
+  // Marcações: controlador único global (markup-areas.js, instalado na
+  // abertura) atende Estudo e as quatro áreas; criar outro aqui duplicaria
+  // a barra da caneta e o gesto. Mudança de marcação chega por evento.
+  markupCtrl = null;
+  const onGlobalMarksChanged = () => { if (!destroyed) refreshPrimaryApp(); };
+  window.addEventListener('app:marks-changed', onGlobalMarksChanged);
 
   const unsubSources = eventBus.on(EVENTS.SOURCES_UPDATED, () => {
     if (destroyed) return;
@@ -1545,6 +1545,7 @@ export function openExegesisModal({
     saveMem();
     unregisterOverflowAreaProvider('exegesis', exegesisOverflowProvider);
     if (docked) clearWorkspaceTopbarOwner('exegesis');
+    window.removeEventListener('app:marks-changed', onGlobalMarksChanged);
     if (markupCtrl) {
       try { markupCtrl.destroy(); } catch (err) { /* noop */ }
       markupCtrl = null;

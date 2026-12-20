@@ -12,6 +12,7 @@ import {
 
 import { initGlobalBibleRefs } from './bible-refs.js';
 import { initA11yNames } from './a11y-names.js';
+import { initMarkupAreas } from '../ui/markup-areas.js';
 import {
   getActiveWorkspace,
   setActiveWorkspace,
@@ -260,6 +261,8 @@ registerDiagnosticProvider('study_bases', async () => {
   };
 });
 initGlobalSplitScreen();
+// Marcações (caneta) nas quatro áreas + Estudo: controlador único global.
+initMarkupAreas();
 
 const EXEGESIS_WS_FLAG_KEY = 'estudo_biblico_ws_exegesis_active_v1';
 

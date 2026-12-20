@@ -44,6 +44,7 @@ import {
   openVerseMeasuresModal
 } from '../formats/bible-measures.js';
 import { closeWordActionPopover } from './word-action-popover.js';
+import { applyMarkupRoots } from './markup-areas.js';
 import {
   ensureBookIntroStyles,
   buildBookIntroCardHtml,
@@ -1431,7 +1432,7 @@ function buildVerseItemHtml(v, {
     `<div class="${itemClasses}"${itemStyle} data-book="${v.book}" data-chapter="${v.chapter}" data-verse="${v.verse}">` +
       `<span class="verse-num${verseHasOrig ? ' has-macula' : ''}"${verseNumTitle}>${v.verse}</span>` +
       speakerNameHtml +
-      `<span class="verse-text">${verseBodyHtml}</span>` +
+      `<span class="verse-text exg-markup-root" data-exg-target-key="bible:${v.book}:${v.chapter}:${v.verse}">${verseBodyHtml}</span>` +
       companionHtml +
       measureBtnHtml +
       xrefBtnHtml +
@@ -1704,6 +1705,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
     if (container) {
       container.classList.toggle('has-interlinear', hasInterlinear);
       container.innerHTML = buildFullChapterHtml(targetBook, targetChapter, verses, chapterEditsMap, prefs);
+      applyMarkupRoots(container);
     }
 
     const scrollBox = document.getElementById('reader-scroll');
@@ -1732,6 +1734,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
             if (live && live.isConnected) {
               const keepTop = scrollBox ? scrollBox.scrollTop : 0;
               live.innerHTML = buildFullChapterHtml(targetBook, targetChapter, verses, chapterEditsMap, store.getPrefs());
+              applyMarkupRoots(live);
               if (scrollBox) scrollBox.scrollTop = keepTop;
             }
           }
@@ -1769,6 +1772,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
     if (liveContainer && liveContainer.isConnected) {
       const keepScrollTop = scrollBox ? scrollBox.scrollTop : 0;
       liveContainer.innerHTML = buildFullChapterHtml(targetBook, targetChapter, verses, chapterEditsMap, store.getPrefs());
+      applyMarkupRoots(liveContainer);
       if (requestedVerse > 0 && resetScroll) {
         const targetEl = liveContainer.querySelector(`.verse-item[data-verse="${requestedVerse}"]`);
         if (targetEl) targetEl.scrollIntoView({ behavior: 'auto', block: 'center' });

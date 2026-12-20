@@ -13,6 +13,7 @@
  */
 
 import { enhanceBibleReferences } from '../core/bible-refs.js';
+import { applyMarkupRoots } from './markup-areas.js';
 import { sanitizeHtmlAllowlist } from './word-editor/word-engine.js';
 import { store } from '../core/store.js';
 import {
@@ -824,6 +825,7 @@ export function mountLibraryReader({
           class="lib-pdf-page-frame"
           data-page-idx="${pageIdx}"
           data-pdf-mode="${effMode}"
+          data-exg-canvas-key="library-pdf:${escapeHtml(bookState.path)}:${pageIdx}"
           style="width:${Math.round(prefs.pdfZoom * 100)}%;"
         >
           <img
@@ -841,6 +843,7 @@ export function mountLibraryReader({
     stageEl.scrollTop = 0;
     stageEl.scrollLeft = 0;
     const frameEl = stageEl.querySelector('.lib-pdf-page-frame');
+    applyMarkupRoots(stageEl);
     // Controlador de seleção ligado já na montagem, antes de as caixas
     // chegarem: toque longo imediato fica enfileirado, não perdido.
     const layerEl = frameEl && frameEl.querySelector('.lib-pdf-text-layer');
@@ -1004,7 +1007,7 @@ export function mountLibraryReader({
 
   function mountContinuousSlotFrame(slot, pageIdx, imgUrl, effMode) {
     slot.innerHTML = `
-      <div class="lib-pdf-page-frame lib-pdf-page-frame--cont" data-page-idx="${pageIdx}" data-pdf-mode="${effMode}">
+      <div class="lib-pdf-page-frame lib-pdf-page-frame--cont" data-page-idx="${pageIdx}" data-pdf-mode="${effMode}" data-exg-canvas-key="library-pdf:${escapeHtml(bookState.path)}:${pageIdx}">
         <img
           class="lib-pdf-page-img"
           decoding="async"
@@ -1018,6 +1021,7 @@ export function mountLibraryReader({
       </div>
     `;
     const frameEl = slot.querySelector('.lib-pdf-page-frame');
+    applyMarkupRoots(slot);
     const layerEl = frameEl && frameEl.querySelector('.lib-pdf-text-layer');
     if (layerEl) attachPdfTextSelection(layerEl);
     return frameEl;
@@ -1320,7 +1324,7 @@ export function mountLibraryReader({
 
       stageEl.innerHTML = `
         <div class="lib-epub-stage">
-          <article class="lib-epub-article" id="lib-epub-article">
+          <article class="lib-epub-article exg-markup-root" id="lib-epub-article" data-exg-target-key="library-epub:${escapeHtml(bookState.path)}:${epubChapterIndex}">
             ${sanitizeHtmlAllowlist((ch && ch.html) || '<p>(Capítulo sem texto visível)</p>')}
           </article>
         </div>
@@ -1331,6 +1335,7 @@ export function mountLibraryReader({
       persistProgressNow();
 
       const artEl = stageEl.querySelector('#lib-epub-article');
+      applyMarkupRoots(stageEl);
       bindEpubInternalLinks(artEl);
       enhanceBibleReferences(artEl, { includeChapterOnly: true });
 
@@ -1362,12 +1367,13 @@ export function mountLibraryReader({
       <div class="lib-epub-cont-divider" data-bref-skip="1">
         <span>${escapeHtml((chData && chData.title) || `Capítulo ${chIdx + 1}`)} (${chIdx + 1}/${Math.max(1, epubChapterCount)})</span>
       </div>
-      <article class="lib-epub-article">
+      <article class="lib-epub-article exg-markup-root" data-exg-target-key="library-epub:${escapeHtml(bookState.path)}:${chIdx}">
         ${sanitizeHtmlAllowlist((chData && chData.html) || '<p>(Capítulo sem texto visível)</p>')}
       </article>
     `;
     bindEpubInternalLinks(sec);
     const artEl = sec.querySelector('.lib-epub-article');
+    applyMarkupRoots(sec);
     if (artEl) enhanceBibleReferences(artEl, { includeChapterOnly: true });
     return sec;
   }

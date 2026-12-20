@@ -1,4 +1,5 @@
 import { store } from '../core/store.js';
+import { applyMarkupRoots } from './markup-areas.js';
 import { parseBibleReference } from '../core/bible-refs.js';
 import {
   getModuleProfile,
@@ -727,10 +728,11 @@ function renderEntry({ resetScroll = true } = {}) {
         <h1 class="dict-entry-word">${escapeHtml(currentEntry.word || '')}</h1>
         ${mappedLine}
       </header>
-      <div class="dict-entry-body"${dirAttr}>${sanitizeHtmlAllowlist(currentEntry.html || '')}</div>
+      <div class="dict-entry-body exg-markup-root"${dirAttr} data-exg-target-key="dictionary:${escapeHtml(entryPath)}:${escapeHtml(currentEntry.word || '')}">${sanitizeHtmlAllowlist(currentEntry.html || '')}</div>
     </article>
   `;
 
+  applyMarkupRoots(container);
   const cardEl = container.querySelector('.dict-entry-card');
   if (cardEl) cleanDictionaryEntryDom(cardEl, currentEntry.word || '');
   if (cardEl && entryPath && !currentEntry.isSyntheticMorph && !currentEntry.isWikipedia && !isWikipediaModule(entryPath)) {
