@@ -1277,7 +1277,14 @@ export function openMaculaVersePanel({
     } else if (overflowView === 'fontes') {
       bodyHtml = `${sacrificesRedirectHtml}${buildInstalledSourcesHtml()}`;
     } else if (isExternalActive) {
-      bodyHtml = `${sacrificesRedirectHtml}${trHtml}${extCtrl.renderBodyHtml()}`;
+      // Fontes Originais exemplo 1 v3: o corpo da fonte ganha um
+      // invólucro para, depois de montado, separar leitura
+      // (esquerda) de análise (direita) sem tocar nos painéis das
+      // 6 fontes nem misturar dado entre elas.
+      const extBodyHtml = activeFunction === 'fontes-originais'
+        ? `<div class="mac-fontes-body">${extCtrl.renderBodyHtml()}</div>`
+        : extCtrl.renderBodyHtml();
+      bodyHtml = `${sacrificesRedirectHtml}${trHtml}${extBodyHtml}`;
     } else if (!hasClearBible && !(currentSubFunction() && (['acai', 'retorica-apocalipse', 'renderizacoes-pt'].includes(currentSubFunction().id) || FONTES_NOVAS_SECTIONS[currentSubFunction().id]))) {
       bodyHtml = `
         <div class="mac-card mac-card--accent">
@@ -1343,6 +1350,35 @@ export function openMaculaVersePanel({
         </div>
       </div>
     `;
+
+    // Fontes Originais exemplo 1 v3: nas 6 fontes o painel é
+    // inseparável e segue a mesma ordem — contexto/sub-abas/texto
+    // corrido e caixa de palavras (.mac-orig-box, RTL no AT),
+    // depois ficha da palavra e ocorrências. Tudo até a caixa vai
+    // para a leitura à esquerda; o resto, para a análise fixa à
+    // direita. Sub-aba sem caixa de palavras (discurso, sintaxe,
+    // sinopse, nomes, crítica) fica em coluna única, como estava.
+    const fontesBodyEl = backdrop.querySelector('.mac-fontes-body');
+    const origBoxEl = fontesBodyEl
+      ? [...fontesBodyEl.children].find((el) => el.classList && el.classList.contains('mac-orig-box'))
+      : null;
+    if (fontesBodyEl && origBoxEl) {
+      const readingEl = document.createElement('div');
+      readingEl.className = 'mac-fontes-reading';
+      const sideEl = document.createElement('aside');
+      sideEl.className = 'mac-fontes-side';
+      let pastOrigBox = false;
+      [...fontesBodyEl.children].forEach((el) => {
+        if (!pastOrigBox) {
+          readingEl.appendChild(el);
+          if (el === origBoxEl) pastOrigBox = true;
+        } else {
+          sideEl.appendChild(el);
+        }
+      });
+      fontesBodyEl.classList.add('mac-fontes-split');
+      fontesBodyEl.append(readingEl, sideEl);
+    }
 
     bindEvents();
 

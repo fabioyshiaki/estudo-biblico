@@ -279,7 +279,43 @@ export function ensureMaculaPanelStyles() {
       flex-direction: column;
       gap: 12px;
     }
+    /* Fontes Originais exemplo 1 v3 (escolha do Fabio em
+       19/12/2026): leitura corrida à esquerda, coluna de análise
+       fixa à direita ao rolar; tocar noutra palavra troca só a
+       coluna. Vale para as 6 fontes, sem misturar dados. */
+    .mac-fontes-split {
+      display: grid;
+      grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+      gap: 16px;
+      align-items: start;
+    }
+    .mac-fontes-reading {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .mac-fontes-side {
+      position: sticky;
+      top: 0;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-height: calc(100dvh - 210px);
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .mac-fontes-side .mac-kv-grid {
+      grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+    }
     @container (max-width: 720px) {
+      .mac-fontes-split { grid-template-columns: minmax(0, 1fr); }
+      .mac-fontes-side {
+        position: static;
+        max-height: none;
+        overflow: visible;
+      }
       .mac-rail-layout { grid-template-columns: minmax(0, 1fr); }
       .mac-rail-side {
         position: static;
