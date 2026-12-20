@@ -43,10 +43,10 @@ Todos os 9 recursos abaixo seguem rigorosamente os contratos visuais e arquitetu
 | [x] | **F3-2** | **#8** | Harmonia do AT — tela visual lado a lado + registro no Estúdio Visual + `preflight.js` | 4 | `b1bf2db` |
 | [x] | **F3-3** | **#9** | Linha do Tempo Teológica de um Tema — motor de cruzamento canônico + tela horizontal + registro | 5 | `0186cf4 + 191d3b4` |
 | [x] | **F3-4** | **#11** | Catálogo de Orações, Discursos e Cânticos — domínio/catálogo + tela padrão Festas + pontes Mapa/Retórica | 5 | `64d62fa` |
-| [ ] | **F3-5** | **#12** | Painel de Alianças e Promessas — domínio/catálogo (7 grandes alianças) + tela + elo Genealogia/Profecias | 5 | — |
-| [ ] | **F3-6** | **#14** | Índice Automático de Versículos do Livro (PDF/EPUB) — extrator incremental + cache IndexedDB + gaveta no leitor | 5 | — |
-| [ ] | **F3-7** | **#16** | Estantes e Coleções Temáticas da Biblioteca — store IndexedDB + backup consolidado + ação no cartão do livro | 4 | — |
-| [ ] | **F3-8** | **#16** | Estantes da Biblioteca — interface no menu 1.ª caixa, cartão de progresso, fila de leitura e filtro | 4 | — |
+| [x] | **F3-5** | **#12** | Painel de Alianças e Promessas — domínio/catálogo (6 grandes alianças + 6 outras/renovações) + tela + elo Genealogia/Profecias/Linha Teológica | 5 | `117f625` |
+| [x] | **F3-6** | **#14** | Índice Automático de Versículos do Livro (PDF/EPUB) — extrator incremental + cache IndexedDB + gaveta no leitor | 5 | `149901a` |
+| [x] | **F3-7** | **#16** | Estantes e Coleções Temáticas da Biblioteca — store IndexedDB + backup consolidado + ação no cartão do livro | 4 | `8badb5f` |
+| [x] | **F3-8** | **#16** | Estantes da Biblioteca — interface no menu 1.ª caixa, cartão de progresso, fila de leitura e filtro | 4 | `6c4db20` |
 | [ ] | **F3-9** | **#19** | Mural Visual de Estudo (Quadro Amplo com Cartões + Caneta) — store + tela + registro no Estudo (*Escrita*) | 5 | — |
 | [ ] | **F3-10** | **#20** | "Mesas de Estudo" Salvas — snapshot/restauração de abas, tela dividida, passagem, livro e estudo + UI no `⋮`/Abas | 5 | — |
 | [ ] | **F3-11** | **#22** | Viagens e Rotas Bíblicas Guiadas — catálogo completo das **42 viagens/rotas** + motor de etapas/terreno | 4 | — |
