@@ -1,8 +1,7 @@
 /**
- * Estúdio Visual → Fontes novas (18/12/2026): cinco abas de consulta aos
+ * Estúdio Visual → Fontes novas (18/12/2026): abas de consulta aos
  * módulos .ebapp instalados no tablet, pelo serviço fontes-novas-service.js
  * (somente leitura; nenhum dado embutido aqui):
- *  - Epigrafia Antiga (IIP CC BY-NC / EDH CC BY-SA, licença por item);
  *  - Moedas e Museus (ODbL / museus CC0; imagem só sob demanda e só
  *    quando liberada; fotos Matson removidas — LOC recusa as miniaturas);
  *  - Estradas e Lugares Antigos (Itiner-e CC BY, certeza por segmento
@@ -21,7 +20,7 @@
 import { escapeHtml, formatIntBr, ensureVisualStudioStyles } from './visual-studio-renderers.js';
 import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
 import {
-  epigrafiaBusca, moedasBusca, moedaExemplares,
+  moedasBusca, moedaExemplares,
   objetosMuseusBusca, estradasBusca, lugaresAntigosBusca,
   christianPureConjunto, ubsTematicoBusca
 } from '../formats/fontes-novas-service.js';
@@ -488,81 +487,6 @@ function mountBuscaTab(container, opts, cfg) {
     destroyed = true;
     if (debounce) clearTimeout(debounce);
   };
-}
-
-/* ------------------------------------------------------------------ */
-/* 1 — Epigrafia Antiga                                                */
-/* ------------------------------------------------------------------ */
-
-function epigrafiaLicenca(item) {
-  const lic = limpo(item.licenca);
-  if (limpo(item.fonte).toUpperCase() === 'IIP') {
-    return `IIP (Inscriptions of Israel/Palestine) — ${lic || 'CC BY-NC 4.0'}: uso não comercial, com atribuição.`;
-  }
-  return `EDH (Epigraphic Database Heidelberg) — ${lic || 'CC BY-SA 4.0'}: com atribuição e compartilhamento pela mesma licença.`;
-}
-
-export function renderEpigrafiaTab(container, opts = {}) {
-  return mountBuscaTab(container, opts, {
-    titulo: 'Epigrafia Antiga',
-    cor: '#8a6d3b',
-    modos: [{
-      id: 'inscricoes',
-      label: 'Inscrições',
-      placeholder: 'Buscar por lugar, região ou trecho do texto (ex.: Roma, Corinth)…',
-      exemplos: ['Roma', 'Corinth', 'Caesarea']
-    }],
-    introHtml: () => `<div class="fn-muted" style="margin-bottom:9px;">Inscrições antigas do IIP (Levante) e do EDH (mundo romano). Os nomes de lugar estão na forma da fonte — por isso “Corinth” encontra e “Corinto” pode não encontrar. A licença de cada inscrição aparece no cartão e no detalhe; o IIP é CC BY-NC (uso não comercial).</div>`,
-    creditHtml: () => creditCardHtml(
-      'Dados do módulo EpigrafiaAntiga.ebapp: IIP — Inscriptions of Israel/Palestine (CC BY-NC 4.0, uso não comercial) e EDH — Epigraphic Database Heidelberg (CC BY-SA 4.0). A licença vale por item, conforme a fonte indicada em cada cartão. Tradução, quando a fonte traz, é a tradução em inglês da própria fonte, declarada como tal — não é tradução do aplicativo.'),
-    buscar: (modo, termo, limite, deslocamento) => epigrafiaBusca(termo, limite, deslocamento),
-    cartao: (item) => ({
-      categoria: `${limpo(item.fonte) || 'Inscrição'} · ${limpo(item.licenca)}`,
-      titulo: limpo(item.local_antigo) || limpo(item.local_moderno) || limpo(item.id) || 'Inscrição',
-      resumo: limpo(item.texto),
-      linhas: [
-        [item.local_moderno && item.local_moderno !== item.local_antigo ? `Hoje: ${item.local_moderno}` : '',
-          item.regiao_pt, item.pais_pt].filter(tem).join(' · '),
-        [item.data_rotulo_pt, item.lingua_pt, item.genero_pt, item.objeto_pt].filter(tem).join(' · ')
-      ],
-      rodape: epigrafiaLicenca(item)
-    }),
-    detalhe: (item, modo, ctx) => {
-      const titulo = limpo(item.local_antigo) || limpo(item.local_moderno) || limpo(item.id);
-      const traducao = tem(item.traducao_original_en)
-        ? `<h4 style="margin:12px 0 4px;">Tradução da fonte (em inglês)</h4>
-           <div class="fn-muted">Tradução publicada pela fonte, em inglês — mostrada no original, sem tradução do aplicativo.</div>
-           <div class="fn-texto">${esc(item.traducao_original_en)}</div>`
-        : `<div class="fn-muted" style="margin-top:12px;">A fonte não traz tradução para esta inscrição.</div>`;
-      const coords = tem(item.lat) && tem(item.lon)
-        ? `${item.lat}, ${item.lon}` : '';
-      return `<div class="fn-cat" style="color:#8a6d3b;">${esc(limpo(item.fonte))} · ${esc(limpo(item.licenca))}</div>
-        <div style="font-size:16px;font-weight:700;color:#8a6d3b;">${esc(titulo)}</div>
-        ${dlHtml([
-          ['Identificador na fonte', item.id],
-          ['Lugar antigo', item.local_antigo],
-          ['Lugar moderno', item.local_moderno],
-          ['Região', [item.regiao_pt, item.pais_pt].filter(tem).join(' · ')],
-          ['Datação', item.data_rotulo_pt],
-          ['Língua', item.lingua_pt],
-          ['Gênero', item.genero_pt],
-          ['Objeto/suporte', item.objeto_pt],
-          ['Coordenadas', coords],
-          ['Endereço na fonte', item.url]
-        ])}
-        <h4 style="margin:12px 0 4px;">Texto da inscrição</h4>
-        ${tem(item.texto)
-          ? `<div class="fn-texto">${esc(item.texto)}</div>`
-          : '<div class="fn-muted">A fonte não traz o texto transcrito desta inscrição.</div>'}
-        ${traducao}
-        <div style="margin-top:12px;">${ctx.imagem(`epi:${item.fonte}:${item.id}`, item.imagem_url, epigrafiaLicenca(item))}</div>
-        <div class="fn-credit" style="margin-top:10px;">Licença deste item: ${esc(epigrafiaLicenca(item))}</div>`;
-    },
-    vazioDica: (modo, termo) => (termo
-      ? `Nenhuma inscrição encontrada para “${termo}”. Os nomes de lugar estão na forma da fonte (em geral latina ou inglesa): tente “Corinth” em vez de “Corinto”, “Caesarea”, “Roma” ou um trecho do texto.`
-      : 'Nenhuma inscrição neste módulo.'),
-    rotuloTopo: (state) => (state.termo.trim() ? `“${state.termo.trim()}”` : 'IIP + EDH')
-  });
 }
 
 /* ------------------------------------------------------------------ */

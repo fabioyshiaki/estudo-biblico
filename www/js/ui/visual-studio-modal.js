@@ -147,7 +147,7 @@ import { renderCommentaryGenealogyTab } from './visual-studio-commentary-genealo
 import { renderPeopleNetworkTab } from './visual-studio-people-network.js';
 import { renderCatenaNetworkTab } from './visual-studio-catena-network.js';
 import {
-  renderEpigrafiaTab, renderMoedasFotosTab, renderEstradasTab,
+  renderMoedasFotosTab, renderEstradasTab,
   renderChristianPureTab, renderLexicosUbsTab
 } from './visual-studio-fontes-novas.js';
 import { createWordsTab } from './visual-studio-tab-words.js';
@@ -1357,7 +1357,6 @@ function navigateFromPlugin(pos) {
       'pessoas-lugares': 'Pessoas e Lugares — onde cada pessoa passou e quem passou por cada lugar',
       'cronologia-paralela': 'Cronologia Paralela — Reis de Israel × Judá × Profetas × Impérios na mesma régua',
       'realia-capitulo': 'Realia do Capítulo — plantas, animais, pedras e objetos do capítulo (UBS × Texto Original)',
-      epigrafia: 'Epigrafia Antiga — inscrições do IIP (CC BY-NC) e do EDH (CC BY-SA), licença por item',
       'moedas-fotos': 'Moedas e Museus — ODbL e museus CC0',
       estradas: 'Estradas e Lugares Antigos — Itiner-e com certeza por segmento e lugares do Pleiades',
       'christian-pure': 'Christian Pure — conjuntos com rótulo de modelo/inferência e licença sempre visíveis',
@@ -1647,14 +1646,6 @@ function navigateFromPlugin(pos) {
         initialBook,
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('sankey')
-      }) || null;
-      applyPendingScrollIfAny();
-      return;
-          },
-      'epigrafia': () => {
-      activePluginCleanup = renderEpigrafiaTab(bodyEl, {
-        onNavigateVerse: navigateFromPlugin,
-        ...createPluginTopControlsBridge('epigrafia')
       }) || null;
       applyPendingScrollIfAny();
       return;

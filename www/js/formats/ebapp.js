@@ -44,7 +44,6 @@ export const EBAPP_SPECS = Object.freeze({
   'ubs-open-license': { fileName: 'UBSOpenLicense.ebapp', abbr: 'UBSOpen', rotulo: 'o módulo UBS Open License (HOTTP, dicionários semânticos e léxicos)' },
   'cntr-manuscritos': { fileName: 'CNTRManuscritos.ebapp', abbr: 'CNTRMss', rotulo: 'o módulo de manuscritos gregos antigos (CNTR)' },
   'estradas-lugares-antigos': { fileName: 'EstradasELugaresAntigos.ebapp', abbr: 'EstradasAntigas', rotulo: 'o módulo de estradas romanas e lugares antigos (Itiner-e/Pleiades)' },
-  'epigrafia-antiga': { fileName: 'EpigrafiaAntiga.ebapp', abbr: 'EpigrafiaAntiga', rotulo: 'o módulo de epigrafia antiga (IIP/EDH)' },
   'versoes-orientais': { fileName: 'VersoesOrientais.ebapp', abbr: 'VersoesOrientais', rotulo: 'o módulo de versões orientais (Peshitta, copta, Samaritano, Alepo)' },
   'unfoldingword-notas': { fileName: 'UnfoldingWordNotas.ebapp', abbr: 'UWNotas', rotulo: 'o módulo de notas, perguntas e termos unfoldingWord' },
   'moedas-fotos-museus': { fileName: 'MoedasFotosMuseus.ebapp', abbr: 'MoedasFotos', rotulo: 'o módulo de moedas, fotos históricas e objetos de museus' },

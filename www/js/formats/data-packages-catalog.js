@@ -173,19 +173,6 @@ export const DATA_PACKAGES_CATALOG = Object.freeze([
     sha256: 'e2407beaeda9fbec96045dffe55605b981d296dde844a62a23ef12e77502335a'
   },
   {
-    id: 'epigrafia-antiga',
-    title: 'Epigrafia antiga (IIP + EDH)',
-    description: '5.552 inscrições do Levante (IIP, CC BY-NC) e 82.450 latinas (EDH, CC BY-SA); imagens sob demanda. Uso não comercial pela parte IIP. Módulo de Aplicações (.ebapp). SHA-256: 0c466780f517f01eb10f43983b6e9f1043e6e7a241e19b1ce06b66ce4f5a19f5',
-    sourceUrl: 'https://www.inscriptionsisraelpalestine.org',
-    license: 'CC BY-NC 4.0 (IIP); CC BY-SA 4.0 (EDH)',
-    credit: 'IIP/Brown University; EDH/Heidelberg',
-    sizeBytes: 121024512,
-    recordCount: 88002,
-    format: 'ebapp',
-    ebappId: 'epigrafia-antiga',
-    sha256: '0c466780f517f01eb10f43983b6e9f1043e6e7a241e19b1ce06b66ce4f5a19f5'
-  },
-  {
     id: 'versoes-orientais',
     title: 'Versões orientais (Peshitta, copta, Samaritano, Alepo)',
     description: 'Peshitta AT, Sedra, copta saídico/boárico, Pentateuco Samaritano e MAM Alepo; NC declarado onde couber, Targuns fora por conflito de licença. Módulo grande de Aplicações (.ebapp), baixar sob demanda. SHA-256: c307dd0af3b8b7b82d59996bad76c55d55b0dd69fa1c50da604fa6552afbb14f',

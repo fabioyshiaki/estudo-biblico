@@ -227,7 +227,7 @@ function loadInitialState() {
       'words', 'macula', 'translations', 'atlas', 'arcs', 'compare', 'xray',
       'cooc', 'numq', 'harmony', 'parables', 'miracles', 'prophecies',
       'feasts', 'converter', 'semantic', 'sacrifices', 'mandamentos', 'marmorto', 'consulta', 'sankey',
-      'epigrafia', 'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
+      'moedas-fotos', 'estradas', 'christian-pure', 'lexicos-ubs',
       'grafo', 'concordancia-biblioteca', 'sentido-citacao',
       'busca-construcao', 'estrutura-retorica', 'mapa-argumento',
       'rede-catena', 'rede-pessoas', 'genealogia-comentarios', 'agricultura-calendario', 'demografia-estimada', 'dinheiro-poder-compra', 'templo-camadas', 'hapax-exclusivos', 'ecos-lexicais', 'radar-divergencia', 'comentarios-paralelos', 'todos-dicionarios', 'mapa-estudos', 'planos-leitura', 'pessoas-lugares', 'cronologia-paralela', 'realia-capitulo'

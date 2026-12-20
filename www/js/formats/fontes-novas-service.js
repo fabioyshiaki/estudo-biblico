@@ -117,29 +117,6 @@ export async function uwNotasDoVersiculo(book, chapter, verse, limit = 60, offse
   return { total: Number(count[0]?.total || 0), items };
 }
 
-/* 5 — Epigrafia */
-export async function epigrafiaBusca(termo, limit = 30, offset = 0) {
-  const t = String(termo || '').trim();
-  const like = `%${t}%`;
-  const where = t ? 'WHERE local_antigo LIKE ? OR local_moderno LIKE ? OR texto LIKE ? OR regiao_pt LIKE ?' : '';
-  const params = t ? [like, like, like, like] : [];
-  const count = await query('epigrafia-antiga', `SELECT COUNT(*) AS total FROM Inscricoes ${where}`, params);
-  const items = await query('epigrafia-antiga',
-    `SELECT fonte, id, local_antigo, local_moderno, regiao_pt, pais_pt, data_rotulo_pt,
-            lingua_pt, genero_pt, objeto_pt, texto, traducao_original_en, licenca, url, imagem_url, lat, lon
-     FROM Inscricoes ${where} ORDER BY fonte, id LIMIT CAST(? AS INTEGER) OFFSET CAST(? AS INTEGER)`,
-    [...params, limit, offset]);
-  return { total: Number(count[0]?.total || 0), items };
-}
-export async function epigrafiaDoLugar(nome, limit = 10) {
-  const like = `%${String(nome || '').trim()}%`;
-  if (!String(nome || '').trim()) return [];
-  return query('epigrafia-antiga',
-    `SELECT fonte, id, local_antigo, local_moderno, data_rotulo_pt, lingua_pt, texto, licenca, url
-     FROM Inscricoes WHERE local_antigo LIKE ? OR local_moderno LIKE ? LIMIT CAST(? AS INTEGER)`,
-    [like, like, limit]);
-}
-
 /* 4 — Moedas, fotos históricas e museus */
 export async function moedasBusca(termo, limit = 30, offset = 0) {
   const like = `%${String(termo || '').trim()}%`;

@@ -50,7 +50,6 @@ export const VS_TABS = Object.freeze([
   { id: 'marmorto', category: 'referencias', label: 'Mar Morto', hint: 'Rolos, variantes e glosa ARC', plugin: true, staticCurated: true },
   { id: 'consulta', category: 'texto', label: 'Consulta e Alinhamentos', hint: 'JFA11 alinhada e ULT/UST de consulta', plugin: true, staticCurated: true },
   { id: 'sankey', category: 'texto', label: 'Sankey de Seções', hint: 'Perícopes em 20 traduções', plugin: true, staticCurated: true },
-  { id: 'epigrafia', category: 'mundo', label: 'Epigrafia Antiga', hint: 'Inscrições IIP e EDH', plugin: true, staticCurated: true },
   { id: 'moedas-fotos', category: 'mundo', label: 'Moedas e Museus', hint: 'Moedas e objetos CC0', plugin: true, staticCurated: true },
   { id: 'estradas', category: 'mundo', label: 'Estradas e Lugares Antigos', hint: 'Itiner-e e Pleiades', plugin: true, staticCurated: true },
   { id: 'christian-pure', category: 'referencias', label: 'Christian Pure', hint: 'Conjuntos com rótulo de modelo', plugin: true, staticCurated: true },
