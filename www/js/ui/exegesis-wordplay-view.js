@@ -147,7 +147,8 @@ export function mountExegesisWordplayView({
            agrupamento pela raiz/radical aproximado — confira cada palavra.`}
       </div>
       ${family.occurrences.map(occurrenceLine).join('')}
-      ${verses.slice(0, 4).map(verseLine).join('')}`;
+      ${verses.slice(0, 4).map(verseLine).join('')}
+      ${verses.length > 4 ? `<div class="ev-muted">Texto da versão escolhida nos 4 primeiros versículos de ${verses.length}.</div>` : ''}`;
     return renderCollapsibleGroup({
       title: family.title,
       summary: family.subtitle,
@@ -162,7 +163,7 @@ export function mountExegesisWordplayView({
     const body = `
       <div class="ev-muted">semelhança sonora calculada
         (transliteração e forma normalizada) · escore ${pct}%
-        ${echo.count > 1 ? `· ${echo.count} par(es) de ocorrências vizinhas` : ''}
+        ${echo.count > 1 ? `· ${echo.count} pares de ocorrências vizinhas` : ''}
         <br>jogo de palavras intencional é leitura do
         contexto — o escore sozinho não prova intenção do autor.</div>
       ${occurrenceLine(echo.a)}
@@ -226,11 +227,10 @@ export function mountExegesisWordplayView({
     const families = state.filter === 'eco' ? [] : result.families;
     const echoes = state.filter === 'raiz' ? [] : result.echoes;
     const total = families.length + echoes.length;
-    const summary = `<p class="ev-muted"><strong>${result.families.length}</strong> família(s) de raiz/lema ·
-      <strong>${result.echoes.length}</strong> eco(s) sonoro(s) candidato(s) em
-      ${esc(getBookName(state.book))} ${state.chapter} (${result.totalTokens} palavras analisadas).
-      lemas/formas · raiz aproximada e escore de eco ·
-      intenção retórica.</p>`;
+    const summary = `<p class="ev-muted"><strong>${result.families.length}</strong> ${result.families.length === 1 ? 'família' : 'famílias'} de raiz/lema ·
+      <strong>${result.echoes.length}</strong> ${result.echoes.length === 1 ? 'eco sonoro candidato' : 'ecos sonoros candidatos'} em
+      ${esc(getBookName(state.book))} ${state.chapter} (${result.totalTokens} ${result.totalTokens === 1 ? 'palavra analisada' : 'palavras analisadas'}).
+      A raiz é aproximada e o eco tem escore; a intenção retórica é leitura do contexto.</p>`;
     if (!total) {
       return `${summary}${renderStatusBox({
         kind: 'empty', title: 'Nada neste filtro',
@@ -249,7 +249,7 @@ export function mountExegesisWordplayView({
       </div>
       ${state.visible < groups.length
         ? buildAutoLoadSentinelHtml({ id: 'wp-sentinel' })
-        : renderEndOfList(`Fim da lista — ${groups.length} grupo(s) neste filtro.`)}
+        : renderEndOfList(`Fim da lista — ${groups.length} ${groups.length === 1 ? 'grupo' : 'grupos'} neste filtro.`)}
       ${renderSourceLicenseFooter([
         { label: 'Texto Original (WLC/SBLGNT, análise Clear-Bible)', license: 'base local do aparelho' },
         { label: 'Texto de comparação', license: 'versão escolhida por você entre as Bíblias instaladas' }
