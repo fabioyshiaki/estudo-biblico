@@ -19,6 +19,11 @@ import {
   subscribeStylusEraserHold,
   preventStylusContextMenu
 } from './stylus-hardware-buttons.js';
+import { mountStylusDock } from './stylus-dock-component.js';
+import {
+  createLaserOverlay, detectAutoShape, selectItemsInLasso,
+  eraseStrokeByArea, strokeHitTest, drawRichStroke, pointInPolygon
+} from './stylus-stroke-renderer.js';
 
 const PEN_TEXT_MARKS_KEY = 'estudo_biblico_exegesis_pen_text_marks_v1';
 const PEN_FREE_STROKES_KEY = 'estudo_biblico_exegesis_pen_strokes_v1';
@@ -157,6 +162,10 @@ function loadPenPrefs() {
         colorHex: typeof parsed.colorHex === 'string' && parsed.colorHex ? parsed.colorHex : '#facc15',
         drawMode: parsed.drawMode === 'line' ? 'line' : 'text',
         eraserMode: parsed.eraserMode === 'spot' ? 'spot' : 'stroke',
+        dockTool: ['pen', 'pencil', 'highlighter', 'tape', 'eraser', 'lasso', 'precision', 'laser']
+          .includes(parsed.dockTool) ? parsed.dockTool : 'pen',
+        size: [0.8, 1.2, 1.6].includes(Number(parsed.size)) ? Number(parsed.size) : 1.2,
+        precisionMode: parsed.precisionMode === 'arrow' ? 'arrow' : 'shape',
         palettesByRow: {
           highlight: (parsed.palettesByRow && parsed.palettesByRow.highlight) || 'standard',
           underline: (parsed.palettesByRow && parsed.palettesByRow.underline) || 'standard',
@@ -173,6 +182,9 @@ function loadPenPrefs() {
     colorHex: '#facc15',
     drawMode: 'text',
     eraserMode: 'stroke',
+    dockTool: 'pen',
+    size: 1.2,
+    precisionMode: 'shape',
     palettesByRow: {
       highlight: 'standard',
       underline: 'standard',
@@ -228,6 +240,16 @@ export function setPenMarkupTool(partial = {}) {
   }
   if (partial.eraserMode === 'stroke' || partial.eraserMode === 'spot') {
     penState.eraserMode = partial.eraserMode;
+  }
+  if (['pen', 'pencil', 'highlighter', 'tape', 'eraser', 'lasso', 'precision', 'laser']
+    .includes(partial.dockTool)) {
+    penState.dockTool = partial.dockTool;
+  }
+  if (Number(partial.size) >= 0.4 && Number(partial.size) <= 4) {
+    penState.size = Number(partial.size);
+  }
+  if (partial.precisionMode === 'shape' || partial.precisionMode === 'arrow') {
+    penState.precisionMode = partial.precisionMode;
   }
   if (partial.palettesByRow && typeof partial.palettesByRow === 'object') {
     penState.palettesByRow = { ...penState.palettesByRow, ...partial.palettesByRow };
@@ -396,6 +418,28 @@ function eraseFreeStrokesAtPoint(canvasKey, px, py, hostW, hostH, mode = 'stroke
   const nextList = [];
 
   for (const s of list) {
+    if (Array.isArray(s.points) && s.points.length) {
+      const pxPts = s.points.map((pt) => ({ x: pt.x * hostW, y: pt.y * hostH, pressure: pt.pressure }));
+      if (!strokeHitTest({ points: pxPts }, { x: px, y: py }, hitRadiusPx + 8)) {
+        nextList.push(s);
+        continue;
+      }
+      changed++;
+      if (mode === 'spot') {
+        const parts = eraseStrokeByArea([{ ...s, points: pxPts }], { x: px, y: py }, cutHalfPx);
+        parts.forEach((part) => {
+          const pts = part.points.map((pt) => ({
+            x: pt.x / hostW, y: pt.y / hostH, pressure: pt.pressure
+          }));
+          nextList.push({
+            ...part, id: genId('pfs'), points: pts,
+            x1: pts[0].x, y1: pts[0].y,
+            x2: pts[pts.length - 1].x, y2: pts[pts.length - 1].y
+          });
+        });
+      }
+      continue;
+    }
     const x1 = s.x1 * hostW;
     const y1 = s.y1 * hostH;
     const x2 = s.x2 * hostW;
@@ -1042,17 +1086,24 @@ function mergeCoveringMarks(coveringMarks, segStart, segEnd) {
     }
 
     const st = normalizeMarkStyles(m.styles);
-    if (st.highlightColor) { hl = st.highlightColor; hlHex = ''; }
-    if (st.textColor) { txt = st.textColor; txtHex = ''; }
+    const isHex = (v) => typeof v === 'string' && v.startsWith('#');
+    if (st.highlightColor) {
+      if (isHex(st.highlightColor)) { hlHex = st.highlightColor; hl = ''; }
+      else { hl = st.highlightColor; hlHex = ''; }
+    }
+    if (st.textColor) {
+      if (isHex(st.textColor)) { txtHex = st.textColor; txt = ''; }
+      else { txt = st.textColor; txtHex = ''; }
+    }
     if (st.boxColor) {
-      box = st.boxColor;
-      boxHex = '';
+      if (isHex(st.boxColor)) { boxHex = st.boxColor; box = ''; }
+      else { box = st.boxColor; boxHex = ''; }
       boxSt = st.boxStyle || 'solid';
       boxMark = m;
     }
     if (st.underlineColor) {
-      und = st.underlineColor;
-      undHex = '';
+      if (isHex(st.underlineColor)) { undHex = st.underlineColor; und = ''; }
+      else { und = st.underlineColor; undHex = ''; }
       undSt = st.underlineStyle || 'solid';
     }
   }
@@ -1241,6 +1292,7 @@ export function renderFreehandStrokesForContainer(hostEl, canvasKey = '') {
 
   if (!strokes.length) {
     if (svg) svg.remove();
+    hostEl.querySelector(':scope > canvas.exg-pen-canvas-layer')?.remove();
     return 0;
   }
 
@@ -1252,8 +1304,37 @@ export function renderFreehandStrokesForContainer(hostEl, canvasKey = '') {
   }
   svg.innerHTML = '';
 
+  const rich = [];
   for (const s of strokes) {
-    svg.appendChild(buildSvgStrokeElement(s));
+    if (Array.isArray(s.points) && s.points.length) rich.push(s);
+    else svg.appendChild(buildSvgStrokeElement(s));
+  }
+  // CAN-5: traços ricos (caneta/lápis/marca-texto/fita/precisão) em canvas
+  let canvas = hostEl.querySelector(':scope > canvas.exg-pen-canvas-layer');
+  if (!rich.length) {
+    if (canvas) canvas.remove();
+    return strokes.length;
+  }
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.className = 'exg-pen-canvas-layer';
+    canvas.setAttribute('aria-hidden', 'true');
+    canvas.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:6;';
+    hostEl.appendChild(canvas);
+  }
+  const w = Math.max(1, hostEl.scrollWidth || hostEl.clientWidth || 300);
+  const h = Math.max(1, hostEl.scrollHeight || hostEl.clientHeight || 300);
+  canvas.width = w;
+  canvas.height = h;
+  canvas.style.width = `${w}px`;
+  canvas.style.height = `${h}px`;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, w, h);
+  for (const s of rich) {
+    drawRichStroke(ctx, {
+      ...s,
+      points: s.points.map((pt) => ({ x: pt.x * w, y: pt.y * h, pressure: pt.pressure }))
+    }, { scale: 3.3 });
   }
   return strokes.length;
 }
@@ -1331,7 +1412,6 @@ export function createExegesisMarkupController({
   let livePreviewSvg = null;
   let lockedScrollEl = null;
   let barrelEraserActive = false;
-  let toolPickerOpen = false;
 
   const undoStack = [];
 
@@ -1368,179 +1448,156 @@ export function createExegesisMarkupController({
     });
   }
 
-  const statusPill = document.createElement('div');
-  statusPill.className = 'exg-pen-status-pill hidden';
-  statusPill.setAttribute('data-bref-skip', '1');
-  statusPill.setAttribute('data-ai-no-translate', '1');
-  document.body.appendChild(statusPill);
+  // CAN-5: barra unificada de canetas no lugar da pílula antiga.
+  // Camada de marcação (realce/sublinhado/cor da letra/caixa) e
+  // Seguir texto/Livre ficam nos controles extras da barra.
+  const dockHost = document.createElement('div');
+  dockHost.setAttribute('data-bref-skip', '1');
+  dockHost.setAttribute('data-ai-no-translate', '1');
+  dockHost.style.cssText = 'position:fixed;inset:0;z-index:1490;pointer-events:none;display:none;';
+  document.body.appendChild(dockHost);
+  let dock = null;
+  let laserCanvas = null;
+  let laser = null;
+  let lassoSelection = null;
 
-  const toolPickerPop = document.createElement('div');
-  toolPickerPop.className = 'exg-pen-picker-pop hidden';
-  toolPickerPop.setAttribute('data-bref-skip', '1');
-  toolPickerPop.setAttribute('data-ai-no-translate', '1');
-  document.body.appendChild(toolPickerPop);
+  const selBar = document.createElement('div');
+  selBar.setAttribute('data-bref-skip', '1');
+  selBar.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:170px;'
+    + 'z-index:1496;display:none;gap:8px;align-items:center;background:#26282c;color:#fff;'
+    + 'border-radius:999px;padding:8px 14px;font-size:13px;font-weight:700;'
+    + 'box-shadow:0 10px 28px rgba(0,0,0,.35);';
+  document.body.appendChild(selBar);
 
-  function renderToolPickerPopover(st, activeMarkTool) {
-    if (!toolPickerOpen || (!st.active && !barrelEraserActive)) {
-      toolPickerPop.classList.add('hidden');
-      toolPickerPop.innerHTML = '';
+  function renderSelBar() {
+    if (!lassoSelection || (!lassoSelection.strokeIds.size && !lassoSelection.markIds.size)) {
+      selBar.style.display = 'none';
+      selBar.innerHTML = '';
       return;
     }
-
-    const palId = (st.palettesByRow && st.palettesByRow[activeMarkTool]) || 'standard';
-    const pal = EXEGESIS_COLOR_PALETTES.find((p) => p.id === palId) || EXEGESIS_COLOR_PALETTES[0];
-    const hex = st.colorHex || '#facc15';
-    const styleVars = `--pm-col:${hex};--pm-hl-bg:${hexToRgba(hex, 0.44)};`;
-
-    toolPickerPop.innerHTML = `
-      <div class="exg-pen-picker-a-row">
-        ${ROW_CONFIGS.map((row) => {
-          const isAct = st.tool === row.id && !barrelEraserActive;
-          const cls = getLetterClassForTool(row.id);
-          return `
-            <button
-              type="button"
-              class="exg-pm-a-btn ${cls}${isAct ? ' is-active' : ''}"
-              style="${styleVars}"
-              data-pp-pick-a="${row.id}"
-              title="${escapeHtml(row.label)}"
-              aria-label="${escapeHtml(row.label)}"
-            ><span>A</span></button>
-          `;
-        }).join('')}
-      </div>
-      <div class="exg-pen-picker-colors">
-        ${pal.colors.map((c) => {
-          const isAct = hex.toLowerCase() === c.hex.toLowerCase();
-          return `
-            <button
-              type="button"
-              class="exg-pen-swatch-btn${isAct ? ' is-active' : ''}"
-              style="background:${c.hex};"
-              data-pp-pick-color="${c.hex}"
-              title="${escapeHtml(c.name)}"
-              aria-label="${escapeHtml(c.name)}"
-            ></button>
-          `;
-        }).join('')}
-      </div>
-    `;
-    toolPickerPop.classList.remove('hidden');
-
-    toolPickerPop.querySelectorAll('[data-pp-pick-a]').forEach((btn) => {
-      btn.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        const nextTool = btn.getAttribute('data-pp-pick-a') || 'highlight';
-        toolPickerOpen = false;
-        barrelEraserActive = false;
-        setPenMarkupTool({ active: true, tool: nextTool });
+    const total = lassoSelection.strokeIds.size + lassoSelection.markIds.size;
+    selBar.innerHTML = `<span>${total} selecionado(s)</span>
+      <button type="button" data-sel="recolor" style="border:0;border-radius:999px;padding:7px 12px;font-weight:700;cursor:pointer;">Recolorir</button>
+      <button type="button" data-sel="delete" style="border:0;border-radius:999px;padding:7px 12px;font-weight:700;cursor:pointer;">Apagar</button>
+      <button type="button" data-sel="clear" style="border:0;border-radius:999px;padding:7px 12px;font-weight:700;cursor:pointer;">Cancelar</button>`;
+    selBar.style.display = 'flex';
+    selBar.querySelectorAll('[data-sel]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const act = btn.getAttribute('data-sel');
+        if (act === 'clear') { lassoSelection = null; renderSelBar(); return; }
+        pushUndoSnapshot();
+        const hex = getPenMarkupState().colorHex;
+        const sMap = loadFreeStrokesMap();
+        Object.keys(sMap).forEach((key) => {
+          sMap[key] = (sMap[key] || []).filter((st) => {
+            if (!lassoSelection.strokeIds.has(st.id)) return true;
+            if (act === 'recolor') st.hex = hex;
+            return act === 'recolor';
+          });
+          if (!sMap[key].length) delete sMap[key];
+        });
+        saveFreeStrokesMap(sMap);
+        const tMap = loadPenTextMarksMap();
+        Object.keys(tMap).forEach((key) => {
+          tMap[key] = (tMap[key] || []).filter((m) => {
+            if (!lassoSelection.markIds.has(m.id)) return true;
+            if (act === 'recolor') m.hex = hex;
+            return act === 'recolor';
+          });
+          if (!tMap[key].length) delete tMap[key];
+        });
+        savePenTextMarksMap(tMap);
+        lassoSelection = null;
+        renderSelBar();
+        repaintAllInScope();
+        onMarksChanged('');
+        renderStatusPill();
       });
     });
+  }
 
-    toolPickerPop.querySelectorAll('[data-pp-pick-color]').forEach((btn) => {
-      btn.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        const nextHex = btn.getAttribute('data-pp-pick-color') || '#facc15';
-        const cur = getPenMarkupState();
-        const targetTool = cur.tool === 'eraser' ? (cur.lastMarkTool || 'highlight') : cur.tool;
-        setPenMarkupTool({ active: true, tool: targetTool, colorHex: nextHex });
-      });
-    });
+  function dockStateFromPen(st) {
+    return {
+      tool: barrelEraserActive ? 'eraser' : (st.dockTool || 'pen'),
+      color: st.colorHex || '#facc15',
+      size: st.size || 1.2,
+      eraserMode: st.eraserMode === 'spot' ? 'area' : 'stroke',
+      precisionMode: st.precisionMode || 'shape'
+    };
+  }
+
+  function extraControlsHtml(st) {
+    const layerBtn = (id, label) => `<button type="button" data-dock-action="layer:${id}"
+      title="${label}" aria-label="${label}"
+      style="border:0;background:transparent;color:#e8eaed;font-size:12px;font-weight:700;
+      padding:6px 7px;border-radius:999px;cursor:pointer;${st.tool === id ? 'background:rgba(29,140,248,.35);' : ''}">${label}</button>`;
+    return `<div style="display:flex;align-items:center;gap:2px;flex-wrap:wrap;justify-content:center;">
+      ${layerBtn('highlight', 'Realce')}${layerBtn('underline', 'Sublinhado')}
+      ${layerBtn('text', 'Cor da letra')}${layerBtn('box', 'Caixa')}
+      <button type="button" data-dock-action="mode" title="Alternar Seguir texto / Livre"
+        style="border:0;background:rgba(255,255,255,.12);color:#fff;font-size:12px;font-weight:700;
+        padding:6px 10px;border-radius:999px;cursor:pointer;">${st.drawMode === 'line' ? 'Livre' : 'Seguir texto'}</button>
+      <button type="button" data-dock-action="undo" title="Desfazer"
+        style="border:0;background:transparent;color:#e8eaed;font-size:12px;font-weight:700;
+        padding:6px 8px;border-radius:999px;cursor:pointer;">&#8630; Desfazer</button>
+      <button type="button" data-dock-action="close" title="Fechar" aria-label="Fechar"
+        style="border:0;background:transparent;color:#e8eaed;font-size:16px;font-weight:700;
+        padding:4px 9px;border-radius:999px;cursor:pointer;">&times;</button>
+    </div>`;
   }
 
   function renderStatusPill() {
     if (destroyed) return;
     const st = getPenMarkupState();
     if (!st.active && !barrelEraserActive) {
-      toolPickerOpen = false;
-      statusPill.classList.add('hidden');
-      toolPickerPop.classList.add('hidden');
-      toolPickerPop.innerHTML = '';
+      if (dock) { dock.destroy(); dock = null; }
+      dockHost.style.display = 'none';
       return;
     }
-
-    const isEraser = barrelEraserActive || st.tool === 'eraser';
-    const activeMarkTool = st.tool === 'eraser' ? (st.lastMarkTool || 'highlight') : st.tool;
-    const hex = st.colorHex || '#facc15';
-    const aCls = getLetterClassForTool(activeMarkTool);
-    const aVars = `--pm-col:${hex};--pm-hl-bg:${hexToRgba(hex, 0.44)};`;
-
-    statusPill.innerHTML = `
-      <button
-        type="button"
-        class="exg-pen-a-trigger${toolPickerOpen ? ' is-open' : ''}"
-        id="exg-pp-tool-toggle"
-        title="Escolher estilo de marcação"
-        aria-label="Escolher estilo de marcação"
-      >
-        <span class="exg-pen-a-glyph ${aCls}" style="${aVars}"><span>A</span></span>
-        <span class="exg-pen-a-caret">&#9662;</span>
-      </button>
-
-      ${!isEraser ? `
-        <button type="button" class="exg-pen-pill-btn${st.drawMode === 'line' ? ' is-active' : ''}" id="exg-pp-mode" title="Alternar entre Seguir texto e Linha reta livre">
-          ${st.drawMode === 'line' ? 'Linha reta' : 'Texto'}
-        </button>
-      ` : `
-        <select class="exg-pen-pill-select" id="exg-pp-eraser-mode" aria-label="Tipo de borracha" title="Trocar tipo de borracha">
-          <option value="stroke"${st.eraserMode === 'stroke' ? ' selected' : ''}>Traço inteiro</option>
-          <option value="spot"${st.eraserMode === 'spot' ? ' selected' : ''}>Onde tocar</option>
-        </select>
-      `}
-
-      <button
-        type="button"
-        class="exg-pen-pill-btn exg-pen-pill-btn--icon${isEraser ? ' is-active' : ''}"
-        id="exg-pp-erase"
-        title="Borracha"
-        aria-label="Borracha"
-      >${ERASER_ICON_SVG}</button>
-
-      <button type="button" class="exg-pen-pill-btn" id="exg-pp-undo" title="Voltar (desfazer última marcação ou apagamento)" ${undoStack.length === 0 ? 'disabled' : ''}>
-        &#8630; Voltar
-      </button>
-      <button type="button" class="exg-pen-pill-btn" id="exg-pp-off" aria-label="Desativar caneta">&times;</button>
-    `;
-    statusPill.classList.remove('hidden');
-
-    statusPill.querySelector('#exg-pp-tool-toggle')?.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      toolPickerOpen = !toolPickerOpen;
-      renderStatusPill();
-    });
-    statusPill.querySelector('#exg-pp-mode')?.addEventListener('click', () => {
-      const cur = getPenMarkupState();
-      setPenMarkupTool({ drawMode: cur.drawMode === 'line' ? 'text' : 'line' });
-    });
-    statusPill.querySelector('#exg-pp-eraser-mode')?.addEventListener('change', (ev) => {
-      setPenMarkupTool({ active: true, tool: 'eraser', eraserMode: ev.target.value || 'stroke' });
-    });
-    statusPill.querySelector('#exg-pp-erase')?.addEventListener('click', () => {
-      toolPickerOpen = false;
-      const cur = getPenMarkupState();
-      if (cur.tool === 'eraser') {
-        setPenMarkupTool({ tool: cur.lastMarkTool || 'highlight', active: true });
-      } else {
-        setPenMarkupTool({ tool: 'eraser', active: true });
-      }
-    });
-    statusPill.querySelector('#exg-pp-undo')?.addEventListener('click', performUndo);
-    statusPill.querySelector('#exg-pp-off')?.addEventListener('click', () => {
-      toolPickerOpen = false;
-      barrelEraserActive = false;
-      setPenMarkupTool({ active: false });
-    });
-
-    renderToolPickerPopover(st, activeMarkTool);
+    dockHost.style.display = 'block';
+    if (!dock) {
+      dock = mountStylusDock({
+        hostEl: dockHost,
+        context: 'marcacoes',
+        initialState: dockStateFromPen(st),
+        extraControlsHtml: extraControlsHtml(st),
+        onStateChange: (next) => {
+          const cur = getPenMarkupState();
+          setPenMarkupTool({
+            active: true,
+            dockTool: next.tool,
+            colorHex: next.color,
+            size: next.size,
+            eraserMode: next.eraserMode === 'area' ? 'spot' : 'stroke',
+            precisionMode: next.precisionMode,
+            tool: next.tool === 'eraser' ? 'eraser'
+              : next.tool === 'highlighter' ? 'highlight'
+                : (cur.lastMarkTool || 'highlight')
+          });
+        },
+        onAction: (action) => {
+          if (action === 'close') {
+            barrelEraserActive = false;
+            setPenMarkupTool({ active: false });
+          } else if (action === 'undo') {
+            performUndo();
+          } else if (action === 'mode') {
+            const cur = getPenMarkupState();
+            setPenMarkupTool({ drawMode: cur.drawMode === 'line' ? 'text' : 'line' });
+            if (dock) { dock.destroy(); dock = null; renderStatusPill(); }
+          } else if (action && action.startsWith('layer:')) {
+            setPenMarkupTool({ active: true, tool: action.slice(6) });
+            if (dock) { dock.destroy(); dock = null; renderStatusPill(); }
+          }
+        }
+      });
+      const dockEl = dockHost.querySelector('.gb-dock');
+      if (dockEl) dockEl.style.pointerEvents = 'auto';
+    } else {
+      dock.setState(dockStateFromPen(st));
+    }
+    dock.setHwEraserHeld(barrelEraserActive);
   }
-
-  const onDocOutsideClick = (ev) => {
-    if (!toolPickerOpen || destroyed) return;
-    if (statusPill.contains(ev.target) || toolPickerPop.contains(ev.target)) return;
-    toolPickerOpen = false;
-    renderStatusPill();
-  };
-  document.addEventListener('pointerdown', onDocOutsideClick);
 
   function clearLivePreview() {
     if (livePreviewSvg) {
@@ -1687,7 +1744,6 @@ export function createExegesisMarkupController({
     }
 
     ev.preventDefault();
-    toolPickerOpen = false;
     activePenPointerId = ev.pointerId;
 
     const scrollHost = (ev.target && ev.target.closest && ev.target.closest('.exg-rep-scroll')) || scopeEl;
@@ -1706,6 +1762,77 @@ export function createExegesisMarkupController({
     }
 
     const { rootEl, canvasHost } = findTargetsUnderPoint(ev.clientX, ev.clientY);
+    const dockTool = st.dockTool || 'pen';
+
+    if (dockTool === 'laser') {
+      if (!laserCanvas) {
+        laserCanvas = document.createElement('canvas');
+        laserCanvas.setAttribute('aria-hidden', 'true');
+        laserCanvas.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:1480;';
+        document.body.appendChild(laserCanvas);
+      }
+      laserCanvas.width = window.innerWidth;
+      laserCanvas.height = window.innerHeight;
+      if (laser) laser.destroy();
+      laser = createLaserOverlay(laserCanvas);
+      laser.addPoint(ev.clientX, ev.clientY);
+      penSession = { mode: 'laser' };
+      return;
+    }
+
+    if (dockTool === 'lasso') {
+      penSession = { mode: 'lasso', points: [{ x: ev.clientX, y: ev.clientY }] };
+      return;
+    }
+
+    const freeTool = ['pen', 'pencil', 'highlighter', 'tape', 'precision'].includes(dockTool);
+    if (freeTool && (st.drawMode === 'line' || dockTool === 'tape' || dockTool === 'precision')) {
+      const canvasKey = canvasHost ? canvasHost.getAttribute('data-exg-canvas-key') : '';
+      if (!canvasHost || !canvasKey) {
+        activePenPointerId = null;
+        unlockScrollEl();
+        return;
+      }
+      if (window.getComputedStyle(canvasHost).position === 'static') {
+        canvasHost.style.position = 'relative';
+      }
+      const startPt = getHostPoint(canvasHost, ev.clientX, ev.clientY);
+      // fita: tocar numa existente revela/esconde
+      if (dockTool === 'tape') {
+        const tapes = getFreeStrokesForCanvas(canvasKey).filter((x) => x.tool === 'tape');
+        const hit = [...tapes].reverse().find((x) => strokeHitTest(
+          { points: (x.points || []).map((pt) => ({ x: pt.x * startPt.w, y: pt.y * startPt.h })) },
+          { x: startPt.px, y: startPt.py }, 34));
+        if (hit) {
+          pushUndoSnapshot();
+          const map = loadFreeStrokesMap();
+          const rec = (map[canvasKey] || []).find((x) => x.id === hit.id);
+          if (rec) {
+            rec.revealed = !rec.revealed;
+            saveFreeStrokesMap(map);
+            renderFreehandStrokesForContainer(canvasHost, canvasKey);
+          }
+          penSession = { mode: 'tape-toggle' };
+          return;
+        }
+      }
+      penSession = {
+        mode: 'free',
+        host: canvasHost,
+        canvasKey,
+        tool: dockTool,
+        hex: st.colorHex,
+        size: st.size || 1.2,
+        precisionMode: st.precisionMode || 'shape',
+        points: [{ x: startPt.nx, y: startPt.ny, pressure: ev.pressure > 0 ? ev.pressure : 0.5 }]
+      };
+      clearLivePreview();
+      livePreviewSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      livePreviewSvg.setAttribute('class', 'exg-pen-live-preview');
+      livePreviewSvg.setAttribute('aria-hidden', 'true');
+      canvasHost.appendChild(livePreviewSvg);
+      return;
+    }
 
     if (st.drawMode === 'line') {
       const canvasKey = canvasHost ? canvasHost.getAttribute('data-exg-canvas-key') : '';
@@ -1808,6 +1935,36 @@ export function createExegesisMarkupController({
       return;
     }
 
+    if (penSession.mode === 'laser') {
+      laser?.addPoint(ev.clientX, ev.clientY);
+      return;
+    }
+
+    if (penSession.mode === 'lasso') {
+      penSession.points.push({ x: ev.clientX, y: ev.clientY });
+      return;
+    }
+
+    if (penSession.mode === 'free') {
+      const pt = getHostPoint(penSession.host, ev.clientX, ev.clientY);
+      const last = penSession.points[penSession.points.length - 1];
+      if (Math.hypot((pt.nx - last.x) * pt.w, (pt.ny - last.y) * pt.h) < 3) return;
+      penSession.points.push({
+        x: pt.nx, y: pt.ny, pressure: ev.pressure > 0 ? ev.pressure : 0.5
+      });
+      if (livePreviewSvg) {
+        const pts = penSession.points.map(
+          (q) => `${(q.x * 100).toFixed(2)},${(q.y * 100).toFixed(2)}`).join(' ');
+        livePreviewSvg.innerHTML = `<polyline points="${pts}" fill="none"
+          stroke="${penSession.hex}" stroke-width="${Math.max(2, penSession.size * 3.3)}"
+          stroke-linecap="round" stroke-linejoin="round" opacity="0.85"
+          vector-effect="non-scaling-stroke" transform="scale(1,1)" />`;
+        livePreviewSvg.setAttribute('viewBox', '0 0 100 100');
+        livePreviewSvg.setAttribute('preserveAspectRatio', 'none');
+      }
+      return;
+    }
+
     if (penSession.mode === 'line') {
       const pt = getHostPoint(penSession.host, ev.clientX, ev.clientY);
       penSession.x2 = pt.nx;
@@ -1863,7 +2020,71 @@ export function createExegesisMarkupController({
       return;
     }
 
-    if (sess.mode === 'line') {
+    if (sess.mode === 'free') {
+      const hostRect = sess.host.getBoundingClientRect();
+      const w = Math.max(1, sess.host.scrollWidth || hostRect.width);
+      const h = Math.max(1, sess.host.scrollHeight || hostRect.height);
+      let points = sess.points;
+      let shape = '';
+      if (sess.tool === 'precision') {
+        if (sess.precisionMode === 'arrow') {
+          shape = 'arrow';
+          points = [points[0], points[points.length - 1]];
+        } else {
+          const found = detectAutoShape(points.map((q) => ({ x: q.x * w, y: q.y * h })));
+          if (found) {
+            shape = found.shape;
+            points = found.points.map((q) => ({ x: q.x / w, y: q.y / h, pressure: 0.5 }));
+          }
+        }
+      }
+      const first = points[0];
+      const last = points[points.length - 1];
+      if (points.length > 1 || sess.tool === 'tape') {
+        pushUndoSnapshot();
+        addFreeStroke(sess.canvasKey, {
+          tool: sess.tool,
+          hex: sess.hex,
+          widthMm: sess.size,
+          ...(shape ? { shape } : {}),
+          points,
+          x1: first.x, y1: first.y, x2: last.x, y2: last.y
+        });
+        renderFreehandStrokesForContainer(sess.host, sess.canvasKey);
+      }
+    } else if (sess.mode === 'lasso') {
+      const poly = sess.points;
+      const strokeIds = new Set();
+      const markIds = new Set();
+      scopeEl.querySelectorAll('[data-exg-canvas-key]').forEach((host) => {
+        const key = host.getAttribute('data-exg-canvas-key');
+        const r = host.getBoundingClientRect();
+        const w = Math.max(1, host.scrollWidth || r.width);
+        const h = Math.max(1, host.scrollHeight || r.height);
+        getFreeStrokesForCanvas(key).forEach((st) => {
+          const cx = Array.isArray(st.points) && st.points.length
+            ? st.points.reduce((a, q) => a + q.x, 0) / st.points.length
+            : (st.x1 + st.x2) / 2;
+          const cy = Array.isArray(st.points) && st.points.length
+            ? st.points.reduce((a, q) => a + q.y, 0) / st.points.length
+            : (st.y1 + st.y2) / 2;
+          const client = {
+            x: r.left + cx * w - (host.scrollLeft || 0),
+            y: r.top + cy * h - (host.scrollTop || 0)
+          };
+          if (pointInPolygon(client, poly)) strokeIds.add(st.id);
+        });
+      });
+      scopeEl.querySelectorAll('.exg-mk[data-mk-ids]').forEach((span) => {
+        const r = span.getBoundingClientRect();
+        if (!pointInPolygon({ x: r.left + r.width / 2, y: r.top + r.height / 2 }, poly)) return;
+        (span.getAttribute('data-mk-ids') || '').split(',')
+          .filter((id) => id.startsWith('ptm_'))
+          .forEach((id) => markIds.add(id));
+      });
+      lassoSelection = (strokeIds.size || markIds.size) ? { strokeIds, markIds } : null;
+      renderSelBar();
+    } else if (sess.mode === 'line') {
       const hostRect = sess.host.getBoundingClientRect();
       const w = Math.max(1, sess.host.scrollWidth || hostRect.width);
       const h = Math.max(1, sess.host.scrollHeight || hostRect.height);
@@ -1934,8 +2155,7 @@ export function createExegesisMarkupController({
 
   return {
     hide: () => {
-      toolPickerOpen = false;
-      clearLivePreview();
+        clearLivePreview();
       renderStatusPill();
     },
     openForSelection: () => {},
@@ -1957,20 +2177,21 @@ export function createExegesisMarkupController({
     },
     destroy() {
       destroyed = true;
-      toolPickerOpen = false;
       clearLivePreview();
       unlockScrollEl();
       unsubState();
       unsubStylusHold();
       unpreventContextMenu();
-      document.removeEventListener('pointerdown', onDocOutsideClick);
       scopeEl.removeEventListener('pointerdown', onPointerDown);
       scopeEl.removeEventListener('pointermove', onPointerMove);
       scopeEl.removeEventListener('pointerup', finishPenGesture);
       scopeEl.removeEventListener('pointercancel', finishPenGesture);
       scopeEl.removeEventListener('touchmove', onTouchMoveGuard);
-      statusPill.remove();
-      toolPickerPop.remove();
+      if (dock) { dock.destroy(); dock = null; }
+      if (laser) { laser.destroy(); laser = null; }
+      laserCanvas?.remove();
+      dockHost.remove();
+      selBar.remove();
     }
   };
 }

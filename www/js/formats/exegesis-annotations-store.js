@@ -120,14 +120,17 @@ function normPath(p) {
   return s.toLowerCase();
 }
 
+const isHexColor = (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+
 export function normalizeMarkStyles(raw = {}) {
   const s = raw && typeof raw === 'object' ? raw : {};
   return {
-    highlightColor: VALID_HL.has(s.highlightColor) ? s.highlightColor : '',
-    textColor: VALID_ACC.has(s.textColor) ? s.textColor : '',
-    boxColor: VALID_ACC.has(s.boxColor) ? s.boxColor : '',
+    // CAN-5: cor hex da barra de canetas é preservada junto dos ids legados.
+    highlightColor: (VALID_HL.has(s.highlightColor) || isHexColor(s.highlightColor)) ? s.highlightColor : '',
+    textColor: (VALID_ACC.has(s.textColor) || isHexColor(s.textColor)) ? s.textColor : '',
+    boxColor: (VALID_ACC.has(s.boxColor) || isHexColor(s.boxColor)) ? s.boxColor : '',
     boxStyle: VALID_BOX_ST.has(s.boxStyle) ? s.boxStyle : 'solid',
-    underlineColor: VALID_ACC.has(s.underlineColor) ? s.underlineColor : '',
+    underlineColor: (VALID_ACC.has(s.underlineColor) || isHexColor(s.underlineColor)) ? s.underlineColor : '',
     underlineStyle: VALID_UND_ST.has(s.underlineStyle) ? s.underlineStyle : 'solid'
   };
 }
