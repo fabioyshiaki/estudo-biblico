@@ -199,15 +199,40 @@ export function ensureMaculaPanelStyles() {
        índice lateral fixo com estado + conteúdo ao lado. Em painel
        estreito (tela dividida) o índice vira faixa horizontal. */
     .mac-body { container-type: inline-size; }
+    /* Exemplo 2 do Interlinear: faixa do versículo fixa no topo
+       ao rolar, sem perder a palavra selecionada de vista. */
+    .mac-verse-sticky {
+      position: sticky;
+      top: -13px;
+      z-index: 6;
+      margin-top: -13px;
+      padding-top: 13px;
+      padding-bottom: 10px;
+      background: var(--bg-surface, #fbf9f4);
+    }
     .mac-rail-layout {
       display: grid;
-      grid-template-columns: 230px minmax(0, 1fr);
+      grid-template-columns: 292px minmax(0, 1fr);
       gap: 14px;
       align-items: start;
     }
-    .mac-rail {
+    /* Coluna esquerda: índice lateral + ficha da palavra,
+       grudada abaixo da faixa fixa do versículo. */
+    .mac-rail-side {
       position: sticky;
-      top: 0;
+      top: calc(var(--mac-verse-h, 110px) + 12px);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-width: 0;
+      max-height: calc(100dvh - var(--mac-verse-h, 110px) - 210px);
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .mac-rail-side .mac-kv-grid {
+      grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+    }
+    .mac-rail {
       display: flex;
       flex-direction: column;
       gap: 6px;
@@ -256,8 +281,12 @@ export function ensureMaculaPanelStyles() {
     }
     @container (max-width: 720px) {
       .mac-rail-layout { grid-template-columns: minmax(0, 1fr); }
-      .mac-rail {
+      .mac-rail-side {
         position: static;
+        max-height: none;
+        overflow: visible;
+      }
+      .mac-rail {
         flex-direction: row;
         overflow-x: auto;
         padding-bottom: 2px;

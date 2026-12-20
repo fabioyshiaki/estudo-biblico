@@ -82,7 +82,10 @@ export function createMaculaPanelSections(host) {
     `;
   }
 
-  function buildInterlinearTabHtml(mode = 'palavra') {
+  function buildInterlinearTabHtml(mode = 'palavra', { part = 'all' } = {}) {
+    // part: 'all' (faixa + ficha + extras), 'card' (só a ficha da
+    // palavra, coluna esquerda da mesa) ou 'extras' (só dica e
+    // sinônimos/ocorrências, coluna da seção).
     const tokens = (host.bundle && host.bundle.tokens) || [];
     if (!tokens.length) {
       return '<div class="mac-card">Nenhum token encontrado para este versículo na edição selecionada.</div>';
@@ -205,13 +208,12 @@ export function createMaculaPanelSections(host) {
       `
       : '';
 
-    return `
-      ${buildTokensRibbonHtml(tokens, { colorParticipants: false })}
-      ${host.bundle.conditionals.length
-        ? '<div style="font-size:11.5px;color:var(--text-muted);">Sublinhado azul = Prótase ("se...") • Sublinhado verde = Apódose ("então..."). Toque em qualquer palavra acima.</div>'
-        : '<div style="font-size:11.5px;color:var(--text-muted);">Toque em qualquer palavra/morfema acima para inspecionar gramática, sentido e ocorrências. Morfemas entre parênteses como <strong>(ה)</strong> são implícitos/assimilados no texto hebraico.</div>'}
-
-      <section class="mac-card mac-card--accent">
+    const ribbonHtml = buildTokensRibbonHtml(tokens, { colorParticipants: false });
+    const hintHtml = host.bundle.conditionals.length
+      ? '<div style="font-size:11.5px;color:var(--text-muted);">Sublinhado azul = Prótase ("se...") • Sublinhado verde = Apódose ("então..."). Toque em qualquer palavra acima.</div>'
+      : '<div style="font-size:11.5px;color:var(--text-muted);">Toque em qualquer palavra/morfema acima para inspecionar gramática, sentido e ocorrências. Morfemas entre parênteses como <strong>(ה)</strong> são implícitos/assimilados no texto hebraico.</div>';
+    const cardHtml = `
+      <section class="mac-card mac-card--accent mac-word-card">
         <div class="mac-card-head">
           <div>
             <span class="mac-card-title" style="font-size:18px;">${escapeHtml(tok.surface)}</span>
@@ -240,10 +242,24 @@ export function createMaculaPanelSections(host) {
           ${(tok.strong || tok.lemma) && typeof host.onOpenWordBiography === 'function' ? '<button type="button" class="mac-btn" id="mac-btn-word-biography">Biografia da palavra</button>' : ''}
         </div>
       </section>
-
-      ${mode === 'significado' ? synHtml : ''}
-      ${mode === 'ocorrencias' ? occHtml : ''}
     `;
+    const extrasHtml = `${hintHtml}${mode === 'significado' ? synHtml : ''}${mode === 'ocorrencias' ? occHtml : ''}`;
+    if (part === 'card') return cardHtml;
+    if (part === 'extras') return extrasHtml;
+    return `${ribbonHtml}${hintHtml}${cardHtml}${mode === 'significado' ? synHtml : ''}${mode === 'ocorrencias' ? occHtml : ''}`;
+  }
+
+  // Ficha da palavra selecionada (coluna esquerda da mesa, abaixo
+  // do índice lateral) e faixa do versículo fixa no topo
+  // (exemplo 2 do Interlinear, escolha do Fabio em 19/12/2026).
+  function buildWordCardHtml(mode = 'palavra') {
+    return buildInterlinearTabHtml(mode, { part: 'card' });
+  }
+
+  function buildStickyVerseHtml() {
+    const tokens = (host.bundle && host.bundle.tokens) || [];
+    if (!tokens.length) return '';
+    return `<div class="mac-verse-sticky">${buildTokensRibbonHtml(tokens, { colorParticipants: false })}</div>`;
   }
 
   function buildSyntaxTabHtml() {
@@ -834,11 +850,11 @@ export function createMaculaPanelSections(host) {
     `;
   }
 
-  function buildClearFunctionHtml() {
+  function buildClearFunctionHtml({ omitRibbonAndCard = false } = {}) {
     const sf = host.currentSubFunction();
     const mode = sf && sf.sources[0] ? (sf.sources[0].clearMode || '') : '';
-    if (mode === 'significado') return buildInterlinearTabHtml('significado');
-    if (mode === 'ocorrencias') return buildInterlinearTabHtml('ocorrencias');
+    if (mode === 'significado') return buildInterlinearTabHtml('significado', omitRibbonAndCard ? { part: 'extras' } : {});
+    if (mode === 'ocorrencias') return buildInterlinearTabHtml('ocorrencias', omitRibbonAndCard ? { part: 'extras' } : {});
     if (mode === 'arvore') return buildSyntaxTabHtml();
     if (mode === 'condicionais') return buildConditionalsSectionHtml();
     if (mode === 'participantes') return buildParticipantsTabHtml();
@@ -857,8 +873,8 @@ export function createMaculaPanelSections(host) {
         ? buildClearBibleCriticismSectionHtml(host.bundle && host.bundle.editionDiff)
         : '<div class="mac-card"><div class="mac-card-title">Crítica Textual</div><div style="color:var(--text-muted);">No Antigo Testamento, a crítica textual fica nas outras fontes desta subfunção: STEPBible (Ketiv/Qere e tradições) e BibCrit (colação entre testemunhas). As recensões da Septuaginta ficam na seção própria desta aplicação.</div></div>';
     }
-    return buildInterlinearTabHtml('palavra');
+    return buildInterlinearTabHtml('palavra', omitRibbonAndCard ? { part: 'extras' } : {});
   }
 
-  return { buildTokensRibbonHtml, buildInterlinearTabHtml, buildSyntaxTabHtml, buildParticipantsTabHtml, buildClearBibleCriticismSectionHtml, buildConditionalsSectionHtml, buildDiscourseTabHtml, buildSectionRowHtml, buildOpenSectionHeaderHtml, buildSectionListHtml, buildRailHtml, buildSourcePillsHtml, buildInstalledSourcesHtml, ensureAcaiLoaded, buildAcaiSectionHtml, ensureRetoricaLoaded, buildRetoricaSectionHtml, buildRenderizacoesPtSectionHtml, buildClearFunctionHtml };
+  return { buildTokensRibbonHtml, buildInterlinearTabHtml, buildSyntaxTabHtml, buildParticipantsTabHtml, buildClearBibleCriticismSectionHtml, buildConditionalsSectionHtml, buildDiscourseTabHtml, buildSectionRowHtml, buildOpenSectionHeaderHtml, buildSectionListHtml, buildRailHtml, buildWordCardHtml, buildStickyVerseHtml, buildSourcePillsHtml, buildInstalledSourcesHtml, ensureAcaiLoaded, buildAcaiSectionHtml, ensureRetoricaLoaded, buildRetoricaSectionHtml, buildRenderizacoesPtSectionHtml, buildClearFunctionHtml };
 }

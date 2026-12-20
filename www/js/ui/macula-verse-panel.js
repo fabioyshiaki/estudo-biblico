@@ -552,7 +552,7 @@ export function openMaculaVersePanel({
   const maculaTranslationDrawer = createMaculaTranslationDrawer(panelHost);
   const { openTranslation, refreshTranslationInspection, applyDisplayModeChange, runTranslationTask, handleExportTranslationsBackup, handleImportTranslationsBackup, buildModeSegmentedHtml, buildTranslationDrawerHtml } = maculaTranslationDrawer;
   const maculaPanelSections = createMaculaPanelSections(panelHost);
-  const { buildTokensRibbonHtml, buildInterlinearTabHtml, buildSyntaxTabHtml, buildParticipantsTabHtml, buildClearBibleCriticismSectionHtml, buildConditionalsSectionHtml, buildDiscourseTabHtml, buildSectionRowHtml, buildOpenSectionHeaderHtml, buildSectionListHtml, buildRailHtml, buildSourcePillsHtml, buildInstalledSourcesHtml, ensureAcaiLoaded, buildAcaiSectionHtml, ensureRetoricaLoaded, buildRetoricaSectionHtml, buildRenderizacoesPtSectionHtml, buildClearFunctionHtml } = maculaPanelSections;
+  const { buildTokensRibbonHtml, buildInterlinearTabHtml, buildSyntaxTabHtml, buildParticipantsTabHtml, buildClearBibleCriticismSectionHtml, buildConditionalsSectionHtml, buildDiscourseTabHtml, buildSectionRowHtml, buildOpenSectionHeaderHtml, buildSectionListHtml, buildRailHtml, buildWordCardHtml, buildStickyVerseHtml, buildSourcePillsHtml, buildInstalledSourcesHtml, ensureAcaiLoaded, buildAcaiSectionHtml, ensureRetoricaLoaded, buildRetoricaSectionHtml, buildRenderizacoesPtSectionHtml, buildClearFunctionHtml } = maculaPanelSections;
 
   const backdrop = document.createElement('div');
   if (isEmbedded) {
@@ -1244,6 +1244,15 @@ export function openMaculaVersePanel({
     const sectionListHtml = hasAnyDb && !isPalavraRail ? buildSectionListHtml() : '';
     const openSectionHeaderHtml = hasAnyDb && overflowView !== 'fontes' && !isPalavraRail ? buildOpenSectionHeaderHtml() : '';
     const sourceBarHtml = sectionClosed && overflowView !== 'fontes' ? '' : buildSourcePillsHtml(hasClearBible);
+    // Exemplo 2 do Interlinear combinado com o índice lateral:
+    // faixa do versículo fixa no topo e ficha da palavra na
+    // coluna esquerda, abaixo do índice; a seção fica à direita.
+    const showWordSide = isPalavraRail && hasClearBible && !loading && !sectionClosed
+      && bundle && Array.isArray(bundle.tokens) && bundle.tokens.length > 0;
+    const sfForCard = currentSubFunction();
+    const cardMode = sfForCard && sfForCard.sources[0] && sfForCard.sources[0].clearMode === 'significado'
+      ? 'significado'
+      : (sfForCard && sfForCard.sources[0] && sfForCard.sources[0].clearMode === 'ocorrencias' ? 'ocorrencias' : 'palavra');
 
     const trHtml = buildTranslationDrawerHtml();
     let bodyHtml = '';
@@ -1287,7 +1296,7 @@ export function openMaculaVersePanel({
         </div>
       `;
     } else {
-      bodyHtml = `${sacrificesRedirectHtml}${trHtml}${buildClearFunctionHtml()}`;
+      bodyHtml = `${sacrificesRedirectHtml}${trHtml}${buildClearFunctionHtml({ omitRibbonAndCard: showWordSide })}`;
     }
 
     const canUseAiFoot = isExternalActive
@@ -1320,7 +1329,7 @@ export function openMaculaVersePanel({
         ${isPalavraRail ? '' : sourceBarHtml}
 
         <div class="mac-body">${isPalavraRail
-          ? `<div class="mac-rail-layout">${buildRailHtml()}<div class="mac-rail-content">${sourceBarHtml}${openSectionHeaderHtml}${bodyHtml}</div></div>`
+          ? `${showWordSide ? buildStickyVerseHtml() : ''}<div class="mac-rail-layout"><div class="mac-rail-side">${buildRailHtml()}${showWordSide ? buildWordCardHtml(cardMode) : ''}</div><div class="mac-rail-content">${sourceBarHtml}${openSectionHeaderHtml}${bodyHtml}</div></div>`
           : `${openSectionHeaderHtml}${bodyHtml}${overflowView === 'fontes' ? '' : sectionListHtml}`}</div>
 
         <div class="mac-foot">
@@ -1336,6 +1345,14 @@ export function openMaculaVersePanel({
     `;
 
     bindEvents();
+
+    // Altura real da faixa fixa do versículo: a coluna esquerda
+    // (índice + ficha) gruda logo abaixo dela ao rolar.
+    const stickyVerseEl = backdrop.querySelector('.mac-verse-sticky');
+    const macBodyEl = backdrop.querySelector('.mac-body');
+    if (stickyVerseEl && macBodyEl) {
+      macBodyEl.style.setProperty('--mac-verse-h', `${stickyVerseEl.offsetHeight}px`);
+    }
 
     // Ao abrir/trocar/recolher, leva o cabeçalho da seção (aberta
     // no topo, ou a recolhida de volta na lista) para a vista.
