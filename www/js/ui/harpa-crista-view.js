@@ -168,6 +168,9 @@ function ensureHarpaStyles() {
     .harpa-yt-meta{color:var(--text-muted);font-size:13px;margin-top:2px}
     .harpa-yt-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
     .harpa-yt-actions a{text-decoration:none}
+    .harpa-yt-player{margin:10px 0 4px}
+    .harpa-yt-frame{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden}
+    .harpa-yt-frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
     /* Player do áudio local: mesmo desenho do player de voz alta
        (tts-player-bar.js) — cartão arredondado, caixinha de
        equalizador, título com selo, barra de progresso com tempos
@@ -810,22 +813,51 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
     tabBody.innerHTML = `
       <section class="harpa-card">
         <div class="harpa-card-title">Ouvir no YouTube</div>
-        <p class="harpa-muted">Busca: ${esc(busca)} · ${res.items.length} ${res.items.length === 1 ? 'vídeo encontrado' : 'vídeos encontrados'}</p>
-        ${res.items.map((v) => `
+        <p class="harpa-muted">Busca: ${esc(busca)} · ${res.items.length} ${res.items.length === 1 ? 'vídeo encontrado' : 'vídeos encontrados'} · o vídeo toca aqui dentro, sem sair do aplicativo</p>
+        <div class="harpa-yt-player" data-harpa-yt-player hidden></div>
+        ${res.items.map((v, i) => `
           <div class="harpa-yt-row">
             ${v.thumbnail ? `<img class="harpa-yt-thumb" src="${esc(v.thumbnail)}" alt="" loading="lazy" decoding="async">` : ''}
             <div class="harpa-yt-main">
               <div class="harpa-yt-title">${esc(v.title)}</div>
               <div class="harpa-yt-meta">${esc(v.channelTitle)}${v.publishedAt ? ` · ${esc(v.publishedAt)}` : ''}</div>
               <div class="harpa-yt-actions">
-                <a class="harpa-btn is-primary" href="${esc(v.url)}" target="_blank" rel="noopener noreferrer">Assistir</a>
+                <button type="button" class="harpa-btn is-primary" data-harpa-yt-play="${i}">Assistir aqui</button>
               </div>
             </div>
           </div>`).join('')}
-        <div class="harpa-yt-actions">
-          <a class="harpa-btn" href="${esc(buscaUrl)}" target="_blank" rel="noopener noreferrer">Ver mais no YouTube</a>
-        </div>
       </section>`;
+    // Fabio, 20/12/2026 às 07:34: "YouTube quero que rode dentro e
+    // não saia para o aplicativo" — player incorporado oficial do
+    // YouTube na própria tela; fechar volta à lista. Sem baixar
+    // vídeo nem contornar anúncio.
+    const playerHost = tabBody.querySelector('[data-harpa-yt-player]');
+    const fecharVideo = () => {
+      playerHost.hidden = true;
+      playerHost.innerHTML = '';
+    };
+    tabBody.querySelectorAll('[data-harpa-yt-play]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const v = res.items[Number(btn.dataset.harpaYtPlay)];
+        if (!v || !/^[A-Za-z0-9_-]{6,20}$/.test(v.videoId)) return;
+        playerHost.innerHTML = `
+          <div class="harpa-yt-frame">
+            <iframe src="https://www.youtube-nocookie.com/embed/${esc(v.videoId)}?autoplay=1&rel=0"
+              title="${esc(v.title)}" loading="lazy"
+              allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; web-share"
+              allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+          </div>
+          <div class="harpa-yt-title" style="margin-top:8px">${esc(v.title)}</div>
+          <div class="harpa-yt-meta">${esc(v.channelTitle)}</div>
+          <div class="harpa-yt-actions">
+            <button type="button" class="harpa-btn" data-harpa-yt-close="1">Fechar vídeo e voltar à lista</button>
+          </div>`;
+        playerHost.hidden = false;
+        playerHost.querySelector('[data-harpa-yt-close]')
+          ?.addEventListener('click', fecharVideo);
+        playerHost.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
   }
 
   async function renderCifras(tabBody, hymn, mySeq, force = false) {
