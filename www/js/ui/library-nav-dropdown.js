@@ -10,6 +10,7 @@
 import { getWorkspaceTopbarAnchorTop } from '../core/workspace-topbar-bridge.js';
 import { buildGroupTree, getLibraryFacets, updateLibraryPrefs } from '../formats/library-service.js';
 import { renderUiIcon } from './ui-icons.js';
+import { listShelves, shelfColorCss } from '../formats/library-shelves-store.js';
 
 export function createLibraryNavDropdown(host) {
   function getMenuAnchorTop() {
@@ -90,6 +91,23 @@ export function createLibraryNavDropdown(host) {
     if (sectionId === 'personal') {
       host.state.facetLoading = false;
       host.state.facetItems = [];
+      renderNavDropdown({
+        preserveScrollTop: savedRightScroll,
+        preserveLeftScrollTop: host.state.navLeftScrollTop
+      });
+      return;
+    }
+
+    if (sectionId === 'shelves') {
+      host.state.facetLoading = true;
+      renderNavDropdown({
+        preserveScrollTop: savedRightScroll,
+        preserveLeftScrollTop: host.state.navLeftScrollTop
+      });
+      host.state.shelvesCache = await listShelves().catch(() => []);
+      if (host.destroyed || host.state.activeMenu !== 'nav'
+          || host.state.navSection !== 'shelves') return;
+      host.state.facetLoading = false;
       renderNavDropdown({
         preserveScrollTop: savedRightScroll,
         preserveLeftScrollTop: host.state.navLeftScrollTop
@@ -259,6 +277,33 @@ export function createLibraryNavDropdown(host) {
     if (host.state.navSection === 'personal') {
       return buildPersonalTreeRowsHtml(personalList, filterNorm);
     }
+    if (host.state.navSection === 'shelves') {
+      if (host.state.facetLoading) {
+        return '<div style="padding:16px 14px;font-size:13px;color:var(--text-muted);">Carregando estantes...</div>';
+      }
+      const shelves = (host.state.shelvesCache || [])
+        .filter((s) => !filterNorm || host.normalizeText(s.name).includes(filterNorm));
+      if (!shelves.length) {
+        return `<div style="padding:16px 14px;font-size:13px;color:var(--text-muted);line-height:1.5;">
+          Nenhuma estante ainda.<br/><br/>
+          Use <strong>+ Nova estante</strong> acima ou o menu do cartão de um livro
+          (<strong>Estantes / Coleções…</strong>). O mesmo livro pode estar em
+          várias estantes, sem mexer no arquivo.</div>`;
+      }
+      return shelves.map((s) => {
+        const isAct = host.state.activeShelfId === s.id;
+        return `
+        <div class="lib-dd-right-row${isAct ? ' is-active' : ''}">
+          <button type="button" class="lib-dd-right-btn" data-dd-shelf="${host.escapeHtml(s.id)}"
+            style="border-left:4px solid ${shelfColorCss(s.color)};">
+            <span class="lib-dd-right-label">${host.escapeHtml(s.name)}</span>
+            <span class="lib-dd-right-count">${s.items.length}</span>
+          </button>
+          <button type="button" class="lib-dd-right-manage" data-dd-shelf-edit="${host.escapeHtml(s.id)}"
+            title="Editar estante" aria-label="Editar estante ${host.escapeHtml(s.name)}">${renderUiIcon('settings', { size: 14 })}</button>
+        </div>`;
+      }).join('');
+    }
     if (host.state.facetLoading) {
       return '<div style="padding:16px 14px;font-size:13px;color:var(--text-muted);">Carregando lista...</div>';
     }
@@ -332,6 +377,7 @@ export function createLibraryNavDropdown(host) {
       { id: 'all', label: 'Todos os livros', hasArrow: false, badge: s.totalBooks || 0 },
       { id: 'favorites', label: 'Favoritos', hasArrow: false, badge: s.favCount || 0 },
       { id: 'personal', label: 'Pessoal', hasArrow: true },
+      { id: 'shelves', label: 'Estantes', hasArrow: true },
       { id: 'titles', label: 'Por título', hasArrow: true },
       { id: 'authors', label: 'Por autor', hasArrow: true },
       { id: 'genres', label: 'Gênero', hasArrow: true },
@@ -342,9 +388,11 @@ export function createLibraryNavDropdown(host) {
       { id: 'ratings', label: 'Avaliações', hasArrow: true }
     ];
 
-    const searchPlaceholder = host.state.navSection === 'personal'
+    const searchPlaceholder = host.state.navSection === 'shelves'
+      ? 'Filtrar estantes...'
+      : (host.state.navSection === 'personal'
       ? 'Filtrar Pessoal e subgrupos...'
-      : (host.state.navSection === 'titles' ? 'Digite para buscar títulos ou escolha A–Z...' : 'Filtrar lista...');
+      : (host.state.navSection === 'titles' ? 'Digite para buscar títulos ou escolha A–Z...' : 'Filtrar lista...'));
 
     const personalSubbarHtml = (host.state.navSection === 'personal' && hasAnySubgroup)
       ? `
@@ -371,7 +419,7 @@ export function createLibraryNavDropdown(host) {
           ${leftSections.map((sec) => {
             let isAct = false;
             if (sec.id === 'all') {
-              isAct = !host.state.categoryPath && !host.state.titleFilter && !host.state.author && !host.state.bookGenre && !host.state.subject && !host.state.publisher && !host.state.year && !host.state.folderPath && !host.state.rating && host.state.tab === 'all';
+              isAct = !host.state.activeShelfId && !host.state.categoryPath && !host.state.titleFilter && !host.state.author && !host.state.bookGenre && !host.state.subject && !host.state.publisher && !host.state.year && !host.state.folderPath && !host.state.rating && host.state.tab === 'all';
             } else if (sec.id === 'favorites') {
               isAct = host.state.tab === 'favorites';
             } else {
@@ -399,6 +447,7 @@ export function createLibraryNavDropdown(host) {
               autocomplete="off"
             />
             ${host.state.navSection === 'personal' ? '<button type="button" class="lib-btn lib-btn--sm" id="lib-dd-new-group">+ Novo</button>' : ''}
+            ${host.state.navSection === 'shelves' ? '<button type="button" class="lib-btn lib-btn--sm" id="lib-dd-new-shelf">+ Nova estante</button>' : ''}
           </div>
           ${personalSubbarHtml}
           <div class="lib-dd-right-list" id="lib-dd-right-list">
@@ -482,6 +531,11 @@ export function createLibraryNavDropdown(host) {
       }
     });
 
+    host.menuHostEl.querySelector('#lib-dd-new-shelf')?.addEventListener('click', () => {
+      host.closeMenus();
+      host.openShelfEditor(null);
+    });
+
     host.menuHostEl.querySelector('#lib-dd-new-group')?.addEventListener('click', () => {
       host.closeMenus();
       host.openCreateGroupModal(host.state.categoryPath || '');
@@ -530,6 +584,23 @@ export function createLibraryNavDropdown(host) {
         host.persistState({ scrollTop: 0, loadedCount: host.PAGE_SIZE });
         host.closeMenus();
         host.loadBooks({ append: false, resetScroll: true });
+        return;
+      }
+
+      const shelfEditBtn = ev.target.closest('[data-dd-shelf-edit]');
+      if (shelfEditBtn) {
+        ev.stopPropagation();
+        const shelfId = shelfEditBtn.getAttribute('data-dd-shelf-edit') || '';
+        const shelf = (host.state.shelvesCache || []).find((s) => s.id === shelfId);
+        host.closeMenus();
+        if (shelf) host.openShelfEditor(shelf);
+        return;
+      }
+
+      const shelfBtn = ev.target.closest('[data-dd-shelf]');
+      if (shelfBtn) {
+        host.captureNavScrollPositions();
+        host.openShelfById(shelfBtn.getAttribute('data-dd-shelf') || '');
         return;
       }
 

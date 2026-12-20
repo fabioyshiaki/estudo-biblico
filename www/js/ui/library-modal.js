@@ -54,6 +54,13 @@ import { createLibraryBookActionsDialog } from './library-book-actions-dialog.js
 import { createLibraryNavDropdown } from './library-nav-dropdown.js';
 import { createLibraryFilterPopover } from './library-filter-popover.js';
 import { createLibraryShelfRenderer } from './library-shelf-renderer.js';
+import {
+  listShelves, getShelf
+} from '../formats/library-shelves-store.js';
+import {
+  buildShelfHeaderHtml, openShelfEditorDialog,
+  openShelfQueueDialog, exportShelfList
+} from './library-shelves-view.js';
 
 const PAGE_SIZE = 80;
 const UI_REV = 6;
@@ -283,7 +290,7 @@ export async function openLibraryModal({
 
   const resolveInitialNavSection = () => {
     if (hasV5Rev && typeof savedMem.navSection === 'string') {
-      const valid = ['personal', 'titles', 'authors', 'genres', 'subjects', 'publishers', 'years', 'folders', 'ratings'];
+      const valid = ['personal', 'shelves', 'titles', 'authors', 'genres', 'subjects', 'publishers', 'years', 'folders', 'ratings'];
       if (valid.includes(savedMem.navSection)) return savedMem.navSection;
     }
     return 'personal';
@@ -347,6 +354,14 @@ export async function openLibraryModal({
       : {},
     facetItems: [],
     facetLoading: false,
+    // F3-8: estante aberta (só a lista; arquivo nenhum se move)
+    activeShelfId: (hasV5Rev && typeof savedMem.activeShelfId === 'string') ? savedMem.activeShelfId : '',
+    activeShelf: null,
+    activeShelfItems: null,
+    activeShelfColor: 'azul',
+    shelfSort: (hasV5Rev && ['manual', 'title', 'progress'].includes(savedMem.shelfSort))
+      ? savedMem.shelfSort : 'manual',
+    shelvesCache: [],
     facetSeq: 0,
     summary: getCachedLibrarySummary() || null,
     books: [],
@@ -566,6 +581,8 @@ export async function openLibraryModal({
     renderShelfContent: (...args) => renderShelfContent(...args),
     loadBooks,
     refreshAll,
+    openShelfById: (...args) => openShelfById(...args),
+    openShelfEditor: (...args) => openShelfEditor(...args),
     openBookInReader,
     get PAGE_SIZE() { return PAGE_SIZE; },
     get UI_REV() { return UI_REV; },
@@ -650,6 +667,8 @@ export async function openLibraryModal({
       sortBy: state.sortBy,
       viewMode: state.viewMode,
       query: state.query,
+      activeShelfId: state.activeShelfId,
+      shelfSort: state.shelfSort,
       navSection: state.navSection,
       navLeftScrollTop: state.navLeftScrollTop,
       navRightScrollBySection: { ...state.navRightScrollBySection },
@@ -662,6 +681,9 @@ export async function openLibraryModal({
 
   function clearPrimaryScope() {
     state.tab = 'all';
+    state.activeShelfId = '';
+    state.activeShelf = null;
+    state.activeShelfItems = null;
     state.categoryPath = '';
     state.titleFilter = '';
     state.author = '';
@@ -674,6 +696,10 @@ export async function openLibraryModal({
   }
 
   function getTriggerLabel() {
+    if (state.activeShelfId) {
+      return state.activeShelf
+        ? `Estantes · ${state.activeShelf.name}` : 'Estantes';
+    }
     if (state.categoryPath) return state.categoryPath;
     if (state.titleFilter) return formatTitleFilterLabel(state.titleFilter);
     if (state.bookGenre) return `Gênero: ${state.bookGenre}`;
@@ -965,6 +991,27 @@ export async function openLibraryModal({
   };
   window.addEventListener('app:library-menu-action', onLibraryMenuAction);
 
+  // F3-8: estante criada/editada/excluída ou livro adicionado
+  // pelo cartão — a lista e a estante aberta acompanham.
+  const onShelvesChanged = async () => {
+    if (destroyed) return;
+    state.shelvesCache = await listShelves().catch(() => state.shelvesCache);
+    if (state.activeShelfId && !suspended) {
+      const stillThere = state.shelvesCache
+        .some((s) => s.id === state.activeShelfId);
+      if (!stillThere) {
+        clearPrimaryScope();
+        savedShelfScrollTop = 0;
+        persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
+        loadBooks({ append: false, resetScroll: true });
+      } else {
+        loadBooks({ append: false, resetScroll: false });
+      }
+    }
+    syncTopChrome();
+  };
+  window.addEventListener('app:library-shelves-changed', onShelvesChanged);
+
   // Reverter/excluir já atualiza esta estante; o evento serve para as
   // outras telas (ex.: Biblioteca da Exegese) sem duplicar a atualização.
   let suppressNextLibraryUpdatedRefresh = false;
@@ -1020,6 +1067,7 @@ export async function openLibraryModal({
     if (docked) clearWorkspaceTopbarOwner('library');
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('app:library-menu-action', onLibraryMenuAction);
+    window.removeEventListener('app:library-shelves-changed', onShelvesChanged);
     if (typeof unsubLibraryUpdated === 'function') unsubLibraryUpdated();
     if (searchDebounce) {
       window.clearTimeout(searchDebounce);
@@ -1081,10 +1129,13 @@ export async function openLibraryModal({
     syncUnifiedTopbar();
 
     if (activeFilterBarEl) {
-      const showBar = hasAnyFilterChip();
+      const showBar = hasAnyFilterChip() || Boolean(state.activeShelfId);
       activeFilterBarEl.classList.toggle('hidden', !showBar);
       if (showBar) {
         const pills = [];
+        if (state.activeShelfId && state.activeShelf) {
+          pills.push(`Estante: ${state.activeShelf.name}`);
+        }
         if (state.categoryPath) pills.push(`Pessoal: ${state.categoryPath}`);
         if (state.titleFilter) pills.push(formatTitleFilterLabel(state.titleFilter));
         if (state.author) pills.push(`Autor: ${state.author}`);
@@ -1102,13 +1153,58 @@ export async function openLibraryModal({
         if (state.format !== 'all') pills.push(state.format.toUpperCase());
         if (state.query.trim()) pills.push(`"${state.query.trim()}"`);
 
+        const shelfHeaderHtml = (state.activeShelfId && state.activeShelf)
+          ? buildShelfHeaderHtml({
+            shelf: state.activeShelf,
+            booksByPath: new Map(state.books.map((b) => [b.path, b])),
+            shelfSort: state.shelfSort
+          })
+          : '';
         activeFilterBarEl.innerHTML = `
+          ${shelfHeaderHtml}
           <div class="lib-active-filter-tags">
             ${pills.map((p) => `<span class="lib-active-pill">${escapeHtml(p)}</span>`).join('')}
             <span style="color:var(--text-muted);">${state.totalBooksMatched} ${state.totalBooksMatched === 1 ? 'livro' : 'livros'}</span>
           </div>
           <button type="button" class="lib-btn lib-btn--sm" id="lib-clear-all-filters">Limpar</button>
         `;
+        activeFilterBarEl.querySelector('#lib-shelf-sort')?.addEventListener('change', (ev) => {
+          state.shelfSort = ev.target.value;
+          persistState();
+          loadBooks({ append: false, resetScroll: false });
+        });
+        activeFilterBarEl.querySelector('#lib-shelf-close')?.addEventListener('click', () => {
+          clearPrimaryScope();
+          savedShelfScrollTop = 0;
+          persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
+          loadBooks({ append: false, resetScroll: true });
+        });
+        activeFilterBarEl.querySelector('#lib-shelf-edit')?.addEventListener('click', () => {
+          openShelfEditor(state.activeShelf);
+        });
+        activeFilterBarEl.querySelector('#lib-shelf-queue')?.addEventListener('click', () => {
+          if (!state.activeShelf) return;
+          openShelfQueueDialog({
+            dialogHostEl,
+            shelf: state.activeShelf,
+            booksByPath: new Map(state.books.map((b) => [b.path, b])),
+            onChanged: (updated) => {
+              state.activeShelf = updated;
+              loadBooks({ append: false, resetScroll: false });
+            },
+            onClose: closeDialog,
+            emitToast
+          });
+        });
+        activeFilterBarEl.querySelector('#lib-shelf-export')?.addEventListener('click', () => {
+          exportShelfList({
+            shelf: state.activeShelf,
+            booksByPath: new Map(state.books.map((b) => [b.path, b])),
+            dialogHostEl,
+            onClose: closeDialog,
+            emitToast
+          });
+        });
         activeFilterBarEl.querySelector('#lib-clear-all-filters')?.addEventListener('click', () => {
           clearPrimaryScope();
           state.format = 'all';
@@ -1237,8 +1333,132 @@ export async function openLibraryModal({
   // RENDERIZAÇÃO DA ESTANTE
   // ==========================================================================
 
+
+  // ==========================================================================
+  // ESTANTES E COLEÇÕES (F3-8): abrir, editar e resolver os livros
+  // da estante sem mover arquivo nenhum. O livro é localizado no
+  // catálogo pelo nome do arquivo (progresso real); se não achar
+  // (oculto/original com corrigida), vale a fotografia guardada.
+  // ==========================================================================
+
+  function openShelfEditor(shelf) {
+    openShelfEditorDialog({
+      dialogHostEl,
+      shelf: shelf || null,
+      onSaved: (saved) => {
+        if (saved && state.activeShelfId === saved.id) {
+          state.activeShelf = saved;
+          state.activeShelfColor = saved.color;
+          syncTopChrome();
+        }
+      },
+      onDeleted: () => {},
+      onClose: closeDialog,
+      emitToast
+    });
+  }
+
+  function openShelfById(shelfId) {
+    if (!shelfId) return;
+    clearPrimaryScope();
+    state.activeShelfId = String(shelfId);
+    state.navSection = 'shelves';
+    savedShelfScrollTop = 0;
+    persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
+    closeMenus();
+    loadBooks({ append: false, resetScroll: true });
+  }
+
+  async function resolveShelfBook(item) {
+    const snap = item.bookSnapshot || {};
+    const fileBase = String(snap.fileName || item.bookPath.split('/').pop() || '')
+      .replace(/\.[^.]+$/, '');
+    const tokens = fileBase.split(/[^\p{L}\p{N}]+/u).filter((tok) => tok.length >= 3);
+    if (tokens.length) {
+      try {
+        const res = await queryLibraryBooks({
+          query: tokens.slice(0, 4).join(' '),
+          limit: 60,
+          offset: 0
+        });
+        const items = Array.isArray(res && res.items) ? res.items : [];
+        const hit = items.find((b) => b && b.path === item.bookPath);
+        if (hit) return hit;
+      } catch (err) { /* fotografia abaixo */ }
+    }
+    return {
+      ...snap,
+      id: Number(snap.id) || 0,
+      path: item.bookPath,
+      title: snap.title || fileBase || 'Livro da estante',
+      shelfMissing: true
+    };
+  }
+
+  async function loadShelfBooks({ resetScroll = false } = {}) {
+    const seq = ++state.querySeq;
+    state.loadingBooks = true;
+    try {
+      const shelf = await getShelf(state.activeShelfId);
+      if (destroyed || seq !== state.querySeq) return;
+      if (!shelf) {
+        clearPrimaryScope();
+        emitToast('Esta estante não existe mais. Mostrando todos os livros.');
+        state.loadingBooks = false;
+        loadBooks({ append: false, resetScroll: true });
+        return;
+      }
+      state.activeShelf = shelf;
+      state.activeShelfColor = shelf.color;
+      state.activeShelfItems = new Map(shelf.items.map((it) => [it.bookPath, it]));
+      const resolved = [];
+      for (let i = 0; i < shelf.items.length; i += 4) {
+        const batch = shelf.items.slice(i, i + 4);
+        const books = await Promise.all(batch.map((it) => resolveShelfBook(it)));
+        resolved.push(...books);
+        if (destroyed || seq !== state.querySeq) return;
+      }
+      let books = resolved;
+      if (state.format !== 'all') {
+        books = books.filter((b) => String(b.format || '').toLowerCase() === state.format);
+      }
+      const q = normalizeText(state.query);
+      if (q) {
+        books = books.filter((b) => normalizeText(
+          `${b.title || ''} ${b.author || ''}`).includes(q));
+      }
+      if (state.shelfSort === 'title') {
+        books = [...books].sort((a, b) => String(a.title || '')
+          .localeCompare(String(b.title || ''), 'pt-BR'));
+      } else if (state.shelfSort === 'progress') {
+        books = [...books].sort((a, b) =>
+          (Number(b.progressPct) || 0) - (Number(a.progressPct) || 0));
+      }
+      state.loadError = '';
+      state.books = books;
+      state.totalBooksMatched = books.length;
+      state.offset = books.length;
+      persistState();
+    } catch (err) {
+      if (destroyed || seq !== state.querySeq) return;
+      appLogger.error('LIBRARY', 'Falha ao abrir estante', err);
+      state.loadError = 'Não foi possível abrir esta estante agora.';
+      emitToast(state.loadError);
+    } finally {
+      if (!destroyed && seq === state.querySeq) {
+        state.loadingBooks = false;
+        renderShelfContent({ preserveScrollTop: resetScroll ? 0 : null });
+        syncTopChrome();
+      }
+    }
+  }
+
   async function loadBooks({ append = false, resetScroll = false, initialLimit = 0 } = {}) {
     if (destroyed) return;
+    if (state.activeShelfId) {
+      if (!append) await loadShelfBooks({ resetScroll });
+      return;
+    }
     if (append && state.loadingBooks) return;
     if (append && state.books.length >= state.totalBooksMatched && state.totalBooksMatched > 0) return;
 
