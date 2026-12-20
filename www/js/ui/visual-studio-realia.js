@@ -31,6 +31,7 @@ import {
   renderEndOfList, captureEvScroll, restoreEvScroll
 } from './evidence-ui.js';
 import { renderUiIcon } from './ui-icons.js';
+import { renderLexicosUbsTab } from './visual-studio-fontes-novas.js';
 import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel, createSentinelTracker } from '../core/auto-load-more.js';
 
 const SCOPE_KEY = 'realia-capitulo';
@@ -65,6 +66,7 @@ export function renderRealiaTab(container, opts = {}) {
     book: Number(opts.initialBook) || Number(cur.book) || 3,
     chapter: Number(opts.initialChapter) || Number(cur.chapter) || 1,
     category: 'todas',
+    area: opts.initialArea === 'verbetes' ? 'verbetes' : 'capitulo',
     data: undefined,
     error: '',
     shown: PAGE_SIZE,
@@ -75,6 +77,7 @@ export function renderRealiaTab(container, opts = {}) {
     photos: new Map()
   };
   let destroyed = false;
+  let verbetesCleanup = null;
   const sentinels = createSentinelTracker();
   let sentinelCleanup = null;
   let loadSeq = 0;
@@ -320,12 +323,23 @@ export function renderRealiaTab(container, opts = {}) {
       ])}`;
   }
 
+  function areaHtml() {
+    return `<div class="ev-row" role="group" aria-label="Área" style="margin-bottom:10px;">
+        <button type="button" class="ev-chip${state.area === 'capitulo' ? ' is-active' : ''}"
+          data-rl-area="capitulo">Por capítulo</button>
+        <button type="button" class="ev-chip${state.area === 'verbetes' ? ' is-active' : ''}"
+          data-rl-area="verbetes">Verbetes de animais, plantas e objetos</button>
+      </div>`;
+  }
+
   function controlsHtml() {
+    if (state.area === 'verbetes') return areaHtml();
     const counts = (state.data && state.data.counts) || {};
     const total = state.data ? state.data.items.length : 0;
     const bookOptions = CANON_BOOKS.map((b) => `
       <option value="${b.id}"${b.id === state.book ? ' selected' : ''}>${esc(b.name)}</option>`).join('');
     return `
+      ${areaHtml()}
       <div class="rl-nav">
         <label class="ev-field" style="flex:1;min-width:170px;"><span>Livro</span>
           <select class="ev-select" data-rl-book="1">${bookOptions}</select></label>
@@ -443,6 +457,12 @@ export function renderRealiaTab(container, opts = {}) {
   }
 
   function bindControls(root) {
+    root.querySelectorAll('[data-rl-area]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const area = btn.getAttribute('data-rl-area');
+        if (area && area !== state.area) { state.area = area; render(); }
+      });
+    });
     const bookSel = root.querySelector('[data-rl-book]');
     const chapInput = root.querySelector('[data-rl-chapter]');
     const go = () => gotoChapter(
@@ -473,7 +493,6 @@ export function renderRealiaTab(container, opts = {}) {
   }
 
   function bindBody(root) {
-    bindCrossLinks(root);
     bindPassagePills(root, (ref) => {
       if (typeof opts.onNavigateVerse === 'function') opts.onNavigateVerse(ref);
     });
@@ -515,27 +534,28 @@ export function renderRealiaTab(container, opts = {}) {
     }));
   }
 
-  // EE-8: atalhos para ferramentas irmãs (sem fundir nada; só
-  // aparece quando a ponte onOpenTab do EE-5 está disponível).
-  function crossLinksHtml() {
-    if (typeof opts.onOpenTab !== 'function') return '';
-    return `<div class="ev-row" style="margin-top:4px;">
-        <span class="ev-muted">Ferramentas irmãs:</span>
-        <button type="button" class="ev-btn ghost small" data-cross-tab="lexicos-ubs">Léxicos da Natureza (UBS)</button>
-      </div>`;
-  }
-  function bindCrossLinks(root) {
-    root.querySelectorAll('[data-cross-tab]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (typeof opts.onOpenTab === 'function') opts.onOpenTab(btn.getAttribute('data-cross-tab'));
-      });
-    });
-  }
-
   function render() {
     sentinels.clearAll();
     if (destroyed) return;
+    if (verbetesCleanup) { verbetesCleanup(); verbetesCleanup = null; }
     const prevScrollTop = captureEvScroll(container);
+    if (state.area === 'verbetes') {
+      container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
+              ${opts.docked ? '' : controlsHtml()}
+        <p class="ev-intro">Verbetes dos dicionários UBS de animais, plantas e objetos: termos hebraicos/gregos, passagens e discussão de identificação.</p>
+        <div data-rl-verbetes="1"></div>
+      </div>`;
+      restoreEvScroll(container, prevScrollTop);
+      if (!opts.docked) bindControls(container);
+      const host = container.querySelector('[data-rl-verbetes]');
+      if (host) {
+        verbetesCleanup = renderLexicosUbsTab(host, {
+          onNavigateVerse: opts.onNavigateVerse
+        }) || null;
+      }
+      if (typeof opts.syncTopControls === 'function') opts.syncTopControls();
+      return;
+    }
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Plantas, animais, minerais e pedras, objetos e vestes e alimentos de <strong>${esc(chapterLabel())}</strong> (${esc(formatReference(state.book, state.chapter))}): verbetes UBS que citam o capítulo, cruzados com o Texto Original.</p>
@@ -543,10 +563,10 @@ export function renderRealiaTab(container, opts = {}) {
           e alimentos de <strong>${esc(chapterLabel())}</strong>
           (${esc(formatReference(state.book, state.chapter))}):
           verbetes UBS que citam o capítulo, cruzados com o Texto Original.
+          Na área Verbetes ficam os dicionários UBS de animais, plantas e objetos.
           Versículo clicável abre na Bíblia pela regra do painel.</p></details>
-      
+
       ${bodyHtml()}
-      ${crossLinksHtml()}
     </div>`;
     restoreEvScroll(container, prevScrollTop);
     if (!opts.docked) bindControls(container);
@@ -556,7 +576,9 @@ export function renderRealiaTab(container, opts = {}) {
 
   if (opts.docked && typeof opts.registerTopControls === 'function') {
     opts.registerTopControls({
-      getLabel: () => `Plantas e animais · ${chapterLabel()}`,
+      getLabel: () => state.area === 'verbetes'
+        ? 'Verbetes · animais, plantas e objetos'
+        : `Plantas e animais · ${chapterLabel()}`,
       hasDot: () => false,
       buildHtml: () => `<section class="vs-card">${controlsHtml()}</section>`,
       bind: (slot) => bindControls(slot),
@@ -567,5 +589,6 @@ export function renderRealiaTab(container, opts = {}) {
   load();
   return () => {
     destroyed = true;
+    if (verbetesCleanup) verbetesCleanup();
     if (sentinelCleanup) sentinelCleanup(); verseLoader.dispose(); sentinels.clearAll(); };
 }

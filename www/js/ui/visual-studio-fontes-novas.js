@@ -219,9 +219,9 @@ function mountBuscaTab(container, opts, cfg) {
   /* ----- resultados ----- */
   function countText() {
     if (state.total != null) {
-      return `${formatIntBr(state.total)} resultado(s)${state.termo.trim() ? ` para “${state.termo.trim()}”` : ''} — mostrando ${formatIntBr(state.items.length)}`;
+      return `${formatIntBr(state.total)} ${state.total === 1 ? 'resultado' : 'resultados'}${state.termo.trim() ? ` para “${state.termo.trim()}”` : ''} — mostrando ${formatIntBr(state.items.length)}`;
     }
-    return `Mostrando ${formatIntBr(state.items.length)} resultado(s)${state.hasMore ? ' — role para carregar mais' : ''}`;
+    return `Mostrando ${formatIntBr(state.items.length)} ${state.items.length === 1 ? 'resultado' : 'resultados'}${state.hasMore ? ' — role para carregar mais' : ''}`;
   }
 
   function cardHtml(item, idx) {
@@ -777,11 +777,11 @@ export function renderLexicosUbsTab(container, opts = {}) {
     titulo: 'Léxicos da Natureza (UBS)',
     cor: '#1e9e3a',
     modos: [
-      { id: 'fauna', label: 'Fauna', placeholder: 'Buscar animal pelo nome em português ou inglês (ex.: camaleão)…', exemplos: ['camaleão', 'ovelha'] },
-      { id: 'flora', label: 'Flora', placeholder: 'Buscar planta pelo nome em português ou inglês (ex.: oliveira)…', exemplos: ['oliveira', 'figueira'] },
+      { id: 'fauna', label: 'Animais', placeholder: 'Buscar animal pelo nome em português ou inglês (ex.: camaleão)…', exemplos: ['camaleão', 'ovelha'] },
+      { id: 'flora', label: 'Plantas', placeholder: 'Buscar planta pelo nome em português ou inglês (ex.: oliveira)…', exemplos: ['oliveira', 'figueira'] },
       { id: 'realia', label: 'Objetos e costumes', placeholder: 'Buscar objeto ou costume (ex.: vinho)…', exemplos: ['vinho', 'altar'] }
     ],
-    introHtml: () => `<div class="fn-muted" style="margin-bottom:9px;">Léxicos temáticos da UBS (fauna, flora e realia): verbetes com os termos hebraicos/gregos, as passagens onde aparecem e a discussão de identificação. O português é o da UBS, não necessariamente a forma da ARC; as referências abrem na Bíblia pela regra do painel.</div>`,
+    introHtml: () => `<div class="fn-muted" style="margin-bottom:9px;">Dicionários temáticos da UBS (animais, plantas e objetos): verbetes com os termos hebraicos/gregos, as passagens onde aparecem e a discussão de identificação. O português é o da UBS, não necessariamente a forma da ARC; as referências abrem na Bíblia pela regra do painel.</div>`,
     creditHtml: () => creditCardHtml(
       'Dados do módulo UBSOpenLicense.ebapp — léxicos temáticos UBS sob CC BY-SA. Português oficial da UBS (não necessariamente a forma da ARC); título em inglês mantido como referência da fonte. As imagens referenciadas pela fonte não entram nesta tela.'),
     buscar: async (colecao, termo, limite, deslocamento) => {

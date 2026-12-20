@@ -148,7 +148,7 @@ import { renderPeopleNetworkTab } from './visual-studio-people-network.js';
 import { renderCatenaNetworkTab } from './visual-studio-catena-network.js';
 import {
   renderMoedasFotosTab, renderEstradasTab,
-  renderChristianPureTab, renderLexicosUbsTab
+  renderChristianPureTab
 } from './visual-studio-fontes-novas.js';
 import { createWordsTab } from './visual-studio-tab-words.js';
 import { createCompareTab } from './visual-studio-tab-compare.js';
@@ -1381,7 +1381,6 @@ function navigateFromPlugin(pos) {
       'moedas-fotos': 'Moedas e Museus — ODbL e museus CC0',
       estradas: 'Estradas e Lugares Antigos — Itiner-e com certeza por segmento e lugares do Pleiades',
       'christian-pure': 'Christian Pure — conjuntos com rótulo de modelo/inferência e licença sempre visíveis',
-      'lexicos-ubs': 'Léxicos da Natureza (UBS) — animais, plantas e objetos com passagens'
     };
     if (staticTitles[activeHubTab]) {
       subtitleEl.textContent = staticTitles[activeHubTab];
@@ -1703,8 +1702,11 @@ function navigateFromPlugin(pos) {
       applyPendingScrollIfAny();
       return;
           },
+      // Léxicos da Natureza unidos a Plantas, Animais e Objetos do
+      // Capítulo (20/12/2026): caminho antigo abre a área Verbetes.
       'lexicos-ubs': () => {
-      activePluginCleanup = renderLexicosUbsTab(bodyEl, {
+      activePluginCleanup = renderRealiaTab(bodyEl, {
+        initialBook, initialChapter, initialVerse, initialArea: 'verbetes',
         onNavigateVerse: navigateFromPlugin,
         ...createPluginTopControlsBridge('lexicos-ubs')
       }) || null;

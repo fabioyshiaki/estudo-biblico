@@ -617,7 +617,6 @@ async function runStartupPreflightOnce(hooks) {
     ['moedas-fotos', 'Estúdio Visual · Moedas e Museus'],
     ['estradas', 'Estúdio Visual · Estradas e Lugares Antigos'],
     ['christian-pure', 'Estúdio Visual · Christian Pure'],
-    ['lexicos-ubs', 'Estúdio Visual · Léxicos da Natureza (UBS)'],
     ['grafo', 'Estúdio Visual · Grafo de Conhecimento'],
     ['concordancia-biblioteca', 'Estúdio Visual · Concordância da Biblioteca'],
     ['sentido-citacao', 'Estúdio Visual · Sentido e Citação'],
