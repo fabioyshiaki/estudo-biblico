@@ -252,7 +252,7 @@ function mountBuscaTab(container, opts, cfg) {
     const mapa = mapaDoItem(item);
     return `<div class="fn-card-btn" style="border-left:4px solid ${cor};">
       <button type="button" data-fn-open="${idx}"
-        style="all:unset;display:flex;flex-direction:column;gap:3px;cursor:pointer;width:100%;">
+        style="all:unset;display:flex;flex-direction:column;gap:3px;cursor:pointer;width:100%;min-height:36px;">
         ${tem(c.categoria) ? `<span class="fn-cat" style="color:${cor};">${esc(c.categoria)}</span>` : ''}
         <strong>${esc(c.titulo || 'Sem título')}</strong>
         ${tem(c.resumo) ? `<span class="fn-muted fn-snippet">${esc(c.resumo)}</span>` : ''}

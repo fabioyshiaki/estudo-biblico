@@ -2266,3 +2266,11 @@ html[data-theme] body #vs-body [data-nave-book-pill] {
   min-height: 36px !important;
   height: auto !important;
 }
+
+/* Lote 6, segunda passada: botão "Ver positivos/negativos" dos 613
+   Mandamentos continuava a 22px (min-height:0 !important do selo v3
+   vencia o estilo inline); pílula contida do padrão é 36px. */
+html[data-theme] body #vs-body button.vs-q-badge[data-p5-pol] {
+  min-height: 36px !important;
+  padding: 6px 12px !important;
+}
