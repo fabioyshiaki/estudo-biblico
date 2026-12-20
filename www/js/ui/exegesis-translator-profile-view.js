@@ -137,11 +137,13 @@ export function mountExegesisTranslatorProfileView({
       <div class="ev-row" style="margin-bottom:8px;">
         ${RECIPES.map((r) => `<button type="button" class="ev-chip${state.strong === r.strong ? ' is-active' : ''}" data-pt-recipe="${esc(r.strong)}">${esc(r.label)}</button>`).join('')}
       </div>
-      <div class="ev-grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));">
+      <div class="ev-grid" style="grid-template-columns:minmax(140px,220px) 1fr;">
         <label class="ev-field"><span>Código Strong</span>
           <input class="ev-input" data-pt-strong="1" value="${esc(state.strong)}"
             placeholder="Ex.: G25 ou H2617" aria-label="Código Strong"></label>
         ${bibleSelectHtml(0)}
+      </div>
+      <div class="ev-grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin-top:8px;">
         ${bibleSelectHtml(1)}
         ${bibleSelectHtml(2)}
       </div>
@@ -230,7 +232,7 @@ export function mountExegesisTranslatorProfileView({
     return `<div class="ev-status" role="status">
       <div class="ev-status-title">Lendo os versículos das ocorrências…</div>
       <div class="ev-bar-track"><div class="ev-bar-fill" style="width:${pct}%;"></div></div>
-      <div class="ev-status-msg">${done} de ${total} capítulo(s) lido(s)${label ? ` — ${esc(label)}` : ''}. Você pode cancelar; nada é alterado nos módulos.</div>
+      <div class="ev-status-msg">${done} de ${total} ${total === 1 ? 'capítulo lido' : 'capítulos lidos'}${label ? ` — ${esc(label)}` : ''}. Você pode cancelar; nada é alterado nos módulos.</div>
     </div>`;
   }
 
@@ -245,12 +247,14 @@ export function mountExegesisTranslatorProfileView({
       const groupId = `pt-${result.path}-${r.label}`;
       return `<div>
         <div class="ev-kv"><span><strong>${esc(r.label)}</strong></span>
-          <span>${r.count} vez(es) · ${pct}%</span></div>
+          <span>${r.count} ${r.count === 1 ? 'vez' : 'vezes'} · ${pct}%</span></div>
         <div class="ev-bar-track"><div class="ev-bar-fill" style="width:${pct}%;"></div></div>
         ${renderCollapsibleGroup({
           id: groupId,
           title: `Exemplos de “${r.label}”`,
-          summary: `${r.examples.length} versículo(s)`,
+          summary: r.count > r.examples.length
+            ? `${r.examples.length} de ${r.count} versículos`
+            : `${r.examples.length} ${r.examples.length === 1 ? 'versículo' : 'versículos'}`,
           bodyHtml: examples,
           open: state.openGroups.has(groupId)
         })}
@@ -264,7 +268,7 @@ export function mountExegesisTranslatorProfileView({
       <div class="ev-kv"><span>Com renderização encontrada</span><span>${result.withRendering}</span></div>
       <div class="ev-kv"><span>Variedade (expressões distintas)</span><span>${result.variety}</span></div>
       <div class="ev-kv"><span>Concordância (mais usada)</span><span>${Math.round(result.concordance * 100)}%</span></div>
-      ${result.missingVerses ? `<p class="ev-muted">${result.missingVerses} ocorrência(s) sem versículo nesta versão (fora da conta).</p>` : ''}
+      ${result.missingVerses ? `<p class="ev-muted">${result.missingVerses} ${result.missingVerses === 1 ? 'ocorrência' : 'ocorrências'} sem versículo nesta versão (fora da conta).</p>` : ''}
       <p class="ev-muted">Método: ${esc(METHOD_LABEL[result.method] || result.method)}.</p>
       ${rows || '<p class="ev-muted">Nenhuma renderização reconhecida nos versículos lidos — isso não quer dizer que a tradução omitiu a palavra; o método pode não ter reconhecido a forma usada.</p>'}
     </article>`;
@@ -308,10 +312,8 @@ export function mountExegesisTranslatorProfileView({
       <p class="ev-muted"><strong>${esc(result.lemma || state.strong)}</strong>
         ${result.translit ? `(${esc(result.translit)})` : ''} ${esc(result.strong)}
         ${result.gloss ? `· “${esc(result.gloss)}”` : ''}
-        · ${result.scopeTotal} ocorrência(s) no escopo${result.truncated ? ' (base consultada até 500)' : ''},
-        amostra de ${result.sampled} espaçada pelo cânon
-        · ocorrências e versículos ·
-        palavra extraída, salvo alinhamento declarado.</p>
+        · ${result.scopeTotal} ${result.scopeTotal === 1 ? 'ocorrência' : 'ocorrências'} no escopo${result.truncated ? ' (base consultada até 500)' : ''},
+        amostra de ${result.sampled} espaçada pelo cânon.</p>
       <p class="ev-note">Concordância literal não é sinônimo de melhor tradução:
         tradução formal tende a repetir a mesma palavra; tradução dinâmica varia
         conforme o contexto. Compare os exemplos antes de concluir.</p>
