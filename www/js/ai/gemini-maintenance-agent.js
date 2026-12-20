@@ -51,7 +51,8 @@ const READONLY_MAP_ACTIONS = new Set([
   'locais_do_livro'
 ]);
 
-const SENSITIVE_KEY_RE = /(api.?key|secret|token|password|passwd|auth|credential)/i;
+const SENSITIVE_KEY_RE = /(api.?key|secret|token|password|passwd|auth|credential|private_?key|client_?secret|refresh)/i;
+const SECRET_STORAGE_KEYS = new Set(['estudo_biblico_gcloud_cfg_v1', 'estudo_biblico_gemini_ai_v1']);
 const GOOGLE_API_KEY_RE = /\bAIza[0-9A-Za-z\-_]{15,}\b/g;
 
 // ============================================================================
@@ -63,6 +64,8 @@ export function redactSensitiveText(raw) {
   text = text.replace(GOOGLE_API_KEY_RE, '[CHAVE_API_OCULTADA]');
   text = text.replace(/("apiKey"\s*:\s*")([^"]+)(")/gi, '$1[OCULTADA]$3');
   text = text.replace(/(key=)([^&\s"']+)/gi, '$1[OCULTADA]');
+  text = text.replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, '[CHAVE_PRIVADA_OCULTADA]');
+  text = text.replace(/("(?:private_key|client_secret|refresh_token)"\s*:\s*")([^"]+)(")/gi, '$1[OCULTADA]$3');
   return text;
 }
 
@@ -470,12 +473,13 @@ export function inspectLogsReadOnly({ level = 'all', version = 'all', maxItems =
 export function inspectLocalStorageReadOnly({ key = '' } = {}) {
   try {
     if (key) {
+      if (SECRET_STORAGE_KEYS.has(key)) return { key, exists: true, value: '[OCULTADO: chave de segredo não é inspecionada]' };
       const raw = window.localStorage.getItem(key);
       if (raw === null) return { key, exists: false };
       try {
         return { key, exists: true, sizeBytes: raw.length, value: sanitizeForReport(JSON.parse(raw)) };
       } catch (err) {
-        return { key, exists: true, sizeBytes: raw.length, value: truncateText(raw, 3000) };
+        return { key, exists: true, sizeBytes: raw.length, value: truncateText(redactSensitiveText(raw), 3000) };
       }
     }
 
