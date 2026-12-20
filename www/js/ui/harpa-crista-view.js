@@ -1,10 +1,16 @@
 /**
  * Harpa Cristã — aplicação do menu principal (pedido do Fabio,
  * 19/12/2026): hinos 1–640 com Letra | Cifras | Ouvir no YouTube (pedido do Fabio, 20/12/2026 às 07:20: terceira opção que pesquisa no YouTube os hinos da Harpa Cristã pelo número selecionado).
- * Criar/tocar música e as partituras foram retirados a pedido do
+ * Criar música e as partituras foram retirados a pedido do
  * Fabio (19/12/2026, partituras às 21:26: "deixar letras e cifras,
  * e limpar rastros") — não reintroduzir sem ele pedir; nenhum
- * arquivo do tablet dele é apagado por isso. A letra vem do módulo `HarpaCrista.ebapp`
+ * arquivo do tablet dele é apagado por isso. Dentro da Letra fica
+ * o player do áudio local do hino (pedido do Fabio em 20/12/2026
+ * às 07:25: "coloque também a opção de tocar um áudio, mas ela vai
+ * aparecer dentro onde está a letra, e pode usar o design do
+ * player do tts"), tocando o arquivo dele na pasta do cartão
+ * indicada por ele, achado pelo número e nome no início do nome
+ * do arquivo; nenhum áudio embutido. A letra vem do módulo `HarpaCrista.ebapp`
  * (arquivos enviados pelo Fabio, para uso dele no aparelho; o
  * conteúdo não vai para o GitHub). Cifras são lidas no tablet do
  * `HARPACRISTA-cifrada.bok.mybible` na pasta books do MySword.
@@ -42,11 +48,13 @@ import {
   HARPA_EBAPP_ID,
   HARPA_CIFRADA_FILE,
   HARPA_CIFRADA_FOLDER,
+  HARPA_AUDIO_FOLDER,
   loadHarpaIndice,
   loadHarpaLetra,
   searchHarpaHinos,
   findHarpaCifrada,
   loadHarpaCifra,
+  findHarpaAudio,
   clearHarpaServiceCaches
 } from '../formats/harpa-service.js';
 import { searchYouTubeBibleVideos } from '../ai/google-cloud-services.js';
@@ -159,6 +167,36 @@ function ensureHarpaStyles() {
     .harpa-yt-meta{color:var(--text-muted);font-size:13px;margin-top:2px}
     .harpa-yt-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
     .harpa-yt-actions a{text-decoration:none}
+    /* Player do áudio local: mesmo desenho do player de voz alta
+       (tts-player-bar.js) — cartão arredondado, caixinha de
+       equalizador, título com selo, barra de progresso com tempos
+       e transporte circular; classes próprias para não depender
+       dos estilos do TTS estarem carregados nesta tela. */
+    @keyframes harpaAudioWave{0%,100%{transform:scaleY(.35)}50%{transform:scaleY(1)}}
+    .harpa-audio{border-radius:20px;border:1px solid var(--border);background:var(--bg-elevated,var(--bg-surface));color:var(--text-main);box-shadow:0 10px 28px rgba(0,0,0,.18);padding:12px 14px 13px;margin-bottom:12px;display:flex;flex-direction:column;gap:9px;user-select:none}
+    .harpa-audio-head{display:flex;align-items:center;gap:9px}
+    .harpa-audio-eq{width:34px;height:34px;border-radius:11px;background:var(--accent-soft);color:var(--accent);display:inline-flex;align-items:center;justify-content:center;gap:2.5px;flex-shrink:0}
+    .harpa-audio-eq i{width:3px;height:14px;border-radius:2px;background:currentColor;transform:scaleY(.38)}
+    .harpa-audio.is-playing .harpa-audio-eq i{animation:harpaAudioWave .9s ease-in-out infinite}
+    .harpa-audio.is-playing .harpa-audio-eq i:nth-child(2){animation-delay:.18s;height:17px}
+    .harpa-audio.is-playing .harpa-audio-eq i:nth-child(3){animation-delay:.34s;height:12px}
+    .harpa-audio-info{flex:1;min-width:0}
+    .harpa-audio-title-line{display:flex;align-items:center;gap:6px;min-width:0}
+    .harpa-audio-title{font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .harpa-audio-badge{padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;background:var(--accent-soft);color:var(--accent);flex-shrink:0}
+    .harpa-audio-sub{font-size:12px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+    .harpa-audio-msg{font-size:14px;line-height:1.55;color:var(--text-muted)}
+    .harpa-audio-scrub{-webkit-appearance:none;appearance:none;width:100%;height:5px;border-radius:999px;background:rgba(127,127,127,.22);outline:none;cursor:pointer;margin:4px 0 2px}
+    .harpa-audio-scrub::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:14px;height:14px;border-radius:50%;background:var(--accent);border:2px solid var(--bg-elevated,#fff);box-shadow:0 1px 4px rgba(0,0,0,.32);cursor:pointer}
+    .harpa-audio-times{display:flex;justify-content:space-between;font-size:12px;font-variant-numeric:tabular-nums;color:var(--text-muted)}
+    .harpa-audio-transport{display:flex;align-items:center;justify-content:space-between;gap:6px}
+    .harpa-audio-center{display:inline-flex;align-items:center;justify-content:center;gap:8px}
+    .harpa-audio-icon{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border:0;border-radius:50%;background:transparent;color:var(--text-main);cursor:pointer}
+    .harpa-audio-icon:active:not(:disabled){transform:scale(.92)}
+    .harpa-audio-icon:disabled{opacity:.32;cursor:default}
+    .harpa-audio-play{display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;border:0;border-radius:50%;background:var(--accent);color:var(--accent-text,#fff);box-shadow:0 6px 16px rgba(0,0,0,.22);cursor:pointer;flex-shrink:0}
+    .harpa-audio-play:active{transform:scale(.93)}
+    .harpa-audio-speed{min-width:48px;height:36px;padding:0 10px;border-radius:999px;border:1px solid var(--border);background:var(--bg-app);color:var(--text-main);font-family:inherit;font-size:13px;font-weight:800;font-variant-numeric:tabular-nums;cursor:pointer}
     .harpa-end{text-align:center;color:var(--text-muted);font-size:13px;padding:14px 0 4px}
   `;
   document.head.appendChild(st);
@@ -203,6 +241,18 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
   let shown = 0;
   let observer = null;
   let searchDebounce = null;
+  // Áudio local tocando na Letra: trocar de hino/aba ou fechar a
+  // Harpa para o som (o elemento sai da tela no redesenho, mas sem
+  // pausar ele continuaria tocando fora da tela).
+  let harpaAudioEl = null;
+
+  function stopHarpaAudio() {
+    if (!harpaAudioEl) return;
+    try { harpaAudioEl.pause(); } catch (err) { /* já parado */ }
+    harpaAudioEl.removeAttribute('src');
+    try { harpaAudioEl.load(); } catch (err) { /* sem fonte */ }
+    harpaAudioEl = null;
+  }
 
   function syncTopbar() {
     const hymn = indice
@@ -487,6 +537,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
   }
 
   async function renderHymn() {
+    stopHarpaAudio();
     const mySeq = ++seq;
     try {
       await ensureIndice();
@@ -517,6 +568,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
       if (destroyed || mySeq !== seq) return;
       const blocos = Array.isArray(data && data.blocos) ? data.blocos : [];
       tabBody.innerHTML = `
+        <div id="harpa-audio-host"></div>
         <section class="harpa-card harpa-letra">
           ${blocos.map((b) => b.tipo === 'coro'
             ? `<div class="coro"><div class="coro-label">Coro</div>${b.linhas.map((l) => `<div>${esc(l)}</div>`).join('')}</div>`
@@ -524,11 +576,195 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
               ? `<div class="assinatura">${b.linhas.map((l) => esc(l)).join(' ')}</div>`
               : `<div class="estrofe">${b.linhas.map((l) => `<div>${esc(l)}</div>`).join('')}</div>`).join('')}
         </section>`;
+      // Player do áudio local dentro da Letra (Fabio, 20/12/2026),
+      // acima do texto; procurar o arquivo não trava a letra.
+      mountHarpaAudioPlayer(tabBody.querySelector('#harpa-audio-host'), hymn, mySeq);
     } catch (err) {
       if (!destroyed && mySeq === seq) showError(err, renderHymn);
     }
   }
 
+
+  /* Player do áudio local do hino, dentro da Letra (Fabio,
+   * 20/12/2026 às 07:25), com o desenho do player de voz alta:
+   * equalizador, título com selo, progresso com tempos, velocidade,
+   * voltar/avançar 10 segundos, tocar/pausar e hino anterior/
+   * próximo. O arquivo é o dele, na pasta do cartão indicada por
+   * ele, achado pelo número e nome no início do nome do arquivo;
+   * nada embutido. Pasta ou arquivo ausente: aviso claro em pt-BR
+   * com botão de procurar de novo, sem quebrar a Letra. */
+  async function mountHarpaAudioPlayer(host, hymn, mySeq, force = false) {
+    if (!host) return;
+    const headHtml = (sub) => `
+      <div class="harpa-audio-head">
+        <div class="harpa-audio-eq" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="harpa-audio-info">
+          <div class="harpa-audio-title-line">
+            <span class="harpa-audio-title">${hymn.n}. ${esc(hymn.titulo)}</span>
+            <span class="harpa-audio-badge">Áudio do aparelho</span>
+          </div>
+          <div class="harpa-audio-sub">${esc(sub)}</div>
+        </div>
+      </div>`;
+    host.innerHTML = `<section class="harpa-audio" aria-label="Áudio do hino">
+      ${headHtml('Procurando o áudio deste hino no cartão…')}</section>`;
+    const found = await findHarpaAudio(hymn.n, hymn.titulo, { force })
+      .catch(() => ({ path: '', name: '', total: 0, reason: 'pasta' }));
+    if (destroyed || mySeq !== seq || !host.isConnected) return;
+    if (!found.path) {
+      const msg = found.reason === 'pasta' || !found.total
+        ? `Não achei a pasta de áudios no aparelho (${HARPA_AUDIO_FOLDER}). `
+          + 'Confira se o cartão está no tablet e se a pasta continua nesse caminho; a letra abre normalmente sem o áudio.'
+        : `A pasta de áudios foi encontrada (${found.total} ${found.total === 1 ? 'arquivo' : 'arquivos'}), `
+          + `mas nenhum arquivo começa com o número ${hymn.n} e o nome deste hino. A letra abre normalmente sem o áudio.`;
+      host.innerHTML = `<section class="harpa-audio" aria-label="Áudio do hino">
+        ${headHtml('Áudio não encontrado')}
+        <p class="harpa-audio-msg">${esc(msg)}</p>
+        <div><button type="button" class="harpa-btn" data-harpa-audio-retry="1">Procurar de novo</button></div>
+      </section>`;
+      host.querySelector('[data-harpa-audio-retry]')?.addEventListener('click', () => {
+        mountHarpaAudioPlayer(host, hymn, mySeq, true);
+      });
+      return;
+    }
+    const cap = window.Capacitor
+      || (window.parent && window.parent !== window ? window.parent.Capacitor : null);
+    const src = cap && typeof cap.convertFileSrc === 'function'
+      ? cap.convertFileSrc(found.path)
+      : '';
+    if (!src) {
+      host.innerHTML = `<section class="harpa-audio" aria-label="Áudio do hino">
+        ${headHtml(found.name)}
+        <p class="harpa-audio-msg">O arquivo foi encontrado (${esc(found.name)}), mas tocar o áudio só funciona no aplicativo no tablet.</p>
+      </section>`;
+      return;
+    }
+    const IC = {
+      play: '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l11.1-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14z"></path></svg>',
+      pause: '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4.5" height="16" rx="1.4"></rect><rect x="13.5" y="4" width="4.5" height="16" rx="1.4"></rect></svg>',
+      prev: '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14" rx="1"></rect><path d="M19 6.2v11.6a1 1 0 0 1-1.56.83L8.8 12.83a1 1 0 0 1 0-1.66l8.64-5.8A1 1 0 0 1 19 6.2z"></path></svg>',
+      next: '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="17.5" y="5" width="2.5" height="14" rx="1"></rect><path d="M5 6.2v11.6a1 1 0 0 0 1.56.83l8.64-5.8a1 1 0 0 0 0-1.66l-8.64-5.8A1 1 0 0 0 5 6.2z"></path></svg>',
+      rew: '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5"></path><text x="12" y="15.3" text-anchor="middle" fill="currentColor" stroke="none" font-size="7.6" font-weight="800" font-family="system-ui,sans-serif">10</text></svg>',
+      fwd: '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"></path><path d="M21 3v5h-5"></path><text x="12" y="15.3" text-anchor="middle" fill="currentColor" stroke="none" font-size="7.6" font-weight="800" font-family="system-ui,sans-serif">10</text></svg>'
+    };
+    host.innerHTML = `<section class="harpa-audio" aria-label="Áudio do hino">
+      ${headHtml(found.name)}
+      <div>
+        <input type="range" class="harpa-audio-scrub" min="0" max="1000" step="1" value="0"
+          aria-label="Progresso do áudio">
+        <div class="harpa-audio-times"><span data-harpa-audio-cur>00:00</span><span data-harpa-audio-tot>00:00</span></div>
+      </div>
+      <div class="harpa-audio-transport">
+        <button type="button" class="harpa-audio-speed" data-harpa-audio-speed="1"
+          title="Alterar velocidade" aria-label="Alterar velocidade">1x</button>
+        <div class="harpa-audio-center">
+          <button type="button" class="harpa-audio-icon" data-harpa-audio-prev="1"
+            title="Hino anterior" aria-label="Hino anterior" ${hymn.n <= 1 ? 'disabled' : ''}>${IC.prev}</button>
+          <button type="button" class="harpa-audio-icon" data-harpa-audio-rew="1"
+            title="Voltar 10 segundos" aria-label="Voltar 10 segundos">${IC.rew}</button>
+          <button type="button" class="harpa-audio-play" data-harpa-audio-toggle="1"
+            title="Tocar" aria-label="Tocar">${IC.play}</button>
+          <button type="button" class="harpa-audio-icon" data-harpa-audio-fwd="1"
+            title="Avançar 10 segundos" aria-label="Avançar 10 segundos">${IC.fwd}</button>
+          <button type="button" class="harpa-audio-icon" data-harpa-audio-next="1"
+            title="Próximo hino" aria-label="Próximo hino" ${hymn.n >= 640 ? 'disabled' : ''}>${IC.next}</button>
+        </div>
+        <span style="min-width:48px" aria-hidden="true"></span>
+      </div>
+      <p class="harpa-audio-msg" data-harpa-audio-error hidden></p>
+    </section>`;
+    const card = host.querySelector('.harpa-audio');
+    const scrub = host.querySelector('.harpa-audio-scrub');
+    const curEl = host.querySelector('[data-harpa-audio-cur]');
+    const totEl = host.querySelector('[data-harpa-audio-tot]');
+    const toggleBtn = host.querySelector('[data-harpa-audio-toggle]');
+    const speedBtn = host.querySelector('[data-harpa-audio-speed]');
+    const errorEl = host.querySelector('[data-harpa-audio-error]');
+    const audio = new Audio(src);
+    audio.preload = 'metadata';
+    harpaAudioEl = audio;
+    const clock = (s) => {
+      const t = Math.max(0, Math.round(Number(s) || 0));
+      return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+    };
+    let scrubbing = false;
+    const paintProgress = () => {
+      const dur = Number(audio.duration) || 0;
+      const pct = dur > 0 ? Math.min(100, (audio.currentTime / dur) * 100) : 0;
+      if (!scrubbing) scrub.value = String(Math.round(pct * 10));
+      scrub.style.background = `linear-gradient(to right, var(--accent) ${pct.toFixed(1)}%, rgba(127,127,127,.22) ${pct.toFixed(1)}%)`;
+      curEl.textContent = clock(audio.currentTime);
+      totEl.textContent = clock(dur);
+    };
+    const paintToggle = () => {
+      const playing = !audio.paused && !audio.ended;
+      toggleBtn.innerHTML = playing ? IC.pause : IC.play;
+      toggleBtn.title = playing ? 'Pausar' : 'Tocar';
+      toggleBtn.setAttribute('aria-label', toggleBtn.title);
+      card.classList.toggle('is-playing', playing);
+    };
+    audio.addEventListener('loadedmetadata', paintProgress);
+    audio.addEventListener('timeupdate', paintProgress);
+    audio.addEventListener('play', paintToggle);
+    audio.addEventListener('pause', paintToggle);
+    audio.addEventListener('ended', () => { paintToggle(); paintProgress(); });
+    audio.addEventListener('error', () => {
+      errorEl.hidden = false;
+      errorEl.textContent = `Não foi possível tocar este arquivo (${found.name}). `
+        + 'Ele pode estar danificado ou num formato que o tablet não toca; a letra continua disponível.';
+      paintToggle();
+    });
+    toggleBtn.addEventListener('click', () => {
+      if (audio.paused || audio.ended) {
+        if (audio.ended) audio.currentTime = 0;
+        errorEl.hidden = true;
+        audio.play().catch(() => {
+          errorEl.hidden = false;
+          errorEl.textContent = 'Não foi possível começar a tocar este arquivo. Toque de novo; se continuar, confira o cartão.';
+        });
+      } else {
+        audio.pause();
+      }
+    });
+    host.querySelector('[data-harpa-audio-rew]')?.addEventListener('click', () => {
+      audio.currentTime = Math.max(0, audio.currentTime - 10);
+      paintProgress();
+    });
+    host.querySelector('[data-harpa-audio-fwd]')?.addEventListener('click', () => {
+      const dur = Number(audio.duration) || 0;
+      audio.currentTime = dur > 0
+        ? Math.min(dur, audio.currentTime + 10)
+        : audio.currentTime + 10;
+      paintProgress();
+    });
+    host.querySelector('[data-harpa-audio-prev]')?.addEventListener('click', () => openHymn(hymn.n - 1));
+    host.querySelector('[data-harpa-audio-next]')?.addEventListener('click', () => openHymn(hymn.n + 1));
+    const speeds = [0.75, 1, 1.25, 1.5];
+    let speedIdx = 1;
+    speedBtn.addEventListener('click', () => {
+      speedIdx = (speedIdx + 1) % speeds.length;
+      audio.playbackRate = speeds[speedIdx];
+      speedBtn.textContent = `${String(speeds[speedIdx]).replace('.', ',')}x`;
+    });
+    scrub.addEventListener('input', () => {
+      scrubbing = true;
+      const dur = Number(audio.duration) || 0;
+      const ratio = Number(scrub.value) / 1000;
+      curEl.textContent = clock(dur * ratio);
+      scrub.style.background = `linear-gradient(to right, var(--accent) ${(ratio * 100).toFixed(1)}%, rgba(127,127,127,.22) ${(ratio * 100).toFixed(1)}%)`;
+    });
+    const commitScrub = () => {
+      if (!scrubbing) return;
+      scrubbing = false;
+      const dur = Number(audio.duration) || 0;
+      if (dur > 0) audio.currentTime = dur * (Number(scrub.value) / 1000);
+      paintProgress();
+    };
+    scrub.addEventListener('change', commitScrub);
+    scrub.addEventListener('pointerup', commitScrub);
+    paintProgress();
+    paintToggle();
+  }
 
   /* Terceira opção (Fabio, 20/12/2026): pesquisa no YouTube os
    * hinos da Harpa Cristã pelo número selecionado, com o título
@@ -753,6 +989,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
 
   activeClose = () => {
     destroyed = true;
+    stopHarpaAudio();
     closeMenu(false);
     document.removeEventListener('keydown', onHarpaKeydown, true);
     persistState();

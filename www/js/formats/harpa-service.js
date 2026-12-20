@@ -17,6 +17,12 @@
  *    `resolveDictionaryImageUrl` (media-cache.js), com variantes do
  *    nome/número e blob binário, base64 ou hex. Ausente, a tela diz
  *    onde colocar — nunca inventa cifra.
+ * 3. Áudio local (pedido do Fabio em 20/12/2026 às 07:25): um
+ *    arquivo por hino na pasta do cartão indicada por ele
+ *    (`HARPA_AUDIO_FOLDER`), nome começando pelo número e pelo nome
+ *    do hino. Só leitura, tocado do próprio arquivo — nenhum áudio
+ *    é copiado nem embutido no aplicativo. Pasta/arquivo ausente
+ *    degrada só o player, com aviso em pt-BR; a Letra abre igual.
  */
 
 import { loadEbAppJson, ebappMissingMessage } from './ebapp.js';
@@ -26,6 +32,10 @@ import { formatMySwordDictionaryData } from './mysword-dictionary.js';
 export const HARPA_EBAPP_ID = 'harpa-crista';
 export const HARPA_CIFRADA_FILE = 'HARPACRISTA-cifrada.bok.mybible';
 export const HARPA_CIFRADA_FOLDER = '/storage/emulated/0/mysword/books/';
+// Pasta dos áudios dos 640 hinos no cartão do Fabio (caminho que
+// ele passou em 20/12/2026); cada arquivo começa com o número e o
+// nome do hino.
+export const HARPA_AUDIO_FOLDER = '/storage/3F08-9662/gospel/audio/640 hinos Harpa Cristã local';
 
 let indiceCache = null;
 let buscaCache = null;
@@ -55,6 +65,7 @@ export function clearHarpaServiceCaches() {
   letraCache.clear();
   cifradaDiagCache = null;
   cifradaDiagAt = 0;
+  audioListCache = null;
 }
 
 export function harpaMissingMessage() {
@@ -803,5 +814,70 @@ export async function loadHarpaCifra(numero, titulo = '') {
   return { html: '', modulePath: path, error: registerError, diag };
 }
 
+/* ------------------------------------------------------------------ */
+/* Áudio local do hino (pasta do cartão indicada pelo Fabio)           */
+/* ------------------------------------------------------------------ */
+
+// Listagem da pasta guardada na sessão: trocar de hino não relista
+// os 640 arquivos; "Procurar de novo" força relistar (cartão
+// recolocado, arquivo novo).
+let audioListCache = null;
+
+function normalizeAudioName(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+async function listHarpaAudioFiles(force = false) {
+  if (!force && audioListCache) return audioListCache;
+  const res = await nativeBridge.listDirectory(HARPA_AUDIO_FOLDER, 'audio');
+  const files = (Array.isArray(res && res.files) ? res.files : [])
+    .filter((f) => f && f.name && f.path)
+    .map((f) => ({ name: String(f.name), path: String(f.path) }));
+  audioListCache = files;
+  return files;
+}
+
+/**
+ * Acha o áudio do hino na pasta do cartão: o nome do arquivo começa
+ * com o número e o nome do hino (Fabio, 20/12/2026). Casa primeiro
+ * pelo número no início do nome (com ou sem zeros à esquerda,
+ * separador qualquer) e, havendo mais de um, prefere o que também
+ * traz o título; sem número casando, tenta pelo título. Nunca
+ * lança: devolve { path, name, total } ou { path: '', reason,
+ * total } com reason 'pasta' (pasta inacessível/ausente) ou
+ * 'arquivo' (pasta lida, hino sem arquivo nela).
+ */
+export async function findHarpaAudio(numero, titulo, { force = false } = {}) {
+  const n = Number(numero) || 0;
+  let files;
+  try {
+    files = await listHarpaAudioFiles(force);
+  } catch (err) {
+    audioListCache = null;
+    return { path: '', name: '', total: 0, reason: 'pasta' };
+  }
+  const tituloNorm = normalizeAudioName(titulo);
+  const byNumber = files.filter((f) => {
+    const m = f.name.match(/^\s*0*(\d{1,3})(?=[\s._\-–—)]|$)/);
+    return m && Number(m[1]) === n;
+  });
+  let chosen = null;
+  if (byNumber.length === 1) {
+    chosen = byNumber[0];
+  } else if (byNumber.length > 1) {
+    chosen = byNumber.find((f) => tituloNorm
+      && normalizeAudioName(f.name).includes(tituloNorm))
+      || byNumber.slice().sort((a, b) => a.name.length - b.name.length)[0];
+  } else if (tituloNorm) {
+    chosen = files.find((f) => normalizeAudioName(f.name).includes(tituloNorm)) || null;
+  }
+  if (!chosen) return { path: '', name: '', total: files.length, reason: 'arquivo' };
+  return { path: chosen.path, name: chosen.name, total: files.length, reason: '' };
+}
 
 // FIM harpa-service.js
