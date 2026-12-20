@@ -826,8 +826,9 @@ export function createMapDrawersView(host) {
     renderVerseStrip();
     renderDrawer();
     renderLayersPopover();
+    const mapAtSchedule = host.leafletMap;
     window.requestAnimationFrame(() => {
-      if (host.leafletMap) host.leafletMap.invalidateSize();
+      if (mapAtSchedule && host.leafletMap === mapAtSchedule) mapAtSchedule.invalidateSize();
     });
   }
 

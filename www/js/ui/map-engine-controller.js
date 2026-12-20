@@ -477,7 +477,8 @@ export function createMapEngineController(host) {
       const overlayOpts = {
         maxZoom: cfg.maxZoom || 18,
         zIndex: 210,
-        opacity: 0.92
+        opacity: 0.92,
+        attribution: cfg.overlayAttribution || cfg.attribution || ''
       };
       if (Number.isFinite(cfg.maxNativeZoom)) overlayOpts.maxNativeZoom = cfg.maxNativeZoom;
       if (cfg.subdomains) overlayOpts.subdomains = cfg.subdomains;

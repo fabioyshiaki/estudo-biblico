@@ -978,12 +978,18 @@ export function initAppTabsManager({ onExitApp = null } = {}) {
   try {
     const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
     if (capApp && typeof capApp.addListener === 'function') {
-      backListenerHandle = capApp.addListener('backButton', () => {
+      // addListener retorna Promise<PluginListenerHandle> (Capacitor v6).
+      const listenerPromise = capApp.addListener('backButton', () => {
         const handled = handleAndroidBackNavigation();
         if (!handled && typeof capApp.minimizeApp === 'function') {
           capApp.minimizeApp();
         }
       });
+      if (listenerPromise && typeof listenerPromise.then === 'function') {
+        listenerPromise.then((handle) => { backListenerHandle = handle; }).catch(() => {});
+      } else {
+        backListenerHandle = listenerPromise;
+      }
     }
   } catch (err) {
     // Fallback web
