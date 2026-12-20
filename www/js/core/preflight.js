@@ -565,6 +565,7 @@ async function runStartupPreflightOnce(hooks) {
   nav('Biblioteca', () => hooks.openWorkspace('library'));
   for (const [tab, label] of [
     ['macula', 'Estudo · Texto Original'],
+    ['contexto-palavra', 'Estudo · Contexto da Palavra'],
     ['fontes-originais', 'Estudo · Fontes Originais'],
     ['renderizacoes', 'Estudo · Renderizações'],
     ['frase-discurso', 'Estudo · Frase e Discurso'],

@@ -229,6 +229,7 @@ export function createMaculaPanelSections(host) {
           <div class="mac-btn-row">
           ${tok.strong && typeof host.onLookupDictionary === 'function' ? `<button type="button" class="mac-btn mac-btn--primary" data-mac-dict="${escapeHtml(tok.strong)}" data-mac-dict-hint="strong">Dicionário</button>` : ''}
           ${firstLn && typeof host.onLookupDictionary === 'function' ? `<button type="button" class="mac-btn" data-mac-dict="${escapeHtml(firstLn)}" data-mac-dict-hint="louw">Louw-Nida (${escapeHtml(firstLn)})</button>` : ''}
+          ${typeof host.onOpenResource === 'function' ? '<button type="button" class="mac-btn" data-mac-open-resource="contexto-palavra">Contexto da Palavra</button>' : ''}
           ${tok.testament === 'NT' && tok.lemma ? '<button type="button" class="mac-btn" id="mac-btn-synonyms">Sinônimos</button>' : ''}
           ${(tok.senseId || tok.lnCode || tok.strong) ? '<button type="button" class="mac-btn" id="mac-btn-occ">Buscar ocorrências</button>' : ''}
           ${tok.lemma && typeof host.onOpenConstructions === 'function' ? '<button type="button" class="mac-btn" id="mac-btn-constructions">Construções</button>' : ''}
@@ -845,9 +846,88 @@ export function createMaculaPanelSections(host) {
     `;
   }
 
+
+  // Contexto da Palavra: resumo do que a base já carrega no pacote
+  // do versículo e a ficha enxuta não mostra, com atalho para a
+  // aplicação dona de cada análise (sem duplicar tela nem dado).
+  function buildContextoHtml(mode) {
+    const tokens = (host.bundle && host.bundle.tokens) || [];
+    const tok = tokens[host.selectedTokenIdx] || tokens[0] || null;
+    if (!tok) return '<div class="mac-card">Nenhuma palavra selecionada neste versículo.</div>';
+    const ribbon = buildTokensRibbonHtml(tokens, { colorParticipants: mode === 'contexto-relacoes' });
+    const head = `<div class="mac-card-head"><span class="mac-card-title" style="font-size:18px;">${escapeHtml(tok.surface)}</span><span style="font-size:11.5px;color:var(--text-muted);font-weight:700;">${escapeHtml(tok.lemma || '')}${tok.strong ? ` · ${escapeHtml(tok.strong)}` : ''}</span></div>`;
+    const kv = (items) => {
+      const rows = items.filter((x) => String(x.v || '').trim());
+      return rows.length
+        ? `<div class="mac-kv-grid">${rows.map((x) => `<div class="mac-kv"><span class="mac-kv-k">${escapeHtml(x.k)}</span><span class="mac-kv-v">${escapeHtml(x.v)}</span></div>`).join('')}</div>`
+        : '<div style="color:var(--text-muted);">A base não traz este dado para a palavra selecionada.</div>';
+    };
+    const linkBtn = (resId, label) => (typeof host.onOpenResource === 'function'
+      ? `<button type="button" class="mac-btn" data-mac-open-resource="${resId}">${label}</button>` : '');
+
+    if (mode === 'contexto-sentido') {
+      const frame = (tok.frameEntries || []).map((fe) => fe.rolePt).filter(Boolean).join(' · ');
+      return `${ribbon}<section class="mac-card">${head}${kv([
+        { k: 'Sentido neste contexto', v: tok.senseLabelPt },
+        { k: tok.testament === 'NT' ? 'Domínio Louw-Nida' : 'Domínio SDBH', v: [tok.domainPt, tok.lnCode].filter(Boolean).join(' → ') },
+        { k: 'Domínio central', v: tok.coreDomain },
+        { k: 'Domínio contextual', v: tok.contextualDomain },
+        { k: 'Quadro semântico', v: frame },
+        { k: 'Tipo de adjunto', v: tok.adjunctPt },
+        { k: 'Grupo de sinônimos', v: tok.synonymGroup },
+        { k: 'Código do sentido', v: tok.senseId },
+        { k: 'Forma normalizada', v: tok.normalized && tok.normalized !== tok.surface ? tok.normalized : '' }
+      ])}<div class="mac-btn-row">${linkBtn('macula', 'Ver no Texto Original')}</div></section>`;
+    }
+
+    if (mode === 'contexto-relacoes') {
+      const parts = (host.bundle.participants || []).map((x) => x.displayName).filter(Boolean);
+      const frames = (host.bundle.frameRelations || [])
+        .map((rel) => `${rel.predicateSurface}${rel.predicateGlossDisplay || rel.predicateGlossEn ? ` “${rel.predicateGlossDisplay || rel.predicateGlossEn}”` : ''}: ${(rel.arguments || []).map((a) => a.rolePt).filter(Boolean).join(', ')}`);
+      const speakers = (host.bundle.speakers || [])
+        .map((x) => x.speakerLabelPrimary || x.speakerLabelPt).filter(Boolean);
+      const conds = (host.bundle.conditionals || []).length;
+      const tree = host.bundle.syntaxTree;
+      return `${ribbon}<section class="mac-card">${head}${kv([
+        { k: 'Referente / sujeito', v: (tok.resolvedRefs || []).map((r) => r.displayName).filter(Boolean).join(' · ') },
+        { k: 'Participantes do versículo', v: parts.join(' · ') },
+        { k: 'Papéis semânticos', v: frames.join(' | ') },
+        { k: 'Quem fala', v: speakers.join(' · ') },
+        { k: 'Orações condicionais', v: conds ? `${conds} neste versículo` : '' },
+        { k: 'Estrutura da frase', v: tree ? `${tree.clauseCount || 0} oração(ões), profundidade ${tree.clauseDepth || 0}` : '' },
+        { k: 'Profundidade da citação', v: tok.quoteDepth ? String(tok.quoteDepth) : '' }
+      ])}<div class="mac-btn-row">${linkBtn('frase-discurso', 'Abrir Frase e Discurso')}</div></section>`;
+    }
+
+    if (mode === 'contexto-uso') {
+      return `${ribbon}<section class="mac-card">${head}${kv([
+        { k: 'Sentido consultado', v: tok.senseLabelPt },
+        { k: 'Grupo de sinônimos', v: tok.synonymGroup },
+        { k: 'Código do sentido', v: tok.senseId }
+      ])}<div class="mac-btn-row">
+        ${tok.testament === 'NT' && tok.lemma ? '<button type="button" class="mac-btn" id="mac-btn-synonyms">Sinônimos</button>' : ''}
+        ${(tok.senseId || tok.lnCode || tok.strong) ? '<button type="button" class="mac-btn mac-btn--primary" id="mac-btn-occ">Buscar ocorrências</button>' : ''}
+      </div></section>${buildInterlinearTabHtml('ocorrencias', { part: 'extras' })}`;
+    }
+
+    const diff = host.bundle.editionDiff;
+    return `${ribbon}<section class="mac-card">${head}${kv([
+      { k: 'Edição do texto', v: host.isNT ? (diff ? `SBLGNT × Nestle 1904: ${diff.diffKindPt || 'diferença registrada'}` : 'SBLGNT e Nestle 1904 concordam neste versículo') : 'WLC (hebraico)' }
+    ])}<div class="mac-btn-row">
+      ${linkBtn('macula', 'Texto Original')}
+      ${linkBtn('frase-discurso', 'Frase e Discurso')}
+      ${linkBtn('variantes-versoes', 'Variantes e Versões')}
+      ${linkBtn('fontes-originais', 'Fontes Originais')}
+      ${linkBtn('renderizacoes', 'Renderizações PT')}
+      ${tok.lemma && typeof host.onOpenConstructions === 'function' ? '<button type="button" class="mac-btn" id="mac-btn-constructions">Construções</button>' : ''}
+      ${(tok.strong || tok.lemma) && typeof host.onOpenWordBiography === 'function' ? '<button type="button" class="mac-btn" id="mac-btn-word-biography">Biografia da palavra</button>' : ''}
+    </div></section>`;
+  }
+
   function buildClearFunctionHtml({ omitRibbonAndCard = false } = {}) {
     const sf = host.currentSubFunction();
     const mode = sf && sf.sources[0] ? (sf.sources[0].clearMode || '') : '';
+    if (mode.startsWith('contexto-')) return buildContextoHtml(mode);
     if (mode === 'significado') return buildInterlinearTabHtml('significado', omitRibbonAndCard ? { part: 'extras' } : {});
     if (mode === 'ocorrencias') return buildInterlinearTabHtml('ocorrencias', omitRibbonAndCard ? { part: 'extras' } : {});
     if (mode === 'arvore') return buildSyntaxTabHtml();

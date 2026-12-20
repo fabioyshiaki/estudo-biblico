@@ -769,6 +769,8 @@ export function openMaculaVersePanel({
       avail['ubs-dicionario'] = true;
       avail.buscar = true;
       avail['pesquisa-bdb'] = Boolean(findExternalDbById('openscriptures_hebrew_lexicon'));
+    } else if (activeFunction === 'contexto') {
+      for (const sf of MAC_HIERARCHY.contexto) avail[sf.id] = hasClear;
     } else if (activeFunction === 'fontes-originais') {
       // Só aparece a fonte instalada para este livro.
       for (const sf of MAC_HIERARCHY['fontes-originais']) {
@@ -1222,6 +1224,7 @@ export function openMaculaVersePanel({
       || activeFunction === 'fontes-originais'
       || activeFunction === 'renderizacoes'
       || activeFunction === 'palavra'
+      || activeFunction === 'contexto'
       || activeFunction === 'variantes';
     const refTitle = isExternalActive ? extCtrl.getActiveRefLabel() : formatReference(b, c, v);
 

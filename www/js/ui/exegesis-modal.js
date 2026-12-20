@@ -83,7 +83,7 @@ function openDictionaryResource(detail = {}) {
 const EXEGESIS_LOCAL_MEM_KEY = 'estudo_biblico_exegesis_mem_v3';
 const LOCAL_SIMPLE_NOTES_KEY = 'estudo_biblico_exegesis_simple_notes_v1';
 const VALID_RESOURCES = new Set([
-  'macula', 'fontes-originais', 'renderizacoes',
+  'macula', 'contexto-palavra', 'fontes-originais', 'renderizacoes',
   'frase-discurso', 'construcoes-gramaticais', 'conectivos', 'sintaxe-pontuacao', 'variantes-impacto', 'historia-leitura', 'leitor-manuscrito', 'biografia-palavra', 'perguntas-traducao',
   'variantes-versoes', 'referencias', 'notes', 'study', 'lousa-caneta', 'mural-visual', 'raizes-jogos', 'tempos-aspecto', 'at-lxx-nt', 'perfil-traducao', 'dossie-passagem'
 ]);
@@ -93,6 +93,7 @@ const VALID_RESOURCES = new Set([
 // estado de versículo/palavra, dado nenhum duplicado).
 const MAC_APP_BY_RESOURCE = {
   macula: 'palavra',
+  'contexto-palavra': 'contexto',
   'fontes-originais': 'fontes-originais',
   renderizacoes: 'renderizacoes',
   'frase-discurso': 'frase',
@@ -119,6 +120,7 @@ const SHORT_BOOK_ABBR = [
 // 'custom' = texto fixo em customHint.
 const RESOURCE_TABS = Object.freeze([
   { id: 'macula', label: 'Texto Original', usesPassageBox: true, hintKind: 'ref' },
+  { id: 'contexto-palavra', label: 'Contexto da Palavra', usesPassageBox: true, hintKind: 'ref' },
   { id: 'fontes-originais', label: 'Fontes Originais', usesPassageBox: true, hintKind: 'ref' },
   { id: 'renderizacoes', label: 'Renderizações', usesPassageBox: true, hintKind: 'ref' },
   { id: 'frase-discurso', label: 'Frase e Discurso', usesPassageBox: true, hintKind: 'ref' },
@@ -660,7 +662,7 @@ export function openExegesisModal({
     // aplicações agrupadas (Recentes, Texto e língua, Análise, Escrita),
     // com busca pelo nome. Nenhuma aplicação some; a caixa do topo é a mesma.
     const GROUPS = [
-      ['Texto e língua', ['macula', 'fontes-originais', 'renderizacoes', 'biografia-palavra', 'construcoes-gramaticais', 'frase-discurso', 'conectivos', 'sintaxe-pontuacao', 'tempos-aspecto', 'raizes-jogos']],
+      ['Texto e língua', ['macula', 'contexto-palavra', 'fontes-originais', 'renderizacoes', 'biografia-palavra', 'construcoes-gramaticais', 'frase-discurso', 'conectivos', 'sintaxe-pontuacao', 'tempos-aspecto', 'raizes-jogos']],
       ['Análise', ['variantes-versoes', 'variantes-impacto', 'leitor-manuscrito', 'historia-leitura', 'at-lxx-nt', 'perguntas-traducao', 'perfil-traducao', 'dossie-passagem', 'referencias']],
       ['Escrita', ['notes', 'study', 'lousa-caneta', 'mural-visual']]
     ];

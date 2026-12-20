@@ -13,6 +13,7 @@ import { FONTES_NOVAS_SECTIONS, FONTES_NOVAS_SOURCES } from './fontes-novas-sect
 
 export const MAC_APPS = [
   { id: 'palavra', label: 'Texto Original — Palavra', shortLabel: 'Texto Original' },
+  { id: 'contexto', label: 'Contexto da Palavra', shortLabel: 'Contexto da Palavra' },
   { id: 'fontes-originais', label: 'Fontes Originais', shortLabel: 'Fontes Originais' },
   { id: 'renderizacoes', label: 'Renderizações', shortLabel: 'Renderizações' },
   { id: 'frase', label: 'Frase e Discurso', shortLabel: 'Frase e Discurso' },
@@ -43,6 +44,25 @@ export const MAC_HIERARCHY = {
     ] },
     { id: 'pesquisa-bdb', label: 'Pesquisa BDB e Strong', sources: [
       { sourceId: 'openscriptures_hebrew_lexicon', subTab: 'search' }
+    ] }
+  ],
+  // Contexto da Palavra (19/12/2026, pedido do Fabio): o que
+  // ficou fora da ficha enxuta do Texto Original — sentido neste
+  // contexto, relações/papéis no versículo, uso/ocorrências e
+  // continuar estudando. Resumo e atalhos sobre o mesmo pacote do
+  // versículo, sem duplicar Frase e Discurso nem Variantes.
+  contexto: [
+    { id: 'contexto-sentido', label: 'Sentido neste contexto', sources: [
+      { sourceId: 'clear_bible', clearMode: 'contexto-sentido' }
+    ] },
+    { id: 'contexto-relacoes', label: 'Relações no versículo', sources: [
+      { sourceId: 'clear_bible', clearMode: 'contexto-relacoes' }
+    ] },
+    { id: 'contexto-uso', label: 'Uso da palavra', sources: [
+      { sourceId: 'clear_bible', clearMode: 'contexto-uso' }
+    ] },
+    { id: 'contexto-continuar', label: 'Continuar estudando', sources: [
+      { sourceId: 'clear_bible', clearMode: 'contexto-continuar' }
     ] }
   ],
   // Fontes Originais: uma seção por fonte interlinear no original,
