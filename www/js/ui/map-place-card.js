@@ -598,6 +598,13 @@ async function hydrateOpenBiblePhotoCards(stripEl, obPhotos, placeName, seq) {
       const src = imgEl.getAttribute('data-resolved-src') || endpoints.fullUrl || endpoints.thumbUrl;
       openPhotoLightbox(photo, placeName, src);
     });
+    // Auditoria acessibilidade 20/12/2026: foto só abria no clique.
+    imgEl?.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        imgEl.click();
+      }
+    });
 
     saveBtn?.addEventListener('click', async () => {
       if (saveBtn.disabled || !endpoints.fullUrl) return;
@@ -1001,7 +1008,8 @@ export function renderLocationInfoCard(cardEl, {
             return `
               <div class="mpc-ob-photo-card" data-mpc-ob-idx="${idx}">
                 <img
-                  class="mpc-ob-photo-thumb"
+                  class="mpc-ob-photo-thumb" role="button" tabindex="0"
+                  aria-label="Ampliar foto: ${escapeHtml(capPt || place.name)}"
                   src="${escapeHtml(ep.thumbUrl || ep.fullUrl)}"
                   alt="${escapeHtml(capPt || place.name)}"
                   loading="lazy" decoding="async"

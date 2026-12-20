@@ -519,7 +519,7 @@ export function createToolsFileExplorer({
                   : `<span style="font-size:${extFontSize};font-weight:800;color:var(--accent);">${getExtBadgeLabel(e)}</span><span class="tfm-card-ext-pill">${getExtBadgeLabel(e)}</span>`);
 
             return `
-              <div class="tfm-card${isCover ? ' tfm-card--cover' : ''}${isSel ? ' is-selected' : ''}" data-tfm-item-pane="${paneId}" data-tfm-item-path="${escapeHtml(e.path)}">
+              <div class="tfm-card${isCover ? ' tfm-card--cover' : ''}${isSel ? ' is-selected' : ''}" data-tfm-item-pane="${paneId}" data-tfm-item-path="${escapeHtml(e.path)}" role="button" tabindex="0" aria-label="${escapeHtml((e.isDirectory ? 'Abrir pasta ' : isDoc ? 'Abrir ' : 'Selecionar ') + titleText)}">
                 <div class="tfm-card-cover${e.isDirectory ? ' tfm-card-cover--dir' : ''}" ${isDoc ? `data-tfm-prev-path="${escapeHtml(e.path)}"` : ''}>
                   ${coverBody}
                   <div class="tfm-card-check-wrap">
@@ -562,7 +562,7 @@ export function createToolsFileExplorer({
                 : getExtBadgeLabel(e));
 
           return `
-            <div class="tfm-row${isSel ? ' is-selected' : ''}" data-tfm-item-pane="${paneId}" data-tfm-item-path="${escapeHtml(e.path)}">
+            <div class="tfm-row${isSel ? ' is-selected' : ''}" data-tfm-item-pane="${paneId}" data-tfm-item-path="${escapeHtml(e.path)}" role="button" tabindex="0" aria-label="${escapeHtml((e.isDirectory ? 'Abrir pasta ' : isDoc ? 'Abrir ' : 'Selecionar ') + titleText)}">
               <button type="button" class="tfm-row-check" data-tfm-check-pane="${paneId}" data-tfm-check-path="${escapeHtml(e.path)}" aria-label="Selecionar">${isSel ? '&#10003;' : ''}</button>
               <div class="tfm-row-thumb${e.isDirectory ? ' tfm-row-thumb--dir' : ''}" ${isDoc ? `data-tfm-prev-path="${escapeHtml(e.path)}"` : ''}>
                 ${thumbBody}
@@ -1382,6 +1382,14 @@ export function createToolsFileExplorer({
 
   function onHostKeyDown(ev) {
     if (destroyed) return;
+    // Auditoria acessibilidade 20/12/2026: cartão/linha de arquivo era
+    // div só de clique; Enter/Espaço no item focado faz o mesmo clique.
+    if ((ev.key === 'Enter' || ev.key === ' ') && ev.target && ev.target.matches
+        && ev.target.matches('[data-tfm-item-pane]')) {
+      ev.preventDefault();
+      ev.target.click();
+      return;
+    }
     if (ev.key === 'Enter' && ev.target && ev.target.id === 'tfm-dlg-input') {
       ev.preventDefault();
       submitInlineDialog();
