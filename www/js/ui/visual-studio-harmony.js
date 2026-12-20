@@ -37,7 +37,7 @@ function ensureHarmonyStyles() {
       padding: 8px 8px;
       background: var(--bg-app, #f7f5f0);
       color: var(--text-muted, #626d7a);
-      font-size: 11px;
+      font-size:12px;
       text-transform: uppercase;
       border-bottom: 1px solid var(--border, rgba(0, 0, 0, 0.1));
       text-align: left;
@@ -49,12 +49,13 @@ function ensureHarmonyStyles() {
     }
     .vs-harm-ref {
       display: inline-block;
-      padding: 3px 7px;
-      border-radius: 6px;
+      padding: 6px 12px;
+      min-height: 36px;
+      border-radius: 999px;
       border: 1px solid rgba(37, 97, 160, 0.3);
       background: var(--bg-app, #f7f5f0);
       color: var(--accent, #2561a0);
-      font-size: 11.5px;
+      font-size:12px;
       font-weight: 800;
       cursor: pointer;
       white-space: nowrap;
@@ -62,9 +63,9 @@ function ensureHarmonyStyles() {
     .vs-harm-empty { color: var(--text-muted, #94a3b8); opacity: 0.45; font-size: 12px; }
     .vs-harm-tag {
       display: inline-block;
-      padding: 1px 6px;
+      padding: 3px 9px;
       border-radius: 999px;
-      font-size: 10px;
+      font-size:12px;
       font-weight: 700;
       color: #ffffff;
       margin-top: 3px;
@@ -94,7 +95,7 @@ function buildParallelsFlowSvgHtml(events, selectedIdx) {
     return '<div style="padding:18px;text-align:center;font-size:12.5px;color:var(--text-muted);">Nenhum evento neste filtro.</div>';
   }
 
-  const ROW_H = 26;
+  const ROW_H = 36;
   const TOP_PAD = 34;
   const H = TOP_PAD + events.length * ROW_H + 18;
   const W = 680;
@@ -120,12 +121,12 @@ function buildParallelsFlowSvgHtml(events, selectedIdx) {
     const startGuideX = isShared ? CONVERGE_X : LANE_X[presentKeys[0]];
     nodesHtml.push(`
       <g data-harm-sel="${idx}" style="cursor:pointer;">
-        ${isSel ? `<rect x="12" y="${y - 11}" width="${W - 24}" height="22" rx="6" fill="var(--accent,#2561a0)" fill-opacity="0.12"></rect>` : ''}
+        ${isSel ? `<rect x="12" y="${y - 15}" width="${W - 24}" height="30" rx="6" fill="var(--accent,#2561a0)" fill-opacity="0.12"></rect>` : ''}
         <line x1="${startGuideX}" y1="${y}" x2="${LABEL_X - 8}" y2="${y}" stroke="currentColor" stroke-opacity="${isSel ? '0.35' : '0.12'}" stroke-dasharray="2 2"></line>
         ${isShared
           ? `<circle cx="${CONVERGE_X}" cy="${y}" r="${isSel ? 7 : 5.2}" fill="${getCoverageType(ev).color}" stroke="var(--bg-surface,#fff)" stroke-width="2"></circle>`
           : `<circle cx="${LANE_X[presentKeys[0]]}" cy="${y}" r="${isSel ? 6.5 : 4.5}" fill="${GOSPEL_META.find((g) => g.key === presentKeys[0]).color}" stroke="var(--bg-surface,#fff)" stroke-width="1.8"></circle>`}
-        <text x="${LABEL_X}" y="${y + 4}" font-size="11.2" font-weight="${isSel ? '900' : '600'}" fill="${isSel ? 'var(--accent,#2561a0)' : 'currentColor'}">
+        <text x="${LABEL_X}" y="${y + 4}" font-size="12" font-weight="${isSel ? '900' : '600'}" fill="${isSel ? 'var(--accent,#2561a0)' : 'currentColor'}">
           ${escapeHtml(ev.title.length > 52 ? `${ev.title.slice(0, 50)}…` : ev.title)}
         </text>
       </g>
@@ -149,15 +150,15 @@ function buildParallelsFlowSvgHtml(events, selectedIdx) {
     <div class="vs-harm-flow-stage">
       <svg class="vs-svg-texto-legivel" viewBox="0 0 ${W} ${H}" style="width:100%;min-width:560px;height:auto;display:block;user-select:none;" role="img" aria-label="Visualizador de Paralelos dos Evangelhos">
         ${GOSPEL_META.map((g) => `
-          <text x="${LANE_X[g.key]}" y="16" text-anchor="middle" font-size="11" font-weight="900" fill="${g.color}">${g.abbr}</text>
+          <text x="${LANE_X[g.key]}" y="16" text-anchor="middle" font-size="12" font-weight="900" fill="${g.color}">${g.abbr}</text>
           <line x1="${LANE_X[g.key]}" y1="22" x2="${LANE_X[g.key]}" y2="${H - 10}" stroke="${g.color}" stroke-opacity="0.12" stroke-width="1"></line>
         `).join('')}
-        <text x="${LABEL_X}" y="16" font-size="11" font-weight="800" fill="var(--text-muted,#64748b)">PERÍCOPE / EVENTO (toque para abrir referências)</text>
+        <text x="${LABEL_X}" y="16" font-size="12" font-weight="800" fill="var(--text-muted,#64748b)">PERÍCOPE / EVENTO (toque para abrir referências)</text>
         ${curvesHtml}
         ${nodesHtml.join('')}
       </svg>
     </div>
-    <div style="font-size:11.5px;color:var(--text-muted);margin-top:4px;">
+    <div style="font-size:12px;color:var(--text-muted);margin-top:4px;">
       Pontos centrais = eventos compartilhados (convergência); desvios laterais = ramificações exclusivas de cada Evangelho.
     </div>
   `;
@@ -196,10 +197,9 @@ function renderHarmonyTabInner(containerEl, {
     return `
       <section class="vs-card">
         <div class="vs-card-head">
-          <span class="vs-card-title">Harmonia Sinótica &amp; Paralelos</span>
           <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn${listMode === 'detailed' ? ' is-active' : ''}" data-harm-list="detailed" style="padding:3px 9px;font-size:11.2px;">Detalhada (${HARMONY_EVENTS.length})</button>
-            <button type="button" class="vs-chip-btn${listMode === 'essential' ? ' is-active' : ''}" data-harm-list="essential" style="padding:3px 9px;font-size:11.2px;">Essencial (${coreCount})</button>
+            <button type="button" class="vs-chip-btn${listMode === 'detailed' ? ' is-active' : ''}" data-harm-list="detailed">Detalhada (${HARMONY_EVENTS.length})</button>
+            <button type="button" class="vs-chip-btn${listMode === 'essential' ? ' is-active' : ''}" data-harm-list="essential">Essencial (${coreCount})</button>
           </div>
         </div>
 
@@ -212,16 +212,16 @@ function renderHarmonyTabInner(containerEl, {
 
         <div class="vs-seg-row" style="justify-content:space-between;">
           <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn${activeCoverage === 'all' ? ' is-active' : ''}" data-harm-cov="all" style="padding:3px 9px;font-size:11.5px;">Todos</button>
-            <button type="button" class="vs-chip-btn${activeCoverage === 'all4' ? ' is-active' : ''}" data-harm-cov="all4" style="padding:3px 9px;font-size:11.5px;">4 Evangelhos</button>
-            <button type="button" class="vs-chip-btn${activeCoverage === 'synoptic' ? ' is-active' : ''}" data-harm-cov="synoptic" style="padding:3px 9px;font-size:11.5px;">Sinóticos</button>
-            <button type="button" class="vs-chip-btn${activeCoverage === 'unique' ? ' is-active' : ''}" data-harm-cov="unique" style="padding:3px 9px;font-size:11.5px;">Exclusivos</button>
+            <button type="button" class="vs-chip-btn${activeCoverage === 'all' ? ' is-active' : ''}" data-harm-cov="all">Todos</button>
+            <button type="button" class="vs-chip-btn${activeCoverage === 'all4' ? ' is-active' : ''}" data-harm-cov="all4">4 Evangelhos</button>
+            <button type="button" class="vs-chip-btn${activeCoverage === 'synoptic' ? ' is-active' : ''}" data-harm-cov="synoptic">Sinóticos</button>
+            <button type="button" class="vs-chip-btn${activeCoverage === 'unique' ? ' is-active' : ''}" data-harm-cov="unique">Exclusivos</button>
           </div>
           <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn${viewMode === 'flow' ? ' is-active' : ''}" data-harm-view="flow" style="padding:4px 9px;font-size:11.5px;">Fluxo Visual</button>
-            <button type="button" class="vs-chip-btn${viewMode === 'table' ? ' is-active' : ''}" data-harm-view="table" style="padding:4px 9px;font-size:11.5px;">Tabela</button>
-            ${hasActiveFilters() ? '<button type="button" class="vs-chip-btn" id="vs-harm-clear-flt" style="padding:4px 9px;font-size:11.5px;">Limpar</button>' : ''}
-            ${onOpenTab ? '<button type="button" class="vs-chip-btn" data-harm-ot="1" style="padding:4px 9px;font-size:12px;">Ver Harmonia do AT</button>' : ''}
+            <button type="button" class="vs-chip-btn${viewMode === 'flow' ? ' is-active' : ''}" data-harm-view="flow">Fluxo Visual</button>
+            <button type="button" class="vs-chip-btn${viewMode === 'table' ? ' is-active' : ''}" data-harm-view="table">Tabela</button>
+            ${hasActiveFilters() ? '<button type="button" class="vs-chip-btn" id="vs-harm-clear-flt">Limpar</button>' : ''}
+            ${onOpenTab ? '<button type="button" class="vs-chip-btn" data-harm-ot="1">Ver Harmonia do AT</button>' : ''}
           </div>
         </div>
       </section>
@@ -295,7 +295,7 @@ function renderHarmonyTabInner(containerEl, {
       getLabel: () => {
         const viewLbl = viewMode === 'table' ? 'Tabela' : 'Fluxo';
         if (searchQuery.trim()) return `Busca: "${searchQuery.trim()}" • ${viewLbl}`;
-        const covLabels = { all4: '4 Ev.', synoptic: 'Sinóticos', unique: 'Exclusivos' };
+        const covLabels = { all4: '4 Evangelhos', synoptic: 'Sinóticos', unique: 'Exclusivos' };
         const parts = [];
         if (activePeriod !== 'all') {
           const pObj = HARMONY_PERIODS.find((p) => p.id === activePeriod);
@@ -365,7 +365,7 @@ function renderHarmonyTabInner(containerEl, {
 
       <section class="vs-card">
         <div class="vs-card-head">
-          <span class="vs-card-title">${viewMode === 'flow' ? 'Fluxo Paralelo dos Evangelhos' : 'Matriz Comparativa'} (${filtered.length} evento(s))</span>
+          <span class="vs-card-title">${viewMode === 'flow' ? 'Fluxo Paralelo dos Evangelhos' : 'Matriz Comparativa'} (${filtered.length} ${filtered.length === 1 ? 'evento' : 'eventos'})</span>
           ${docked && hasActiveFilters() ? '<button type="button" class="vs-chip-btn" id="vs-harm-clear-inline">Limpar filtro</button>' : ''}
         </div>
         ${viewMode === 'flow'
