@@ -103,7 +103,7 @@ export function ensureVisualArcsStyles() {
       color: var(--text-main);
     }
     .vs-arc-rank-sub {
-      font-size: 11px;
+      font-size:12px;
       font-weight: 600;
       color: var(--text-muted);
     }
@@ -153,13 +153,13 @@ export function ensureVisualArcsStyles() {
     }
     .vs-arc-test-tag {
       font-style: normal;
-      font-size: 10px;
+      font-size:12px;
       font-weight: 800;
       color: var(--text-muted);
       margin-left: 4px;
     }
     .vs-arc-bar-val {
-      font-size: 11.4px;
+      font-size:12px;
       font-weight: 700;
       color: var(--text-muted);
       white-space: nowrap;
@@ -258,7 +258,7 @@ export function ensureVisualArcsStyles() {
       cursor: pointer;
     }
     .vs-arc-ch-btn small {
-      font-size: 9.5px;
+      font-size:12px;
       font-weight: 700;
       opacity: 0.72;
       line-height: 1.1;
@@ -284,7 +284,7 @@ export function buildArcsSummaryCardsHtml(data) {
       <div class="vs-kpi-card">
         <span class="vs-kpi-label">Conexões Totais</span>
         <span class="vs-kpi-value">${formatIntBr(data.totalLinks)}</span>
-        <span class="vs-kpi-sub">exibindo top ${formatIntBr((data.arcs || []).length)}</span>
+        <span class="vs-kpi-sub">exibindo as ${formatIntBr((data.arcs || []).length)} mais fortes</span>
       </div>
       <div class="vs-kpi-card">
         <span class="vs-kpi-label">Ponte AT &harr; NT</span>
@@ -315,11 +315,11 @@ export function buildTopConnectionsListHtml(topConnections = []) {
       ${list.map((c) => `
         <div class="vs-arc-conn-row">
           <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn" data-arc-jump="${c.fromBook}:${c.fromChapter}:${c.fromVerse}" style="padding:3px 9px;font-size:11.5px;">${escapeHtml(c.fromRef)}</button>
+            <button type="button" class="vs-chip-btn" data-arc-jump="${c.fromBook}:${c.fromChapter}:${c.fromVerse}">${escapeHtml(c.fromRef)}</button>
             <span style="font-weight:800;color:var(--text-muted);">&harr;</span>
-            <button type="button" class="vs-chip-btn is-active" data-arc-jump="${c.toBook}:${c.toChapter}:${c.toVerse}" style="padding:3px 9px;font-size:11.5px;">${escapeHtml(c.toRef)}</button>
+            <button type="button" class="vs-chip-btn is-active" data-arc-jump="${c.toBook}:${c.toChapter}:${c.toVerse}">${escapeHtml(c.toRef)}</button>
           </div>
-          <span style="font-size:11px;font-weight:700;color:var(--text-muted);">peso ${formatIntBr(c.weight)}</span>
+          <span style="font-size:12px;font-weight:700;color:var(--text-muted);">peso ${formatIntBr(c.weight)}</span>
         </div>
       `).join('')}
     </div>
@@ -445,7 +445,7 @@ export function renderArcsTab(containerEl, {
     const vSel = document.getElementById('vs-arc-src-v');
     if (vSel) {
       vSel.innerHTML = srcVerseOptions
-        .map((n) => `<option value="${n}" ${n === srcVerse ? 'selected' : ''}>Vers. ${n}</option>`)
+        .map((n) => `<option value="${n}" ${n === srcVerse ? 'selected' : ''}>Versículo ${n}</option>`)
         .join('');
     }
   }
@@ -459,8 +459,8 @@ export function renderArcsTab(containerEl, {
     const maxCh = CANON_CHAPTER_COUNTS[curBook] || 1;
 
     const types = isSrc
-      ? [['all', 'Bíblia'], ['group', 'Coleção'], ['book', 'Livro'], ['chapter', 'Cap.'], ['verse', 'Vers.']]
-      : [['all', 'Bíblia'], ['group', 'Coleção'], ['book', 'Livro'], ['chapter', 'Cap.']];
+      ? [['all', 'Bíblia'], ['group', 'Coleção'], ['book', 'Livro'], ['chapter', 'Capítulo'], ['verse', 'Versículo']]
+      : [['all', 'Bíblia'], ['group', 'Coleção'], ['book', 'Livro'], ['chapter', 'Capítulo']];
 
     let inputs = '';
     if (curType === 'group') {
@@ -468,10 +468,10 @@ export function renderArcsTab(containerEl, {
     } else if (curType === 'book' || curType === 'chapter' || curType === 'verse') {
       const bookOpts = Array.from({ length: 66 }, (_, i) => `<option value="${i + 1}" ${i + 1 === curBook ? 'selected' : ''}>${escapeHtml(getBookName(i + 1))}</option>`).join('');
       const chOpts = (curType === 'chapter' || curType === 'verse')
-        ? `<select class="vs-select vs-select--compact" id="vs-arc-${side}-ch">${Array.from({ length: maxCh }, (_, i) => `<option value="${i + 1}" ${i + 1 === curCh ? 'selected' : ''}>Cap. ${i + 1}</option>`).join('')}</select>`
+        ? `<select class="vs-select vs-select--compact" id="vs-arc-${side}-ch">${Array.from({ length: maxCh }, (_, i) => `<option value="${i + 1}" ${i + 1 === curCh ? 'selected' : ''}>Capítulo ${i + 1}</option>`).join('')}</select>`
         : '';
       const vSelect = curType === 'verse'
-        ? `<select class="vs-select vs-select--compact" id="vs-arc-src-v" aria-label="Versículo">${srcVerseOptions.map((n) => `<option value="${n}" ${n === srcVerse ? 'selected' : ''}>Vers. ${n}</option>`).join('')}</select>`
+        ? `<select class="vs-select vs-select--compact" id="vs-arc-src-v" aria-label="Versículo">${srcVerseOptions.map((n) => `<option value="${n}" ${n === srcVerse ? 'selected' : ''}>Versículo ${n}</option>`).join('')}</select>`
         : '';
 
       if (curType === 'verse') {
@@ -488,9 +488,9 @@ export function renderArcsTab(containerEl, {
 
     return `
       <div class="vs-arc-side-box ${isSrc ? 'vs-arc-side-box--src' : 'vs-arc-side-box--tgt'}">
-        <strong style="font-size:11.8px;text-transform:uppercase;color:${isSrc ? '#2563eb' : '#0d9488'};">${isSrc ? 'Origem (De)' : 'Destino (Para)'}</strong>
+        <strong style="font-size:12px;text-transform:uppercase;color:${isSrc ? '#2563eb' : '#0d9488'};">${isSrc ? 'Origem (De)' : 'Destino (Para)'}</strong>
         <div class="vs-seg-row">
-          ${types.map(([id, lbl]) => `<button type="button" class="vs-chip-btn${curType === id ? ' is-active' : ''}" data-arc-stype="${side}:${id}" style="padding:3px 8px;font-size:11px;">${lbl}</button>`).join('')}
+          ${types.map(([id, lbl]) => `<button type="button" class="vs-chip-btn${curType === id ? ' is-active' : ''}" data-arc-stype="${side}:${id}">${lbl}</button>`).join('')}
         </div>
         ${inputs}
       </div>
@@ -504,9 +504,9 @@ export function renderArcsTab(containerEl, {
           <span class="vs-card-title">Escopo Bilateral</span>
           <div class="vs-seg-row">
             <select class="vs-select vs-select--compact" id="vs-arc-limit" style="max-width:120px;">
-              <option value="150" ${maxArcs === 150 ? 'selected' : ''}>150 ref.</option>
-              <option value="300" ${maxArcs === 300 ? 'selected' : ''}>300 ref.</option>
-              <option value="500" ${maxArcs === 500 ? 'selected' : ''}>500 ref.</option>
+              <option value="150" ${maxArcs === 150 ? 'selected' : ''}>150 referências</option>
+              <option value="300" ${maxArcs === 300 ? 'selected' : ''}>300 referências</option>
+              <option value="500" ${maxArcs === 500 ? 'selected' : ''}>500 referências</option>
             </select>
             <button type="button" class="vs-chip-btn is-active" id="vs-arc-run">Mapear</button>
           </div>
@@ -681,7 +681,7 @@ export function renderArcsTab(containerEl, {
       ${running ? `
         <section class="vs-progress-box">
           <div style="font-weight:700;">Mapeando referências cruzadas...</div>
-          <div style="font-size:12px;color:var(--text-muted);">${progress.done} de ${progress.total} livro(s) (${progress.percent}%)</div>
+          <div style="font-size:12px;color:var(--text-muted);">${progress.done} de ${progress.total} ${progress.total === 1 ? 'livro' : 'livros'} (${progress.percent}%)</div>
           <div class="vs-progress-track"><div class="vs-progress-fill" style="width:${Math.max(4, progress.percent)}%;"></div></div>
           <button type="button" class="vs-chip-btn" id="vs-arc-cancel">Cancelar</button>
         </section>
@@ -696,14 +696,14 @@ export function renderArcsTab(containerEl, {
           ${docked ? `
             <div class="vs-card-head">
               <span class="vs-card-title">${escapeHtml(chartTitles[chartMode] || chartTitles.ranking)}</span>
-              <span style="font-size:11.5px;color:var(--text-muted);">top ${maxArcs} referências</span>
+              <span style="font-size:12px;color:var(--text-muted);">as ${maxArcs} referências mais fortes</span>
             </div>
           ` : `
             <div class="vs-card-head">
               <div class="vs-seg-row">
-                <button type="button" class="vs-chip-btn${chartMode === 'ranking' ? ' is-active' : ''}" data-arc-chart="ranking" style="padding:4px 9px;font-size:11.5px;">Ranking</button>
-                <button type="button" class="vs-chip-btn${chartMode === 'compare' ? ' is-active' : ''}" data-arc-chart="compare" style="padding:4px 9px;font-size:11.5px;">Comparar</button>
-                <button type="button" class="vs-chip-btn${chartMode === 'chapters' ? ' is-active' : ''}" data-arc-chart="chapters" style="padding:4px 9px;font-size:11.5px;">Capítulos</button>
+                <button type="button" class="vs-chip-btn${chartMode === 'ranking' ? ' is-active' : ''}" data-arc-chart="ranking">Ranking</button>
+                <button type="button" class="vs-chip-btn${chartMode === 'compare' ? ' is-active' : ''}" data-arc-chart="compare">Comparar</button>
+                <button type="button" class="vs-chip-btn${chartMode === 'chapters' ? ' is-active' : ''}" data-arc-chart="chapters">Capítulos</button>
               </div>
             </div>
           `}
@@ -713,7 +713,7 @@ export function renderArcsTab(containerEl, {
           <section class="vs-card">
             <div class="vs-card-head">
               <span class="vs-card-title">Conexões Mais Fortes</span>
-              <span style="font-size:11.5px;color:var(--text-muted);">toque para abrir na Bíblia</span>
+              <span style="font-size:12px;color:var(--text-muted);">toque para abrir na Bíblia</span>
             </div>
             ${buildTopConnectionsListHtml(data.topConnections)}
           </section>

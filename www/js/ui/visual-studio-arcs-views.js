@@ -96,7 +96,7 @@ export function buildArcsRankingHtml(data, { focusBook = 0 } = {}) {
 
       <div class="vs-arc-rank-box">
         <div class="vs-arc-rank-head">
-          <span>Livros Mais Conectados (Top ${rankedBooks.length})</span>
+          <span>Livros Mais Conectados (${rankedBooks.length} mais conectados de ${bookCounts.size})</span>
           <span class="vs-arc-rank-sub">toque para ver capítulos</span>
         </div>
         <div class="vs-arc-rank-scroll">
@@ -124,11 +124,11 @@ export function buildArcsRankingHtml(data, { focusBook = 0 } = {}) {
       <div class="vs-arc-rank-box" style="margin-top:10px;">
         <div class="vs-arc-rank-head">
           <span>Capítulos com Maior Concentração de Referências</span>
-          <span class="vs-arc-rank-sub">toque para abrir na Bíblia</span>
+          <span class="vs-arc-rank-sub">${topChapters.length} capítulos com mais referências · toque para abrir na Bíblia</span>
         </div>
         <div class="vs-arc-chap-chips">
           ${topChapters.map((c) => `
-            <button type="button" class="vs-chip-btn" data-arc-jump="${c.book}:${c.chapter}:1" style="padding:5px 10px;font-size:12px;">
+            <button type="button" class="vs-chip-btn" data-arc-jump="${c.book}:${c.chapter}:1">
               <strong>${escapeHtml(getBookShortAbbr(c.book))} ${c.chapter}</strong>
               <span style="opacity:0.75;margin-left:4px;">(${c.count})</span>
             </button>
@@ -197,19 +197,19 @@ export function buildRefsCompareHtml(data, { bookA = 45, bookB = 48 } = {}) {
   return `
     <div class="vs-ref-compare-top">
       <div class="vs-seg-row" style="margin-bottom:8px;">
-        <span style="font-size:11.5px;font-weight:700;color:var(--text-muted);margin-right:4px;">Comparações rápidas:</span>
+        <span style="font-size:12px;font-weight:700;color:var(--text-muted);margin-right:4px;">Comparações rápidas:</span>
         ${presets.map(([pa, pb, lbl]) => `
-          <button type="button" class="vs-chip-btn${bA === pa && bB === pb ? ' is-active' : ''}" data-ref-cmp-preset="${pa}:${pb}" style="padding:3px 9px;font-size:11.2px;">${escapeHtml(lbl)}</button>
+          <button type="button" class="vs-chip-btn${bA === pa && bB === pb ? ' is-active' : ''}" data-ref-cmp-preset="${pa}:${pb}">${escapeHtml(lbl)}</button>
         `).join('')}
       </div>
 
       <div class="vs-arc-sides-grid">
         <div class="vs-arc-side-box vs-arc-side-box--src">
-          <strong style="font-size:11.5px;text-transform:uppercase;color:#2563eb;">Livro A</strong>
+          <strong style="font-size:12px;text-transform:uppercase;color:#2563eb;">Livro A</strong>
           <select class="vs-select" id="vs-ref-cmp-a">${bookOptionsHtml(bA)}</select>
         </div>
         <div class="vs-arc-side-box vs-arc-side-box--tgt">
-          <strong style="font-size:11.5px;text-transform:uppercase;color:#0d9488;">Livro B</strong>
+          <strong style="font-size:12px;text-transform:uppercase;color:#0d9488;">Livro B</strong>
           <select class="vs-select" id="vs-ref-cmp-b">${bookOptionsHtml(bB)}</select>
         </div>
       </div>
@@ -219,28 +219,28 @@ export function buildRefsCompareHtml(data, { bookA = 45, bookB = 48 } = {}) {
       <div class="vs-arc-rank-box">
         <div class="vs-arc-rank-head">
           <span>Ligações Diretas (${escapeHtml(getBookShortAbbr(bA))} &harr; ${escapeHtml(getBookShortAbbr(bB))})</span>
-          <span class="vs-arc-rank-sub">${directLinks.length} encontrada(s)</span>
+          <span class="vs-arc-rank-sub">${directLinks.length > 40 ? `mostrando 40 de ${directLinks.length}` : directLinks.length} ${directLinks.length === 1 ? 'encontrada' : 'encontradas'}</span>
         </div>
         ${directLinks.length ? `
           <div class="vs-arc-conn-list" style="max-height:290px;">
             ${directLinks.slice(0, 40).map((c) => `
               <div class="vs-arc-conn-row">
                 <div class="vs-seg-row">
-                  <button type="button" class="vs-chip-btn" data-arc-jump="${c.fromBook}:${c.fromChapter}:${c.fromVerse || 1}" style="padding:3px 8px;font-size:11.5px;">${escapeHtml(formatArcShort(c.fromBook, c.fromChapter, c.fromVerse))}</button>
+                  <button type="button" class="vs-chip-btn" data-arc-jump="${c.fromBook}:${c.fromChapter}:${c.fromVerse || 1}">${escapeHtml(formatArcShort(c.fromBook, c.fromChapter, c.fromVerse))}</button>
                   <span style="font-weight:800;color:var(--text-muted);">&harr;</span>
-                  <button type="button" class="vs-chip-btn is-active" data-arc-jump="${c.toBook}:${c.toChapter}:${c.toVerse || 1}" style="padding:3px 8px;font-size:11.5px;">${escapeHtml(formatArcShort(c.toBook, c.toChapter, c.toVerse))}</button>
+                  <button type="button" class="vs-chip-btn is-active" data-arc-jump="${c.toBook}:${c.toChapter}:${c.toVerse || 1}">${escapeHtml(formatArcShort(c.toBook, c.toChapter, c.toVerse))}</button>
                 </div>
-                <span style="font-size:11px;font-weight:700;color:var(--text-muted);">peso ${formatIntBr(c.weight || 1)}</span>
+                <span style="font-size:12px;font-weight:700;color:var(--text-muted);">peso ${formatIntBr(c.weight || 1)}</span>
               </div>
             `).join('')}
           </div>
-        ` : `<div style="padding:12px 0;font-size:12px;color:var(--text-muted);">Nenhuma ligação direta entre ${escapeHtml(getBookName(bA))} e ${escapeHtml(getBookName(bB))} nas top ${arcs.length} conexões. Experimente aumentar para 500 referências ou filtrar a Origem/Destino.</div>`}
+        ` : `<div style="padding:12px 0;font-size:12px;color:var(--text-muted);">Nenhuma ligação direta entre ${escapeHtml(getBookName(bA))} e ${escapeHtml(getBookName(bB))} nas ${arcs.length} conexões mais fortes. Experimente aumentar para 500 referências ou filtrar a Origem/Destino.</div>`}
       </div>
 
       <div class="vs-arc-rank-box">
         <div class="vs-arc-rank-head">
           <span>Livros em Comum Citados por Ambos</span>
-          <span class="vs-arc-rank-sub">${commonBooks.length} livro(s)</span>
+          <span class="vs-arc-rank-sub">${commonBooks.length > 20 ? `mostrando 20 de ${commonBooks.length}` : commonBooks.length} ${commonBooks.length === 1 ? 'livro' : 'livros'}</span>
         </div>
         ${commonBooks.length ? `
           <div class="vs-arc-rank-scroll" style="max-height:290px;">
@@ -342,11 +342,11 @@ export function buildBookChaptersDetailHtml(data, book, selectedChapter = 0, cha
       <div class="vs-arc-ch-head">
         <div>
           <strong style="font-size:13.5px;color:var(--text-main);">${escapeHtml(bookName)} &mdash; Capítulos (1 a ${totalCh})</strong>
-          <div style="font-size:11.5px;color:var(--text-muted);">${formatIntBr(totalBookLinks)} ligação(ões) no recorte exibido</div>
+          <div style="font-size:12px;color:var(--text-muted);">${formatIntBr(totalBookLinks)} ${totalBookLinks === 1 ? 'ligação' : 'ligações'} no recorte exibido</div>
         </div>
         <div class="vs-seg-row">
           ${showBookPicker ? `<select class="vs-select vs-select--compact" id="vs-ref-ch-book" style="max-width:170px;">${bookOptionsHtml}</select>` : ''}
-          <button type="button" class="vs-chip-btn ${isIsolated ? 'is-active' : ''}" data-arc-isolate-book="${b}" style="padding:4px 10px;font-size:11.5px;">
+          <button type="button" class="vs-chip-btn ${isIsolated ? 'is-active' : ''}" data-arc-isolate-book="${b}">
             ${isIsolated ? 'Mostrar toda a Bíblia' : 'Isolar só este livro'}
           </button>
         </div>
@@ -358,7 +358,7 @@ export function buildBookChaptersDetailHtml(data, book, selectedChapter = 0, cha
           const intensity = s.total > 0 ? (0.12 + (s.total / maxChTotal) * 0.35).toFixed(2) : '0';
           const bgStyle = isSel ? '' : (s.total > 0 ? `style="background:rgba(37,99,235,${intensity});"` : '');
           return `
-            <button type="button" class="vs-arc-ch-btn${isSel ? ' is-active' : ''}" data-arc-select-ch="${s.ch}" ${bgStyle} title="${escapeHtml(bookName)} ${s.ch}: ${s.total} conexão(ões)">
+            <button type="button" class="vs-arc-ch-btn${isSel ? ' is-active' : ''}" data-arc-select-ch="${s.ch}" ${bgStyle} title="${escapeHtml(bookName)} ${s.ch}: ${s.total} ${s.total === 1 ? 'conexão' : 'conexões'}">
               <span>${s.ch}</span>
               ${s.total > 0 ? `<small>${s.total}</small>` : ''}
             </button>
@@ -368,15 +368,15 @@ export function buildBookChaptersDetailHtml(data, book, selectedChapter = 0, cha
 
       <div class="vs-arc-ch-links">
         <div class="vs-arc-rank-head" style="margin-bottom:6px;">
-          <span>Ligações de ${escapeHtml(bookName)} ${activeCh}${activeV > 0 ? `:${activeV}` : ''}</span>
+          <span>Ligações de ${escapeHtml(bookName)} ${activeCh}${activeV > 0 ? `:${activeV}` : ''}${filteredLinks.length > 30 ? ` <span class="vs-arc-rank-sub">mostrando as 30 mais fortes de ${filteredLinks.length}</span>` : ''}</span>
           <div class="vs-seg-row">
             ${verseNums.length ? `
               <select class="vs-select vs-select--compact" id="vs-ref-ch-verse" style="max-width:140px;" aria-label="Filtrar versículo">
-                <option value="0" ${activeV === 0 ? 'selected' : ''}>Todos os vers.</option>
-                ${verseNums.map((vn) => `<option value="${vn}" ${vn === activeV ? 'selected' : ''}>Vers. ${vn}</option>`).join('')}
+                <option value="0" ${activeV === 0 ? 'selected' : ''}>Todos os versículos</option>
+                ${verseNums.map((vn) => `<option value="${vn}" ${vn === activeV ? 'selected' : ''}>Versículo ${vn}</option>`).join('')}
               </select>
             ` : ''}
-            <button type="button" class="vs-chip-btn is-active" data-arc-jump="${b}:${activeCh}:${activeV || 1}" style="padding:3px 10px;font-size:11.5px;">Abrir ${activeCh}${activeV > 0 ? `:${activeV}` : ''} na Bíblia</button>
+            <button type="button" class="vs-chip-btn is-active" data-arc-jump="${b}:${activeCh}:${activeV || 1}">Abrir ${activeCh}${activeV > 0 ? `:${activeV}` : ''} na Bíblia</button>
           </div>
         </div>
         ${activeLinks.length ? `
@@ -384,15 +384,15 @@ export function buildBookChaptersDetailHtml(data, book, selectedChapter = 0, cha
             ${activeLinks.map((a) => `
               <div class="vs-arc-conn-row">
                 <div class="vs-seg-row">
-                  <button type="button" class="vs-chip-btn" data-arc-jump="${a.fromBook}:${a.fromChapter}:${a.fromVerse || 1}" style="padding:3px 8px;font-size:11.5px;">${escapeHtml(formatArcShort(a.fromBook, a.fromChapter, a.fromVerse))}</button>
+                  <button type="button" class="vs-chip-btn" data-arc-jump="${a.fromBook}:${a.fromChapter}:${a.fromVerse || 1}">${escapeHtml(formatArcShort(a.fromBook, a.fromChapter, a.fromVerse))}</button>
                   <span style="font-weight:800;color:var(--text-muted);">&harr;</span>
-                  <button type="button" class="vs-chip-btn is-active" data-arc-jump="${a.toBook}:${a.toChapter}:${a.toVerse || 1}" style="padding:3px 8px;font-size:11.5px;">${escapeHtml(formatArcShort(a.toBook, a.toChapter, a.toVerse))}</button>
+                  <button type="button" class="vs-chip-btn is-active" data-arc-jump="${a.toBook}:${a.toChapter}:${a.toVerse || 1}">${escapeHtml(formatArcShort(a.toBook, a.toChapter, a.toVerse))}</button>
                 </div>
-                <span style="font-size:11px;font-weight:700;color:var(--text-muted);">peso ${formatIntBr(a.weight || 1)}</span>
+                <span style="font-size:12px;font-weight:700;color:var(--text-muted);">peso ${formatIntBr(a.weight || 1)}</span>
               </div>
             `).join('')}
           </div>
-        ` : `<div style="font-size:12px;color:var(--text-muted);padding:6px 0;">Nenhuma ligação entre as top ${arcs.length} conexões deste recorte passa por ${escapeHtml(bookName)} ${activeCh}. Toque em "Isolar só este livro" para focar todas as referências dele.</div>`}
+        ` : `<div style="font-size:12px;color:var(--text-muted);padding:6px 0;">Nenhuma ligação entre as ${arcs.length} conexões mais fortes deste recorte passa por ${escapeHtml(bookName)} ${activeCh}. Toque em "Isolar só este livro" para focar todas as referências dele.</div>`}
       </div>
     </div>
   `;
