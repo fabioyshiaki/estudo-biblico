@@ -991,7 +991,7 @@ export function renderConcordanciaBibliotecaTab(container, opts = {}) {
           + (state.indexCancel && state.indexRemaining
             ? ` · parou a pedido, faltam ${formatIntBr(state.indexRemaining)}`
             : ' · lote concluído')
-          + (failed ? ` · ${formatIntBr(failed)} não indexado(s)` : '');
+          + (failed ? ` · ${formatIntBr(failed)} ${failed === 1 ? 'não indexado' : 'não indexados'}` : '');
         state.indexStatus = state.indexCancel && state.indexRemaining
           ? 'Parado. Toque em Continuar para retomar do próximo PDF, sem refazer os prontos.'
           : (failed
@@ -1062,7 +1062,7 @@ export function renderConcordanciaBibliotecaTab(container, opts = {}) {
         ${state.scanning
           ? '<button type="button" class="fd-btn" data-fdb-cancel="1">Parar varredura</button>'
           : `<button type="button" class="fd-btn" data-fdb-run="1" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Consultando…' : 'Buscar'}</button>`}
-        <button type="button" class="fd-conc-link" data-fdb-cmp="1" aria-expanded="${state.cmpOpen ? 'true' : 'false'}">versão de comparação</button>
+        <button type="button" class="fd-conc-link" data-fdb-cmp="1" aria-expanded="${state.cmpOpen ? 'true' : 'false'}">Versão de comparação</button>
       </div>
       ${state.cmpOpen ? cmp.pickerHtml() : ''}
       ${searchStatus ? `<p class="fd-conc-status">${escapeHtml(searchStatus)}</p>` : ''}
@@ -1084,7 +1084,7 @@ export function renderConcordanciaBibliotecaTab(container, opts = {}) {
           <p class="fd-muted">Citação literal: o texto do versículo no livro. Referência explícita: a referência citada. Discussão provável: trata do assunto sem citar.</p>
           <div class="fd-row"><input class="fd-input" style="max-width:280px;" data-fdb-filter="1" value="${escapeHtml(state.filterText)}" placeholder="Autor, ano, idioma…"></div>
         </div>` : ''}` : ''}
-      ${groups.length ? `<p class="fd-muted">${formatIntBr(totalHits)} ocorrência(s) em ${formatIntBr(groups.length)} livro(s), agrupadas por livro. Toque num resultado para abrir o livro na página.</p>
+      ${groups.length ? `<p class="fd-muted">${formatIntBr(totalHits)} ${totalHits === 1 ? 'ocorrência' : 'ocorrências'} em ${formatIntBr(groups.length)} ${groups.length === 1 ? 'livro' : 'livros'}, agrupadas por livro. Toque num resultado para abrir o livro na página.</p>
         ${groups.slice(0, state.visibleGroups).map((g) => `<details class="fd-group">
           <summary><span>${escapeHtml(g.title)}</span><span>${g.hits.length}</span></summary>
           <div class="fd-group-body">
@@ -1094,7 +1094,7 @@ export function renderConcordanciaBibliotecaTab(container, opts = {}) {
               <span>${h.page ? `<strong>p. ${h.page}</strong> — ` : ''}<span class="fd-snip">${highlight(h.snippet)}</span> </span></button>`).join('')}
           </div></details>`).join('')}
         ${state.visibleGroups < groups.length ? buildAutoLoadSentinelHtml({ id: 'fd-bib-sentinel' })
-          : `<p class="fd-muted fd-end">Fim da lista — ${formatIntBr(groups.length)} de ${formatIntBr(groups.length)} livro(s).</p>`}`
+          : `<p class="fd-muted fd-end">Fim da lista — ${formatIntBr(groups.length)} de ${formatIntBr(groups.length)} ${groups.length === 1 ? 'livro' : 'livros'}.</p>`}`
         : `<p class="fd-muted">${state.searched
           ? 'Nenhuma ocorrência encontrada nesta busca. Experimente a outra etapa, acima, ou indexe mais livros no Indexador.'
           : 'Nenhuma ocorrência ainda. A contagem por tipo — citação literal, referência explícita, discussão provável — aparece com os resultados.'}</p>`}
