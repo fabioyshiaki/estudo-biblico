@@ -12,6 +12,7 @@ import { clearCommentarySearchCache } from '../formats/commentary-search.js';
 import { clearCompanionCache } from '../formats/companion-dicts.js';
 import { clearDeuterocanonCache } from '../formats/deuterocanon-service.js';
 import { clearDictionaryLookupCache } from '../formats/dictionary-lookup.js';
+import { clearDictionaryTermsIndex } from '../formats/dictionary-terms-index.js';
 import { clearUnifiedDictSearchCache } from '../formats/dictionary-search.js';
 import { clearEpigraphsCache } from '../formats/epigraphs-service.js';
 import { clearEventsCache } from '../formats/events-service.js';
@@ -397,6 +398,7 @@ export function createAppShellBindings(ctx) {
       clearCompanionCache();
       clearMediaIndexCache();
       clearDictionaryLookupCache();
+      clearDictionaryTermsIndex();
       clearBibleSearchCache();
       clearUnifiedDictSearchCache();
       clearCommentarySearchCache();
@@ -622,6 +624,7 @@ export function createAppShellBindings(ctx) {
           clearCompanionCache();
           clearMediaIndexCache();
           clearDictionaryLookupCache();
+          clearDictionaryTermsIndex();
           clearBibleSearchCache();
           clearUnifiedDictSearchCache();
           clearCommentarySearchCache();

@@ -1,6 +1,28 @@
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { parseBibleReference } from '../core/bible-refs.js';
 import { foldPtSortKey, sqlPtFoldedSource } from '../core/text-order.js';
+import {
+  getDictionaryTermsIndex,
+  clearDictionaryTermsIndex,
+  termsIndexRank,
+  termsIndexAdjacent
+} from './dictionary-terms-index.js';
+
+// Índice de termos em memória (dictionary-terms-index.js): lista de
+// termos, posição e setas anterior/seguinte NÃO ordenam mais no SQL
+// dobrando todos os verbetes a cada chamada — num dicionário grande
+// (Aulete) isso prendia a janela "Termos" em "Carregando termos..."
+// e as setas pareciam não passar (20/12/2026). A fonte dobrada no
+// SQL continua só onde há filtro seletivo antes da dobra (busca por
+// título/corpo), que o SQLite corta antes de dobrar.
+function termsIndexFor(modulePath, s) {
+  return getDictionaryTermsIndex({
+    modulePath,
+    tableSql: s.qTable,
+    wordColSql: s.qWord,
+    altColSql: s.qAlt || ''
+  });
+}
 
 // Fonte com chave de ordenação pt-BR (__pt_sort): letra acentuada junto
 // da base, nunca depois do Z (regra do Fabio, 20/12/2026). rowid vai
@@ -1102,35 +1124,6 @@ async function resolveSchema(modulePath) {
   return schema;
 }
 
-function buildStartsWithFilter(schema, startsWithRaw) {
-  const bucket = String(startsWithRaw || '').trim();
-  if (!bucket) return null;
-
-  const firstExpr = `SUBSTR(LTRIM(${schema.qWord}), 1, 1)`;
-
-  if (bucket === '0-9') {
-    return {
-      sql: `${firstExpr} IN ('0','1','2','3','4','5','6','7','8','9')`,
-      params: []
-    };
-  }
-
-  const upper = bucket.toUpperCase();
-  if (Object.prototype.hasOwnProperty.call(INITIAL_ACCENT_GROUPS, upper)) {
-    const chars = INITIAL_ACCENT_GROUPS[upper];
-    const placeholders = chars.map(() => '?').join(', ');
-    return {
-      sql: `${firstExpr} IN (${placeholders})`,
-      params: chars
-    };
-  }
-
-  return {
-    sql: `${firstExpr} = ? COLLATE NOCASE`,
-    params: [bucket]
-  };
-}
-
 export const myswordDictionaryAdapter = {
   formatId: 'mysword_dct',
   resourceKind: 'dictionary',
@@ -1141,10 +1134,20 @@ export const myswordDictionaryAdapter = {
     if (modulePath) {
       schemaCache.delete(modulePath);
       initialsCache.delete(modulePath);
+      clearDictionaryTermsIndex(modulePath);
     } else {
       schemaCache.clear();
       initialsCache.clear();
+      clearDictionaryTermsIndex();
     }
+  },
+
+  // Pré-monta o índice de termos em segundo plano (sem travar a
+  // abertura do verbete) para lista e setas responderem na hora.
+  warmTermsIndex(modulePath) {
+    resolveSchema(modulePath)
+      .then((s) => termsIndexFor(modulePath, s))
+      .catch(() => {});
   },
 
   async getEntryCount(modulePath) {
@@ -1158,20 +1161,11 @@ export const myswordDictionaryAdapter = {
   },
 
   async getEntryRank(modulePath, targetWord) {
-    const s = await resolveSchema(modulePath);
     const clean = String(targetWord || '').trim();
     if (!clean) return 0;
-
-    const folded = foldPtSortKey(clean);
-    const res = await nativeBridge.queryModule(
-      modulePath,
-      `SELECT COUNT(*) AS pos FROM ${ptSortedSource(s, s.qWord)} ` +
-        `WHERE ${s.qWord} IS NOT NULL AND TRIM(${s.qWord}) <> '' ` +
-        `AND (__pt_sort < ? OR (__pt_sort = ? AND TRIM(${s.qWord}) < ? COLLATE NOCASE))`,
-      [folded, folded, clean]
-    );
-    const row = res && Array.isArray(res.rows) ? res.rows[0] : null;
-    return Math.max(0, Number(getRowField(row, 'pos')) || 0);
+    const s = await resolveSchema(modulePath);
+    const index = await termsIndexFor(modulePath, s);
+    return termsIndexRank(index, clean);
   },
 
   async getEntryByExactWord(modulePath, exactWord) {
@@ -1312,58 +1306,45 @@ export const myswordDictionaryAdapter = {
     const includeTotal = options.includeTotal !== undefined ? Boolean(options.includeTotal) : offset === 0;
     const accentSensitive = Boolean(options.accentSensitive);
 
-    const whereParts = [`${s.qWord} IS NOT NULL`, `TRIM(${s.qWord}) <> ''`];
-    const whereParams = [];
+    // Página de termos pelo índice em memória (ver termsIndexFor):
+    // sem dobra nem ordenação no SQL sobre todos os verbetes.
+    const index = await termsIndexFor(modulePath, s);
+    let pool = index.items;
 
     if (startsWith) {
-      const sw = buildStartsWithFilter(s, startsWith);
-      if (sw) {
-        whereParts.push(sw.sql);
-        whereParams.push(...sw.params);
+      if (startsWith === '0-9') {
+        pool = pool.filter((it) => /^[0-9]/.test(it.word.trimStart()));
+      } else {
+        const upper = startsWith.toUpperCase();
+        const group = Object.prototype.hasOwnProperty.call(INITIAL_ACCENT_GROUPS, upper)
+          ? INITIAL_ACCENT_GROUPS[upper]
+          : null;
+        pool = pool.filter((it) => {
+          const first = it.word.trimStart().charAt(0);
+          if (!first) return false;
+          return group
+            ? group.includes(first)
+            : first.toLowerCase() === startsWith.toLowerCase();
+        });
       }
     }
 
-    const searchOpts = {
-      matchMode: 'contains',
-      accentSensitive,
-      caseSensitive: false,
-      searchAltWords: true,
-      exactPhrase: false
-    };
-
     if (search) {
-      const filter = buildTitlePreFilterSql(s, search, searchOpts);
-      whereParts.push(filter.sql);
-      whereParams.push(...filter.params);
-    }
-
-    const whereSql = whereParts.length ? `WHERE ${whereParts.join(' AND ')}` : '';
-    const selectCols = s.qAlt
-      ? `__rid, ${s.qWord} AS word, ${s.qAlt} AS altWords`
-      : `__rid, ${s.qWord} AS word`;
-
-    const orderSql = search
-      ? `ORDER BY LENGTH(${s.qWord}) ASC, ${ptOrderSql(s)}`
-      : `ORDER BY ${ptOrderSql(s)}`;
-
-    if (search) {
-      const listRes = await nativeBridge.queryModule(
-        modulePath,
-        `SELECT ${selectCols} FROM ${ptSortedSource(s, s.qAlt ? `rowid AS __rid, ${s.qWord}, ${s.qAlt}` : `rowid AS __rid, ${s.qWord}`)} ${whereSql} ${orderSql} LIMIT 1500`,
-        whereParams
-      );
-      const rows = Array.isArray(listRes && listRes.rows) ? listRes.rows : [];
+      const searchOpts = {
+        matchMode: 'contains',
+        accentSensitive,
+        caseSensitive: false,
+        searchAltWords: true,
+        exactPhrase: false
+      };
       const matched = [];
-
-      for (const r of rows) {
-        const w = String(getRowField(r, 'word') || '').trim();
-        const alt = s.qAlt ? String(getRowField(r, 'altwords') || '').trim() : '';
+      for (const it of pool) {
+        const w = it.word.trim();
         if (!w) continue;
-        const kind = matchEntryTitle(w, alt, search, searchOpts);
+        const kind = matchEntryTitle(w, it.altWords || '', search, searchOpts);
         if (!kind) continue;
-        matched.push({ word: w, altWords: alt, kind, rowid: Number(getRowField(r, '__rid')) || 0 });
+        matched.push({ word: w, altWords: it.altWords || '', kind, rowid: it.rowid });
       }
-
       const pri = { exact: 0, prefix: 1, title: 2 };
       matched.sort((a, b) => {
         const d = (pri[a.kind] ?? 9) - (pri[b.kind] ?? 9);
@@ -1371,8 +1352,8 @@ export const myswordDictionaryAdapter = {
         if (a.word.length !== b.word.length) return a.word.length - b.word.length;
         return a.word.localeCompare(b.word, 'pt-BR');
       });
-
-      const sliced = matched.slice(offset, offset + limit).map(({ word, altWords, rowid }) => ({ word, altWords, rowid }));
+      const sliced = matched.slice(offset, offset + limit)
+        .map(({ word, altWords, rowid }) => ({ word, altWords, rowid }));
       return {
         items: sliced,
         total: matched.length,
@@ -1380,36 +1361,16 @@ export const myswordDictionaryAdapter = {
       };
     }
 
-    const fetchLimit = limit + 1;
-    const listRes = await nativeBridge.queryModule(
-      modulePath,
-      `SELECT ${selectCols} FROM ${ptSortedSource(s, s.qAlt ? `rowid AS __rid, ${s.qWord}, ${s.qAlt}` : `rowid AS __rid, ${s.qWord}`)} ${whereSql} ${orderSql} LIMIT ${fetchLimit} OFFSET ${offset}`,
-      whereParams
-    );
-
-    const rows = Array.isArray(listRes && listRes.rows) ? listRes.rows : [];
-    const hasMore = rows.length > limit;
-    const sliced = hasMore ? rows.slice(0, limit) : rows;
-    const items = sliced
-      .map((r) => ({
-        word: String(getRowField(r, 'word') || ''),
-        altWords: s.qAlt ? String(getRowField(r, 'altwords') || '').trim() : '',
-        rowid: Number(getRowField(r, '__rid')) || 0
-      }))
-      .filter((it) => Boolean(it.word.trim()));
-
-    let total = null;
-    if (includeTotal) {
-      const cntRes = await nativeBridge.queryModule(
-        modulePath,
-        `SELECT COUNT(*) AS total FROM ${s.qTable} ${whereSql}`,
-        whereParams
-      );
-      const cntRow = cntRes && Array.isArray(cntRes.rows) ? cntRes.rows[0] : null;
-      total = Number(getRowField(cntRow, 'total')) || 0;
-    }
-
-    return { items, total, hasMore };
+    const sliced = pool.slice(offset, offset + limit).map((it) => ({
+      word: it.word,
+      altWords: it.altWords || '',
+      rowid: it.rowid
+    }));
+    return {
+      items: sliced,
+      total: includeTotal ? pool.length : null,
+      hasMore: offset + limit < pool.length
+    };
   },
 
   async getEntryList(modulePath, options = {}) {
@@ -1556,62 +1517,26 @@ export const myswordDictionaryAdapter = {
 
   async getFirstEntry(modulePath) {
     const s = await resolveSchema(modulePath);
-    const res = await nativeBridge.queryModule(
-      modulePath,
-      `SELECT ${s.qWord} AS word, ${s.qData} AS data FROM ${ptSortedSource(s, `${s.qWord}, ${s.qData}`)} ` +
-        `WHERE ${s.qWord} IS NOT NULL AND TRIM(${s.qWord}) <> '' ` +
-        `ORDER BY ${ptOrderSql(s)} LIMIT 1`
-    );
-    const row = res && Array.isArray(res.rows) ? res.rows[0] : null;
-    if (!row) return null;
-
-    const word = String(getRowField(row, 'word') || '');
-    const raw = String(getRowField(row, 'data') || '');
-    const parsed = formatMySwordDictionaryData(raw);
-
-    return {
-      word,
-      raw,
-      html: parsed.html,
-      footnotes: parsed.footnotes,
-      hasImages: parsed.hasImages,
-      isRtl: parsed.isRtl
-    };
+    const index = await termsIndexFor(modulePath, s);
+    const first = index.items[0];
+    if (!first) return null;
+    return this.getEntryByRowId(modulePath, first.rowid)
+      || this.getEntryByExactWord(modulePath, first.word);
   },
 
   async getAdjacentEntry(modulePath, currentWord, direction = 1) {
-    const s = await resolveSchema(modulePath);
     const word = String(currentWord || '').trim();
     if (!word) return this.getFirstEntry(modulePath);
 
-    const isNext = Number(direction) >= 0;
-    const op = isNext ? '>' : '<';
-    const order = isNext ? 'ASC' : 'DESC';
-    const folded = foldPtSortKey(word);
-
-    const res = await nativeBridge.queryModule(
-      modulePath,
-      `SELECT ${s.qWord} AS word, ${s.qData} AS data FROM ${ptSortedSource(s, `${s.qWord}, ${s.qData}`)} ` +
-        `WHERE ${s.qWord} IS NOT NULL AND TRIM(${s.qWord}) <> '' ` +
-        `AND (__pt_sort ${op} ? OR (__pt_sort = ? AND TRIM(${s.qWord}) ${op} ? COLLATE NOCASE)) ` +
-        `ORDER BY ${ptOrderSql(s, order)} LIMIT 1`,
-      [folded, folded, word]
-    );
-    const row = res && Array.isArray(res.rows) ? res.rows[0] : null;
-    if (!row) return null;
-
-    const foundWord = String(getRowField(row, 'word') || '');
-    const raw = String(getRowField(row, 'data') || '');
-    const parsed = formatMySwordDictionaryData(raw);
-
-    return {
-      word: foundWord,
-      raw,
-      html: parsed.html,
-      footnotes: parsed.footnotes,
-      hasImages: parsed.hasImages,
-      isRtl: parsed.isRtl
-    };
+    // Setas anterior/seguinte pelo índice em memória: antes cada
+    // toque dobrava e ordenava todos os verbetes no SQL e, num
+    // dicionário grande, parecia não passar o termo (20/12/2026).
+    const s = await resolveSchema(modulePath);
+    const index = await termsIndexFor(modulePath, s);
+    const neighbor = termsIndexAdjacent(index, word, direction);
+    if (!neighbor) return null;
+    return this.getEntryByRowId(modulePath, neighbor.rowid)
+      || this.getEntryByExactWord(modulePath, neighbor.word);
   },
 
   async searchEntries(modulePath, rawQuery, rawOptions = {}) {

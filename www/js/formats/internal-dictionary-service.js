@@ -14,6 +14,25 @@
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { getFileNameFromPath } from './fs-internal-lookup.js';
 import { foldPtSortKey, sqlPtFoldedSource } from '../core/text-order.js';
+import {
+  getDictionaryTermsIndex,
+  termsIndexRank,
+  termsIndexAdjacent
+} from './dictionary-terms-index.js';
+
+// Índice de termos em memória (dictionary-terms-index.js): lista de
+// termos, posição e setas anterior/seguinte não dobram mais todos
+// os verbetes no SQL a cada chamada (janela "Termos" presa em
+// "Carregando termos..." e setas sem passar num dicionário grande,
+// 20/12/2026).
+function internalTermsIndex(modulePath) {
+  return getDictionaryTermsIndex({
+    modulePath,
+    tableSql: 'dictionary',
+    wordColSql: 'word',
+    altColSql: ''
+  });
+}
 
 function extractRows(res) {
   if (Array.isArray(res)) return res;
@@ -58,9 +77,6 @@ function foldDictWord(value) {
 function dictPtSource(selectSql) {
   return sqlPtFoldedSource({ tableSql: 'dictionary', textColumnSql: 'word', selectSql });
 }
-function dictFoldedLikeParam(term) {
-  return foldPtSortKey(term).replace(/[%_\\]/g, '\\$&');
-}
 
 function dictLikePattern(term) {
   return Array.from(foldDictWord(term)).map((ch) => {
@@ -94,6 +110,11 @@ async function queryInternalFoldedEntries(modulePath, term) {
       return a.foldedWord.length - b.foldedWord.length;
     })
     .map((item) => item.row);
+}
+
+/** Pré-monta o índice de termos em segundo plano. */
+export function warmInternalTermsIndex(modulePath) {
+  internalTermsIndex(modulePath).catch(() => {});
 }
 
 export async function queryInternalExactEntry(modulePath, exactWord) {
@@ -136,56 +157,41 @@ export async function queryInternalEntryByRowId(modulePath, rowId) {
 export async function queryInternalEntry(modulePath, rawWord, delta = 0) {
   const cleanWord = String(rawWord || '').trim();
 
-  const entrySource = dictPtSource('word, data');
-  const firstSql =
-    `SELECT word, data FROM ${entrySource} ` +
-    'WHERE word IS NOT NULL AND TRIM(word) <> "" ' +
-    'ORDER BY __pt_sort ASC, word COLLATE NOCASE ASC LIMIT 1';
-
   if (delta !== 0) {
-    if (!cleanWord) {
-      const rowsFirst = extractRows(await nativeBridge.queryModule(modulePath, firstSql, []));
-      return rowsFirst.length > 0 ? mapInternalRow(rowsFirst[0], modulePath) : null;
-    }
-
-    const folded = foldPtSortKey(cleanWord);
-    const op = delta > 0 ? '>' : '<';
-    const order = delta > 0 ? 'ASC' : 'DESC';
-    const sql =
-      `SELECT word, data FROM ${entrySource} ` +
-      'WHERE word IS NOT NULL AND TRIM(word) <> "" ' +
-      `AND (__pt_sort ${op} ? OR (__pt_sort = ? AND TRIM(word) ${op} ? COLLATE NOCASE)) ` +
-      `ORDER BY __pt_sort ${order}, word COLLATE NOCASE ${order} LIMIT 1`;
-    const rows = extractRows(await nativeBridge.queryModule(modulePath, sql, [folded, folded, cleanWord]));
-    return rows.length > 0 ? mapInternalRow(rows[0], modulePath) : null;
+    // Anterior/seguinte pelo índice em memória (setas da barra).
+    const index = await internalTermsIndex(modulePath);
+    const neighbor = cleanWord
+      ? termsIndexAdjacent(index, cleanWord, delta)
+      : index.items[0];
+    if (!neighbor) return null;
+    return queryInternalEntryByRowId(modulePath, neighbor.rowid)
+      || queryInternalExactEntry(modulePath, neighbor.word);
   }
 
   if (!cleanWord) {
-    const rowsFirst = extractRows(await nativeBridge.queryModule(modulePath, firstSql, []));
-    return rowsFirst.length > 0 ? mapInternalRow(rowsFirst[0], modulePath) : null;
+    const index = await internalTermsIndex(modulePath);
+    const first = index.items[0];
+    if (!first) return null;
+    return queryInternalEntryByRowId(modulePath, first.rowid)
+      || queryInternalExactEntry(modulePath, first.word);
   }
 
+  const exact = await queryInternalExactEntry(modulePath, cleanWord);
+  if (exact) return exact;
+
+  // Sem exato: prefixo mais curto pela chave dobrada, no índice
+  // (antes: dobra de todos os verbetes no SQL a cada busca).
+  const index = await internalTermsIndex(modulePath);
   const foldedWord = foldPtSortKey(cleanWord);
-  const likeWord = dictFoldedLikeParam(cleanWord);
-  const sql =
-    `SELECT word, data FROM ${entrySource} ` +
-    "WHERE __pt_sort = ? OR __pt_sort LIKE ? ESCAPE '\\' " +
-    'ORDER BY CASE WHEN __pt_sort = ? THEN 0 ELSE 1 END, LENGTH(word) ASC, __pt_sort ASC, word COLLATE NOCASE ASC LIMIT 1';
-  const params = [foldedWord, `${likeWord}%`, foldedWord];
-  let rows = extractRows(await nativeBridge.queryModule(modulePath, sql, params));
-  // Sem acerto exato dobrado, o LIKE acima pode ter trazido prefixo
-  // errado ou nada (acento maiúsculo): tenta a busca tolerante.
-  const foldedClean = foldDictWord(cleanWord);
-  const exactRow = rows.find(
-    (row) => foldDictWord(row.word || row.WORD) === foldedClean
-  );
-  if (!exactRow) {
-    const foldedRows = await queryInternalFoldedEntries(modulePath, cleanWord);
-    if (foldedRows.length) rows = foldedRows;
-  } else {
-    rows = [exactRow];
+  let best = null;
+  for (const item of index.items) {
+    if (!item.key.startsWith(foldedWord)) continue;
+    if (!best || item.word.trim().length < best.word.trim().length) best = item;
+    if (item.key > foldedWord && !item.key.startsWith(foldedWord)) break;
   }
-  return rows.length > 0 ? mapInternalRow(rows[0], modulePath, cleanWord) : null;
+  if (!best) return null;
+  return queryInternalEntryByRowId(modulePath, best.rowid)
+    || queryInternalExactEntry(modulePath, best.word);
 }
 
 // --- Termos/paginação do dicionário interno (antes na UI) ---
@@ -201,97 +207,59 @@ export async function fetchInternalTermsPage(modulePath, { offset = 0, limit = 8
   const safeOffset = Math.max(0, Math.trunc(Number(offset) || 0));
   const safeLimit = Math.max(1, Math.min(200, Math.trunc(Number(limit) || pageSize)));
   const cleanQ = String(search || '').trim();
-  const fetchLim = safeLimit + 1;
-  const mapItems = (rows) => rows
-    .map((r) => ({ word: String(r.word || r.WORD || ''), rowid: Number(r.__rid ?? r.__RID) || 0 }))
-    .filter((it) => Boolean(it.word.trim()));
 
+  // Página pelo índice em memória (ver internalTermsIndex).
+  const index = await internalTermsIndex(modulePath);
+  let pool = index.items;
   if (cleanQ) {
-    // Busca sem acento/caixa (mesma dobra de queryInternalEntry):
-    // "jerusalem" e "Jerusalém" acham "Jerusalém".
-    const foldedQ = dictFoldedLikeParam(cleanQ);
-    const fromSql = dictPtSource('rowid AS __rid, word');
-    const sql =
-      `SELECT __rid, word FROM ${fromSql} ` +
-      `WHERE word IS NOT NULL AND TRIM(word) <> "" AND __pt_sort LIKE ? ESCAPE '\\' ` +
-      `ORDER BY CASE WHEN __pt_sort LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END, LENGTH(word) ASC, __pt_sort ASC, word COLLATE NOCASE ASC LIMIT ${fetchLim} OFFSET ${safeOffset}`;
-    const rows = extractRows(await nativeBridge.queryModule(modulePath, sql, [`%${foldedQ}%`, `${foldedQ}%`]));
-    const hasMore = rows.length > safeLimit;
-    const sliced = hasMore ? rows.slice(0, safeLimit) : rows;
-    let total = null;
-    if (safeOffset === 0) {
-      const cRows = extractRows(await nativeBridge.queryModule(
-        modulePath,
-        `SELECT COUNT(*) AS total FROM ${fromSql} WHERE word IS NOT NULL AND TRIM(word) <> "" AND __pt_sort LIKE ? ESCAPE '\\'`,
-        [`%${foldedQ}%`]
-      ));
-      total = Number(cRows[0] && (cRows[0].total ?? cRows[0].TOTAL)) || sliced.length;
-    }
-    return { items: mapItems(sliced), hasMore, total };
+    // Busca sem acento/caixa pela chave dobrada já calculada:
+    // prefixo primeiro, depois menor palavra, como antes.
+    const foldedQ = foldPtSortKey(cleanQ);
+    pool = pool
+      .filter((it) => it.key.includes(foldedQ))
+      .sort((a, b) => {
+        const pa = a.key.startsWith(foldedQ) ? 0 : 1;
+        const pb = b.key.startsWith(foldedQ) ? 0 : 1;
+        if (pa !== pb) return pa - pb;
+        const la = a.word.trim().length;
+        const lb = b.word.trim().length;
+        if (la !== lb) return la - lb;
+        return a.key < b.key ? -1 : (a.key > b.key ? 1 : 0);
+      });
   }
-
-  const rows = extractRows(await nativeBridge.queryModule(
-    modulePath,
-    `SELECT __rid, word FROM ${dictPtSource('rowid AS __rid, word')} WHERE word IS NOT NULL AND TRIM(word) <> "" ORDER BY __pt_sort ASC, word COLLATE NOCASE ASC LIMIT ${fetchLim} OFFSET ${safeOffset}`,
-    []
-  ));
-  const hasMore = rows.length > safeLimit;
-  const sliced = hasMore ? rows.slice(0, safeLimit) : rows;
-  let total = null;
-  if (safeOffset === 0) {
-    const cRows = extractRows(await nativeBridge.queryModule(
-      modulePath,
-      'SELECT COUNT(*) AS total FROM dictionary WHERE word IS NOT NULL AND TRIM(word) <> ""',
-      []
-    ));
-    total = Number(cRows[0] && (cRows[0].total ?? cRows[0].TOTAL)) || sliced.length;
-  }
-  return { items: mapItems(sliced), hasMore, total };
+  const sliced = pool.slice(safeOffset, safeOffset + safeLimit);
+  return {
+    items: sliced.map((it) => ({ word: it.word, rowid: it.rowid })),
+    hasMore: safeOffset + safeLimit < pool.length,
+    total: safeOffset === 0 ? pool.length : null
+  };
 }
 
 /** Total de termos do dicionário interno. Saída: número >= 0. */
 export async function fetchInternalTermsCount(modulePath) {
-  const cRows = extractRows(await nativeBridge.queryModule(
-    modulePath,
-    'SELECT COUNT(*) AS total FROM dictionary WHERE word IS NOT NULL AND TRIM(word) <> ""',
-    []
-  ));
-  return Number(cRows[0] && (cRows[0].total ?? cRows[0].TOTAL)) || 0;
+  const index = await internalTermsIndex(modulePath);
+  return index.total;
 }
 
 /** Posição (rank) do verbete na lista ordenada. Saída: número >= 0. */
 export async function fetchInternalAnchorRank(modulePath, word) {
   const clean = String(word || '').trim();
   if (!clean) return 0;
-  const rows = extractRows(await nativeBridge.queryModule(
-    modulePath,
-    `SELECT COUNT(*) AS pos FROM ${dictPtSource('word')} WHERE word IS NOT NULL AND TRIM(word) <> "" ` +
-      'AND (__pt_sort < ? OR (__pt_sort = ? AND TRIM(word) < ? COLLATE NOCASE))',
-    [foldPtSortKey(clean), foldPtSortKey(clean), clean]
-  ));
-  return Math.max(0, Number(rows[0] && (rows[0].pos ?? rows[0].POS)) || 0);
+  const index = await internalTermsIndex(modulePath);
+  return termsIndexRank(index, clean);
 }
 
 /** Primeira palavra do dicionário (fallback). Saída: texto ou ''. */
 export async function fetchInternalFirstWord(modulePath) {
-  const sql = `SELECT word FROM ${dictPtSource('word')} WHERE word IS NOT NULL AND TRIM(word) <> "" ORDER BY __pt_sort ASC, word COLLATE NOCASE ASC LIMIT 1`;
-  const rows = extractRows(await nativeBridge.queryModule(modulePath, sql, []));
-  return rows.length > 0 ? String(rows[0].word || rows[0].WORD || '').trim() : '';
+  const index = await internalTermsIndex(modulePath);
+  return index.items[0] ? index.items[0].word.trim() : '';
 }
 
 /** Palavra vizinha (anterior/seguinte) do dicionário. Saída: texto ou ''. */
 export async function fetchInternalAdjacentWord(modulePath, curWord, step = 1) {
-  const clean = String(curWord || '').trim();
-  const op = step > 0 ? '>' : '<';
-  const order = step > 0 ? 'ASC' : 'DESC';
-  const sql = clean
-    ? `SELECT word FROM ${dictPtSource('word')} WHERE word IS NOT NULL AND TRIM(word) <> "" ` +
-      `AND (__pt_sort ${op} ? OR (__pt_sort = ? AND TRIM(word) ${op} ? COLLATE NOCASE)) ` +
-      `ORDER BY __pt_sort ${order}, word COLLATE NOCASE ${order} LIMIT 1`
-    : `SELECT word FROM ${dictPtSource('word')} WHERE word IS NOT NULL AND TRIM(word) <> "" ORDER BY __pt_sort ASC, word COLLATE NOCASE ASC LIMIT 1`;
-  const params = clean ? [foldPtSortKey(clean), foldPtSortKey(clean), clean] : [];
-  const rows = extractRows(await nativeBridge.queryModule(modulePath, sql, params));
-  return rows.length > 0 ? String(rows[0].word || rows[0].WORD || '').trim() : '';
+  const index = await internalTermsIndex(modulePath);
+  const neighbor = termsIndexAdjacent(index, curWord, step);
+  return neighbor ? neighbor.word.trim() : '';
 }
 
 /**
@@ -300,12 +268,23 @@ export async function fetchInternalAdjacentWord(modulePath, curWord, step = 1) {
  */
 export async function searchInternalDictWords(modulePath, query) {
   const q = String(query || '').trim();
-  const foldedQ = dictFoldedLikeParam(q);
-  const sql = q
-    ? `SELECT word FROM ${dictPtSource('word')} WHERE word IS NOT NULL AND TRIM(word) <> "" AND __pt_sort LIKE ? ESCAPE '\\' ORDER BY CASE WHEN __pt_sort LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END, LENGTH(word) ASC, __pt_sort ASC, word COLLATE NOCASE ASC LIMIT 40`
-    : `SELECT word FROM ${dictPtSource('word')} WHERE word IS NOT NULL AND TRIM(word) <> "" ORDER BY __pt_sort ASC, word COLLATE NOCASE ASC LIMIT 40`;
-  const rows = extractRows(await nativeBridge.queryModule(modulePath, sql, q ? [`%${foldedQ}%`, `${foldedQ}%`] : []));
-  return rows.map((r) => String(r.word || r.WORD || '').trim()).filter(Boolean);
+  const index = await internalTermsIndex(modulePath);
+  if (!q) return index.items.slice(0, 40).map((it) => it.word.trim()).filter(Boolean);
+  const foldedQ = foldPtSortKey(q);
+  return index.items
+    .filter((it) => it.key.includes(foldedQ))
+    .sort((a, b) => {
+      const pa = a.key.startsWith(foldedQ) ? 0 : 1;
+      const pb = b.key.startsWith(foldedQ) ? 0 : 1;
+      if (pa !== pb) return pa - pb;
+      const la = a.word.trim().length;
+      const lb = b.word.trim().length;
+      if (la !== lb) return la - lb;
+      return a.key < b.key ? -1 : (a.key > b.key ? 1 : 0);
+    })
+    .slice(0, 40)
+    .map((it) => it.word.trim())
+    .filter(Boolean);
 }
 
 /**
@@ -313,14 +292,11 @@ export async function searchInternalDictWords(modulePath, query) {
  * Saída: { word, html } ou null quando não há verbete.
  */
 export async function fetchInternalDictEntryByUpperWord(modulePath, word) {
-  const rows = extractRows(await nativeBridge.queryModule(
-    modulePath,
-    `SELECT word, data FROM ${dictPtSource('word, data')} WHERE __pt_sort = ? LIMIT 1`,
-    [foldPtSortKey(word)]
-  ));
-  if (!rows.length) return null;
-  return {
-    word: String(rows[0].word || rows[0].WORD || word).trim(),
-    html: String(rows[0].data || rows[0].DATA || '').trim()
-  };
+  const index = await internalTermsIndex(modulePath);
+  const folded = foldPtSortKey(word);
+  const hit = index.items.find((it) => it.key === folded);
+  if (!hit) return null;
+  const entry = await queryInternalEntryByRowId(modulePath, hit.rowid);
+  if (!entry) return null;
+  return { word: entry.word, html: entry.html };
 }

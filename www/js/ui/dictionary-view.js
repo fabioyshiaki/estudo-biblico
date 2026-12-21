@@ -20,7 +20,8 @@ import {
   fetchInternalTermsCount,
   fetchInternalAnchorRank,
   fetchInternalFirstWord,
-  fetchInternalAdjacentWord
+  fetchInternalAdjacentWord,
+  warmInternalTermsIndex
 } from '../formats/internal-dictionary-service.js';
 import {
   lookupFsInModule,
@@ -1198,6 +1199,12 @@ export async function stepDictionaryEntry(delta) {
 
 export async function loadFirstOrCurrentEntry() {
   const active = getActiveModule();
+  if (active && !isWikipediaModule(active)) {
+    // Índice de termos montando em segundo plano: quando o Fabio
+    // abrir a lista ou tocar nas setas, já está pronto.
+    if (isInternalDictModule(active)) warmInternalTermsIndex(active.path);
+    else myswordDictionaryAdapter.warmTermsIndex(active.path);
+  }
   if (!active) {
     renderEmpty({
       title: 'Nenhum dicionário disponível',
