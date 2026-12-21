@@ -967,22 +967,94 @@ function findFlatOffsetAtPoint(rootEl, nodes, clientX, clientY) {
   return bestEntry.start + chosen;
 }
 
-function expandToWordBounds(flatText, flatOffset) {
+const WORD_CHAR_RE = /[\p{L}\p{M}\p{N}]/u;
+const LETTER_CHAR_RE = /[\p{L}\p{M}]/u;
+const DIGIT_CHAR_RE = /\p{N}/u;
+
+function isAllDigitNodeText(text) {
+  const t = String(text || '').trim();
+  return t.length > 0 && [...t].every((ch) => DIGIT_CHAR_RE.test(ch));
+}
+
+/**
+ * Apara as pontas de um intervalo de marcação de caneta para ficar rente à
+ * palavra: pontuação/aspas/espaço das pontas ficam fora e número de versículo
+ * colado (nó de texto só de dígitos, ex.: <b>29</b>Eu) não entra quando a
+ * marcação é da palavra seguinte — nem o contrário no fim do trecho.
+ * Não mexe no interior: frase arrastada mantém espaços e pontuação entre
+ * palavras, e código/nome num nó só (G5485, 1Coríntios) fica inteiro.
+ */
+function trimMarkRangeToWord(flatText, start, end, nodes = null) {
+  let s = Math.max(0, Math.min(flatText.length, Math.trunc(Number(start) || 0)));
+  let e = Math.max(s, Math.min(flatText.length, Math.trunc(Number(end) || 0)));
+  const trimPunctuation = () => {
+    while (s < e && !WORD_CHAR_RE.test(flatText[s])) s++;
+    while (e > s && !WORD_CHAR_RE.test(flatText[e - 1])) e--;
+  };
+  trimPunctuation();
+  if (Array.isArray(nodes) && nodes.length) {
+    const startNode = nodes.find((n) => n.start === s && n.end > s && n.end < e);
+    if (startNode && isAllDigitNodeText(flatText.slice(startNode.start, startNode.end))
+      && LETTER_CHAR_RE.test(flatText[startNode.end] || '')) {
+      s = startNode.end;
+      trimPunctuation();
+    }
+    const endNode = nodes.find((n) => n.end === e && n.start < e && n.start > s);
+    if (endNode && isAllDigitNodeText(flatText.slice(endNode.start, endNode.end))
+      && LETTER_CHAR_RE.test(flatText[endNode.start - 1] || '')) {
+      e = endNode.start;
+      trimPunctuation();
+    }
+  }
+  return e > s ? { start: s, end: e } : null;
+}
+
+function expandToWordBounds(flatText, flatOffset, nodes = null) {
   const len = flatText.length;
   if (!len || flatOffset < 0) return null;
 
   let idx = Math.max(0, Math.min(len - 1, flatOffset));
-  if (/\s/.test(flatText[idx])) {
-    if (idx > 0 && !/\s/.test(flatText[idx - 1])) idx -= 1;
-    else if (idx + 1 < len && !/\s/.test(flatText[idx + 1])) idx += 1;
-    else return null;
+
+  // Toque direto no número do versículo (nó só de dígitos): marca só ele.
+  if (Array.isArray(nodes) && DIGIT_CHAR_RE.test(flatText[idx])) {
+    const hitNode = nodes.find((n) => idx >= n.start && idx < n.end);
+    if (hitNode && isAllDigitNodeText(flatText.slice(hitNode.start, hitNode.end))) {
+      return { start: hitNode.start, end: hitNode.end };
+    }
+  }
+
+  // Toque em espaço/pontuação: cai na letra/número mais próximo do mesmo
+  // trecho sem espaço (ex.: tocar no ponto de "pecados." marca "pecados").
+  if (!WORD_CHAR_RE.test(flatText[idx])) {
+    let tokenStart = idx;
+    let tokenEnd = idx + 1;
+    while (tokenStart > 0 && !/\s/.test(flatText[tokenStart - 1])) tokenStart--;
+    while (tokenEnd < len && !/\s/.test(flatText[tokenEnd])) tokenEnd++;
+    let nearest = -1;
+    let nearestDist = Infinity;
+    for (let i = tokenStart; i < tokenEnd; i++) {
+      if (!WORD_CHAR_RE.test(flatText[i])) continue;
+      const dist = Math.abs(i - idx);
+      if (dist < nearestDist) {
+        nearestDist = dist;
+        nearest = i;
+      }
+    }
+    if (nearest < 0) return null;
+    idx = nearest;
+    if (Array.isArray(nodes) && DIGIT_CHAR_RE.test(flatText[idx])) {
+      const hitNode = nodes.find((n) => idx >= n.start && idx < n.end);
+      if (hitNode && isAllDigitNodeText(flatText.slice(hitNode.start, hitNode.end))) {
+        return { start: hitNode.start, end: hitNode.end };
+      }
+    }
   }
 
   let s = idx;
   let e = idx + 1;
   while (s > 0 && !/\s/.test(flatText[s - 1])) s--;
   while (e < len && !/\s/.test(flatText[e])) e++;
-  return e > s ? { start: s, end: e } : { start: idx, end: idx + 1 };
+  return trimMarkRangeToWord(flatText, s, e, nodes);
 }
 
 export function unwrapExegesisMarks(rootEl) {
@@ -1081,14 +1153,27 @@ export function applyExegesisMarksToElement(rootEl, legacyMarks = [], previewMar
     m && Number(m.endOffset) > Number(m.startOffset) && m.layer && m.hex
   ));
 
-  const allMarks = [...validLegacy, ...validPen];
-  if (previewMark && Number(previewMark.endOffset) > Number(previewMark.startOffset)) {
-    allMarks.push(previewMark);
-  }
-  if (!allMarks.length) return 0;
-
   const { nodes } = collectValidTextNodes(rootEl);
   if (!nodes.length) return 0;
+
+  // Marcação de caneta já salva com a expansão antiga (pontuação e número
+  // de versículo colado dentro do intervalo) é desenhada rente à palavra,
+  // sem alterar o dado salvo. Seleção antiga das 4 camadas fica como ele
+  // selecionou.
+  const flatText = nodes.map((n) => n.node.nodeValue || '').join('');
+  const trimmedPen = [];
+  for (const m of validPen) {
+    const range = trimMarkRangeToWord(flatText, m.startOffset, m.endOffset, nodes);
+    if (range) trimmedPen.push({ ...m, startOffset: range.start, endOffset: range.end });
+  }
+  const allMarks = [...validLegacy, ...trimmedPen];
+  if (previewMark && Number(previewMark.endOffset) > Number(previewMark.startOffset)) {
+    const range = trimMarkRangeToWord(flatText, previewMark.startOffset, previewMark.endOffset, nodes);
+    if (range) {
+      allMarks.push({ ...previewMark, startOffset: range.start, endOffset: range.end });
+    }
+  }
+  if (!allMarks.length) return 0;
 
   let wrappedCount = 0;
 
@@ -1158,13 +1243,13 @@ export function applyExegesisMarksToElement(rootEl, legacyMarks = [], previewMar
           span.style.borderLeft = `2px solid ${merged.boxHex}`;
           span.style.borderTopLeftRadius = '4px';
           span.style.borderBottomLeftRadius = '4px';
-          span.style.paddingLeft = '2px';
+          span.style.paddingLeft = '1px';
         }
         if (merged.boxEnd) {
           span.style.borderRight = `2px solid ${merged.boxHex}`;
           span.style.borderTopRightRadius = '4px';
           span.style.borderBottomRightRadius = '4px';
-          span.style.paddingRight = '2px';
+          span.style.paddingRight = '1px';
         }
       }
 
@@ -2115,7 +2200,7 @@ export function createExegesisMarkupController({
         if (nodes.length) {
           const flatText = nodes.map((n) => n.node.nodeValue || '').join('');
           const off = findFlatOffsetAtPoint(rootEl, nodes, ev.clientX, ev.clientY);
-          const wb = expandToWordBounds(flatText, off);
+          const wb = expandToWordBounds(flatText, off, nodes);
           if (wb) {
             const snapshotBefore = captureSnapshot();
             const removedTxt = erasePenTextMarksAt(targetKey, wb.start, wb.end, eMode, eFilter);
@@ -2321,7 +2406,7 @@ export function createExegesisMarkupController({
       if (nodes.length) {
         const flatText = nodes.map((n) => n.node.nodeValue || '').join('');
         const hitOff = findFlatOffsetAtPoint(rootEl, nodes, ev.clientX, ev.clientY);
-        const wb = expandToWordBounds(flatText, hitOff);
+        const wb = expandToWordBounds(flatText, hitOff, nodes);
         if (wb) {
           const textLayer = dockTool === 'highlighter' ? 'highlight' : st.textAction;
           penSession = {
@@ -2564,7 +2649,7 @@ export function createExegesisMarkupController({
 
     if (penSession.mode === 'text') {
       const off = findFlatOffsetAtPoint(penSession.rootEl, penSession.nodes, ev.clientX, ev.clientY);
-      const wb = expandToWordBounds(penSession.flatText, off);
+      const wb = expandToWordBounds(penSession.flatText, off, penSession.nodes);
       if (wb) {
         const nextStart = Math.min(penSession.anchorStart, wb.start);
         const nextEnd = Math.max(penSession.anchorEnd, wb.end);

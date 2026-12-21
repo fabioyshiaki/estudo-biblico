@@ -555,14 +555,14 @@ html[data-theme="dark"] .exg-mk[data-mk-txt="gray"]    { color: #cbd5e1; }
 
 .exg-mk[data-mk-box][data-mk-box-s="1"] {
   border-left: 1.8px solid var(--exg-box-c, #2563eb);
-  padding-left: 3px;
+  padding-left: 1px;
   border-top-left-radius: 4px;
   border-bottom-left-radius: 4px;
 }
 
 .exg-mk[data-mk-box][data-mk-box-e="1"] {
   border-right: 1.8px solid var(--exg-box-c, #2563eb);
-  padding-right: 3px;
+  padding-right: 1px;
   border-top-right-radius: 4px;
   border-bottom-right-radius: 4px;
 }
