@@ -91,7 +91,7 @@ function resourceErrorReason(resourceId, { status = 0, apiMsg = '', authMode = '
   if (isRefusal && authMode !== 'oauth') {
     const meta = googleResourceApiKeyMeta(resourceId);
     const label = (meta && meta.label) || shortName;
-    return `${shortName} recusou a chamada${status ? ` (${status})` : ''}: confira a chave específica de ${label} em Configurações → IA → Google Cloud (valor e restrições de API/aplicativo) e se a "${apiName}" está ativada no projeto dessa chave.${detail ? ` Detalhe do Google: ${detail}` : ''}`;
+    return `${shortName} recusou a chamada${status ? ` (${status})` : ''}: confira a chave específica de ${label} em Configurações → Google Cloud (valor e restrições de API/aplicativo) e se a "${apiName}" está ativada no projeto dessa chave.${detail ? ` Detalhe do Google: ${detail}` : ''}`;
   }
   if (/not enabled|has not been used|disabled/i.test(detail)) {
     return `Ative a "${apiName}" no seu Google Cloud Console.`;

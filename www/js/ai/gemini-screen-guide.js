@@ -282,12 +282,12 @@ export async function askContextualScreenAssistant({
     if (presetKind) {
       return {
         text: buildOfflineGuideAnswer(presetKind, workspaceHint) +
-          '\n\n*Nota: resposta gerada pelo guia interno offline. Configure sua chave gratuita em Configurações → IA Gemini para fazer perguntas livres ou traduzir páginas com a IA.*',
+          '\n\n*Nota: resposta gerada pelo guia interno offline. Configure sua chave gratuita em Configurações → Assistente IA para fazer perguntas livres ou traduzir páginas com a IA.*',
         modelId: 'Guia local offline',
         ctx
       };
     }
-    throw new Error('Nenhuma chave da API Gemini configurada. Cadastre sua chave gratuita em Configurações → IA Gemini.');
+    throw new Error('Nenhuma chave da API Gemini configurada. Cadastre sua chave gratuita em Configurações → Assistente IA.');
   }
 
   const { base, extraHelp, subTabDetail } = getGuideEntryForContext(ctx);

@@ -145,7 +145,7 @@ export async function translateCatenaCitation(citacao, refPt) {
   const cached = await getCachedCatenaTranslation(citacao);
   if (cached) return { textPt: cached, fromCache: true };
   if (!hasGeminiApiKey()) {
-    throw new Error('Configure sua chave gratuita em Configurações → IA para traduzir a catena.');
+    throw new Error('Configure sua chave gratuita em Configurações → Assistente IA para traduzir a catena.');
   }
   const systemInstruction = [
     'Você traduz citações históricas cristãs do inglês para o português do Brasil, com contexto bíblico e teológico.',

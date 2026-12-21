@@ -104,7 +104,7 @@ export function openVoiceDictationDialog({
     title,
     subtitle: hasCloudStt
       ? 'Google Cloud Speech-to-Text (60 min/mês grátis) + Contingência Android'
-      : 'Reconhecimento nativo do aparelho (configure a Conta de Serviço em Configurações → IA para ativar o Cloud Speech-to-Text)',
+      : 'Reconhecimento nativo do aparelho (configure a Conta de Serviço em Configurações → Google Cloud para ativar o Cloud Speech-to-Text)',
     maxWidth: 520
   });
 
@@ -183,7 +183,7 @@ export function openVoiceDictationDialog({
 
   function startNativeSpeechFallback() {
     if (!SpeechRec) {
-      statusEl.textContent = 'Reconhecimento de voz nativo indisponível neste navegador. Configure a Conta de Serviço em Configurações → IA para usar o Cloud Speech-to-Text.';
+      statusEl.textContent = 'Reconhecimento de voz nativo indisponível neste navegador. Configure a Conta de Serviço em Configurações → Google Cloud para usar o Cloud Speech-to-Text.';
       return;
     }
     recognition = new SpeechRec();

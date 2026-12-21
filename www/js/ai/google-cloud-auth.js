@@ -434,7 +434,7 @@ export async function getGoogleCloudAccessToken({ forceRefresh = false, signal =
   const cfg = getGoogleCloudConfig();
   const sa = cfg.serviceAccount;
   if (!sa || !sa.client_email || !sa.private_key) {
-    throw new Error('Conta de Serviço (JSON) não configurada em Configurações → IA → Google Cloud.');
+    throw new Error('Conta de Serviço (JSON) não configurada em Configurações → Google Cloud.');
   }
 
   const now = Date.now();
@@ -602,7 +602,7 @@ export function checkGoogleCloudServiceQuota(serviceId, requestedUnits = 1) {
     return {
       allowed: false,
       code: 'SERVICE_DISABLED',
-      reason: `${meta.label} está desativado em Configurações → IA → Google Cloud.`,
+      reason: `${meta.label} está desativado em Configurações → Google Cloud.`,
       used,
       safeFree: meta.safeFree,
       estimatedCostUsd
@@ -624,7 +624,7 @@ export function checkGoogleCloudServiceQuota(serviceId, requestedUnits = 1) {
     return {
       allowed: false,
       code: 'NO_SERVICE_ACCOUNT',
-      reason: `Importe a Conta de Serviço (JSON) em Configurações → IA → Google Cloud para usar ${meta.label}.`,
+      reason: `Importe a Conta de Serviço (JSON) em Configurações → Google Cloud para usar ${meta.label}.`,
       used,
       safeFree: meta.safeFree,
       estimatedCostUsd

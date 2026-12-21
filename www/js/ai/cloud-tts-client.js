@@ -420,7 +420,7 @@ export function checkCloudTtsBudget(voiceName = DEFAULT_CLOUD_TTS_VOICE, text = 
       allowed: false,
       fallbackToLocal: true,
       code: 'NO_SERVICE_ACCOUNT',
-      reason: 'Importe o JSON da Conta de Serviço ou cadastre a chave específica de Text-to-Speech (leitura em voz alta) em Configurações → IA → Google Cloud para ativar o Google Cloud TTS. Usando voz local do Android.'
+      reason: 'Importe o JSON da Conta de Serviço ou cadastre a chave específica de Text-to-Speech (leitura em voz alta) em Configurações → Google Cloud para ativar o Google Cloud TTS. Usando voz local do Android.'
     };
   }
 
@@ -774,7 +774,7 @@ export async function synthesizeCloudTts({
     if (resp.status === 403 || isKeyRefusal) {
       let hint;
       if (specificKey) {
-        hint = `Text-to-Speech recusou a chamada (${resp.status}): confira a chave específica de Text-to-Speech (leitura em voz alta) em Configurações → IA → Google Cloud (valor e restrições de API/aplicativo) e se a "Cloud Text-to-Speech API" está ativada no projeto dessa chave.${apiMsg ? ` Detalhe do Google: ${apiMsg}` : ''} Usando voz local do Android.`;
+        hint = `Text-to-Speech recusou a chamada (${resp.status}): confira a chave específica de Text-to-Speech (leitura em voz alta) em Configurações → Google Cloud (valor e restrições de API/aplicativo) e se a "Cloud Text-to-Speech API" está ativada no projeto dessa chave.${apiMsg ? ` Detalhe do Google: ${apiMsg}` : ''} Usando voz local do Android.`;
       } else if (/has not been used|disabled|not enabled/i.test(apiMsg)) {
         hint = 'Ative a "Cloud Text-to-Speech API" no seu projeto Google Cloud (Projeto A). Usando voz local do Android.';
       } else {

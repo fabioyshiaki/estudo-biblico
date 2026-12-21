@@ -869,7 +869,7 @@ export function openGeminiStudioModal({
   async function handleSendPrompt(overrideText = null) {
     if (isBusy || destroyed) return;
     if (!hasGeminiApiKey()) {
-      errorBanner = 'Nenhuma chave da API Gemini configurada. Configure sua chave gratuita em Configurações → IA.';
+      errorBanner = 'Nenhuma chave da API Gemini configurada. Configure sua chave gratuita em Configurações → Assistente IA.';
       render();
       return;
     }
@@ -942,10 +942,10 @@ export function openGeminiStudioModal({
         <section class="vs-card" style="max-width:780px;width:100%;margin:0 auto;border-color:var(--accent);">
           <div class="vs-card-title">Chave gratuita do Gemini não configurada</div>
           <p style="margin:0;font-size:13.5px;color:var(--text-muted);line-height:1.5;">
-            Gere uma chave gratuita (Free Tier) em <strong>aistudio.google.com</strong> e guarde-a em <strong>Configurações → IA</strong>.
+            Gere uma chave gratuita (Free Tier) em <strong>aistudio.google.com</strong> e guarde-a em <strong>Configurações → Assistente IA</strong>.
           </p>
           <div>
-            <button type="button" class="vs-chip-btn is-active" data-ai-open-app-settings="1">Configurar Chave em Configurações → IA</button>
+            <button type="button" class="vs-chip-btn is-active" data-ai-open-app-settings="1">Configurar Chave em Configurações → Assistente IA</button>
           </div>
         </section>
       `
@@ -1047,7 +1047,7 @@ export function openGeminiStudioModal({
       ? `
         <div class="vs-card" style="max-width:780px;width:100%;margin:0 auto;border-color:#b91c1c;color:#b91c1c;font-size:13.5px;font-weight:600;">
           <div>${escapeHtml(errorBanner)}</div>
-          ${!hasGeminiApiKey() ? '<div><button type="button" class="vs-chip-btn is-active" data-ai-open-app-settings="1">Abrir Configurações → IA</button></div>' : ''}
+          ${!hasGeminiApiKey() ? '<div><button type="button" class="vs-chip-btn is-active" data-ai-open-app-settings="1">Abrir Configurações → Assistente IA</button></div>' : ''}
         </div>
       `
       : '';

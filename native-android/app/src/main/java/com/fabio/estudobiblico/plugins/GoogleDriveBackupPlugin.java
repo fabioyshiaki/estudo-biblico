@@ -335,7 +335,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
                     JSObject out = new JSObject();
                     out.put("ok", false);
                     out.put("needsReconnect", true);
-                    out.put("message", "Para enxergar a pasta Módulos criados, conecte o Google Drive de novo uma vez e autorize a leitura. O backup continua como está.");
+                    out.put("message", "Para enxergar a pasta Módulos criados, toque em \"Reconectar e autorizar leitura do Drive\" em Configurações → Fontes → Módulos do Drive (o mesmo botão está em Dados & Offline → Backup) e autorize a leitura uma vez. O backup continua como está.");
                     call.resolve(out);
                     return;
                 }

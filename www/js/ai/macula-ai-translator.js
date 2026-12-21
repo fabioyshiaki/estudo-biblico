@@ -351,7 +351,7 @@ async function runBatchedTranslation({
   onProgress = null
 }) {
   if (!hasGeminiApiKey()) {
-    throw new Error('Configure sua chave gratuita em Configurações → IA para traduzir os termos do Texto Original.');
+    throw new Error('Configure sua chave gratuita em Configurações → Assistente IA para traduzir os termos do Texto Original.');
   }
 
   await initMaculaPtCache();
@@ -519,7 +519,7 @@ export async function translateStepLexiconMeaning({
   }
 
   if (!hasGeminiApiKey()) {
-    throw new Error('Configure sua chave gratuita em Configurações → IA para traduzir verbetes do léxico.');
+    throw new Error('Configure sua chave gratuita em Configurações → Assistente IA para traduzir verbetes do léxico.');
   }
 
   const systemInstruction = [
@@ -599,7 +599,7 @@ export async function translateStepProperNamesBatch({
   }
 
   if (!hasGeminiApiKey()) {
-    throw new Error('Configure sua chave gratuita em Configurações → IA para traduzir as fichas TIPNR.');
+    throw new Error('Configure sua chave gratuita em Configurações → Assistente IA para traduzir as fichas TIPNR.');
   }
 
   const systemInstruction = [
@@ -703,7 +703,7 @@ export async function translatePeshittaVerseOnDemand({
   }
 
   if (!hasGeminiApiKey()) {
-    throw new Error('Configure sua chave gratuita em Configurações → IA para traduzir a Peshitta Siríaca.');
+    throw new Error('Configure sua chave gratuita em Configurações → Assistente IA para traduzir a Peshitta Siríaca.');
   }
 
   const tokList = Array.isArray(tokens) ? tokens.slice(0, 45) : [];
@@ -782,7 +782,7 @@ export async function translateBibCritCollationOnDemand({
   }
 
   if (!hasGeminiApiKey()) {
-    throw new Error('Configure sua chave gratuita em Configurações → IA para traduzir colações críticas.');
+    throw new Error('Configure sua chave gratuita em Configurações → Assistente IA para traduzir colações críticas.');
   }
 
   const systemInstruction = [
@@ -861,7 +861,7 @@ export async function translateHebrewLexiconEntryOnDemand({
   }
 
   if (!hasGeminiApiKey()) {
-    throw new Error('Configure sua chave gratuita em Configurações → IA para traduzir verbetes do BDB/Strong.');
+    throw new Error('Configure sua chave gratuita em Configurações → Assistente IA para traduzir verbetes do BDB/Strong.');
   }
 
   const systemInstruction = [

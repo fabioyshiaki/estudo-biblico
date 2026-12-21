@@ -441,6 +441,12 @@ export function createReadingPrioDataTabs({
     }
 
     const connected = Boolean(driveStatus.connected) && !driveAuthExpired;
+    // Conectado só com a permissão antiga do backup: falta autorizar a
+    // leitura (pasta Módulos criados). Nesse estado o botão de
+    // reconectar tem que estar visível aqui — o aviso de Fontes →
+    // Módulos do Drive aponta para ele (Fabio, 21/12/2026 às 14:32:
+    // o aviso mandava tocar em Reconectar e a opção não existia).
+    const needsReadAuth = connected && !driveStatus.canReadDriveModules;
     const lastBkpStr = formatDateBr(driveStatus.lastBackupAt);
     const lastResStr = formatDateBr(driveStatus.lastRestoreAt);
     const needCredForm = !connected || showDriveCreds || driveAuthExpired;
@@ -448,8 +454,8 @@ export function createReadingPrioDataTabs({
     return `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
           <div class="row-title">Backup na Nuvem (Google Drive)</div>
-          <span style="font-size:12px;font-weight:700;padding:2px 8px;border-radius:6px;border:1px solid var(--border);background:${driveAuthExpired ? 'rgba(185,28,28,0.12)' : connected ? 'rgba(21,128,61,0.14)' : 'var(--bg-app)'};color:${driveAuthExpired ? '#b91c1c' : connected ? '#15803d' : 'var(--text-muted)'};">
-            ${driveAuthExpired ? 'Autorização expirada' : connected ? 'Conectado' : 'Não conectado'}
+          <span style="font-size:12px;font-weight:700;padding:2px 8px;border-radius:6px;border:1px solid var(--border);background:${driveAuthExpired ? 'rgba(185,28,28,0.12)' : needsReadAuth ? 'rgba(180,83,9,0.12)' : connected ? 'rgba(21,128,61,0.14)' : 'var(--bg-app)'};color:${driveAuthExpired ? '#b91c1c' : needsReadAuth ? '#b45309' : connected ? '#15803d' : 'var(--text-muted)'};">
+            ${driveAuthExpired ? 'Autorização expirada' : needsReadAuth ? 'Falta autorizar a leitura' : connected ? 'Conectado' : 'Não conectado'}
           </span>
         </div>
 
@@ -464,6 +470,17 @@ export function createReadingPrioDataTabs({
           <div class="browser-path" style="margin:0 0 9px;">
             ${lastBkpStr ? `<div><strong>Último backup:</strong> ${escapeHtml(lastBkpStr)}${driveStatus.lastBackupSummary ? ` (${escapeHtml(driveStatus.lastBackupSummary)})` : ''}</div>` : ''}
             ${lastResStr ? `<div><strong>Última restauração:</strong> ${escapeHtml(lastResStr)}</div>` : ''}
+          </div>
+        ` : ''}
+
+        ${needsReadAuth ? `
+          <div class="browser-path" style="margin:0 0 9px;border-color:#b45309;color:#b45309;font-weight:600;">
+            <div>Falta autorizar a leitura do Drive: a conexão atual só alcança os arquivos do backup e não enxerga a pasta Módulos criados. Reconecte uma vez e autorize a leitura (somente leitura); o backup continua como está.</div>
+            <div class="browser-actions" style="margin:8px 0 0;">
+              <button type="button" class="primary-btn" id="cfg-gd-authorize-read" ${driveBusy ? 'disabled' : ''}>
+                Reconectar e autorizar leitura do Drive
+              </button>
+            </div>
           </div>
         ` : ''}
 
@@ -533,6 +550,7 @@ export function createReadingPrioDataTabs({
     if (!driveStatus.supported) return 'só no Android';
     if (driveAuthExpired) return 'autorização expirada';
     if (!driveStatus.connected) return 'não conectado';
+    if (!driveStatus.canReadDriveModules) return 'falta autorizar a leitura';
     return appFoldersPreview
       ? `Drive · ${formatBytes(appFoldersPreview.totalBytes)}`
       : 'Drive conectado';
@@ -632,11 +650,20 @@ export function createReadingPrioDataTabs({
 
     // --- Eventos Google Drive ---
 
-    modal.body.querySelector('#cfg-gd-login-form')?.addEventListener('submit', async (ev) => {
-      ev.preventDefault();
+    // Conectar/reconectar num caminho só: formulário, botão visível de
+    // autorizar a leitura, botão de autorização expirada e menu ⋮.
+    // Sem Client ID salvo, mostra o formulário (a opção pedida existe
+    // na tela); com ele salvo, abre direto o navegador do Google, que
+    // pede o backup e a leitura somente leitura juntos.
+    const handleDriveConnect = async ({ clientId = '', clientSecret = '' } = {}) => {
       if (driveBusy) return;
-      const clientId = (modal.body.querySelector('#cfg-gd-client-id')?.value || '').trim();
-      const clientSecret = (modal.body.querySelector('#cfg-gd-client-secret')?.value || '').trim();
+      if (!clientId && !(driveStatus && driveStatus.clientIdSaved)) {
+        showDriveCreds = true;
+        driveError = 'Informe o Client ID OAuth 2.0 no formulário abaixo e toque em Conectar Google Drive.';
+        renderDataTab();
+        modal.body.querySelector('#cfg-gd-client-id')?.focus();
+        return;
+      }
       driveBusy = true;
       driveError = '';
       driveBusyLabel = 'Abrindo navegador para autorizar sua conta Google...';
@@ -645,8 +672,11 @@ export function createReadingPrioDataTabs({
         await connectGoogleDrive({ clientId, clientSecret });
         setDriveAuthExpired(false);
         showDriveCreds = false;
-        eventBus.emit(EVENTS.TOAST, 'Google Drive conectado com sucesso!');
-        await ensureDriveStatusLoaded(true);
+        driveStatus = await getGoogleDriveStatus().catch(() => driveStatus);
+        driveStatusLoaded = true;
+        eventBus.emit(EVENTS.TOAST, driveStatus && driveStatus.canReadDriveModules
+          ? 'Google Drive conectado e leitura autorizada. Em Fontes → Módulos do Drive, toque em Procurar atualização de módulos.'
+          : 'Google Drive conectado, mas a leitura não foi autorizada. Toque em Reconectar e autorizar leitura do Drive e aceite a leitura na tela do Google.');
       } catch (err) {
         await noteDriveError(err, 'Falha ao conectar com o Google Drive.');
       } finally {
@@ -654,6 +684,17 @@ export function createReadingPrioDataTabs({
         driveBusyLabel = '';
         if (isModalOpen() && isTabActive('data')) renderDataTab();
       }
+    };
+
+    modal.body.querySelector('#cfg-gd-login-form')?.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const clientId = (modal.body.querySelector('#cfg-gd-client-id')?.value || '').trim();
+      const clientSecret = (modal.body.querySelector('#cfg-gd-client-secret')?.value || '').trim();
+      handleDriveConnect({ clientId, clientSecret });
+    });
+
+    modal.body.querySelector('#cfg-gd-authorize-read')?.addEventListener('click', () => {
+      handleDriveConnect();
     });
 
     const handleDriveBackup = async (forceFull) => {
@@ -697,9 +738,7 @@ export function createReadingPrioDataTabs({
     };
 
     modal.body.querySelector('#cfg-gd-reconnect')?.addEventListener('click', () => {
-      showDriveCreds = true;
-      renderDataTab();
-      modal.body.querySelector('#cfg-gd-login-form')?.requestSubmit();
+      handleDriveConnect();
     });
     modal.body.querySelector('#cfg-gd-backup-inc')?.addEventListener('click', () => handleDriveBackup(false));
 
@@ -786,15 +825,24 @@ export function createReadingPrioDataTabs({
 
     modal.body.querySelector('#cfg-backup-menu')?.addEventListener('click', (ev) => {
       const connected = Boolean(driveStatus && driveStatus.connected) && !driveAuthExpired;
+      const needsReadAuth = connected && !(driveStatus && driveStatus.canReadDriveModules);
       openDataMenu(ev.currentTarget, [
         ...(driveAuthExpired || !connected ? [
           { label: 'Conectar Google Drive', disabled: driveBusy,
-            action: () => { showDriveCreds = true; renderDataTab(); modal.body.querySelector('#cfg-gd-login-form')?.requestSubmit(); } }
+            action: () => handleDriveConnect() }
+        ] : []),
+        ...(needsReadAuth ? [
+          { label: 'Reconectar e autorizar leitura do Drive', disabled: driveBusy,
+            action: () => handleDriveConnect() }
         ] : []),
         { label: 'Backup local da Biblioteca (.eblib)', disabled: driveBusy, action: handleLocalLibraryBackup },
         ...(connected ? [
           { label: 'Forçar backup completo', disabled: driveBusy, action: () => handleDriveBackup(true) },
           { label: 'Restaurar do Drive', disabled: driveBusy, action: handleDriveRestore },
+          ...(!needsReadAuth ? [
+            { label: 'Reconectar Google Drive', disabled: driveBusy,
+              action: () => handleDriveConnect() }
+          ] : []),
           { label: showDriveCreds ? 'Ocultar Client ID' : 'Trocar Client ID', disabled: driveBusy,
             action: () => { showDriveCreds = !showDriveCreds; renderDataTab(); } },
           { label: 'Desconectar', danger: true, disabled: driveBusy, action: handleDriveDisconnect }

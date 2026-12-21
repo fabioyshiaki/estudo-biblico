@@ -228,13 +228,13 @@ export function checkDriveModuleUpdates({ download = true, onProgress = null } =
       if (!status || !status.connected) {
         return finish({
           status: 'not-connected', updates: [], downloaded: [],
-          message: 'Conecte o Google Drive em Configurações → Dados & Offline → Backup para o aplicativo procurar módulos na pasta Módulos criados.'
+          message: 'Conecte o Google Drive tocando em "Conectar Google Drive e autorizar leitura" em Configurações → Fontes → Módulos do Drive (ou em Dados & Offline → Backup) para o aplicativo procurar módulos na pasta Módulos criados.'
         });
       }
       if (!status.canReadDriveModules) {
         return finish({
           status: 'needs-reconnect', updates: [], downloaded: [],
-          message: 'Falta autorizar a leitura do Drive: conecte o Google Drive de novo uma vez (Configurações → Dados & Offline → Backup) e autorize a leitura. É isso que permite enxergar a pasta Módulos criados; o backup continua como está.'
+          message: 'Falta autorizar a leitura do Drive: toque em "Reconectar e autorizar leitura do Drive" em Configurações → Fontes → Módulos do Drive (o mesmo botão está em Dados & Offline → Backup) e autorize a leitura uma vez. É isso que permite enxergar a pasta Módulos criados; o backup continua como está.'
         });
       }
 

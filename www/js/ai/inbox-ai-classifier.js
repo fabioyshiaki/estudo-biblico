@@ -261,7 +261,7 @@ export async function classifyInboxWithGeminiBatch({
   onProgress = null
 } = {}) {
   if (!hasGeminiApiKey()) {
-    throw new Error('Configure sua chave gratuita em Configurações → IA para classificar arquivos em lote.');
+    throw new Error('Configure sua chave gratuita em Configurações → Assistente IA para classificar arquivos em lote.');
   }
 
   const groups = buildInboxFileGroups(unrecognized);

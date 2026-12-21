@@ -947,7 +947,7 @@ export async function openLibraryAiOrganizerModal({
 
     controlsEl.querySelector('#lib-ai-start-btn')?.addEventListener('click', async () => {
       if (!hasGeminiApiKey()) {
-        onToast('Configure sua chave em Configurações → IA antes de iniciar.');
+        onToast('Configure sua chave em Configurações → Assistente IA antes de iniciar.');
         return;
       }
       if (state.batchScope === 'all') {
@@ -1169,7 +1169,7 @@ export async function openLibraryAiOrganizerModal({
     const anyRunning = Boolean((state.batch && state.batch.running) || (state.splitJob && state.splitJob.running));
     if (!book || anyRunning || state.singleBusyId) return;
     if (!hasGeminiApiKey()) {
-      onToast('Configure sua chave em Configurações → IA antes de usar a IA.');
+      onToast('Configure sua chave em Configurações → Assistente IA antes de usar a IA.');
       return;
     }
 

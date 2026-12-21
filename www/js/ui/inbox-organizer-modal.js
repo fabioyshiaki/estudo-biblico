@@ -654,7 +654,7 @@ export function openDownloadInboxModal({
   async function runAiBatchClassification() {
     if (aiBusy || batchBusy || !groups.length || destroyed) return;
     if (!hasGeminiApiKey()) {
-      aiErrorText = 'Configure sua chave gratuita da API Gemini em Configurações → IA para classificar tudo em lote.';
+      aiErrorText = 'Configure sua chave gratuita da API Gemini em Configurações → Assistente IA para classificar tudo em lote.';
       render();
       return;
     }

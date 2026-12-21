@@ -17,7 +17,7 @@ export function createDocTranslatorViews(host) {
       return `
         <div class="tdt-warn-box">
           <strong>Chave da API Gemini não configurada.</strong><br/>
-          Acesse <strong>Configurações → IA</strong> e informe sua chave Pro e/ou Free Tier para habilitar a tradução automática.
+          Acesse <strong>Configurações → Assistente IA</strong> e informe sua chave Pro e/ou Free Tier para habilitar a tradução automática.
         </div>
       `;
     }

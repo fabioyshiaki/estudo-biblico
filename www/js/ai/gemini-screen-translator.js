@@ -1423,7 +1423,7 @@ export async function translateCurrentScreen({
 } = {}) {
   const canCloudTranslate = checkGoogleCloudServiceQuota('translation', 50).allowed;
   if (!canCloudTranslate && !hasGeminiApiKey()) {
-    throw new Error('Configure sua Conta de Serviço Google Cloud (500 mil car./mês grátis) ou uma chave Gemini em Configurações → IA antes de traduzir.');
+    throw new Error('Configure sua Conta de Serviço em Configurações → Google Cloud (500 mil car./mês grátis) ou uma chave Gemini em Configurações → Assistente IA antes de traduzir.');
   }
 
   await ensureSavedTranslationsIndexLoaded();

@@ -4,12 +4,18 @@
  * junto das opções de procura de fontes, não em Dados & Offline).
  * Botão manual, última verificação, interruptor de baixar
  * automaticamente e aviso de autorizar a leitura — o serviço é
- * drive-module-updates.js; conectar/reconectar o Drive continua
- * em Dados & Offline → Backup.
+ * drive-module-updates.js. Quando falta conectar ou autorizar a
+ * leitura, o botão de conectar/reconectar fica visível aqui mesmo
+ * (e também em Dados & Offline → Backup): aviso nunca manda tocar
+ * numa opção que não existe (Fabio, 21/12/2026 às 14:32/14:33).
  */
 
 import { eventBus, EVENTS } from '../core/events.js';
-import { getGoogleDriveStatus } from '../formats/google-drive-backup-service.js';
+import { userErrorMessage } from '../core/user-facing-error.js';
+import {
+  getGoogleDriveStatus,
+  connectGoogleDrive
+} from '../formats/google-drive-backup-service.js';
 import {
   checkDriveModuleUpdates,
   isAutoDownloadEnabled,
@@ -46,6 +52,7 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
   let busy = false;
   let busyLabel = '';
   let result = null;
+  let connectError = '';
 
   function authExpired() {
     try {
@@ -55,8 +62,8 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
     }
   }
 
-  // Relê o status a cada redesenho da aba (reconectar em Dados &
-  // Offline → Backup precisa refletir aqui sem reabrir o aplicativo),
+  // Relê o status a cada redesenho da aba (reconectar aqui ou em
+  // Dados & Offline → Backup precisa refletir sem reabrir o aplicativo),
   // redesenhando só quando algo mudou de verdade.
   function ensureStatusLoaded() {
     if (statusLoading) return;
@@ -108,12 +115,32 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
         no aparelho e nada é apagado do Drive. A verificação roda sozinha a cada abertura e de tempos em tempos
         com o aplicativo aberto.
       </p>
-      ${!connected ? `
-        <p class="row-sub" style="margin:0 0 8px;">Conecte o Google Drive em <strong>Dados &amp; Offline → Backup</strong> para ativar.</p>
+      ${!driveStatus ? `
+        <p class="row-sub" style="margin:0 0 8px;">Verificando a conexão com o Google Drive...</p>
+      ` : !driveStatus.supported ? `
+        <p class="row-sub" style="margin:0 0 8px;">A busca de módulos no Google Drive funciona no aplicativo Android instalado e atualizado.</p>
+      ` : !connected ? `
+        <div class="browser-path" style="margin:0 0 9px;border-color:#b45309;color:#b45309;font-weight:600;">
+          <div>Conecte o Google Drive e autorize a leitura (somente leitura) para o aplicativo procurar módulos na pasta Módulos criados.</div>
+          <div class="browser-actions" style="margin:8px 0 0;">
+            <button type="button" class="primary-btn" id="cfg-drive-modules-connect" ${busy ? 'disabled' : ''}>
+              Conectar Google Drive e autorizar leitura
+            </button>
+          </div>
+        </div>
       ` : !canRead ? `
         <div class="browser-path" style="margin:0 0 9px;border-color:#b45309;color:#b45309;font-weight:600;">
-          Falta autorizar a leitura do Drive: a pasta Módulos criados foi criada fora do aplicativo e a permissão
-          antiga do backup não a enxerga. Toque em Reconectar em Dados &amp; Offline → Backup e autorize a leitura uma vez.
+          <div>Falta autorizar a leitura do Drive: a pasta Módulos criados foi criada fora do aplicativo e a permissão antiga do backup não a enxerga. Reconecte uma vez e autorize a leitura (somente leitura); o backup continua como está. O mesmo botão está em Dados &amp; Offline → Backup.</div>
+          <div class="browser-actions" style="margin:8px 0 0;">
+            <button type="button" class="primary-btn" id="cfg-drive-modules-connect" ${busy ? 'disabled' : ''}>
+              Reconectar e autorizar leitura do Drive
+            </button>
+          </div>
+        </div>
+      ` : ''}
+      ${connectError ? `
+        <div class="browser-path" style="margin:0 0 9px;border-color:#b91c1c;color:#b91c1c;font-weight:600;">
+          ${escapeHtml(connectError)}
         </div>
       ` : ''}
       ${busy ? `
@@ -139,6 +166,46 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
   }
 
   function bindEvents() {
+    modal.body.querySelector('#cfg-drive-modules-connect')?.addEventListener('click', async () => {
+      if (busy) return;
+      if (!(driveStatus && driveStatus.clientIdSaved)) {
+        // Sem Client ID salvo não há como abrir a autorização daqui:
+        // o formulário que o aviso aponta existe e fica visível em
+        // Dados & Offline → Backup enquanto não há conexão.
+        connectError = 'Falta o Client ID OAuth 2.0: preencha o formulário em Dados & Offline → Backup e toque em Conectar Google Drive.';
+        eventBus.emit(EVENTS.TOAST, connectError);
+        rerender();
+        return;
+      }
+      busy = true;
+      busyLabel = 'Abrindo navegador para autorizar sua conta Google...';
+      connectError = '';
+      rerender();
+      try {
+        await connectGoogleDrive({});
+        try { window.localStorage.removeItem(DRIVE_AUTH_EXPIRED_KEY); } catch (err) { /* sem armazenamento */ }
+        driveStatus = await getGoogleDriveStatus();
+        const ok = Boolean(driveStatus && driveStatus.connected && driveStatus.canReadDriveModules);
+        result = {
+          at: Date.now(),
+          status: ok ? 'authorized' : 'needs-reconnect',
+          message: ok
+            ? 'Leitura do Drive autorizada. Toque em Procurar atualização de módulos.'
+            : 'O Google Drive conectou, mas a leitura não foi autorizada. Toque em Reconectar e autorizar leitura do Drive e aceite a leitura na tela do Google.',
+          pendingCount: 0,
+          downloadedCount: 0
+        };
+        eventBus.emit(EVENTS.TOAST, result.message);
+      } catch (err) {
+        connectError = userErrorMessage(err, 'Falha ao conectar com o Google Drive.');
+        eventBus.emit(EVENTS.TOAST, connectError);
+      } finally {
+        busy = false;
+        busyLabel = '';
+        if (isModalOpen() && isTabActive('sources')) rerender();
+      }
+    });
+
     modal.body.querySelector('#cfg-drive-modules-auto')?.addEventListener('change', (ev) => {
       setAutoDownloadEnabled(Boolean(ev.currentTarget.checked));
       eventBus.emit(EVENTS.TOAST, ev.currentTarget.checked

@@ -579,7 +579,7 @@ export function createToolsDocTranslator({
   async function startTranslationLoop({ onlyIndex = -1 } = {}) {
     if (!activeJob || running) return;
     if (!hasGeminiApiKey()) {
-      notify('Configure uma chave da API Gemini (Pro ou Free) em Configurações → IA antes de traduzir.');
+      notify('Configure uma chave da API Gemini (Pro ou Free) em Configurações → Assistente IA antes de traduzir.');
       return;
     }
 

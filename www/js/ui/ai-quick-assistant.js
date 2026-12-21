@@ -1176,7 +1176,7 @@ export function openAiQuickAssistant({
   async function handleStartTranslation(forceRetranslate = false) {
     if (isTranslating || destroyed) return;
     if (!hasGeminiApiKey()) {
-      trError = 'Nenhuma chave da API Gemini configurada. Cadastre sua chave gratuita em Configurações → IA Gemini.';
+      trError = 'Nenhuma chave da API Gemini configurada. Cadastre sua chave gratuita em Configurações → Assistente IA.';
       render();
       return;
     }
@@ -1408,7 +1408,7 @@ export function openAiQuickAssistant({
       ? `
         <div class="ai-qa-card ai-qa-card--accent">
           <div class="ai-qa-card-title">Chave gratuita do Gemini não configurada</div>
-          <div class="ai-qa-muted">Configure sua chave gratuita em <strong>Configurações → IA Gemini</strong> para traduzir páginas com a IA.</div>
+          <div class="ai-qa-muted">Configure sua chave gratuita em <strong>Configurações → Assistente IA</strong> para traduzir páginas com a IA.</div>
           <div class="ai-qa-row">
             <button type="button" class="ai-qa-btn ai-qa-btn--primary" data-qa-open-settings="1">Configurar Chave</button>
           </div>

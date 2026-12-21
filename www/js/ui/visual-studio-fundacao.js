@@ -1000,7 +1000,7 @@ export function renderConcordanciaBibliotecaTab(container, opts = {}) {
             : 'Lote concluído. A busca nos PDFs indexados já alcança esses livros.');
       }
     } catch (err) {
-      state.indexRemaining = Math.max(0, found - done);
+      state.indexRemaining = Math.max(1, found - done);
       state.indexStatus = 'A indexação parou com erro. O que já foi indexado ficou guardado; toque em Continuar.';
     } finally {
       state.indexing = false;

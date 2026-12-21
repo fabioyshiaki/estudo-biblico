@@ -73,7 +73,7 @@ function formatFriendlyApiError(status, errorJson, modelId, instance) {
     return `Créditos, faturamento ou limite de gasto (Spend Cap) atingidos na ${instTag}.${detailSuffix}`;
   }
   if (status === 400 && /API_KEY_INVALID|API key not valid/i.test(apiMsg)) {
-    return `Chave de API inválida na ${instTag}. Verifique a chave em Configurações → IA.${detailSuffix}`;
+    return `Chave de API inválida na ${instTag}. Verifique a chave em Configurações → Assistente IA.${detailSuffix}`;
   }
   if (status === 403) {
     return `Acesso bloqueado (403) para ${modelId} na ${instTag}. Verifique permissões, API ativada ou faturamento no Google Cloud/AI Studio.${detailSuffix}`;
@@ -251,7 +251,7 @@ export async function callGeminiGenerateContent({
   if (!order.length) {
     if (resolution.proCheck && resolution.proCheck.budgetReached && !cfg.freeApiKey) {
       throw new GeminiApiError(
-        `${resolution.proCheck.reason} Adicione também uma chave Free Tier em Configurações → IA para continuar gratuitamente.`,
+        `${resolution.proCheck.reason} Adicione também uma chave Free Tier em Configurações → Assistente IA para continuar gratuitamente.`,
         { status: 402, code: 'PRO_BUDGET_REACHED', instance: 'pro' }
       );
     }
@@ -262,7 +262,7 @@ export async function callGeminiGenerateContent({
           || (resolution.freeCheck && resolution.freeCheck.reason) || '')
         : '');
     throw new GeminiApiError(
-      reason || 'Nenhuma chave da API do Gemini disponível. Configure a Instância Pro e/ou Free Tier em Configurações → IA.',
+      reason || 'Nenhuma chave da API do Gemini disponível. Configure a Instância Pro e/ou Free Tier em Configurações → Assistente IA.',
       { status: 0, code: reason ? 'INSTANCE_UNAVAILABLE' : 'NO_API_KEY' }
     );
   }

@@ -800,7 +800,7 @@ export function enableLibraryAiAutopilot({
 } = {}) {
   updateLibraryAiAutopilotOptions({ modelId, maxPages, personalFilter });
   if (!hasGeminiApiKey()) {
-    eventBus.emit(EVENTS.TOAST, 'Configure sua chave em Configurações → IA antes de ativar o Piloto Automático.');
+    eventBus.emit(EVENTS.TOAST, 'Configure sua chave em Configurações → Assistente IA antes de ativar o Piloto Automático.');
     return false;
   }
   state.enabled = true;
