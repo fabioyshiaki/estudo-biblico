@@ -9,6 +9,7 @@
  */
 
 import { formatReference } from '../core/canon.js';
+import { sanitizeUserMessage } from '../core/user-facing-error.js';
 import {
   clearOpenTextCache,
   getOpenTextVerseBundle,
@@ -212,7 +213,7 @@ export function createOpenTextPanelController({
       state.selectedTokenIdx = preserveSelection && prevIdx < tokLen ? prevIdx : 0;
     } catch (err) {
       if (seq !== loadSeq) return;
-      state.error = (err && err.message) || 'Falha ao consultar opentext_nt.db.';
+      state.error = sanitizeUserMessage(err, { fallback: 'Falha ao consultar OpenText (Novo Testamento). Tente de novo; se continuar, feche e reabra o aplicativo.' });
       state.bundle = null;
     } finally {
       if (seq === loadSeq) {
@@ -352,7 +353,7 @@ export function createOpenTextPanelController({
             <button type="button" class="mac-btn mac-btn--sm" id="ot-close-occ">&times;</button>
           </div>
           ${state.occState.loading
-            ? '<div style="color:var(--text-muted);">Buscando ocorrências em opentext_nt.db...</div>'
+            ? '<div style="color:var(--text-muted);">Buscando ocorrências na base OpenText (Novo Testamento)...</div>'
             : (state.occState.items && state.occState.items.length
                 ? `<div class="mac-occ-list">${state.occState.items.map((it) => `
                     <button type="button" class="mac-occ-item" data-ot-jump="${it.book}:${it.chapter}:${it.verse}">
@@ -424,7 +425,7 @@ export function createOpenTextPanelController({
     }
     const bnd = state.bundle;
     if (!bnd || !bnd.available) {
-      return '<div class="mac-card">Base <code>opentext_nt.db</code> não disponível no momento.</div>';
+      return '<div class="mac-card">A base OpenText (Novo Testamento) não está disponível no momento.</div>';
     }
 
     const col = (state.dbInfo && state.dbInfo.accentColor) || '#0d9488';

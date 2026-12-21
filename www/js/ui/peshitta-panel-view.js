@@ -10,6 +10,7 @@
  */
 
 import { formatReference } from '../core/canon.js';
+import { sanitizeUserMessage } from '../core/user-facing-error.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import {
   clearPeshittaCache,
@@ -167,7 +168,7 @@ export function createPeshittaPanelController({
       state.selectedTokenIdx = preserveSelection && prevIdx < tokLen ? prevIdx : 0;
     } catch (err) {
       if (seq !== loadSeq) return;
-      state.error = (err && err.message) || 'Falha ao consultar etcbc_peshitta.db.';
+      state.error = sanitizeUserMessage(err, { fallback: 'Falha ao consultar Peshitta siríaca. Tente de novo; se continuar, feche e reabra o aplicativo.' });
       state.bundle = null;
     } finally {
       if (seq === loadSeq) {
@@ -256,7 +257,7 @@ export function createPeshittaPanelController({
     }
     const bnd = state.bundle;
     if (!bnd || !bnd.available) {
-      return '<div class="mac-card">Base <code>etcbc_peshitta.db</code> não disponível no momento.</div>';
+      return '<div class="mac-card">A base Peshitta siríaca não está disponível no momento.</div>';
     }
 
     const col = (state.dbInfo && state.dbInfo.accentColor) || '#9333ea';
@@ -356,7 +357,7 @@ export function createPeshittaPanelController({
             <button type="button" class="mac-btn mac-btn--sm" id="pesh-close-occ">&times;</button>
           </div>
           ${state.occState.loading
-            ? '<div style="color:var(--text-muted);">Buscando ocorrências em etcbc_peshitta.db...</div>'
+            ? '<div style="color:var(--text-muted);">Buscando ocorrências na base Peshitta siríaca...</div>'
             : (state.occState.items && state.occState.items.length
                 ? `<div class="mac-occ-list">${state.occState.items.map((it) => `
                     <button type="button" class="mac-occ-item" data-pesh-jump="${it.book}:${it.chapter}:${it.verse}">

@@ -102,6 +102,8 @@ const PANEL_SELECTOR = [
   '.osrc-sheet',
   '.eri-sheet',
   '.ibox-sheet',
+  '.exg-note-sheet',
+  '.desks-sheet',
   '[class*="-dialog-sheet"]'
 ].join(',');
 
@@ -319,6 +321,8 @@ const BACK_PANEL_SELECTOR = [
   '.osrc-sheet',
   '.eri-sheet',
   '.ibox-sheet',
+  '.exg-note-sheet',
+  '.desks-sheet',
   '[class*="-dialog-sheet"]'
 ].join(',');
 

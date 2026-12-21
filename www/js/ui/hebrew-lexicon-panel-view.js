@@ -11,6 +11,7 @@
  */
 
 import { formatReference } from '../core/canon.js';
+import { sanitizeUserMessage } from '../core/user-facing-error.js';
 import {
   clearHebrewLexiconCache,
   getHebrewLexiconVerseBundle,
@@ -295,7 +296,7 @@ export function createHebrewLexiconPanelController({
       state.selectedStrongId = '';
     } catch (err) {
       if (seq !== loadSeq) return;
-      state.error = (err && err.message) || 'Falha ao consultar hebrew_lexicon.db.';
+      state.error = sanitizeUserMessage(err, { fallback: 'Falha ao consultar Léxico hebraico. Tente de novo; se continuar, feche e reabra o aplicativo.' });
       state.bundle = null;
       state.detail = null;
     } finally {
@@ -596,7 +597,7 @@ export function createHebrewLexiconPanelController({
   function buildSearchSubTabHtml() {
     const res = state.searchResults;
     const resultsHtml = state.searchLoading
-      ? '<div class="mac-card" style="text-align:center;">Pesquisando em hebrew_lexicon.db...</div>'
+      ? '<div class="mac-card" style="text-align:center;">Pesquisando na base Léxico hebraico...</div>'
       : (Array.isArray(res)
           ? (res.length
               ? `
@@ -663,7 +664,7 @@ export function createHebrewLexiconPanelController({
     }
     const bnd = state.bundle;
     if (!bnd || !bnd.available) {
-      return '<div class="mac-card"><div>Base <code>hebrew_lexicon.db</code> não disponível no momento.</div></div>';
+      return '<div class="mac-card"><div>A base Léxico hebraico não está disponível no momento.</div></div>';
     }
 
     const col = (state.dbInfo && state.dbInfo.accentColor) || '#7c3aed';

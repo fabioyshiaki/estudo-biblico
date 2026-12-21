@@ -9,6 +9,7 @@
  */
 
 import { formatReference } from '../core/canon.js';
+import { sanitizeUserMessage } from '../core/user-facing-error.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import {
   clearStepBibleCache,
@@ -322,7 +323,7 @@ export function createStepBiblePanelController({
       state.selectedTokenIdx = preserveSelection && prevIdx < tokLen ? prevIdx : 0;
     } catch (err) {
       if (seq !== loadSeq) return;
-      state.error = (err && err.message) || 'Falha ao consultar stepbible_data.db.';
+      state.error = sanitizeUserMessage(err, { fallback: 'Falha ao consultar STEP Bible. Tente de novo; se continuar, feche e reabra o aplicativo.' });
       state.bundle = null;
     } finally {
       if (seq === loadSeq) {
@@ -480,7 +481,7 @@ export function createStepBiblePanelController({
   function buildInterlinearSubTabHtml(bnd) {
     const tokens = bnd.tokens || [];
     if (!tokens.length) {
-      return '<div class="mac-card">Nenhum token encontrado para este versículo em <code>stepbible_data.db</code>.</div>';
+      return '<div class="mac-card">Nenhum token encontrado para este versículo na base STEP Bible.</div>';
     }
 
     const tok = tokens[state.selectedTokenIdx] || tokens[0];
@@ -614,7 +615,7 @@ export function createStepBiblePanelController({
             <button type="button" class="mac-btn mac-btn--sm" id="step-close-occ">&times;</button>
           </div>
           ${state.occState.loading
-            ? '<div style="color:var(--text-muted);">Buscando ocorrências em stepbible_data.db...</div>'
+            ? '<div style="color:var(--text-muted);">Buscando ocorrências na base STEP Bible...</div>'
             : (state.occState.items && state.occState.items.length
                 ? `<div class="mac-occ-list">${state.occState.items.map((it) => {
                     const gTxt = it.glossCombined || it.glossDisplay || it.glossEn;
@@ -915,7 +916,7 @@ export function createStepBiblePanelController({
     }
     const bnd = state.bundle;
     if (!bnd || !bnd.available) {
-      return '<div class="mac-card">Base <code>stepbible_data.db</code> não disponível no momento.</div>';
+      return '<div class="mac-card">A base STEP Bible não está disponível no momento.</div>';
     }
 
     const col = (state.dbInfo && state.dbInfo.accentColor) || '#059669';

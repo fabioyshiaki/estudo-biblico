@@ -229,7 +229,7 @@ export function buildSourceSwitcherBarHtml({
         class="mac-src-pill${activeSourceId === 'clear_bible' ? ' is-active' : ''}"
         style="--src-col:var(--accent, #274c77);"
         data-mac-source-id="clear_bible"
-        title="Base Clear-Bible (macula_bible.db)">
+        title="Base Clear-Bible">
         <span>${escapeHtml(clearLabel)}</span>
         <span class="mac-src-pill-tag">${hasClearBible ? clearTag : 'Ausente'}</span>
       </button>

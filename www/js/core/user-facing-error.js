@@ -66,6 +66,8 @@ const TECHNICAL_PATTERNS = [
   /\b(local_stopped|unimplemented|not implemented on)\b/i,
   /\b[A-Z][A-Z0-9]+(_[A-Z0-9]+){1,}\b/,          // código interno MAIÚSCULO_COM_UNDERLINE
   /\[object [^\]]+\]/i,
+  /\b[\w-]+\.(db|sqlite3?|ebapp|mybible)\b/i, // nome interno de banco/módulo
+  /(^|[\s(])\/(storage|data|sdcard|home|users)\//i, // caminho interno do aparelho
   /\bundefined\b.*\b(reading|property)\b/i
 ];
 

@@ -10,6 +10,7 @@
  */
 
 import { formatReference } from '../core/canon.js';
+import { sanitizeUserMessage } from '../core/user-facing-error.js';
 import {
   clearCenterBlcN1904Cache,
   getCenterBlcN1904VerseBundle,
@@ -244,7 +245,7 @@ export function createCenterBlcN1904PanelController({
       }
     } catch (err) {
       if (seq !== loadSeq) return;
-      state.error = (err && err.message) || 'Falha ao consultar centerblc_n1904.db.';
+      state.error = sanitizeUserMessage(err, { fallback: 'Falha ao consultar CenterBLC N1904. Tente de novo; se continuar, feche e reabra o aplicativo.' });
       state.bundle = null;
     } finally {
       if (seq === loadSeq) {
@@ -309,7 +310,7 @@ export function createCenterBlcN1904PanelController({
           <button type="button" class="mac-btn mac-btn--sm" id="n1904-close-occ">&times;</button>
         </div>
         ${state.occState.loading
-          ? '<div style="color:var(--text-muted);">Consultando centerblc_n1904.db...</div>'
+          ? '<div style="color:var(--text-muted);">Consultando CenterBLC N1904...</div>'
           : (state.occState.items && state.occState.items.length
               ? `<div class="mac-occ-list">${state.occState.items.map((it) => `
                   <button type="button" class="mac-occ-item" data-n1904-jump="${it.book}:${it.chapter}:${it.verse}">
@@ -572,7 +573,7 @@ export function createCenterBlcN1904PanelController({
     }
     const bnd = state.bundle;
     if (!bnd || !bnd.available) {
-      return '<div class="mac-card">Base <code>centerblc_n1904.db</code> não disponível no momento.</div>';
+      return '<div class="mac-card">A base CenterBLC N1904 não está disponível no momento.</div>';
     }
 
     const col = (state.dbInfo && state.dbInfo.accentColor) || '#2563eb';

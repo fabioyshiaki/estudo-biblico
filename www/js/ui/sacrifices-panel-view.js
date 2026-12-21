@@ -14,6 +14,7 @@
 
 import { formatReference } from '../core/canon.js';
 import { registerMenuCloser } from './menu-coordinator.js';
+import { sanitizeUserMessage } from '../core/user-facing-error.js';
 import {
   getWorkspaceState,
   patchWorkspaceState
@@ -818,7 +819,7 @@ function renderContextTabHtml(atlas, state, { hideInlineControls = false } = {})
 
 function renderVerseBundleHtml(bnd, { hasAi = false, hasDict = false, showOpenFullBtn = false, hideInlineControls = false } = {}) {
   if (!bnd || !bnd.available) {
-    return '<div class="sac-card">Base <code>biblical_sacrifices.db</code> não disponível no momento.</div>';
+    return '<div class="sac-card">A base do Sistema Sacrificial não está disponível no momento.</div>';
   }
 
   const headerCard = `
@@ -1280,7 +1281,7 @@ function mountSacrificesView({
         <div class="ms-ov-group-head" style="cursor:default;"><span>Sistema Sacrificial</span></div>
         <div class="ms-ov-group-body">
           <button type="button" class="ms-ov-row" style="width:100%;border-left:0;border-right:0;border-top:0;background:transparent;cursor:pointer;text-align:left;" id="sac-ov-reload">
-            <span class="ms-ov-label">Recarregar biblical_sacrifices.db</span>
+            <span class="ms-ov-label">Recarregar a base</span>
           </button>
           ${typeof onOpenDownloadInbox === 'function' ? `
             <button type="button" class="ms-ov-row" style="width:100%;border-left:0;border-right:0;border-top:0;background:transparent;cursor:pointer;text-align:left;" id="sac-ov-inbox">
@@ -1448,7 +1449,7 @@ function mountSacrificesView({
     };
 
     if (loading) {
-      bodyEl.innerHTML = `${inlineControlsHtml}<div class="sac-card" style="text-align:center;padding:24px;">Consultando biblical_sacrifices.db off-line...</div>`;
+      bodyEl.innerHTML = `${inlineControlsHtml}<div class="sac-card" style="text-align:center;padding:24px;">Consultando a base off-line...</div>`;
       bindInlineControls();
       restoreInlineFocus();
       return;
@@ -1561,7 +1562,7 @@ function mountSacrificesView({
     } catch (err) {
       if (destroyed) return;
       loading = false;
-      errorMsg = (err && err.message) || 'Falha ao consultar biblical_sacrifices.db.';
+      errorMsg = sanitizeUserMessage(err, { fallback: 'Falha ao consultar o Sistema Sacrificial. Tente de novo; se continuar, feche e reabra o aplicativo.' });
       render();
     }
   }
@@ -1796,7 +1797,7 @@ export function createSacrificesPanelController({
       onRender();
     } catch (err) {
       if (seq !== loadSeq) return;
-      state.loading = false; state.error = (err && err.message) || 'Falha ao consultar biblical_sacrifices.db.';
+      state.loading = false; state.error = sanitizeUserMessage(err, { fallback: 'Falha ao consultar o Sistema Sacrificial. Tente de novo; se continuar, feche e reabra o aplicativo.' });
       onRender();
     }
   }

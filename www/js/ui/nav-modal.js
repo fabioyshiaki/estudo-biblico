@@ -1680,18 +1680,8 @@ export async function openLocationPickerModal({
             <button type="button" id="cmt-loc-go-btn" class="cmt-loc-go-btn">Ir</button>
           </div>
         </div>
-        <div id="cmt-loc-top-wrap" style="text-align:center;margin-bottom:8px;display:none;">
-          <button type="button" class="secondary-btn" id="cmt-loc-load-prev" style="min-height:32px;padding:0 12px;font-size:12.5px;">
-            Carregar comentários anteriores
-          </button>
-        </div>
         <div class="module-list" id="cmt-loc-list">
           <div class="picker-empty">Carregando comentários...</div>
-        </div>
-        <div id="cmt-loc-bot-wrap" style="text-align:center;margin-top:8px;display:none;">
-          <button type="button" class="secondary-btn" id="cmt-loc-load-next" style="min-height:32px;padding:0 12px;font-size:12.5px;">
-            Carregar próximos comentários
-          </button>
         </div>
       `;
 
@@ -1857,7 +1847,7 @@ export async function openLocationPickerModal({
           if (topWrap) topWrap.style.display = (!filterText.trim() && hasMoreBefore) ? '' : 'none';
           if (topBtn) {
             topBtn.disabled = false;
-            topBtn.textContent = 'Carregar comentários anteriores';
+            topBtn.textContent = '';
           }
         }
       };
@@ -1897,7 +1887,7 @@ export async function openLocationPickerModal({
           if (botWrap) botWrap.style.display = (!filterText.trim() && hasMoreAfter) ? '' : 'none';
           if (botBtn) {
             botBtn.disabled = false;
-            botBtn.textContent = 'Carregar próximos comentários';
+            botBtn.textContent = '';
           }
         }
       };

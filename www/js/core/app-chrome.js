@@ -13,6 +13,7 @@ import { getCommentaryViewState } from '../ui/commentary-view.js';
 import { renderUiIcon, WORKSPACE_META } from '../ui/ui-icons.js';
 import { applyGlobalTypographyPrefs } from '../ui/shell-menus.js';
 import { isWikipediaModule } from '../formats/wikipedia-service.js';
+import { sanitizeUserMessage } from './user-facing-error.js';
 
 const READER_MARGIN_MAP = Object.freeze({
   narrow: '10px',
@@ -87,12 +88,22 @@ export function createAppChrome({ getCurrentWorkspace, closeTransientUi, formatC
   function showToast(message) {
     const box = document.getElementById('toast-box');
     if (!box || !message) return;
-    box.textContent = String(message);
+    // Toast é a saída de centenas de chamadores: sanear aqui, na
+    // porta única, garante que exceção/inglês/código interno nunca
+    // chegue à tela, venha de onde vier. Duração proporcional ao
+    // tamanho, para dar tempo de ler aviso longo.
+    const text = sanitizeUserMessage(message, {
+      fallback: 'Algo não saiu como esperado. Tente de novo; se continuar, feche e reabra o aplicativo.',
+      emptyFallback: ''
+    });
+    if (!text) return;
+    box.textContent = text;
     box.classList.add('visible');
     if (toastTimer) window.clearTimeout(toastTimer);
+    const duration = Math.min(9000, Math.max(3200, 1600 + text.length * 45));
     toastTimer = window.setTimeout(() => {
       box.classList.remove('visible');
-    }, 3200);
+    }, duration);
   }
 
 

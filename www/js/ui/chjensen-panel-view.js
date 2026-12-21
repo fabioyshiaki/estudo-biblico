@@ -11,6 +11,7 @@
  */
 
 import { formatReference } from '../core/canon.js';
+import { sanitizeUserMessage } from '../core/user-facing-error.js';
 import {
   clearChJensenCache,
   getChJensenVerseBundle,
@@ -287,7 +288,7 @@ export function createChJensenPanelController({
       }
     } catch (err) {
       if (seq !== loadSeq) return;
-      state.error = (err && err.message) || 'Falha ao consultar semantic_roles_bh.db.';
+      state.error = sanitizeUserMessage(err, { fallback: 'Falha ao consultar Papéis semânticos (Jensen). Tente de novo; se continuar, feche e reabra o aplicativo.' });
       state.bundle = null;
     } finally {
       if (seq === loadSeq) {
@@ -353,7 +354,7 @@ export function createChJensenPanelController({
           <button type="button" class="mac-btn mac-btn--sm" id="chj-close-occ">&times;</button>
         </div>
         ${state.occState.loading
-          ? '<div style="color:var(--text-muted);">Consultando semantic_roles_bh.db...</div>'
+          ? '<div style="color:var(--text-muted);">Consultando Papéis semânticos (Jensen)...</div>'
           : (state.occState.items && state.occState.items.length
               ? `<div class="mac-occ-list">${state.occState.items.map((it) => `
                   <button type="button" class="mac-occ-item" data-chj-jump="${it.book}:${it.chapter}:${it.verse}">
@@ -612,7 +613,7 @@ export function createChJensenPanelController({
     }
     const bnd = state.bundle;
     if (!bnd || !bnd.available) {
-      return '<div class="mac-card">Base <code>semantic_roles_bh.db</code> não disponível no momento.</div>';
+      return '<div class="mac-card">A base Papéis semânticos (Jensen) não está disponível no momento.</div>';
     }
 
     const col = (state.dbInfo && state.dbInfo.accentColor) || '#db2777';

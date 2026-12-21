@@ -23,6 +23,7 @@ import {
   importExegesisAnnotationsSnapshot
 } from '../formats/exegesis-annotations-store.js';
 import { getOpenNoteId, setOpenNoteId } from '../formats/verse-user-data.js';
+import { claimMenu, registerMenuCloser } from './menu-coordinator.js';
 
 // Cache local do HTML rico das notas (área Notas). Ao excluir pelo
 // painel/editor, purgar também daqui e limpar a nota aberta — senão
@@ -238,6 +239,13 @@ export function buildAnchorFromSelection(sel) {
 // ============================================================================
 
 let activeNoteEditorClose = null;
+let activeNoteEditorBackdrop = null;
+// Folha do editor de nota no coordenador: abrir fecha menus, menu
+// novo fecha a folha e o Voltar do Android fecha a folha antes de
+// voltar de tela (antes ela escapava dos três).
+registerMenuCloser('exegesis-note-editor', () => {
+  if (typeof activeNoteEditorClose === 'function') activeNoteEditorClose();
+}, () => activeNoteEditorBackdrop);
 let noteEditorOpenSeq = 0;
 
 export async function openExegesisNoteEditor({
@@ -288,12 +296,15 @@ export async function openExegesisNoteEditor({
   backdrop.setAttribute('aria-modal', 'true');
   backdrop.setAttribute('aria-label', editing ? 'Editar Nota de Estudo' : 'Nova Nota de Estudo');
 
+  claimMenu('exegesis-note-editor');
   document.body.appendChild(backdrop);
+  activeNoteEditorBackdrop = backdrop;
 
   function closeEditor() {
     window.removeEventListener('keydown', onKeyDown);
     backdrop.remove();
     if (activeNoteEditorClose === closeEditor) activeNoteEditorClose = null;
+    if (activeNoteEditorBackdrop === backdrop) activeNoteEditorBackdrop = null;
   }
 
   const onKeyDown = (ev) => {
