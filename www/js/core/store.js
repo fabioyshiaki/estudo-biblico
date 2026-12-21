@@ -38,6 +38,63 @@ export {
 
 const STORAGE_KEY = 'estudo_biblico_v1_state';
 
+// Fontes especiais de Comentários (Catena Patrística e
+// unfoldingWord): módulos .ebapp próprios, sem arquivo MySword.
+// São selecionáveis no seletor de comentários como qualquer outro
+// comentário e só aparecem quando selecionadas — nunca anexadas
+// abaixo de outro comentário (relato do Fabio, 20/12/2026 22:17:
+// "Catena está aparecendo em outros dicionários, e este outro está
+// aparecendo junto"). Não entram em getCommentaries() (lista de
+// arquivos reais: contagens, busca, comparação e varreduras por
+// passagem continuam só com MySword); a seleção vive em
+// activeCommentaryPath com caminho virtual, como a Wikipédia no
+// Dicionário.
+export const SPECIAL_COMMENTARY_MODULES = Object.freeze([
+  Object.freeze({
+    id: -9101,
+    path: 'virtual://commentary/catena-patristica',
+    fileName: 'CatenaPatristica.ebapp',
+    abbr: 'Catena',
+    title: 'Catena Patrística',
+    description: 'Citações históricas ligadas ao versículo, tradução sob demanda',
+    language: 'en',
+    resourceKind: 'commentary',
+    formatId: 'ebapp_special',
+    hasStrongs: false,
+    isFavorite: false,
+    isSpecialCommentary: true,
+    specialKind: 'catena'
+  }),
+  Object.freeze({
+    id: -9102,
+    path: 'virtual://commentary/unfoldingword-notas',
+    fileName: 'UnfoldingWordNotas.ebapp',
+    abbr: 'unfoldingWord',
+    title: 'Notas e perguntas unfoldingWord',
+    description: 'Notas de tradução e perguntas de compreensão do versículo',
+    language: 'pt',
+    resourceKind: 'commentary',
+    formatId: 'ebapp_special',
+    hasStrongs: false,
+    isFavorite: false,
+    isSpecialCommentary: true,
+    specialKind: 'unfoldingword'
+  })
+]);
+
+export function getSpecialCommentaryModule(modOrPath) {
+  if (!modOrPath) return null;
+  const path = typeof modOrPath === 'string'
+    ? modOrPath.trim()
+    : String(modOrPath.path || '').trim();
+  if (!path) return null;
+  return SPECIAL_COMMENTARY_MODULES.find((m) => m.path === path) || null;
+}
+
+export function isSpecialCommentaryModule(modOrPath) {
+  return Boolean(getSpecialCommentaryModule(modOrPath));
+}
+
 function loadPersisted() {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -444,12 +501,18 @@ export const store = {
     }
 
     const commentaries = this.getCommentaries();
-    const cmtRepresentative = representativeModulePath(commentaries, state.activeCommentaryPath);
+    // Fonte especial selecionada (Catena/unfoldingWord) não é
+    // arquivo da lista: recarregar as fontes não desfaz a escolha.
+    const cmtIsSpecial = isSpecialCommentaryModule(state.activeCommentaryPath);
+    const cmtRepresentative = cmtIsSpecial
+      ? ''
+      : representativeModulePath(commentaries, state.activeCommentaryPath);
     if (cmtRepresentative && cmtRepresentative !== state.activeCommentaryPath) {
       state.activeCommentaryPath = cmtRepresentative;
       changed = true;
     }
-    const cmtExists = commentaries.some((m) => m.path === state.activeCommentaryPath);
+    const cmtExists = cmtIsSpecial
+      || commentaries.some((m) => m.path === state.activeCommentaryPath);
     if (!cmtExists) {
       state.activeCommentaryPath = commentaries.length > 0 ? commentaries[0].path : '';
       changed = true;
@@ -580,7 +643,16 @@ export const store = {
         .sort((a, b) => compareModules(a, b, sortBy)));
   },
 
+  // Fontes especiais com personalização de nome aplicada, para o
+  // seletor de comentários listar junto dos arquivos reais.
+  getSpecialCommentaries() {
+    return SPECIAL_COMMENTARY_MODULES
+      .map((m) => applyModuleOverride(m, state.moduleOverrides));
+  },
+
   getActiveCommentary() {
+    const special = getSpecialCommentaryModule(state.activeCommentaryPath);
+    if (special) return applyModuleOverride(special, state.moduleOverrides);
     const list = this.getCommentaries();
     if (!list.length) return null;
     return list.find((m) => m.path === state.activeCommentaryPath) || list[0];

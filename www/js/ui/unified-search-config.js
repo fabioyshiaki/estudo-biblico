@@ -1,4 +1,4 @@
-import { store } from '../core/store.js';
+import { store, isSpecialCommentaryModule } from '../core/store.js';
 import { getBookName } from '../core/canon.js';
 import {
   BIBLE_SCOPE_GROUPS,
@@ -211,7 +211,13 @@ export function getModulesForKind(kind) {
 
 export function getActiveModuleForKind(kind) {
   const k = normalizeSearchKind(kind);
-  if (k === 'commentary') return store.getActiveCommentary();
+  if (k === 'commentary') {
+    const active = store.getActiveCommentary();
+    // Fonte especial (Catena/unfoldingWord) não é arquivo buscável:
+    // a busca cai no primeiro comentário real.
+    if (isSpecialCommentaryModule(active)) return store.getCommentaries()[0] || null;
+    return active;
+  }
   if (k === 'dictionary') return store.getActiveDictionary();
   return store.getActiveBible();
 }

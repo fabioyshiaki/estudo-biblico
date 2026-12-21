@@ -1,7 +1,9 @@
 /**
- * unfoldingWord em Comentários (fontes novas, 18/12/2026): seção especial
- * como a Catena Patrística — aparece mesmo sem módulo MySword de comentário,
- * rolagem infinita por sentinela (sem botão "Mostrar mais"), sem popup.
+ * unfoldingWord em Comentários (fontes novas, 18/12/2026): fonte especial
+ * como a Catena Patrística — selecionável no seletor de comentários e só
+ * aparece quando selecionada, nunca anexada abaixo de outro comentário
+ * (Fabio, 20/12/2026 22:17). Rolagem infinita por sentinela (sem botão
+ * "Mostrar mais"), sem popup.
  * Notas (tn) e perguntas de compreensão (tq) do versículo, pt-BR primeiro
  * (ordem do serviço), idioma e fonte declarados por item: pt-BR de 2017
  * (fonte ULB v9) × inglês v93. Licença CC BY-SA 4.0 visível. O título de

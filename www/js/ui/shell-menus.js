@@ -2,7 +2,8 @@ import { nativeBridge } from '../bridge/native-bridge.js';
 import {
   store,
   READER_THEMES,
-  READER_FONTS
+  READER_FONTS,
+  isSpecialCommentaryModule
 } from '../core/store.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { formatReference } from '../core/canon.js';
@@ -731,7 +732,10 @@ export async function openModuleDropdown({
 
   const getAll = () => {
     if (isDict) return store.getDictionaries();
-    if (isCmt) return store.getCommentaries();
+    // Fontes especiais (Catena Patrística, unfoldingWord) no topo
+    // do seletor: são comentário selecionável, não cartão anexado
+    // a outro comentário (Fabio, 20/12/2026 22:17).
+    if (isCmt) return [...store.getSpecialCommentaries(), ...store.getCommentaries()];
     return store.getBibles();
   };
   const getActive = () => {
@@ -801,18 +805,21 @@ export async function openModuleDropdown({
       }
     }
   } else if (hasContextLookup && hasPassageFilter) {
-    scanTotal = initialList.length;
-    const cached = getCachedCommentariesForPassage(initialList, pBook, pChapter, pVerse);
+    // Varredura por passagem só nos arquivos reais: fonte especial
+    // não é MySword e segue o versículo quando selecionada.
+    const realCommentaries = initialList.filter((m) => !isSpecialCommentaryModule(m));
+    scanTotal = realCommentaries.length;
+    const cached = getCachedCommentariesForPassage(realCommentaries, pBook, pChapter, pVerse);
     if (cached) {
       matchedEntries = cached;
       scanDone = scanTotal;
       isScanning = false;
     } else if (scanTotal > 0) {
-      const nativeRes = await queryNativeCommentariesForPassage(initialList, pBook, pChapter, pVerse);
+      const nativeRes = await queryNativeCommentariesForPassage(realCommentaries, pBook, pChapter, pVerse);
       if (openSeq !== dropdownOpenSeq) return;
 
       if (nativeRes && nativeRes.supported) {
-        scanTotal = Math.min(nativeRes.totalCount || initialList.length, initialList.length);
+        scanTotal = Math.min(nativeRes.totalCount || realCommentaries.length, realCommentaries.length);
         matchedEntries = nativeRes.matches || [];
         if (nativeRes.ready) {
           scanDone = scanTotal;
@@ -912,7 +919,8 @@ export async function openModuleDropdown({
 
   function buildActiveFolderBarHtml(mod) {
     const isWiki = isWikipediaModule(mod);
-    const realPath = resolveModuleRealPath(mod);
+    const isSpecial = isSpecialCommentaryModule(mod);
+    const realPath = isSpecial ? '' : resolveModuleRealPath(mod);
     const { folder, fileName } = extractFolderAndFile(realPath);
     const hasFile = Boolean(realPath);
 
@@ -931,7 +939,7 @@ export async function openModuleDropdown({
             <button type="button" class="ms-active-folder-btn" data-pop-copy-folder="${escapeHtml(folder || realPath)}">
               <span>Copiar caminho</span>
             </button>
-          ` : `<span class="ms-active-folder-path">${isWiki ? 'Enciclopédia online integrada — pesquise na primeira caixa da barra superior.' : 'Módulo interno sem arquivo externo.'}</span>`}
+          ` : `<span class="ms-active-folder-path">${isWiki ? 'Enciclopédia online integrada — pesquise na primeira caixa da barra superior.' : (isSpecial ? 'Fonte especial do aplicativo — aparece só quando selecionada neste seletor, seguindo o versículo.' : 'Módulo interno sem arquivo externo.')}</span>`}
         </div>
 
         <div class="ms-mod-rename-box">
@@ -973,11 +981,14 @@ export async function openModuleDropdown({
     const isAct = Boolean(active && active.path === m.path);
     const isExpanded = isAct && expandedActivePath === m.path;
     const isWiki = isWikipediaModule(m);
+    const isSpecial = isSpecialCommentaryModule(m);
     const primary = getModulePrimaryLabel(m, normKind);
     const secondary = getModuleSecondaryLabel(m, normKind);
     const extraMeta = isWiki
       ? 'Online • Pesquisa livre'
-      : [m.language, m.hasStrongs ? 'Strong' : ''].filter(Boolean).join(' • ');
+      : (isSpecial
+        ? 'Fonte especial • segue o versículo'
+        : [m.language, m.hasStrongs ? 'Strong' : ''].filter(Boolean).join(' • '));
 
     let hitLineHtml = '';
     if (hitInfo) {
@@ -986,7 +997,7 @@ export async function openModuleDropdown({
         : `<span class="ms-dropdown-hit">Verbete • ${escapeHtml(hitInfo.word)}</span>`;
     }
 
-    const hasSavedTr = !isWiki && hasSavedTranslationForModule({
+    const hasSavedTr = !isWiki && !isSpecial && hasSavedTranslationForModule({
       kind: normKind,
       modulePath: m.path,
       book: pBook,
@@ -1010,14 +1021,14 @@ export async function openModuleDropdown({
             ${extraMeta ? `<span class="ms-dropdown-sub" style="opacity:0.78;">${escapeHtml(extraMeta)}</span>` : ''}
           </span>
         </button>
-        <button
+        ${isSpecial ? '' : `<button
           type="button"
           class="ms-dropdown-star${m.isFavorite ? ' is-fav' : ''}"
           data-pop-fav-id="${m.id}"
           data-pop-fav-path="${escapeHtml(m.path)}"
           data-pop-fav-next="${m.isFavorite ? '0' : '1'}"
           aria-label="Favoritar módulo"
-        >${m.isFavorite ? '&#9733;' : '&#9734;'}</button>
+        >${m.isFavorite ? '&#9733;' : '&#9734;'}</button>`}
       </div>
       ${isExpanded ? buildActiveFolderBarHtml(m) : ''}
     `;
@@ -1110,7 +1121,9 @@ export async function openModuleDropdown({
 
     const active = getActive();
     const scanPromise = isCmt
-      ? findCommentariesForPassage(getAll(), pBook, pChapter, pVerse, {
+      ? findCommentariesForPassage(
+        getAll().filter((m) => !isSpecialCommentaryModule(m)),
+        pBook, pChapter, pVerse, {
           activePath: active ? active.path : '',
           concurrency: 4,
           signal,

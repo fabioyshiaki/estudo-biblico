@@ -9,7 +9,7 @@
  *   sem interferir quando o painel é apenas minimizado para segundo plano.
  */
 
-import { store } from './store.js';
+import { store, getSpecialCommentaryModule } from './store.js';
 import { formatReference } from './canon.js';
 import { WORKSPACE_META } from '../ui/ui-icons.js';
 import {
@@ -533,6 +533,8 @@ const EXEGESIS_RESOURCE_LABELS = {
 
 function moduleLabelByPath(path) {
   if (!path) return '';
+  const special = getSpecialCommentaryModule(path);
+  if (special) return String(special.title || special.abbr || '');
   try {
     const mods = store.getState().modules || [];
     const found = mods.find((m) => m && m.path === path);

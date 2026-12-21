@@ -411,7 +411,11 @@ export function initCommentaryView(userCallbacks = {}) {
 }
 
 
-/** Catena Patrística: fonte especial dentro de Comentários, paginada. */
+/**
+ * Catena Patrística: fonte especial de Comentários, paginada.
+ * Só monta quando é o comentário selecionado no seletor — nunca
+ * anexada abaixo de outro comentário (Fabio, 20/12/2026 22:17).
+ */
 let catenaMountSeq = 0;
 async function mountCatenaSection(rootEl, book, chapter, verse) {
   if (!rootEl) return;
@@ -599,9 +603,47 @@ export async function renderCommentaryView({
     container.querySelector('#cmt-btn-open-sources')?.addEventListener('click', () => {
       callbacks.onOpenSources();
     });
-    mountCatenaSection(container, book, chapter, verse);
-    mountUnfoldingWordSection(container, book, chapter, verse);
+    // Sem comentário MySword, nada de cartão anexado: Catena e
+    // unfoldingWord se escolhem no seletor de comentários.
     notifyMeta(null, book, chapter, verse);
+    return;
+  }
+
+  // Fonte especial selecionada (Catena Patrística ou
+  // unfoldingWord): a tela é só dela, seguindo o versículo.
+  // Comentário comum nunca recebe esses cartões anexados.
+  if (mod.isSpecialCommentary) {
+    const specialKey = buildRenderKey(mod.path, book, chapter, verse, false, null);
+    if (!force && hasExistingDom && cmtState.renderedKey === specialKey) {
+      notifyMeta(mod, book, chapter, verse);
+      return;
+    }
+    renderSeq += 1;
+    imageRenderSeq += 1;
+    clearPendingLoadingTimer();
+    inFlightKey = '';
+    cmtState.entries = [];
+    cmtState.chapterSections = [];
+    cmtState.hasIntro = false;
+    cmtState.showingIntro = false;
+    cmtState.explicitSection = null;
+    cmtState.currentCursor = { book, chapter, fromVerse: verse };
+    cmtState.renderedKey = specialKey;
+    container.classList.remove('has-interlinear');
+    container.innerHTML = '<div class="cmt-reader"></div>';
+    const specialRoot = container.querySelector('.cmt-reader');
+    if (specialRoot) {
+      bindCommentaryEvents(specialRoot, mod, book, chapter, verse);
+      if (mod.specialKind === 'catena') {
+        mountCatenaSection(specialRoot, book, chapter, verse);
+      } else {
+        mountUnfoldingWordSection(specialRoot, book, chapter, verse);
+      }
+    }
+    notifyMeta(mod, book, chapter, verse);
+    if (scrollBox) {
+      scrollBox.scrollTop = resetScroll ? 0 : scrollBox.scrollTop;
+    }
     return;
   }
 
@@ -714,10 +756,8 @@ export async function renderCommentaryView({
     const rootEl = container.querySelector('.cmt-reader');
     if (rootEl) {
       bindCommentaryEvents(rootEl, mod, book, chapter, verse);
-      if (!effectiveShowIntro) {
-        mountCatenaSection(rootEl, book, chapter, verse);
-        mountUnfoldingWordSection(rootEl, book, chapter, verse);
-      }
+      // Nenhum cartão de outra fonte anexado aqui: Catena e
+      // unfoldingWord só quando selecionados no seletor.
       centerActiveChipHorizontally(rootEl);
 
       if (entries.some((e) => e.hasImages)) {
@@ -774,6 +814,12 @@ export async function renderCommentaryView({
 export async function stepCommentarySection(direction = 1) {
   const mod = store.getActiveCommentary();
   if (!mod) return;
+  if (mod.isSpecialCommentary) {
+    // Fonte especial não tem seções próprias: segue o versículo
+    // escolhido na primeira caixa da barra superior.
+    callbacks.onToast('Esta fonte segue o versículo: troque a passagem na primeira caixa da barra superior.');
+    return;
+  }
 
   const st = store.getState();
   const cursor = cmtState.currentCursor || {
