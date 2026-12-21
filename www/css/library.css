@@ -1764,11 +1764,13 @@
   box-sizing: border-box;
   flex-shrink: 0;
   max-width: none;
+  /* A altura de todos os espaços vem só desta proporção (variável aplicada
+     uma única vez por abertura; ver notePdfPageAspectRatio). NÃO usar
+     content-visibility/contain-intrinsic-size aqui: com 1.285 espaços a
+     altura alternava entre a intrínseca e a real conforme entravam/saíam
+     da tela, realimentando a rolagem até travar o aplicativo inteiro
+     (regressão de 21/12/2026, pág. 431 do Comentário Bíblico do Professor). */
   aspect-ratio: var(--lib-pdf-slot-ratio, 707 / 1000);
-  /* Páginas longe da tela não são pintadas nem medidas pelo WebView;
-     a altura continua garantida pela proporção acima. */
-  content-visibility: auto;
-  contain-intrinsic-size: auto 1100px;
 }
 
 .lib-pdf-slot-ph {

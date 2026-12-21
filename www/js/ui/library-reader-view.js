@@ -185,11 +185,23 @@ export function mountLibraryReader({
   let pdfPageIndex = Math.max(0, Number(book.currentPage) || 0);
   let pdfDirection = 1; // +1 avançando, -1 voltando
   let pdfPageAspectRatio = 0.707;
+  // A proporção global dos espaços contínuos (--lib-pdf-slot-ratio) só pode
+  // ser aplicada UMA vez por abertura/renderização. Reescrevê-la a cada
+  // página com proporção um pouco diferente redimensionava os 1.285 espaços
+  // em loop e travava o aplicativo (21/12/2026). Depois da primeira
+  // aplicação, cada página ajusta só o próprio espaço (aspect-ratio inline
+  // no slot, nos pontos de carga). Resetada em renderPdfContinuousView e na
+  // troca de livro (switchToNewPdfBook).
+  let pdfContRatioApplied = false;
   let pdfContObserver = null;
   let pdfContSlotEls = [];
   const pdfContLoadedPages = new Set();
   const pdfContLoadingPages = new Set();
   const contTextTimers = new Map();
+  // Páginas contínuas cuja camada de texto já foi montada no quadro atual;
+  // evita remontar a mesma camada a cada troca de página. Limpo ao podar o
+  // espaço e ao desconectar os observadores (nova renderização/troca).
+  const pdfContTextHydratedPages = new Set();
   // Páginas já relidas à força por texto sem caixas (uma vez por abertura do
   // leitor, para não repetir OCR a cada hidratação se a página não tiver
   // geometria recuperável).
@@ -528,6 +540,7 @@ export function mountLibraryReader({
     }
     pdfContLoadedPages.clear();
     pdfContLoadingPages.clear();
+    pdfContTextHydratedPages.clear();
   }
 
   function getEffectiveTocItems() {
@@ -777,6 +790,10 @@ export function mountLibraryReader({
         hl.firstEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
     }
+
+    if (prefs.pdfScrollMode === 'continuous') {
+      pdfContTextHydratedPages.add(pageIdx);
+    }
   }
 
   function schedulePdfTextLayerHydration(frameEl, pageIdx, seq, { scrollToHighlight = false } = {}) {
@@ -795,7 +812,16 @@ export function mountLibraryReader({
 
   function scheduleContinuousTextLayerHydration(frameEl, pageIdx, seq, { scrollToHighlight = false } = {}) {
     if (!frameEl || destroyed || !isPdf) return;
+    // Só a página atual e as vizinhas imediatas ganham camada de texto
+    // durante a rolagem: montar caixas de seleção/destaques nas até 13
+    // páginas do raio de carga competia com o gesto. Página fora do ±1 é
+    // agendada quando virar atual/vizinha (handleContinuousScrollPosition
+    // e goToPdfPage chamam scheduleContinuousTextLayerAround), e página já
+    // montada ou já agendada não é refeita.
+    if (!scrollToHighlight && Math.abs(pageIdx - pdfPageIndex) > 1) return;
+    if (!scrollToHighlight && pdfContTextHydratedPages.has(pageIdx)) return;
     if (contTextTimers.has(pageIdx)) {
+      if (!scrollToHighlight) return;
       window.clearTimeout(contTextTimers.get(pageIdx));
       contTextTimers.delete(pageIdx);
     }
@@ -803,9 +829,21 @@ export function mountLibraryReader({
     const tid = window.setTimeout(() => {
       contTextTimers.delete(pageIdx);
       if (destroyed || seq !== loadSeq || !frameEl.isConnected) return;
+      // Rolou para longe antes do prazo: não monta agora; monta quando a
+      // página voltar a ser atual/vizinha.
+      if (!scrollToHighlight && Math.abs(pageIdx - pdfPageIndex) > 1) return;
       hydratePdfFrameTextLayer(frameEl, pageIdx, { scrollToHighlight });
     }, delay);
     contTextTimers.set(pageIdx, tid);
+  }
+
+  function scheduleContinuousTextLayerAround(centerIdx, seq) {
+    if (!stageEl || destroyed || !isPdf) return;
+    for (let idx = centerIdx - 1; idx <= centerIdx + 1; idx++) {
+      if (idx < 0 || idx >= pdfPageCount) continue;
+      const frameEl = stageEl.querySelector(`.lib-pdf-page-frame[data-page-idx="${idx}"]`);
+      if (frameEl) scheduleContinuousTextLayerHydration(frameEl, idx, seq);
+    }
   }
 
   function refreshAllVisiblePdfHighlights({ scrollToFirst = false } = {}) {
@@ -1005,18 +1043,34 @@ export function mountLibraryReader({
   // ==========================================================================
 
   function notePdfPageAspectRatio(width, height) {
+    // UMA única aplicação global por abertura/renderização (ver
+    // pdfContRatioApplied). A primeira página carregada define a altura de
+    // todos os espaços ainda não carregados; daí em diante nenhuma página
+    // reescreve a variável — página com proporção diferente (capa, folha
+    // deitada, inserto) ajusta só o próprio espaço pelo aspect-ratio
+    // inline que os pontos de carga já aplicam no slot. Reescrever a
+    // variável a cada página redimensionava os 1.285 espaços em loop,
+    // realimentando a rolagem até travar tudo (21/12/2026).
+    if (pdfContRatioApplied) return;
     const w = Number(width) || 0;
     const h = Number(height) || 0;
     if (w <= 0 || h <= 0) return;
+    pdfContRatioApplied = true;
     const next = Math.max(0.42, Math.min(2.2, w / h));
     if (Math.abs(next - pdfPageAspectRatio) < 0.002) return;
     pdfPageAspectRatio = next;
-    // Uma variável no contêiner corrige a altura de TODOS os espaços ainda
-    // não carregados de uma vez. Antes só a página que acabava de carregar
-    // mudava de altura, empurrando o conteúdo e fazendo a rolagem engasgar
-    // a cada página nova num livro de 1.285 páginas.
     const wrap = stageEl && stageEl.querySelector('#lib-pdf-cont-wrap');
-    if (wrap) wrap.style.setProperty('--lib-pdf-slot-ratio', `${(next * 1000).toFixed(0)} / 1000`);
+    if (!wrap) return;
+    // Compensa a rolagem pelo deslocamento da página atual: sem isso, ao
+    // abrir na pág. 431 a correção única de altura dos espaços acima
+    // empurraria a vista para outra página.
+    const anchorSlot = pdfContSlotEls[pdfPageIndex] || null;
+    const anchorTopBefore = anchorSlot ? anchorSlot.getBoundingClientRect().top : 0;
+    wrap.style.setProperty('--lib-pdf-slot-ratio', `${(next * 1000).toFixed(0)} / 1000`);
+    if (anchorSlot && stageEl) {
+      const delta = anchorSlot.getBoundingClientRect().top - anchorTopBefore;
+      if (delta) stageEl.scrollTop += delta;
+    }
   }
 
   function pruneFarPdfContinuousSlots(centerIdx) {
@@ -1032,6 +1086,7 @@ export function mountLibraryReader({
         slot.innerHTML = `<span class="lib-pdf-slot-ph">Página ${loadedIdx + 1}</span>`;
       }
       pdfContLoadedPages.delete(loadedIdx);
+      pdfContTextHydratedPages.delete(loadedIdx);
     }
   }
 
@@ -1169,6 +1224,10 @@ export function mountLibraryReader({
   function renderPdfContinuousView(startAtIdx = pdfPageIndex, { scrollToHighlight = false } = {}) {
     if (destroyed || !stageEl) return;
     disconnectObservers();
+    // Nova renderização (abertura, zoom, troca de modo): a primeira página
+    // carregada pode aplicar a proporção global uma vez; depois, nunca mais
+    // até a próxima renderização/troca de livro.
+    pdfContRatioApplied = false;
 
     const total = Math.max(1, pdfPageCount);
     pdfPageIndex = Math.max(0, Math.min(total - 1, Math.trunc(Number(startAtIdx) || 0)));
@@ -1233,6 +1292,9 @@ export function mountLibraryReader({
         pdfPageIndex = safeIdx;
         syncNavControls();
         slot.scrollIntoView({ behavior: 'auto', block: 'start' });
+        // Página já carregada mas sem camada de texto (estava fora do ±1):
+        // monta agora a dela e das vizinhas.
+        scheduleContinuousTextLayerAround(safeIdx, loadSeq);
         loadPdfContinuousSlot(safeIdx, loadSeq, { scrollToHighlight, isPriority: true });
         if (safeIdx + 1 < total) loadPdfContinuousSlot(safeIdx + 1, loadSeq, { isPriority: false });
         pruneFarPdfContinuousSlots(safeIdx);
@@ -1644,6 +1706,9 @@ export function mountLibraryReader({
         pdfPageIndex = bestIdx;
         syncNavControls();
         pruneFarPdfContinuousSlots(bestIdx);
+        // Camada de texto só da atual ±1: ao virar a página, agenda a nova
+        // atual e as vizinhas que já tiverem imagem montada.
+        scheduleContinuousTextLayerAround(bestIdx, loadSeq);
         // Começa já a próxima página no sentido da rolagem, para ela estar
         // pronta quando entrar na tela em vez de só começar no observador.
         loadPdfContinuousSlot(bestIdx + pdfDirection, loadSeq, { isPriority: false });
@@ -1708,6 +1773,10 @@ export function mountLibraryReader({
     pdfPageCount = Math.max(0, Number(newBook.totalPages) || 0);
     pdfPageIndex = Math.max(0, Number(newBook.currentPage) || 0);
     pdfDirection = 1;
+    // Livro novo: proporção volta ao padrão e a aplicação global única é
+    // rearmada (a renderização seguinte também reseta a trava).
+    pdfPageAspectRatio = 0.707;
+    pdfContRatioApplied = false;
     lastTtsContextKey = '';
     dbTocItems = [];
     bookBookmarks = [];
