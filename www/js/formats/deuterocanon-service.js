@@ -78,14 +78,50 @@ export function bibleNameDeclaresCatholic(mod) {
  * achou deuterocanônico/acréscimo dentro do próprio módulo, ou o nome é
  * de edição católica conhecida. Protestante (ex.: JFA/ARC) = não.
  */
+// Resultado por módulo da checagem católica (path -> boolean). Sem isto,
+// abrir uma passagem numa Bíblia protestante (ex.: JFA) disparava a
+// varredura de TODAS as Bíblias instaladas (234 x 3 consultas pela ponte
+// nativa, saturando o executor de 4 threads) só para concluir "não é
+// católica" — a tela ficava presa em "Abrindo a passagem..." (relato do
+// Fabio, 20/12/2026 22:56, 1Pe 3:1). A pergunta é sobre UM módulo:
+// uma consulta combinada nele basta, com cache por caminho.
+const catholicCheckCache = new Map();
+
+async function moduleHasDeuterocanonContent(path) {
+  if (catholicCheckCache.has(path)) return catholicCheckCache.get(path);
+  let result = false;
+  try {
+    const res = await nativeBridge.queryModule(
+      path,
+      'SELECT ' +
+      '(SELECT COUNT(*) FROM Bible WHERE Book >= 67) AS dcBooks, ' +
+      '(SELECT MAX(Chapter) FROM Bible WHERE Book = 27) AS maxDnChap, ' +
+      '(SELECT MAX(Verse) FROM Bible WHERE Book = 27 AND Chapter = 3) AS maxDn3, ' +
+      '(SELECT MAX(Chapter) FROM Bible WHERE Book = 17) AS maxEtChap, ' +
+      '(SELECT MAX(Verse) FROM Bible WHERE Book = 17 AND Chapter = 10) AS maxEt10'
+    );
+    const row = Array.isArray(res && res.rows) && res.rows[0] ? res.rows[0] : null;
+    if (row) {
+      result = (Number(getRowField(row, 'dcbooks')) || 0) > 0
+        || (Number(getRowField(row, 'maxdnchap')) || 0) >= 13
+        || (Number(getRowField(row, 'maxdn3')) || 0) > 33
+        || (Number(getRowField(row, 'maxetchap')) || 0) >= 11
+        || (Number(getRowField(row, 'maxet10')) || 0) >= 4;
+    }
+  } catch (err) {
+    result = false;
+  }
+  catholicCheckCache.set(path, result);
+  return result;
+}
+
 export async function isCatholicBibleForDeuterocanon(activeBible, nativeBooks = []) {
   if (!activeBible) return false;
   const native = Array.isArray(nativeBooks) ? nativeBooks.map((n) => Number(n)) : [];
   if (native.some((n) => n >= 67)) return true;
   if (bibleNameDeclaresCatholic(activeBible)) return true;
-  if (!activeBible.path) return false;
-  const installed = await scanInstalledCatholicBibles().catch(() => []);
-  return installed.some((it) => it.path === activeBible.path);
+  if (!activeBible.path || activeBible.formatId !== 'mysword_bbl') return false;
+  return moduleHasDeuterocanonContent(activeBible.path);
 }
 
 const mixedDcCache = new Map();
@@ -159,8 +195,54 @@ export async function detectModuleMixedDeuterocanon(bible, books) {
 
 export function clearDeuterocanonCache() {
   mixedDcCache.clear();
+  catholicCheckCache.clear();
   installedScanCache = null;
   installedScanPromise = null;
+  // O cache persistido da varredura NÃO é apagado aqui: ele é validado
+  // pela assinatura das Bíblias instaladas (caminhos + modificação), e
+  // apagá-lo a cada saída de foco fazia a varredura completa (centenas
+  // de consultas) voltar no caminho de abertura. Fontes mudadas geram
+  // assinatura nova e a varredura refaz sozinha.
+}
+
+// Varredura das Bíblias católicas persistida (mesmo padrão das
+// epígrafes): sem isto, cada abertura do aplicativo — e cada volta de
+// segundo plano, que limpa caches — repetia 3 consultas por Bíblia
+// instalada antes de listar livros suplementares/opções de fonte.
+const CATHOLIC_SCAN_CACHE_KEY = 'estudo_biblico_catholic_bibles_cache_v1';
+
+function buildBiblesSignature(bibles) {
+  return `${bibles.length}|${bibles
+    .map((b) => `${b.path || ''}:${Number(b.lastModified) || 0}`)
+    .sort()
+    .join('\n')}`;
+}
+
+function readPersistedCatholicScan(bibles) {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(CATHOLIC_SCAN_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.hits)) return null;
+    if (parsed.sig !== buildBiblesSignature(bibles)) return null;
+    return parsed.hits;
+  } catch (err) {
+    return null;
+  }
+}
+
+function writePersistedCatholicScan(bibles, hits) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(CATHOLIC_SCAN_CACHE_KEY, JSON.stringify({
+      sig: buildBiblesSignature(bibles),
+      savedAt: Date.now(),
+      hits
+    }));
+  } catch (err) {
+    // Ignora limite de quota
+  }
 }
 
 export async function ensureBuiltinDeuterocanonLoaded() {
@@ -199,6 +281,12 @@ export async function scanInstalledCatholicBibles() {
 
   installedScanPromise = (async () => {
     const bibles = store.getBibles().filter((m) => m && m.formatId === 'mysword_bbl' && m.path);
+    const persisted = readPersistedCatholicScan(bibles);
+    if (persisted) {
+      installedScanCache = persisted;
+      installedScanPromise = null;
+      return persisted;
+    }
     const hits = [];
 
     const concurrency = 4;
@@ -272,6 +360,7 @@ export async function scanInstalledCatholicBibles() {
 
     await Promise.all(Array.from({ length: Math.min(concurrency, bibles.length) }, () => worker()));
     hits.sort((a, b) => b.score - a.score);
+    writePersistedCatholicScan(bibles, hits);
     installedScanCache = hits;
     installedScanPromise = null;
     return hits;
