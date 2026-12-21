@@ -39,6 +39,20 @@ export function foldPtSortKey(value) {
     .toUpperCase();
 }
 
+/**
+ * Chave da lista de termos do Dicionário: leitura letra a letra,
+ * como no livro (regra do Fabio, 21/12/2026). Além da dobra pt-BR
+ * acima, espaço e hífen NÃO separam: "a pedidos" lê como junto e
+ * fica na posição de "apedidos", não em 2º lugar logo após "A"
+ * (o espaço ordena antes de qualquer letra). Vale só para a lista
+ * de termos e para quem compara com a chave dela (posição, setas,
+ * filtro da lista); busca geral e demais listas seguem com
+ * foldPtSortKey/comparePtText, sem mudança.
+ */
+export function foldPtTermsKey(value) {
+  return foldPtSortKey(value).replace(/[\s\-‐-―]+/g, '');
+}
+
 // Pares (letra acentuada -> letra base) para a dobra em SQL. Minúsculas
 // e maiúsculas: UPPER() do SQLite não alcança letra acentuada, então a
 // dobra troca as duas caixas e só depois o UPPER final normaliza o ASCII.

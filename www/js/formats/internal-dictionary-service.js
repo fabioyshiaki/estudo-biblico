@@ -13,7 +13,7 @@
 
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { getFileNameFromPath } from './fs-internal-lookup.js';
-import { foldPtSortKey, sqlPtFoldedSource } from '../core/text-order.js';
+import { foldPtTermsKey, sqlPtFoldedSource } from '../core/text-order.js';
 import {
   getDictionaryTermsIndex,
   termsIndexRank,
@@ -182,7 +182,7 @@ export async function queryInternalEntry(modulePath, rawWord, delta = 0) {
   // Sem exato: prefixo mais curto pela chave dobrada, no índice
   // (antes: dobra de todos os verbetes no SQL a cada busca).
   const index = await internalTermsIndex(modulePath);
-  const foldedWord = foldPtSortKey(cleanWord);
+  const foldedWord = foldPtTermsKey(cleanWord);
   let best = null;
   for (const item of index.items) {
     if (!item.key.startsWith(foldedWord)) continue;
@@ -214,7 +214,7 @@ export async function fetchInternalTermsPage(modulePath, { offset = 0, limit = 8
   if (cleanQ) {
     // Busca sem acento/caixa pela chave dobrada já calculada:
     // prefixo primeiro, depois menor palavra, como antes.
-    const foldedQ = foldPtSortKey(cleanQ);
+    const foldedQ = foldPtTermsKey(cleanQ);
     pool = pool
       .filter((it) => it.key.includes(foldedQ))
       .sort((a, b) => {
@@ -270,7 +270,7 @@ export async function searchInternalDictWords(modulePath, query) {
   const q = String(query || '').trim();
   const index = await internalTermsIndex(modulePath);
   if (!q) return index.items.slice(0, 40).map((it) => it.word.trim()).filter(Boolean);
-  const foldedQ = foldPtSortKey(q);
+  const foldedQ = foldPtTermsKey(q);
   return index.items
     .filter((it) => it.key.includes(foldedQ))
     .sort((a, b) => {
@@ -293,8 +293,12 @@ export async function searchInternalDictWords(modulePath, query) {
  */
 export async function fetchInternalDictEntryByUpperWord(modulePath, word) {
   const index = await internalTermsIndex(modulePath);
-  const folded = foldPtSortKey(word);
-  const hit = index.items.find((it) => it.key === folded);
+  const folded = foldPtTermsKey(word);
+  // A chave ignora espaço/hífen (letra a letra): preferir o verbete
+  // de grafia exata antes de aceitar um de mesma chave.
+  const cleanUpper = String(word || '').trim().toUpperCase();
+  const hit = index.items.find((it) => it.word.trim().toUpperCase() === cleanUpper)
+    || index.items.find((it) => it.key === folded);
   if (!hit) return null;
   const entry = await queryInternalEntryByRowId(modulePath, hit.rowid);
   if (!entry) return null;

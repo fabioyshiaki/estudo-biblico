@@ -12,9 +12,12 @@
  * Correção: buscar só as palavras (sem corpo, sem dobra no SQL, em
  * lotes por rowid), dobrar e ordenar uma única vez no JS e reusar o
  * índice para página de termos, posição (rank), anterior/seguinte e
- * filtro da lista. A ordem é a mesma de antes: chave dobrada pt-BR
- * (letra acentuada junto da base) e desempate pela palavra sem
- * diferenciar caixa ASCII (equivalente ao COLLATE NOCASE).
+ * filtro da lista. A ordem é a de leitura do livro, letra a letra
+ * (regra do Fabio, 21/12/2026): chave dobrada pt-BR (letra
+ * acentuada junto da base) sem espaço nem hífen — "a pedidos" fica
+ * na posição de "apedidos", não logo após "A" —, desempate pela
+ * palavra também sem espaço/hífen e sem diferenciar caixa ASCII, e
+ * por fim a ordem gravada no módulo (rowid), que é a ordem do livro.
  *
  * O índice guarda no máximo 2 dicionários (LRU) e é liberado junto
  * dos demais caches ao sair de foco (clearDictionaryTermsIndex),
@@ -23,7 +26,7 @@
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
-import { foldPtSortKey } from '../core/text-order.js';
+import { foldPtTermsKey } from '../core/text-order.js';
 
 const CHUNK_ROWS = 40000;
 const MAX_CACHED_INDEXES = 2;
@@ -36,19 +39,28 @@ function asciiUpper(value) {
   return String(value || '').replace(/[a-z]/g, (ch) => ch.toUpperCase());
 }
 
+// Desempate também letra a letra: sem espaço nem hífen, para
+// "a pedidos", "a-pedidos" e "apedidos" empatarem e valer a ordem
+// gravada no módulo (rowid) entre eles.
+function tieWord(value) {
+  return asciiUpper(String(value || '').replace(/[\s\-\u2010-\u2015]+/g, ''));
+}
+
 // Dobra rápida: palavra só com ASCII não tem acento para dobrar,
-// basta caixa alta (mesmo resultado de foldPtSortKey). Num
-// dicionário de centenas de milhares de verbetes isso corta a
-// maior parte do custo de montar o índice.
+// basta caixa alta sem espaço/hífen (mesmo resultado de
+// foldPtTermsKey). Num dicionário de centenas de milhares de
+// verbetes isso corta a maior parte do custo de montar o índice.
 function fastFoldKey(word) {
   const trimmed = String(word || '').trim();
-  return /^[\x00-\x7F]*$/.test(trimmed) ? trimmed.toUpperCase() : foldPtSortKey(trimmed);
+  return /^[\x00-\x7F]*$/.test(trimmed)
+    ? trimmed.toUpperCase().replace(/[\s\-]+/g, '')
+    : foldPtTermsKey(trimmed);
 }
 
 function compareTuples(aKey, aWord, bKey, bWord) {
   if (aKey !== bKey) return aKey < bKey ? -1 : 1;
-  const au = asciiUpper(aWord);
-  const bu = asciiUpper(bWord);
+  const au = tieWord(aWord);
+  const bu = tieWord(bWord);
   if (au !== bu) return au < bu ? -1 : 1;
   return 0;
 }
@@ -99,7 +111,8 @@ async function buildIndex({ modulePath, tableSql, wordColSql, altColSql }) {
     }
     if (rows.length < CHUNK_ROWS) break;
   }
-  items.sort((a, b) => compareTuples(a.key, a.word.trim(), b.key, b.word.trim()));
+  items.sort((a, b) =>
+    compareTuples(a.key, a.word.trim(), b.key, b.word.trim()) || (a.rowid - b.rowid));
   return { items, total: items.length };
 }
 
@@ -151,7 +164,7 @@ export function clearDictionaryTermsIndex(modulePath) {
 export function termsIndexRank(index, word) {
   const clean = String(word || '').trim();
   if (!clean || !index) return 0;
-  const key = foldPtSortKey(clean);
+  const key = foldPtTermsKey(clean);
   let lo = 0;
   let hi = index.items.length;
   while (lo < hi) {
@@ -171,7 +184,7 @@ export function termsIndexAdjacent(index, word, direction = 1) {
   const clean = String(word || '').trim();
   if (!index || !index.items.length) return null;
   if (!clean) return index.items[0];
-  const key = foldPtSortKey(clean);
+  const key = foldPtTermsKey(clean);
   const isNext = Number(direction) >= 0;
   let lo = 0;
   let hi = index.items.length;
