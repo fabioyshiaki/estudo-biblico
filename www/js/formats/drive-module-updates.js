@@ -17,6 +17,7 @@
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
+import { eventBus, EVENTS } from '../core/events.js';
 import {
   getGoogleDriveStatus,
   isGoogleDriveBackupAvailable
@@ -324,4 +325,38 @@ export function checkDriveModuleUpdates({ download = true, onProgress = null } =
     }
   })();
   return checkInFlight;
+}
+
+const AUTO_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+let autoCheckScheduled = false;
+
+/**
+ * Monitoramento como o da atualização do aplicativo: verifica depois
+ * da abertura (fora do pré-voo, rede nunca bloqueia) e a cada 6 horas
+ * com o aplicativo aberto. Silêncio total sem novidade, sem internet
+ * ou sem autorização de leitura — o aviso de reconectar fica na tela
+ * de Configurações, sem insistir a cada abertura. Baixa sozinho só se
+ * "Baixar automaticamente" estiver ligado; desligado, só avisa.
+ */
+export function scheduleDriveModuleUpdateCheck({ onDownloaded = null } = {}) {
+  if (autoCheckScheduled) return;
+  autoCheckScheduled = true;
+  const run = async () => {
+    try {
+      const res = await checkDriveModuleUpdates({
+        download: isAutoDownloadEnabled()
+      });
+      if (res.status === 'downloaded' || res.status === 'partial') {
+        eventBus.emit(EVENTS.TOAST, res.message);
+        if ((res.downloaded || []).length && typeof onDownloaded === 'function') {
+          onDownloaded(res);
+        }
+      } else if (res.status === 'updates-available') {
+        eventBus.emit(EVENTS.TOAST,
+          `${res.message} Baixe em Configurações → Dados & Offline → Módulos do Drive.`);
+      }
+    } catch (err) { /* automático nunca vira erro na tela */ }
+  };
+  window.setTimeout(run, 4000);
+  window.setInterval(run, AUTO_CHECK_INTERVAL_MS);
 }

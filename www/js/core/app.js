@@ -151,7 +151,8 @@ import {
 import { openSettingsModal } from '../ui/sources-modal.js';
 import {
   setupDownloadInboxAutoSync,
-  runDownloadInboxCheck
+  runDownloadInboxCheck,
+  triggerDownloadInboxCheck
 } from '../ui/inbox-organizer-modal.js';
 import {
   recordRecentModule,
@@ -175,6 +176,7 @@ import {
   hideSplash
 } from './preflight.js';
 import { scheduleAppUpdateCheck } from './app-update.js';
+import { scheduleDriveModuleUpdateCheck } from '../formats/drive-module-updates.js';
 import { createAppNavigation } from './app-navigation.js';
 import { createAppChrome } from './app-chrome.js';
 import { createAppSourcesSync } from './app-sources-sync.js';
@@ -1122,6 +1124,11 @@ async function bootstrap() {
     // Atualização pelo GitHub: fora do pré-voo e sem travar o uso (rede
     // nunca bloqueia a abertura nem vira erro dela).
     scheduleAppUpdateCheck();
+    // Módulos do Drive: mesma disciplina (fora do pré-voo, silêncio
+    // sem novidade); baixou, registra pelo organizador de Download.
+    scheduleDriveModuleUpdateCheck({
+      onDownloaded: () => { triggerDownloadInboxCheck(); }
+    });
   };
 
   const initialPreflightState = capturePreflightState();
