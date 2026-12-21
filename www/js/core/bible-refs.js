@@ -59,8 +59,8 @@ const BREF_CSS = `
 
 .bref-link {
   display: inline;
-  padding: 0 4px;
-  margin: 0 1px;
+  padding: 0 3px;
+  margin: 0;
   border: 0;
   border-radius: 4px;
   background: var(--bref-bg);

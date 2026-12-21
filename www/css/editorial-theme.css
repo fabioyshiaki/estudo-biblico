@@ -845,8 +845,8 @@ body .dct-entry-card a.bref-link,
 body .bref-link {
   background: var(--accent-soft) !important;
   color: var(--accent) !important;
-  border-radius: 6px !important;
-  padding: 1px 6px !important;
+  border-radius: 4px !important;
+  padding: 0 3px !important;
   font-weight: 600 !important;
   text-decoration: none !important;
 }

@@ -680,10 +680,11 @@ export function renderPdfSearchHighlights(hlLayerEl, boxes = [], searchQuery = '
       while ((pos = normLine.indexOf(needle, pos)) >= 0 && localGuard++ < 12) {
         const relStart = pos / lineLen;
         const relWidth = Math.max(0.06, needle.length / lineLen);
-        const mx = Math.max(0, Math.min(0.99, bx + (bw * relStart) - 0.003));
-        const mw = Math.max(0.015, Math.min(1 - mx, (bw * relWidth) + 0.006));
-        const my = Math.max(0, by - 0.002);
-        const mh = Math.min(1 - my, bh + 0.004);
+        const mx = Math.max(0, Math.min(0.99, bx + (bw * relStart) - 0.0012));
+        const mw = Math.max(0.012, Math.min(1 - mx, (bw * relWidth) + 0.0024));
+        const tight = tightPdfMarkVertical(by, bh);
+        const my = tight.top;
+        const mh = tight.height;
 
         const mark = document.createElement('div');
         mark.className = 'lib-pdf-hl-mark';
@@ -709,6 +710,23 @@ export function renderPdfSearchHighlights(hlLayerEl, boxes = [], searchQuery = '
 // ============================================================================
 // CAMADA CLICÁVEL DE PASSAGENS BÍBLICAS SOBRE A PÁGINA DO PDF (PT / EN / ES)
 // ============================================================================
+
+/**
+ * A caixa de texto que vem do nativo é mais alta que a letra escrita: no PDF
+ * digital ela vai da linha de base menos a altura inteira da fonte até 24%
+ * abaixo da base (PdfGeometryAndSpreadEngine), e no OCR é a caixa da linha
+ * inteira. Pintar a marcação nessa altura fazia a caixinha verde da passagem
+ * (e o destaque de busca) descer muito abaixo da referência, invadindo a
+ * linha seguinte (captura do Fabio, 21/12/2026, HarperCollins pág. 58).
+ * A marcação visível fica só no tamanho do texto: recua 10% do topo e
+ * termina logo abaixo da linha de base (78% da caixa), sem mudar a caixa de
+ * seleção/cópia, que continua a original.
+ */
+function tightPdfMarkVertical(top, height) {
+  const h = Math.max(0.004, Number(height) || 0.02);
+  const t = Math.max(0, Math.min(1, (Number(top) || 0) + (h * 0.10)));
+  return { top: t, height: Math.min(1 - t, Math.max(0.005, h * 0.78)) };
+}
 
 function groupPdfBoxesIntoLines(boxes) {
   const lines = [];
@@ -799,13 +817,11 @@ function computeRectForLineRange(line, rangeStart, rangeEnd) {
 
   if (!found) return null;
 
-  const padX = 0.0025;
-  const padY = 0.0015;
+  const padX = 0.0012;
   const left = Math.max(0, minX - padX);
-  const top = Math.max(0, minY - padY);
-  const width = Math.min(1 - left, Math.max(0.022, (maxRight - minX) + (padX * 2)));
-  const height = Math.min(1 - top, Math.max(0.011, (maxBottom - minY) + (padY * 2)));
-  return { left, top, width, height };
+  const width = Math.min(1 - left, Math.max(0.014, (maxRight - minX) + (padX * 2)));
+  const tight = tightPdfMarkVertical(minY, maxBottom - minY);
+  return { left, top: tight.top, width, height: tight.height };
 }
 
 function createPdfBrefButton(rect, hit) {
