@@ -31,6 +31,7 @@ const MAX_RECENT = 40;
 const ARTICLE_CACHE_LIMIT = 24;
 
 const articleCache = new Map();
+export function clearWikipediaCache() { articleCache.clear(); }
 let lastSearchTitles = [];
 
 export function isWikipediaModule(modOrPath) {

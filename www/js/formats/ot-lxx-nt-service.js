@@ -84,6 +84,7 @@ async function tokensForRange(ref) {
 }
 
 let paresCache = null;
+export function clearOtLxxNtCache() { paresCache = null; }
 async function loadLxxForAtRef(atRef) {
   const slug = lxxSlugDoLivro(atRef.book);
   if (!slug) {

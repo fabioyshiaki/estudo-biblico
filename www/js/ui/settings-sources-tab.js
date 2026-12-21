@@ -779,7 +779,7 @@ export function createSourcesSettingsTab({
         ];
         if (isLibraryReaderAvailable()) {
           tasks.push(
-            syncLibraryCatalogChanges({ silent: true })
+            syncLibraryCatalogChanges({ silent: true, force: true })
               .then(() => getLibrarySummary({ force: true }))
               .then((sum) => { libSummary = sum || libSummary; })
               .catch(() => {})
@@ -801,7 +801,7 @@ export function createSourcesSettingsTab({
         render();
         try {
           const res = await scanLibraryFolder(fPath, { recursive: rec, defaultCategory: '', deriveSubgroups: true });
-          await syncLibraryCatalogChanges({ silent: true }).catch(() => {});
+          await syncLibraryCatalogChanges({ silent: true, force: true }).catch(() => {});
           libSummary = await getLibrarySummary({ force: true }).catch(() => libSummary);
           const added = Number(res && res.addedBooks) || 0;
           eventBus.emit(EVENTS.TOAST, added > 0

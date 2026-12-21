@@ -166,7 +166,7 @@ export function createAppSourcesSync({ setSuppressSourcesUpdated, setMaculaDbSna
   function verifyAllFilesOnStartup({ force = false } = {}) {
     if (!store.getState().hasStoragePermission) return Promise.resolve();
     const now = Date.now();
-    if (!force && lastStartupVerifyAt > 0 && (now - lastStartupVerifyAt) < 15000) {
+    if (!force && lastStartupVerifyAt > 0 && (now - lastStartupVerifyAt) < 10 * 60 * 1000) {
       return startupVerifyInFlight || Promise.resolve();
     }
     if (startupVerifyInFlight) return startupVerifyInFlight;

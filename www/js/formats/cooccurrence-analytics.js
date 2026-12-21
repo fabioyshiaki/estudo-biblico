@@ -10,6 +10,7 @@ import {
 
 const MAX_CACHE = 14;
 const coocCache = new Map();
+export function clearCooccurrenceCache() { coocCache.clear(); strongCache.clear(); }
 const strongCache = new Map();
 
 const BASE_STOPWORDS = new Set([

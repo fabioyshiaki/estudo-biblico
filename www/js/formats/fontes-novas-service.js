@@ -91,6 +91,7 @@ export async function orientaisDoVersiculo(book, chapter, verse) {
 const LXX_SLUG = {1:'genesis',2:'exodus',3:'leviticus',4:'numbers',5:'deuteronomy',6:'joshua',7:'judges',8:'ruth',9:'1-samuel',10:'2-samuel',11:'1-kings',12:'2-kings',13:'1-chronicles',14:'2-chronicles',15:'2-esdras',16:'2-esdras',17:'esther-greek',18:'job-lxx',19:'psalms-lxx',20:'proverbs',21:'ecclesiastes',22:'song-of-solomon',23:'isaiah',24:'jeremiah-lxx',25:'lamentations',26:'ezekiel',27:'daniel',28:'hosea',29:'joel',30:'amos',31:'obadiah',32:'jonah',33:'micah',34:'nahum',35:'habakkuk',36:'zephaniah',37:'haggai',38:'zechariah',39:'malachi',67:'tobit',68:'judith',69:'wisdom',70:'sirach',71:'baruch',72:'1-maccabees',73:'2-maccabees',74:'1-esdras'};
 export function lxxSlugDoLivro(book) { return LXX_SLUG[Number(book)] || ''; }
 const lxxCache = new Map();
+export function clearFontesNovasCache() { lxxCache.clear(); }
 export async function lxxVersiculo(book, chapter, verse) {
   const slug = lxxSlugDoLivro(book);
   if (!slug) return null;

@@ -93,7 +93,7 @@ export function createFileExplorerOperations(host) {
           }
         }
         await notifyExplorerTransferForLibrary(transferred, mode === 'copy');
-        syncLibraryCatalogChanges({ silent: true }).catch(() => {});
+        syncLibraryCatalogChanges({ silent: true, force: true }).catch(() => {});
       }
 
       const count = mode === 'move'
@@ -169,7 +169,7 @@ export function createFileExplorerOperations(host) {
           : deleted === 1 ? '1 item apagado.' : `${deleted} itens apagados.`
       );
       activePane.selected.clear();
-      syncLibraryCatalogChanges({ silent: true }).catch(() => {});
+      syncLibraryCatalogChanges({ silent: true, force: true }).catch(() => {});
     } catch (err) {
       host.notify((err && err.message) || 'Erro ao apagar itens.');
     } finally {
@@ -282,7 +282,7 @@ export function createFileExplorerOperations(host) {
             host.personalCatMap.delete(dlg.targetPath);
           }
           await notifyExplorerTransferForLibrary([{ fromPath: dlg.targetPath, toPath: res.toPath }], false);
-          syncLibraryCatalogChanges({ silent: true }).catch(() => {});
+          syncLibraryCatalogChanges({ silent: true, force: true }).catch(() => {});
         }
         host.notify(`Renomeado para "${val}".`);
       } catch (err) {

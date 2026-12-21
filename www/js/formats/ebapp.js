@@ -85,7 +85,12 @@ function dataCacheGet(cacheKey) {
 }
 
 function dataCacheSet(cacheKey, value, bytesEstimate) {
-  const bytes = Math.max(0, Number(bytesEstimate) || 0);
+  // JSON parseado ocupa várias vezes o texto no heap (objetos, arrays e
+  // strings UTF-16): contar só text.length subestimava 3–10× e uma
+  // entrada única gigante nunca era despejada. Estimativa conservadora
+  // de 6× e entrada acima do teto simplesmente não fica em cache.
+  const bytes = Math.max(0, Math.round((Number(bytesEstimate) || 0) * 6));
+  if (bytes > DATA_CACHE_MAX_BYTES) return;
   const previous = dataCache.get(cacheKey);
   if (previous) {
     dataCacheBytes -= previous.bytes;
@@ -93,7 +98,7 @@ function dataCacheSet(cacheKey, value, bytesEstimate) {
   }
   dataCache.set(cacheKey, { value, bytes });
   dataCacheBytes += bytes;
-  while (dataCache.size > 1
+  while (dataCache.size > 0
       && (dataCache.size > DATA_CACHE_MAX_ENTRIES
         || dataCacheBytes > DATA_CACHE_MAX_BYTES)) {
     const oldestKey = dataCache.keys().next().value;

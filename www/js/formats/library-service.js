@@ -1144,13 +1144,26 @@ export async function notifyExplorerTransferForLibrary(transfers = [], isCopy = 
   }
 }
 
-export async function syncLibraryCatalogChanges({ silent = false } = {}) {
+let syncCatalogInFlight = null;
+let lastSyncCatalogAt = 0;
+export async function syncLibraryCatalogChanges({ silent = false, force = false } = {}) {
+  // Revarrer 24 mil livros a cada volta ao primeiro plano (ou chamadas
+  // simultâneas de várias telas) saturava ponte e disco: uma por vez e,
+  // sem force, no máximo uma a cada 5 minutos. Ações explícitas do
+  // Fabio passam force:true.
+  if (syncCatalogInFlight) return syncCatalogInFlight;
+  const now = Date.now();
+  if (!force && lastSyncCatalogAt > 0 && now - lastSyncCatalogAt < 5 * 60 * 1000) {
+    return { ok: true, changed: false, throttled: true };
+  }
   const plugin = getPlugin();
   if (!plugin || typeof plugin.syncCatalogChanges !== 'function') {
     return { ok: true, changed: false };
   }
+  syncCatalogInFlight = (async () => {
   try {
     const res = await plugin.syncCatalogChanges();
+    lastSyncCatalogAt = Date.now();
     if (res && res.changed) {
       invalidateLibraryCache({ keepCovers: true });
       eventBus.emit(EVENTS.LIBRARY_UPDATED, {
@@ -1164,7 +1177,11 @@ export async function syncLibraryCatalogChanges({ silent = false } = {}) {
   } catch (err) {
     if (!silent) appLogger.warn('LIBRARY', 'Falha ao verificar alterações da Biblioteca', err);
     return { ok: false, changed: false };
+  } finally {
+    syncCatalogInFlight = null;
   }
+  })();
+  return syncCatalogInFlight;
 }
 
 // FIM library-service.js

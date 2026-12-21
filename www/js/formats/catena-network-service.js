@@ -132,6 +132,7 @@ const AUTHOR_PT_ALIASES = {
 };
 
 let authorsCache = null;
+export function clearCatenaNetworkCache() { authorsCache = null; }
 let authorsPromise = null;
 
 async function loadCatenaAuthors() {

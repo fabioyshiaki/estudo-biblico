@@ -37,6 +37,7 @@ const MAX_PACKAGE_BYTES = 120 * 1024 * 1024; // teto de segurança por pacote
 const MAX_RECORDS = 400000;
 
 const memoryCache = new Map(); // id -> registros normalizados já lidos
+export function clearDataPackagesMemoryCache() { memoryCache.clear(); }
 
 function cacheKey(id) {
   return `${CACHE_KEY_PREFIX}${id}`;

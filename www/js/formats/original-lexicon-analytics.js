@@ -154,6 +154,7 @@ function lemmaKey(lemma, strong) {
 /* ------------------------------------------------------------------ */
 
 const lemmaIndexCache = new Map(); // edition -> Promise<Map>
+export function clearOriginalLexiconAnalyticsCache() { lemmaIndexCache.clear(); totalVersesCache.clear(); lxxLemmaCache.clear(); }
 const totalVersesCache = new Map(); // edition -> Promise<number>
 
 export function getLemmaIndex(edition) {

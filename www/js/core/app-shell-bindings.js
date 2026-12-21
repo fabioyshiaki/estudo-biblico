@@ -19,6 +19,34 @@ import { clearEventsCache } from '../formats/events-service.js';
 import { onExegesisAnnotationsChanged } from '../formats/exegesis-annotations-store.js';
 import { clearFsLookupCache } from '../formats/fs-internal-lookup.js';
 import { updateLibraryPrefs } from '../formats/library-service.js';
+import { clearBhsaCache } from '../formats/bhsa-service.js';
+import { clearBibCritCache } from '../formats/bibcrit-service.js';
+import { clearCatenaNetworkCache } from '../formats/catena-network-service.js';
+import { clearCenterBlcN1904Cache } from '../formats/centerblc-n1904-service.js';
+import { clearChJensenCache } from '../formats/chjensen-service.js';
+import { clearCooccurrenceCache } from '../formats/cooccurrence-analytics.js';
+import { clearDataPackagesMemoryCache } from '../formats/data-packages-service.js';
+import { clearEbAppCache } from '../formats/ebapp.js';
+import { clearExternalDbsCache } from '../formats/external-dbs-service.js';
+import { clearFontesNovasCache } from '../formats/fontes-novas-service.js';
+import { clearFundacaoSemanticaCache } from '../formats/fundacao-service.js';
+import { clearHarpaServiceCaches } from '../formats/harpa-service.js';
+import { clearHebrewLexiconCache } from '../formats/hebrew-lexicon-service.js';
+import { clearLibraryReaderCaches, invalidateLibraryCache } from '../formats/library-service.js';
+import { clearMarMortoCache } from '../formats/mar-morto-service.js';
+import { clearNumbersQuestionsCache } from '../formats/numbers-questions-analytics.js';
+import { clearOpenTextCache } from '../formats/opentext-service.js';
+import { clearOriginalLexiconAnalyticsCache } from '../formats/original-lexicon-analytics.js';
+import { clearOtLxxNtCache } from '../formats/ot-lxx-nt-service.js';
+import { clearPericopesPtCache } from '../formats/pericopes-pt-service.js';
+import { clearPeshittaCache } from '../formats/peshitta-service.js';
+import { clearRetoricaApocalipseCache } from '../formats/retorica-apocalipse-service.js';
+import { clearSankeySecoesCache } from '../formats/sankey-secoes-service.js';
+import { clearSplitPdfAnalysisCache } from '../formats/pdf/library-split-pdf-offline.js';
+import { clearStepBibleCache } from '../formats/stepbible-service.js';
+import { clearWikipediaCache } from '../formats/wikipedia-service.js';
+import { clearXrefAnalyticsCache } from '../formats/xref-analytics.js';
+
 import { clearMaculaCache } from '../formats/macula-service.js';
 import { clearMapServiceCache } from '../formats/map-service.js';
 import { clearMediaIndexCache } from '../formats/media-cache.js';
@@ -73,6 +101,37 @@ export function createAppShellBindings(ctx) {
     ctx.clearBibleSearchSessionIfLoaded();
     myswordCommentaryAdapter.clearCache();
     clearCommentaryLookupCache();
+    // Caches mais pesados que faltavam na limpeza (auditoria 21/12):
+    // módulos .ebapp parseados, pacotes de dados, capas/facetas da
+    // Biblioteca, índices de fontes e análises — tudo regenerável.
+    clearEbAppCache();
+    clearDataPackagesMemoryCache();
+    invalidateLibraryCache({ keepCovers: false });
+    clearLibraryReaderCaches();
+    clearExternalDbsCache();
+    clearBhsaCache();
+    clearBibCritCache();
+    clearCatenaNetworkCache();
+    clearCenterBlcN1904Cache();
+    clearChJensenCache();
+    clearCooccurrenceCache();
+    clearFontesNovasCache();
+    clearFundacaoSemanticaCache();
+    clearHarpaServiceCaches();
+    clearHebrewLexiconCache();
+    clearMarMortoCache();
+    clearNumbersQuestionsCache();
+    clearOpenTextCache();
+    clearOriginalLexiconAnalyticsCache();
+    clearOtLxxNtCache();
+    clearPericopesPtCache();
+    clearPeshittaCache();
+    clearRetoricaApocalipseCache();
+    clearSankeySecoesCache();
+    clearSplitPdfAnalysisCache();
+    clearStepBibleCache();
+    clearWikipediaCache();
+    clearXrefAnalyticsCache();
   }
 
   // Imagens decodificadas (páginas de PDF, capas, mapas, verbetes
