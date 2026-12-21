@@ -599,8 +599,7 @@ export async function searchSacrificesCommandmentsAndTopics({ query = '', limit 
     q
       ? queryExternalDbByPath(
           dbInfo.path,
-          `SELECT * FROM ${sqlPtFoldedSource({ tableSql: 'topical_entries', textColumnSql: 'subject' })}
-           WHERE subject LIKE ? OR entry_text LIKE ?
+          `SELECT * FROM ${sqlPtFoldedSource({ tableSql: 'topical_entries', textColumnSql: 'subject', whereSql: 'subject LIKE ? OR entry_text LIKE ?' })}
            ORDER BY __pt_sort ASC, subject COLLATE NOCASE ASC LIMIT 40`,
           [`%${q}%`, `%${q}%`]
         )

@@ -74,8 +74,8 @@ function foldDictWord(value) {
 // Fonte com chave de ordenação/busca dobrada (__pt_sort, text-order.js):
 // letra acentuada junto da base na lista (nunca depois do Z — regra do
 // Fabio, 20/12/2026) e busca sem acento/caixa nos dois lados.
-function dictPtSource(selectSql) {
-  return sqlPtFoldedSource({ tableSql: 'dictionary', textColumnSql: 'word', selectSql });
+function dictPtSource(selectSql, whereSql = '') {
+  return sqlPtFoldedSource({ tableSql: 'dictionary', textColumnSql: 'word', selectSql, whereSql });
 }
 
 function dictLikePattern(term) {
@@ -91,7 +91,7 @@ async function queryInternalFoldedEntries(modulePath, term) {
   if (!pattern.replace(/_/g, '').trim()) return [];
   const rows = extractRows(await nativeBridge.queryModule(
     modulePath,
-    `SELECT word, data FROM ${dictPtSource('word, data')} WHERE TRIM(word) LIKE ? ESCAPE '\\' ` +
+    `SELECT word, data FROM ${dictPtSource('word, data', "TRIM(word) LIKE ? ESCAPE '\\'")} ` +
       'ORDER BY LENGTH(word) ASC, __pt_sort ASC, word COLLATE NOCASE ASC LIMIT 300',
     [pattern]
   ));

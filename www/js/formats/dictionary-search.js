@@ -895,8 +895,7 @@ export async function searchDictionaryModule(dictMod, rawQuery, rawOptions = {},
 
     const res = await nativeBridge.queryModule(
       dictMod.path,
-      `SELECT ${selectCols} FROM ${sqlPtFoldedSource({ tableSql: schema.qTable, textColumnSql: schema.qWord })} ` +
-        `WHERE ${whereObj.sql} ` +
+      `SELECT ${selectCols} FROM ${sqlPtFoldedSource({ tableSql: schema.qTable, textColumnSql: schema.qWord, selectSql: schema.qAlt ? `${schema.qWord}, ${schema.qData}, ${schema.qAlt}` : `${schema.qWord}, ${schema.qData}`, whereSql: whereObj.sql })} ` +
         `ORDER BY LENGTH(${schema.qWord}) ASC, __pt_sort ASC, ${schema.qWord} COLLATE NOCASE ASC ` +
         `LIMIT ${PAGE_ROWS} OFFSET ${offset}`,
       whereObj.params

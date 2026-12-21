@@ -194,8 +194,7 @@ export async function lugaresAntigosBusca(termo, limit = 30, offset = 0) {
     'SELECT COUNT(*) AS total FROM LugaresAntigos WHERE titulo LIKE ? OR lugarBiblicoNome LIKE ?', [like, like]);
   const items = await query('estradas-lugares-antigos',
     `SELECT pleiadesId, titulo, lat, lon, precisaoPt, tiposPt, uri, lugarBiblicoNome
-     FROM ${sqlPtFoldedSource({ tableSql: 'LugaresAntigos', textColumnSql: 'titulo' })}
-     WHERE titulo LIKE ? OR lugarBiblicoNome LIKE ?
+     FROM ${sqlPtFoldedSource({ tableSql: 'LugaresAntigos', textColumnSql: 'titulo', whereSql: 'titulo LIKE ? OR lugarBiblicoNome LIKE ?' })}
      ORDER BY __pt_sort ASC, titulo COLLATE NOCASE ASC LIMIT CAST(? AS INTEGER) OFFSET CAST(? AS INTEGER)`,
     [like, like, limit, offset]);
   return { total: Number(count[0]?.total || 0), items };

@@ -83,8 +83,12 @@ function sqlFoldChunk(expr, pairs) {
  *      ORDER BY __pt_sort ASC, <texto> COLLATE NOCASE ASC
  * `tableSql` pode ser tabela ou subconsulta entre parênteses;
  * `selectSql` é a lista de colunas da camada interna (padrão `*`).
+ * `whereSql` (opcional) filtra na camada interna, ANTES da dobra:
+ * sem ele, o WHERE de fora só corta depois de dobrar a tabela inteira
+ * (~70 REPLACE por linha; medido 1,2s em CPU de mesa num dicionário de
+ * 250 mil verbetes, bem mais no tablet — vistoria de 20/12/2026).
  */
-export function sqlPtFoldedSource({ tableSql, textColumnSql, selectSql = '*' }) {
+export function sqlPtFoldedSource({ tableSql, textColumnSql, selectSql = '*', whereSql = '' }) {
   const chunkSize = 12;
   let source = null;
   let expr = `TRIM(COALESCE(${textColumnSql}, ''))`;
@@ -96,7 +100,7 @@ export function sqlPtFoldedSource({ tableSql, textColumnSql, selectSql = '*' }) 
     const alias = isLast ? '__pt_sort' : `__pt_sort_${layer}`;
     const value = isLast ? `UPPER(${folded})` : folded;
     if (source === null) {
-      source = `(SELECT ${selectSql}, ${value} AS ${alias} FROM ${tableSql})`;
+      source = `(SELECT ${selectSql}, ${value} AS ${alias} FROM ${tableSql}${whereSql ? ` WHERE ${whereSql}` : ''})`;
     } else {
       source = `(SELECT *, ${value} AS ${alias} FROM ${source})`;
     }

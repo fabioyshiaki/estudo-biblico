@@ -27,11 +27,12 @@ function termsIndexFor(modulePath, s) {
 // Fonte com chave de ordenação pt-BR (__pt_sort): letra acentuada junto
 // da base, nunca depois do Z (regra do Fabio, 20/12/2026). rowid vai
 // explícito porque SELECT * de subconsulta não o carrega.
-function ptSortedSource(s, selectSql = '*') {
+function ptSortedSource(s, selectSql = '*', whereSql = '') {
   return sqlPtFoldedSource({
     tableSql: s.qTable,
     textColumnSql: s.qWord,
-    selectSql
+    selectSql,
+    whereSql
   });
 }
 function ptEntryCols(s) {
@@ -1404,7 +1405,7 @@ export const myswordDictionaryAdapter = {
     const pre = buildTitlePreFilterSql(s, clean, titleOpts);
     const titleRes = await nativeBridge.queryModule(
       modulePath,
-      `SELECT ${selectTitle} FROM ${ptSortedSource(s, s.qAlt ? `${s.qWord}, ${s.qAlt}` : s.qWord)} WHERE ${pre.sql} ORDER BY LENGTH(${s.qWord}) ASC, ${ptOrderSql(s)} LIMIT 40`,
+      `SELECT ${selectTitle} FROM ${ptSortedSource(s, s.qAlt ? `${s.qWord}, ${s.qAlt}` : s.qWord, pre.sql)} ORDER BY LENGTH(${s.qWord}) ASC, ${ptOrderSql(s)} LIMIT 40`,
       pre.params
     );
 
@@ -1432,8 +1433,8 @@ export const myswordDictionaryAdapter = {
       if (bf) {
         const bodyRes = await nativeBridge.queryModule(
           modulePath,
-          `SELECT ${s.qWord} AS word, ${s.qData} AS data FROM ${ptSortedSource(s, `${s.qWord}, ${s.qData}`)} ` +
-            `WHERE ${bf.sql} ORDER BY ${ptOrderSql(s)} LIMIT 16`,
+          `SELECT ${s.qWord} AS word, ${s.qData} AS data FROM ${ptSortedSource(s, `${s.qWord}, ${s.qData}`, bf.sql)} ` +
+            `ORDER BY ${ptOrderSql(s)} LIMIT 16`,
           bf.params
         );
         for (const row of (bodyRes && bodyRes.rows) || []) {
@@ -1486,7 +1487,7 @@ export const myswordDictionaryAdapter = {
       const pre = buildTitlePreFilterSql(s, clean, opts);
       const foldRes = await nativeBridge.queryModule(
         modulePath,
-        `SELECT ${selectCols} FROM ${ptSortedSource(s, ptEntryCols(s))} WHERE ${pre.sql} ORDER BY LENGTH(${s.qWord}) ASC, ${ptOrderSql(s)} LIMIT 300`,
+        `SELECT ${selectCols} FROM ${ptSortedSource(s, ptEntryCols(s), pre.sql)} ORDER BY LENGTH(${s.qWord}) ASC, ${ptOrderSql(s)} LIMIT 300`,
         pre.params
       );
       for (const row of (foldRes && foldRes.rows) || []) {
@@ -1558,7 +1559,7 @@ export const myswordDictionaryAdapter = {
 
     const titleRes = await nativeBridge.queryModule(
       modulePath,
-      `SELECT ${selectCols} FROM ${ptSortedSource(s, ptEntryCols(s))} WHERE ${pre.sql} ` +
+      `SELECT ${selectCols} FROM ${ptSortedSource(s, ptEntryCols(s), pre.sql)} ` +
         `ORDER BY LENGTH(${s.qWord}) ASC, ${ptOrderSql(s)} LIMIT ${fetchCap}`,
       pre.params
     );
@@ -1605,8 +1606,7 @@ export const myswordDictionaryAdapter = {
       if (bf) {
         const bodyRes = await nativeBridge.queryModule(
           modulePath,
-          `SELECT ${s.qWord} AS word, ${s.qData} AS data FROM ${ptSortedSource(s, `${s.qWord}, ${s.qData}`)} ` +
-            `WHERE ${bf.sql} ` +
+          `SELECT ${s.qWord} AS word, ${s.qData} AS data FROM ${ptSortedSource(s, `${s.qWord}, ${s.qData}`, bf.sql)} ` +
             `ORDER BY ${ptOrderSql(s)} LIMIT ${bodyFetchCap}`,
           bf.params
         );
