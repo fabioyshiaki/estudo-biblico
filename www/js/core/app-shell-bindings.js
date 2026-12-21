@@ -40,12 +40,193 @@ import { getExegesisActiveSubArea } from './app-navigation.js';
 import { refreshWorkspaceTabSubtitle } from './app-tabs-bridge.js';
 import { READER_WORKSPACES } from './app-workspaces.js';
 import { eventBus, EVENTS } from './events.js';
+import { appLogger } from './logger.js';
 import { store } from './store.js';
 import { attachHorizontalSwipeNavigation } from './swipe-gestures.js';
 import { patchWorkspaceState, setWorkspaceScroll, updateLastBibleRef, markCommentarySynced, flushWorkspaceState } from './workspace-state.js';
 
 export function createAppShellBindings(ctx) {
+  // Limpeza única dos caches pesados de conteúdo (busca, mídia,
+  // mapas, Texto Original, referências etc.): tudo regenerável e
+  // recarregado sob demanda. Usada ao trocar as fontes, ao sair de
+  // foco e sob pressão de memória do Android (onTrimMemory nativo
+  // chama window.__gbTrimMemory) — uma lista só, para os três
+  // caminhos nunca divergirem.
+  function clearHeavyContentCaches() {
+    clearCompanionCache();
+    clearMediaIndexCache();
+    clearDictionaryLookupCache();
+    clearDictionaryTermsIndex();
+    clearBibleSearchCache();
+    clearUnifiedDictSearchCache();
+    clearCommentarySearchCache();
+    clearMapServiceCache();
+    clearAnalyticsCache();
+    clearMaculaCache();
+    clearSacrificesCache();
+    clearDeuterocanonCache();
+    clearEpigraphsCache();
+    clearPeopleCache();
+    clearEventsCache();
+    clearXrefCache();
+    clearFsLookupCache();
+    ctx.clearBibleSearchSessionIfLoaded();
+    myswordCommentaryAdapter.clearCache();
+    clearCommentaryLookupCache();
+  }
+
+  // Imagens decodificadas (páginas de PDF, capas, mapas, verbetes
+  // ilustrados) continuam residentes na WebView mesmo com os caches
+  // de conteúdo limpos — é parte grande da pegada em segundo plano.
+  // Liberar = trocar o src por um pixel transparente guardando o
+  // original no próprio elemento; o bitmap decodificado é solto e
+  // a imagem volta ao retornar o foco. Largura/altura exibidas são
+  // fixadas durante a liberação para a rolagem não pular. Ícone e
+  // miniatura pequena (< 256 KB decodificados) não valem o troca-
+  // troca. Canvas nunca é tocado (mapa/lousa perderiam o desenho).
+  const RELEASED_IMG_PLACEHOLDER =
+    'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+
+  function releaseDecodedImages({ onlyOffscreen = false } = {}) {
+    let count = 0;
+    let estBytes = 0;
+    const vh = window.innerHeight || 0;
+    document.querySelectorAll('img[src]').forEach((img) => {
+      try {
+        if (img.dataset.gbReleasedSrc) return;
+        const src = img.getAttribute('src') || '';
+        if (!src || src === RELEASED_IMG_PLACEHOLDER) return;
+        const bytes = (img.naturalWidth || 0) * (img.naturalHeight || 0) * 4;
+        if (bytes < 256 * 1024) return;
+        if (onlyOffscreen) {
+          const rect = img.getBoundingClientRect();
+          if (rect.bottom > -vh * 0.5 && rect.top < vh * 1.5) return;
+        }
+        const width = img.offsetWidth;
+        const height = img.offsetHeight;
+        img.dataset.gbReleasedSrc = src;
+        const srcset = img.getAttribute('srcset');
+        if (srcset) img.dataset.gbReleasedSrcset = srcset;
+        if (width > 0 && !img.style.width) {
+          img.style.width = `${width}px`;
+          img.dataset.gbReleasedW = '1';
+        }
+        if (height > 0 && !img.style.height) {
+          img.style.height = `${height}px`;
+          img.dataset.gbReleasedH = '1';
+        }
+        if (srcset) img.removeAttribute('srcset');
+        img.src = RELEASED_IMG_PLACEHOLDER;
+        count += 1;
+        estBytes += bytes;
+      } catch (err) { /* imagem solta nunca quebra a limpeza */ }
+    });
+    return { count, estBytes };
+  }
+
+  function restoreReleasedImages() {
+    document.querySelectorAll('img[data-gb-released-src]').forEach((img) => {
+      try {
+        const src = img.dataset.gbReleasedSrc;
+        const current = img.getAttribute('src') || '';
+        // Se o leitor já trocou o src por conta própria enquanto
+        // liberada, o dele vence; só desfazemos a nossa troca.
+        if (current === RELEASED_IMG_PLACEHOLDER || !current) {
+          if (img.dataset.gbReleasedSrcset) {
+            img.setAttribute('srcset', img.dataset.gbReleasedSrcset);
+          }
+          img.src = src;
+        }
+        delete img.dataset.gbReleasedSrc;
+        delete img.dataset.gbReleasedSrcset;
+        if (img.dataset.gbReleasedW) {
+          img.style.width = '';
+          delete img.dataset.gbReleasedW;
+        }
+        if (img.dataset.gbReleasedH) {
+          img.style.height = '';
+          delete img.dataset.gbReleasedH;
+        }
+      } catch (err) { /* idem */ }
+    });
+    forwardToSplitPane('__gbRestoreReleasedImages');
+  }
+
+  // O segundo lado da tela dividida é outro documento: repassar o
+  // aviso para ele limpar/restaurar os caches e imagens dele.
+  function forwardToSplitPane(hookName, args = []) {
+    try {
+      if (window.top !== window) return;
+      const frame = document.querySelector('iframe[name="eb-split-pane"]');
+      if (frame && frame.contentWindow
+          && typeof frame.contentWindow[hookName] === 'function') {
+        frame.contentWindow[hookName](...args);
+      }
+    } catch (err) { /* sem divisão ou lado ainda carregando */ }
+  }
+
+  function jsHeapMb() {
+    try {
+      const mem = performance && performance.memory;
+      if (mem && mem.usedJSHeapSize) {
+        return Math.round(mem.usedJSHeapSize / (1024 * 1024));
+      }
+    } catch (err) { /* sem medição do Chromium */ }
+    return null;
+  }
+
+  // Pressão de memória avisada pelo Android (MainActivity.
+  // onTrimMemory -> aqui). Antes, o aviso só limpava o cache da
+  // WebView e o disco; os caches pesados do JavaScript e as
+  // imagens decodificadas ficavam residentes e o processo parado
+  // era o primeiro a ser encerrado. Agora o aviso faz a mesma
+  // limpeza do sair de foco e registra a medição no log do
+  // aplicativo (heap JS antes/depois, imagens liberadas e os
+  // números nativos: heap Java usado, limite normal e limite
+  // ampliado do aparelho) — é essa medição, colhida no tablet,
+  // que decide se o largeHeap pode sair sem risco para o
+  // Organizador; não tirar no escuro.
+  function handleTrimMemory(level, nativeInfo) {
+    const lvl = Number(level) || 0;
+    const heapBefore = jsHeapMb();
+    // Com a verificação de abertura/tarefa rodando em segundo
+    // plano, o aviso de "interface oculta" (20) é só a troca de
+    // aplicativo: limpar os caches no meio só atrasaria a
+    // checagem (decisão de 20/12/2026). Pressão de verdade
+    // (crítica em uso, 15, ou processo em segundo plano, 40+)
+    // limpa mesmo assim: cache é regenerável, processo morto não.
+    const backgroundTaskActive = typeof window.__gbBackgroundTick === 'function';
+    const skipCaches = backgroundTaskActive && lvl === 20;
+    if (!skipCaches) clearHeavyContentCaches();
+    const released = releaseDecodedImages({
+      onlyOffscreen: document.visibilityState === 'visible'
+    });
+    const heapAfter = jsHeapMb();
+    const info = nativeInfo && typeof nativeInfo === 'object' ? nativeInfo : {};
+    const parts = [];
+    if (heapBefore !== null && heapAfter !== null) {
+      parts.push(`heap JS ${heapBefore} MB -> ${heapAfter} MB`);
+    }
+    parts.push(`${released.count} imagens liberadas`
+      + ` (~${Math.round(released.estBytes / (1024 * 1024))} MB decodificados)`);
+    if (info.heapUsedMb != null) {
+      parts.push(`heap Java ${info.heapUsedMb} MB`
+        + ` (limite normal ${info.memoryClassMb} MB,`
+        + ` ampliado ${info.largeMemoryClassMb} MB)`);
+    }
+    if (info.availMemMb != null) {
+      parts.push(`RAM livre ${info.availMemMb} MB de ${info.totalMemMb} MB`
+        + (info.lowMemory ? ' (sistema em memória baixa)' : ''));
+    }
+    if (skipCaches) parts.push('caches mantidos: verificação em andamento');
+    appLogger.info('MEMORIA',
+      `Pressão de memória do Android (nível ${lvl}): ${parts.join('; ')}`);
+    forwardToSplitPane('__gbTrimMemory', [lvl, nativeInfo]);
+  }
+
   function bindShellEvents() {
+    window.__gbTrimMemory = handleTrimMemory;
+    window.__gbRestoreReleasedImages = restoreReleasedImages;
     document.getElementById('btn-main-menu')?.addEventListener('click', (ev) => {
       closeWordActionPopover();
       closeVerseActionsMenu();
@@ -395,26 +576,7 @@ export function createAppShellBindings(ctx) {
         return;
       }
 
-      clearCompanionCache();
-      clearMediaIndexCache();
-      clearDictionaryLookupCache();
-      clearDictionaryTermsIndex();
-      clearBibleSearchCache();
-      clearUnifiedDictSearchCache();
-      clearCommentarySearchCache();
-      clearMapServiceCache();
-      clearAnalyticsCache();
-      clearMaculaCache();
-      clearSacrificesCache();
-      clearDeuterocanonCache();
-      clearEpigraphsCache();
-      clearPeopleCache();
-      clearEventsCache();
-      clearXrefCache();
-      clearFsLookupCache();
-      ctx.clearBibleSearchSessionIfLoaded();
-      myswordCommentaryAdapter.clearCache();
-      clearCommentaryLookupCache();
+      clearHeavyContentCaches();
       await ctx.syncDictionariesFromStore();
 
       const mode = store.getActiveMode();
@@ -621,30 +783,16 @@ export function createAppShellBindings(ctx) {
         // (__gbBackgroundTick presente), não limpar: ela está usando
         // esses caches e limpar no meio só atrasaria a checagem.
         if (typeof window.__gbBackgroundTick !== 'function') {
-          clearCompanionCache();
-          clearMediaIndexCache();
-          clearDictionaryLookupCache();
-          clearDictionaryTermsIndex();
-          clearBibleSearchCache();
-          clearUnifiedDictSearchCache();
-          clearCommentarySearchCache();
-          clearMapServiceCache();
-          clearAnalyticsCache();
-          clearMaculaCache();
-          clearSacrificesCache();
-          clearDeuterocanonCache();
-          clearEpigraphsCache();
-          clearPeopleCache();
-          clearEventsCache();
-          clearXrefCache();
-          clearFsLookupCache();
-          ctx.clearBibleSearchSessionIfLoaded();
-          myswordCommentaryAdapter.clearCache();
-          clearCommentaryLookupCache();
+          clearHeavyContentCaches();
         }
+        // Imagens decodificadas saem sempre ao esconder (a
+        // verificação de abertura não depende delas) e voltam ao
+        // retornar o foco, antes de qualquer outra reação.
+        releaseDecodedImages({ onlyOffscreen: false });
         return;
       }
       if (document.visibilityState !== 'visible') return;
+      restoreReleasedImages();
       const prev = store.getState().hasStoragePermission;
       const res = await nativeBridge.checkStoragePermission();
       const next = Boolean(res && res.granted);
