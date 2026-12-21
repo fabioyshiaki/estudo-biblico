@@ -42,6 +42,7 @@ import {
   openEditBookDialog
 } from './library-dialogs.js';
 import { mountLibraryReader } from './library-reader-view.js';
+import { openUncategorizedPersonalDialog } from './library-uncategorized-dialog.js';
 import { openLibraryHealthDialog } from './library-health-view.js';
 import {
   registerOrActivateTab,
@@ -476,6 +477,11 @@ export async function openLibraryModal({
   // disparado uma só vez ao fechar o leitor, por qualquer caminho.
   let pendingReaderClosedCallback = null;
   let savedReaderScrollTop = 0;
+  // Aviso de livros sem classificação Pessoal: "Fazer depois" segura só
+  // nesta abertura da Biblioteca; suspender/reabrir volta a conferir.
+  let personalPromptDeferred = false;
+  let personalPromptChecking = false;
+  let personalPromptOpen = false;
 
   // Host das camadas extraídas da Biblioteca (lote A25d):
   // getters/setters sobre as mesmas variáveis e ajudantes por
@@ -780,6 +786,63 @@ export async function openLibraryModal({
     if (dialogHostEl) dialogHostEl.innerHTML = '';
   }
 
+  async function maybePromptUncategorizedPersonal({ force = false } = {}) {
+    if (
+      destroyed || suspended || personalPromptChecking || personalPromptOpen ||
+      state.activeReaderBook || (personalPromptDeferred && !force) ||
+      (dialogHostEl && dialogHostEl.children.length > 0)
+    ) {
+      return;
+    }
+    personalPromptChecking = true;
+    try {
+      // A consulta "Sem Pessoal" já aplica a visibilidade da estante:
+      // ocultos e originais com versão corrigida registrada ficam fora.
+      const res = await queryLibraryBooks({
+        tab: 'uncategorized',
+        sortBy: 'title',
+        limit: 10,
+        offset: 0
+      });
+      if (
+        destroyed || suspended || state.activeReaderBook ||
+        (dialogHostEl && dialogHostEl.children.length > 0) ||
+        !(Number(res && res.total) > 0)
+      ) {
+        return;
+      }
+      closeMenus();
+      personalPromptOpen = true;
+      openUncategorizedPersonalDialog({
+        dialogHostEl,
+        groups: (state.summary && Array.isArray(state.summary.groups))
+          ? state.summary.groups
+          : [],
+        isDestroyed: () => destroyed,
+        isActive: () => !destroyed && !suspended,
+        onDeferred: async ({ changed } = {}) => {
+          personalPromptOpen = false;
+          personalPromptDeferred = true;
+          if (changed && !destroyed && !suspended) {
+            await refreshAll({ keepScroll: true, forceSummary: true });
+          }
+        },
+        onFinished: async ({ changed } = {}) => {
+          personalPromptOpen = false;
+          personalPromptDeferred = false;
+          if (changed && !destroyed && !suspended) {
+            await refreshAll({ keepScroll: true, forceSummary: true });
+          }
+        },
+        onToast: emitToast
+      });
+    } catch (err) {
+      appLogger.warn('LIBRARY', 'Falha ao conferir livros sem classificação Pessoal', err);
+    } finally {
+      personalPromptChecking = false;
+    }
+  }
+
   function toggleSearchBar() {
     closeMenus();
     state.searchOpen = !state.searchOpen;
@@ -854,6 +917,9 @@ export async function openLibraryModal({
       openBook: serializeOpenBookSnapshot(state.activeReaderBook)
     });
     suspended = true;
+    // Próxima volta à Biblioteca confere de novo, mesmo se ele adiou
+    // nesta abertura. Se a janela estiver aberta, ela continua lá.
+    personalPromptDeferred = false;
     overlay.classList.add('hidden');
     overlay.setAttribute('data-lib-suspended', '1');
     if (docked) clearWorkspaceTopbarOwner('library');
@@ -917,6 +983,9 @@ export async function openLibraryModal({
     } else if (cachedSummary && state.summary !== cachedSummary) {
       state.summary = cachedSummary;
       syncTopChrome();
+    }
+    if (!state.activeReaderBook) {
+      maybePromptUncategorizedPersonal();
     }
   }
 
@@ -1044,9 +1113,11 @@ export async function openLibraryModal({
       if (state.activeReaderBook) {
         // Conferência vinda do Organizador: este Escape fecha só o leitor
         // (e o Organizador reaparece); não pode seguir para o ouvinte dele.
+        const returningToOrganizer = Boolean(pendingReaderClosedCallback);
         if (pendingReaderClosedCallback) ev.stopImmediatePropagation();
         closeActiveReader({ persistClosed: true });
         refreshAll({ keepScroll: true, forceSummary: false });
+        if (!returningToOrganizer) maybePromptUncategorizedPersonal();
       }
     }
   };
@@ -1220,15 +1291,30 @@ export async function openLibraryModal({
   }
 
   function openFoldersAndAddModal() {
+    let catalogChangedWhileOpen = false;
     openFoldersAndAddDialog({
       dialogHostEl,
       getSummary: () => state.summary,
       setSummary: (nextSummary) => { state.summary = nextSummary; },
       initialCategoryPath: state.categoryPath || '',
       isDestroyed: () => destroyed,
-      onClose: closeDialog,
+      onClose: () => {
+        closeDialog();
+        if (catalogChangedWhileOpen) {
+          catalogChangedWhileOpen = false;
+          maybePromptUncategorizedPersonal({ force: true });
+        }
+      },
       onCatalogChanged: async () => {
         await refreshAll({ keepScroll: true, forceSummary: true });
+        // Livro recém-adicionado/escaneado sem Pessoal entra no aviso
+        // mesmo se ele adiou antes nesta abertura. Se a janela de pastas
+        // ainda estiver aberta (adicionar um a um), o aviso espera ela fechar.
+        if (dialogHostEl && dialogHostEl.children.length > 0) {
+          catalogChangedWhileOpen = true;
+        } else {
+          maybePromptUncategorizedPersonal({ force: true });
+        }
       },
       onCatalogCleared: async () => {
         clearPrimaryScope();
@@ -1570,10 +1656,12 @@ export async function openLibraryModal({
       containerEl: readerViewEl,
       book: state.activeReaderBook,
       onClose: () => {
+        const returningToOrganizer = Boolean(pendingReaderClosedCallback);
         closeActiveReader({ persistClosed: true });
         if (shelfScrollEl && savedShelfScrollTop > 0) shelfScrollEl.scrollTop = savedShelfScrollTop;
         if (!getCachedLibrarySummary()) refreshAll({ keepScroll: true, forceSummary: false });
         else syncTopChrome();
+        if (!returningToOrganizer) maybePromptUncategorizedPersonal();
       },
       onNavigateBible: (parsed) => {
         if (typeof currentOnNavigateBible === 'function') currentOnNavigateBible(parsed);
@@ -1835,6 +1923,8 @@ export async function openLibraryModal({
     const targetBook = state.books.find((b) => b.path === state.pendingOpenBook.path) || state.pendingOpenBook;
     state.pendingOpenBook = null;
     openBookInReader(targetBook);
+  } else if (!destroyed) {
+    maybePromptUncategorizedPersonal();
   }
 }
 
