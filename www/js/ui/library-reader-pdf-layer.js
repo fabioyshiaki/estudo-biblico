@@ -576,6 +576,16 @@ export function syncPdfTextLayerMetrics(layerEl) {
   if (containerW < 40 || containerH < 40) return;
 
   const spans = layerEl.querySelectorAll('.lib-pdf-text-box');
+  // O ResizeObserver e o requestAnimationFrame da montagem chamavam esta
+  // medição duas vezes seguidas no mesmo tamanho, no meio da rolagem.
+  const signature = `${containerW}x${containerH}:${spans.length}`;
+  if (layerEl._ebPdfMetricsSignature === signature) return;
+  layerEl._ebPdfMetricsSignature = signature;
+
+  // Em três passadas (escrever, medir, escrever): antes cada caixa era
+  // escrita e medida em seguida, forçando o WebView a recalcular o layout
+  // da página centenas de vezes por camada — o engasgo ao rolar.
+  const jobs = [];
   for (let i = 0; i < spans.length; i++) {
     const sp = spans[i];
     const normH = Number(sp.getAttribute('data-bh')) || 0;
@@ -588,11 +598,15 @@ export function syncPdfTextLayerMetrics(layerEl) {
     sp.style.fontSize = `${Math.max(7, targetH * 0.88).toFixed(2)}px`;
     sp.style.lineHeight = `${targetH.toFixed(2)}px`;
     sp.style.transform = 'none';
-
-    const naturalW = measureIntrinsicTextWidth(sp, rawLen);
-    if (naturalW > 0.8 && targetW > 1.5) {
-      const ratio = Math.max(0.35, Math.min(3.2, targetW / naturalW));
-      sp.style.transform = `scaleX(${ratio.toFixed(4)})`;
+    jobs.push({ sp, rawLen, targetW, naturalW: 0 });
+  }
+  for (const job of jobs) {
+    job.naturalW = measureIntrinsicTextWidth(job.sp, job.rawLen);
+  }
+  for (const job of jobs) {
+    if (job.naturalW > 0.8 && job.targetW > 1.5) {
+      const ratio = Math.max(0.35, Math.min(3.2, job.targetW / job.naturalW));
+      job.sp.style.transform = `scaleX(${ratio.toFixed(4)})`;
     }
   }
 }
@@ -603,6 +617,7 @@ export function syncPdfTextLayerMetrics(layerEl) {
 export function renderPdfTextLayer(layerEl, boxes = []) {
   if (!layerEl) return 0;
   layerEl.innerHTML = '';
+  layerEl._ebPdfMetricsSignature = '';
   bindPdfLayerCopySanitizer(layerEl);
   attachPdfTextSelection(layerEl);
 
