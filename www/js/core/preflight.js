@@ -83,7 +83,12 @@ const STEP_TIMEOUT_MS = 12000;
 // só não confunde trabalho legítimo de primeira abertura com travamento.
 const LIBRARY_STEP_TIMEOUT_MS = 60000;
 const NAV_TIMEOUT_MS = 30000;
-const NAV_SETTLE_MS = 450;
+// Espera entre telas da navegação de verificação: só para erros
+// assíncronos imediatos caírem na tela certa (a abertura em si já é
+// aguardada). 450ms x ~94 telas = ~42s de espera pura atrás da imagem
+// a cada abertura; 180ms mantém a atribuição e corta ~25s
+// (vistoria de desempenho, 20/12/2026).
+const NAV_SETTLE_MS = 180;
 
 const EBAPP_KEYS = {
   mandamentos613: ['dados'],
@@ -579,9 +584,13 @@ async function runStartupPreflightOnce(hooks) {
       name: 'Biblioteca (índice e facetas)',
       timeoutMs: LIBRARY_STEP_TIMEOUT_MS,
       run: async () => {
-        await getLibrarySummary();
-        await getLibraryFacets('titles').catch(() => []);
-        await getLibraryFacets('folders').catch(() => []);
+        // Resumo e facetas são consultas independentes: em paralelo,
+        // não em fila (vistoria de desempenho, 20/12/2026).
+        await Promise.all([
+          getLibrarySummary(),
+          getLibraryFacets('titles').catch(() => []),
+          getLibraryFacets('folders').catch(() => [])
+        ]);
       }
     },
     { name: 'Texto Original (estado da base)', run: async () => { await getMaculaStatus(); } },
