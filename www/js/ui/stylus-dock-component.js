@@ -30,6 +30,58 @@ export const STYLUS_DOCK_COLORS = Object.freeze([
 ]);
 export const STYLUS_DOCK_SIZES = Object.freeze([0.20, 0.60, 1.00]);
 
+// Conjuntos de cores da caixa 2×5 (Fabio, 21/12/2026): trocar de conjunto
+// só muda as cores oferecidas na barra — marcações já feitas e a cor atual
+// da ferramenta não mudam. "Minhas cores" tem as 10 casas editáveis.
+export const STYLUS_DOCK_COLOR_SETS = Object.freeze([
+  { id: 'classico', label: 'Clássico', colors: STYLUS_DOCK_COLORS },
+  {
+    id: 'pasteis', label: 'Pastéis',
+    colors: Object.freeze(['#fde68a', '#a7f3d0', '#bae6fd', '#ddd6fe', '#fed7aa',
+      '#fbcfe8', '#86efac', '#93c5fd', '#fca5a5', '#cbd5e1'])
+  },
+  {
+    id: 'fluorescentes', label: 'Fluorescentes',
+    colors: Object.freeze(['#f4ff00', '#39ff14', '#00f5ff', '#ff2bd6', '#ff6b00',
+      '#b84dff', '#ff3864', '#00ff87', '#ffe600', '#2979ff'])
+  },
+  {
+    id: 'terrosos', label: 'Terrosos',
+    colors: Object.freeze(['#3f2d20', '#7c4a2d', '#b45309', '#ca8a04', '#65a30d',
+      '#4d7c0f', '#0f766e', '#9a3412', '#9f1239', '#57534e'])
+  },
+  {
+    id: 'oceano', label: 'Oceano',
+    colors: Object.freeze(['#082f49', '#0c4a6e', '#0369a1', '#0284c7', '#06b6d4',
+      '#14b8a6', '#10b981', '#2563eb', '#4f46e5', '#67e8f9'])
+  },
+  {
+    id: 'alto-contraste', label: 'Alto contraste',
+    colors: Object.freeze(['#000000', '#1d4ed8', '#dc2626', '#15803d', '#7e22ce',
+      '#ea580c', '#0891b2', '#be185d', '#eab308', '#ffffff'])
+  },
+  { id: 'minhas-cores', label: 'Minhas cores', colors: STYLUS_DOCK_COLORS }
+]);
+const COLOR_SETS_KEY = 'gobible_stylus_color_sets_v1';
+const COLOR_SETS_EVENT = 'gobible-stylus-color-sets-changed';
+
+function normalizeHexColor(hex, fallback) {
+  const clean = String(hex || '').trim().toLowerCase();
+  return /^#[0-9a-f]{6}$/.test(clean) ? clean : fallback;
+}
+
+function loadColorSetState() {
+  const saved = loadJson(COLOR_SETS_KEY, {});
+  const activeSetId = STYLUS_DOCK_COLOR_SETS.some((set) => set.id === saved.activeSetId)
+    ? saved.activeSetId
+    : 'classico';
+  const savedCustom = Array.isArray(saved.customColors) ? saved.customColors : [];
+  const customColors = STYLUS_DOCK_COLORS.map(
+    (fallback, idx) => normalizeHexColor(savedCustom[idx], fallback)
+  );
+  return { activeSetId, customColors };
+}
+
 const POS_KEY = 'gobible_stylus_dock_pos_v2';
 const FAV_KEY = 'gobible_stylus_favorites_v2';
 const PROFILES_KEY = 'gobible_notein_pencase_v1';
@@ -282,6 +334,24 @@ function ensureStyles() {
 .gb-dock-color.is-active {
   box-shadow: 0 0 0 1.4px rgba(255, 255, 255, 0.52);
 }
+.gb-dock-color-sets-btn {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  color: #f2f3f5;
+  border-radius: 8px;
+  width: 22px;
+  height: 50px;
+  padding: 0;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.gb-dock-color-sets-btn.is-active {
+  background: #1a82f7;
+  border-color: #1a82f7;
+  color: #ffffff;
+}
 .gb-dock-fav {
   border: 0;
   background: transparent;
@@ -449,6 +519,8 @@ function ensureStyles() {
   gap: 8px;
   min-width: 252px;
   max-width: min(340px, calc(100vw - 20px));
+  max-height: calc(100dvh - 130px);
+  overflow-y: auto;
   z-index: 44;
 }
 .gb-dock-pop[hidden] {
@@ -519,6 +591,46 @@ function ensureStyles() {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 6px;
+}
+.gb-dock-color-set-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gb-dock-color-set {
+  min-height: 34px !important;
+  justify-content: flex-start !important;
+  text-align: left !important;
+  gap: 9px !important;
+}
+.gb-dock-color-set-name {
+  min-width: 96px;
+  font-weight: 700;
+}
+.gb-dock-color-set-preview {
+  display: inline-flex;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+.gb-dock-color-set-preview i {
+  width: 11px;
+  height: 11px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  display: block;
+}
+.gb-dock-custom-colors {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+.gb-dock-custom-color {
+  min-height: 34px !important;
+  padding: 0 !important;
+  border-radius: 8px !important;
+}
+.gb-dock-custom-color.is-editing {
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px #1a82f7;
 }
 .gb-dock-sw-mini {
   min-height: 32px !important;
@@ -611,11 +723,42 @@ export function mountStylusDock({
 
   let popKind = '';
   let quickOpen = false;
+  let colorSetState = loadColorSetState();
+  let editingCustomSlot = null;
   let cancelDetect = null;
   let destroyed = false;
 
   function saveProfiles() {
     saveJson(PROFILES_KEY, profiles);
+  }
+
+  function activeColorSet() {
+    return STYLUS_DOCK_COLOR_SETS.find((set) => set.id === colorSetState.activeSetId)
+      || STYLUS_DOCK_COLOR_SETS[0];
+  }
+
+  function activeColorSetColors() {
+    return colorSetState.activeSetId === 'minhas-cores'
+      ? colorSetState.customColors
+      : activeColorSet().colors;
+  }
+
+  function saveColorSetState() {
+    saveJson(COLOR_SETS_KEY, colorSetState);
+    window.dispatchEvent(new CustomEvent(COLOR_SETS_EVENT, {
+      detail: { source: uid, state: JSON.parse(JSON.stringify(colorSetState)) }
+    }));
+  }
+
+  function applyToolColor(hex) {
+    const clean = normalizeHexColor(hex, '');
+    if (!clean) return;
+    if (activeTool === 'eraser') {
+      activeTool = tools.some((t) => t.id === lastInkTool) ? lastInkTool : 'pen';
+    }
+    if (activeTool === 'laser') profiles.laser.laserColor = clean;
+    else currentProfile(activeTool).color = clean;
+    saveProfiles();
   }
 
   function savePosState(extra = {}) {
@@ -655,7 +798,8 @@ export function mountStylusDock({
       laserDuration: Number.isFinite(Number(profiles.laser.laserDuration)) ? Number(profiles.laser.laserDuration) : 1800,
       laserColor: profiles.laser.laserColor || '#ff2626',
       fingerWrite,
-      collapsed
+      collapsed,
+      colorSetId: colorSetState.activeSetId
     };
   }
 
@@ -751,18 +895,25 @@ export function mountStylusDock({
         </div>
         <div class="gb-dock-sep" aria-hidden="true"></div>
         <div class="gb-dock-colors">
-          ${STYLUS_DOCK_COLORS.map((hex) => {
+          ${activeColorSetColors().map((hex) => {
             const sel = String(activeColor).toLowerCase() === hex.toLowerCase();
             const chevronCol = isLightSwatch(hex) ? '#1f2328' : '#ffffff';
             return `<button type="button" class="gb-dock-color${sel ? ' is-active' : ''}"
               data-dock-color="${hex}" style="background:${hex};"
-              title="Cor ${hex}${sel ? ' (toque para mais cores)' : ''}" aria-label="Cor ${hex}">
+              title="Cor ${hex}${sel ? ' (toque para conjuntos de cores)' : ''}" aria-label="Cor ${hex}">
               ${sel ? `<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
                 <path d="M3.5 5.8 L8 10.4 L12.5 5.8" fill="none" stroke="${chevronCol}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>` : ''}
             </button>`;
           }).join('')}
         </div>
+        <button type="button" class="gb-dock-color-sets-btn${popKind === 'color' ? ' is-active' : ''}"
+          data-dock="color-sets" title="Conjuntos de cores: ${activeColorSet().label}"
+          aria-label="Conjuntos de cores" aria-expanded="${popKind === 'color'}">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path d="M3.5 5.8 L8 10.4 L12.5 5.8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
         <button type="button" class="gb-dock-fav" data-dock="fav"
           title="Favoritos de caneta" aria-label="Favoritos de caneta">
           ${renderNoteinGoldStarSvg(`${uid}_star`, isFav)}
@@ -791,7 +942,9 @@ export function mountStylusDock({
         </button>
       </div>
       <div class="gb-dock-pop" ${popKind ? '' : 'hidden'}>${buildPopoverHtml()}</div>
-      <input type="color" data-dock-custom hidden value="${/^#[0-9a-f]{6}$/i.test(activeColor) ? activeColor : '#d91b23'}">
+      <input type="color" data-dock-custom hidden value="${editingCustomSlot !== null
+        ? colorSetState.customColors[editingCustomSlot]
+        : (/^#[0-9a-f]{6}$/i.test(activeColor) ? activeColor : '#d91b23')}">
     `;
     bindExpanded();
     positionPopoverSafely();
@@ -944,7 +1097,36 @@ export function mountStylusDock({
 
     if (popKind === 'color') {
       const curCol = activeTool === 'laser' ? (profiles.laser.laserColor || '#ff2626') : (prof.color || '#08090b');
+      const editing = colorSetState.activeSetId === 'minhas-cores' && editingCustomSlot !== null;
       return `
+        <div class="gb-dock-pop-title">Conjuntos de cores da caixa</div>
+        <div class="gb-dock-color-set-list">
+          ${STYLUS_DOCK_COLOR_SETS.map((set) => {
+            const preview = set.id === 'minhas-cores' ? colorSetState.customColors : set.colors;
+            return `<button type="button" class="gb-dock-color-set${colorSetState.activeSetId === set.id ? ' is-active' : ''}"
+              data-pop-color-set="${set.id}" aria-pressed="${colorSetState.activeSetId === set.id}">
+              <span class="gb-dock-color-set-name">${set.label}</span>
+              <span class="gb-dock-color-set-preview" aria-hidden="true">
+                ${preview.map((hex) => `<i style="background:${hex};"></i>`).join('')}
+              </span>
+            </button>`;
+          }).join('')}
+        </div>
+        ${colorSetState.activeSetId === 'minhas-cores' ? `
+          <div class="gb-dock-pop-title">Minhas cores — toque numa casa para editar</div>
+          <div class="gb-dock-custom-colors">
+            ${colorSetState.customColors.map((hex, idx) => `
+              <button type="button" class="gb-dock-custom-color${editingCustomSlot === idx ? ' is-editing' : ''}"
+                data-pop-custom-slot="${idx}" style="background:${hex};"
+                title="Editar casa ${idx + 1} (${hex})" aria-label="Editar casa ${idx + 1} de Minhas cores"></button>
+            `).join('')}
+          </div>
+          <div class="gb-dock-pop-title" style="font-weight:500;line-height:1.35;">
+            ${editing
+              ? `Editando a casa ${editingCustomSlot + 1}: escolha uma cor adicional ou a personalizada.`
+              : 'A casa editada fica salva e passa a valer na caixa.'}
+          </div>
+        ` : ''}
         <div class="gb-dock-pop-title">Cores adicionais</div>
         <div class="gb-dock-swatches-pop">
           ${EXTRA_NOTEIN_SWATCHES.map((hex) => `
@@ -952,7 +1134,7 @@ export function mountStylusDock({
               data-pop-color="${hex}" style="background:${hex};" title="Cor ${hex}" aria-label="Cor ${hex}"></button>
           `).join('')}
         </div>
-        <button type="button" data-pop-custom-color>Escolher cor personalizada…</button>
+        <button type="button" data-pop-custom-color>${editing ? 'Cor personalizada para esta casa…' : 'Escolher cor personalizada…'}</button>
       `;
     }
 
@@ -1100,26 +1282,56 @@ export function mountStylusDock({
           render();
           return;
         }
-        if (activeTool === 'laser') {
-          profiles.laser.laserColor = hex;
-        } else {
-          prof.color = hex;
-        }
+        applyToolColor(hex);
         popKind = '';
-        saveProfiles();
+        editingCustomSlot = null;
         render();
         emit();
       });
     });
 
+    el.querySelector('[data-dock="color-sets"]')?.addEventListener('click', () => {
+      popKind = popKind === 'color' ? '' : 'color';
+      if (popKind !== 'color') editingCustomSlot = null;
+      quickOpen = false;
+      render();
+    });
+
+    el.querySelectorAll('[data-pop-color-set]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const setId = btn.getAttribute('data-pop-color-set');
+        if (!STYLUS_DOCK_COLOR_SETS.some((set) => set.id === setId)) return;
+        // Trocar de conjunto só muda a caixa: cor atual e marcações ficam.
+        colorSetState = { ...colorSetState, activeSetId: setId };
+        if (setId !== 'minhas-cores') editingCustomSlot = null;
+        saveColorSetState();
+        render();
+        emit();
+      });
+    });
+
+    el.querySelectorAll('[data-pop-custom-slot]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.getAttribute('data-pop-custom-slot'));
+        if (!Number.isInteger(idx) || idx < 0 || idx > 9) return;
+        editingCustomSlot = editingCustomSlot === idx ? null : idx;
+        render();
+      });
+    });
+
     el.querySelectorAll('[data-pop-color]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const hex = btn.getAttribute('data-pop-color');
+        const hex = normalizeHexColor(btn.getAttribute('data-pop-color'), '');
         if (!hex) return;
-        if (activeTool === 'laser') profiles.laser.laserColor = hex;
-        else currentProfile(activeTool).color = hex;
+        if (colorSetState.activeSetId === 'minhas-cores' && editingCustomSlot !== null) {
+          const customColors = colorSetState.customColors.slice();
+          customColors[editingCustomSlot] = hex;
+          colorSetState = { ...colorSetState, customColors };
+          editingCustomSlot = null;
+          saveColorSetState();
+        }
+        applyToolColor(hex);
         popKind = '';
-        saveProfiles();
         render();
         emit();
       });
@@ -1129,11 +1341,18 @@ export function mountStylusDock({
       el.querySelector('[data-dock-custom]')?.click();
     });
 
-    el.querySelector('[data-dock-custom]')?.addEventListener('input', (ev) => {
-      const hex = ev.target.value;
-      if (activeTool === 'laser') profiles.laser.laserColor = hex;
-      else currentProfile(activeTool).color = hex;
-      saveProfiles();
+    el.querySelector('[data-dock-custom]')?.addEventListener('change', (ev) => {
+      const hex = normalizeHexColor(ev.target.value, '');
+      if (!hex) return;
+      if (colorSetState.activeSetId === 'minhas-cores' && editingCustomSlot !== null) {
+        const customColors = colorSetState.customColors.slice();
+        customColors[editingCustomSlot] = hex;
+        colorSetState = { ...colorSetState, customColors };
+        editingCustomSlot = null;
+        saveColorSetState();
+      }
+      applyToolColor(hex);
+      popKind = '';
       render();
       emit();
     });
@@ -1407,8 +1626,15 @@ export function mountStylusDock({
     render();
   };
   const onWindowResize = () => clampPosition();
+  const onColorSetsChanged = (ev) => {
+    if (destroyed || !ev.detail || ev.detail.source === uid) return;
+    colorSetState = loadColorSetState();
+    if (colorSetState.activeSetId !== 'minhas-cores') editingCustomSlot = null;
+    render();
+  };
   window.addEventListener('pointerdown', onOutsidePointerDown, true);
   window.addEventListener('resize', onWindowResize);
+  window.addEventListener(COLOR_SETS_EVENT, onColorSetsChanged);
 
   // Sincroniza estado inicial passado pelo controlador se houver cor/tamanho explícitos
   if (initialState && typeof initialState === 'object') {
@@ -1495,6 +1721,7 @@ export function mountStylusDock({
       if (cancelDetect) cancelDetect();
       window.removeEventListener('pointerdown', onOutsidePointerDown, true);
       window.removeEventListener('resize', onWindowResize);
+      window.removeEventListener(COLOR_SETS_EVENT, onColorSetsChanged);
       el.remove();
     }
   };
