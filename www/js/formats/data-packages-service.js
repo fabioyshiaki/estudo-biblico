@@ -18,6 +18,7 @@
  *   registro antigo baixado do mesmo pacote é limpo do aparelho.
  */
 
+import { decompressCapped } from '../core/capped-decompress.js';
 import { appLogger } from '../core/logger.js';
 import {
   putCacheRecord,
@@ -35,6 +36,8 @@ const CACHE_CATEGORY = 'data-package';
 const CACHE_KEY_PREFIX = 'data-package:';
 const MAX_PACKAGE_BYTES = 120 * 1024 * 1024; // teto de segurança por pacote
 const MAX_RECORDS = 400000;
+const MAX_UNPACKED_BYTES = 256 * 1024 * 1024; // teto descompactado (zip bomb)
+const MAX_ZIP_ENTRIES = 10000;
 
 const memoryCache = new Map(); // id -> registros normalizados já lidos
 export function clearDataPackagesMemoryCache() { memoryCache.clear(); }
@@ -120,16 +123,14 @@ async function inflateRaw(bytes) {
   if (typeof DecompressionStream !== 'function') {
     throw new Error('Este aparelho não suporta descompactar o pacote (DecompressionStream indisponível).');
   }
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  return decompressCapped(bytes, 'deflate-raw', MAX_UNPACKED_BYTES, 'O pacote');
 }
 
 async function gunzip(bytes) {
   if (typeof DecompressionStream !== 'function') {
     throw new Error('Este aparelho não suporta descompactar o pacote (DecompressionStream indisponível).');
   }
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  return decompressCapped(bytes, 'gzip', MAX_UNPACKED_BYTES, 'O pacote');
 }
 
 /**
@@ -147,6 +148,8 @@ export async function unzipEntries(arrayBuffer) {
   }
   if (eocd < 0) throw new Error('Arquivo ZIP inválido (diretório central não encontrado).');
   const total = view.getUint16(eocd + 10, true);
+  if (total > MAX_ZIP_ENTRIES) throw new Error('O pacote tem arquivos demais dentro do ZIP; nada foi instalado.');
+  let unpackedTotal = 0;
   let offset = view.getUint32(eocd + 16, true);
   const decoder = new TextDecoder('utf-8');
   const entries = new Map();
@@ -154,6 +157,11 @@ export async function unzipEntries(arrayBuffer) {
     if (view.getUint32(offset, true) !== 0x02014b50) break;
     const method = view.getUint16(offset + 10, true);
     const compressedSize = view.getUint32(offset + 20, true);
+    const declaredSize = view.getUint32(offset + 24, true);
+    unpackedTotal += declaredSize;
+    if (declaredSize > MAX_UNPACKED_BYTES || unpackedTotal > MAX_UNPACKED_BYTES) {
+      throw new Error('O pacote descompactado passa do limite de segurança (256 MB); nada foi instalado.');
+    }
     const nameLen = view.getUint16(offset + 28, true);
     const extraLen = view.getUint16(offset + 30, true);
     const commentLen = view.getUint16(offset + 32, true);

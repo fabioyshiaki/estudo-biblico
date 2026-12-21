@@ -8,6 +8,7 @@
  * (autor, obra, ano, versículo, limites, licença) e cache no aparelho;
  * citação bíblica dentro do texto segue o texto exato da ARC.
  */
+import { decompressTextCapped } from '../core/capped-decompress.js';
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { findEbAppPath, ebappMissingMessage } from './ebapp.js';
 import { hasGeminiApiKey } from '../ai/gemini-config.js';
@@ -37,8 +38,7 @@ async function gunzipBase64(b64) {
   if (typeof DecompressionStream === 'undefined') {
     throw new Error('Este aparelho não conseguiu descompactar a citação da catena.');
   }
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return await new Response(stream).text();
+  return decompressTextCapped(bytes, 'gzip', 8 * 1024 * 1024, 'A citação da catena');
 }
 
 /** Página de citações ligadas ao versículo (intervalo que contém o versículo). */

@@ -83,6 +83,21 @@ public final class ToolsFileManagerEngine {
         return false;
     }
 
+    // Link simbólico: o caminho canônico difere do pai canônico +
+    // nome. Recursão nunca segue link — apagar/copiar a pasta que
+    // contém um link não pode alcançar o alvo dele (que pode ser a
+    // área de módulos).
+    private static boolean isSymlink(File f) {
+        try {
+            File parent = f.getAbsoluteFile().getParentFile();
+            if (parent == null) return false;
+            String expected = new File(parent.getCanonicalPath(), f.getName()).getPath();
+            return !expected.equals(f.getCanonicalPath());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private static String protectedMessage(File f) {
         return "Protegido: \"" + f.getName()
             + "\" é raiz ou módulo registrado do aplicativo e não pode ser apagado, renomeado ou movido pelo Explorador.";
@@ -393,6 +408,11 @@ public final class ToolsFileManagerEngine {
                     continue;
                 }
                 File target = resolveTargetFile(destDir, src.getName(), overwrite);
+                if (overwrite && target.exists() && isProtectedPath(target)) {
+                    failedCount++;
+                    errors.put(protectedMessage(target));
+                    continue;
+                }
                 copyRecursively(src, target);
                 copiedCount++;
                 JSObject item = new JSObject();
@@ -449,6 +469,11 @@ public final class ToolsFileManagerEngine {
                     continue;
                 }
                 File target = resolveTargetFile(destDir, src.getName(), overwrite);
+                if (overwrite && target.exists() && isProtectedPath(target)) {
+                    failedCount++;
+                    errors.put(protectedMessage(target));
+                    continue;
+                }
                 if (overwrite && target.exists()) {
                     deleteRecursively(target);
                 }
@@ -864,11 +889,14 @@ public final class ToolsFileManagerEngine {
     }
 
     private static boolean deleteRecursively(File f) {
-        if (f == null || !f.exists()) return true;
+        if (f == null) return true;
+        if (isSymlink(f)) return f.delete(); // só o link, nunca o alvo
+        if (!f.exists()) return true;
         if (f.isDirectory()) {
             File[] children = f.listFiles();
             if (children != null) {
                 for (File c : children) {
+                    if (!isSymlink(c) && isProtectedPath(c)) return false;
                     if (!deleteRecursively(c)) return false;
                 }
             }
@@ -877,6 +905,10 @@ public final class ToolsFileManagerEngine {
     }
 
     private static void copyRecursively(File src, File dst) throws Exception {
+        if (isSymlink(src)) {
+            throw new IllegalStateException(
+                    "Link simbólico não é copiado pelo Explorador: " + src.getName());
+        }
         if (src.isDirectory()) {
             if (!dst.exists() && !dst.mkdirs()) {
                 throw new IllegalStateException("Falha ao criar pasta: " + dst.getName());

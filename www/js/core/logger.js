@@ -185,6 +185,28 @@ function saveToStorage() {
   }, 500);
 }
 
+// Redação de segredos (auditoria 21/12/2026): log é compartilhável
+// (relatório copiável) — chave/token/senha nunca entra nele, venha
+// de mensagem, detalhe ou contexto. O erro continua diagnosticável
+// pelo resto do texto.
+const SECRET_PATTERNS = [
+  [/AIza[0-9A-Za-z_-]{20,}/g, '[chave oculta]'],
+  [/ya29\.[0-9A-Za-z_-]+/g, '[token oculto]'],
+  [/\beyJ[0-9A-Za-z_-]{10,}\.[0-9A-Za-z_-]{10,}\.[0-9A-Za-z_-]{5,}\b/g, '[token oculto]'],
+  [/\bBearer\s+[0-9A-Za-z._~+/=-]{8,}/gi, 'Bearer [token oculto]'],
+  [/\b(api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|token|secret|password|senha|private[_-]?key|authorization)\b(\s*[:=]\s*|\s+)(["']?)[^\s"',}]{4,}\3/gi,
+    '$1$2[oculto]'],
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
+    '[chave privada oculta]']
+];
+const SECRET_KEY = /api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|password|senha|private[_-]?key|authorization/i;
+
+export function redactSecrets(text) {
+  let out = String(text || '');
+  for (const [re, replacement] of SECRET_PATTERNS) out = out.replace(re, replacement);
+  return out;
+}
+
 function truncate(str, maxLen = MAX_DETAIL_CHARS) {
   const s = String(str || '');
   if (s.length <= maxLen) return s;
@@ -193,15 +215,17 @@ function truncate(str, maxLen = MAX_DETAIL_CHARS) {
 
 function serializeValue(val) {
   if (val === undefined || val === null) return '';
-  if (typeof val === 'string') return truncate(val);
+  if (typeof val === 'string') return truncate(redactSecrets(val));
   if (val instanceof Error) {
-    return truncate(`${val.name || 'Error'}: ${val.message || ''}${val.stack ? `\n${val.stack}` : ''}`);
+    return truncate(redactSecrets(`${val.name || 'Error'}: ${val.message || ''}${val.stack ? `\n${val.stack}` : ''}`));
   }
   try {
     const seen = new WeakSet();
     const json = JSON.stringify(
       val,
       (key, value) => {
+        if (key && SECRET_KEY.test(key)) return '[oculto]';
+        if (typeof value === 'string') return redactSecrets(value);
         if (value instanceof Error) {
           return { name: value.name, message: value.message, stack: value.stack };
         }
@@ -213,9 +237,9 @@ function serializeValue(val) {
       },
       2
     );
-    return truncate(json);
+    return truncate(redactSecrets(json || ''));
   } catch (err) {
-    return truncate(String(val));
+    return truncate(redactSecrets(String(val)));
   }
 }
 
@@ -244,7 +268,7 @@ function pushEntry(level, scope, message, detail = '') {
     scope: String(scope || 'APP').toUpperCase(),
     version: getCurrentVersionTag(),
     sessionId: CURRENT_SESSION_ID,
-    message: truncate(String(message || 'Sem mensagem'), 500),
+    message: truncate(redactSecrets(String(message || 'Sem mensagem')), 500),
     detail: serializeValue(detail)
   };
 
@@ -540,7 +564,7 @@ export const appLogger = {
         const ctx = contextProvider();
         if (ctx && typeof ctx === 'object') {
           for (const [k, v] of Object.entries(ctx)) {
-            lines.push(`${k}: ${v}`);
+            lines.push(`${k}: ${SECRET_KEY.test(k) ? '[oculto]' : redactSecrets(String(v))}`);
           }
         }
       } catch (err) {
@@ -576,9 +600,10 @@ export const appLogger = {
   },
 
   installGlobalHandlers() {
-    if (typeof window !== 'undefined') {
-      window.__APP_MAIN_LOADED__ = true;
-    }
+    // NÃO marcar __APP_MAIN_LOADED__ aqui: isto roda no início do
+    // app.js, antes do bootstrap. Quem marca é o fim do bootstrap;
+    // marcar cedo escondia o erro de inicialização da tela de boot
+    // e fazia a verificação de saúde dizer OK sem ter carregado.
     if (globalsInstalled || typeof window === 'undefined') return;
     globalsInstalled = true;
 

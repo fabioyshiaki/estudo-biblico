@@ -3,6 +3,7 @@
  * e exportação (PDF/Impressão, DOCX/DOC, HTML, Markdown, TXT) do Editor Word da Exegese.
  */
 
+import { decompressCapped } from '../../core/capped-decompress.js';
 import { listStudies, deleteStudy } from '../../formats/verse-user-data.js';
 import {
   escapeHtml,
@@ -563,12 +564,7 @@ async function inflateRawBytes(compressed) {
   if (typeof DecompressionStream !== 'function') {
     throw new Error('Navegador sem suporte a descompressão nativa de .docx.');
   }
-  const ds = new DecompressionStream('deflate-raw');
-  const writer = ds.writable.getWriter();
-  writer.write(compressed);
-  writer.close();
-  const ab = await new Response(ds.readable).arrayBuffer();
-  return new Uint8Array(ab);
+  return decompressCapped(compressed, 'deflate-raw', 64 * 1024 * 1024, 'O documento');
 }
 
 /**

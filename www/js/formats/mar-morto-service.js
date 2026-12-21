@@ -13,6 +13,7 @@
  * Cada rolo é uma chave EbDados gzip+base64, lida só ao abrir.
  */
 
+import { decompressTextCapped } from '../core/capped-decompress.js';
 import { loadEbAppJson, clearEbAppCache } from './ebapp.js';
 
 let indiceCache = null;
@@ -40,8 +41,7 @@ async function gunzipBase64(b64) {
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return new Response(stream).text();
+  return decompressTextCapped(bytes, 'gzip', 64 * 1024 * 1024, 'O rolo do Mar Morto');
 }
 
 export async function loadMarMortoRolo(chave) {

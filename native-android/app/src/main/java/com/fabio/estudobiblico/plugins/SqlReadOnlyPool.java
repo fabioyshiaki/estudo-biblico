@@ -17,6 +17,23 @@ public class SqlReadOnlyPool {
     private static final int OPEN_FLAGS =
             SQLiteDatabase.OPEN_READONLY | SQLiteDatabase.NO_LOCALIZED_COLLATORS;
 
+    // Teto de linhas por consulta (auditoria 21/12/2026): acima do
+    // maior uso legítimo conhecido (referências cruzadas inteiras,
+    // ~337 mil), mas uma consulta descontrolada não monta milhões
+    // de objetos na memória. Quem precisa de mais, pagina.
+    private static final int MAX_ROWS = 1000000;
+
+    // PRAGMAs de leitura permitidos. Qualquer outro (journal_mode,
+    // writable_schema, foreign_keys=..., cache_size=...) é recusado:
+    // módulo é somente leitura, sem exceção pela porta do PRAGMA.
+    private static final java.util.Set<String> ALLOWED_PRAGMAS = new java.util.HashSet<>(
+            java.util.Arrays.asList(
+                    "table_info", "table_list", "index_list", "index_info",
+                    "index_xinfo", "foreign_key_list", "user_version",
+                    "application_id", "encoding", "integrity_check",
+                    "quick_check", "database_list", "collation_list",
+                    "function_list", "module_list", "pragma_list"));
+
     private static final class PoolEntry {
         final SQLiteDatabase db;
         int activeReaders = 0;
@@ -43,7 +60,14 @@ public class SqlReadOnlyPool {
 
         try (Cursor cursor = entry.db.rawQuery(sql.trim(), params)) {
             String[] columns = cursor.getColumnNames();
+            int rowCount = 0;
             while (cursor.moveToNext()) {
+                rowCount++;
+                if (rowCount > MAX_ROWS) {
+                    throw new IllegalStateException(
+                            "Consulta passou do limite de " + MAX_ROWS
+                            + " linhas; refine a busca ou pagine o resultado.");
+                }
                 JSObject row = new JSObject();
                 for (int i = 0; i < columns.length; i++) {
                     String col = columns[i];
@@ -234,13 +258,29 @@ public class SqlReadOnlyPool {
         }
         String trimmed = sql.trim();
         String upper = trimmed.toUpperCase(Locale.ROOT);
-        boolean allowed = upper.startsWith("SELECT ")
+        boolean isSelect = upper.startsWith("SELECT ")
                 || upper.startsWith("SELECT\n")
                 || upper.startsWith("SELECT\t")
-                || upper.startsWith("PRAGMA ");
+                || upper.equals("SELECT");
+        boolean isPragma = upper.startsWith("PRAGMA ")
+                || upper.startsWith("PRAGMA\t");
 
-        if (!allowed) {
-            throw new SecurityException("Operação bloqueada: apenas SELECT e PRAGMA são permitidos.");
+        if (!isSelect && !isPragma) {
+            throw new SecurityException("Operação bloqueada: apenas SELECT e PRAGMA de leitura são permitidos.");
+        }
+        if (isPragma) {
+            String rest = trimmed.substring(6).trim();
+            // Atribuição (PRAGMA x = y) muda estado: nunca.
+            if (rest.contains("=")) {
+                throw new SecurityException("Operação bloqueada: PRAGMA de escrita não é permitido em módulo somente leitura.");
+            }
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("^([A-Za-z_][A-Za-z0-9_]*)").matcher(rest);
+            String name = m.find() ? m.group(1).toLowerCase(Locale.ROOT) : "";
+            if (!ALLOWED_PRAGMAS.contains(name)) {
+                throw new SecurityException("Operação bloqueada: PRAGMA \"" + name
+                        + "\" não está na lista de leitura permitida.");
+            }
         }
 
         int semiIndex = trimmed.indexOf(';');
