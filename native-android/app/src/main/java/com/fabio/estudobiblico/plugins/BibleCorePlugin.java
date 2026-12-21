@@ -1379,6 +1379,82 @@ public class BibleCorePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void deleteModule(PluginCall call) {
+        JSArray pathsArr = call.getArray("paths");
+        if (pathsArr == null || pathsArr.length() == 0) {
+            call.reject("Informe o módulo a excluir.");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+
+                // Excluir módulo (Fabio, 21/12/2026): sai do aplicativo
+                // e o arquivo é apagado do aparelho. Só caminho de
+                // módulo registrado pode ser apagado por aqui — nunca
+                // arquivo arbitrário nem pasta. As cópias/versões
+                // repetidas escondidas atrás do módulo mostrado vêm
+                // junto na lista, senão o módulo "voltava" pela cópia.
+                java.util.LinkedHashSet<String> uniquePaths = new java.util.LinkedHashSet<>();
+                for (int i = 0; i < pathsArr.length(); i++) {
+                    String p = pathsArr.optString(i, "");
+                    if (p != null && !p.trim().isEmpty()) uniquePaths.add(p.trim());
+                }
+                if (uniquePaths.isEmpty()) {
+                    call.reject("Informe o módulo a excluir.");
+                    return;
+                }
+
+                JSArray deletedPaths = new JSArray();
+                JSArray failedPaths = new JSArray();
+                List<String> removedRecords = new ArrayList<>();
+                for (String path : uniquePaths) {
+                    if (!registryDb.isRegisteredModulePath(path)) {
+                        failedPaths.put(path);
+                        continue;
+                    }
+                    File target = new File(path);
+                    if (target.isDirectory()) {
+                        failedPaths.put(path);
+                        continue;
+                    }
+                    if (sqlPool != null) {
+                        sqlPool.closePath(path);
+                    }
+                    // Arquivo já ausente: só o registro sai, sem fingir
+                    // que apagou o que não existia.
+                    if (!target.exists() || target.delete()) {
+                        deletedPaths.put(path);
+                        removedRecords.add(path);
+                    } else {
+                        failedPaths.put(path);
+                    }
+                }
+
+                if (!removedRecords.isEmpty()) {
+                    registryDb.deleteModuleRecords(removedRecords);
+                    scheduleCommentaryIndexSync(true);
+                    scheduleDictionaryIndexSync(true);
+                }
+
+                JSObject ret = new JSObject();
+                ret.put("deletedCount", deletedPaths.length());
+                ret.put("failedCount", failedPaths.length());
+                ret.put("deletedPaths", deletedPaths);
+                ret.put("failedPaths", failedPaths);
+                ret.put("modules", registryDb.listModules(null));
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao excluir módulo: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
     public void openModuleFolder(PluginCall call) {
         String rawPath = call.getString("path", "");
         String path = rawPath != null ? rawPath.trim() : "";

@@ -385,6 +385,18 @@ function createWebFallback() {
       });
       return { updated: true, modules: mockState.modules };
     },
+    async deleteModule({ paths }) {
+      const list = Array.isArray(paths) ? paths.map(String) : [];
+      const before = mockState.modules.length;
+      mockState.modules = mockState.modules.filter((m) => !list.includes(m.path));
+      return {
+        deletedCount: before - mockState.modules.length,
+        failedCount: 0,
+        deletedPaths: list,
+        failedPaths: [],
+        modules: mockState.modules
+      };
+    },
     async openModuleFolder({ path }) {
       return {
         opened: false,
@@ -919,6 +931,15 @@ export const nativeBridge = {
         moduleId: Number(moduleId),
         favorite: Boolean(favorite)
       })
+    );
+  },
+
+  deleteModule(paths) {
+    const list = (Array.isArray(paths) ? paths : [paths])
+      .map((p) => String(p || '').trim())
+      .filter(Boolean);
+    return runLogged('NATIVE', 'deleteModule', { count: list.length }, () =>
+      invokeMethod('deleteModule', { paths: list })
     );
   },
 

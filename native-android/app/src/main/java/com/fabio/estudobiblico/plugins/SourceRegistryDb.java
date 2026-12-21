@@ -569,4 +569,29 @@ public class SourceRegistryDb extends SQLiteOpenHelper {
         cv.put("is_favorite", favorite ? 1 : 0);
         db.update("modules", cv, "id = ?", new String[]{String.valueOf(moduleId)});
     }
+
+    /**
+     * Remove do registro os módulos excluídos pelo usuário (Fabio,
+     * 21/12/2026: excluir no seletor apaga também o arquivo). Só os
+     * caminhos informados saem; a fonte continua registrada e os
+     * demais módulos dela ficam intactos.
+     */
+    public synchronized int deleteModuleRecords(List<String> paths) {
+        if (paths == null || paths.isEmpty()) return 0;
+        SQLiteDatabase db = getWritableDatabase();
+        int removed = 0;
+        db.beginTransaction();
+        try {
+            for (String path : paths) {
+                if (path == null || path.trim().isEmpty()) continue;
+                removed += db.delete("modules", "path = ?",
+                        new String[]{path.trim()});
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+            registeredPathsCache = null;
+        }
+        return removed;
+    }
 }

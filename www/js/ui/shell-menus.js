@@ -305,6 +305,14 @@ function ensureActiveFolderStyles() {
       background: var(--accent-soft, rgba(39, 76, 119, 0.1));
       color: var(--accent, #274c77);
     }
+    .ms-active-folder-btn--danger {
+      border-color: var(--danger, #b42318);
+      color: var(--danger, #b42318);
+    }
+    .ms-active-folder-btn:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
     .ms-active-folder-btn:active {
       transform: scale(0.97);
     }
@@ -923,6 +931,14 @@ export async function openModuleDropdown({
     const realPath = isSpecial ? '' : resolveModuleRealPath(mod);
     const { folder, fileName } = extractFolderAndFile(realPath);
     const hasFile = Boolean(realPath);
+    // Excluir módulo (Fabio, 21/12/2026): junto da renomeação, só
+    // para módulo com arquivo próprio. Wikipédia (online), fonte
+    // especial e dicionário interno (tabela dentro do arquivo de
+    // outro módulo) não têm arquivo próprio para apagar.
+    const canDelete = hasFile && !isWiki && !isSpecial && !mod.isInternalDictionary;
+    const duplicateCount = Array.isArray(mod.duplicatePaths)
+      ? mod.duplicatePaths.filter(Boolean).length
+      : 0;
 
     return `
       <div class="ms-active-folder-bar">
@@ -971,7 +987,15 @@ export async function openModuleDropdown({
                 Restaurar original
               </button>
             ` : ''}
+            ${canDelete ? `
+              <button type="button" class="ms-active-folder-btn ms-active-folder-btn--danger" data-pop-delete-module="${escapeHtml(mod.path)}">
+                Excluir módulo
+              </button>
+            ` : ''}
           </div>
+          ${canDelete && duplicateCount > 0 ? `
+            <div class="ms-active-folder-path">Cópias/versões repetidas escondidas: ${duplicateCount} arquivo(s). Excluir apaga todos.</div>
+          ` : ''}
         </div>
       </div>
     `;
@@ -1209,6 +1233,89 @@ export async function openModuleDropdown({
       store.clearModuleOverride(targetPath);
       renderRows();
       eventBus.emit(EVENTS.TOAST, 'Nome original do módulo restaurado.');
+      return;
+    }
+
+    const deleteModuleBtn = ev.target.closest('[data-pop-delete-module]');
+    if (deleteModuleBtn) {
+      const targetPath = deleteModuleBtn.getAttribute('data-pop-delete-module') || '';
+      const mod = getAll().find((m) => m.path === targetPath);
+      if (!mod) {
+        renderRows();
+        return;
+      }
+      const moduleName = mod.title || mod.abbr || mod.fileName || 'módulo';
+      const duplicatePaths = (Array.isArray(mod.duplicatePaths) ? mod.duplicatePaths : [])
+        .map((p) => String(p || '').trim())
+        .filter((p) => p && p !== targetPath);
+      const paths = [targetPath, ...duplicatePaths];
+      const confirmLines = [
+        `Excluir o módulo "${moduleName}"?`,
+        '',
+        `Arquivo: ${mod.fileName || extractFolderAndFile(targetPath).fileName}`
+      ];
+      if (duplicatePaths.length > 0) {
+        confirmLines.push(
+          `Cópias/versões repetidas escondidas: ${duplicatePaths.length} arquivo(s) também serão apagados.`
+        );
+      }
+      confirmLines.push(
+        '',
+        'Ele sai do aplicativo e o arquivo é apagado do aparelho. Não dá para desfazer.'
+      );
+      if (!window.confirm(confirmLines.join('\n'))) return;
+
+      deleteModuleBtn.disabled = true;
+      deleteModuleBtn.textContent = 'Excluindo...';
+      try {
+        const res = await nativeBridge.deleteModule(paths);
+        const deletedPaths = Array.isArray(res && res.deletedPaths)
+          ? res.deletedPaths.map(String)
+          : [];
+        const failedCount = Number(res && res.failedCount) || 0;
+
+        if (res && Array.isArray(res.modules)) {
+          // Dicionário interno derivado do arquivo excluído não
+          // pode ressuscitar apontando para arquivo apagado.
+          const internalDicts = store.getDictionaries().filter(
+            (m) => m && m.isInternalDictionary && !isWikipediaModule(m)
+              && !deletedPaths.includes(m.path)
+          );
+          const merged = internalDicts.length ? [...res.modules, ...internalDicts] : res.modules;
+          store.setModulesOnly(merged);
+        }
+        for (const deletedPath of deletedPaths) {
+          store.clearModuleOverride(deletedPath);
+        }
+        if (deletedPaths.length > 0) {
+          for (const kindKey of Object.keys(recentMap)) {
+            recentMap[kindKey] = (recentMap[kindKey] || [])
+              .filter((p) => !deletedPaths.includes(p));
+          }
+          saveRecents();
+        }
+
+        if (!deletedPaths.includes(targetPath)) {
+          renderRows();
+          eventBus.emit(
+            EVENTS.TOAST,
+            `Não foi possível excluir "${moduleName}": o arquivo não pôde ser apagado.`
+          );
+          return;
+        }
+
+        expandedActivePath = '';
+        pop.close();
+        eventBus.emit(
+          EVENTS.TOAST,
+          failedCount > 0
+            ? `Módulo "${moduleName}" excluído, mas ${failedCount} arquivo(s) repetido(s) não puderam ser apagados e continuam no aparelho.`
+            : `Módulo "${moduleName}" excluído.`
+        );
+      } catch (err) {
+        renderRows();
+        eventBus.emit(EVENTS.TOAST, err.message || 'Erro ao excluir módulo.');
+      }
       return;
     }
 

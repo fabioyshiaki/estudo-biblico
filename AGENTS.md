@@ -27,6 +27,7 @@ Este arquivo define a arquitetura, as regras obrigatórias, as convenções de i
 3. **Leitura estritamente Read-Only nos módulos originais:**
    * O aplicativo lê módulos MySword (`.bbl.mybible`, `.cmt.mybible`, `.dct.mybible`, `.bok.mybible`), theWord, e-Sword, MyBible, EPUB, PDF e bancos SQLite auxiliares.
    * **NUNCA** modifique, sobrescreva ou corrompa os arquivos originais dos módulos do usuário. Todas as anotações, marcações, edições de réplica e preferências ficam em bancos/armazenamentos próprios do aplicativo (IndexedDB, `localStorage` ou pastas dedicadas em `EstudoBiblico/Backups/`).
+   * **Única exceção — excluir módulo a pedido (Fabio, 21/12/2026):** na barra do módulo ativo do seletor (Bíblia/Comentários/Dicionário, junto de "Alterar Abreviação ou Descrição"), o botão **Excluir módulo** apaga o registro **e o arquivo** do aparelho, com confirmação mostrando o nome do módulo e o arquivo, incluindo as cópias/versões repetidas escondidas atrás do módulo mostrado (senão ele "voltava" pela cópia). Só caminho de módulo registrado pode ser apagado por esse caminho (nunca arquivo arbitrário nem pasta); Wikipédia, fonte especial e dicionário interno (tabela dentro do arquivo de outro módulo) não oferecem a opção, por não terem arquivo próprio. Falha parcial é relatada sem fingir sucesso.
 4. **Arquitetura modular e arquivos curtos:**
    * Evite criar arquivos monolíticos gigantes. Ao adicionar novas funcionalidades complexas, extraia helpers ou sub-módulos dedicados.
 5. **Proibido inventar assinaturas ou assumir código:**
