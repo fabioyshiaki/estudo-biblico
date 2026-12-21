@@ -395,6 +395,7 @@ export function renderReaderDisplayDrawer({
   onApplyPdfVisualMode,
   onChangeScrollMode,
   onTogglePdfTextLayer,
+  onToggleBibleRefMarks,
   onJumpPdfPage,
   onApplyEpubVisuals,
   onTogglePin,
@@ -465,6 +466,14 @@ export function renderReaderDisplayDrawer({
             <input type="checkbox" id="lib-pdf-textlayer-chk" ${prefs.pdfTextLayerEnabled !== false ? 'checked' : ''} />
             <span>Texto selecionável e pesquisável (PDF/OCR off-line)</span>
           </label>
+
+          <label style="display:flex;align-items:center;gap:8px;font-size:13.2px;cursor:pointer;">
+            <input type="checkbox" id="lib-bref-marks-chk" ${prefs.bibleRefMarksVisible === true ? 'checked' : ''} />
+            <span>Mostrar marcação das passagens clicáveis</span>
+          </label>
+          <span style="font-size:11.6px;color:var(--text-muted);line-height:1.35;">
+            Desligado, a passagem continua clicável, sem o risco verde por cima do texto.
+          </span>
 
           <div class="lib-field">
             <span class="lib-field-label">Ir para página (1 a ${Math.max(1, pdfPageCount)})</span>
@@ -605,6 +614,13 @@ export function renderReaderDisplayDrawer({
       const nextPrefs = updateLibraryPrefs({ pdfTextLayerEnabled: enabled });
       onPrefsChanged(nextPrefs);
       onTogglePdfTextLayer(enabled);
+    });
+
+    hostEl.querySelector('#lib-bref-marks-chk')?.addEventListener('change', (ev) => {
+      const visible = Boolean(ev.target.checked);
+      const nextPrefs = updateLibraryPrefs({ bibleRefMarksVisible: visible });
+      onPrefsChanged(nextPrefs);
+      if (typeof onToggleBibleRefMarks === 'function') onToggleBibleRefMarks(visible);
     });
 
     hostEl.querySelector('#lib-pdf-jump-form')?.addEventListener('submit', (ev) => {
@@ -928,6 +944,14 @@ export function renderReaderDisplayDrawer({
           <span>Texto justificado</span>
         </label>
 
+        <label style="display:flex;align-items:center;gap:8px;font-size:13.5px;cursor:pointer;">
+          <input type="checkbox" id="lib-bref-marks-chk" ${prefs.bibleRefMarksVisible === true ? 'checked' : ''} />
+          <span>Mostrar marcação das passagens clicáveis</span>
+        </label>
+        <span style="font-size:11.6px;color:var(--text-muted);line-height:1.35;">
+          Desligado, a passagem continua clicável, sem marcação por cima do texto.
+        </span>
+
         <div class="lib-field" style="margin-top:4px;">
           <span class="lib-field-label">Ações rápidas</span>
           <div class="lib-toolbar-row">
@@ -987,6 +1011,12 @@ export function renderReaderDisplayDrawer({
     const nextPrefs = updateLibraryPrefs({ epubJustify: Boolean(ev.target.checked) });
     onPrefsChanged(nextPrefs);
     onApplyEpubVisuals();
+  });
+  hostEl.querySelector('#lib-bref-marks-chk')?.addEventListener('change', (ev) => {
+    const visible = Boolean(ev.target.checked);
+    const nextPrefs = updateLibraryPrefs({ bibleRefMarksVisible: visible });
+    onPrefsChanged(nextPrefs);
+    if (typeof onToggleBibleRefMarks === 'function') onToggleBibleRefMarks(visible);
   });
   hostEl.querySelector('#lib-rd-pin-btn')?.addEventListener('click', onTogglePin);
 }

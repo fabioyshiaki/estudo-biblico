@@ -63,28 +63,39 @@ export function ensurePdfBibleRefLayerStyles() {
       pointer-events: none;
       overflow: hidden;
     }
+    /* Máscara invisível por padrão (Fabio, 21/12/2026): a passagem continua
+       clicável, sem o risco verde por cima do texto atrapalhando a leitura.
+       A marcação só aparece com a opção ligada nos Ajustes de leitura. */
     .lib-pdf-bref-hit {
       position: absolute;
       pointer-events: auto;
       margin: 0;
       padding: 0;
       border: 0;
-      border-bottom: 1.5px solid rgba(27, 107, 62, 0.72);
       border-radius: 3px;
-      background: rgba(27, 107, 62, 0.13);
+      background: transparent;
       cursor: pointer;
       touch-action: manipulation;
-      -webkit-tap-highlight-color: rgba(27, 107, 62, 0.28);
+      -webkit-tap-highlight-color: transparent;
       transition: background 0.12s ease;
     }
-    .lib-pdf-bref-hit:active {
+    .lib-pdf-bref-hit:focus-visible {
+      outline: 2px solid rgba(27, 107, 62, 0.85);
+      outline-offset: 1px;
+    }
+    .lib-pdf-bref-layer--marks-visible .lib-pdf-bref-hit {
+      border-bottom: 1.5px solid rgba(27, 107, 62, 0.72);
+      background: rgba(27, 107, 62, 0.13);
+      -webkit-tap-highlight-color: rgba(27, 107, 62, 0.28);
+    }
+    .lib-pdf-bref-layer--marks-visible .lib-pdf-bref-hit:active {
       background: rgba(27, 107, 62, 0.30);
     }
-    .lib-pdf-page-frame[data-pdf-mode="night"] .lib-pdf-bref-hit {
+    .lib-pdf-page-frame[data-pdf-mode="night"] .lib-pdf-bref-layer--marks-visible .lib-pdf-bref-hit {
       border-bottom-color: rgba(92, 212, 138, 0.78);
       background: rgba(92, 212, 138, 0.16);
     }
-    .lib-pdf-page-frame[data-pdf-mode="night"] .lib-pdf-bref-hit:active {
+    .lib-pdf-page-frame[data-pdf-mode="night"] .lib-pdf-bref-layer--marks-visible .lib-pdf-bref-hit:active {
       background: rgba(92, 212, 138, 0.34);
     }
   `;
@@ -845,9 +856,18 @@ function createPdfBrefButton(rect, hit) {
  * nas caixas de texto da página do PDF (em PT, EN e ES), inclusive referências
  * divididas entre caixas na mesma linha ou quebradas para a linha seguinte.
  */
-export function renderPdfBibleRefLinks(brefLayerEl, boxes = []) {
+export function setPdfBibleRefMarksVisible(rootEl, visible) {
+  if (!rootEl || typeof rootEl.querySelectorAll !== 'function') return;
+  ensurePdfBibleRefLayerStyles();
+  rootEl.querySelectorAll('.lib-pdf-bref-layer').forEach((layer) => {
+    layer.classList.toggle('lib-pdf-bref-layer--marks-visible', Boolean(visible));
+  });
+}
+
+export function renderPdfBibleRefLinks(brefLayerEl, boxes = [], { marksVisible = false } = {}) {
   if (!brefLayerEl) return { count: 0, refs: [] };
   ensurePdfBibleRefLayerStyles();
+  brefLayerEl.classList.toggle('lib-pdf-bref-layer--marks-visible', Boolean(marksVisible));
   brefLayerEl.innerHTML = '';
 
   if (!Array.isArray(boxes) || !boxes.length) {

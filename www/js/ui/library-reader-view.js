@@ -61,7 +61,8 @@ import {
   syncPdfTextLayerMetrics,
   renderPdfTextLayer,
   renderPdfSearchHighlights,
-  renderPdfBibleRefLinks
+  renderPdfBibleRefLinks,
+  setPdfBibleRefMarksVisible
 } from './library-reader-pdf-layer.js';
 import { renderUiIcon } from './ui-icons.js';
 
@@ -241,7 +242,7 @@ export function mountLibraryReader({
   let pinchLiveEpubSize = prefs.epubFontSize;
 
   containerEl.innerHTML = `
-    <div class="lib-reader-shell" id="lib-reader-shell">
+    <div class="lib-reader-shell${prefs.bibleRefMarksVisible === true ? ' lib-reader-shell--bref-marks-visible' : ''}" id="lib-reader-shell">
       <header class="lib-reader-topbar" data-bref-skip="1" data-ai-no-translate="1">
         <button type="button" class="lib-btn lib-btn--icon" id="lib-rd-back" title="Voltar para a estante" aria-label="Voltar para a estante">
           ${renderUiIcon('chevronLeft', { size: 18 })}
@@ -324,6 +325,17 @@ export function mountLibraryReader({
   const nextBtnEl = containerEl.querySelector('#lib-rd-next');
   const favStarEl = containerEl.querySelector('#lib-rd-fav-star');
   const ttsBtnEl = containerEl.querySelector('#lib-rd-tts');
+  const readerShellEl = containerEl.querySelector('#lib-reader-shell');
+
+  // Marcação das passagens clicáveis: invisível por padrão (clique continua),
+  // opção nos Ajustes de leitura mostra o risco verde (Fabio, 21/12/2026).
+  function applyBibleRefMarksVisibility() {
+    const visible = getLibraryPrefs().bibleRefMarksVisible === true;
+    if (readerShellEl) {
+      readerShellEl.classList.toggle('lib-reader-shell--bref-marks-visible', visible);
+    }
+    if (stageEl) setPdfBibleRefMarksVisible(stageEl, visible);
+  }
 
   function getCurrentTtsContextKey() {
     return isPdf
@@ -753,7 +765,9 @@ export function mountLibraryReader({
     }
 
     if (brefLayerEl) {
-      renderPdfBibleRefLinks(brefLayerEl, boxes);
+      renderPdfBibleRefLinks(brefLayerEl, boxes, {
+        marksVisible: getLibraryPrefs().bibleRefMarksVisible === true
+      });
     }
 
     if (hlLayerEl) {
@@ -1905,6 +1919,9 @@ export function mountLibraryReader({
       },
       onTogglePdfTextLayer: () => {
         refreshAllVisiblePdfHighlights({ scrollToFirst: false });
+      },
+      onToggleBibleRefMarks: () => {
+        applyBibleRefMarksVisibility();
       },
       onJumpPdfPage: (pageIdx) => goToPdfPage(pageIdx),
       onApplyEpubVisuals: () => applyEpubVisualPrefs(),

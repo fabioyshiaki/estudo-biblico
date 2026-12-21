@@ -20,6 +20,7 @@ const DEFAULT_LIBRARY_PREFS = Object.freeze({
   pdfQuality: 85,
   pdfScrollMode: 'paged',     // 'paged' | 'continuous'
   pdfTextLayerEnabled: true,  // camada transparente selecionável/pesquisável sobre o PDF
+  bibleRefMarksVisible: false, // marcação verde das passagens clicáveis na Biblioteca (PDF/EPUB): invisível por padrão, clique continua (Fabio, 21/12/2026)
   epubScrollMode: 'paged',    // 'paged' | 'continuous'
   epubFontSize: 19,
   epubLineHeight: 1.72,
@@ -216,6 +217,7 @@ export function updateLibraryPrefs(partial = {}) {
   next.pdfZoom = Math.max(0.7, Math.min(2.5, Number(next.pdfZoom) || 1.0));
   next.pdfScrollMode = next.pdfScrollMode === 'continuous' ? 'continuous' : 'paged';
   next.pdfTextLayerEnabled = next.pdfTextLayerEnabled !== false;
+  next.bibleRefMarksVisible = next.bibleRefMarksVisible === true;
   next.epubScrollMode = next.epubScrollMode === 'continuous' ? 'continuous' : 'paged';
   next.epubFontSize = Math.max(14, Math.min(32, Math.round(Number(next.epubFontSize) || 19)));
   next.epubLineHeight = Math.max(1.35, Math.min(2.2, Number(next.epubLineHeight) || 1.72));

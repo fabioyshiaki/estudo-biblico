@@ -89,6 +89,22 @@ const BREF_CSS = `
   opacity: 0.62;
 }
 
+/* Biblioteca (EPUB): sem a opção de mostrar marcação, a referência continua
+   clicável com a aparência do texto do livro, sem fundo nem cor por cima
+   (Fabio, 21/12/2026). Fora da Biblioteca nada muda. */
+.lib-reader-shell:not(.lib-reader-shell--bref-marks-visible) .bref-link,
+.lib-reader-shell:not(.lib-reader-shell--bref-marks-visible) .bref-clickable[data-bible-ref],
+.lib-reader-shell:not(.lib-reader-shell--bref-marks-visible) .ucrt-ref[data-bible-ref],
+.lib-reader-shell:not(.lib-reader-shell--bref-marks-visible) .v-ref-tag[data-bible-ref] {
+  background: transparent !important;
+  color: inherit !important;
+  font-family: inherit !important;
+  font-size: inherit !important;
+  font-weight: inherit !important;
+  padding: 0 !important;
+  text-decoration: none !important;
+}
+
 .bref-link--tag {
   font-family: var(--font-ui);
   font-size: 1em;
