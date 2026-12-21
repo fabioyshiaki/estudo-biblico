@@ -1,6 +1,8 @@
 package com.fabio.estudobiblico;
 
+import android.app.ActivityManager;
 import android.content.ComponentCallbacks2;
+import android.content.Context;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -151,10 +153,20 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
-        // Pressão de memória: soltar o cache em memória da WebView e
-        // podar o cache em disco, em vez de esperar o Android matar
-        // o processo em segundo plano.
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+        // Pressão de memória: soltar o cache em memória da WebView,
+        // podar o cache em disco e avisar o JavaScript para fazer a
+        // mesma limpeza de caches pesados do sair de foco e soltar
+        // as imagens decodificadas, em vez de esperar o Android
+        // matar o processo em segundo plano. O nível "interface
+        // oculta" (20) fica fora: é só a troca de aplicativo, que o
+        // visibilitychange já tratou, e registrar cada troca
+        // encheria o log. Junto vai a medição (heap Java usado,
+        // limite normal e ampliado do aparelho, RAM livre) para o
+        // log do aplicativo mostrar os números reais do tablet —
+        // é com eles que se decide se o largeHeap pode sair sem
+        // risco para o Organizador; não tirar no escuro.
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+                && level != ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             try {
                 if (getBridge() != null && getBridge().getWebView() != null) {
                     getBridge().getWebView().clearCache(false);
@@ -162,7 +174,57 @@ public class MainActivity extends BridgeActivity {
             } catch (Exception ignored) {
             }
             new Thread(this::trimRegenerableCache, "gb-cache-trim").start();
+            final String js = "window.__gbTrimMemory&&window.__gbTrimMemory("
+                + level + "," + memorySnapshotJsObject() + ");";
+            runOnUiThread(() -> {
+                try {
+                    if (getBridge() != null && getBridge().getWebView() != null) {
+                        getBridge().getWebView().evaluateJavascript(js, null);
+                    }
+                } catch (Exception ignored) {
+                }
+            });
         }
+    }
+
+    // Fotografia da memória para o log do aplicativo (só números,
+    // nenhum dado do usuário): heap Java usado agora, limite
+    // normal (memoryClass) e ampliado (largeMemoryClass, o teto
+    // com largeHeap ligado) e RAM livre/total do aparelho.
+    private String memorySnapshotJsObject() {
+        long heapUsedMb = -1L;
+        long availMemMb = -1L;
+        long totalMemMb = -1L;
+        int memoryClassMb = -1;
+        int largeMemoryClassMb = -1;
+        boolean lowMemory = false;
+        try {
+            Runtime rt = Runtime.getRuntime();
+            heapUsedMb = (rt.totalMemory() - rt.freeMemory())
+                / (1024L * 1024L);
+        } catch (Exception ignored) {
+        }
+        try {
+            ActivityManager am = (ActivityManager)
+                getSystemService(Context.ACTIVITY_SERVICE);
+            if (am != null) {
+                memoryClassMb = am.getMemoryClass();
+                largeMemoryClassMb = am.getLargeMemoryClass();
+                ActivityManager.MemoryInfo info =
+                    new ActivityManager.MemoryInfo();
+                am.getMemoryInfo(info);
+                availMemMb = info.availMem / (1024L * 1024L);
+                totalMemMb = info.totalMem / (1024L * 1024L);
+                lowMemory = info.lowMemory;
+            }
+        } catch (Exception ignored) {
+        }
+        return "{heapUsedMb:" + heapUsedMb
+            + ",memoryClassMb:" + memoryClassMb
+            + ",largeMemoryClassMb:" + largeMemoryClassMb
+            + ",availMemMb:" + availMemMb
+            + ",totalMemMb:" + totalMemMb
+            + ",lowMemory:" + lowMemory + "}";
     }
 
     @Override

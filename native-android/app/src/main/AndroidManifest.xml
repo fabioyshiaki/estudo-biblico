@@ -56,6 +56,11 @@
         </intent>
     </queries>
 
+    <!-- largeHeap ligado por enquanto: o Organizador (PDF/OCR local)
+         pode precisar do teto maior. A decisão de tirar depende da
+         medição registrada no log do aplicativo sob pressão de
+         memória (heap Java usado x limite normal x ampliado),
+         colhida no tablet; não tirar no escuro. -->
     <application
         android:allowBackup="false"
         android:largeHeap="true"
