@@ -1364,11 +1364,14 @@ export async function runDownloadInboxCheck({
  * Instala a varredura automática ao iniciar o aplicativo e sempre que o usuário retornar
  * ao app após usar o gerenciador de arquivos ou extrair ZIPs em `EstudoBiblico/Download/`.
  */
+let autoSyncHooks = null;
+
 export function setupDownloadInboxAutoSync({
   onSourcesUpdated = null,
   onPeopleUpdated = null,
   onMaculaUpdated = null
 } = {}) {
+  autoSyncHooks = { onSourcesUpdated, onPeopleUpdated, onMaculaUpdated };
   if (autoSyncInstalled) return;
   autoSyncInstalled = true;
 
@@ -1397,3 +1400,18 @@ export function setupDownloadInboxAutoSync({
 }
 
 // FIM inbox-organizer-modal.js
+
+/**
+ * Dispara a organização de EstudoBiblico/Download agora, com os mesmos
+ * avisos da varredura automática (ex.: módulo recém-baixado do Drive
+ * registra sem esperar reabrir o aplicativo).
+ */
+export function triggerDownloadInboxCheck() {
+  const hooks = autoSyncHooks || {};
+  return runDownloadInboxCheck({
+    manual: false,
+    onSourcesUpdated: hooks.onSourcesUpdated || null,
+    onPeopleUpdated: hooks.onPeopleUpdated || null,
+    onMaculaUpdated: hooks.onMaculaUpdated || null
+  }).catch(() => null);
+}

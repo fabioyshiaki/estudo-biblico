@@ -34,6 +34,13 @@ import {
   runGoogleDriveRestore,
   getAppFoldersBackupPreview
 } from '../formats/google-drive-backup-service.js';
+import {
+  checkDriveModuleUpdates,
+  isAutoDownloadEnabled,
+  setAutoDownloadEnabled,
+  lastDriveModuleCheck
+} from '../formats/drive-module-updates.js';
+import { triggerDownloadInboxCheck } from './inbox-organizer-modal.js';
 import { openLocalBackupDialog } from './library-dialogs.js';
 import { createDataPackagesSection } from './settings-data-packages-section.js';
 import {
@@ -112,6 +119,10 @@ export function createReadingPrioDataTabs({
     } catch (err) { /* idem */ }
   }
   let showDriveCreds = false;
+  // Módulos do Drive (pasta "Módulos criados"): estado da busca manual.
+  let driveModulesBusy = false;
+  let driveModulesLabel = '';
+  let driveModulesResult = null;
   let appFoldersPreview = null;
   let appFoldersPreviewLoaded = false;
   // Opção A (Fabio, 18/12/2026): Dados & Offline agrupado recolhível,
@@ -454,7 +465,7 @@ export function createReadingPrioDataTabs({
         </div>
 
         <p class="row-sub" style="margin:5px 0 8px;">
-          Salva incrementalmente (envia só o que mudou) na pasta <strong>EstudoBiblicoDigital/</strong> usando escopo mínimo <code>drive.file</code>: Biblioteca v6 (.eblib), Cadernos, Traduções PT-BR, Preferências e <strong>os arquivos de EstudoBiblico/ e Documents/EstudoBiblico/</strong> (módulos, bancos, backups e dados salvos), com manifesto e conferência de cada arquivo. Ficam fora a biblioteca do cartão (ex.: gospel/), a pasta mysword/, <strong>os arquivos convertidos</strong> (pastas Exportacoes/ e PDFs_Separados/ e PDFs corrigidos gerados) e <strong>chaves de API, que nunca são enviadas</strong>.
+          Salva incrementalmente (envia só o que mudou) na pasta <strong>EstudoBiblicoDigital/</strong> usando <code>drive.file</code> para o backup e leitura (<code>drive.readonly</code>) só para enxergar a pasta Módulos criados: Biblioteca v6 (.eblib), Cadernos, Traduções PT-BR, Preferências e <strong>os arquivos de EstudoBiblico/ e Documents/EstudoBiblico/</strong> (módulos, bancos, backups e dados salvos), com manifesto e conferência de cada arquivo. Ficam fora a biblioteca do cartão (ex.: gospel/), a pasta mysword/, <strong>os arquivos convertidos</strong> (pastas Exportacoes/ e PDFs_Separados/ e PDFs corrigidos gerados) e <strong>chaves de API, que nunca são enviadas</strong>.
         </p>
         <div class="browser-path" style="margin:0 0 9px;">
           <strong>Pastas do aplicativo:</strong> ${escapeHtml(appFoldersPreviewText())}
@@ -538,6 +549,67 @@ export function createReadingPrioDataTabs({
       : 'Drive conectado';
   }
 
+  function driveModulesSummary() {
+    if (driveModulesBusy) return driveModulesLabel || 'procurando…';
+    if (!driveStatus) return 'verificando…';
+    if (!driveStatus.supported) return 'só no Android';
+    if (!driveStatus.connected || driveAuthExpired) return 'Drive não conectado';
+    if (!driveStatus.canReadDriveModules) return 'falta autorizar a leitura';
+    const last = driveModulesResult || lastDriveModuleCheck();
+    if (last && last.at) {
+      const pending = Number(last.pendingCount) || 0;
+      const downloaded = Number(last.downloadedCount) || 0;
+      if (downloaded) return `${downloaded} baixado(s) · ${formatDateBr(last.at)}`;
+      if (pending) return `${pending} aguardando · ${formatDateBr(last.at)}`;
+      return `atualizado · ${formatDateBr(last.at)}`;
+    }
+    return 'procurar atualização';
+  }
+
+  function renderDriveModulesBodyHtml() {
+    const connected = Boolean(driveStatus && driveStatus.connected) && !driveAuthExpired;
+    const canRead = connected && Boolean(driveStatus.canReadDriveModules);
+    const last = driveModulesResult || lastDriveModuleCheck();
+    const autoDownload = isAutoDownloadEnabled();
+    return `
+      <div class="row-title">Módulos criados no Google Drive</div>
+      <p class="row-sub" style="margin:5px 0 8px;">
+        Procura na pasta <strong>Módulos criados</strong> do seu Drive (subpastas Bíblia, Dicionários e Comentários),
+        compara a versão do nome do arquivo (ex.: <code>_v1.1</code>) com a instalada e baixa a mais nova direto
+        para <strong>EstudoBiblico/Download</strong>, onde o aplicativo registra o módulo. A versão antiga continua
+        no aparelho e nada é apagado do Drive. A verificação roda sozinha a cada abertura e de tempos em tempos
+        com o aplicativo aberto.
+      </p>
+      ${!connected ? `
+        <p class="row-sub" style="margin:0 0 8px;">Conecte o Google Drive no grupo <strong>Backup</strong> acima para ativar.</p>
+      ` : !canRead ? `
+        <div class="browser-path" style="margin:0 0 9px;border-color:#b45309;color:#b45309;font-weight:600;">
+          Falta autorizar a leitura do Drive: a pasta Módulos criados foi criada fora do aplicativo e a permissão
+          antiga do backup não a enxerga. Toque em Reconectar no grupo Backup e autorize a leitura uma vez.
+        </div>
+      ` : ''}
+      ${driveModulesBusy ? `
+        <div class="browser-path" data-drive-modules-label style="margin:0 0 9px;color:var(--accent);font-weight:600;">
+          ${escapeHtml(driveModulesLabel || 'Procurando módulos no Google Drive...')}
+        </div>
+      ` : last && last.message ? `
+        <div class="browser-path" style="margin:0 0 9px;">
+          ${last.at ? `<div><strong>Última verificação:</strong> ${escapeHtml(formatDateBr(last.at))}</div>` : ''}
+          <div>${escapeHtml(last.message)}</div>
+        </div>
+      ` : ''}
+      <div class="browser-actions" style="margin:0 0 8px;flex-wrap:wrap;align-items:center;">
+        <button type="button" class="primary-btn" id="cfg-drive-modules-check" ${driveModulesBusy || !canRead ? 'disabled' : ''}>
+          Procurar atualização de módulos
+        </button>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;">
+          <input type="checkbox" id="cfg-drive-modules-auto" ${autoDownload ? 'checked' : ''} />
+          Baixar automaticamente quando achar versão nova
+        </label>
+      </div>
+    `;
+  }
+
   function renderDataTab() {
     ensureOfflineStatusLoaded(false);
     ensureDriveStatusLoaded(false);
@@ -605,6 +677,7 @@ export function createReadingPrioDataTabs({
 
     modal.body.innerHTML = `
       ${dataGroupHtml('backup', 'Backup', backupSummary(), renderGoogleDriveBodyHtml())}
+      ${dataGroupHtml('modulos-drive', 'Módulos do Drive', driveModulesSummary(), renderDriveModulesBodyHtml())}
       ${dataGroupHtml('armazenamento', 'Armazenamento offline', offlineSummary, `
         <p class="row-sub" style="margin:0 0 6px;">
           Mapas e Fotos Aéreas: pacotes geográficos baixados e pranchas das Fotos Aéreas de 1917–1925 salvas localmente.
@@ -702,6 +775,52 @@ export function createReadingPrioDataTabs({
       modal.body.querySelector('#cfg-gd-login-form')?.requestSubmit();
     });
     modal.body.querySelector('#cfg-gd-backup-inc')?.addEventListener('click', () => handleDriveBackup(false));
+
+    modal.body.querySelector('#cfg-drive-modules-auto')?.addEventListener('change', (ev) => {
+      setAutoDownloadEnabled(Boolean(ev.currentTarget.checked));
+      eventBus.emit(EVENTS.TOAST, ev.currentTarget.checked
+        ? 'Módulos novos do Drive serão baixados automaticamente.'
+        : 'Módulos novos do Drive só serão avisados, sem baixar sozinho.');
+    });
+
+    modal.body.querySelector('#cfg-drive-modules-check')?.addEventListener('click', async () => {
+      if (driveModulesBusy) return;
+      driveModulesBusy = true;
+      driveModulesLabel = 'Procurando módulos na pasta Módulos criados...';
+      renderDataTab();
+      try {
+        const res = await checkDriveModuleUpdates({
+          download: true,
+          onProgress: (ev) => {
+            const pct = Number(ev && ev.percent) || 0;
+            driveModulesLabel = ev && ev.starting
+              ? `Baixando ${ev.fileName}...`
+              : `Baixando ${ev.fileName}... ${pct}%`;
+            const labelEl = modal.body.querySelector('[data-drive-modules-label]');
+            if (labelEl) labelEl.textContent = driveModulesLabel;
+            const summaryEl = modal.body.querySelector('[data-data-summary="modulos-drive"]');
+            if (summaryEl) summaryEl.textContent = driveModulesLabel;
+          }
+        });
+        driveModulesResult = {
+          at: Date.now(),
+          status: res.status,
+          message: res.message,
+          pendingCount: (res.updates || []).length,
+          downloadedCount: (res.downloaded || []).length
+        };
+        eventBus.emit(EVENTS.TOAST, res.message);
+        if ((res.downloaded || []).length) {
+          // Registra já, sem esperar reabrir: mesmo caminho de mover
+          // o módulo para EstudoBiblico/Download na mão.
+          triggerDownloadInboxCheck();
+        }
+      } finally {
+        driveModulesBusy = false;
+        driveModulesLabel = '';
+        if (isModalOpen() && isTabActive('data')) renderDataTab();
+      }
+    });
     const handleDriveRestore = async () => {
       if (driveBusy) return;
       if (!window.confirm('Restaurar o backup salvo no Google Drive (Biblioteca, Cadernos, Traduções, Preferências e todos os arquivos das pastas do aplicativo, substituindo os de mesmo caminho)? Backup antigo, sem manifesto das pastas, restaura só os itens antigos.')) {
