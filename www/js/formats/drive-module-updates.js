@@ -353,7 +353,7 @@ export function scheduleDriveModuleUpdateCheck({ onDownloaded = null } = {}) {
         }
       } else if (res.status === 'updates-available') {
         eventBus.emit(EVENTS.TOAST,
-          `${res.message} Baixe em Configurações → Dados & Offline → Módulos do Drive.`);
+          `${res.message} Baixe em Configurações → Fontes → Módulos do Drive.`);
       }
     } catch (err) { /* automático nunca vira erro na tela */ }
   };

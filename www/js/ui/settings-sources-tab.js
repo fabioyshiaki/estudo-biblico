@@ -2,7 +2,8 @@
  * Aba "Fontes" de Configurações.
  * Gerencia permissões de armazenamento Android, navegador manual somente leitura
  * (.bbl, .cmt, .dct, peopledata), pasta de Mapas/Fotos (.bok.mybible),
- * reverificação de fontes autorizadas e reindexação rápida de busca.
+ * reverificação de fontes autorizadas, reindexação rápida de busca e
+ * o grupo Módulos do Drive (procurar atualização na pasta Módulos criados).
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -31,6 +32,7 @@ import {
   restoreExcludedLibraryBooks
 } from '../formats/library-service.js';
 import { runDownloadInboxCheck } from './inbox-organizer-modal.js';
+import { createDriveModulesSection } from './settings-drive-modules-section.js';
 import { claimMenu, registerMenuCloser, markMenuPanelNested } from './menu-coordinator.js';
 
 function escapeHtml(str) {
@@ -157,6 +159,10 @@ export function createSourcesSettingsTab({
   // Opção A (Fabio, 2026-12-18): grupos recolhíveis, um aberto por vez;
   // estado preservado em redesenho.
   let openGroup = ''; // nasce tudo fechado (Fabio, 18/12/2026)
+  // Módulos do Drive junto das fontes (Fabio, 21/12/2026 às 14:31).
+  const driveModules = createDriveModulesSection({
+    modal, isModalOpen, isTabActive, rerender: () => render()
+  });
   let srcMenuPanel = null;
 
   function closeSrcMenu() {
@@ -356,6 +362,7 @@ export function createSourcesSettingsTab({
   }
 
   function render() {
+    driveModules.ensureStatusLoaded();
     ensureMapDirLoaded();
     ensureLibSummaryLoaded(false);
 
@@ -502,12 +509,17 @@ export function createSourcesSettingsTab({
           padding:14px 2px;text-align:left;">
           <span style="flex:1;font-weight:700;font-size:15px;
             color:${open ? 'var(--accent)' : 'var(--text-main)'};">${title}</span>
-          <span class="row-sub" style="font-size:13.5px;">${countLabel}</span>
+          <span class="row-sub" data-src-summary="${id}" style="font-size:13.5px;">${countLabel}</span>
           <span style="color:var(--text-muted);font-size:15px;">${open ? '&#8743;' : '&#8744;'}</span>
         </button>
         ${open ? `<div style="padding:0 2px 10px;">${bodyHtml}</div>` : ''}
       </div>`;
     };
+
+    // Módulos do Drive: procurar atualização na pasta Módulos criados
+    // fica junto das fontes (Fabio, 21/12/2026 às 14:31).
+    parts.push(groupHtml('modulos-drive', 'Módulos do Drive',
+      driveModules.summary(), driveModules.bodyHtml()));
 
     // Módulos do aplicativo
     const modTotal = modSources.reduce((a, x) => a + (Number(x.moduleCount) || 0), 0);
@@ -586,6 +598,7 @@ export function createSourcesSettingsTab({
 
     modal.body.innerHTML = parts.join('');
     bindEvents();
+    driveModules.bindEvents();
   }
 
   function bindEvents() {
