@@ -14,6 +14,7 @@ import {
 } from '../formats/verse-user-data.js';
 import {
   deleteExegesisNote,
+  isExegesisAnnotationDeleted,
   onExegesisAnnotationsChanged
 } from '../formats/exegesis-annotations-store.js';
 import { openResourceInsertDialog } from './exegesis-resource-insert-dialog.js';
@@ -576,8 +577,10 @@ export function mountExegesisNotesApp({
       if (n && n.id) localById.set(n.id, n);
     }
 
-    // O banco compartilhado (IndexedDB) é a fonte única de verdade sobre quais notas existem.
-    // Do cache local aproveitamos apenas o HTML formatado e o estado "fixada" (pinned).
+    // União banco compartilhado × cache local: nota só no cache (criada
+    // numa falha do IndexedDB) não some nem é purgada — ela entra na
+    // lista e é regravada no banco. Só sai quem tem lápide de exclusão.
+    // Do cache local aproveitamos também o HTML formatado e "fixada".
     const merged = [];
     const normalizeBody = (txt) => String(txt || '').replace(/\s+/g, ' ').trim();
     for (const s of (Array.isArray(sharedList) ? sharedList : [])) {
@@ -611,7 +614,39 @@ export function mountExegesisNotesApp({
       return (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
     });
 
-    // Purga do localStorage qualquer nota que já foi removida do IndexedDB
+    const sharedIds = new Set(merged.map((n) => n.id));
+    for (const prev of localList) {
+      if (!prev || !prev.id || sharedIds.has(prev.id) || deletedNoteIds.has(prev.id)) continue;
+      if (isExegesisAnnotationDeleted('notes', prev.id)) continue;
+      const localOnly = {
+        id: prev.id,
+        title: prev.title || 'Nota',
+        html: prev.html || plainTextToHtml(prev.body || ''),
+        body: prev.body || htmlToPlainText(prev.html || ''),
+        tags: Array.isArray(prev.tags) ? prev.tags : [],
+        pinned: Boolean(prev.pinned),
+        anchors: Array.isArray(prev.anchors) ? prev.anchors : [],
+        createdAt: prev.createdAt || Date.now(),
+        updatedAt: Number(prev.updatedAt) || Date.now(),
+        isUnsavedDraft: false
+      };
+      merged.push(localOnly);
+      // Migra de volta ao banco compartilhado sem trocar o carimbo.
+      saveExegesisNote({
+        id: localOnly.id,
+        title: localOnly.title,
+        body: localOnly.body,
+        tags: localOnly.tags,
+        anchors: localOnly.anchors,
+        createdAt: localOnly.createdAt,
+        updatedAt: localOnly.updatedAt
+      }).catch(() => {});
+    }
+    notes = merged.sort((a, b) => {
+      const pDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+      if (pDiff !== 0) return pDiff;
+      return (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
+    });
     saveLocalNotes(notes);
 
     if (!notes.length) {

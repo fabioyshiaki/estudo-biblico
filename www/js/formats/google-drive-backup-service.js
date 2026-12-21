@@ -40,6 +40,10 @@ import {
   exportDesksSnapshot,
   importDesksSnapshot
 } from './study-desks-store.js';
+import {
+  exportMarkupSessionsSnapshot,
+  importMarkupSessionsSnapshot
+} from './mysword-markup-store.js';
 
 const NOTEBOOKS_DB = 'estudo_biblico_ai_notebooks_v1';
 const NOTEBOOKS_STORE = 'notebooks';
@@ -317,6 +321,31 @@ function mergeAuthorialLists(localList, backupList) {
   return [...byId.values(), ...noId];
 }
 
+// Objetos autorais (caneta por alvo, grafos, sessões): união recursiva;
+// listas por id/updatedAt; folha em conflito fica a do aparelho, salvo
+// carimbo updatedAt/deletedAt maior no backup.
+function mergeAuthorialValue(local, backup) {
+  if (Array.isArray(local) && Array.isArray(backup)) {
+    return mergeAuthorialLists(local, backup);
+  }
+  if (local && backup && typeof local === 'object' && typeof backup === 'object'
+      && !Array.isArray(local) && !Array.isArray(backup)) {
+    const localTs = Number(local.updatedAt || local.deletedAt) || 0;
+    const backupTs = Number(backup.updatedAt || backup.deletedAt) || 0;
+    if ((localTs || backupTs) && backupTs > localTs && ('updatedAt' in local || 'deletedAt' in local)) {
+      return backup;
+    }
+    const out = { ...backup };
+    for (const key of Object.keys(local)) {
+      out[key] = Object.prototype.hasOwnProperty.call(backup, key)
+        ? mergeAuthorialValue(local[key], backup[key])
+        : local[key];
+    }
+    return out;
+  }
+  return local;
+}
+
 function mergeAuthorialRaw(localRaw, backupRaw) {
   if (!localRaw) return backupRaw;
   let local;
@@ -327,8 +356,7 @@ function mergeAuthorialRaw(localRaw, backupRaw) {
     return JSON.stringify(mergeAuthorialLists(local, backup));
   }
   if (local && backup && typeof local === 'object' && typeof backup === 'object') {
-    // Objeto: backup completa o que falta; conflito fica o do aparelho.
-    return JSON.stringify({ ...backup, ...local });
+    return JSON.stringify(mergeAuthorialValue(local, backup));
   }
   return localRaw;
 }
@@ -396,7 +424,8 @@ export async function collectSafePreferencesAndExegesisPayload({ includePrefs = 
           marks: Array.isArray(snap.marks) ? snap.marks : [],
           notes: Array.isArray(snap.notes) ? snap.notes : [],
           presets: Array.isArray(snap.presets) ? snap.presets : [],
-          edits: Array.isArray(snap.edits) ? snap.edits : []
+          edits: Array.isArray(snap.edits) ? snap.edits : [],
+          tombstones: Array.isArray(snap.tombstones) ? snap.tombstones : []
         };
       }
     } catch (err) {
@@ -433,6 +462,12 @@ export async function collectSafePreferencesAndExegesisPayload({ includePrefs = 
     ? await readRichStudiesSnapshot().catch(() => null)
     : null;
 
+  // Sessões do Criador MySword (marcação por cores) também são dados
+  // autorais: entram no backup consolidado.
+  const myswordMarkupSessions = includeExegesis
+    ? await exportMarkupSessionsSnapshot().catch(() => null)
+    : null;
+
   return {
     schema: 'estudo_biblico_prefs_backup_v2',
     excludesApiKeys: true,
@@ -442,7 +477,8 @@ export async function collectSafePreferencesAndExegesisPayload({ includePrefs = 
     libraryShelves,
     studyMurals,
     studyDesks,
-    richStudies
+    richStudies,
+    myswordMarkupSessions
   };
 }
 
@@ -517,6 +553,10 @@ export async function restoreSafePreferencesAndExegesisPayload(jsonStr, { restor
     let richStudiesCount = 0;
     if (restoreExegesis && parsed && parsed.richStudies) {
       richStudiesCount = await restoreRichStudiesSnapshot(parsed.richStudies).catch(() => 0);
+    }
+
+    if (restoreExegesis && parsed && parsed.myswordMarkupSessions) {
+      await importMarkupSessionsSnapshot(parsed.myswordMarkupSessions).catch(() => 0);
     }
 
     return { prefsCount, authorialCount, richStudiesCount, exegesisRestored };

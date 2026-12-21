@@ -16,6 +16,7 @@
 const DB_NAME = 'estudo_biblico_exegesis_annotations_v1';
 const DB_VERSION = 1;
 const FALLBACK_KEY = 'estudo_biblico_exegesis_annotations_fb_v1';
+const TOMBSTONE_KEY = 'estudo_biblico_exegesis_annotations_tombstones_v1';
 
 export const MARK_HIGHLIGHT_COLORS = Object.freeze([
   { id: 'yellow', label: 'Amarelo', swatch: '#facc15' },
@@ -220,6 +221,97 @@ function writeFallback() {
   }
 }
 
+// Lápides de exclusão: sem elas, restaurar backup antigo ressuscitava
+// nota/marcação apagada e a cópia do fallback local voltava depois da
+// exclusão no IndexedDB. Ficam em localStorage (sobrevivem à falha do
+// IndexedDB) e viajam no snapshot de backup.
+function readTombstones() {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(TOMBSTONE_KEY) || '[]');
+    return Array.isArray(parsed)
+      ? parsed.filter((t) => t && t.kind && t.id && Number(t.deletedAt) > 0)
+      : [];
+  } catch (err) {
+    return [];
+  }
+}
+
+function writeTombstones(list) {
+  try {
+    const clean = (Array.isArray(list) ? list : [])
+      .filter((t) => t && t.kind && t.id && Number(t.deletedAt) > 0)
+      .sort((a, b) => Number(b.deletedAt) - Number(a.deletedAt))
+      .slice(0, 10000);
+    window.localStorage.setItem(TOMBSTONE_KEY, JSON.stringify(clean));
+    return clean;
+  } catch (err) {
+    return Array.isArray(list) ? list : [];
+  }
+}
+
+function mergeTombstones(a, b) {
+  const byKey = new Map();
+  for (const t of [...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])]) {
+    if (!t || !t.kind || !t.id) continue;
+    const key = `${t.kind}:${t.id}`;
+    const prev = byKey.get(key);
+    if (!prev || Number(t.deletedAt) > Number(prev.deletedAt)) byKey.set(key, t);
+  }
+  return [...byKey.values()];
+}
+
+function recordTombstone(kind, id) {
+  const cleanId = String(id || '').trim();
+  if (!cleanId) return;
+  writeTombstones(mergeTombstones(readTombstones(), [
+    { kind, id: cleanId, deletedAt: Date.now() }
+  ]));
+}
+
+function clearTombstone(kind, id) {
+  const cleanId = String(id || '').trim();
+  if (!cleanId) return;
+  writeTombstones(readTombstones().filter((t) => !(t.kind === kind && String(t.id) === cleanId)));
+}
+
+export function isExegesisAnnotationDeleted(kind, id) {
+  const cleanId = String(id || '').trim();
+  return readTombstones().some((t) => t.kind === kind && String(t.id) === cleanId);
+}
+
+function annotationTs(item) {
+  return Number(item && (item.updatedAt || item.createdAt)) || 0;
+}
+
+// União IndexedDB × fallback × backup: em conflito vence o updatedAt
+// maior; lápide mais nova que o item o suprime (não ressuscita).
+function mergeAnnotationLists(kind, keyField, lists, tombstones = readTombstones()) {
+  const tombById = new Map();
+  for (const t of tombstones) {
+    if (t.kind === kind) tombById.set(String(t.id), Number(t.deletedAt) || 0);
+  }
+  const byKey = new Map();
+  for (const list of lists) {
+    for (const item of Array.isArray(list) ? list : []) {
+      if (!item || !item[keyField]) continue;
+      const key = String(item[keyField]);
+      const prev = byKey.get(key);
+      if (!prev || annotationTs(item) > annotationTs(prev)) byKey.set(key, item);
+    }
+  }
+  return [...byKey.values()].filter((item) => {
+    const deletedAt = tombById.get(String(item[keyField])) || 0;
+    return !deletedAt || annotationTs(item) > deletedAt;
+  });
+}
+
+async function readMergedStore(db, storeName, kind, keyField) {
+  const fallbackList = readFallback()[storeName] || [];
+  if (!db) return mergeAnnotationLists(kind, keyField, [fallbackList]);
+  const idbList = await idbGetAll(db, storeName).catch(() => []);
+  return mergeAnnotationLists(kind, keyField, [fallbackList, idbList]);
+}
+
 function openDb() {
   if (dbPromise) return dbPromise;
   if (typeof indexedDB === 'undefined') {
@@ -331,10 +423,8 @@ export async function getMarksForTarget(targetKey) {
   const key = String(targetKey || '').trim();
   if (!key) return [];
   const db = await openDb();
-  if (!db) {
-    return readFallback().marks.filter((m) => m.targetKey === key);
-  }
-  const list = await idbGetByIndex(db, 'marks', 'by_target', key).catch(() => []);
+  const all = await readMergedStore(db, 'marks', 'marks', 'id');
+  const list = all.filter((m) => m.targetKey === key);
   return list.sort((a, b) => (a.startOffset - b.startOffset) || (a.createdAt - b.createdAt));
 }
 
@@ -344,31 +434,22 @@ export async function getMarksByTargetKeys(targetKeys = []) {
   if (!keys.length) return map;
 
   const db = await openDb();
-  if (!db) {
-    const all = readFallback().marks;
-    const keySet = new Set(keys);
-    for (const m of all) {
-      if (!keySet.has(m.targetKey)) continue;
-      if (!map.has(m.targetKey)) map.set(m.targetKey, []);
-      map.get(m.targetKey).push(m);
-    }
-    return map;
+  const all = await readMergedStore(db, 'marks', 'marks', 'id');
+  const keySet = new Set(keys);
+  for (const m of all) {
+    if (!keySet.has(m.targetKey)) continue;
+    if (!map.has(m.targetKey)) map.set(m.targetKey, []);
+    map.get(m.targetKey).push(m);
   }
-
-  await Promise.all(keys.map(async (k) => {
-    const rows = await idbGetByIndex(db, 'marks', 'by_target', k).catch(() => []);
-    if (rows.length) {
-      rows.sort((a, b) => (a.startOffset - b.startOffset) || (a.createdAt - b.createdAt));
-      map.set(k, rows);
-    }
-  }));
+  for (const rows of map.values()) {
+    rows.sort((a, b) => (a.startOffset - b.startOffset) || (a.createdAt - b.createdAt));
+  }
   return map;
 }
 
 export async function listAllExegesisMarks() {
   const db = await openDb();
-  if (!db) return readFallback().marks.slice();
-  const list = await idbGetAll(db, 'marks').catch(() => []);
+  const list = await readMergedStore(db, 'marks', 'marks', 'id');
   return list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 }
 
@@ -446,6 +527,7 @@ export async function saveExegesisMark(input = {}) {
     await idbPut(db, 'marks', record);
   }
 
+  clearTombstone('marks', record.id);
   notifyChanged({ kind: 'marks', targetKey, id: record.id });
   return record;
 }
@@ -461,6 +543,7 @@ export async function deleteExegesisMark(markId) {
   } else {
     await idbDelete(db, 'marks', id);
   }
+  recordTombstone('marks', id);
   notifyChanged({ kind: 'marks', deletedId: id });
   return true;
 }
@@ -487,9 +570,7 @@ export async function clearMarksInRange(targetKey, startOffset, endOffset) {
 
 export async function listStylePresets() {
   const db = await openDb();
-  const custom = db
-    ? await idbGetAll(db, 'presets').catch(() => [])
-    : readFallback().presets.slice();
+  const custom = await readMergedStore(db, 'presets', 'presets', 'id');
   return [...DEFAULT_STYLE_PRESETS, ...custom];
 }
 
@@ -504,7 +585,8 @@ export async function saveStylePreset(name, styles) {
     name: cleanName,
     builtIn: false,
     styles: normStyles,
-    createdAt: Date.now()
+    createdAt: Date.now(),
+    updatedAt: Date.now()
   };
 
   const db = await openDb();
@@ -514,6 +596,7 @@ export async function saveStylePreset(name, styles) {
   } else {
     await idbPut(db, 'presets', rec);
   }
+  clearTombstone('presets', rec.id);
   notifyChanged({ kind: 'presets', id: rec.id });
   return rec;
 }
@@ -529,6 +612,7 @@ export async function deleteStylePreset(presetId) {
   } else {
     await idbDelete(db, 'presets', id);
   }
+  recordTombstone('presets', id);
   notifyChanged({ kind: 'presets', deletedId: id });
   return true;
 }
@@ -571,9 +655,7 @@ function sanitizeAnchor(raw) {
 
 export async function listAllExegesisNotes() {
   const db = await openDb();
-  const list = db
-    ? await idbGetAll(db, 'notes').catch(() => [])
-    : readFallback().notes.slice();
+  const list = await readMergedStore(db, 'notes', 'notes', 'id');
   return list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 }
 
@@ -581,10 +663,8 @@ export async function getExegesisNoteById(noteId) {
   const id = String(noteId || '').trim();
   if (!id) return null;
   const db = await openDb();
-  if (!db) {
-    return readFallback().notes.find((n) => n.id === id) || null;
-  }
-  return idbGetOne(db, 'notes', id).catch(() => null);
+  const list = await readMergedStore(db, 'notes', 'notes', 'id');
+  return list.find((n) => n.id === id) || null;
 }
 
 export async function saveExegesisNote(input = {}) {
@@ -628,6 +708,7 @@ export async function saveExegesisNote(input = {}) {
     await idbPut(db, 'notes', record);
   }
 
+  clearTombstone('notes', record.id);
   notifyChanged({ kind: 'notes', id: record.id });
   return record;
 }
@@ -643,6 +724,7 @@ export async function deleteExegesisNote(noteId) {
   } else {
     await idbDelete(db, 'notes', id);
   }
+  recordTombstone('notes', id);
   notifyChanged({ kind: 'notes', deletedId: id });
   return true;
 }
@@ -767,10 +849,8 @@ export async function getReplicaTextEdit(targetKey) {
   const key = String(targetKey || '').trim();
   if (!key) return null;
   const db = await openDb();
-  if (!db) {
-    return readFallback().edits.find((e) => e.targetKey === key) || null;
-  }
-  return idbGetOne(db, 'edits', key).catch(() => null);
+  const list = await readMergedStore(db, 'edits', 'edits', 'targetKey');
+  return list.find((e) => e.targetKey === key) || null;
 }
 
 export async function getReplicaEditsByTargetKeys(targetKeys = []) {
@@ -779,18 +859,10 @@ export async function getReplicaEditsByTargetKeys(targetKeys = []) {
   if (!keys.length) return map;
 
   const db = await openDb();
-  if (!db) {
-    const keySet = new Set(keys);
-    for (const e of readFallback().edits) {
-      if (keySet.has(e.targetKey)) map.set(e.targetKey, e);
-    }
-    return map;
+  const keySet = new Set(keys);
+  for (const e of await readMergedStore(db, 'edits', 'edits', 'targetKey')) {
+    if (keySet.has(e.targetKey)) map.set(e.targetKey, e);
   }
-
-  await Promise.all(keys.map(async (k) => {
-    const row = await idbGetOne(db, 'edits', k).catch(() => null);
-    if (row) map.set(k, row);
-  }));
   return map;
 }
 
@@ -830,6 +902,7 @@ export async function saveReplicaTextEdit({
     await idbPut(db, 'edits', record);
   }
 
+  clearTombstone('edits', key);
   notifyChanged({ kind: 'edits', targetKey: key });
   return record;
 }
@@ -845,6 +918,7 @@ export async function deleteReplicaTextEdit(targetKey) {
   } else {
     await idbDelete(db, 'edits', key);
   }
+  recordTombstone('edits', key);
   notifyChanged({ kind: 'edits', targetKey: key, deleted: true });
   return true;
 }
@@ -855,33 +929,20 @@ export async function deleteReplicaTextEdit(targetKey) {
 
 export async function exportExegesisAnnotationsSnapshot() {
   const db = await openDb();
-  let marks = [];
-  let notes = [];
-  let presets = [];
-  let edits = [];
-
-  if (!db) {
-    const fb = readFallback();
-    marks = fb.marks.slice();
-    notes = fb.notes.slice();
-    presets = fb.presets.slice();
-    edits = fb.edits.slice();
-  } else {
-    [marks, notes, presets, edits] = await Promise.all([
-      idbGetAll(db, 'marks').catch(() => []),
-      idbGetAll(db, 'notes').catch(() => []),
-      idbGetAll(db, 'presets').catch(() => []),
-      idbGetAll(db, 'edits').catch(() => [])
-    ]);
-  }
-
+  const [marks, notes, presets, edits] = await Promise.all([
+    readMergedStore(db, 'marks', 'marks', 'id'),
+    readMergedStore(db, 'notes', 'notes', 'id'),
+    readMergedStore(db, 'presets', 'presets', 'id'),
+    readMergedStore(db, 'edits', 'edits', 'targetKey')
+  ]);
   return {
     schema: 'estudo_biblico_exegesis_annotations_v1',
     exportedAt: Date.now(),
     marks,
     notes,
     presets,
-    edits
+    edits,
+    tombstones: readTombstones()
   };
 }
 
@@ -890,56 +951,64 @@ export async function importExegesisAnnotationsSnapshot(snapshot, { merge = true
     throw new Error('Arquivo de anotações do Estudo inválido.');
   }
 
-  const marks = Array.isArray(snapshot.marks) ? snapshot.marks : [];
-  const notes = Array.isArray(snapshot.notes) ? snapshot.notes : [];
-  const presets = Array.isArray(snapshot.presets) ? snapshot.presets : [];
-  const edits = Array.isArray(snapshot.edits) ? snapshot.edits : [];
+  const incoming = {
+    marks: Array.isArray(snapshot.marks) ? snapshot.marks : [],
+    notes: Array.isArray(snapshot.notes) ? snapshot.notes : [],
+    presets: (Array.isArray(snapshot.presets) ? snapshot.presets : []).filter((p) => p && !p.builtIn),
+    edits: Array.isArray(snapshot.edits) ? snapshot.edits : []
+  };
+  const keyFields = { marks: 'id', notes: 'id', presets: 'id', edits: 'targetKey' };
+  const tombstones = writeTombstones(mergeTombstones(
+    merge ? readTombstones() : [],
+    Array.isArray(snapshot.tombstones) ? snapshot.tombstones : []
+  ));
 
   const db = await openDb();
-  if (!db) {
-    const fb = readFallback();
-    if (!merge) {
-      fb.marks = [];
-      fb.notes = [];
-      fb.presets = [];
-      fb.edits = [];
+  const merged = {};
+  for (const storeName of Object.keys(incoming)) {
+    const current = merge ? await readMergedStore(db, storeName, storeName, keyFields[storeName]) : [];
+    merged[storeName] = mergeAnnotationLists(
+      storeName,
+      keyFields[storeName],
+      [current, incoming[storeName]],
+      tombstones
+    );
+  }
+
+  // Espelho local acompanha o resultado mesclado (união IDB × fallback).
+  const fb = readFallback();
+  for (const storeName of Object.keys(merged)) fb[storeName] = merged[storeName].slice();
+  writeFallback();
+
+  if (db) {
+    // Transação atômica com os vencedores por updatedAt; itens suprimidos
+    // por lápide são removidos do banco para não ressuscitarem depois.
+    const currentKeys = {};
+    for (const storeName of Object.keys(merged)) {
+      const rows = await idbGetAll(db, storeName).catch(() => []);
+      currentKeys[storeName] = rows.map((r) => r && r[keyFields[storeName]]).filter(Boolean);
     }
-    const upsertByKey = (arr, item, keyField) => {
-      const idx = arr.findIndex((x) => x[keyField] === item[keyField]);
-      if (idx >= 0) arr[idx] = item;
-      else arr.push(item);
-    };
-    marks.forEach((m) => m && m.id && upsertByKey(fb.marks, m, 'id'));
-    notes.forEach((n) => n && n.id && upsertByKey(fb.notes, n, 'id'));
-    presets.forEach((p) => p && p.id && !p.builtIn && upsertByKey(fb.presets, p, 'id'));
-    edits.forEach((e) => e && e.targetKey && upsertByKey(fb.edits, e, 'targetKey'));
-    writeFallback();
-  } else {
-    // Uma única transação atômica: ou importa tudo, ou nada — nunca
-    // deixa metade importada (e, sem merge, nunca apaga sem repor).
     await new Promise((resolve, reject) => {
       const tx = db.transaction(['marks', 'notes', 'presets', 'edits'], 'readwrite');
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error || new Error('Importação cancelada.'));
-      if (!merge) {
-        for (const storeName of ['marks', 'notes', 'presets', 'edits']) {
-          tx.objectStore(storeName).clear();
+      for (const storeName of Object.keys(merged)) {
+        const keep = new Set(merged[storeName].map((r) => String(r[keyFields[storeName]])));
+        for (const key of currentKeys[storeName]) {
+          if (!keep.has(String(key))) tx.objectStore(storeName).delete(key);
         }
+        for (const item of merged[storeName]) tx.objectStore(storeName).put(item);
       }
-      for (const m of marks) if (m && m.id) tx.objectStore('marks').put(m);
-      for (const n of notes) if (n && n.id) tx.objectStore('notes').put(n);
-      for (const p of presets) if (p && p.id && !p.builtIn) tx.objectStore('presets').put(p);
-      for (const e of edits) if (e && e.targetKey) tx.objectStore('edits').put(e);
     });
   }
 
   notifyChanged({ kind: 'import' });
   return {
-    marksCount: marks.length,
-    notesCount: notes.length,
-    presetsCount: presets.length,
-    editsCount: edits.length
+    marksCount: merged.marks.length,
+    notesCount: merged.notes.length,
+    presetsCount: merged.presets.length,
+    editsCount: merged.edits.length
   };
 }
 
