@@ -568,7 +568,6 @@ export function createAppWorkspaces(ctx) {
   async function openToolsDialog({
     initialTab = '',
     initialFilePath = '',
-    initialMeta = null,
     restoreMemory = true
   } = {}) {
     const seq = ++openSeq;
@@ -587,7 +586,6 @@ export function createAppWorkspaces(ctx) {
     mod.openToolsWorkspaceModal({
       initialTab,
       initialFilePath,
-      initialMeta,
       restoreMemory: shouldRestore,
       onToast: ctx.showToast
     });

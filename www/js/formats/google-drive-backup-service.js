@@ -43,7 +43,7 @@ import {
 import {
   exportMarkupSessionsSnapshot,
   importMarkupSessionsSnapshot
-} from './mysword-markup-store.js';
+} from './legacy-markup-sessions-store.js';
 
 const NOTEBOOKS_DB = 'estudo_biblico_ai_notebooks_v1';
 const NOTEBOOKS_STORE = 'notebooks';
@@ -462,8 +462,9 @@ export async function collectSafePreferencesAndExegesisPayload({ includePrefs = 
     ? await readRichStudiesSnapshot().catch(() => null)
     : null;
 
-  // Sessões do Criador MySword (marcação por cores) também são dados
-  // autorais: entram no backup consolidado.
+  // Sessões salvas da ferramenta de criação removida (marcação por
+  // cores) continuam dados autorais preservados no backup consolidado,
+  // com o mesmo campo de antes; a ferramenta em si não existe mais.
   const myswordMarkupSessions = includeExegesis
     ? await exportMarkupSessionsSnapshot().catch(() => null)
     : null;

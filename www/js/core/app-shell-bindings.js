@@ -399,7 +399,6 @@ export function createAppShellBindings(ctx) {
       ctx.openToolsDialog({
         initialTab: typeof detail.initialTab === 'string' ? detail.initialTab : '',
         initialFilePath: typeof detail.initialFilePath === 'string' ? detail.initialFilePath : '',
-        initialMeta: detail.initialMeta && typeof detail.initialMeta === 'object' ? detail.initialMeta : null,
         restoreMemory: detail.restoreMemory !== false
       });
     });

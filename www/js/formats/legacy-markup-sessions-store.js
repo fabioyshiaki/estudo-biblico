@@ -1,7 +1,10 @@
 /**
- * Persistência IndexedDB para sessões de marcação por cores do Criador MySword.
- * Suporta livros extensos (900+ páginas) com salvamento automático incremental,
- * permitindo marcar aos poucos, fechar o aplicativo e continuar exatamente da página onde parou.
+ * Compatibilidade de dados salvos da ferramenta de criação de módulos
+ * removida em 21/12/2026 por ordem do Fabio. A tela e o motor saíram,
+ * mas as sessões de marcação por cores já gravadas no tablet não são
+ * apagadas: este arquivo só exporta/importa o snapshot no backup
+ * consolidado, com o mesmo banco, a mesma chave de lápides e o mesmo
+ * campo `myswordMarkupSessions` de antes.
  */
 
 const DB_NAME = 'estudo_biblico_msb_markup_v1';
@@ -55,22 +58,12 @@ function openMarkupDb() {
       resolve(db);
     };
     req.onblocked = () => { dbPromise = null; reject(new Error('Banco local bloqueado por outra instância do aplicativo.')); };
-    req.onerror = () => reject(req.error || new Error('Erro ao abrir banco de marcações MySword.'));
+    req.onerror = () => reject(req.error || new Error('Erro ao abrir banco de sessões salvas.'));
   });
   return dbPromise;
 }
 
-export function buildMarkupSessionId(filePath, kind = 'dictionary') {
-  const raw = `${String(kind || 'dictionary').toLowerCase()}::${String(filePath || '').trim().toLowerCase()}`;
-  let h = 2166136261;
-  for (let i = 0; i < raw.length; i += 1) {
-    h ^= raw.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return `msb_mk_${(h >>> 0).toString(36)}`;
-}
-
-export async function saveMarkupSession(session) {
+async function saveMarkupSession(session) {
   if (!session || !session.id) return false;
   const db = await openMarkupDb();
   const payload = {
@@ -87,70 +80,7 @@ export async function saveMarkupSession(session) {
   });
 }
 
-export async function loadMarkupSession(id) {
-  if (!id) return null;
-  const db = await openMarkupDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_SESSIONS, 'readonly');
-    const req = tx.objectStore(STORE_SESSIONS).get(String(id));
-    req.onsuccess = () => resolve(req.result || null);
-    req.onerror = () => reject(req.error || new Error('Falha ao carregar sessão de marcação.'));
-  });
-}
-
-export async function findMarkupSessionByFile(filePath, kind = '') {
-  const cleanPath = String(filePath || '').trim();
-  if (!cleanPath) return null;
-  if (kind) {
-    const exactId = buildMarkupSessionId(cleanPath, kind);
-    const exact = await loadMarkupSession(exactId).catch(() => null);
-    if (exact) return exact;
-  }
-  const db = await openMarkupDb();
-  return new Promise((resolve) => {
-    const tx = db.transaction(STORE_SESSIONS, 'readonly');
-    const idx = tx.objectStore(STORE_SESSIONS).index('by_file');
-    const req = idx.getAll(cleanPath);
-    req.onsuccess = () => {
-      const list = Array.isArray(req.result) ? req.result : [];
-      if (!list.length) {
-        resolve(null);
-        return;
-      }
-      list.sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
-      resolve(list[0]);
-    };
-    req.onerror = () => resolve(null);
-  });
-}
-
-export async function listMarkupSessions() {
-  const db = await openMarkupDb();
-  return new Promise((resolve) => {
-    const tx = db.transaction(STORE_SESSIONS, 'readonly');
-    const req = tx.objectStore(STORE_SESSIONS).getAll();
-    req.onsuccess = () => {
-      const all = Array.isArray(req.result) ? req.result : [];
-      all.sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
-      // Retorna resumo leve sem carregar arrays de páginas inteiros na listagem
-      resolve(all.map((s) => ({
-        id: s.id,
-        projectId: s.projectId || '',
-        filePath: s.filePath || '',
-        kind: s.kind || 'dictionary',
-        title: (s.meta && s.meta.title) || s.title || 'Sem título',
-        abbreviation: (s.meta && s.meta.abbreviation) || '',
-        totalPages: Number(s.totalPages) || (Array.isArray(s.pages) ? s.pages.length : 0),
-        currentPage: Number(s.currentPage) || 1,
-        markedCount: Number(s.markedCount) || 0,
-        updatedAt: Number(s.updatedAt) || 0
-      })));
-    };
-    req.onerror = () => resolve([]);
-  });
-}
-
-export async function deleteMarkupSession(id) {
+async function deleteMarkupSession(id) {
   if (!id) return false;
   writeSessionTombstones([...readSessionTombstones(), { id: String(id), deletedAt: Date.now() }]);
   const db = await openMarkupDb();
@@ -216,4 +146,4 @@ export async function importMarkupSessionsSnapshot(snapshot) {
   return written;
 }
 
-// FIM mysword-markup-store.js
+// FIM legacy-markup-sessions-store.js

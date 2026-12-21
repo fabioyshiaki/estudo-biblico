@@ -1,14 +1,12 @@
 /**
  * Hub da guia "Ferramentas" (Barra Superior Unificada em 2 Caixas).
- * - 1ª caixa da barra superior: seleciona entre as 4 aplicações:
+ * - 1ª caixa da barra superior: seleciona entre as 3 aplicações:
  *     • explorer  : Explorador de Arquivos Dual-Pane
  *     • epub_pdf  : Conversor EPUB → PDF (Livro Físico)
- *     • mysword   : Criador de Módulos MySword (.bbl/.cmt/.dct/.bok)
  *     • translate : Tradutor de PDF e EPUB por IA
  * - 2ª caixa da barra superior: controles dinâmicos por aplicação:
  *     • Explorador      → Exibição (Capa grande, 2 ou 4 itens lado a lado em cada painel, ou Lista)
  *     • EPUB → PDF      → Barra de pesquisa e navegador com atalhos marcados para arquivos EPUB
- *     • Criador MySword → Projeto, Conteúdo, Validar e Compilar, Salvar
  *     • Tradutor        → Preparar, Traduzir, Remontar
  */
 
@@ -30,10 +28,6 @@ import {
   ensureEpubToPdfStyles
 } from './tools-epub-to-pdf.js';
 import { enqueueEpubFiles } from './tools-epub-pdf-queue.js';
-import {
-  createToolsMySwordBuilder,
-  ensureMySwordBuilderStyles
-} from './tools-mysword-builder.js';
 import {
   createToolsDocTranslator,
   ensureDocTranslatorStyles
@@ -67,13 +61,6 @@ const TOOL_TABS = Object.freeze([
     ready: true
   },
   {
-    id: 'mysword',
-    label: 'Criador MySword',
-    shortLabel: 'MySword',
-    icon: 'bible',
-    ready: true
-  },
-  {
     id: 'translate',
     label: 'Tradutor PDF/EPUB',
     shortLabel: 'Tradutor',
@@ -86,7 +73,6 @@ let overlayEl = null;
 let menuHostEl = null;
 let explorerInstance = null;
 let epubToPdfInstance = null;
-let myswordBuilderInstance = null;
 let docTranslatorInstance = null;
 let resizeHandler = null;
 let keydownHandler = null;
@@ -94,11 +80,7 @@ let activeTab = 'explorer';
 let activeDropdown = ''; // '' | 'primary' | 'secondary'
 let pendingFileByTool = {
   epub_pdf: '',
-  mysword: '',
   translate: ''
-};
-let pendingMetaByTool = {
-  mysword: null
 };
 let activeCallbacks = {
   onToast: null
@@ -199,7 +181,6 @@ function notifyToast(msg) {
 export function ensureToolsWorkspaceStyles() {
   ensureFileExplorerStyles();
   ensureEpubToPdfStyles();
-  ensureMySwordBuilderStyles();
   ensureDocTranslatorStyles();
   if (typeof document === 'undefined') return;
   let st = document.getElementById('tools-workspace-styles');
@@ -488,23 +469,6 @@ function getSecondaryBoxDescriptor() {
       label: st.fileName ? `Pesquisar: ${st.fileName}` : 'Pesquisar arquivo EPUB',
       title: 'Pesquisar e escolher arquivo EPUB para converter',
       hasDot: Boolean(st.fileName)
-    };
-  }
-
-  if (activeTab === 'mysword') {
-    const st = myswordBuilderInstance && typeof myswordBuilderInstance.getTopbarState === 'function'
-      ? myswordBuilderInstance.getTopbarState()
-      : { activeStep: 'create', entryCount: 0, dirty: false, running: false, progressPct: 0, hasCompiled: false };
-    const stepLabels = {
-      create: st.running ? `Criando (${st.progressPct || 0}%)` : 'Criar Módulo',
-      test: 'Área de Teste',
-      records: `Registros (${st.entryCount || 0})`
-    };
-    const base = stepLabels[st.activeStep] || 'Criar Módulo';
-    return {
-      label: st.dirty && !st.running ? `${base} • Salvar` : base,
-      title: 'Criar Módulo, Área de Teste, Registros e Salvar',
-      hasDot: Boolean(st.running || st.dirty || st.hasCompiled)
     };
   }
 
@@ -956,58 +920,6 @@ function openSecondaryToolsDropdown() {
     return;
   }
 
-  if (activeTab === 'mysword') {
-    const st = myswordBuilderInstance && typeof myswordBuilderInstance.getTopbarState === 'function'
-      ? myswordBuilderInstance.getTopbarState()
-      : { activeStep: 'create', entryCount: 0, dirty: false, saving: false, running: false, hasCompiled: false, statusText: 'Pronto' };
-
-    menuHostEl.innerHTML = `
-      <div class="tws-menu-backdrop" id="tws-menu-bg"></div>
-      <div class="tws-menu-panel" style="${posStyle}">
-        <div class="tws-menu-scroll">
-          <div class="tws-menu-sec">Criador MySword</div>
-          <button type="button" class="tws-menu-item${st.activeStep === 'create' ? ' is-active' : ''}" data-tws-msb-step="create">
-            <span>Criar Módulo</span>
-            <span class="tws-menu-sub">${st.running ? `${st.progressPct || 0}%` : (st.activeStep === 'create' ? '&#10003;' : '')}</span>
-          </button>
-          <button type="button" class="tws-menu-item${st.activeStep === 'test' ? ' is-active' : ''}" data-tws-msb-step="test" ${st.running ? 'disabled' : ''}>
-            <span>Área de Teste</span>
-            <span class="tws-menu-sub">${st.hasCompiled ? 'Pronto' : ''}${st.activeStep === 'test' ? (st.hasCompiled ? ' • &#10003;' : '&#10003;') : ''}</span>
-          </button>
-          <button type="button" class="tws-menu-item${st.activeStep === 'records' ? ' is-active' : ''}" data-tws-msb-step="records" ${st.running ? 'disabled' : ''}>
-            <span>Registros</span>
-            <span class="tws-menu-sub">${(Number(st.entryCount) || 0).toLocaleString('pt-BR')} reg.${st.activeStep === 'records' ? ' • &#10003;' : ''}</span>
-          </button>
-          <div class="tws-menu-sep"></div>
-          <button type="button" class="tws-menu-item${st.dirty ? ' is-active' : ''}" id="tws-msb-save-btn" ${st.saving || st.running ? 'disabled' : ''}>
-            <span>Salvar rascunho</span>
-            <span class="tws-menu-sub">${escapeHtml(st.statusText || 'Pronto')}</span>
-          </button>
-        </div>
-      </div>
-    `;
-
-    menuHostEl.querySelector('#tws-menu-bg')?.addEventListener('click', closeTopbarMenu);
-    menuHostEl.querySelectorAll('[data-tws-msb-step]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const step = btn.getAttribute('data-tws-msb-step') || 'create';
-        closeTopbarMenu();
-        if (myswordBuilderInstance && typeof myswordBuilderInstance.setStep === 'function') {
-          myswordBuilderInstance.setStep(step);
-        }
-        syncToolsTopbar();
-      });
-    });
-    menuHostEl.querySelector('#tws-msb-save-btn')?.addEventListener('click', () => {
-      closeTopbarMenu();
-      if (myswordBuilderInstance && typeof myswordBuilderInstance.saveNow === 'function') {
-        myswordBuilderInstance.saveNow();
-      }
-      syncToolsTopbar();
-    });
-    return;
-  }
-
   if (activeTab === 'translate') {
     const st = docTranslatorInstance && typeof docTranslatorInstance.getTopbarState === 'function'
       ? docTranslatorInstance.getTopbarState()
@@ -1058,10 +970,6 @@ function destroyActiveToolBody() {
   if (epubToPdfInstance) {
     try { epubToPdfInstance.destroy(); } catch (err) { /* noop */ }
     epubToPdfInstance = null;
-  }
-  if (myswordBuilderInstance) {
-    try { myswordBuilderInstance.destroy(); } catch (err) { /* noop */ }
-    myswordBuilderInstance = null;
   }
   if (docTranslatorInstance) {
     try { docTranslatorInstance.destroy(); } catch (err) { /* noop */ }
@@ -1135,21 +1043,6 @@ function mountActiveToolTab() {
     return;
   }
 
-  if (activeTab === 'mysword') {
-    const initialMeta = pendingMetaByTool.mysword || null;
-    pendingMetaByTool.mysword = null;
-    myswordBuilderInstance = createToolsMySwordBuilder({
-      hostEl,
-      initialFilePath: pendingFileByTool.mysword || '',
-      initialMeta,
-      onToast: notifyToast,
-      onTopbarStateChange: () => syncToolsTopbar(),
-      onSwitchTab: (nextTab) => switchToolTab(nextTab)
-    });
-    syncToolsTopbar();
-    return;
-  }
-
   if (activeTab === 'translate') {
     docTranslatorInstance = createToolsDocTranslator({
       hostEl,
@@ -1194,15 +1087,14 @@ function switchToolTab(nextTabId) {
 export function openToolsWorkspaceModal({
   initialTab = '',
   initialFilePath = '',
-  initialMeta = null,
   restoreMemory = true,
   onToast = null
 } = {}) {
   ensureToolsWorkspaceStyles();
   activeCallbacks.onToast = typeof onToast === 'function' ? onToast : null;
 
-  if (initialTab && TOOL_TABS.some((t) => t.id === initialTab)) {
-    activeTab = initialTab;
+  if (initialTab) {
+    activeTab = TOOL_TABS.some((t) => t.id === initialTab) ? initialTab : 'explorer';
   } else if (restoreMemory) {
     activeTab = loadSavedTab();
   } else {
@@ -1212,10 +1104,6 @@ export function openToolsWorkspaceModal({
   if (initialFilePath && activeTab !== 'explorer' && Object.prototype.hasOwnProperty.call(pendingFileByTool, activeTab)) {
     pendingFileByTool[activeTab] = String(initialFilePath).trim();
   }
-  if (activeTab === 'mysword') {
-    pendingMetaByTool.mysword = initialMeta && typeof initialMeta === 'object' ? { ...initialMeta } : null;
-  }
-
   if (overlayEl && overlayEl.isConnected) {
     syncOverlayTopOffset();
     mountActiveToolTab();

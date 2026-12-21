@@ -6,7 +6,7 @@
  * dividida (proporção, lados trocados, cadeado) e abas abertas —
  * em localStorage próprio (gobible_study_desks_v1), incluído no
  * backup consolidado. Abrir uma mesa nunca fecha tarefa fixa em
- * segundo plano (OCR, Tradutor, Criador MySword): só restaura áreas
+ * segundo plano (OCR, Tradutor): só restaura áreas
  * e navegação (app-tabs-bridge.js).
  */
 

@@ -392,7 +392,7 @@ export function createLibraryBookActionsDialog(host) {
     const leftPx = rect
       ? Math.max(8, Math.min(vw - menuW - 8, Math.round(rect.right - menuW)))
       : Math.max(8, Math.round((vw - menuW) / 2));
-    const menuHeightEstimate = 344 + (host.hasLinkedOriginal(book) ? 42 : 0);
+    const menuHeightEstimate = 302 + (host.hasLinkedOriginal(book) ? 42 : 0);
     let topPx = rect ? Math.round(rect.bottom + 4) : 120;
     if (topPx + menuHeightEstimate > vh - 12) {
       topPx = Math.max(56, Math.round((rect ? rect.top : vh / 2) - menuHeightEstimate));
@@ -417,10 +417,6 @@ export function createLibraryBookActionsDialog(host) {
         <button type="button" class="lib-pop-item" id="lib-bm-shelves">
           <span>Estantes / Coleções…</span>
           <span>${renderUiIcon('library', { size: 15 })}</span>
-        </button>
-        <button type="button" class="lib-pop-item" id="lib-bm-mysword">
-          <span>Enviar para Criador MySword</span>
-          <span>${renderUiIcon('bible', { size: 15 })}</span>
         </button>
         <button type="button" class="lib-pop-item" id="lib-bm-multi-rem">
           <span>Selecionar vários para remover</span>
@@ -474,30 +470,6 @@ export function createLibraryBookActionsDialog(host) {
 
     host.menuHostEl.querySelector('#lib-bm-shelves')?.addEventListener('click', () => {
       openShelvesDialog(book);
-    });
-
-    host.menuHostEl.querySelector('#lib-bm-mysword')?.addEventListener('click', () => {
-      host.closeMenus();
-      if (!book.path) {
-        host.emitToast('Caminho do arquivo deste livro não está disponível.');
-        return;
-      }
-      window.dispatchEvent(new CustomEvent('app:open-tools-workspace', {
-        detail: {
-          initialTab: 'mysword',
-          initialFilePath: String(book.path || ''),
-          initialMeta: {
-            title: String(book.title || '').trim(),
-            author: String(book.author || '').trim(),
-            publisher: String(book.publisher || '').trim(),
-            pubYear: book.pubYear || '',
-            format: String(book.format || '').trim(),
-            fileName: String(book.fileName || '').trim(),
-            categoryPath: String(book.categoryPath || '').trim()
-          },
-          restoreMemory: false
-        }
-      }));
     });
 
     host.menuHostEl.querySelector('#lib-bm-multi-rem')?.addEventListener('click', () => {

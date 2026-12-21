@@ -739,7 +739,6 @@ async function runStartupPreflightOnce(hooks) {
   for (const [tab, label] of [
     ['explorer', 'Ferramentas · Explorador'],
     ['epub_pdf', 'Ferramentas · EPUB para PDF'],
-    ['mysword', 'Ferramentas · Criador MySword'],
     ['translate', 'Ferramentas · Tradutor de Documentos']
   ]) nav(label, () => hooks.openTools(tab));
   nav('Pesquisa', () => hooks.openWorkspace('search'));
