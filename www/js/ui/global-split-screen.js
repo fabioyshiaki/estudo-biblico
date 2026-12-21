@@ -158,8 +158,37 @@ export function isInSplitPane() {
   return isInsideSplitPane();
 }
 
+// Tamanho estavel da janela: abrir o teclado encolhe a altura visivel
+// (innerHeight) sem girar o tablet, e comparar innerHeight x
+// innerWidth fazia a divisao empilhada virar lado a lado (Fabio,
+// 21/12/2026). A largura nao muda com o teclado, entao guardamos a
+// maior altura vista para a largura atual; girar muda a largura e
+// recomeca a medida. No aplicativo nativo, a orientacao fisica do
+// aparelho (screen.orientation) manda; fora dele (navegador/demo),
+// vale o tamanho estavel.
+let stableViewport = { w: 0, h: 0 };
+function stableSize() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  if (w !== stableViewport.w) stableViewport = { w, h };
+  else if (h > stableViewport.h) stableViewport.h = h;
+  return stableViewport;
+}
+
 function isPortrait() {
-  return window.innerHeight >= window.innerWidth;
+  try {
+    const type = window.screen && window.screen.orientation
+      && window.screen.orientation.type;
+    const native = Boolean(window.Capacitor
+      && typeof window.Capacitor.isNativePlatform === 'function'
+      && window.Capacitor.isNativePlatform());
+    if (native && typeof type === 'string') {
+      if (type.startsWith('portrait')) return true;
+      if (type.startsWith('landscape')) return false;
+    }
+  } catch (err) { /* cai para o tamanho estavel */ }
+  const size = stableSize();
+  return size.h >= size.w;
 }
 
 function clampRatio(v) {
@@ -184,10 +213,12 @@ function saveRatio() {
 
 function panelSize() {
   // Tamanho real do painel principal. Sem divisão, é a tela toda.
-  if (!active) return { w: window.innerWidth, h: window.innerHeight };
+  // Altura estavel: o teclado por cima nao encolhe o painel.
+  const size = stableSize();
+  if (!active) return { w: size.w, h: size.h };
   return isPortrait()
-    ? { w: window.innerWidth, h: Math.round(ratio * window.innerHeight) }
-    : { w: Math.round(ratio * window.innerWidth), h: window.innerHeight };
+    ? { w: size.w, h: Math.round(ratio * size.h) }
+    : { w: Math.round(ratio * size.w), h: size.h };
 }
 
 const OVERLAY_SELECTOR = [
@@ -318,6 +349,9 @@ export function sendResourceToOtherPane(kind, payload = {}) {
 function applyLayout() {
   const root = document.documentElement;
   root.style.setProperty('--eb-split-ratio', String(ratio));
+  const stable = stableSize();
+  root.style.setProperty('--eb-stable-w', `${stable.w}px`);
+  root.style.setProperty('--eb-stable-h', `${stable.h}px`);
   const size = panelSize();
   root.style.setProperty('--eb-panel-w', `${size.w}px`);
   root.style.setProperty('--eb-panel-h', `${size.h}px`);
@@ -408,7 +442,7 @@ function ensureDivider() {
   dividerEl.addEventListener('pointermove', (ev) => {
     if (!drag || ev.pointerId !== drag.pointerId) return;
     const portrait = isPortrait();
-    const total = portrait ? window.innerHeight : window.innerWidth;
+    const total = portrait ? stableSize().h : window.innerWidth;
     const pos = portrait ? ev.clientY : ev.clientX;
     if (!total) return;
     // ratio é o tamanho do painel principal; se os lados estão trocados,
