@@ -51,7 +51,7 @@ export function renderNoteinGoldStarSvg(uid = 'fav', active = false) {
 }
 
 /**
- * Renderiza cada um dos 8 instrumentos 3D do Notein.
+ * Renderiza cada um dos 7 instrumentos 3D do Notein.
  * viewBox 0 0 36 74 (base encostada em y=74 para cortar rente à borda inferior da barra).
  */
 export function renderNoteinToolSvg(toolId, {
@@ -197,32 +197,6 @@ export function renderNoteinToolSvg(toolId, {
       <!-- Capa fosca escura -->
       <rect x="10.4" y="35.2" width="15.2" height="38.8" fill="url(#${id}_dc)"/>
       <line x1="10.4" y1="35.4" x2="25.6" y2="35.4" stroke="#0d0e10" stroke-width="0.9"/>
-    </svg>`;
-  }
-
-  if (toolId === 'lasso') {
-    return `<svg viewBox="0 0 36 74" width="${width}" height="${height}" aria-hidden="true">
-      <defs>
-        ${darkCyl}
-        <pattern id="${id}_lpat" width="6.2" height="6.2" patternUnits="userSpaceOnUse" patternTransform="rotate(-32)">
-          <rect width="6.2" height="6.2" fill="#32353b"/>
-          <rect x="0" y="0" width="3.1" height="6.2" fill="#d9dde3"/>
-        </pattern>
-        <linearGradient id="${id}_lsh" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stop-color="#000" stop-opacity="0.32"/>
-          <stop offset="48%" stop-color="#fff" stop-opacity="0.16"/>
-          <stop offset="100%" stop-color="#000" stop-opacity="0.38"/>
-        </linearGradient>
-      </defs>
-      <!-- Ponta cônica listrada -->
-      <path d="M18,15.5 C19.2,15.5 23.6,32.5 23.6,32.5 L12.4,32.5 C12.4,32.5 16.8,15.5 18,15.5 Z" fill="url(#${id}_lpat)"/>
-      <path d="M18,15.5 C19.2,15.5 23.6,32.5 23.6,32.5 L12.4,32.5 C12.4,32.5 16.8,15.5 18,15.5 Z" fill="url(#${id}_lsh)"/>
-      <!-- Corpo fosco escuro -->
-      <path d="M12.4,32.4 L23.6,32.4 L24.6,38 L24.6,74 L11.4,74 L11.4,38 Z" fill="url(#${id}_dc)"/>
-      <!-- Símbolo de laço fino no corpo -->
-      <ellipse cx="18" cy="46.5" rx="4.2" ry="3.3" transform="rotate(-14 18 46.5)"
-        fill="none" stroke="#b6bbc4" stroke-width="1.15"/>
-      <path d="M15.1,49.1 C14.5,51.2 15.8,52.8 17.5,51.5" fill="none" stroke="#b6bbc4" stroke-width="1.1" stroke-linecap="round"/>
     </svg>`;
   }
 

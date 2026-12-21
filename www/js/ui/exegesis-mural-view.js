@@ -32,8 +32,8 @@ import {
   isStylusEraserHeld, subscribeStylusEraserHold, preventStylusContextMenu
 } from './stylus-hardware-buttons.js';
 import {
-  createLaserOverlay, detectAutoShape, selectItemsInLasso,
-  eraseStrokeByArea, strokeHitTest, strokeBounds, drawRichStroke
+  createLaserOverlay, detectAutoShape,
+  eraseStrokeByArea, strokeHitTest, drawRichStroke
 } from './stylus-stroke-renderer.js';
 
 const BACKGROUNDS = [
@@ -65,8 +65,6 @@ export function mountExegesisMuralView({
   let dockState = { tool: 'pen', color: '#1457d9', size: 1.2, eraserMode: 'stroke', precisionMode: 'shape' };
   let dock = null;
   let laser = null;
-  let selection = null;
-  let lassoPoints = null;
   let hwEraserHeld = false;
   const toolOf = () => (moveMode ? 'mover' : dockState.tool);
   let onlyPen = false;
@@ -273,32 +271,6 @@ export function mountExegesisMuralView({
         ctx.stroke();
       }
     }
-    drawSelectionOverlay();
-  }
-
-  function drawSelectionOverlay() {
-    const canvas = containerEl.querySelector('#mural-canvas');
-    if (!canvas || (!selection && !lassoPoints)) return;
-    const ctx = canvas.getContext('2d');
-    ctx.save();
-    ctx.strokeStyle = '#1d8cf8';
-    ctx.setLineDash([14, 10]);
-    ctx.lineWidth = 3 / Math.max(0.2, view.scale);
-    if (selection) {
-      mural.strokes.filter((st) => selection.strokeIds.has(st.id)).forEach((st) => {
-        const b = strokeBounds({ points: (st.points || []).map((pt) => ({ x: pt[0], y: pt[1] })) });
-        if (b) ctx.strokeRect(b.x - 14, b.y - 14, b.w + 28, b.h + 28);
-      });
-      mural.cards.filter((c) => selection.cardIds.has(c.id)).forEach((c) => {
-        ctx.strokeRect(c.x - 14, c.y - 14, c.w + 28, 238);
-      });
-    }
-    if (lassoPoints && lassoPoints.length > 1) {
-      ctx.beginPath();
-      lassoPoints.forEach((pt, i) => { if (i) ctx.lineTo(pt[0], pt[1]); else ctx.moveTo(pt[0], pt[1]); });
-      ctx.stroke();
-    }
-    ctx.restore();
   }
 
   function distToSegment(px, py, x1, y1, x2, y2) {
@@ -720,14 +692,6 @@ export function mountExegesisMuralView({
       </div>
       ${menuHtml()}
       ${cardPanelHtml()}
-      ${selection && (selection.strokeIds.size || selection.cardIds.size || selection.arrowIds.size) ? `
-      <div style="position:absolute;top:64px;left:16px;z-index:8;display:flex;gap:8px;align-items:center;
-        background:var(--bg-surface,#fff);border:1.5px solid var(--border,#c3d0de);border-radius:999px;padding:6px 10px;">
-        <span style="font-size:13px;font-weight:700;">${selection.strokeIds.size + selection.cardIds.size + selection.arrowIds.size} ${selection.strokeIds.size + selection.cardIds.size + selection.arrowIds.size === 1 ? 'selecionado' : 'selecionados'}</span>
-        <button type="button" class="ev-chip" id="mural-sel-recolor">Recolorir</button>
-        <button type="button" class="ev-chip" id="mural-sel-delete">Apagar</button>
-        <button type="button" class="ev-chip" id="mural-sel-clear">Limpar seleção</button>
-      </div>` : ''}
       <canvas id="mural-laser" aria-hidden="true"
         style="position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;z-index:5;"></canvas>
       <div id="mural-dock-host" style="position:absolute;inset:0;z-index:7;pointer-events:none;"></div>
@@ -778,27 +742,6 @@ export function mountExegesisMuralView({
       moveMode = !moveMode;
       panel = '';
       render();
-    });
-    q('#mural-sel-clear')?.addEventListener('click', () => { selection = null; render(); });
-    q('#mural-sel-delete')?.addEventListener('click', () => {
-      if (!selection) return;
-      pushUndo();
-      mural.strokes = mural.strokes.filter((st) => !selection.strokeIds.has(st.id));
-      mural.cards = mural.cards.filter((c) => !selection.cardIds.has(c.id));
-      mural.arrows = mural.arrows.filter((a) => !selection.arrowIds.has(a.id));
-      selection = null;
-      scheduleSave(); render();
-    });
-    q('#mural-sel-recolor')?.addEventListener('click', () => {
-      if (!selection) return;
-      pushUndo();
-      mural.strokes.forEach((st) => {
-        if (selection.strokeIds.has(st.id)) { st.hex = dockState.color; st.color = dockState.color; }
-      });
-      mural.arrows.forEach((a) => {
-        if (selection.arrowIds.has(a.id)) { a.hex = dockState.color; a.color = dockState.color; }
-      });
-      scheduleSave(); render();
     });
     q('#mural-zoom-out')?.addEventListener('click', () => zoomBy(1 / 1.25));
     q('#mural-zoom-in')?.addEventListener('click', () => zoomBy(1.25));
@@ -1010,32 +953,6 @@ export function mountExegesisMuralView({
         gesture = { kind: 'laser' };
         laser?.addPoint(ev.clientX - wrap.getBoundingClientRect().left,
           ev.clientY - wrap.getBoundingClientRect().top);
-      } else if (eff === 'lasso') {
-        // arrastar dentro da seleção move o grupo
-        if (selection && (selection.strokeIds.size || selection.cardIds.size)) {
-          const inside = mural.strokes.some((st) => selection.strokeIds.has(st.id)
-            && strokeHitTest({ points: (st.points || []).map((pt) => ({ x: pt[0], y: pt[1] })) },
-              { x: point[0], y: point[1] }, 60 / view.scale))
-            || mural.cards.some((c) => selection.cardIds.has(c.id)
-              && point[0] >= c.x && point[0] <= c.x + c.w
-              && point[1] >= c.y && point[1] <= c.y + 240);
-          if (inside) {
-            pushUndo();
-            gesture = {
-              kind: 'sel-move', start: point, moved: false,
-              strokes: mural.strokes.filter((st) => selection.strokeIds.has(st.id))
-                .map((st) => ({ st, points: st.points.map((pt) => [...pt]) })),
-              cards: mural.cards.filter((c) => selection.cardIds.has(c.id))
-                .map((c) => ({ c, x: c.x, y: c.y })),
-              arrows: mural.arrows.filter((a) => selection.arrowIds.has(a.id))
-                .map((a) => ({ a, fromX: a.fromX, fromY: a.fromY, toX: a.toX, toY: a.toY }))
-            };
-            return;
-          }
-        }
-        lassoPoints = [point];
-        gesture = { kind: 'lasso' };
-        drawCanvas();
       } else if (eff === 'eraser') {
         gesture = { kind: 'borracha', erased: false, undoPushed: false };
         pushUndo(); gesture.undoPushed = true;
@@ -1113,27 +1030,6 @@ export function mountExegesisMuralView({
       } else if (gesture.kind === 'laser') {
         const r = wrap.getBoundingClientRect();
         laser?.addPoint(ev.clientX - r.left, ev.clientY - r.top);
-      } else if (gesture.kind === 'lasso') {
-        lassoPoints.push(toMuralPoint(ev));
-        drawCanvas();
-      } else if (gesture.kind === 'sel-move') {
-        const point = toMuralPoint(ev);
-        const dx = point[0] - gesture.start[0];
-        const dy = point[1] - gesture.start[1];
-        if (Math.abs(dx) + Math.abs(dy) > 2) gesture.moved = true;
-        gesture.strokes.forEach(({ st, points }) => {
-          st.points = points.map((pt) => [pt[0] + dx, pt[1] + dy, pt[2]]);
-        });
-        gesture.cards.forEach(({ c, x, y }) => { c.x = x + dx; c.y = y + dy; });
-        gesture.arrows.forEach((rec) => {
-          rec.a.fromX = rec.fromX + dx; rec.a.fromY = rec.fromY + dy;
-          rec.a.toX = rec.toX + dx; rec.a.toY = rec.toY + dy;
-        });
-        drawCanvas();
-        gesture.cards.forEach(({ c }) => {
-          const el = containerEl.querySelector(`[data-mural-card="${c.id}"]`);
-          if (el) { el.style.left = `${c.x}px`; el.style.top = `${c.y}px`; }
-        });
       } else if (gesture.kind === 'caneta') {
         if (isStylusEraserHeld(ev) || hwEraserHeld) {
           // botão físico no meio: vira borracha; soltar para de apagar
@@ -1184,37 +1080,6 @@ export function mountExegesisMuralView({
       const done = gesture;
       gesture = null;
       if (done.kind === 'card') {
-        if (!done.moved) undoStack.pop();
-        else scheduleSave();
-        render();
-      } else if (done.kind === 'lasso') {
-        const poly = (lassoPoints || []).map((pt) => ({ x: pt[0], y: pt[1] }));
-        lassoPoints = null;
-        const items = [
-          ...mural.strokes.map((st) => ({
-            id: `s:${st.id}`,
-            points: (st.points || []).map((pt) => ({ x: pt[0], y: pt[1] }))
-          })),
-          ...mural.cards.map((c) => ({
-            id: `c:${c.id}`,
-            points: [{ x: c.x + c.w / 2, y: c.y + 120 }]
-          })),
-          ...mural.arrows.map((a) => ({
-            id: `a:${a.id}`,
-            points: [{ x: (a.fromX + a.toX) / 2, y: (a.fromY + a.toY) / 2 }]
-          }))
-        ];
-        const found = selectItemsInLasso(poly, items);
-        selection = {
-          strokeIds: new Set(found.filter((i) => i.id.startsWith('s:')).map((i) => i.id.slice(2))),
-          cardIds: new Set(found.filter((i) => i.id.startsWith('c:')).map((i) => i.id.slice(2))),
-          arrowIds: new Set(found.filter((i) => i.id.startsWith('a:')).map((i) => i.id.slice(2)))
-        };
-        if (!selection.strokeIds.size && !selection.cardIds.size && !selection.arrowIds.size) {
-          selection = null;
-        }
-        render();
-      } else if (done.kind === 'sel-move') {
         if (!done.moved) undoStack.pop();
         else scheduleSave();
         render();

@@ -5,7 +5,7 @@
  *
  * Fiel às duas imagens de referência enviadas pelo Fabio em 21/12/2026:
  * - Expandido: alça cinza translúcida no topo, cápsula #2b2d30 de 68 px com os
- *   8 instrumentos 3D emergindo da base (ativo elevado, sem sublinhado azul),
+ *   7 instrumentos 3D emergindo da base (ativo elevado, sem sublinhado azul),
  *   divisória tracejada, grade 2×5 de cores com chevron ⌄, estrela dourada 3D
  *   de favoritos, 3 círculos de espessura (0,20 / 0,60 / 1,00) e canto superior
  *   direito triangular listrado com seta azul ↗.
@@ -40,7 +40,6 @@ export const NOTEIN_TOOL_DEFS = Object.freeze([
   { id: 'highlighter', label: 'Marca-texto' },
   { id: 'tape', label: 'Fita de estudo (tocar revela ou cobre)' },
   { id: 'eraser', label: 'Borracha' },
-  { id: 'lasso', label: 'Laço de seleção' },
   { id: 'precision', label: 'Caneta de formas' },
   { id: 'laser', label: 'Ponteiro laser' }
 ]);
@@ -83,12 +82,6 @@ const DEFAULT_PROFILES = Object.freeze({
     sizeIdx: 1,
     eraserMode: 'stroke',
     eraserFilter: 'all'
-  },
-  lasso: {
-    color: '#4356b8',
-    sizes: [0.20, 0.60, 1.00],
-    sizeIdx: 0,
-    lassoMode: 'free'
   },
   precision: {
     color: '#d91b23',
@@ -595,7 +588,7 @@ export function mountStylusDock({
   ensureStyles();
   const uid = `${context}_${++dockInstanceSeq}`;
 
-  // Decisão D4 do Fabio: Lousa sem marca-texto; Marcações e Mural exibem as 8 ferramentas.
+  // Decisão D4 do Fabio: Lousa sem marca-texto; Marcações e Mural exibem as 7 ferramentas.
   const tools = NOTEIN_TOOL_DEFS.filter((t) => !(context === 'lousa' && t.id === 'highlighter'));
 
   const profiles = loadToolProfiles();
@@ -655,7 +648,6 @@ export function mountStylusDock({
       tapeStyle: profiles.tape.tapeStyle || 'striped-blue',
       eraserMode: profiles.eraser.eraserMode || 'stroke',
       eraserFilter: profiles.eraser.eraserFilter || 'all',
-      lassoMode: profiles.lasso.lassoMode || 'free',
       precisionMode: shapePreset === 'arrow' ? 'arrow' : 'shape',
       shapePreset,
       shapeFill: Boolean(profiles.precision.shapeFill),
@@ -682,7 +674,7 @@ export function mountStylusDock({
 
   function favorites() {
     const favs = loadJson(FAV_KEY, []);
-    return Array.isArray(favs) ? favs.slice(0, 8) : [];
+    return Array.isArray(favs) ? favs.filter((f) => f && tools.some((t) => t.id === f.tool)).slice(0, 8) : [];
   }
 
   function render() {
@@ -912,19 +904,6 @@ export function mountStylusDock({
       `;
     }
 
-    if (popKind === 'lasso') {
-      return `
-        <div class="gb-dock-pop-title">Laço de seleção</div>
-        <div class="gb-dock-pop-grid">
-          <button type="button" data-pop-set="lassoMode:free" class="${prof.lassoMode !== 'rect' ? 'is-active' : ''}">Laço livre</button>
-          <button type="button" data-pop-set="lassoMode:rect" class="${prof.lassoMode === 'rect' ? 'is-active' : ''}">Retangular</button>
-        </div>
-        <div class="gb-dock-pop-title" style="font-weight:500;line-height:1.35;">
-          Envolva traços ou marcações para mover, redimensionar, recolorir, duplicar, copiar o texto ou apagar.
-        </div>
-      `;
-    }
-
     if (popKind === 'precision') {
       const curShape = prof.shapePreset || 'auto';
       return `
@@ -1111,7 +1090,7 @@ export function mountStylusDock({
       btn.addEventListener('click', () => {
         const hex = btn.getAttribute('data-dock-color');
         if (!hex) return;
-        if (activeTool === 'eraser' || activeTool === 'lasso') {
+        if (activeTool === 'eraser') {
           activeTool = tools.some((t) => t.id === lastInkTool) ? lastInkTool : 'pen';
         }
         const prof = currentProfile(activeTool);

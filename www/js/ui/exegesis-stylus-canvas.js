@@ -36,8 +36,8 @@ import {
   isStylusEraserHeld, subscribeStylusEraserHold, preventStylusContextMenu
 } from './stylus-hardware-buttons.js';
 import {
-  createLaserOverlay, detectAutoShape, selectItemsInLasso,
-  eraseStrokeByArea, strokeHitTest, strokeBounds
+  createLaserOverlay, detectAutoShape,
+  eraseStrokeByArea, strokeHitTest
 } from './stylus-stroke-renderer.js';
 
 const BACKGROUNDS = [
@@ -71,9 +71,7 @@ export function mountExegesisStylusCanvas({
   let textMode = false;
   let dock = null;
   let laser = null;
-  let selection = null;
   let hwEraserHeld = false;
-  let lassoPoints = null;
   const toolOf = () => (textMode ? 'text' : dockState.tool);
   const colorOf = () => dockState.color;
   let onlyPen = false;
@@ -181,30 +179,6 @@ export function mountExegesisStylusCanvas({
     ctx.translate(ox + view.tx, oy + view.ty);
     ctx.scale(view.scale * base, view.scale * base);
     drawStylusBoard(ctx, board, { bg: bgCss(), ink: inkCss() });
-    if (selection) {
-      ctx.save();
-      ctx.strokeStyle = '#1d8cf8';
-      ctx.setLineDash([8, 6]);
-      ctx.lineWidth = 2 / Math.max(0.2, view.scale * base);
-      board.strokes.filter((st) => selection.strokeIds.has(st.id)).forEach((st) => {
-        const b = strokeBounds({ points: (st.points || []).map((pt) => ({ x: pt[0], y: pt[1] })) });
-        if (b) ctx.strokeRect(b.x - 8, b.y - 8, b.w + 16, b.h + 16);
-      });
-      (board.texts || []).filter((t) => selection.textIds.has(t.id)).forEach((t) => {
-        ctx.strokeRect(t.x - 8, t.y - 8, 220, (Number(t.size) || TEXT_SIZE) * 1.6);
-      });
-      ctx.restore();
-    }
-    if (lassoPoints && lassoPoints.length > 1) {
-      ctx.save();
-      ctx.strokeStyle = '#1d8cf8';
-      ctx.setLineDash([6, 5]);
-      ctx.lineWidth = 2 / Math.max(0.2, view.scale * base);
-      ctx.beginPath();
-      lassoPoints.forEach((pt, i) => { if (i) ctx.lineTo(pt[0], pt[1]); else ctx.moveTo(pt[0], pt[1]); });
-      ctx.stroke();
-      ctx.restore();
-    }
   }
 
   function toBoardPoint(ev) {
@@ -441,14 +415,6 @@ export function mountExegesisStylusCanvas({
         Texto digitado: toque na prancha e escreva onde tocou</span>` : ''}
       ${editingTextHtml()}
       ${menuHtml()}
-      ${selection && (selection.strokeIds.size || selection.textIds.size) ? `
-      <div style="position:absolute;top:64px;left:16px;z-index:6;display:flex;gap:8px;align-items:center;
-        background:var(--bg-surface,#fff);border:1.5px solid var(--border,#c3d0de);border-radius:999px;padding:6px 10px;">
-        <span style="font-size:13px;font-weight:700;">${selection.strokeIds.size + selection.textIds.size} ${selection.strokeIds.size + selection.textIds.size === 1 ? 'selecionado' : 'selecionados'}</span>
-        <button type="button" class="ev-chip" id="lousa-sel-recolor">Recolorir</button>
-        <button type="button" class="ev-chip" id="lousa-sel-delete">Apagar</button>
-        <button type="button" class="ev-chip" id="lousa-sel-clear">Limpar seleção</button>
-      </div>` : ''}
       <canvas id="lousa-laser" aria-hidden="true"
         style="position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;z-index:4;"></canvas>
       <div id="lousa-dock-host" style="position:absolute;inset:0;z-index:6;pointer-events:none;"></div>
@@ -506,26 +472,6 @@ export function mountExegesisStylusCanvas({
       textMode = !textMode;
       menuOpen = false;
       render();
-    });
-    containerEl.querySelector('#lousa-sel-clear')?.addEventListener('click', () => { selection = null; render(); });
-    containerEl.querySelector('#lousa-sel-delete')?.addEventListener('click', () => {
-      if (!selection) return;
-      pushUndo();
-      board.strokes = board.strokes.filter((st) => !selection.strokeIds.has(st.id));
-      board.texts = (board.texts || []).filter((t) => !selection.textIds.has(t.id));
-      selection = null;
-      scheduleSave(); render();
-    });
-    containerEl.querySelector('#lousa-sel-recolor')?.addEventListener('click', () => {
-      if (!selection) return;
-      pushUndo();
-      board.strokes.forEach((st) => {
-        if (selection.strokeIds.has(st.id)) { st.hex = dockState.color; st.color = dockState.color; }
-      });
-      (board.texts || []).forEach((t) => {
-        if (selection.textIds.has(t.id)) t.color = dockState.color;
-      });
-      scheduleSave(); render();
     });
     containerEl.querySelectorAll('[data-lousa-bg]').forEach((btn) =>
       btn.addEventListener('click', () => { board.background = btn.getAttribute('data-lousa-bg'); scheduleSave(); render(); }));
@@ -657,7 +603,6 @@ export function mountExegesisStylusCanvas({
       pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
       if (pointers.size === 2) {
         drawing = null;
-        lassoPoints = null;
         const [a, b] = Array.from(pointers.values());
         pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y),
           cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, view: { ...view } };
@@ -703,20 +648,6 @@ export function mountExegesisStylusCanvas({
           drawing = { noop: true };
           return;
         }
-      }
-      if (tool === 'lasso') {
-        if (selection && (selection.strokeIds.size || selection.textIds.size)) {
-          const inside = board.strokes.some((st) => selection.strokeIds.has(st.id)
-            && strokeHitTest({ points: ptsOf(st) }, { x: point[0], y: point[1] }, 30));
-          if (inside) {
-            pushUndo();
-            drawing = { movingSelection: true, last: point };
-            return;
-          }
-        }
-        lassoPoints = [point];
-        drawing = { lasso: true };
-        return;
       }
       pushUndo();
       drawing = {
@@ -768,22 +699,6 @@ export function mountExegesisStylusCanvas({
         return;
       }
       if (drawing.erasing) { eraseGesture(point, drawing); return; }
-      if (drawing.lasso) { lassoPoints.push(point); drawCanvas(); return; }
-      if (drawing.movingSelection) {
-        const dx = point[0] - drawing.last[0];
-        const dy = point[1] - drawing.last[1];
-        drawing.last = point;
-        board.strokes.forEach((st) => {
-          if (selection.strokeIds.has(st.id)) {
-            st.points = (st.points || []).map((pt) => [pt[0] + dx, pt[1] + dy, pt[2]]);
-          }
-        });
-        (board.texts || []).forEach((t) => {
-          if (selection.textIds.has(t.id)) { t.x += dx; t.y += dy; }
-        });
-        drawCanvas();
-        return;
-      }
       const last = drawing.points[drawing.points.length - 1];
       if (Math.hypot(point[0] - last[0], point[1] - last[1]) < 2) return;
       drawing.points.push(point);
@@ -805,21 +720,6 @@ export function mountExegesisStylusCanvas({
       if (!drawing) return;
       const sess = drawing;
       drawing = null;
-      if (sess.lasso && lassoPoints && lassoPoints.length > 2) {
-        const poly = lassoPoints.map((pt) => ({ x: pt[0], y: pt[1] }));
-        const strokes = selectItemsInLasso(poly, board.strokes,
-          (st) => strokeBounds({ points: ptsOf(st) }));
-        const texts = selectItemsInLasso(poly, board.texts || [],
-          (t) => ({ x: t.x, y: t.y, w: 200, h: (Number(t.size) || TEXT_SIZE) * 1.4 }));
-        selection = {
-          strokeIds: new Set(strokes.map((st) => st.id)),
-          textIds: new Set(texts.map((t) => t.id))
-        };
-        lassoPoints = null;
-        render();
-        return;
-      }
-      lassoPoints = null;
       if (sess.tool === 'precision' && !sess.shape) {
         const shape = detectAutoShape(ptsOf(sess), dockState.precisionMode);
         if (shape) sess.shape = shape;

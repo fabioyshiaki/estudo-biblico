@@ -1,13 +1,13 @@
 /**
- * Motor compartilhado de traços das 8 ferramentas do estojo Notein
+ * Motor compartilhado de traços das 7 ferramentas do estojo Notein
  * (Marcações, Mural Visual e Lousa Caneta). Puro: desenha esferográfica,
  * caneta-tinteiro, lápis grafite e arco-íris, marca-texto chanfrado/redondo,
- * fita de estudo reta/curva revelável, 14 formas geométricas, laço, borracha
+ * fita de estudo reta/curva revelável, 14 formas geométricas, borracha
  * e ponteiro laser sem depender de DOM externo ou banco.
  */
 
 export const STYLUS_TOOLS = Object.freeze([
-  'pen', 'pencil', 'highlighter', 'tape', 'eraser', 'lasso', 'precision', 'laser'
+  'pen', 'pencil', 'highlighter', 'tape', 'eraser', 'precision', 'laser'
 ]);
 
 export function strokePoints(stroke) {
@@ -689,16 +689,6 @@ export function strokeBounds(stroke) {
     minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
   });
   return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
-}
-
-/** Itens cujo centro (getBounds -> {x,y,w,h}) cai dentro do laço. */
-export function selectItemsInLasso(lassoPoints, items, getBounds) {
-  const boundsFn = typeof getBounds === 'function' ? getBounds : (item) => strokeBounds(item);
-  return (items || []).filter((item) => {
-    const b = boundsFn(item);
-    if (!b) return false;
-    return pointInPolygon({ x: b.x + (b.w || 0) / 2, y: b.y + (b.h || 0) / 2 }, lassoPoints);
-  });
 }
 
 function distToSegment(p, a, b) {

@@ -1,12 +1,11 @@
 /**
  * Motor de Marcações e Escrita Estilo Notein (v4.0 — Go Bible).
- * - Estojo flutuante idêntico ao Notein (8 instrumentos 3D + cores 2×5 + favoritos
+ * - Estojo flutuante idêntico ao Notein (7 instrumentos 3D + cores 2×5 + favoritos
  *   + 3 espessuras + encolhimento em miniatura 64×64 arrastável).
  * - Caneta (Esferográfica / Caneta-tinteiro + forma rápida ao segurar + sublinhar/contornar/cor da letra),
  *   Lápis (Grafite / Arco-íris), Marca-texto (Seguir texto / Linha reta / Livre em camada inferior),
  *   Fita de estudo (Reta / Curva, listrada ou sólida, 1 toque para revelar ou cobrir),
  *   Borracha (Traço inteiro / Por área / Circular + filtro Tudo / Marca-texto / Só fitas + botão físico Lenovo),
- *   Laço (Livre / Retangular com mover, redimensionar, recolorir, duplicar, copiar texto e apagar),
  *   Caneta de Formas (14 formas geométricas + automática + preenchimento opcional)
  *   e Ponteiro Laser (Rastro / Ponto com permanência configurável).
  * - 100% retrocompatível com todas as marcações e traços já salvos pelo usuário.
@@ -143,7 +142,6 @@ const SHORT_TOOL_LABELS = Object.freeze({
   highlighter: 'Marca-texto',
   tape: 'Fita',
   eraser: 'Borracha',
-  lasso: 'Laço',
   precision: 'Formas',
   laser: 'Laser'
 });
@@ -166,7 +164,7 @@ function loadPenPrefs() {
         drawMode: parsed.drawMode === 'line' ? 'line' : 'text',
         eraserMode: ['stroke', 'spot', 'circle'].includes(parsed.eraserMode) ? parsed.eraserMode : 'stroke',
         eraserFilter: ['all', 'highlighter', 'tape'].includes(parsed.eraserFilter) ? parsed.eraserFilter : 'all',
-        dockTool: ['pen', 'pencil', 'highlighter', 'tape', 'eraser', 'lasso', 'precision', 'laser']
+        dockTool: ['pen', 'pencil', 'highlighter', 'tape', 'eraser', 'precision', 'laser']
           .includes(parsed.dockTool) ? parsed.dockTool : 'pen',
         size: Number.isFinite(Number(parsed.size)) ? Math.max(0.1, Math.min(4, Number(parsed.size))) : 0.2,
         subtype: typeof parsed.subtype === 'string' ? parsed.subtype : 'ballpoint',
@@ -176,7 +174,6 @@ function loadPenPrefs() {
         highlightMode: ['text', 'straight', 'free'].includes(parsed.highlightMode) ? parsed.highlightMode : 'text',
         tapeMode: parsed.tapeMode === 'free' ? 'free' : 'straight',
         tapeStyle: ['striped-blue', 'striped-dark', 'solid'].includes(parsed.tapeStyle) ? parsed.tapeStyle : 'striped-blue',
-        lassoMode: parsed.lassoMode === 'rect' ? 'rect' : 'free',
         precisionMode: parsed.precisionMode === 'arrow' ? 'arrow' : 'shape',
         shapePreset: typeof parsed.shapePreset === 'string' && parsed.shapePreset ? parsed.shapePreset : 'auto',
         shapeFill: Boolean(parsed.shapeFill),
@@ -211,7 +208,6 @@ function loadPenPrefs() {
     highlightMode: 'text',
     tapeMode: 'straight',
     tapeStyle: 'striped-blue',
-    lassoMode: 'free',
     precisionMode: 'shape',
     shapePreset: 'auto',
     shapeFill: false,
@@ -279,7 +275,7 @@ export function setPenMarkupTool(partial = {}) {
   if (['all', 'highlighter', 'tape'].includes(partial.eraserFilter)) {
     penState.eraserFilter = partial.eraserFilter;
   }
-  if (['pen', 'pencil', 'highlighter', 'tape', 'eraser', 'lasso', 'precision', 'laser']
+  if (['pen', 'pencil', 'highlighter', 'tape', 'eraser', 'precision', 'laser']
     .includes(partial.dockTool)) {
     penState.dockTool = partial.dockTool;
   }
@@ -293,7 +289,6 @@ export function setPenMarkupTool(partial = {}) {
   if (['text', 'straight', 'free'].includes(partial.highlightMode)) penState.highlightMode = partial.highlightMode;
   if (['straight', 'free'].includes(partial.tapeMode)) penState.tapeMode = partial.tapeMode;
   if (['striped-blue', 'striped-dark', 'solid'].includes(partial.tapeStyle)) penState.tapeStyle = partial.tapeStyle;
-  if (['free', 'rect'].includes(partial.lassoMode)) penState.lassoMode = partial.lassoMode;
   if (partial.precisionMode === 'shape' || partial.precisionMode === 'arrow') {
     penState.precisionMode = partial.precisionMode;
   }
@@ -691,33 +686,11 @@ export function ensureExegesisPenMarkupStyles() {
       pointer-events: none;
       z-index: 9;
     }
-    .exg-lasso-overlay {
+    .exg-eraser-circle-overlay {
       position: fixed;
       inset: 0;
       pointer-events: none;
       z-index: 1485;
-    }
-    .exg-lasso-box {
-      position: fixed;
-      z-index: 1492;
-      border: 1.8px dashed #1a82f7;
-      background: rgba(26, 130, 247, 0.08);
-      border-radius: 8px;
-      cursor: move;
-      touch-action: none;
-    }
-    .exg-lasso-resize {
-      position: absolute;
-      right: -8px;
-      bottom: -8px;
-      width: 20px;
-      height: 20px;
-      border-radius: 50%;
-      background: #1a82f7;
-      border: 2.5px solid #ffffff;
-      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
-      cursor: nwse-resize;
-      touch-action: none;
     }
   `;
 }
@@ -1499,8 +1472,7 @@ export function createExegesisMarkupController({
   let activePenPointerId = null;
   let penSession = null;
   let liveCanvas = null;
-  let lassoOverlayCanvas = null;
-  let lassoBoxEl = null;
+  let eraserCircleOverlayCanvas = null;
   let quickShapeTimer = 0;
   let lockedScrollEl = null;
   let barrelEraserActive = false;
@@ -1532,7 +1504,6 @@ export function createExegesisMarkupController({
       savePenTextMarksMap(JSON.parse(snap.textMap || '{}'));
       saveFreeStrokesMap(JSON.parse(snap.strokesMap || '{}'));
     } catch (err) { /* noop */ }
-    clearLassoSelection();
     repaintAllInScope();
     renderStatusPill();
     onMarksChanged('');
@@ -1550,7 +1521,6 @@ export function createExegesisMarkupController({
       savePenTextMarksMap(JSON.parse(snap.textMap || '{}'));
       saveFreeStrokesMap(JSON.parse(snap.strokesMap || '{}'));
     } catch (err) { /* noop */ }
-    clearLassoSelection();
     repaintAllInScope();
     renderStatusPill();
     onMarksChanged('');
@@ -1576,326 +1546,7 @@ export function createExegesisMarkupController({
   let dock = null;
   let laserCanvas = null;
   let laser = null;
-  let lassoSelection = null;
 
-  const selBar = document.createElement('div');
-  selBar.setAttribute('data-bref-skip', '1');
-  selBar.setAttribute('data-ai-no-translate', '1');
-  selBar.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:104px;'
-    + 'z-index:1496;display:none;gap:6px;align-items:center;flex-wrap:wrap;justify-content:center;'
-    + 'background:#282a2e;color:#f2f3f5;border:1px solid rgba(255,255,255,.15);'
-    + 'border-radius:14px;padding:7px 11px;font-size:12px;font-weight:700;'
-    + 'box-shadow:0 10px 28px rgba(0,0,0,.42);max-width:calc(100vw - 20px);';
-  document.body.appendChild(selBar);
-
-  function clearLassoSelection() {
-    lassoSelection = null;
-    if (lassoBoxEl) {
-      lassoBoxEl.remove();
-      lassoBoxEl = null;
-    }
-    selBar.style.display = 'none';
-    selBar.innerHTML = '';
-  }
-
-  function computeLassoClientBounds(sel) {
-    if (!sel) return null;
-    let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
-    const sMap = loadFreeStrokesMap();
-    scopeEl.querySelectorAll('[data-exg-canvas-key]').forEach((host) => {
-      const key = host.getAttribute('data-exg-canvas-key');
-      const strokes = sMap[key] || [];
-      if (!strokes.length) return;
-      const r = host.getBoundingClientRect();
-      const w = Math.max(1, host.scrollWidth || r.width);
-      const h = Math.max(1, host.scrollHeight || r.height);
-      strokes.forEach((st) => {
-        if (!sel.strokeIds.has(st.id)) return;
-        const pts = Array.isArray(st.points) && st.points.length
-          ? st.points
-          : [{ x: st.x1 || 0, y: st.y1 || 0 }, { x: st.x2 || 0, y: st.y2 || 0 }];
-        pts.forEach((p) => {
-          const cx = r.left + p.x * w - (host.scrollLeft || 0);
-          const cy = r.top + p.y * h - (host.scrollTop || 0);
-          minX = Math.min(minX, cx); maxX = Math.max(maxX, cx);
-          minY = Math.min(minY, cy); maxY = Math.max(maxY, cy);
-        });
-      });
-    });
-    scopeEl.querySelectorAll('.exg-mk[data-mk-ids]').forEach((span) => {
-      const ids = (span.getAttribute('data-mk-ids') || '').split(',');
-      if (!ids.some((id) => sel.markIds.has(id))) return;
-      const r = span.getBoundingClientRect();
-      minX = Math.min(minX, r.left); maxX = Math.max(maxX, r.right);
-      minY = Math.min(minY, r.top); maxY = Math.max(maxY, r.bottom);
-    });
-    if (!Number.isFinite(minX)) return null;
-    return {
-      left: minX - 8,
-      top: minY - 8,
-      width: Math.max(28, (maxX - minX) + 16),
-      height: Math.max(24, (maxY - minY) + 16)
-    };
-  }
-
-  function renderLassoBox() {
-    if (lassoBoxEl) {
-      lassoBoxEl.remove();
-      lassoBoxEl = null;
-    }
-    if (!lassoSelection || !lassoSelection.strokeIds.size) return;
-    const b = computeLassoClientBounds(lassoSelection);
-    if (!b) return;
-
-    const box = document.createElement('div');
-    box.className = 'exg-lasso-box';
-    box.setAttribute('data-bref-skip', '1');
-    box.style.left = `${Math.round(b.left)}px`;
-    box.style.top = `${Math.round(b.top)}px`;
-    box.style.width = `${Math.round(b.width)}px`;
-    box.style.height = `${Math.round(b.height)}px`;
-
-    const handle = document.createElement('div');
-    handle.className = 'exg-lasso-resize';
-    handle.title = 'Arraste para redimensionar os traços selecionados';
-    box.appendChild(handle);
-    document.body.appendChild(box);
-    lassoBoxEl = box;
-
-    // Mover traços arrastando a caixa
-    box.addEventListener('pointerdown', (ev) => {
-      if (ev.target === handle) return;
-      ev.preventDefault();
-      ev.stopPropagation();
-      pushUndoSnapshot();
-      const startX = ev.clientX;
-      const startY = ev.clientY;
-      let prevDx = 0;
-      let prevDy = 0;
-
-      const onMove = (e2) => {
-        const dx = e2.clientX - startX;
-        const dy = e2.clientY - startY;
-        const stepX = dx - prevDx;
-        const stepY = dy - prevDy;
-        prevDx = dx;
-        prevDy = dy;
-        box.style.left = `${Math.round(b.left + dx)}px`;
-        box.style.top = `${Math.round(b.top + dy)}px`;
-
-        const sMap = loadFreeStrokesMap();
-        scopeEl.querySelectorAll('[data-exg-canvas-key]').forEach((host) => {
-          const key = host.getAttribute('data-exg-canvas-key');
-          const list = sMap[key];
-          if (!Array.isArray(list) || !list.length) return;
-          const r = host.getBoundingClientRect();
-          const w = Math.max(1, host.scrollWidth || r.width);
-          const h = Math.max(1, host.scrollHeight || r.height);
-          const dnx = stepX / w;
-          const dny = stepY / h;
-          let dirty = false;
-          list.forEach((st) => {
-            if (!lassoSelection.strokeIds.has(st.id)) return;
-            dirty = true;
-            if (Array.isArray(st.points)) {
-              st.points = st.points.map((p) => ({
-                ...p,
-                x: Math.max(0, Math.min(1, p.x + dnx)),
-                y: Math.max(0, Math.min(1, p.y + dny))
-              }));
-            }
-            if (Number.isFinite(st.x1)) st.x1 = Math.max(0, Math.min(1, st.x1 + dnx));
-            if (Number.isFinite(st.y1)) st.y1 = Math.max(0, Math.min(1, st.y1 + dny));
-            if (Number.isFinite(st.x2)) st.x2 = Math.max(0, Math.min(1, st.x2 + dnx));
-            if (Number.isFinite(st.y2)) st.y2 = Math.max(0, Math.min(1, st.y2 + dny));
-          });
-          if (dirty) {
-            saveFreeStrokesMap(sMap);
-            renderFreehandStrokesForContainer(host, key);
-          }
-        });
-      };
-      const onUp = () => {
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onUp);
-        renderLassoBox();
-      };
-      window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', onUp);
-    });
-
-    // Redimensionar traços pelo canto inferior direito
-    handle.addEventListener('pointerdown', (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      pushUndoSnapshot();
-      const startX = ev.clientX;
-      const startY = ev.clientY;
-      const origStrokesMap = JSON.parse(JSON.stringify(loadFreeStrokesMap()));
-
-      const onMove = (e2) => {
-        const newW = Math.max(24, b.width + (e2.clientX - startX));
-        const newH = Math.max(24, b.height + (e2.clientY - startY));
-        const sx = newW / Math.max(1, b.width);
-        const sy = newH / Math.max(1, b.height);
-        box.style.width = `${Math.round(newW)}px`;
-        box.style.height = `${Math.round(newH)}px`;
-
-        const sMap = JSON.parse(JSON.stringify(origStrokesMap));
-        scopeEl.querySelectorAll('[data-exg-canvas-key]').forEach((host) => {
-          const key = host.getAttribute('data-exg-canvas-key');
-          const list = sMap[key];
-          if (!Array.isArray(list) || !list.length) return;
-          const r = host.getBoundingClientRect();
-          const w = Math.max(1, host.scrollWidth || r.width);
-          const h = Math.max(1, host.scrollHeight || r.height);
-          const originNx = ((b.left + 8) - r.left + (host.scrollLeft || 0)) / w;
-          const originNy = ((b.top + 8) - r.top + (host.scrollTop || 0)) / h;
-          let dirty = false;
-          list.forEach((st) => {
-            if (!lassoSelection.strokeIds.has(st.id)) return;
-            dirty = true;
-            if (Array.isArray(st.points)) {
-              st.points = st.points.map((p) => ({
-                ...p,
-                x: Math.max(0, Math.min(1, originNx + (p.x - originNx) * sx)),
-                y: Math.max(0, Math.min(1, originNy + (p.y - originNy) * sy))
-              }));
-            }
-          });
-          if (dirty) {
-            saveFreeStrokesMap(sMap);
-            renderFreehandStrokesForContainer(host, key);
-          }
-        });
-      };
-      const onUp = () => {
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onUp);
-        renderLassoBox();
-      };
-      window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', onUp);
-    });
-  }
-
-  function renderSelBar() {
-    if (!lassoSelection || (!lassoSelection.strokeIds.size && !lassoSelection.markIds.size && !lassoSelection.extractedText)) {
-      clearLassoSelection();
-      return;
-    }
-    const total = lassoSelection.strokeIds.size + lassoSelection.markIds.size;
-    const btnCss = 'border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.09);color:#fff;border-radius:9px;padding:0 11px;min-height:36px;font-size:12px;font-weight:700;cursor:pointer;';
-    const label = total > 0
-      ? `${total} ${total === 1 ? 'item selecionado' : 'itens selecionados'}`
-      : 'Texto capturado pelo laço';
-
-    selBar.innerHTML = `
-      <span style="padding:0 4px;color:#cbd5e1;">${label}</span>
-      ${total > 0 ? `
-        <button type="button" data-sel="recolor" style="${btnCss}">Mudar cor</button>
-        ${lassoSelection.strokeIds.size > 0 ? `<button type="button" data-sel="duplicate" style="${btnCss}">Duplicar</button>` : ''}
-      ` : ''}
-      ${lassoSelection.extractedText ? `<button type="button" data-sel="copy-text" style="${btnCss}">Copiar texto</button>` : ''}
-      ${total > 0 ? `<button type="button" data-sel="delete" style="${btnCss};color:#fca5a5;">Apagar</button>` : ''}
-      <button type="button" data-sel="clear" style="${btnCss}">Concluir</button>
-    `;
-    selBar.style.display = 'flex';
-    renderLassoBox();
-
-    const pos = computeLassoClientBounds(lassoSelection);
-    if (pos) {
-      const topTarget = pos.top > 72 ? Math.max(12, pos.top - 54) : Math.min(window.innerHeight - 130, pos.top + pos.height + 10);
-      selBar.style.top = `${Math.round(topTarget)}px`;
-      selBar.style.bottom = 'auto';
-    } else {
-      selBar.style.top = 'auto';
-      selBar.style.bottom = '104px';
-    }
-
-    selBar.querySelectorAll('[data-sel]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const act = btn.getAttribute('data-sel');
-        if (act === 'clear') {
-          clearLassoSelection();
-          return;
-        }
-        if (act === 'copy-text') {
-          const txt = lassoSelection.extractedText || '';
-          try {
-            await navigator.clipboard.writeText(txt);
-            onToast('Texto copiado para a área de transferência.');
-          } catch (e) {
-            onToast('Não foi possível copiar automaticamente neste aparelho.');
-          }
-          clearLassoSelection();
-          return;
-        }
-        pushUndoSnapshot();
-        const hex = getPenMarkupState().colorHex || '#1a82f7';
-
-        if (act === 'duplicate') {
-          const sMap = loadFreeStrokesMap();
-          const newIds = new Set();
-          Object.keys(sMap).forEach((key) => {
-            const list = sMap[key] || [];
-            const copies = [];
-            list.forEach((st) => {
-              if (!lassoSelection.strokeIds.has(st.id)) return;
-              const copyId = genId('pfs');
-              newIds.add(copyId);
-              copies.push({
-                ...JSON.parse(JSON.stringify(st)),
-                id: copyId,
-                points: Array.isArray(st.points)
-                  ? st.points.map((p) => ({ ...p, x: Math.min(0.99, p.x + 0.018), y: Math.min(0.99, p.y + 0.018) }))
-                  : undefined,
-                x1: Number.isFinite(st.x1) ? Math.min(0.99, st.x1 + 0.018) : st.x1,
-                y1: Number.isFinite(st.y1) ? Math.min(0.99, st.y1 + 0.018) : st.y1,
-                x2: Number.isFinite(st.x2) ? Math.min(0.99, st.x2 + 0.018) : st.x2,
-                y2: Number.isFinite(st.y2) ? Math.min(0.99, st.y2 + 0.018) : st.y2,
-                updatedAt: Date.now()
-              });
-            });
-            if (copies.length) sMap[key] = [...list, ...copies];
-          });
-          saveFreeStrokesMap(sMap);
-          lassoSelection = { strokeIds: newIds, markIds: new Set(), extractedText: '' };
-          repaintAllInScope();
-          renderSelBar();
-          onToast('Seleção duplicada.');
-          return;
-        }
-
-        const sMap = loadFreeStrokesMap();
-        Object.keys(sMap).forEach((key) => {
-          sMap[key] = (sMap[key] || []).filter((st) => {
-            if (!lassoSelection.strokeIds.has(st.id)) return true;
-            if (act === 'recolor') st.hex = hex;
-            return act === 'recolor';
-          });
-          if (!sMap[key].length) delete sMap[key];
-        });
-        saveFreeStrokesMap(sMap);
-
-        const tMap = loadPenTextMarksMap();
-        Object.keys(tMap).forEach((key) => {
-          tMap[key] = (tMap[key] || []).filter((m) => {
-            if (!lassoSelection.markIds.has(m.id)) return true;
-            if (act === 'recolor') m.hex = hex;
-            return act === 'recolor';
-          });
-          if (!tMap[key].length) delete tMap[key];
-        });
-        savePenTextMarksMap(tMap);
-
-        clearLassoSelection();
-        repaintAllInScope();
-        onMarksChanged('');
-        renderStatusPill();
-      });
-    });
-  }
 
   function dockStateFromPen(st) {
     return {
@@ -1960,8 +1611,7 @@ export function createExegesisMarkupController({
     if (!st.active && !barrelEraserActive) {
       if (dock) { dock.destroy(); dock = null; }
       dockHost.style.display = 'none';
-      clearLassoSelection();
-      return;
+        return;
     }
     dockHost.style.display = 'block';
     if (!dock) {
@@ -1987,7 +1637,6 @@ export function createExegesisMarkupController({
             tapeStyle: next.tapeStyle,
             eraserMode: next.eraserMode === 'area' ? 'spot' : (next.eraserMode === 'circle' ? 'circle' : 'stroke'),
             eraserFilter: next.eraserFilter || 'all',
-            lassoMode: next.lassoMode || 'free',
             precisionMode: next.precisionMode,
             shapePreset: next.shapePreset || 'auto',
             shapeFill: Boolean(next.shapeFill),
@@ -2042,9 +1691,9 @@ export function createExegesisMarkupController({
       liveCanvas.remove();
       liveCanvas = null;
     }
-    if (lassoOverlayCanvas) {
-      lassoOverlayCanvas.remove();
-      lassoOverlayCanvas = null;
+    if (eraserCircleOverlayCanvas) {
+      eraserCircleOverlayCanvas.remove();
+      eraserCircleOverlayCanvas = null;
     }
   }
 
@@ -2074,7 +1723,7 @@ export function createExegesisMarkupController({
 
     for (const el of els) {
       if (!el || el.nodeType !== 1 || !scopeEl.contains(el)) continue;
-      if (dockHost.contains(el) || selBar.contains(el) || (lassoBoxEl && lassoBoxEl.contains(el))) continue;
+      if (dockHost.contains(el)) continue;
       if (!mkSpan && el.closest) {
         const mk = el.closest('.exg-mk[data-mk-ids]');
         if (mk && scopeEl.contains(mk)) mkSpan = mk;
@@ -2261,27 +1910,21 @@ export function createExegesisMarkupController({
     }, { scale: 3.4, isDarkBg: isDarkThemeActive(), inkCss: isDarkThemeActive() ? '#f3f4f6' : '#111827' });
   }
 
-  function drawLassoLiveOverlay(points, mode, isEraserCircle = false) {
-    if (!lassoOverlayCanvas || !points.length) return;
-    const ctx = lassoOverlayCanvas.getContext('2d');
-    ctx.clearRect(0, 0, lassoOverlayCanvas.width, lassoOverlayCanvas.height);
+  function drawEraserCircleOverlay(points) {
+    if (!eraserCircleOverlayCanvas || !points.length) return;
+    const ctx = eraserCircleOverlayCanvas.getContext('2d');
+    ctx.clearRect(0, 0, eraserCircleOverlayCanvas.width, eraserCircleOverlayCanvas.height);
     ctx.save();
-    ctx.strokeStyle = isEraserCircle ? '#ef4444' : '#1a82f7';
-    ctx.fillStyle = isEraserCircle ? 'rgba(239, 68, 68, 0.10)' : 'rgba(26, 130, 247, 0.09)';
+    ctx.strokeStyle = '#ef4444';
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.10)';
     ctx.lineWidth = 2;
     ctx.setLineDash([6, 5]);
     ctx.beginPath();
-    if (mode === 'rect' && points.length >= 2) {
-      const a = points[0];
-      const b = points[points.length - 1];
-      ctx.rect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
-    } else {
-      points.forEach((p, idx) => {
-        if (idx === 0) ctx.moveTo(p.x, p.y);
-        else ctx.lineTo(p.x, p.y);
-      });
-      if (points.length > 2) ctx.closePath();
-    }
+    points.forEach((p, idx) => {
+      if (idx === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    });
+    if (points.length > 2) ctx.closePath();
     ctx.fill();
     ctx.stroke();
     ctx.restore();
@@ -2320,16 +1963,12 @@ export function createExegesisMarkupController({
     if (!isPointerAllowed(ev, st, isHardwareEraser)) return;
 
     if (ev.target && ev.target.closest && (
-      ev.target.closest('button, a, input, select, textarea, .gb-dock, .exg-lasso-box')
+      ev.target.closest('button, a, input, select, textarea, .gb-dock')
       || dockHost.contains(ev.target)
-      || selBar.contains(ev.target)
     )) {
       return;
     }
 
-    if (lassoSelection) {
-      clearLassoSelection();
-    }
 
     ev.preventDefault();
     activePenPointerId = ev.pointerId;
@@ -2344,11 +1983,11 @@ export function createExegesisMarkupController({
 
     if (dockTool === 'eraser') {
       if (!isHardwareEraser && st.eraserMode === 'circle') {
-        lassoOverlayCanvas = document.createElement('canvas');
-        lassoOverlayCanvas.className = 'exg-lasso-overlay';
-        lassoOverlayCanvas.width = window.innerWidth;
-        lassoOverlayCanvas.height = window.innerHeight;
-        document.body.appendChild(lassoOverlayCanvas);
+        eraserCircleOverlayCanvas = document.createElement('canvas');
+        eraserCircleOverlayCanvas.className = 'exg-eraser-circle-overlay';
+        eraserCircleOverlayCanvas.width = window.innerWidth;
+        eraserCircleOverlayCanvas.height = window.innerHeight;
+        document.body.appendChild(eraserCircleOverlayCanvas);
         penSession = { mode: 'eraser-circle', points: [{ x: ev.clientX, y: ev.clientY }] };
         return;
       }
@@ -2381,19 +2020,6 @@ export function createExegesisMarkupController({
       return;
     }
 
-    if (dockTool === 'lasso') {
-      lassoOverlayCanvas = document.createElement('canvas');
-      lassoOverlayCanvas.className = 'exg-lasso-overlay';
-      lassoOverlayCanvas.width = window.innerWidth;
-      lassoOverlayCanvas.height = window.innerHeight;
-      document.body.appendChild(lassoOverlayCanvas);
-      penSession = {
-        mode: 'lasso',
-        lassoMode: st.lassoMode || 'free',
-        points: [{ x: ev.clientX, y: ev.clientY }]
-      };
-      return;
-    }
 
     const { rootEl, canvasHost } = findTargetsUnderPoint(ev.clientX, ev.clientY);
 
@@ -2553,7 +2179,7 @@ export function createExegesisMarkupController({
 
     if (penSession.mode === 'eraser-circle') {
       penSession.points.push({ x: ev.clientX, y: ev.clientY });
-      drawLassoLiveOverlay(penSession.points, 'free', true);
+      drawEraserCircleOverlay(penSession.points);
       return;
     }
 
@@ -2562,11 +2188,6 @@ export function createExegesisMarkupController({
       return;
     }
 
-    if (penSession.mode === 'lasso') {
-      penSession.points.push({ x: ev.clientX, y: ev.clientY });
-      drawLassoLiveOverlay(penSession.points, penSession.lassoMode, false);
-      return;
-    }
 
     if (penSession.mode === 'tape-maybe-toggle') {
       if (Math.hypot(ev.clientX - penSession.startClientX, ev.clientY - penSession.startClientY) > 10) {
@@ -2670,16 +2291,7 @@ export function createExegesisMarkupController({
     }
   };
 
-  function buildPolygonFromLasso(points, mode) {
-    if (mode === 'rect' && points.length >= 2) {
-      const a = points[0];
-      const b = points[points.length - 1];
-      const l = Math.min(a.x, b.x);
-      const r = Math.max(a.x, b.x);
-      const t = Math.min(a.y, b.y);
-      const bt = Math.max(a.y, b.y);
-      return [{ x: l, y: t }, { x: r, y: t }, { x: r, y: bt }, { x: l, y: bt }];
-    }
+  function buildEraserCirclePolygon(points) {
     return points;
   }
 
@@ -2719,7 +2331,7 @@ export function createExegesisMarkupController({
     }
 
     if (sess.mode === 'eraser-circle') {
-      const poly = buildPolygonFromLasso(sess.points, 'free');
+      const poly = buildEraserCirclePolygon(sess.points);
       if (poly.length >= 3) {
         const st = getPenMarkupState();
         const eFilter = st.eraserFilter || 'all';
@@ -2829,58 +2441,6 @@ export function createExegesisMarkupController({
         });
         renderFreehandStrokesForContainer(sess.host, sess.canvasKey);
       }
-    } else if (sess.mode === 'lasso') {
-      const poly = buildPolygonFromLasso(sess.points, sess.lassoMode);
-      if (poly.length >= 3) {
-        const strokeIds = new Set();
-        const markIds = new Set();
-        const textPieces = [];
-
-        scopeEl.querySelectorAll('[data-exg-canvas-key]').forEach((host) => {
-          const key = host.getAttribute('data-exg-canvas-key');
-          const r = host.getBoundingClientRect();
-          const w = Math.max(1, host.scrollWidth || r.width);
-          const h = Math.max(1, host.scrollHeight || r.height);
-          getFreeStrokesForCanvas(key).forEach((st) => {
-            const pts = Array.isArray(st.points) && st.points.length
-              ? st.points
-              : [{ x: (st.x1 + st.x2) / 2, y: (st.y1 + st.y2) / 2 }];
-            const inside = pts.some((p) => pointInPolygon({
-              x: r.left + p.x * w - (host.scrollLeft || 0),
-              y: r.top + p.y * h - (host.scrollTop || 0)
-            }, poly));
-            if (inside) strokeIds.add(st.id);
-          });
-        });
-
-        scopeEl.querySelectorAll('.exg-mk[data-mk-ids]').forEach((span) => {
-          const r = span.getBoundingClientRect();
-          if (!pointInPolygon({ x: r.left + r.width / 2, y: r.top + r.height / 2 }, poly)) return;
-          const t = (span.textContent || '').trim();
-          if (t) textPieces.push(t);
-          (span.getAttribute('data-mk-ids') || '').split(',')
-            .filter((id) => id.startsWith('ptm_'))
-            .forEach((id) => markIds.add(id));
-        });
-
-        // Se não havia span marcado, coleta versículos/parágrafos cujo centro caiu dentro do laço para permitir copiar texto
-        if (!textPieces.length) {
-          scopeEl.querySelectorAll('.verse-text, .cmt-body p, .dict-body p, .lib-epub-article p').forEach((pEl) => {
-            const r = pEl.getBoundingClientRect();
-            if (r.width < 4 || r.height < 4) return;
-            if (pointInPolygon({ x: r.left + r.width / 2, y: r.top + r.height / 2 }, poly)) {
-              const tx = (pEl.textContent || '').trim();
-              if (tx) textPieces.push(tx);
-            }
-          });
-        }
-
-        const extractedText = textPieces.join(' ').replace(/\s+/g, ' ').trim();
-        lassoSelection = (strokeIds.size || markIds.size || extractedText)
-          ? { strokeIds, markIds, extractedText }
-          : null;
-        renderSelBar();
-      }
     } else if (sess.mode === 'text') {
       if (sess.targetKey && sess.curEnd > sess.curStart) {
         const quote = sess.flatText.slice(sess.curStart, sess.curEnd).trim();
@@ -2954,8 +2514,7 @@ export function createExegesisMarkupController({
   return {
     hide: () => {
       clearLivePreview();
-      clearLassoSelection();
-      renderStatusPill();
+        renderStatusPill();
     },
     openForSelection: () => {},
     refreshFreehand: refreshAllFreehandCanvases,
@@ -2981,8 +2540,7 @@ export function createExegesisMarkupController({
         activeControllerBridge = null;
       }
       clearLivePreview();
-      clearLassoSelection();
-      unlockScrollEl();
+        unlockScrollEl();
       unsubState();
       unsubStylusHold();
       unpreventContextMenu();
@@ -2997,7 +2555,6 @@ export function createExegesisMarkupController({
       if (laser) { laser.destroy(); laser = null; }
       laserCanvas?.remove();
       dockHost.remove();
-      selBar.remove();
     }
   };
 }
