@@ -24,10 +24,9 @@ import java.util.regex.Pattern;
 /**
  * Organizador automático da pasta EstudoBiblico/Download (só ela; nunca o Downloads do Android) (v3 — Bancos por Autor + Lote Nativo).
  * - Fase 1 (profundidade decrescente): reconhece pastas dos 4 repositórios Clear-Bible
- *   (`macula-hebrew*`, `macula-greek*`, `nt-conditionals*`, `speaker-quotations*`), extrai
- *   arquivos úteis e apaga sobras desnecessárias.
- * - Fase 2: remove artefatos de build/verificação (`.sha256`, `.md5`, `.xsl`, `LICENSE`, etc.)
- *   e classifica automaticamente:
+ *   (`macula-hebrew*`, `macula-greek*`, `nt-conditionals*`, `speaker-quotations*`) e extrai
+ *   arquivos úteis, preservando qualquer sobra para decisão do usuário.
+ * - Fase 2: classifica automaticamente sem excluir artefatos de build/verificação:
  *   • Bancos linguísticos independentes com tabela `source_meta` (`centerblc_lxx.db`,
  *     `stepbible_data.db`, `etcbc_bhsa.db`, `etcbc_peshitta.db`, `bibcrit.db`, `opentext_nt.db`,
  *     `hebrew_lexicon.db`, `semantic_roles_bh.db`, `centerblc_n1904.db`, `nuberea_*.db`),
@@ -171,12 +170,9 @@ public final class DownloadInboxOrganizer {
         for (File file : remainingFiles) {
             if (!file.exists() || !file.isFile()) continue;
             if (isIgnorableTempOrSystemFile(file.getName())) continue;
-            if (isAutoDeletableBuildOrRepoJunk(inboxDir, file)) {
-                if (file.delete()) {
-                    acc.deletedRepoFilesCount++;
-                }
-                continue;
-            }
+            // Nunca excluir automaticamente artefato de build/repositório:
+            // ele segue para classificação e, se não reconhecido, fica
+            // pendente para decisão expressa do Fabio.
             classifyAndRouteFile(inboxDir, file, sqlPool, acc);
         }
 
@@ -470,7 +466,10 @@ public final class DownloadInboxOrganizer {
         }
 
         acc.recordRepo(repoId);
-        acc.deletedRepoFilesCount += deleteRecursivelyCountFiles(repoDir);
+        // Sobras do repositório não são apagadas automaticamente. Só
+        // diretórios que ficaram vazios são podados; arquivos restantes
+        // seguem para a fase 2 e ficam pendentes se não forem reconhecidos.
+        pruneEmptyDirectories(repoDir, false);
     }
 
     private static int moveRelativeFileIfExists(
@@ -516,46 +515,6 @@ public final class DownloadInboxOrganizer {
     // =========================================================================
     // FASE 2 — CLASSIFICAÇÃO DE ARQUIVOS INDIVIDUAIS (MÓDULOS, BANCOS, ETC.)
     // =========================================================================
-
-    private static boolean isAutoDeletableBuildOrRepoJunk(File inboxDir, File file) {
-        String low = file.getName().toLowerCase(Locale.ROOT);
-
-        if (low.endsWith(".sha256")
-                || low.endsWith(".sha512")
-                || low.endsWith(".sha1")
-                || low.endsWith(".md5")
-                || low.endsWith(".asc")
-                || low.endsWith(".sig")) {
-            return true;
-        }
-
-        if (low.endsWith(".xsl")
-                || low.endsWith(".xslt")
-                || low.endsWith(".rng")
-                || low.endsWith(".xsd")
-                || low.endsWith(".dtd")
-                || "macula_to_marble_map.json".equals(low)
-                || "license".equals(low)
-                || "license.txt".equals(low)
-                || "license.md".equals(low)
-                || "copying".equals(low)
-                || ".gitignore".equals(low)
-                || ".gitattributes".equals(low)) {
-            return true;
-        }
-
-        String relLow = buildRelativePath(inboxDir, file).toLowerCase(Locale.ROOT).replace('\\', '/');
-        if (relLow.contains("/mappings/")
-                || relLow.contains("/.github/")
-                || relLow.startsWith("macula-hebrew")
-                || relLow.startsWith("macula-greek")
-                || relLow.startsWith("nt-conditionals")
-                || relLow.startsWith("speaker-quotations")) {
-            return true;
-        }
-
-        return false;
-    }
 
     /**
      * Variantes de download repetido de módulo conhecido já paradas nas pastas
@@ -1048,12 +1007,18 @@ public final class DownloadInboxOrganizer {
                 && !dst.getAbsolutePath().equals(src.getAbsolutePath())
                 && dst.lastModified() > src.lastModified()
                 && dst.length() > 0 && isSqliteFile(dst)) {
-            // Já existe cópia mais recente E íntegra instalada: esta é
-            // duplicata antiga do download repetido — consome sem regredir.
-            // Se o destino estiver vazio/danificado, NÃO consome: a cópia
-            // baixada sobrescreve e conserta o módulo (18/12/2026).
-            src.delete();
-            acc.recordMoved(dst.getName(), src.getAbsolutePath(), dst.getAbsolutePath(), destKey, category);
+            // Já existe cópia mais recente E íntegra instalada. A antiga só
+            // é consumida se o conteúdo for byte a byte idêntico; tamanho,
+            // data ou cabeçalho SQLite não provam igualdade. Se diferir,
+            // preserva a origem em Download para decisão do Fabio, sem
+            // regredir o módulo instalado nem destruir a outra cópia.
+            if (sameFileContent(src, dst)) {
+                src.delete();
+                acc.recordMoved(dst.getName(), src.getAbsolutePath(), dst.getAbsolutePath(), destKey, category);
+            } else {
+                acc.recordError("Cópia diferente de " + src.getName()
+                        + " preservada em EstudoBiblico/Download: já existe módulo mais recente instalado e o conteúdo não é idêntico.");
+            }
             return;
         }
         File moved = moveFileSafe(src, dst, overwrite);
@@ -1064,59 +1029,136 @@ public final class DownloadInboxOrganizer {
     // UTILITÁRIOS DE SISTEMA DE ARQUIVOS (MOVIMENTAÇÃO SEGURA E LIMPEZA)
     // =========================================================================
 
+    private static boolean sameFileContent(File a, File b) {
+        if (a == null || b == null || !a.isFile() || !b.isFile()) return false;
+        if (a.length() != b.length()) return false;
+        try {
+            if (a.getCanonicalPath().equals(b.getCanonicalPath())) return true;
+        } catch (Exception ignored) {
+            // Segue para comparação de bytes.
+        }
+        try (InputStream inA = new FileInputStream(a);
+             InputStream inB = new FileInputStream(b)) {
+            byte[] bufA = new byte[COPY_BUFFER_SIZE];
+            byte[] bufB = new byte[COPY_BUFFER_SIZE];
+            while (true) {
+                int nA = readFully(inA, bufA);
+                int nB = readFully(inB, bufB);
+                if (nA != nB) return false;
+                if (nA == 0) return true;
+                for (int i = 0; i < nA; i++) {
+                    if (bufA[i] != bufB[i]) return false;
+                }
+            }
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static int readFully(InputStream in, byte[] buf) throws Exception {
+        int total = 0;
+        while (total < buf.length) {
+            int n = in.read(buf, total, buf.length - total);
+            if (n < 0) break;
+            total += n;
+        }
+        return total;
+    }
+
+    private static File uniqueSibling(File desired, String marker) {
+        File parent = desired.getParentFile();
+        String base = desired.getName() + marker;
+        for (int i = 0; i < 1000; i++) {
+            File cand = new File(parent, base + (i == 0 ? "" : "-" + i));
+            if (!cand.exists()) return cand;
+        }
+        throw new RuntimeException("Não foi possível reservar arquivo temporário para " + desired.getName());
+    }
+
     private static File moveFileSafe(File src, File dst, boolean overwrite) {
         File parent = dst.getParentFile();
         if (parent != null && !parent.exists()) {
             parent.mkdirs();
         }
+        try {
+            if (src.getCanonicalPath().equals(dst.getCanonicalPath())) return dst;
+        } catch (Exception ignored) {
+            // Segue pelo fluxo normal.
+        }
 
         File target = dst;
-        if (target.exists()) {
-            if (overwrite) {
-                if (!target.delete() && target.isDirectory()) {
-                    deleteRecursivelyCountFiles(target);
-                }
-            } else if (target.isFile() && src.isFile() && target.length() == src.length()) {
+        if (target.exists() && !overwrite) {
+            if (target.isFile() && src.isFile() && sameFileContent(src, target)) {
                 src.delete();
                 return target;
-            } else {
-                target = resolveUniqueFile(target);
             }
+            target = resolveUniqueFile(target);
+        }
+        if (target.isDirectory()) {
+            throw new RuntimeException("Destino é uma pasta e foi preservado: " + target.getAbsolutePath());
         }
 
         long srcLength = src.length();
-        if (src.renameTo(target)) {
-            if (target.isFile() && target.length() == srcLength) {
-                return target;
+        File temp = uniqueSibling(target, ".gb-tmp");
+        boolean sourceMovedToTemp = false;
+        try {
+            if (src.renameTo(temp)) {
+                sourceMovedToTemp = true;
+            } else {
+                try (InputStream in = new FileInputStream(src);
+                     OutputStream out = new FileOutputStream(temp)) {
+                    byte[] buf = new byte[COPY_BUFFER_SIZE];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n);
+                    }
+                    out.flush();
+                }
             }
-            throw new RuntimeException("Destino conferido não bate com a origem ao mover "
-                    + src.getName() + " para " + target.getAbsolutePath());
-        }
+            // Destino antigo só é tocado depois que a cópia temporária está
+            // completa e conferida em tamanho e conteúdo.
+            if (!temp.isFile() || temp.length() != srcLength
+                    || (!sourceMovedToTemp && !sameFileContent(src, temp))) {
+                throw new RuntimeException("Cópia temporária de " + src.getName() + " não conferiu");
+            }
 
-        try (InputStream in = new FileInputStream(src);
-             OutputStream out = new FileOutputStream(target)) {
-            byte[] buf = new byte[COPY_BUFFER_SIZE];
-            int n;
-            while ((n = in.read(buf)) > 0) {
-                out.write(buf, 0, n);
+            File backup = null;
+            if (target.exists()) {
+                backup = uniqueSibling(target, ".gb-old");
+                if (!target.renameTo(backup)) {
+                    throw new RuntimeException("Não foi possível preservar temporariamente o destino " + target.getAbsolutePath());
+                }
             }
-            out.flush();
+            if (!temp.renameTo(target)) {
+                if (backup != null && backup.exists() && !target.exists()) {
+                    backup.renameTo(target);
+                }
+                throw new RuntimeException("Não foi possível instalar a cópia conferida em " + target.getAbsolutePath());
+            }
+            if (!target.isFile() || target.length() != srcLength) {
+                target.delete();
+                if (backup != null && backup.exists()) backup.renameTo(target);
+                throw new RuntimeException("Destino conferido não bate com a origem ao mover " + src.getName());
+            }
+            if (backup != null) backup.delete();
+            if (!sourceMovedToTemp) src.delete();
+            return target;
+        } catch (RuntimeException e) {
+            // Se a origem tinha sido renomeada para o temporário, devolve-a.
+            if (sourceMovedToTemp && temp.exists() && !src.exists()) {
+                File srcParent = src.getParentFile();
+                if (srcParent != null && !srcParent.exists()) srcParent.mkdirs();
+                temp.renameTo(src);
+            } else if (temp.exists()) {
+                temp.delete();
+            }
+            throw e;
         } catch (Exception e) {
-            if (target.exists()) target.delete();
+            if (temp.exists()) temp.delete();
             throw new RuntimeException("Falha ao mover " + src.getName() + " para "
                     + target.getAbsolutePath() + ": " + e.getMessage()
                     + " (o arquivo continua em " + src.getAbsolutePath() + ")", e);
         }
-
-        // Origem só some com destino gravado e conferido (existe + tamanho).
-        if (!target.isFile() || target.length() != srcLength) {
-            if (target.exists()) target.delete();
-            throw new RuntimeException("Cópia de " + src.getName() + " para "
-                    + target.getAbsolutePath() + " não conferiu (tamanho diferente); "
-                    + "o arquivo continua em " + src.getAbsolutePath());
-        }
-        src.delete();
-        return target;
     }
 
     private static int moveDirectoryMerge(File srcDir, File dstDir, boolean overwrite) {
