@@ -50,7 +50,12 @@ import java.util.concurrent.Executors;
 /**
  * Plugin Capacitor `GoogleDriveBackup` (Fase 5).
  * - OAuth 2.0 nativo com PKCE via navegador do sistema + callback loopback 127.0.0.1.
- * - Escopo mínimo `https://www.googleapis.com/auth/drive.file` (acessa apenas arquivos criados pelo app).
+ * - Escopos: `drive.file` (backup: só arquivos criados pelo app) +
+ *   `drive.readonly` (somente leitura, para enxergar a pasta "Módulos
+ *   criados" do Fabio, criada fora do app, e baixar módulos novos dela;
+ *   pedido dele em 21/12/2026). Sem o readonly, o Drive esconde essa
+ *   pasta do aplicativo — por isso conectar de novo uma vez é necessário
+ *   para quem já tinha conectado só com drive.file.
  * - Backup incremental por SHA-256 organizado em EstudoBiblicoDigital/{Biblioteca,Cadernos,Traducoes,Preferencias,ArquivosDoAplicativo}.
  * - ArquivosDoAplicativo espelha os arquivos de EstudoBiblico/ e Documents/EstudoBiblico/
  *   (módulos, bancos, backups e dados salvos), com manifesto e conferência.
@@ -64,7 +69,14 @@ import java.util.concurrent.Executors;
 public class GoogleDriveBackupPlugin extends Plugin {
 
     private static final String PREFS_NAME = "estudo_biblico_gdrive_oauth_v1";
-    private static final String DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+    private static final String DRIVE_SCOPE =
+        "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly";
+    private static final String DRIVE_READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
+    // Pasta dos módulos criados pelo Fabio no Drive (subpastas Bíblia,
+    // Dicionários e Comentários). Procurada pelo nome, sem ID fixo no
+    // código: se ele recriar a pasta, continua funcionando.
+    private static final String MODULES_ROOT_FOLDER = "Módulos criados";
+    private static final String[] MODULES_SUBFOLDERS = { "Bíblia", "Dicionários", "Comentários" };
     private static final String AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
     private static final String TOKEN_URL = "https://oauth2.googleapis.com/token";
     private static final String DRIVE_FILES_API = "https://www.googleapis.com/drive/v3/files";
@@ -139,6 +151,10 @@ public class GoogleDriveBackupPlugin extends Plugin {
         out.put("lastBackupAt", sp.getLong("last_backup_at", 0L));
         out.put("lastBackupSummary", sp.getString("last_backup_summary", ""));
         out.put("lastRestoreAt", sp.getLong("last_restore_at", 0L));
+        // Só sabe ler a pasta de módulos quem já autorizou o escopo de
+        // leitura; conexão antiga (só drive.file) precisa reconectar 1 vez.
+        out.put("canReadDriveModules",
+            sp.getString("granted_scope", "").contains(DRIVE_READONLY_SCOPE));
         call.resolve(out);
     }
 
@@ -148,6 +164,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
             .remove("access_token")
             .remove("refresh_token")
             .remove("expires_at")
+            .remove("granted_scope")
             .remove("hash_library")
             .remove("hash_notebooks")
             .remove("hash_translations")
@@ -264,6 +281,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
                 JSONObject tokenJson = postFormJson(TOKEN_URL, form.toString());
                 String accessToken = tokenJson.optString("access_token", "");
                 String refreshToken = tokenJson.optString("refresh_token", "");
+                String grantedScope = tokenJson.optString("scope", "");
                 long expiresIn = tokenJson.optLong("expires_in", 3500L);
 
                 if (accessToken.isEmpty()) {
@@ -276,6 +294,9 @@ public class GoogleDriveBackupPlugin extends Plugin {
                 ed.putLong("expires_at", System.currentTimeMillis() + (expiresIn * 1000L) - 60_000L);
                 if (!refreshToken.isEmpty()) {
                     ed.putString("refresh_token", refreshToken);
+                }
+                if (!grantedScope.isEmpty()) {
+                    ed.putString("granted_scope", grantedScope);
                 }
                 ed.apply();
 
@@ -294,6 +315,223 @@ public class GoogleDriveBackupPlugin extends Plugin {
         });
     }
 
+
+
+    // =========================================================================
+    // 2b. MÓDULOS CRIADOS NO DRIVE (leitura da pasta do Fabio + download)
+    // =========================================================================
+
+    /**
+     * Lista os arquivos das subpastas Bíblia/Dicionários/Comentários da
+     * pasta "Módulos criados". Só leitura: nada é alterado no Drive.
+     * Exige o escopo drive.readonly; sem ele, o Drive não mostra a pasta
+     * (foi criada fora do aplicativo) e a resposta pede reconexão.
+     */
+    @PluginMethod
+    public void listDriveModuleFiles(PluginCall call) {
+        runAsync(call, () -> {
+            try {
+                if (!prefs().getString("granted_scope", "").contains(DRIVE_READONLY_SCOPE)) {
+                    JSObject out = new JSObject();
+                    out.put("ok", false);
+                    out.put("needsReconnect", true);
+                    out.put("message", "Para enxergar a pasta Módulos criados, conecte o Google Drive de novo uma vez e autorize a leitura. O backup continua como está.");
+                    call.resolve(out);
+                    return;
+                }
+                String token = ensureValidAccessToken();
+                String rootId = findFolderId(token, MODULES_ROOT_FOLDER, null);
+                if (rootId == null || rootId.isEmpty()) {
+                    JSObject out = new JSObject();
+                    out.put("ok", false);
+                    out.put("folderMissing", true);
+                    out.put("message", "Não achei a pasta \"Módulos criados\" no seu Google Drive. Confira se ela existe com esse nome, com as subpastas Bíblia, Dicionários e Comentários.");
+                    call.resolve(out);
+                    return;
+                }
+                JSArray files = new JSArray();
+                JSArray missing = new JSArray();
+                for (String sub : MODULES_SUBFOLDERS) {
+                    String subId = findFolderId(token, sub, rootId);
+                    if (subId == null || subId.isEmpty()) {
+                        missing.put(sub);
+                        continue;
+                    }
+                    listFolderFiles(token, subId, sub, files);
+                }
+                JSObject out = new JSObject();
+                out.put("ok", true);
+                out.put("files", files);
+                out.put("missingSubfolders", missing);
+                call.resolve(out);
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage()
+                    : "Falha ao procurar módulos no Google Drive.");
+            }
+        });
+    }
+
+    private void listFolderFiles(String token, String folderId, String category, JSArray out) throws Exception {
+        String pageToken = "";
+        do {
+            String q = "'" + folderId + "' in parents and trashed=false"
+                + " and mimeType!='application/vnd.google-apps.folder'";
+            String url = DRIVE_FILES_API + "?q=" + urlEnc(q)
+                + "&fields=" + urlEnc("nextPageToken,files(id,name,size,md5Checksum,modifiedTime,mimeType)")
+                + "&pageSize=200&orderBy=name"
+                + (pageToken.isEmpty() ? "" : "&pageToken=" + urlEnc(pageToken));
+            JSONObject res = getJson(url, token);
+            JSONArray arr = res.optJSONArray("files");
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject f = arr.getJSONObject(i);
+                    JSObject item = new JSObject();
+                    item.put("id", f.optString("id", ""));
+                    item.put("name", f.optString("name", ""));
+                    item.put("category", category);
+                    item.put("sizeBytes", f.optLong("size", 0L));
+                    item.put("md5", f.optString("md5Checksum", ""));
+                    item.put("modifiedTime", f.optString("modifiedTime", ""));
+                    out.put(item);
+                }
+            }
+            pageToken = res.optString("nextPageToken", "");
+        } while (!pageToken.isEmpty());
+    }
+
+    /**
+     * Baixa um módulo da pasta do Drive para EstudoBiblico/Download, de
+     * onde o organizador registra como qualquer módulo movido para lá.
+     * Baixa para temporário .part, confere tamanho e MD5 (quando o Drive
+     * informa) e só então renomeia. Nunca apaga a origem no Drive nem
+     * arquivo antigo do aparelho: versão nova tem nome novo e convive
+     * com a antiga, que continua onde estava.
+     */
+    @PluginMethod
+    public void downloadDriveModuleFile(PluginCall call) {
+        final String fileId = call.getString("fileId", "").trim();
+        final String fileName = call.getString("fileName", "").trim();
+        final long expectedSize = call.getLong("sizeBytes", 0L);
+        final String expectedMd5 = call.getString("md5", "").trim();
+        if (fileId.isEmpty() || fileName.isEmpty()
+                || fileName.contains("/") || fileName.contains("\\")
+                || fileName.startsWith(".")) {
+            call.reject("Arquivo de módulo inválido para baixar do Google Drive.");
+            return;
+        }
+        runAsync(call, () -> {
+            File part = null;
+            try {
+                File downloadDir = AppWorkspaceStorage.getDownloadInboxDir();
+                if (downloadDir == null) {
+                    throw new IllegalStateException("Pasta EstudoBiblico/Download indisponível neste aparelho.");
+                }
+                if (!downloadDir.exists() && !downloadDir.mkdirs()) {
+                    throw new IllegalStateException("Não consegui criar a pasta EstudoBiblico/Download.");
+                }
+                File dest = new File(downloadDir, fileName);
+                if (dest.isFile() && expectedSize > 0 && dest.length() == expectedSize
+                        && (expectedMd5.isEmpty() || expectedMd5.equalsIgnoreCase(md5File(dest)))) {
+                    JSObject out = new JSObject();
+                    out.put("ok", true);
+                    out.put("alreadyThere", true);
+                    out.put("path", dest.getAbsolutePath());
+                    out.put("sizeBytes", dest.length());
+                    call.resolve(out);
+                    return;
+                }
+                part = new File(downloadDir, fileName + ".part");
+                String token = ensureValidAccessToken();
+                downloadDriveFileToFileWithProgress(token, fileId, part, fileName, expectedSize);
+                if (expectedSize > 0 && part.length() != expectedSize) {
+                    throw new IllegalStateException(
+                        "O download de " + fileName + " veio incompleto e foi descartado; o módulo antigo continua como estava.");
+                }
+                if (!expectedMd5.isEmpty() && !expectedMd5.equalsIgnoreCase(md5File(part))) {
+                    throw new IllegalStateException(
+                        "A conferência de " + fileName + " não bateu e o download foi descartado; o módulo antigo continua como estava.");
+                }
+                if (dest.exists() && !dest.delete()) {
+                    throw new IllegalStateException("Não consegui substituir " + fileName + " em EstudoBiblico/Download.");
+                }
+                if (!part.renameTo(dest)) {
+                    copyFile(part, dest);
+                    //noinspection ResultOfMethodCallIgnored
+                    part.delete();
+                }
+                part = null;
+                JSObject out = new JSObject();
+                out.put("ok", true);
+                out.put("alreadyThere", false);
+                out.put("path", dest.getAbsolutePath());
+                out.put("sizeBytes", dest.length());
+                call.resolve(out);
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage()
+                    : "Falha ao baixar módulo do Google Drive.");
+            } finally {
+                if (part != null && part.exists()) {
+                    // Temporário incompleto não vira módulo nem fica na pasta.
+                    //noinspection ResultOfMethodCallIgnored
+                    part.delete();
+                }
+            }
+        });
+    }
+
+    private void downloadDriveFileToFileWithProgress(
+            String token, String fileId, File dest, String fileName, long totalBytes) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(
+            DRIVE_FILES_API + "/" + fileId + "?alt=media").openConnection();
+        conn.setRequestMethod("GET");
+        conn.setRequestProperty("Authorization", "Bearer " + token);
+        conn.setConnectTimeout(30_000);
+        conn.setReadTimeout(300_000);
+        int code = conn.getResponseCode();
+        if (code == 401) {
+            conn.disconnect();
+            String fresh = ensureValidAccessToken(true);
+            downloadDriveFileToFileWithProgress(fresh, fileId, dest, fileName, totalBytes);
+            return;
+        }
+        if (code < 200 || code >= 300) {
+            throw new IllegalStateException("Erro HTTP " + code + " ao baixar " + fileName + " do Google Drive.");
+        }
+        long done = 0L;
+        long lastEmit = 0L;
+        try (InputStream is = conn.getInputStream(); OutputStream os = new FileOutputStream(dest)) {
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = is.read(buf)) > 0) {
+                os.write(buf, 0, n);
+                done += n;
+                long now = System.currentTimeMillis();
+                if (now - lastEmit >= 400L) {
+                    lastEmit = now;
+                    JSObject ev = new JSObject();
+                    ev.put("fileName", fileName);
+                    ev.put("doneBytes", done);
+                    ev.put("totalBytes", totalBytes);
+                    ev.put("percent", totalBytes > 0
+                        ? (int) Math.min(100L, done * 100L / totalBytes) : 0);
+                    notifyListeners("driveModuleDownloadProgress", ev);
+                }
+            }
+            os.flush();
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private static String md5File(File f) throws Exception {
+        MessageDigest md = MessageDigest.getInstance("MD5");
+        try (InputStream in = new FileInputStream(f)) {
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
+        }
+        return toHex(md.digest());
+    }
 
     @PluginMethod
     public void getAppFoldersBackupPreview(PluginCall call) {
@@ -1002,6 +1240,10 @@ public class GoogleDriveBackupPlugin extends Plugin {
         String rotatedRefresh = resp.optString("refresh_token", "");
         if (!rotatedRefresh.isEmpty()) {
             editor.putString("refresh_token", rotatedRefresh);
+        }
+        String refreshedScope = resp.optString("scope", "");
+        if (!refreshedScope.isEmpty()) {
+            editor.putString("granted_scope", refreshedScope);
         }
         editor.apply();
         return nextAccess;
