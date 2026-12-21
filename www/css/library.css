@@ -1764,6 +1764,11 @@
   box-sizing: border-box;
   flex-shrink: 0;
   max-width: none;
+  aspect-ratio: var(--lib-pdf-slot-ratio, 707 / 1000);
+  /* Páginas longe da tela não são pintadas nem medidas pelo WebView;
+     a altura continua garantida pela proporção acima. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 1100px;
 }
 
 .lib-pdf-slot-ph {

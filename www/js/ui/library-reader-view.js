@@ -76,7 +76,7 @@ const ICON_TTS_SVG =
   '<path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>' +
   '<path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>';
 
-const MAX_CONT_PDF_RADIUS = 18;
+const MAX_CONT_PDF_RADIUS = 6;
 // Curtos de propósito: a camada de caixas é o que permite selecionar, e
 // cada ms de espera é toque longo sem resposta em página recém-virada. O
 // controlador de seleção ainda enfileira o toque até as caixas chegarem.
@@ -186,6 +186,7 @@ export function mountLibraryReader({
   let pdfDirection = 1; // +1 avançando, -1 voltando
   let pdfPageAspectRatio = 0.707;
   let pdfContObserver = null;
+  let pdfContSlotEls = [];
   const pdfContLoadedPages = new Set();
   const pdfContLoadingPages = new Set();
   const contTextTimers = new Map();
@@ -1003,6 +1004,21 @@ export function mountLibraryReader({
   // RENDERIZAÇÃO PDF — MODO CONTÍNUO VERTICAL (ROLAR PARA BAIXO)
   // ==========================================================================
 
+  function notePdfPageAspectRatio(width, height) {
+    const w = Number(width) || 0;
+    const h = Number(height) || 0;
+    if (w <= 0 || h <= 0) return;
+    const next = Math.max(0.42, Math.min(2.2, w / h));
+    if (Math.abs(next - pdfPageAspectRatio) < 0.002) return;
+    pdfPageAspectRatio = next;
+    // Uma variável no contêiner corrige a altura de TODOS os espaços ainda
+    // não carregados de uma vez. Antes só a página que acabava de carregar
+    // mudava de altura, empurrando o conteúdo e fazendo a rolagem engasgar
+    // a cada página nova num livro de 1.285 páginas.
+    const wrap = stageEl && stageEl.querySelector('#lib-pdf-cont-wrap');
+    if (wrap) wrap.style.setProperty('--lib-pdf-slot-ratio', `${(next * 1000).toFixed(0)} / 1000`);
+  }
+
   function pruneFarPdfContinuousSlots(centerIdx) {
     if (!stageEl) return;
     for (const loadedIdx of Array.from(pdfContLoadedPages)) {
@@ -1070,10 +1086,9 @@ export function mountLibraryReader({
       if (cached && resolvePageImageUrl(cached)) {
         const cachedUrl = resolvePageImageUrl(cached);
         if (Number(cached.width) > 0 && Number(cached.height) > 0) {
-          pdfPageAspectRatio = Math.max(0.42, Math.min(2.2, Number(cached.width) / Number(cached.height)));
+          notePdfPageAspectRatio(cached.width, cached.height);
           slot.style.aspectRatio = `${Number(cached.width)} / ${Number(cached.height)}`;
         }
-        await decodeImageUrlOffscreen(cachedUrl);
         if (destroyed || seq !== loadSeq || !slot.isConnected) return;
         const frameEl = mountContinuousSlotFrame(slot, pageIdx, cachedUrl, effMode);
         pdfContLoadedPages.add(pageIdx);
@@ -1083,7 +1098,7 @@ export function mountLibraryReader({
 
       // 2 estágios para o slot visível / prioritário no modo contínuo
       const previewW = computePdfPreviewWidth(renderW);
-      const useTwoStage = isPriority && renderW > previewW + 140;
+      const useTwoStage = isPriority && Math.abs(pageIdx - pdfPageIndex) === 0 && renderW > previewW + 140;
       const dist = Math.abs(pageIdx - pdfPageIndex);
       const fullPriority = isPriority ? 1 : Math.min(9, 2 + dist);
 
@@ -1111,10 +1126,9 @@ export function mountLibraryReader({
         const pUrl = resolvePageImageUrl(pRes);
         if (pRes && pRes.ok && !pRes.cancelled && pUrl) {
           if (Number(pRes.width) > 0 && Number(pRes.height) > 0) {
-            pdfPageAspectRatio = Math.max(0.42, Math.min(2.2, Number(pRes.width) / Number(pRes.height)));
+            notePdfPageAspectRatio(pRes.width, pRes.height);
             slot.style.aspectRatio = `${Number(pRes.width)} / ${Number(pRes.height)}`;
           }
-          await decodeImageUrlOffscreen(pUrl);
           if (destroyed || seq !== loadSeq || !slot.isConnected) return;
           frameEl = mountContinuousSlotFrame(slot, pageIdx, pUrl, effMode);
         }
@@ -1128,11 +1142,10 @@ export function mountLibraryReader({
       if (!fullUrl) return;
 
       if (Number(res.width) > 0 && Number(res.height) > 0) {
-        pdfPageAspectRatio = Math.max(0.42, Math.min(2.2, Number(res.width) / Number(res.height)));
+        notePdfPageAspectRatio(res.width, res.height);
         slot.style.aspectRatio = `${Number(res.width)} / ${Number(res.height)}`;
       }
 
-      await decodeImageUrlOffscreen(fullUrl);
       if (destroyed || seq !== loadSeq || !slot.isConnected) return;
 
       if (frameEl && frameEl.isConnected) {
@@ -1167,12 +1180,13 @@ export function mountLibraryReader({
     const slotsHtml = [];
     for (let i = 0; i < total; i++) {
       slotsHtml.push(
-        `<div class="lib-pdf-cont-slot" data-page-idx="${i}" style="width:${widthPct}%;aspect-ratio:${ratioCss};">` +
+        `<div class="lib-pdf-cont-slot" data-page-idx="${i}" style="width:${widthPct}%;">` +
         `<span class="lib-pdf-slot-ph">Página ${i + 1}</span></div>`
       );
     }
 
-    stageEl.innerHTML = `<div class="lib-pdf-stage lib-pdf-stage--continuous" id="lib-pdf-cont-wrap">${slotsHtml.join('')}</div>`;
+    stageEl.innerHTML = `<div class="lib-pdf-stage lib-pdf-stage--continuous" id="lib-pdf-cont-wrap" style="--lib-pdf-slot-ratio:${ratioCss};">${slotsHtml.join('')}</div>`;
+    pdfContSlotEls = Array.from(stageEl.querySelectorAll('.lib-pdf-cont-slot'));
     syncNavControls();
 
     pdfContObserver = new IntersectionObserver((entries) => {
@@ -1186,10 +1200,10 @@ export function mountLibraryReader({
       }
     }, {
       root: stageEl,
-      rootMargin: '1250px 0px'
+      rootMargin: '1900px 0px'
     });
 
-    stageEl.querySelectorAll('.lib-pdf-cont-slot').forEach((el) => {
+    pdfContSlotEls.forEach((el) => {
       pdfContObserver.observe(el);
     });
 
@@ -1602,18 +1616,27 @@ export function mountLibraryReader({
     const anchorY = stageRect.top + (stageRect.height * 0.3);
 
     if (isPdf && prefs.pdfScrollMode === 'continuous') {
-      const slots = stageEl.querySelectorAll('.lib-pdf-cont-slot');
+      // Busca binária nos espaços já guardados: antes cada quadro da
+      // rolagem fazia querySelectorAll dos 1.285 espaços e media a posição
+      // de todas as páginas anteriores, forçando layout no meio do gesto.
+      const slots = pdfContSlotEls.length
+        ? pdfContSlotEls
+        : Array.from(stageEl.querySelectorAll('.lib-pdf-cont-slot'));
       let bestIdx = pdfPageIndex;
-      let bestDist = Infinity;
-      for (let i = 0; i < slots.length; i++) {
-        const r = slots[i].getBoundingClientRect();
-        if (r.bottom < stageRect.top - 40) continue;
-        if (r.top > stageRect.bottom + 40) break;
-        const center = (r.top + r.bottom) * 0.5;
-        const dist = Math.abs(center - anchorY);
-        if (dist < bestDist) {
-          bestDist = dist;
-          bestIdx = Number(slots[i].getAttribute('data-page-idx'));
+      let lo = 0;
+      let hi = slots.length - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        const r = slots[mid].getBoundingClientRect();
+        if (r.bottom < anchorY) {
+          bestIdx = Number(slots[mid].getAttribute('data-page-idx'));
+          lo = mid + 1;
+        } else if (r.top > anchorY) {
+          if (mid === 0) bestIdx = 0;
+          hi = mid - 1;
+        } else {
+          bestIdx = Number(slots[mid].getAttribute('data-page-idx'));
+          break;
         }
       }
       if (Number.isFinite(bestIdx) && bestIdx !== pdfPageIndex) {
@@ -1621,6 +1644,9 @@ export function mountLibraryReader({
         pdfPageIndex = bestIdx;
         syncNavControls();
         pruneFarPdfContinuousSlots(bestIdx);
+        // Começa já a próxima página no sentido da rolagem, para ela estar
+        // pronta quando entrar na tela em vez de só começar no observador.
+        loadPdfContinuousSlot(bestIdx + pdfDirection, loadSeq, { isPriority: false });
         schedulePersistProgress();
       }
       return;
