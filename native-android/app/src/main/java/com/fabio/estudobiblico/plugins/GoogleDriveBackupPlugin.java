@@ -212,6 +212,26 @@ public class GoogleDriveBackupPlugin extends Plugin {
         call.resolve(out);
     }
 
+    // Mostrar/copiar o Client ID salvo inteiro (Fabio, 22/12/2026 às
+    // 00:05, captura do tablet): o status só traz a máscara
+    // (clientIdHint) e o campo dizia "Deixe vazio para reutilizar o
+    // Client ID salvo" — sem caminho para pegar o valor inteiro e
+    // colar no celular para conectar o Drive lá. Este método devolve
+    // SOMENTE o Client ID, a pedido explícito do toque em
+    // Mostrar/Copiar nas Configurações; o Client Secret nunca sai
+    // daqui (nem mascarado, nem junto).
+    @PluginMethod
+    public void getSavedClientId(PluginCall call) {
+        String clientId = prefs().getString("client_id", "").trim();
+        if (clientId.isEmpty()) {
+            call.reject("Não há Client ID salvo neste aparelho. Informe o Client ID OAuth 2.0 no formulário e conecte o Google Drive.");
+            return;
+        }
+        JSObject out = new JSObject();
+        out.put("clientId", clientId);
+        call.resolve(out);
+    }
+
     @PluginMethod
     public void disconnectDrive(PluginCall call) {
         prefs().edit()

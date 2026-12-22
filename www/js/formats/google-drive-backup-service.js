@@ -749,6 +749,24 @@ export async function getGoogleDriveStatus() {
   return p.getDriveStatus();
 }
 
+// Client ID salvo inteiro, só a pedido explícito (Mostrar/Copiar em
+// Configurações → Dados & Offline → Backup): o status traz apenas a
+// máscara, e sem isto o Fabio não tinha como pegar o valor do tablet
+// para colar no celular (22/12/2026). O Client Secret nunca é
+// devolvido por este caminho.
+export async function getSavedGoogleDriveClientId() {
+  const p = requirePlugin();
+  if (typeof p.getSavedClientId !== 'function') {
+    throw new Error('Atualize o aplicativo para mostrar ou copiar o Client ID salvo.');
+  }
+  const res = await p.getSavedClientId();
+  const clientId = String((res && res.clientId) || '').trim();
+  if (!clientId) {
+    throw new Error('Não há Client ID salvo neste aparelho.');
+  }
+  return clientId;
+}
+
 export async function getAppFoldersBackupPreview() {
   const p = requirePlugin();
   if (typeof p.getAppFoldersBackupPreview !== 'function') {

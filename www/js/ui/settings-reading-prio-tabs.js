@@ -26,8 +26,10 @@ import {
   getOfflinePackagesStatus,
   clearAllOfflineGeoData
 } from '../formats/geo-layers-service.js';
+import { nativeBridge } from '../bridge/native-bridge.js';
 import {
   getGoogleDriveStatus,
+  getSavedGoogleDriveClientId,
   connectGoogleDrive,
   disconnectGoogleDrive,
   runGoogleDriveBackup,
@@ -119,6 +121,11 @@ export function createReadingPrioDataTabs({
     } catch (err) { /* idem */ }
   }
   let showDriveCreds = false;
+  // Client ID salvo inteiro, só em memória e só depois do toque em
+  // Mostrar (Fabio, 22/12/2026): o status traz só a máscara e ele
+  // precisa do valor inteiro para colar no celular. Nunca vai para
+  // armazenamento, log ou backup; o Client Secret não é mostrado.
+  let savedClientIdShown = '';
   let appFoldersPreview = null;
   let appFoldersPreviewLoaded = false;
   // Opção A (Fabio, 18/12/2026): Dados & Offline agrupado recolhível,
@@ -517,6 +524,33 @@ export function createReadingPrioDataTabs({
           ${dataDotsBtn('cfg-backup-menu', 'Mais opções de backup')}
         </div>
 
+        ${driveStatus.clientIdSaved ? `
+        <div class="browser-path" style="margin:0 0 9px;">
+          <div><strong>Client ID salvo:</strong> ${escapeHtml(driveStatus.clientIdHint)}</div>
+          <p class="row-sub" style="margin:4px 0 8px;">
+            Para conectar o Google Drive no outro aparelho, mostre ou copie o Client ID inteiro e cole lá, no campo Client ID OAuth 2.0. O Client Secret não é mostrado nem copiado.
+          </p>
+          <div class="browser-actions" style="margin:0;flex-wrap:wrap;gap:8px;">
+            <button type="button" class="secondary-btn" id="cfg-gd-toggle-saved-client-id" style="min-height:44px;" ${driveBusy ? 'disabled' : ''}>
+              ${savedClientIdShown ? 'Ocultar Client ID salvo' : 'Mostrar Client ID salvo'}
+            </button>
+            <button type="button" class="secondary-btn" id="cfg-gd-copy-saved-client-id" style="min-height:44px;" ${driveBusy ? 'disabled' : ''}>
+              Copiar Client ID salvo
+            </button>
+          </div>
+          ${savedClientIdShown ? `
+          <input
+            type="text"
+            class="map-select"
+            id="cfg-gd-saved-client-id"
+            value="${escapeHtml(savedClientIdShown)}"
+            readonly
+            autocomplete="off"
+            aria-label="Client ID salvo inteiro"
+            style="width:100%;box-sizing:border-box;margin-top:8px;"
+          />` : ''}
+        </div>` : ''}
+
         <div style="border-top:1px solid var(--border);margin:12px 0 0;padding-top:12px;">
           <div class="row-title">Configurações entre aparelhos</div>
           <p class="row-sub" style="margin:5px 0 8px;">
@@ -572,6 +606,7 @@ export function createReadingPrioDataTabs({
                 placeholder="${driveStatus.clientIdSaved ? 'Deixe vazio para reutilizar o Client ID salvo' : 'xxxxxxxxxxxx.apps.googleusercontent.com'}"
                 autocomplete="off"
               />
+              ${driveStatus.clientIdSaved ? '<span class="row-sub">O Client ID salvo inteiro pode ser mostrado ou copiado no bloco “Client ID salvo”, nesta mesma seção de Backup.</span>' : ''}
             </label>
             <label style="display:flex;flex-direction:column;gap:4px;">
               <span class="section-label" style="margin:0;">Client Secret (opcional se o Google exigir no seu projeto)</span>
@@ -715,6 +750,9 @@ export function createReadingPrioDataTabs({
       }
       driveBusy = true;
       driveError = '';
+      // Conectar pode trocar o Client ID salvo: o inteiro mostrado
+      // antes não pode continuar na tela como se fosse o atual.
+      savedClientIdShown = '';
       driveBusyLabel = 'Abrindo navegador para autorizar sua conta Google...';
       renderDataTab();
       try {
@@ -740,6 +778,67 @@ export function createReadingPrioDataTabs({
       const clientId = (modal.body.querySelector('#cfg-gd-client-id')?.value || '').trim();
       const clientSecret = (modal.body.querySelector('#cfg-gd-client-secret')?.value || '').trim();
       handleDriveConnect({ clientId, clientSecret });
+    });
+
+    // Mostrar/copiar o Client ID salvo inteiro (Fabio, 22/12/2026):
+    // a máscara do status não basta para colar no outro aparelho.
+    // Só o Client ID sai do nativo, a pedido do toque; o Client
+    // Secret nunca é mostrado, copiado nem registrado.
+    const copySavedClientIdText = async (text) => {
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+      } catch (err) { /* tenta o caminho nativo abaixo */ }
+      try {
+        if (typeof nativeBridge.writeClipboard === 'function') {
+          const res = await nativeBridge.writeClipboard(text);
+          return Boolean(res && (res.ok === undefined || res.ok));
+        }
+      } catch (err) { /* sem área de transferência: mostra para copiar na mão */ }
+      return false;
+    };
+
+    modal.body.querySelector('#cfg-gd-toggle-saved-client-id')?.addEventListener('click', async () => {
+      if (savedClientIdShown) {
+        savedClientIdShown = '';
+        renderDataTab();
+        return;
+      }
+      try {
+        savedClientIdShown = await getSavedGoogleDriveClientId();
+      } catch (err) {
+        eventBus.emit(EVENTS.TOAST, userErrorMessage(err, 'Não foi possível mostrar o Client ID salvo.'));
+        return;
+      }
+      if (isModalOpen() && isTabActive('data')) renderDataTab();
+    });
+
+    modal.body.querySelector('#cfg-gd-copy-saved-client-id')?.addEventListener('click', async () => {
+      let clientId = savedClientIdShown;
+      try {
+        if (!clientId) clientId = await getSavedGoogleDriveClientId();
+      } catch (err) {
+        eventBus.emit(EVENTS.TOAST, userErrorMessage(err, 'Não foi possível copiar o Client ID salvo.'));
+        return;
+      }
+      if (await copySavedClientIdText(clientId)) {
+        eventBus.emit(EVENTS.TOAST, 'Client ID salvo copiado inteiro. Cole no outro aparelho, no campo Client ID OAuth 2.0.');
+        return;
+      }
+      // Sem área de transferência: mostra inteiro e seleciona, para
+      // copiar com toque longo — nunca finge que copiou.
+      savedClientIdShown = clientId;
+      if (isModalOpen() && isTabActive('data')) {
+        renderDataTab();
+        const shownInput = modal.body.querySelector('#cfg-gd-saved-client-id');
+        if (shownInput) {
+          shownInput.focus();
+          shownInput.select();
+        }
+      }
+      eventBus.emit(EVENTS.TOAST, 'Não foi possível copiar automaticamente. O Client ID salvo está mostrado inteiro: toque longo nele para copiar.');
     });
 
     modal.body.querySelector('#cfg-gd-authorize-read')?.addEventListener('click', () => {
