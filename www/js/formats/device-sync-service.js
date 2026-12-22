@@ -127,8 +127,14 @@ export async function syncDeviceDataNow({ manual = false } = {}) {
     writeKey(KEY_LAST_ERROR, '');
     return { ok: true, syncedAt: at, merged };
   } catch (err) {
-    writeKey(KEY_LAST_ERROR, (err && err.message) ? err.message : 'Falha ao sincronizar.');
-    if (manual) throw err;
+    // Erro cru de rede em inglês nunca fica na tela (captura do Fabio
+    // em 21/12/2026: "Software caused connection abort").
+    const rawMsg = (err && err.message) ? err.message : 'Falha ao sincronizar.';
+    const msg = /connection abort|connection reset|broken pipe|timed out|failed to fetch/i.test(rawMsg)
+      ? 'A conexão com o Google Drive caiu no meio do caminho (rede instável). Nada foi apagado; a próxima sincronização tenta de novo.'
+      : rawMsg;
+    writeKey(KEY_LAST_ERROR, msg);
+    if (manual) throw new Error(msg);
     return { ok: false, error: err };
   } finally {
     syncing = false;

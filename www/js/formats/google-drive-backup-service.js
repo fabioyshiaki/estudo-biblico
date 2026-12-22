@@ -929,4 +929,75 @@ export async function uploadDeviceSyncJson(syncJson) {
   return p.uploadSyncJson({ syncJson: String(syncJson || '') });
 }
 
+// ============================================================================
+// CONFIGURAÇÕES ENTRE APARELHOS (Fabio, 21/12/2026 às 21:48)
+// Enviar/receber TODAS as configurações sem baixar Biblioteca nem os
+// arquivos das pastas: arquivo leve dedicado
+// EstudoBiblicoDigital/Sincronizacao/configuracoes.json. No tablet,
+// "Enviar configurações agora"; no celular, "Receber configurações
+// neste aparelho" aplica tudo (sem chaves de API, que nunca viajam, e
+// sem apagar as chaves já cadastradas no aparelho que recebe).
+// ============================================================================
+
+function deviceLabelForSettings() {
+  try {
+    return document.documentElement.dataset.gbDevice === 'celular' ? 'celular' : 'tablet';
+  } catch (err) {
+    return 'aparelho';
+  }
+}
+
+export async function sendSettingsToDrive() {
+  const p = requirePlugin();
+  if (typeof p.uploadSettingsJson !== 'function') {
+    throw new Error('Atualize o aplicativo para enviar as configurações ao outro aparelho.');
+  }
+  const payload = await collectSafePreferencesAndExegesisPayload({
+    includePrefs: true,
+    includeExegesis: false
+  });
+  const envelope = {
+    schema: 'go_bible_settings_transfer_v1',
+    sentAt: Date.now(),
+    fromDevice: deviceLabelForSettings(),
+    payload
+  };
+  const res = await p.uploadSettingsJson({ settingsJson: JSON.stringify(envelope) });
+  return {
+    ok: true,
+    settingsCount: payload.settingsCount || 0,
+    sentAt: Number(res && res.syncedAt) || envelope.sentAt,
+    bytes: Number(res && res.bytes) || 0
+  };
+}
+
+export async function receiveSettingsFromDrive() {
+  const p = requirePlugin();
+  if (typeof p.downloadSettingsJson !== 'function') {
+    throw new Error('Atualize o aplicativo para receber as configurações do outro aparelho.');
+  }
+  const res = await p.downloadSettingsJson();
+  if (!res || !res.exists || !res.settingsJson) {
+    throw new Error('Ainda não há configurações enviadas no Google Drive. No tablet, toque em "Enviar configurações agora" e depois receba aqui.');
+  }
+  let parsed = null;
+  try { parsed = JSON.parse(res.settingsJson); } catch (err) { parsed = null; }
+  const payload = parsed && parsed.payload && typeof parsed.payload === 'object'
+    ? parsed.payload
+    : parsed;
+  if (!payload || typeof payload !== 'object') {
+    throw new Error('O arquivo de configurações no Google Drive está ilegível. Envie de novo pelo outro aparelho.');
+  }
+  const out = await restoreSafePreferencesAndExegesisPayload(JSON.stringify(payload), {
+    restorePrefs: true,
+    restoreExegesis: false
+  });
+  return {
+    ok: true,
+    settingsCount: out.prefsCount || 0,
+    sentAt: Number(parsed && parsed.sentAt) || 0,
+    fromDevice: String((parsed && parsed.fromDevice) || '')
+  };
+}
+
 // FIM google-drive-backup-service.js

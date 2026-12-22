@@ -32,6 +32,8 @@ import {
   disconnectGoogleDrive,
   runGoogleDriveBackup,
   runGoogleDriveRestore,
+  sendSettingsToDrive,
+  receiveSettingsFromDrive,
   getAppFoldersBackupPreview
 } from '../formats/google-drive-backup-service.js';
 import { openLocalBackupDialog } from './library-dialogs.js';
@@ -465,7 +467,7 @@ export function createReadingPrioDataTabs({
         </div>
 
         <p class="row-sub" style="margin:5px 0 8px;">
-          Salva incrementalmente (envia só o que mudou) na pasta <strong>EstudoBiblicoDigital/</strong> usando <code>drive.file</code> para o backup e leitura (<code>drive.readonly</code>) só para enxergar a pasta Módulos criados: Biblioteca v6 (.eblib), Cadernos, Traduções PT-BR, Preferências e <strong>os arquivos de EstudoBiblico/ e Documents/EstudoBiblico/</strong> (módulos, bancos, backups e dados salvos), com manifesto e conferência de cada arquivo. Ficam fora a biblioteca do cartão (ex.: gospel/), a pasta mysword/, <strong>os arquivos convertidos</strong> (pastas Exportacoes/ e PDFs_Separados/ e PDFs corrigidos gerados) e <strong>chaves de API, que nunca são enviadas</strong>.
+          Salva incrementalmente (envia só o que mudou) na pasta <strong>EstudoBiblicoDigital/</strong> usando <code>drive.file</code> para o backup e leitura (<code>drive.readonly</code>) só para enxergar a pasta Módulos criados: Biblioteca v6 (.eblib), Cadernos, Traduções PT-BR, <strong>todas as configurações do aplicativo</strong> e <strong>os arquivos de EstudoBiblico/ e Documents/EstudoBiblico/</strong> (módulos, bancos, backups e dados salvos), com manifesto e conferência de cada arquivo. Ficam fora a biblioteca do cartão (ex.: gospel/), a pasta mysword/, <strong>os arquivos convertidos</strong> (pastas Exportacoes/ e PDFs_Separados/ e PDFs corrigidos gerados) e <strong>chaves de API, que nunca são enviadas</strong>.
         </p>
         <div class="browser-path" style="margin:0 0 9px;">
           <strong>Pastas do aplicativo:</strong> ${escapeHtml(appFoldersPreviewText())}
@@ -513,6 +515,22 @@ export function createReadingPrioDataTabs({
               Fazer Backup Agora
             </button>` : ''}
           ${dataDotsBtn('cfg-backup-menu', 'Mais opções de backup')}
+        </div>
+
+        <div style="border-top:1px solid var(--border);margin:12px 0 0;padding-top:12px;">
+          <div class="row-title">Configurações entre aparelhos</div>
+          <p class="row-sub" style="margin:5px 0 8px;">
+            Envia <strong>todas as configurações</strong> deste aparelho (tema, fontes, Mapas, caneta e conjuntos de cores, busca, Estúdio Visual, Harpa, voz, prioridades e o restante) para o outro aparelho receber e aplicar, sem baixar a Biblioteca nem os arquivos das pastas. <strong>Chaves de API nunca são enviadas</strong> e as já cadastradas no aparelho que recebe não são apagadas; módulos das pastas mysword continuam independentes em cada aparelho. No tablet, toque em enviar; no celular, toque em receber.
+          </p>
+          <div class="browser-actions" style="margin:0;flex-wrap:wrap;gap:8px;">
+            <button type="button" class="primary-btn" id="cfg-settings-send" ${driveBusy || !connected ? 'disabled' : ''}>
+              Enviar configurações agora
+            </button>
+            <button type="button" class="primary-btn" id="cfg-settings-receive" ${driveBusy || !connected ? 'disabled' : ''}>
+              Receber configurações neste aparelho
+            </button>
+          </div>
+          ${connected ? '' : '<p class="row-sub" style="margin:8px 0 0;">Conecte o Google Drive neste aparelho (botão Conectar Google Drive logo abaixo) para enviar ou receber configurações.</p>'}
         </div>
 
         ${(() => {
@@ -790,6 +808,50 @@ export function createReadingPrioDataTabs({
         eventBus.emit(EVENTS.TOAST, 'Notas, Editor e marcações sincronizados entre os aparelhos.');
       } catch (err) {
         await noteDriveError(err, 'Erro ao sincronizar notas, Editor e marcações.');
+      } finally {
+        driveBusy = false;
+        driveBusyLabel = '';
+        if (isModalOpen() && isTabActive('data')) renderDataTab();
+      }
+    });
+
+    modal.body.querySelector('#cfg-settings-send')?.addEventListener('click', async () => {
+      if (driveBusy) return;
+      driveBusy = true;
+      driveBusyLabel = 'Enviando todas as configurações para o Google Drive...';
+      driveError = '';
+      if (isModalOpen() && isTabActive('data')) renderDataTab();
+      try {
+        const res = await sendSettingsToDrive();
+        eventBus.emit(EVENTS.TOAST,
+          `Configurações enviadas: ${Number(res.settingsCount || 0).toLocaleString('pt-BR')} item(ns). No celular, toque em "Receber configurações neste aparelho".`);
+      } catch (err) {
+        await noteDriveError(err, 'Erro ao enviar as configurações.');
+      } finally {
+        driveBusy = false;
+        driveBusyLabel = '';
+        if (isModalOpen() && isTabActive('data')) renderDataTab();
+      }
+    });
+
+    modal.body.querySelector('#cfg-settings-receive')?.addEventListener('click', async () => {
+      if (driveBusy) return;
+      if (!window.confirm('Receber as configurações enviadas pelo outro aparelho e aplicar neste? Tema, fontes e as demais configurações passam a ser as enviadas. Chaves de API já cadastradas aqui não são apagadas e nenhum módulo é alterado.')) return;
+      driveBusy = true;
+      driveBusyLabel = 'Baixando e aplicando as configurações...';
+      driveError = '';
+      if (isModalOpen() && isTabActive('data')) renderDataTab();
+      try {
+        const res = await receiveSettingsFromDrive();
+        const origem = res.fromDevice ? ` do ${res.fromDevice}` : '';
+        const quando = res.sentAt ? ` enviadas em ${formatDateBr(res.sentAt)}` : '';
+        eventBus.emit(EVENTS.TOAST,
+          `Configurações${origem}${quando} aplicadas: ${Number(res.settingsCount || 0).toLocaleString('pt-BR')} item(ns).`);
+        if (window.confirm('Configurações aplicadas! Deseja recarregar o aplicativo agora para valer em todas as telas?')) {
+          window.location.reload();
+        }
+      } catch (err) {
+        await noteDriveError(err, 'Erro ao receber as configurações.');
       } finally {
         driveBusy = false;
         driveBusyLabel = '';

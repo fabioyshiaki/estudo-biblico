@@ -20,6 +20,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -44,6 +45,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -97,6 +99,10 @@ public class GoogleDriveBackupPlugin extends Plugin {
     private static final String FILE_TRANSLATIONS = "traducoes_ptbr.json";
     private static final String FILE_PREFS = "preferencias_app.json";
     private static final String FILE_SYNC = "notas-editor-marcacoes.json";
+    // Configurações entre aparelhos (Fabio, 21/12/2026): arquivo leve
+    // só com todas as configurações, para o celular receber e aplicar
+    // sem baixar Biblioteca nem os arquivos das pastas (5,31 GB).
+    private static final String FILE_SETTINGS = "configuracoes.json";
 
     private ExecutorService ioExecutor;
 
@@ -131,6 +137,49 @@ public class GoogleDriveBackupPlugin extends Plugin {
                 call.reject(msg != null && !msg.trim().isEmpty() ? msg : "Erro na comunicação com o Google Drive.");
             }
         });
+    }
+
+    // Conexão abortada no meio ("Software caused connection abort",
+    // captura do Fabio em 21/12/2026 às 21:48 na sincronização): rede
+    // móvel/Wi-Fi derruba o socket e a rodada inteira morria com o erro
+    // cru em inglês. Operação idempotente do Drive (consultar, baixar,
+    // sobrescrever o mesmo arquivo, pedir token) tenta de novo com
+    // espera crescente; erro definitivo (autorização, HTTP 4xx) não
+    // repete. Vale para sincronização, configurações e backup.
+    private static boolean isTransientNetworkError(Throwable t) {
+        for (Throwable cur = t; cur != null; cur = cur.getCause()) {
+            if (cur instanceof IOException) return true;
+            String msg = cur.getMessage() == null ? "" : cur.getMessage();
+            if (msg.contains("connection abort") || msg.contains("Connection reset")
+                    || msg.contains("Broken pipe") || msg.contains("timed out")) return true;
+            if (msg.startsWith("Google Drive HTTP 429") || msg.startsWith("Google Drive HTTP 5")) return true;
+        }
+        return false;
+    }
+
+    private static <T> T withNetworkRetry(Callable<T> task) throws Exception {
+        Exception last = null;
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            try {
+                return task.call();
+            } catch (Exception e) {
+                last = e;
+                if (attempt == 3 || !isTransientNetworkError(e)) throw e;
+                try { Thread.sleep(1200L * attempt); }
+                catch (InterruptedException ie) { Thread.currentThread().interrupt(); throw e; }
+            }
+        }
+        throw last;
+    }
+
+    // Mensagem em pt-BR para a tela: erro cru de rede nunca aparece.
+    private static String friendlyDriveError(Exception e, String fallback) {
+        if (isTransientNetworkError(e)) {
+            return "A conexão com o Google Drive caiu no meio do caminho (rede instável). "
+                + "Nada foi apagado; tente de novo com internet estável.";
+        }
+        String msg = e.getMessage();
+        return msg != null && !msg.trim().isEmpty() ? msg : fallback;
     }
 
     // =========================================================================
@@ -790,49 +839,77 @@ public class GoogleDriveBackupPlugin extends Plugin {
 
     @PluginMethod
     public void downloadSyncJson(PluginCall call) {
+        downloadNamedJson(call, FILE_SYNC, "syncJson",
+            "Falha ao baixar a sincronização do Google Drive.");
+    }
+
+    @PluginMethod
+    public void downloadSettingsJson(PluginCall call) {
+        downloadNamedJson(call, FILE_SETTINGS, "settingsJson",
+            "Falha ao baixar as configurações do Google Drive.");
+    }
+
+    private void downloadNamedJson(PluginCall call, String fileName, String outKey, String fallback) {
         runAsync(call, () -> {
             try {
-                String token = ensureValidAccessToken();
-                String rootId = findFolderId(token, ROOT_FOLDER_NAME, null);
-                String syncFolderId = rootId == null ? null : findFolderId(token, SUB_SYNC, rootId);
-                String fileId = syncFolderId == null ? null : findFileIdByName(token, FILE_SYNC, syncFolderId);
+                String json = withNetworkRetry(() -> {
+                    String token = ensureValidAccessToken();
+                    String rootId = findFolderId(token, ROOT_FOLDER_NAME, null);
+                    String syncFolderId = rootId == null ? null : findFolderId(token, SUB_SYNC, rootId);
+                    String fileId = syncFolderId == null ? null : findFileIdByName(token, fileName, syncFolderId);
+                    return fileId == null ? null
+                        : new String(downloadDriveFileBytes(token, fileId), StandardCharsets.UTF_8);
+                });
                 JSObject out = new JSObject();
                 out.put("ok", true);
-                out.put("exists", fileId != null);
-                out.put("syncJson", fileId == null ? "" :
-                    new String(downloadDriveFileBytes(token, fileId), StandardCharsets.UTF_8));
+                out.put("exists", json != null);
+                out.put(outKey, json == null ? "" : json);
                 call.resolve(out);
             } catch (Exception e) {
-                call.reject(e.getMessage() != null ? e.getMessage()
-                    : "Falha ao baixar a sincronização do Google Drive.");
+                call.reject(friendlyDriveError(e, fallback));
             }
         });
     }
 
     @PluginMethod
     public void uploadSyncJson(PluginCall call) {
-        final String syncJson = call.getString("syncJson", "");
-        if (syncJson == null || syncJson.trim().isEmpty()) {
-            call.reject("Nada para sincronizar: pacote vazio.");
+        uploadNamedJson(call, FILE_SYNC, call.getString("syncJson", ""),
+            "Nada para sincronizar: pacote vazio.",
+            "Falha ao enviar a sincronização ao Google Drive.", "last_sync_at");
+    }
+
+    @PluginMethod
+    public void uploadSettingsJson(PluginCall call) {
+        uploadNamedJson(call, FILE_SETTINGS, call.getString("settingsJson", ""),
+            "Nada para enviar: configurações vazias.",
+            "Falha ao enviar as configurações ao Google Drive.", "last_settings_sent_at");
+    }
+
+    private void uploadNamedJson(PluginCall call, String fileName, String json,
+                                 String emptyMsg, String fallback, String lastAtKey) {
+        if (json == null || json.trim().isEmpty()) {
+            call.reject(emptyMsg);
             return;
         }
         runAsync(call, () -> {
             try {
-                String token = ensureValidAccessToken();
-                String rootId = findOrCreateFolder(token, ROOT_FOLDER_NAME, null);
-                String syncFolderId = findOrCreateFolder(token, SUB_SYNC, rootId);
-                byte[] bytes = syncJson.getBytes(StandardCharsets.UTF_8);
-                upsertDriveFile(token, FILE_SYNC, "application/json", syncFolderId, bytes);
+                byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+                withNetworkRetry(() -> {
+                    String token = ensureValidAccessToken();
+                    String rootId = findOrCreateFolder(token, ROOT_FOLDER_NAME, null);
+                    String syncFolderId = findOrCreateFolder(token, SUB_SYNC, rootId);
+                    upsertDriveFile(token, fileName, "application/json", syncFolderId, bytes);
+                    return null;
+                });
                 long now = System.currentTimeMillis();
-                prefs().edit().putLong("last_sync_at", now).apply();
+                prefs().edit().putLong(lastAtKey, now).apply();
                 JSObject out = new JSObject();
                 out.put("ok", true);
                 out.put("syncedAt", now);
                 out.put("bytes", bytes.length);
                 call.resolve(out);
             } catch (Exception e) {
-                call.reject(e.getMessage() != null ? e.getMessage()
-                    : "Falha ao enviar a sincronização ao Google Drive.");
+                call.reject(friendlyDriveError(e, fallback));
             }
         });
     }
@@ -1235,7 +1312,10 @@ public class GoogleDriveBackupPlugin extends Plugin {
             report.put(makeReportItem(fileName, "skipped", bytes.length));
             return new int[] { 0, 1 };
         }
-        upsertDriveFile(token, fileName, "application/json", folderId, bytes);
+        withNetworkRetry(() -> {
+            upsertDriveFile(token, fileName, "application/json", folderId, bytes);
+            return null;
+        });
         sp.edit().putString(hashPrefKey, sha).apply();
         report.put(makeReportItem(fileName, "uploaded", bytes.length));
         return new int[] { 1, 0 };
@@ -1371,6 +1451,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
             conn.setDoOutput(true);
             conn.setConnectTimeout(30_000);
             conn.setReadTimeout(120_000);
+            conn.setFixedLengthStreamingMode(content.length);
             try (OutputStream os = conn.getOutputStream()) {
                 os.write(content);
                 os.flush();
@@ -1405,6 +1486,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
         conn.setDoOutput(true);
         conn.setConnectTimeout(30_000);
         conn.setReadTimeout(120_000);
+        conn.setFixedLengthStreamingMode(payload.length);
         try (OutputStream os = conn.getOutputStream()) {
             os.write(payload);
             os.flush();
@@ -1413,6 +1495,10 @@ public class GoogleDriveBackupPlugin extends Plugin {
     }
 
     private byte[] downloadDriveFileBytes(String token, String fileId) throws Exception {
+        return withNetworkRetry(() -> downloadDriveFileBytesOnce(token, fileId));
+    }
+
+    private byte[] downloadDriveFileBytesOnce(String token, String fileId) throws Exception {
         String url = DRIVE_FILES_API + "/" + fileId + "?alt=media";
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         conn.setRequestMethod("GET");
