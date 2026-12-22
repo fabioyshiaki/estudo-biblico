@@ -4,8 +4,17 @@
  * - Biblioteca SQLite v6 (.eblib) via plugin nativo GoogleDriveBackup
  * - Cadernos do Notebook v2 (IndexedDB estudo_biblico_ai_notebooks_v1)
  * - Traduções PT-BR salvas (IndexedDB estudo_biblico_ai_translations_v1)
- * - Preferências do aplicativo, etiquetas manuais do Catálogo (`estudo_biblico_module_caps_v2`),
- *   memória da Mesa Exegética (`estudo_biblico_exegesis_mem_v3`) e anotações isoladas da Exegese
+ * - Todas as configurações do aplicativo (varredura completa do
+ *   localStorage: tema, fontes, Mapas, caneta e conjuntos de cores,
+ *   busca, Estúdio Visual, Harpa, voz, prioridades, etiquetas do
+ *   Catálogo, memória do Estudo etc.), para o celular receber e
+ *   aplicar; fora só segredo, cache/fallback duplicado, log, contador
+ *   de uso/cota, fila/estado passageiro e caminho/posição próprios de
+ *   um aparelho — declarado no pacote, nunca recorte silencioso.
+ *   Configuração que mora junto do segredo (IA, Google Cloud, voz na
+ *   nuvem) viaja sem o segredo e volta preservando o segredo já
+ *   cadastrado no aparelho que recebe.
+ * - Anotações isoladas da Exegese
  *   (IndexedDB `estudo_biblico_exegesis_annotations_v1`: marcações 4 camadas, notas multi-âncora,
  *   estilos rápidos e edições isoladas da réplica)
  * - Os arquivos de EstudoBiblico/ e Documents/EstudoBiblico/ (módulos, bancos,
@@ -56,6 +65,17 @@ const TRANSLATIONS_FALLBACK_KEY = 'estudo_biblico_ai_tr_fallback_v1';
 // Somente chaves seguras — chaves de API (estudo_biblico_gemini_ai_v1 e
 // segredos do Google Cloud) ficam estritamente de fora, sempre.
 // Preferências: restauradas só com "Preferências" marcado.
+// Fabio, 21/12/2026 às 21:48: reorganizar o backup para enviar TODAS
+// as configurações ao celular (A55). A lista fixa antiga (14 chaves)
+// deixava de fora a maioria das configurações salvas no aparelho
+// (Mapas, caneta, conjuntos de cores, busca, Estúdio Visual, Harpa,
+// voz, prioridades etc.). Agora a coleta varre o localStorage inteiro
+// e leva toda chave do aplicativo que é configuração/estado do
+// usuário, exceto o que está declarado em SETTINGS_EXCLUDED_* abaixo:
+// segredo, cache/fallback duplicado, log, contador de uso/cota, fila
+// ou estado passageiro e caminho/posição próprios de um aparelho
+// (módulos mysword são independentes em cada aparelho). Configuração
+// nova entra sozinha, sem precisar lembrar de listar aqui.
 const SAFE_PREF_KEYS = Object.freeze([
   'estudo_biblico_v1_state',
   'estudo_biblico_workspace_mem_v1',
@@ -97,6 +117,124 @@ const AUTHORIAL_LOCALSTORAGE_KEYS = Object.freeze([
   'estudo_biblico_exegesis_study_folders_v1',
   'estudo_biblico_exegesis_studies_rich_v1'
 ]);
+
+// Prefixos de chave que pertencem ao aplicativo. Chave de outro
+// aplicativo/origem nunca entra nem volta.
+const SETTINGS_KEY_PREFIXES = Object.freeze([
+  'estudo_biblico_', 'gobible_', 'go_bible_', 'gb_', 'biblia_'
+]);
+
+// Fora das configurações enviadas, declarado (nunca recorte silencioso):
+// cache/fallback duplicado do que já vai por IndexedDB, log/histórico
+// de versão, contador de uso/cota, fila/estado passageiro, autorização
+// do Drive, caminho de pasta/módulo deste aparelho e posição de tela
+// dividida/barra própria do tablet.
+const SETTINGS_EXCLUDED_KEYS = new Set([
+  'estudo_biblico_active_map_module_v1',
+  'estudo_biblico_active_open_note_v1',
+  'estudo_biblico_active_photo_module_v1',
+  'estudo_biblico_ai_bg_inflight_v1',
+  'estudo_biblico_ai_bg_last_v1',
+  'estudo_biblico_battery_opt_prompted_v1',
+  'estudo_biblico_cloud_tts_usage_v1',
+  'estudo_biblico_drive_auth_expired_v1',
+  'estudo_biblico_epub_pdf_queue_v1',
+  'estudo_biblico_error_logs_v1',
+  'estudo_biblico_exegesis_studies_rich_meta_v1',
+  'estudo_biblico_gcloud_usage_v1',
+  'estudo_biblico_gemini_pro_monthly_v1',
+  'estudo_biblico_gemini_quota_v1',
+  'estudo_biblico_harpa_audio_folder_v1',
+  'estudo_biblico_library_ai_autopilot_v1',
+  'estudo_biblico_mock_dt_jobs_v1',
+  'estudo_biblico_organizador_lotes_v1',
+  'estudo_biblico_pdf_output_dir_v1',
+  'estudo_biblico_tools_fm_v1',
+  'estudo_biblico_version_history_v1',
+  'estudo_biblico_ws_exegesis_active_v1',
+  'gb_device_sync_last_at_v1',
+  'gb_device_sync_last_error_v1',
+  'go_bible_drive_modules_last_check_v1',
+  'go_bible_drive_modules_last_result_v1',
+  'go_bible_update_ignored_version_v1',
+  'go_bible_update_last_check_v1',
+  'gobible_stylus_dock_pos_v2'
+]);
+const SETTINGS_EXCLUDED_PREFIXES = Object.freeze([
+  'estudo_biblico_split_', 'gobible_split_'
+]);
+const SETTINGS_EXCLUDED_SUFFIX = /(_fallback|_fb|_cache)(_v\d+)?$/;
+
+// Configuração que mora na mesma chave que o segredo: a preferência
+// viaja, o segredo fica. Na volta, mescla sobre o que o aparelho que
+// recebe já tem — chave cadastrada no celular nunca é apagada nem
+// substituída pelo backup.
+const MIXED_SECRET_CONFIG_KEYS = Object.freeze({
+  estudo_biblico_gemini_ai_v1: Object.freeze([
+    'apiKey', 'proApiKey', 'freeApiKey',
+    'proPausedMonth', 'proPausedReason', 'proCooldownUntil', 'freeCooldownUntil'
+  ]),
+  estudo_biblico_gcloud_cfg_v1: Object.freeze([
+    'serviceAccount', 'publicApiKey', 'resourceApiKeys', 'pausedMonth', 'pausedReason'
+  ]),
+  estudo_biblico_cloud_tts_cfg_v1: Object.freeze([
+    'customApiKey', 'pausedMonth', 'pausedReason'
+  ])
+});
+// Rede de segurança para configuração futura: campo com nome de
+// segredo é retirado de qualquer configuração enviada/restaurada.
+const SECRET_FIELD_NAMES = new Set([
+  'apiKey', 'proApiKey', 'freeApiKey', 'customApiKey', 'publicApiKey',
+  'resourceApiKeys', 'private_key', 'client_secret', 'accessToken',
+  'refreshToken', 'serviceAccount'
+]);
+
+function stripSecretFields(value) {
+  if (Array.isArray(value)) return value.map(stripSecretFields);
+  if (!value || typeof value !== 'object') return value;
+  const out = {};
+  for (const [field, fieldValue] of Object.entries(value)) {
+    if (SECRET_FIELD_NAMES.has(field)) continue;
+    out[field] = stripSecretFields(fieldValue);
+  }
+  return out;
+}
+
+// Valor de configuração pronto para viajar: sem campo de segredo e,
+// nas chaves mistas, sem o estado passageiro de pausa/cota.
+function sanitizeSettingsRaw(key, raw) {
+  let parsed;
+  try { parsed = JSON.parse(raw); } catch (err) { return raw; }
+  if (!parsed || typeof parsed !== 'object') return raw;
+  const clean = stripSecretFields(parsed);
+  for (const field of MIXED_SECRET_CONFIG_KEYS[key] || []) delete clean[field];
+  return JSON.stringify(clean);
+}
+
+function isSettingsKey(key) {
+  if (!key || AUTHORIAL_LOCALSTORAGE_KEYS.includes(key)) return false;
+  if (SETTINGS_EXCLUDED_KEYS.has(key)) return false;
+  if (SETTINGS_EXCLUDED_PREFIXES.some((prefix) => key.startsWith(prefix))) return false;
+  if (SETTINGS_EXCLUDED_SUFFIX.test(key)) return false;
+  return SETTINGS_KEY_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
+
+// Todas as configurações salvas neste aparelho (chave -> valor bruto
+// já sem segredo). É isto que o backup envia e o celular recebe.
+function collectAllSettingsEntries() {
+  const entries = {};
+  try {
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (!isSettingsKey(key)) continue;
+      const raw = window.localStorage.getItem(key);
+      if (raw !== null && raw !== undefined) entries[key] = sanitizeSettingsRaw(key, raw);
+    }
+  } catch (err) { /* sem localStorage: volta vazio, sem inventar */ }
+  // Chave conhecida ainda sem valor salvo não entra: o aparelho que
+  // recebe mantém o padrão dele, que é o mesmo padrão daqui.
+  return entries;
+}
 
 // Estudos ricos (A4): fonte principal no IndexedDB, store kv.
 const RICH_STUDIES_DB = 'gobible_rich_studies_v1';
@@ -399,18 +537,17 @@ async function restoreRichStudiesSnapshot(snapshot) {
 
 export async function collectSafePreferencesAndExegesisPayload({ includePrefs = true, includeExegesis = true } = {}) {
   const entries = {};
-  const wantedKeys = [
-    ...(includePrefs ? SAFE_PREF_KEYS : []),
-    ...(includeExegesis ? AUTHORIAL_LOCALSTORAGE_KEYS : [])
-  ];
-  for (const key of wantedKeys) {
-    try {
-      const raw = window.localStorage.getItem(key);
-      if (raw !== null && raw !== undefined) {
-        entries[key] = raw;
-      }
-    } catch (err) {
-      // ignora
+  // Todas as configurações (21/12/2026): varredura completa, não só a
+  // lista fixa antiga. Sincronização entre aparelhos chama com
+  // includePrefs:false e continua levando só o autoral.
+  const settingsEntries = includePrefs ? collectAllSettingsEntries() : {};
+  Object.assign(entries, settingsEntries);
+  if (includeExegesis) {
+    for (const key of AUTHORIAL_LOCALSTORAGE_KEYS) {
+      try {
+        const raw = window.localStorage.getItem(key);
+        if (raw !== null && raw !== undefined) entries[key] = raw;
+      } catch (err) { /* ignora */ }
     }
   }
 
@@ -469,9 +606,14 @@ export async function collectSafePreferencesAndExegesisPayload({ includePrefs = 
     ? await exportMarkupSessionsSnapshot().catch(() => null)
     : null;
 
+  const settingsKeys = Object.keys(settingsEntries).sort();
   return {
-    schema: 'estudo_biblico_prefs_backup_v2',
+    schema: 'estudo_biblico_prefs_backup_v3',
     excludesApiKeys: true,
+    // Contagem e lista declaradas: dá para conferir o que viajou.
+    settingsCount: settingsKeys.length,
+    settingsKeys,
+    settingsExcludes: 'chaves de API e segredos, cache/fallback duplicado, logs, contadores de uso/cota, filas e estado passageiro, caminhos de pasta/módulo e posição de tela dividida/barra deste aparelho',
     entries,
     exegesisAnnotations,
     stylusBoards,
@@ -497,16 +639,36 @@ export async function restoreSafePreferencesAndExegesisPayload(jsonStr, { restor
     let authorialCount = 0;
     if (entries) {
       // Preferências só voltam se marcadas (restorePrefs:false é
-      // respeitado de verdade, não só zerado no relatório).
+      // respeitado de verdade, não só zerado no relatório). Volta
+      // TODA configuração do pacote (v3) e também a lista fixa dos
+      // backups antigos (v2); chave fora do aplicativo, excluída
+      // (caminho/estado deste aparelho) ou autoral não entra aqui.
       if (restorePrefs) {
-        for (const key of SAFE_PREF_KEYS) {
-          if (Object.prototype.hasOwnProperty.call(entries, key) && typeof entries[key] === 'string') {
-            try {
-              window.localStorage.setItem(key, entries[key]);
-              prefsCount++;
-            } catch (err) {
-              // ignora
+        for (const key of Object.keys(entries)) {
+          if (typeof entries[key] !== 'string') continue;
+          if (!isSettingsKey(key) && !SAFE_PREF_KEYS.includes(key)) continue;
+          try {
+            const incoming = sanitizeSettingsRaw(key, entries[key]);
+            if (MIXED_SECRET_CONFIG_KEYS[key]) {
+              // Preferência de IA/Google Cloud/voz: aplica a do
+              // backup preservando segredo e pausa já cadastrados
+              // neste aparelho (nunca apaga chave do celular).
+              let local = {};
+              try { local = JSON.parse(window.localStorage.getItem(key) || '{}') || {}; } catch (err) { local = {}; }
+              let next = {};
+              try { next = JSON.parse(incoming) || {}; } catch (err) { next = {}; }
+              const merged = { ...local, ...next };
+              for (const field of MIXED_SECRET_CONFIG_KEYS[key]) {
+                if (Object.prototype.hasOwnProperty.call(local, field)) merged[field] = local[field];
+                else delete merged[field];
+              }
+              window.localStorage.setItem(key, JSON.stringify(merged));
+            } else {
+              window.localStorage.setItem(key, incoming);
             }
+            prefsCount++;
+          } catch (err) {
+            // ignora uma chave sem perder as outras
           }
         }
       }
