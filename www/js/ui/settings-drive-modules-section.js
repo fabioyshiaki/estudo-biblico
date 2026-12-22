@@ -114,7 +114,8 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
         versão do nome do arquivo (ex.: <code>_v1.1</code>) com a instalada — módulo próprio sem versão no nome é
         comparado pela presença e pelo tamanho — e baixa só o novo ou atualizado, direto para
         <strong>EstudoBiblico/Download</strong>, onde o aplicativo registra o módulo na área dele. O que já está
-        instalado igual não baixa de novo, a versão antiga continua no aparelho e nada é apagado do Drive.
+        instalado igual não baixa de novo e nada é apagado do Drive. Registrada a versão nova, as antigas do
+        mesmo módulo são apagadas do aparelho — fica só a mais nova; se a nova falhar, a antiga continua.
         A verificação roda sozinha a cada abertura e de tempos em tempos com o aplicativo aberto.
       </p>
       ${!driveStatus ? `

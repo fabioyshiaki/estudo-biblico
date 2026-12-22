@@ -294,6 +294,43 @@ public class SourceRegistryDb extends SQLiteOpenHelper {
         return dedupeIdenticalModules(rows);
     }
 
+    /**
+     * Todos os módulos registrados, sem esconder cópia nenhuma: é a
+     * lista crua que a limpeza de versões antigas
+     * (ModuleVersionCleanup, ordem do Fabio em 21/12/2026) confere
+     * antes de apagar qualquer arquivo — só caminho que está aqui
+     * pode sair do aparelho por aquela limpeza.
+     */
+    public synchronized JSArray listAllModuleRecords() {
+        SQLiteDatabase db = getReadableDatabase();
+        JSArray result = new JSArray();
+        String sql = "SELECT id, source_id, path, file_name, title, abbr, description, language, "
+                + "has_strongs, resource_kind, format_id, file_size, last_modified, is_favorite, "
+                + "content_hash FROM modules";
+        try (Cursor c = db.rawQuery(sql, null)) {
+            while (c.moveToNext()) {
+                JSObject obj = new JSObject();
+                obj.put("id", c.getLong(0));
+                obj.put("sourceId", c.getLong(1));
+                obj.put("path", c.getString(2));
+                obj.put("fileName", c.getString(3));
+                obj.put("title", c.getString(4));
+                obj.put("abbr", c.getString(5));
+                obj.put("description", c.isNull(6) ? "" : c.getString(6));
+                obj.put("language", c.isNull(7) ? "" : c.getString(7));
+                obj.put("hasStrongs", c.getInt(8) == 1);
+                obj.put("resourceKind", c.getString(9));
+                obj.put("formatId", c.getString(10));
+                obj.put("fileSize", c.getLong(11));
+                obj.put("lastModified", c.getLong(12));
+                obj.put("isFavorite", c.getInt(13) == 1);
+                obj.put("contentHash", c.isNull(14) ? "" : c.getString(14));
+                result.put(obj);
+            }
+        }
+        return result;
+    }
+
     private JSArray dedupeIdenticalModules(List<JSObject> rows) {
         // Candidatos: mesmo formato + mesmo tamanho (> 0). Tamanho único
         // na lista não pode ser cópia de outro módulo listado.

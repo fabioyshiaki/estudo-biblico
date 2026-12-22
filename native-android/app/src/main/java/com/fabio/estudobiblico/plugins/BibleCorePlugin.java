@@ -347,6 +347,16 @@ public class BibleCorePlugin extends Plugin {
                     boolean workspaceSynced = syncWorkspaceModulesSource();
                     boolean applicationsSynced = syncApplicationsSource();
                     sourcesUpdated = workspaceSynced || applicationsSynced;
+                    // Versão nova registrada: as antigas do mesmo
+                    // módulo saem, fica só a mais nova (Fabio,
+                    // 21/12/2026). Se a nova não registrou, a antiga
+                    // continua sendo a que fica.
+                    attachOldVersionCleanup(moved);
+                    if (moved.optInt("oldVersionsDeletedCount", 0) > 0) {
+                        sourcesUpdated = true;
+                        scheduleCommentaryIndexSync(true);
+                        scheduleDictionaryIndexSync(true);
+                    }
                 } else if ("peopleDbDir".equals(destKey)) {
                     peopleUpdated = tryAutoBindPeopleDb(finalPath);
                 } else if ("maculaDbDir".equals(destKey)) {
@@ -1275,10 +1285,11 @@ public class BibleCorePlugin extends Plugin {
                     registryDb.replaceModulesForSource(sourceId, validModules);
                 }
 
+                JSObject ret = new JSObject();
+                attachOldVersionCleanup(ret);
                 scheduleCommentaryIndexSync(true);
                 scheduleDictionaryIndexSync(true);
 
-                JSObject ret = new JSObject();
                 ret.put("sources", registryDb.listSources());
                 ret.put("modules", registryDb.listModules(null));
                 call.resolve(ret);
@@ -1342,6 +1353,12 @@ public class BibleCorePlugin extends Plugin {
                 }
 
                 JSObject ret = new JSObject();
+                // Limpa também as versões antigas já acumuladas,
+                // mesmo sem arquivo novo nesta verificação.
+                attachOldVersionCleanup(ret);
+                if (ret.optInt("oldVersionsDeletedCount", 0) > 0) {
+                    anyChanged = true;
+                }
                 ret.put("changed", anyChanged);
                 if (anyChanged) {
                     scheduleCommentaryIndexSync(true);
@@ -2329,6 +2346,36 @@ public class BibleCorePlugin extends Plugin {
         result.put("hasChanges", true);
     }
 
+    /**
+     * Limpeza de versões antigas (ModuleVersionCleanup) com o resumo
+     * anexado ao resultado: quantas saíram, quais, e falha relatada
+     * em organizeErrors quando o resultado tem esse campo — apagar
+     * que falhou nunca vira sucesso fingido.
+     */
+    private void attachOldVersionCleanup(JSObject result) {
+        if (result == null || registryDb == null) return;
+        JSObject cleanup = ModuleVersionCleanup.cleanupOldVersions(registryDb, sqlPool);
+        int deleted = cleanup.optInt("deletedCount", 0);
+        result.put("oldVersionsDeletedCount", deleted);
+        result.put("oldVersionsDeletedNames", cleanup.optJSONArray("deletedNames"));
+        result.put("oldVersionsDeleteFailedCount",
+                cleanup.optInt("failedCount", 0));
+        result.put("oldVersionsDeleteFailedNames",
+                cleanup.optJSONArray("failedNames"));
+        JSONArray failed = cleanup.optJSONArray("failedNames");
+        if (failed != null && failed.length() > 0) {
+            JSONArray errors = result.optJSONArray("organizeErrors");
+            if (errors == null) {
+                errors = new JSArray();
+                result.put("organizeErrors", errors);
+            }
+            for (int i = 0; i < failed.length() && errors.length() < 40; i++) {
+                errors.put("Não consegui apagar a versão antiga "
+                        + failed.optString(i, "") + "; ela continua no aparelho.");
+            }
+        }
+    }
+
     private void applyPostInboxHooks(JSObject result) {
         if (result == null) return;
         boolean touchedModules = result.optBoolean("touchedModules", false);
@@ -2360,6 +2407,18 @@ public class BibleCorePlugin extends Plugin {
             boolean workspaceSynced = syncWorkspaceModulesSource();
             boolean applicationsSynced = syncApplicationsSource();
             sourcesUpdated = workspaceSynced || applicationsSynced;
+        }
+        // Só a versão mais nova de cada módulo fica (Fabio,
+        // 21/12/2026): depois de registrar a nova, as antigas do
+        // mesmo módulo são apagadas; sem módulo novo, limpa as já
+        // acumuladas. A que fica precisa estar registrada e íntegra
+        // — versão nova que falhou não derruba a antiga.
+        attachOldVersionCleanup(result);
+        if (result.optInt("oldVersionsDeletedCount", 0) > 0) {
+            sourcesUpdated = true;
+            result.put("hasChanges", true);
+            scheduleCommentaryIndexSync(true);
+            scheduleDictionaryIndexSync(true);
         }
         if (!movedPeoplePath.isEmpty()) {
             peopleUpdated = tryAutoBindPeopleDb(movedPeoplePath);

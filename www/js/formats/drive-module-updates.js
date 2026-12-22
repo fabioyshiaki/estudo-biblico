@@ -15,8 +15,12 @@
  * escopo antigo do backup (drive.file, só arquivos criados pelo app)
  * não a enxerga. A conexão passou a pedir também drive.readonly
  * (somente leitura); quem já tinha conectado precisa reconectar uma
- * vez e autorizar a leitura. Nada é apagado do Drive nem do aparelho:
- * versão nova tem nome novo e convive com a antiga.
+ * vez e autorizar a leitura. Nada é apagado do Drive. No aparelho,
+ * registrada a versão nova, as antigas do mesmo módulo são apagadas
+ * e fica só a mais nova (Fabio, 21/12/2026; limpeza nativa em
+ * ModuleVersionCleanup, só módulo registrado dentro de
+ * EstudoBiblico/Modulos, identidade conferida; se a nova falhar no
+ * download ou no registro, a antiga fica).
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -357,7 +361,7 @@ export function checkDriveModuleUpdates({ download = true, onProgress = null } =
         status: failed.length ? 'partial' : 'downloaded',
         updates, upToDate, downloaded, failed,
         message: downloaded.length
-          ? `Baixado(s) para EstudoBiblico/Download: ${names}. O aplicativo registra e o módulo aparece na área dele; a versão antiga continua no aparelho.`
+          ? `Baixado(s) para EstudoBiblico/Download: ${names}. O aplicativo registra, o módulo aparece na área dele e as versões antigas do mesmo módulo são apagadas — fica só a mais nova.`
             + (failed.length ? ` Não baixou: ${failed.map((f) => f.name).join(', ')}.` : '')
           : `Não foi possível baixar: ${failed.map((f) => `${f.name} (${f.error})`).join('; ')}`
       });
