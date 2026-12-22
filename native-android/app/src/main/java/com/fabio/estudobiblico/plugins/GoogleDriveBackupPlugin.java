@@ -7,6 +7,7 @@ import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.net.Uri;
 import android.os.Environment;
+import android.os.PowerManager;
 import android.util.Base64;
 
 import com.getcapacitor.JSArray;
@@ -28,10 +29,14 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.ConnectException;
 import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.net.URL;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
@@ -48,6 +53,8 @@ import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+
+import javax.net.ssl.SSLException;
 
 /**
  * Plugin Capacitor `GoogleDriveBackup` (Fase 5).
@@ -175,10 +182,51 @@ public class GoogleDriveBackupPlugin extends Plugin {
         throw last;
     }
 
-    // Mensagem em pt-BR para a tela: erro cru de rede nunca aparece.
+    // Motivo real da falha de rede em pt-BR, distinguindo as causas:
+    // antes qualquer IOException virava "rede instável", escondendo se
+    // era sem internet/DNS, tempo esgotado, conexão cortada, TLS ou
+    // erro temporário do servidor do Google (caso do Fabio no A55 em
+    // 22/12/2026: a troca do código por token caiu duas vezes e o
+    // aviso não dizia o porquê). Devolve null se não for falha de rede.
+    private static String networkFailureDetail(Throwable t) {
+        for (Throwable cur = t; cur != null; cur = cur.getCause()) {
+            String msg = cur.getMessage() == null ? "" : cur.getMessage();
+            if (cur instanceof UnknownHostException) {
+                return "o aparelho não conseguiu localizar o servidor do Google (sem internet ou falha de DNS)";
+            }
+            if (cur instanceof SocketTimeoutException) {
+                return "o Google não respondeu dentro do prazo (tempo esgotado esperando a resposta)";
+            }
+            if (cur instanceof ConnectException) {
+                return "o aparelho não conseguiu abrir a conexão com o Google";
+            }
+            if (cur instanceof SSLException) {
+                return "falhou a conexão segura (TLS) com o Google";
+            }
+            if (msg.startsWith("Google Drive HTTP 429")) {
+                return "o Google pediu para esperar um pouco (limite temporário, HTTP 429)";
+            }
+            if (msg.startsWith("Google Drive HTTP 5")) {
+                String code = msg.length() >= 21 ? msg.substring(18, 21) : "5xx";
+                return "o servidor do Google respondeu com erro temporário (HTTP " + code + ")";
+            }
+            if (cur instanceof SocketException || msg.contains("connection abort")
+                    || msg.contains("Connection reset") || msg.contains("Broken pipe")) {
+                return "a conexão com o Google foi cortada no meio do caminho";
+            }
+            if (cur instanceof IOException && !msg.startsWith("token_attempts_exhausted")) {
+                return "falha de rede ao falar com o Google";
+            }
+        }
+        return null;
+    }
+
+    // Mensagem em pt-BR para a tela: erro cru de rede nunca aparece,
+    // mas o motivo real (DNS, prazo, corte, TLS, HTTP temporário) sim.
     private static String friendlyDriveError(Exception e, String fallback) {
-        if (isTransientNetworkError(e)) {
-            return "A conexão com o Google Drive caiu no meio do caminho (rede instável). "
+        String detail = networkFailureDetail(e);
+        if (detail != null) {
+            return "A conexão com o Google Drive falhou: " + detail + ". "
                 + "Nada foi apagado; tente de novo com internet estável.";
         }
         String msg = e.getMessage();
@@ -296,9 +344,29 @@ public class GoogleDriveBackupPlugin extends Plugin {
 
         runAsync(call, () -> {
             ServerSocket server = null;
+            // Enquanto o navegador está na frente autorizando, o
+            // aplicativo fica em segundo plano: sem WakeLock o Android
+            // pode suspender a CPU e derrubar o servidor local de
+            // retorno e a troca do código por token (no A55, mais
+            // agressivo em bateria que o tablet, a troca caiu duas
+            // vezes em 22/12/2026). WakeLock parcial com teto de
+            // 10 minutos, liberado no fim do fluxo, dê certo ou não.
+            PowerManager.WakeLock wakeLock = null;
+            try {
+                PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
+                if (pm != null) {
+                    wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "EstudoBiblico:DriveOAuth");
+                    wakeLock.setReferenceCounted(false);
+                    wakeLock.acquire(10 * 60 * 1000L);
+                }
+            } catch (Exception ignored) { wakeLock = null; }
             try {
                 server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
-                server.setSoTimeout(180_000);
+                // 5 minutos para autorizar no navegador (escolher conta,
+                // confirmar, verificação em duas etapas): os 3 minutos
+                // anteriores podiam vencer com o Fabio ainda na tela
+                // do Google, e o retorno caía num servidor já fechado.
+                server.setSoTimeout(300_000);
                 int port = server.getLocalPort();
                 String redirectUri = "http://127.0.0.1:" + port + "/callback";
 
@@ -321,7 +389,15 @@ public class GoogleDriveBackupPlugin extends Plugin {
                 browserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 getContext().startActivity(browserIntent);
 
-                Socket client = server.accept();
+                Socket client;
+                try {
+                    client = server.accept();
+                } catch (SocketTimeoutException acceptTimeout) {
+                    throw new IllegalStateException(
+                        "A autorização no navegador não foi concluída em 5 minutos e nada foi conectado. "
+                        + "Volte ao aplicativo e toque em Conectar Google Drive para tentar de novo.");
+                }
+                client.setSoTimeout(30_000);
                 // A resposta ao navegador só sai depois do desfecho:
                 // antes ela dizia "Google Drive conectado!" assim que o
                 // código chegava, antes da troca por token — se a troca
@@ -356,7 +432,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
 
                         JSONObject tokenJson;
                         try {
-                            tokenJson = postFormJson(TOKEN_URL, form.toString());
+                            tokenJson = postTokenFormJson(form.toString(), true);
                         } catch (Exception tokenError) {
                             throw new IllegalStateException(friendlyOAuthTokenError(tokenError));
                         }
@@ -404,10 +480,21 @@ public class GoogleDriveBackupPlugin extends Plugin {
                     try { client.close(); } catch (Exception ignored) {}
                 }
             } catch (Exception e) {
-                call.reject(e.getMessage() != null ? e.getMessage() : "Tempo esgotado ou erro ao conectar com o Google Drive.");
+                String detail = networkFailureDetail(e);
+                if (detail != null) {
+                    call.reject("Não foi possível conectar: " + detail + " e nada foi conectado. "
+                        + "Confira a internet do aparelho e toque em Conectar Google Drive para tentar de novo.");
+                } else {
+                    call.reject(e.getMessage() != null && !e.getMessage().trim().isEmpty()
+                        ? e.getMessage()
+                        : "Tempo esgotado ou erro ao conectar com o Google Drive.");
+                }
             } finally {
                 if (server != null) {
                     try { server.close(); } catch (Exception ignored) {}
+                }
+                if (wakeLock != null) {
+                    try { if (wakeLock.isHeld()) wakeLock.release(); } catch (Exception ignored) {}
                 }
             }
         });
@@ -445,7 +532,19 @@ public class GoogleDriveBackupPlugin extends Plugin {
     // do Google (invalid_client, client_secret is missing...) virava
     // só "Falha ao conectar" na tela e escondia o que faltava.
     private static String friendlyOAuthTokenError(Exception e) {
+        return friendlyOAuthTokenError(e, true);
+    }
+
+    // connecting=true: troca do código na conexão nova ("nada foi
+    // conectado" é verdade). connecting=false: renovação de quem já
+    // está conectado — a redação não pode dizer que desconectou.
+    private static String friendlyOAuthTokenError(Exception e, boolean connecting) {
         String msg = e.getMessage() != null ? e.getMessage() : "";
+        if (msg.startsWith("invalid_grant_after_transient")) {
+            return "A primeira tentativa de concluir a conexão caiu no meio do caminho e pode ter consumido "
+                + "o código de autorização, que só vale uma vez; nas novas tentativas automáticas o Google "
+                + "recusou o mesmo código. Nada foi conectado. Toque em Conectar Google Drive para autorizar de novo.";
+        }
         if (msg.contains("client_secret is missing") || msg.contains("invalid_client")
                 || msg.contains("client secret is invalid")) {
             return "O Google recusou concluir a conexão porque o Client Secret falta ou não confere com este Client ID. "
@@ -458,8 +557,20 @@ public class GoogleDriveBackupPlugin extends Plugin {
         if (msg.contains("redirect_uri_mismatch")) {
             return "O Google recusou o endereço de retorno deste cliente OAuth. Confira se o cliente é do tipo App para computador em console.cloud.google.com → APIs e serviços → Credenciais e tente conectar de novo.";
         }
-        if (isTransientNetworkError(e)) {
-            return "A conexão com o Google caiu no meio do caminho (rede instável) e nada foi conectado. Tente de novo com internet estável.";
+        String detail = networkFailureDetail(e);
+        if (detail != null) {
+            boolean exhausted = msg.startsWith("token_attempts_exhausted");
+            return "Não foi possível concluir a conexão com o Google: " + detail + ". "
+                + (exhausted ? "Tentei 3 vezes automaticamente. " : "")
+                + (connecting ? "Nada foi conectado. " : "")
+                + "Confira a internet do aparelho (trocar entre Wi-Fi e dados móveis pode ajudar) "
+                + (connecting ? "e toque em Conectar Google Drive para tentar de novo." : "e tente de novo.");
+        }
+        if (msg.startsWith("Google Drive HTTP ")) {
+            String code = msg.length() >= 21 ? msg.substring(18, 21) : "";
+            return "O Google recusou concluir a conexão" + (code.isEmpty() ? "" : " (HTTP " + code + ")")
+                + (connecting ? " e nada foi conectado. Volte ao aplicativo e toque em Conectar Google Drive para tentar de novo."
+                              : ". Tente de novo.");
         }
         return "O Google não concluiu a conexão. Volte ao aplicativo e toque em Conectar Google Drive para tentar de novo.";
     }
@@ -1447,7 +1558,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
 
         JSONObject resp;
         try {
-            resp = postFormJson(TOKEN_URL, form.toString());
+            resp = postTokenFormJson(form.toString(), false);
         } catch (Exception e) {
             String msg = e.getMessage() != null ? e.getMessage() : "";
             if (msg.contains("invalid_grant")) {
@@ -1461,11 +1572,9 @@ public class GoogleDriveBackupPlugin extends Plugin {
                 throw new IllegalStateException(
                     "A autorização do Google Drive expirou ou foi revogada. Toque em Conectar Google Drive para autorizar de novo; nenhum backup foi apagado da nuvem.");
             }
-            if (msg.contains("client_secret is missing") || msg.contains("invalid_client")
-                    || msg.contains("client secret is invalid")) {
-                throw new IllegalStateException(friendlyOAuthTokenError(e));
-            }
-            throw e;
+            // Qualquer outra falha (rede, prazo, HTTP temporário,
+            // segredo) sai traduzida com o motivo real, nunca crua.
+            throw new IllegalStateException(friendlyOAuthTokenError(e, false));
         }
         String nextAccess = resp.optString("access_token", "");
         long expiresIn = resp.optLong("expires_in", 3500L);
@@ -1678,18 +1787,63 @@ public class GoogleDriveBackupPlugin extends Plugin {
         return new JSONObject(readResponseOrThrow(conn));
     }
 
-    private static JSONObject postFormJson(String urlStr, String formBody) throws Exception {
+    // Pedido de token (troca do código e renovação) com nova
+    // tentativa automática e prazo generoso: antes era tentativa
+    // única de 25s/30s, sem repetir — no A55 a troca caiu duas vezes
+    // seguidas em 22/12/2026 ("rede instável") enquanto no tablet
+    // funcionava, e cada queda obrigava autorizar tudo de novo no
+    // navegador. Agora são até 3 tentativas (conectar 30s, esperar a
+    // resposta 60s, espera crescente entre elas) e só repete em
+    // falha transitória (rede/prazo/HTTP 429/5xx); recusa definitiva
+    // do Google (segredo, código, retorno) não repete.
+    // Código de autorização é de uso único: se a tentativa que caiu
+    // chegou ao Google, a repetição volta invalid_grant — isso é
+    // marcado à parte para o aviso dizer a verdade em vez de
+    // "código expirado". Renovação usa refresh_token reutilizável,
+    // repetir é seguro.
+    private static JSONObject postTokenFormJson(String formBody, boolean singleUseCode) throws Exception {
+        Exception last = null;
+        boolean mayHaveReachedGoogle = false;
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            try {
+                return postFormJsonOnce(TOKEN_URL, formBody, 30_000, 60_000);
+            } catch (Exception e) {
+                last = e;
+                String msg = e.getMessage() == null ? "" : e.getMessage();
+                if (singleUseCode && mayHaveReachedGoogle && msg.contains("invalid_grant")) {
+                    throw new IllegalStateException("invalid_grant_after_transient: " + msg);
+                }
+                if (attempt == 3 || !isTransientNetworkError(e)) {
+                    if (isTransientNetworkError(e)) {
+                        throw new IOException("token_attempts_exhausted", e);
+                    }
+                    throw e;
+                }
+                mayHaveReachedGoogle = true;
+                try { Thread.sleep(2000L * attempt); }
+                catch (InterruptedException ie) { Thread.currentThread().interrupt(); throw e; }
+            }
+        }
+        throw last;
+    }
+
+    private static JSONObject postFormJsonOnce(String urlStr, String formBody,
+                                               int connectTimeoutMs, int readTimeoutMs) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
         conn.setRequestMethod("POST");
         conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
         conn.setDoOutput(true);
-        conn.setConnectTimeout(25_000);
-        conn.setReadTimeout(30_000);
-        try (OutputStream os = conn.getOutputStream()) {
-            os.write(formBody.getBytes(StandardCharsets.UTF_8));
-            os.flush();
+        conn.setConnectTimeout(connectTimeoutMs);
+        conn.setReadTimeout(readTimeoutMs);
+        try {
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(formBody.getBytes(StandardCharsets.UTF_8));
+                os.flush();
+            }
+            return new JSONObject(readResponseOrThrow(conn));
+        } finally {
+            conn.disconnect();
         }
-        return new JSONObject(readResponseOrThrow(conn));
     }
 
     private static String readResponseOrThrow(HttpURLConnection conn) throws Exception {
