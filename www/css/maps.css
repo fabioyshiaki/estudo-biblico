@@ -1235,7 +1235,8 @@
    cartão passo a passo na gaveta dos Mapas. Retrato: folha com alça
    recolhível; paisagem: painel lateral de 360px sobre o mapa. */
 .gj-root { display: flex; flex-direction: column; gap: 10px; color: var(--map-text); font-size: 14px; background: var(--map-panel-bg); border-radius: 12px; }
-.gj-handle { align-self: center; width: 72px; height: 22px; border: 0; background: transparent; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; }
+.gj-handle { align-self: center; width: 96px; height: 36px; border: 0; background: transparent; cursor: grab; display: flex; align-items: center; justify-content: center; padding: 0; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+.gj-handle:active { cursor: grabbing; }
 .gj-handle span { display: block; width: 44px; height: 5px; border-radius: 999px; background: var(--map-muted); opacity: .55; }
 .gj-root.is-collapsed .gj-body { display: none; }
 .gj-body { display: flex; flex-direction: column; gap: 10px; min-height: 0; }

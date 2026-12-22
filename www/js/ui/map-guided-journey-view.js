@@ -18,6 +18,7 @@ import {
 } from '../formats/guided-journeys-service.js';
 import { ensureEvidenceUiStyles } from './evidence-ui.js';
 import { createGuidedJourneyLayer } from './map-guided-journey-layer.js';
+import { attachGripDrag } from './sheet-grip-drag.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -210,11 +211,24 @@ export function renderGuidedJourneysView(container, opts = {}) {
   }
 
   function bind() {
-    container.querySelector('[data-gj-handle]')?.addEventListener('click', () => {
-      state.collapsed = !state.collapsed;
+    const handleEl = container.querySelector('[data-gj-handle]');
+    const rootEl = container.querySelector('.gj-root');
+    const setCollapsed = (collapsed) => {
+      if (state.collapsed === collapsed) return;
+      state.collapsed = collapsed;
       render();
       if (typeof opts.onResize === 'function') opts.onResize();
+    };
+    // Mesma alça da folha dos três pontos: segurar e puxar para baixo
+    // recolhe; puxar para cima expande. Toque simples continua
+    // alternando pelo clique abaixo.
+    attachGripDrag({
+      gripEl: handleEl,
+      moveEl: rootEl,
+      onDragDown: () => setCollapsed(true),
+      onDragUp: () => setCollapsed(false)
     });
+    handleEl?.addEventListener('click', () => setCollapsed(!state.collapsed));
     const search = container.querySelector('[data-gj-search]');
     search?.addEventListener('input', () => {
       state.query = search.value;

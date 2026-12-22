@@ -541,14 +541,15 @@ html[data-theme] body .v-companion-btn svg {
   height: 1.05em !important;
 }
 
-/* Folha dos três pontos (.ms-bottom-sheet): fechar puxando para
-   baixo pela alça, a pedido de Fabio em 16/12/2026. Área de
+/* Folha dos três pontos (.ms-bottom-sheet): fechar segurando a alça
+   e puxando para baixo, a pedido de Fabio em 16/12/2026 e de novo
+   em 21/12/2026 (alça marcada na captura). Área de
    toque generosa ao redor do risquinho sem mudar o visual dele;
    touch-action none para o arrasto não virar rolagem da página.
    A rolagem interna do corpo (.ms-sheet-body) não muda. */
 html[data-theme] body .ms-sheet-grip-bar {
-  min-height: 36px !important;
-  padding: 14px 0 10px !important;
+  min-height: 48px !important;
+  padding: 20px 0 16px !important;
   box-sizing: border-box !important;
   touch-action: none;
   cursor: grab;
