@@ -91,7 +91,6 @@ const NAV_TIMEOUT_MS = 30000;
 const NAV_SETTLE_MS = 180;
 
 const EBAPP_KEYS = {
-  mandamentos613: ['dados'],
   'nave-topicos': ['dados'],
   pessoas: ['dados'],
   eventos: ['dados'],

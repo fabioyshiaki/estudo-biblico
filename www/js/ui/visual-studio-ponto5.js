@@ -1,6 +1,6 @@
 /**
- * Estúdio Visual → 613 Mandamentos (módulo de Aplicações
- * Mandamentos613_PT_ARC.ebapp no tablet; ver
+ * Estúdio Visual → 613 Mandamentos (dicionário MySword
+ * Mandamentos613_PT_ARC_v1.1.dct.mybible instalado; ver
  * formats/ponto5-bancos.js) + HTML dos referentes/falas ACAI usado na
  * seção de Frase e Discurso. Aquifer e ACAI são módulos de dicionário
  * comuns: acesso pelo Dicionário, sem tela própria no Estúdio Visual

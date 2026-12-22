@@ -12,9 +12,10 @@
  * - ACAI_PT_ARC.dct.mybible: 1.493 entidades + referentes/falas
  *   (CC BY-SA 4.0), Dictionary + AcaiEntidades/AcaiComplementos/
  *   AcaiReferentes/AcaiFalas.
- * - Mandamentos613_PT_ARC.ebapp: 613 mandamentos (CC BY 4.0), módulo de
- *   APLICAÇÕES (tipo próprio, fora do MySword) em
- *   EstudoBiblico/Modulos/Aplicacoes/ — aba no Estúdio Visual.
+ * - Mandamentos613_PT_ARC_v1.1.dct.mybible (abreviação M613PT): 613
+ *   mandamentos (CC BY 4.0), dicionário MySword — aba no Estúdio
+ *   Visual lê o dicionário instalado (transformação do módulo
+ *   próprio Mandamentos613_PT_ARC.ebapp, Fabio 21–22/12/2026).
  *
  * Traduzidos offline pt-BR no padrão ARC; sem tradução em tempo de
  * execução. Sem o módulo instalado, erro honesto em pt-BR dizendo qual
@@ -23,9 +24,8 @@
  * versículo 000 = título de Salmo; >66 deuterocanônicos, só leitura).
  */
 
-import { getBookAbbr, getBookName } from '../core/canon.js';
+import { CANON_BOOKS, getBookAbbr, getBookName } from '../core/canon.js';
 import { nativeBridge } from '../bridge/native-bridge.js';
-import { loadEbAppJson } from './ebapp.js';
 
 export const PONTO5_MODULE_FOLDER = '/storage/emulated/0/mysword/dictionaries/';
 
@@ -255,15 +255,184 @@ export function acaiDadosDoVersiculo(banco, code) {
 }
 
 // ---------------------------------------------------------------------
-// 613 Mandamentos
+// 613 Mandamentos — dicionário MySword M613PT
 // ---------------------------------------------------------------------
 
+// Transformação do módulo próprio Mandamentos613_PT_ARC.ebapp
+// (ordem do Fabio: no momento da transformação, as aplicações que
+// dependiam do .ebapp passam a depender do MySword criado). A aba
+// Estúdio Visual → 613 Mandamentos e a Linha Teológica leem o
+// dicionário instalado e reconstroem os campos do HTML rotulado de
+// cada verbete ("N. conceito" + positivo/negativo — referência ·
+// categoria, texto ARC, parashá/Mishneh Torah/Sefer haChinuch).
+// Resíduo declarado: conceito/categoria/Mishneh Torah originais em
+// inglês do .ebapp não existem no dicionário e não são inventados;
+// a busca segue em português (conceito, referência, categoria,
+// parashá, Mishneh Torah e texto ARC).
+export const MANDAMENTOS613_ABBR = 'M613PT';
+export const MANDAMENTOS613_FILE_HINT = 'Mandamentos613_PT_ARC_v1.1.dct.mybible';
+
+export function mandamentos613MissingMessage() {
+  return 'Falta o dicionário 613 Mandamentos neste aparelho. '
+    + `Baixe ${MANDAMENTOS613_FILE_HINT} (ou versão mais nova) para a pasta `
+    + 'EstudoBiblico/Download e abra o aplicativo para ele registrar; '
+    + 'ou procure em Configurações → Fontes → Módulos do Drive → '
+    + '"Procurar atualização de módulos". Depois toque em "Tentar de novo".';
+}
+
+const ABBR_TO_BOOK = new Map(
+  CANON_BOOKS.filter((b) => b.id <= 66).map((b) => [b.abbr, b])
+);
+
+function decodeEntities(text) {
+  return String(text || '')
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number(dec)))
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&');
+}
+
+function stripTags(html) {
+  return decodeEntities(
+    String(html || '')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/p>/gi, '\n')
+      .replace(/<[^>]+>/g, '')
+  ).replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim();
+}
+
+/**
+ * Reconstrói os mandamentos das linhas do dicionário (Word/Data).
+ * Puro, testável contra o módulo real: verbete "N. conceito" vira
+ * mandamento; a Apresentação vira a atribuição/licença exibidas.
+ */
+export function parseMandamentos613Rows(rows) {
+  const mandamentos = [];
+  let atribuicao = '';
+  for (const row of rows || []) {
+    const word = String(rowField(row, 'word') || '').trim();
+    const data = String(rowField(row, 'data') || '');
+    if (/^apresenta/i.test(word)) {
+      const paragraphs = data.split(/<\/p>/i)
+        .map((part) => stripTags(part.replace(/^\s*<p>/i, '')))
+        .filter(Boolean);
+      atribuicao = paragraphs.find((t) => /dados originais/i.test(t)) || '';
+      continue;
+    }
+    const heading = word.match(/^(\d+)\.\s+(.+)$/s);
+    if (!heading) continue;
+    const paragraphs = data.split(/<\/p>/i)
+      .map((part) => part.replace(/^\s*<p>/i, '').trim())
+      .filter(Boolean);
+    if (paragraphs.length < 3) continue;
+    const head = stripTags(paragraphs[0]);
+    const headMatch = head.match(/^(positivo|negativo)\s+—\s+(\S+)\s+(\d+):(\d+)(?:\s+·\s+(.+))?$/i);
+    if (!headMatch) continue;
+    const polaridade = headMatch[1].toLowerCase();
+    const livroAbrev = headMatch[2];
+    const book = ABBR_TO_BOOK.get(livroAbrev);
+    const detalhe = stripTags(paragraphs[2]);
+    const parasha = (detalhe.match(/Parashá:\s*([^·]+)/) || [])[1]?.trim() || '';
+    const mishneh = detalhe.match(
+      /Mishneh Torah,\s*livro\s+(\d+)\s+\((.+?)\),\s*(.+?)(?:\s+·\s+(?:Sefer haChinuch|sem correspondente)|\.?$)/);
+    const chinuch = detalhe.match(/Sefer haChinuch n\.º\s*(\d+)/);
+    mandamentos.push({
+      n: Number(heading[1]),
+      conceito: heading[2].trim(),
+      polaridade,
+      polaridadeCodigo: polaridade === 'positivo' ? 'P' : 'N',
+      ref: `${livroAbrev} ${headMatch[3]}:${headMatch[4]}`,
+      livro: book ? book.name : livroAbrev,
+      livroAbrev,
+      capitulo: Number(headMatch[3]),
+      versiculo: Number(headMatch[4]),
+      textoARC: stripTags(paragraphs[1]),
+      parasha,
+      seferHaChinuch: chinuch ? Number(chinuch[1]) : null,
+      mishnehTorah: {
+        livroNumero: mishneh ? Number(mishneh[1]) : 0,
+        livro: mishneh ? mishneh[2].trim() : '',
+        categoria: mishneh ? mishneh[3].trim() : ''
+      },
+      categoriaTematica: (headMatch[5] || '').trim()
+    });
+  }
+  mandamentos.sort((a, b) => a.n - b.n);
+  return {
+    meta: {
+      titulo: 'Os 613 Mandamentos — traduzido para português (padrão ARC)',
+      licenca: 'CC BY 4.0 (Creative Commons Attribution 4.0 International)',
+      atribuicao,
+      registros: mandamentos.length,
+      positivos: mandamentos.filter((m) => m.polaridade === 'positivo').length,
+      negativos: mandamentos.filter((m) => m.polaridade === 'negativo').length
+    },
+    mandamentos
+  };
+}
+
+function moduleVersion(fileName) {
+  const match = String(fileName || '').match(/_v(\d+)(?:\.(\d+))?/i);
+  return match ? [Number(match[1]) || 0, Number(match[2]) || 0] : [0, 0];
+}
+
+async function findMandamentos613Path() {
+  if (!nativeBridge.isNative || !nativeBridge.isNative()) {
+    throw new Error(mandamentos613MissingMessage());
+  }
+  let modules = [];
+  try {
+    const res = await nativeBridge.listModules('dictionary');
+    modules = res && Array.isArray(res.modules) ? res.modules : [];
+  } catch (err) { modules = []; }
+  if (!modules.length) {
+    try {
+      const res = await nativeBridge.listModules();
+      modules = res && Array.isArray(res.modules) ? res.modules : [];
+    } catch (err) { modules = []; }
+  }
+  const candidates = modules.filter((m) => {
+    const path = String((m && m.path) || '');
+    const file = String((m && m.fileName) || path.split('/').pop() || '');
+    const abbr = String((m && (m.abbr || m.abbreviation)) || '');
+    return (abbr.toLowerCase() === MANDAMENTOS613_ABBR.toLowerCase()
+      || /^mandamentos613.*\.dct\.mybible$/i.test(file)) && m && m.path;
+  });
+  if (!candidates.length) {
+    throw new Error(mandamentos613MissingMessage());
+  }
+  candidates.sort((a, b) => {
+    const va = moduleVersion(a.fileName || a.path);
+    const vb = moduleVersion(b.fileName || b.path);
+    return (vb[0] - va[0]) || (vb[1] - va[1]);
+  });
+  return candidates[0].path;
+}
+
 export const loadMandamentos = lazyLoader(async () => {
-  const payload = await loadEbAppJson('mandamentos613', 'dados');
-  const meta = (payload && payload.meta) || {};
-  const mandamentos = (payload && Array.isArray(payload.mandamentos)) ? payload.mandamentos : [];
+  const path = await findMandamentos613Path();
+  const rows = [];
+  const PAGE = 400;
+  for (let offset = 0; ; offset += PAGE) {
+    const res = await nativeBridge.queryModule(
+      path,
+      `SELECT Word, Data FROM Dictionary ORDER BY rowid LIMIT ${PAGE} OFFSET ${offset}`,
+      []
+    );
+    const pageRows = res && Array.isArray(res.rows) ? res.rows : [];
+    rows.push(...pageRows);
+    if (pageRows.length < PAGE) break;
+  }
+  const { meta, mandamentos } = parseMandamentos613Rows(rows);
   if (!mandamentos.length) {
-    throw new Error('O módulo Mandamentos613_PT_ARC.ebapp está instalado, mas veio sem mandamentos. Baixe o arquivo de novo na conversa e substitua o da pasta de Aplicações.');
+    throw new Error(
+      'O dicionário 613 Mandamentos está instalado, mas veio sem mandamentos legíveis. '
+      + `Baixe ${MANDAMENTOS613_FILE_HINT} de novo para EstudoBiblico/Download `
+      + 'e abra o aplicativo para registrar.');
   }
   mandamentos.forEach((m) => {
     m._buscaKey = ponto5SearchKey(
