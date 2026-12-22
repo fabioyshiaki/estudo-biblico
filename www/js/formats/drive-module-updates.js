@@ -25,6 +25,7 @@
 
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { eventBus, EVENTS } from '../core/events.js';
+import { userErrorMessage } from '../core/user-facing-error.js';
 import {
   getGoogleDriveStatus,
   isGoogleDriveBackupAvailable
@@ -356,14 +357,20 @@ export function checkDriveModuleUpdates({ download = true, onProgress = null } =
         } catch (err) { /* listener já removido */ }
       }
 
+      // Aviso separa o que deu certo do que falhou, com o motivo de
+      // cada falha em pt-BR (Fabio, 22/12/2026): sucesso nunca vem
+      // misturado com erro genérico, e o registro é a etapa seguinte
+      // (organizador de Download), que avisa o resultado dela.
       const names = downloaded.map((d) => d.name).join(', ');
+      const failedText = failed.map((f) => `${f.name} (${userErrorMessage(
+        f.error, 'falha no download, tente de novo')})`).join('; ');
       return finish({
         status: failed.length ? 'partial' : 'downloaded',
         updates, upToDate, downloaded, failed,
         message: downloaded.length
-          ? `Baixado(s) para EstudoBiblico/Download: ${names}. O aplicativo registra, o módulo aparece na área dele e as versões antigas do mesmo módulo são apagadas — fica só a mais nova.`
-            + (failed.length ? ` Não baixou: ${failed.map((f) => f.name).join(', ')}.` : '')
-          : `Não foi possível baixar: ${failed.map((f) => `${f.name} (${f.error})`).join('; ')}`
+          ? `Baixado(s) para EstudoBiblico/Download: ${names}. Registrando agora: o módulo aparece na área dele e, registrada a versão nova, as antigas do mesmo módulo são apagadas — fica só a mais nova.`
+            + (failed.length ? ` Não baixou: ${failedText}.` : '')
+          : `Não foi possível baixar: ${failedText}.`
       });
     } catch (err) {
       return finish({

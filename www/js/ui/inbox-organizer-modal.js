@@ -22,6 +22,7 @@ import {
   classifyInboxWithGeminiBatch
 } from '../ai/inbox-ai-classifier.js';
 import { renderUiIcon } from './ui-icons.js';
+import { userErrorMessage } from '../core/user-facing-error.js';
 
 const AUTO_SCAN_MIN_INTERVAL_MS = 2500;
 const CONFIRM_ARM_TIMEOUT_MS = 6000;
@@ -421,8 +422,13 @@ function buildMovedToastSummary(res) {
   const moved = Number(res.movedCount) || 0;
   const deleted = Number(res.deletedRepoFilesCount) || 0;
   const repos = Array.isArray(res.reposProcessed) ? res.reposProcessed : [];
+  const orgErrors = Array.isArray(res.organizeErrors) ? res.organizeErrors : [];
 
-  if (moved <= 0 && deleted <= 0) return '';
+  // Falha de organização/registro aparece mesmo sem nada movido
+  // (Fabio, 22/12/2026): antes, moved=0 engolia organizeErrors e
+  // applicationsRejected e o registro falhava em silêncio.
+  if (moved <= 0 && deleted <= 0 && !orgErrors.length
+      && !res.applicationsRejected) return '';
 
   const parts = [];
   if (moved > 0) parts.push(`${moved} item(ns) organizado(s) de EstudoBiblico/Download`);
@@ -434,8 +440,10 @@ function buildMovedToastSummary(res) {
   if (appsRegistered > 0) parts.push(`${appsRegistered} ${Number(appsRegistered)===1?'módulo':'módulos'} de Aplicações registrado(s)`);
   else if (res.sourcesUpdated) parts.push('fontes de módulos atualizadas');
   if (res.applicationsRejected) parts.push(`não registrado(s): ${res.applicationsRejected}`);
-  const orgErrors = Array.isArray(res.organizeErrors) ? res.organizeErrors : [];
-  if (orgErrors.length) parts.push(`${orgErrors.length} ${Number(orgErrors.length)===1?'falha':'falhas'} ao organizar: ${orgErrors[0]}`);
+  if (orgErrors.length) {
+    parts.push(`${orgErrors.length} ${Number(orgErrors.length)===1?'falha':'falhas'} ao organizar: ${orgErrors[0]}`
+      + (orgErrors.length > 1 ? ` (e mais ${orgErrors.length - 1})` : ''));
+  }
   if (res.maculaUpdated) parts.push('base do Texto Original vinculada');
   if (res.peopleUpdated) parts.push('banco de Pessoas vinculado');
   return parts.join(' • ');
@@ -1280,6 +1288,7 @@ export function openDownloadInboxModal({
  */
 export async function runDownloadInboxCheck({
   manual = false,
+  reportError = false,
   onSourcesUpdated = null,
   onPeopleUpdated = null,
   onMaculaUpdated = null
@@ -1348,8 +1357,12 @@ export async function runDownloadInboxCheck({
       return res;
     } catch (err) {
       appLogger.warn('INBOX', 'Falha na verificação automática de EstudoBiblico/Download', err);
-      if (manual) {
-        eventBus.emit(EVENTS.TOAST, `Erro ao organizar EstudoBiblico/Download: ${(err && err.message) || err}`);
+      // Automático de fundo continua em silêncio; disparo explícito
+      // (ex.: registrar módulo recém-baixado do Drive) relata a falha
+      // em pt-BR, sem misturar com o aviso de download que deu certo.
+      if (manual || reportError) {
+        eventBus.emit(EVENTS.TOAST, userErrorMessage(err,
+          'Não foi possível registrar o que está em EstudoBiblico/Download. Tente de novo; se continuar, feche e reabra o aplicativo.'));
       }
       return null;
     } finally {
@@ -1410,6 +1423,7 @@ export function triggerDownloadInboxCheck() {
   const hooks = autoSyncHooks || {};
   return runDownloadInboxCheck({
     manual: false,
+    reportError: true,
     onSourcesUpdated: hooks.onSourcesUpdated || null,
     onPeopleUpdated: hooks.onPeopleUpdated || null,
     onMaculaUpdated: hooks.onMaculaUpdated || null

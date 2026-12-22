@@ -66,7 +66,7 @@ const TECHNICAL_PATTERNS = [
   /\b(local_stopped|unimplemented|not implemented on)\b/i,
   /\b[A-Z][A-Z0-9]+(_[A-Z0-9]+){1,}\b/,          // código interno MAIÚSCULO_COM_UNDERLINE
   /\[object [^\]]+\]/i,
-  /\b[\w-]+\.(db|sqlite3?|ebapp|mybible)\b/i, // nome interno de banco/módulo
+  /\b[\w-]+\.(db|sqlite3?)\b/i,               // nome interno de banco (módulo .ebapp/.mybible é arquivo do Fabio, nomeável)
   /(^|[\s(])\/(storage|data|sdcard|home|users)\//i, // caminho interno do aparelho
   /\bundefined\b.*\b(reading|property)\b/i
 ];
@@ -113,12 +113,25 @@ function wordsOf(text) {
   return stripAccents(text).toLowerCase().match(/[a-z]+/g) || [];
 }
 
+// Nome de arquivo de módulo (.ebapp/.mybible, inclusive composto
+// .cmt.mybible e com versão _v1.2) é arquivo do Fabio e pode — deve —
+// aparecer no aviso ("baixado: X_v1.2.cmt.mybible", "módulo faltando:
+// HarpaCrista.ebapp"). Sem mascarar, a extensão e trechos como PT_ARC
+// casavam com os marcadores técnicos e a mensagem inteira de sucesso
+// virava "Algo não saiu como esperado..." (captura do Fabio em
+// 22/12/2026 às 18:47). Banco interno (.db/.sqlite) continua escondido.
+const MODULE_FILE_NAME_RE = /[\wÀ-ÿ()\-]+(?:\.[\w]+)*\.(?:ebapp|mybible)\b/gi;
+
+function maskModuleFileNames(text) {
+  return String(text || '').replace(MODULE_FILE_NAME_RE, 'módulo');
+}
+
 function languageScores(text) {
   let pt = 0;
   let en = 0;
   // Acento/cedilha é sinal forte de pt-BR neste fluxo.
   if (/[áàâãéêíóôõúç]/i.test(text)) pt += 3;
-  for (const word of wordsOf(text)) {
+  for (const word of wordsOf(maskModuleFileNames(text))) {
     if (PT_WORDS.has(word)) pt += 1;
     if (EN_WORDS.has(word)) en += 1;
   }
@@ -126,7 +139,8 @@ function languageScores(text) {
 }
 
 function hasTechnicalMarker(text) {
-  return TECHNICAL_PATTERNS.some((re) => re.test(text));
+  const masked = maskModuleFileNames(text);
+  return TECHNICAL_PATTERNS.some((re) => re.test(masked));
 }
 
 function looksPortuguese(text) {
@@ -140,7 +154,7 @@ function looksEnglish(text) {
   if (en >= 2) return true;
   // Mensagem curta só em inglês ("Timeout", "Cancelled") também não vai
   // para a tela; rótulo neutro sem palavra inglesa ("Digital OK") passa.
-  return pt === 0 && wordsOf(text).length <= 4;
+  return pt === 0 && wordsOf(maskModuleFileNames(text)).length <= 4;
 }
 
 /** Verdadeiro se a mensagem crua não pode ir para a tela como está. */
