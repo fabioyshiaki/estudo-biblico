@@ -252,3 +252,55 @@ html.gb-phone .vs-kpi-value {
     flex-basis: 196px !important;
   }
 }
+
+/* Marcações por toque no celular (Fabio, 21/12/2026 às 22:05): o
+   estojo fica só com caneta/marca-texto/borracha e quebra em duas
+   linhas para caber nos 360px do A55 sem encolher cor nem alvo do
+   dedo — ferramentas e cores na primeira, espessuras na segunda. */
+html.gb-phone .gb-dock {
+  max-width: calc(100vw - 12px);
+}
+html.gb-phone .gb-dock-bar {
+  flex-wrap: wrap;
+  height: auto;
+  min-height: 62px;
+  overflow: visible;
+  row-gap: 2px;
+  gap: 6px;
+  padding: 0 30px 6px 8px;
+}
+html.gb-phone .gb-dock-tool {
+  width: 26px;
+}
+html.gb-phone .gb-dock-fav {
+  min-width: 26px;
+}
+html.gb-phone .gb-dock-color {
+  min-height: 22px !important;
+  width: 22px;
+  height: 22px;
+}
+html.gb-phone .gb-dock-colors {
+  grid-template-columns: repeat(5, 22px);
+  grid-template-rows: repeat(2, 22px);
+  gap: 5px;
+}
+html.gb-phone .gb-dock-color-sets-btn {
+  min-height: 54px !important;
+}
+html.gb-phone .gb-dock-sizes {
+  flex: 1 1 100%;
+  justify-content: center;
+  padding-top: 2px;
+}
+html.gb-phone .gb-dock-size {
+  min-height: 40px;
+}
+html.gb-phone .gb-dock-pop {
+  max-width: calc(100vw - 20px);
+}
+html.gb-phone .gb-dock-quick {
+  max-width: calc(100vw - 12px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}

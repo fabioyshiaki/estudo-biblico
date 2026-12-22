@@ -45,7 +45,8 @@ import {
 import { openStudyDesksPanel } from './study-desks-panel.js';
 import {
   renderExegesisMarkupMenuSection,
-  getPenMarkupState
+  getPenMarkupState,
+  markupSectionLabel
 } from './exegesis-markup-engine.js';
 
 const RECENT_STORAGE_KEY = 'estudo_biblico_recent_mods_v1';
@@ -1944,7 +1945,7 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     return `
       <section class="ms-ov-group">
         <button type="button" class="ms-ov-group-head" id="ov-toggle-sec-markup">
-          <span>Marcações (Caneta)</span>
+          <span>${markupSectionLabel()}</span>
           <span class="ms-ov-group-chevron">${markupExpanded ? '▾' : '▸'}</span>
         </button>
         ${markupExpanded ? `

@@ -18,6 +18,7 @@ import {
   setStylusEraserButtonPref,
   startStylusButtonDetect
 } from './stylus-hardware-buttons.js';
+import { isPhoneMode } from '../core/phone-mode.js';
 import {
   renderNoteinToolSvg,
   renderNoteinGoldStarSvg,
@@ -701,7 +702,13 @@ export function mountStylusDock({
   const uid = `${context}_${++dockInstanceSeq}`;
 
   // Decisão D4 do Fabio: Lousa sem marca-texto; Marcações e Mural exibem as 7 ferramentas.
-  const tools = NOTEIN_TOOL_DEFS.filter((t) => !(context === 'lousa' && t.id === 'highlighter'));
+  // Celular (Fabio, 21/12/2026 às 22:05): sem caneta, as Marcações usam o
+  // toque — só caneta (sublinhar/contornar/cor da letra), marca-texto
+  // (seguir texto) e borracha. Lápis, fita, formas e laser são desenho
+  // fino de caneta e ficam fora do celular; Mural/Lousa não mudam.
+  const phoneTouch = context === 'marcacoes' && isPhoneMode();
+  const tools = NOTEIN_TOOL_DEFS.filter((t) => !(context === 'lousa' && t.id === 'highlighter')
+    && (!phoneTouch || ['pen', 'highlighter', 'eraser'].includes(t.id)));
 
   const profiles = loadToolProfiles();
   if (context !== 'marcacoes' && profiles.highlighter.highlightMode === 'text') {
@@ -712,7 +719,7 @@ export function mountStylusDock({
   let lastInkTool = ['pen', 'pencil', 'highlighter', 'tape', 'precision'].includes(activeTool)
     ? activeTool
     : 'pen';
-  let fingerWrite = Boolean(initialState.fingerWrite);
+  let fingerWrite = phoneTouch ? true : Boolean(initialState.fingerWrite);
   let hwHeld = false;
 
   const savedAllPos = loadJson(POS_KEY, {});
@@ -785,6 +792,9 @@ export function mountStylusDock({
       subtype: prof.subtype || '',
       opacity: Number.isFinite(Number(prof.opacity)) ? Number(prof.opacity) : 1,
       quickShape: Boolean(profiles.pen.quickShape),
+      // Valores crus do perfil: a coerção do celular (caneta sem escrita
+      // livre, marca-texto seguindo o texto) é só de uso, no motor de
+      // marcações — não reescreve a preferência que sincroniza p/ o tablet.
       textAction: profiles.pen.textAction || 'free',
       highlightMode: profiles.highlighter.highlightMode || (context === 'marcacoes' ? 'text' : 'free'),
       tapeMode: profiles.tape.tapeMode || 'straight',
@@ -797,7 +807,7 @@ export function mountStylusDock({
       laserMode: profiles.laser.laserMode || 'trail',
       laserDuration: Number.isFinite(Number(profiles.laser.laserDuration)) ? Number(profiles.laser.laserDuration) : 1800,
       laserColor: profiles.laser.laserColor || '#ff2626',
-      fingerWrite,
+      fingerWrite: phoneTouch ? Boolean(initialState.fingerWrite) : fingerWrite,
       collapsed,
       colorSetId: colorSetState.activeSetId
     };
@@ -809,7 +819,7 @@ export function mountStylusDock({
   el.setAttribute('data-bref-skip', '1');
   el.setAttribute('data-ai-no-translate', '1');
   el.setAttribute('role', 'toolbar');
-  el.setAttribute('aria-label', 'Estojo de canetas Notein');
+  el.setAttribute('aria-label', phoneTouch ? 'Estojo de marcações por toque' : 'Estojo de canetas Notein');
   hostEl.appendChild(el);
 
   function emit() {
@@ -864,11 +874,11 @@ export function mountStylusDock({
         <button type="button" class="gb-dock-qbtn" data-dock-action="undo" title="Desfazer última ação">↶ Desfazer</button>
         <button type="button" class="gb-dock-qbtn" data-dock-action="redo" title="Refazer ação">↷ Refazer</button>
         ${context === 'marcacoes' ? `
-          <button type="button" class="gb-dock-qbtn${fingerWrite ? ' is-active' : ''}" data-dock="finger"
+          ${phoneTouch ? '' : `<button type="button" class="gb-dock-qbtn${fingerWrite ? ' is-active' : ''}" data-dock="finger"
             title="Alternar escrita com o dedo">
             ${fingerWrite ? 'Dedo: Escrever' : 'Dedo: Rolar'}
-          </button>
-          <button type="button" class="gb-dock-qbtn" data-dock-action="close" title="Ocultar estojo de canetas">Ocultar</button>
+          </button>`}
+          <button type="button" class="gb-dock-qbtn" data-dock-action="close" title="Ocultar estojo de marcações">Ocultar</button>
         ` : ''}
         ${extraControlsHtml || ''}
       </div>
@@ -961,15 +971,15 @@ export function mountStylusDock({
           <button type="button" data-pop-set="subtype:ballpoint" class="${prof.subtype !== 'fountain' ? 'is-active' : ''}">Esferográfica</button>
           <button type="button" data-pop-set="subtype:fountain" class="${prof.subtype === 'fountain' ? 'is-active' : ''}">Caneta-tinteiro</button>
         </div>
-        <div class="gb-dock-pop-row">
+        ${phoneTouch ? '' : `<div class="gb-dock-pop-row">
           <span class="gb-dock-pop-title">Forma rápida ao segurar</span>
           <button type="button" data-pop-toggle="quickShape" class="${prof.quickShape ? 'is-active' : ''}">${prof.quickShape ? 'Ativada' : 'Desativada'}</button>
-        </div>
+        </div>`}
         ${context === 'marcacoes' ? `
-          <div class="gb-dock-pop-title">Uso sobre o texto</div>
+          <div class="gb-dock-pop-title">${phoneTouch ? 'Marcar por toque: toque numa palavra e arraste para o trecho' : 'Uso sobre o texto'}</div>
           <div class="gb-dock-pop-grid">
-            <button type="button" data-pop-set="textAction:free" class="${(prof.textAction || 'free') === 'free' ? 'is-active' : ''}">Escrita livre</button>
-            <button type="button" data-pop-set="textAction:underline" class="${prof.textAction === 'underline' ? 'is-active' : ''}">Sublinhar palavras</button>
+            ${phoneTouch ? '' : `<button type="button" data-pop-set="textAction:free" class="${(prof.textAction || 'free') === 'free' ? 'is-active' : ''}">Escrita livre</button>`}
+            <button type="button" data-pop-set="textAction:underline" class="${(phoneTouch && !['box', 'text'].includes(prof.textAction) ? 'underline' : prof.textAction) === 'underline' ? 'is-active' : ''}">Sublinhar palavras</button>
             <button type="button" data-pop-set="textAction:box" class="${prof.textAction === 'box' ? 'is-active' : ''}">Contornar palavras</button>
             <button type="button" data-pop-set="textAction:text" class="${prof.textAction === 'text' ? 'is-active' : ''}">Cor da letra</button>
           </div>
@@ -999,11 +1009,11 @@ export function mountStylusDock({
           <button type="button" data-pop-set="subtype:chisel" class="${prof.subtype !== 'round' ? 'is-active' : ''}">Ponta chanfrada</button>
           <button type="button" data-pop-set="subtype:round" class="${prof.subtype === 'round' ? 'is-active' : ''}">Ponta redonda</button>
         </div>
-        <div class="gb-dock-pop-title">Modo do traço</div>
-        <div class="gb-dock-pop-grid${context === 'marcacoes' ? ' gb-dock-pop-grid--3' : ''}">
-          ${context === 'marcacoes' ? `<button type="button" data-pop-set="highlightMode:text" class="${hm === 'text' ? 'is-active' : ''}">Seguir texto</button>` : ''}
-          <button type="button" data-pop-set="highlightMode:straight" class="${hm === 'straight' ? 'is-active' : ''}">Linha reta</button>
-          <button type="button" data-pop-set="highlightMode:free" class="${hm === 'free' ? 'is-active' : ''}">Livre</button>
+        <div class="gb-dock-pop-title">${phoneTouch ? 'Realce por toque: toque numa palavra e arraste para o trecho' : 'Modo do traço'}</div>
+        <div class="gb-dock-pop-grid${context === 'marcacoes' && !phoneTouch ? ' gb-dock-pop-grid--3' : ''}">
+          ${context === 'marcacoes' ? `<button type="button" data-pop-set="highlightMode:text" class="${(phoneTouch ? 'text' : hm) === 'text' ? 'is-active' : ''}">Seguir texto</button>` : ''}
+          ${phoneTouch ? '' : `<button type="button" data-pop-set="highlightMode:straight" class="${hm === 'straight' ? 'is-active' : ''}">Linha reta</button>
+          <button type="button" data-pop-set="highlightMode:free" class="${hm === 'free' ? 'is-active' : ''}">Livre</button>`}
         </div>
         <div class="gb-dock-pop-title">Intensidade: <b data-pop-op-lbl>${Math.round((prof.opacity ?? 0.36) * 100)}%</b></div>
         <input type="range" min="0.18" max="0.75" step="0.03" value="${prof.opacity ?? 0.36}" data-pop-opacity aria-label="Intensidade do marca-texto">
@@ -1033,7 +1043,7 @@ export function mountStylusDock({
     if (popKind === 'eraser') {
       const pref = getStylusEraserButtonPref();
       const em = prof.eraserMode || 'stroke';
-      const ef = prof.eraserFilter || 'all';
+      const ef = phoneTouch && prof.eraserFilter === 'tape' ? 'all' : (prof.eraserFilter || 'all');
       return `
         <div class="gb-dock-pop-title">Modo da borracha</div>
         <div class="gb-dock-pop-grid gb-dock-pop-grid--3">
@@ -1045,14 +1055,14 @@ export function mountStylusDock({
         <div class="gb-dock-pop-grid gb-dock-pop-grid--3">
           <button type="button" data-pop-set="eraserFilter:all" class="${ef === 'all' ? 'is-active' : ''}">Tudo</button>
           <button type="button" data-pop-set="eraserFilter:highlighter" class="${ef === 'highlighter' ? 'is-active' : ''}">Marca-texto</button>
-          <button type="button" data-pop-set="eraserFilter:tape" class="${ef === 'tape' ? 'is-active' : ''}">Só fitas</button>
+          ${phoneTouch ? '' : `<button type="button" data-pop-set="eraserFilter:tape" class="${ef === 'tape' ? 'is-active' : ''}">Só fitas</button>`}
         </div>
-        <div class="gb-dock-pop-title">Botão da caneta (apaga enquanto segura)</div>
+        ${phoneTouch ? '' : `<div class="gb-dock-pop-title">Botão da caneta (apaga enquanto segura)</div>
         <div class="gb-dock-pop-grid gb-dock-pop-grid--3">
           <button type="button" data-dock-btn-pref="secondary" class="${pref === 'secondary' ? 'is-active' : ''}">Botão 2</button>
           <button type="button" data-dock-btn-pref="primary" class="${pref === 'primary' ? 'is-active' : ''}">Botão 1</button>
           <button type="button" data-dock="detect">Detectar…</button>
-        </div>
+        </div>`}
         <button type="button" data-dock-action="clear-page">Limpar traços visíveis da página</button>
       `;
     }
@@ -1691,7 +1701,7 @@ export function mountStylusDock({
         saveProfiles();
         changed = true;
       }
-      if (typeof partial.fingerWrite === 'boolean' && partial.fingerWrite !== fingerWrite) {
+      if (!phoneTouch && typeof partial.fingerWrite === 'boolean' && partial.fingerWrite !== fingerWrite) {
         fingerWrite = partial.fingerWrite;
         changed = true;
       }

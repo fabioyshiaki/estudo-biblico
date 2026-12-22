@@ -36,7 +36,8 @@ import {
 } from '../formats/verse-user-data.js';
 import {
   renderExegesisMarkupMenuSection,
-  getPenMarkupState
+  getPenMarkupState,
+  markupSectionLabel
 } from './exegesis-markup-engine.js';
 import {
   openExegesisNoteEditor,
@@ -823,7 +824,7 @@ export function openExegesisModal({
       ${translateGroupHtml}
       <section class="ms-ov-group">
         <button type="button" class="ms-ov-group-head" id="exg-ov-toggle-marks">
-          <span>Marcações (Caneta)</span>
+          <span>${markupSectionLabel()}</span>
           <span class="ms-ov-group-chevron">${overflowMarksExpanded ? '▾' : '▸'}</span>
         </button>
         ${overflowMarksExpanded ? '<div class="ms-ov-group-body" id="exg-ov-marks-body"></div>' : ''}

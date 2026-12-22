@@ -22,6 +22,7 @@ import {
   preventStylusContextMenu
 } from './stylus-hardware-buttons.js';
 import { mountStylusDock, NOTEIN_TOOL_DEFS } from './stylus-dock-component.js';
+import { isPhoneMode } from '../core/phone-mode.js';
 import { renderNoteinToolSvg } from './notein-pen-icons.js';
 import {
   createLaserOverlay,
@@ -38,6 +39,33 @@ const PEN_PREFS_KEY = 'estudo_biblico_exegesis_pen_prefs_v1';
 const MAX_UNDO_STEPS = 35;
 const MAX_CANVAS_DIM = 4096;
 const MAX_CANVAS_AREA = 8000000;
+
+// Celular sem caneta (Fabio, 21/12/2026 às 22:05): nas Marcações o toque
+// marca sempre — palavra/trecho com realce, sublinhado, caixa e cor da
+// letra. Ferramenta de desenho fino salva de outro aparelho cai no
+// marca-texto seguindo o texto; no tablet nada muda.
+const PHONE_TOUCH_TOOLS = ['pen', 'highlighter', 'eraser'];
+function phoneTouchMarkup() {
+  return isPhoneMode();
+}
+function effectiveDockTool(st) {
+  const tool = st.dockTool || 'pen';
+  if (phoneTouchMarkup() && !PHONE_TOUCH_TOOLS.includes(tool)) return 'highlighter';
+  return tool;
+}
+function effectiveEraserFilter(st) {
+  // Filtro "só fitas" salvo do tablet não pode travar a borracha do
+  // celular, onde a fita nem é oferecida.
+  if (phoneTouchMarkup() && st.eraserFilter === 'tape') return 'all';
+  return st.eraserFilter || 'all';
+}
+export function markupSectionLabel() {
+  return phoneTouchMarkup() ? 'Marcações (Toque)' : 'Marcações (Caneta)';
+}
+function effectiveTextAction(st) {
+  if (phoneTouchMarkup() && !['underline', 'box', 'text'].includes(st.textAction)) return 'underline';
+  return st.textAction;
+}
 
 const SKIP_SELECTOR = [
   '[data-exg-skip-markup="1"]',
@@ -700,6 +728,10 @@ export function renderExegesisMarkupMenuSection(hostEl, { onChanged = () => {} }
   ensureExegesisPenMarkupStyles();
 
   const st = getPenMarkupState();
+  const phoneTouch = phoneTouchMarkup();
+  const menuTools = phoneTouch
+    ? NOTEIN_TOOL_DEFS.filter((t) => PHONE_TOUCH_TOOLS.includes(t.id))
+    : NOTEIN_TOOL_DEFS;
   const canUndo = Boolean(activeControllerBridge && activeControllerBridge.canUndo());
   const canRedo = Boolean(activeControllerBridge && activeControllerBridge.canRedo());
 
@@ -719,7 +751,7 @@ export function renderExegesisMarkupMenuSection(hostEl, { onChanged = () => {} }
   hostEl.innerHTML = `
     <div class="exg-pm-wrap">
       <div class="exg-pm-ctrl-row">
-        <span class="exg-pm-ctrl-label">Estojo de canetas Notein</span>
+        <span class="exg-pm-ctrl-label">${phoneTouch ? 'Estojo de marcações (toque)' : 'Estojo de canetas Notein'}</span>
         <div class="ms-ov-seg">
           <button type="button" class="ms-ov-pill${st.active ? ' is-active' : ''}" data-pm-toggle-active="1">
             ${st.active ? 'Ativo na tela' : 'Mostrar estojo'}
@@ -733,8 +765,8 @@ export function renderExegesisMarkupMenuSection(hostEl, { onChanged = () => {} }
       </div>
 
       <div class="exg-pm-notein-strip">
-        ${NOTEIN_TOOL_DEFS.map((t, idx) => {
-          const isAct = st.active && st.dockTool === t.id;
+        ${menuTools.map((t, idx) => {
+          const isAct = st.active && effectiveDockTool(st) === t.id;
           return `
             <button type="button" class="exg-pm-tool-card${isAct ? ' is-active' : ''}"
               data-pm-dock-tool="${t.id}" title="${t.label}" aria-label="${t.label}">
@@ -752,13 +784,20 @@ export function renderExegesisMarkupMenuSection(hostEl, { onChanged = () => {} }
         }).join('')}
       </div>
 
+      ${phoneTouch ? `
+      <div class="exg-pm-ctrl-row">
+        <span class="exg-pm-ctrl-label">Marcação no celular</span>
+        <div class="ms-ov-seg">
+          <button type="button" class="ms-ov-pill is-active" disabled>Por toque</button>
+        </div>
+      </div>` : `
       <div class="exg-pm-ctrl-row">
         <span class="exg-pm-ctrl-label">Escrita na tela</span>
         <div class="ms-ov-seg">
           <button type="button" class="ms-ov-pill${!st.fingerWrite ? ' is-active' : ''}" data-pm-finger="0">Só caneta</button>
           <button type="button" class="ms-ov-pill${st.fingerWrite ? ' is-active' : ''}" data-pm-finger="1">Caneta e dedo</button>
         </div>
-      </div>
+      </div>`}
 
       <div class="exg-pm-ctrl-row">
         <span class="exg-pm-ctrl-label">Histórico</span>
@@ -769,7 +808,9 @@ export function renderExegesisMarkupMenuSection(hostEl, { onChanged = () => {} }
       </div>
 
       <div class="exg-pm-hint">
-        Toque novamente na ferramenta ativa no estojo para abrir seus ajustes (esferográfica ou tinteiro, arco-íris, fita de estudo, 14 formas, borracha e laser). Toque no canto listrado <strong>↗</strong> para encolher em miniatura.
+        ${phoneTouch
+          ? 'Sem caneta no celular: toque numa palavra e arraste para marcar o trecho — o marca-texto realça seguindo o texto e a caneta sublinha, contorna (caixa) ou muda a cor da letra, conforme os ajustes dela (toque de novo na ferramenta ativa). Para rolar a página, oculte o estojo. Toque no canto listrado <strong>↗</strong> para encolher em miniatura.'
+          : 'Toque novamente na ferramenta ativa no estojo para abrir seus ajustes (esferográfica ou tinteiro, arco-íris, fita de estudo, 14 formas, borracha e laser). Toque no canto listrado <strong>↗</strong> para encolher em miniatura.'}
       </div>
     </div>
   `;
@@ -1550,11 +1591,11 @@ export function createExegesisMarkupController({
 
   function dockStateFromPen(st) {
     return {
-      tool: barrelEraserActive ? 'eraser' : (st.dockTool || 'pen'),
+      tool: barrelEraserActive ? 'eraser' : effectiveDockTool(st),
       color: st.colorHex || '#08090b',
       size: st.size || 0.2,
       eraserMode: st.eraserMode === 'spot' ? 'area' : (st.eraserMode === 'circle' ? 'circle' : 'stroke'),
-      fingerWrite: Boolean(st.fingerWrite),
+      fingerWrite: phoneTouchMarkup() ? true : Boolean(st.fingerWrite),
       collapsed: Boolean(st.collapsed)
     };
   }
@@ -1810,7 +1851,7 @@ export function createExegesisMarkupController({
   function applyPenEraseAtPoint(ev, sessionObj = null) {
     const st = getPenMarkupState();
     const eMode = st.eraserMode === 'spot' ? 'spot' : 'stroke';
-    const eFilter = st.eraserFilter || 'all';
+    const eFilter = effectiveEraserFilter(st);
     const { rootEl, canvasHost, mkSpan } = findTargetsUnderPoint(ev.clientX, ev.clientY);
     let erasedSomething = false;
 
@@ -1935,7 +1976,7 @@ export function createExegesisMarkupController({
     if (isHardwareEraser) return true;
     if (!st.active) return false;
     if (ev.pointerType === 'mouse') return true;
-    if (ev.pointerType === 'touch' && st.fingerWrite) return true;
+    if (ev.pointerType === 'touch' && (st.fingerWrite || phoneTouchMarkup())) return true;
     return false;
   }
 
@@ -1979,7 +2020,7 @@ export function createExegesisMarkupController({
 
     try { scopeEl.setPointerCapture(ev.pointerId); } catch (err) { /* noop */ }
 
-    const dockTool = isHardwareEraser ? 'eraser' : (st.dockTool || 'pen');
+    const dockTool = isHardwareEraser ? 'eraser' : effectiveDockTool(st);
 
     if (dockTool === 'eraser') {
       if (!isHardwareEraser && st.eraserMode === 'circle') {
@@ -2024,8 +2065,10 @@ export function createExegesisMarkupController({
     const { rootEl, canvasHost } = findTargetsUnderPoint(ev.clientX, ev.clientY);
 
     // Verifica se a ação deve seguir palavras do texto (Marca-texto em "Seguir texto" ou Caneta em Sublinhar/Contornar/Cor da letra)
-    const wantsTextLayer = (dockTool === 'highlighter' && (st.highlightMode || 'text') === 'text')
-      || (dockTool === 'pen' && ['underline', 'box', 'text'].includes(st.textAction));
+    const textAction = effectiveTextAction(st);
+    const wantsTextLayer = (dockTool === 'highlighter'
+        && (phoneTouchMarkup() || (st.highlightMode || 'text') === 'text'))
+      || (dockTool === 'pen' && ['underline', 'box', 'text'].includes(textAction));
 
     if (wantsTextLayer && rootEl) {
       const { nodes } = collectValidTextNodes(rootEl);
@@ -2034,7 +2077,7 @@ export function createExegesisMarkupController({
         const hitOff = findFlatOffsetAtPoint(rootEl, nodes, ev.clientX, ev.clientY);
         const wb = expandToWordBounds(flatText, hitOff, nodes);
         if (wb) {
-          const textLayer = dockTool === 'highlighter' ? 'highlight' : st.textAction;
+          const textLayer = dockTool === 'highlighter' ? 'highlight' : textAction;
           penSession = {
             mode: 'text',
             rootEl,
@@ -2269,6 +2312,14 @@ export function createExegesisMarkupController({
     }
 
     if (penSession.mode === 'text') {
+      // A prévia redesenha o texto e troca os nós: recoletar a cada
+      // movimento, senão o arrasto fica preso na primeira palavra
+      // (vale para o toque no celular e para a caneta no tablet).
+      const fresh = collectValidTextNodes(penSession.rootEl);
+      if (fresh.nodes.length) {
+        penSession.nodes = fresh.nodes;
+        penSession.flatText = fresh.nodes.map((n) => n.node.nodeValue || '').join('');
+      }
       const off = findFlatOffsetAtPoint(penSession.rootEl, penSession.nodes, ev.clientX, ev.clientY);
       const wb = expandToWordBounds(penSession.flatText, off, penSession.nodes);
       if (wb) {
@@ -2334,7 +2385,7 @@ export function createExegesisMarkupController({
       const poly = buildEraserCirclePolygon(sess.points);
       if (poly.length >= 3) {
         const st = getPenMarkupState();
-        const eFilter = st.eraserFilter || 'all';
+        const eFilter = effectiveEraserFilter(st);
         let changed = 0;
         const beforeSnap = captureSnapshot();
         const sMap = loadFreeStrokesMap();
