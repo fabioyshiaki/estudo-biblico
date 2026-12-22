@@ -180,11 +180,7 @@ public final class CoverStoreDb {
         if (ctx == null || bookFile == null || bmp == null) return null;
         // Balde pelo pedido, não pelo tamanho real: capa de origem pequena
         // continua valendo para pedido maior, sem gerar de novo toda vez.
-        // Balde pelo tamanho real importado: capa antiga pequena serve a
-        // pedido pequeno, mas não impede gerar a canônica nítida depois.
-        int bucket = width > CANONICAL_WIDTH ? LARGE_WIDTH
-            : width >= 400 ? CANONICAL_WIDTH
-            : width >= 240 ? 280 : 180;
+        int bucket = canonicalWidth(requestedWidth);
         String key = coverKey(bookFile, savedCoverFile, bucket);
         File dir = storeDir(ctx);
         if (dir == null) return null;
