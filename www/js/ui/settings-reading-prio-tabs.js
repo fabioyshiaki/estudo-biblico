@@ -35,6 +35,11 @@ import {
   getAppFoldersBackupPreview
 } from '../formats/google-drive-backup-service.js';
 import { openLocalBackupDialog } from './library-dialogs.js';
+import {
+  getDeviceSyncState,
+  setDeviceSyncEnabled,
+  syncDeviceDataNow
+} from '../formats/device-sync-service.js';
 import { createDataPackagesSection } from './settings-data-packages-section.js';
 import {
   loadUnifiedHistory,
@@ -510,6 +515,32 @@ export function createReadingPrioDataTabs({
           ${dataDotsBtn('cfg-backup-menu', 'Mais opções de backup')}
         </div>
 
+        ${(() => {
+          const sync = getDeviceSyncState();
+          const lastSyncStr = formatDateBr(sync.lastAt);
+          return `
+        <div style="border-top:1px solid var(--border);margin:12px 0 0;padding-top:12px;">
+          <div class="row-title">Sincronização entre aparelhos</div>
+          <p class="row-sub" style="margin:5px 0 8px;">
+            Notas, textos do Editor e marcações sincronizam entre o tablet e o celular pelo Google Drive (arquivo próprio em <strong>EstudoBiblicoDigital/Sincronizacao/</strong>), depois da abertura, a cada 15 minutos com o aplicativo aberto e ao voltar ao primeiro plano. <strong>Os módulos das pastas mysword de cada aparelho são independentes</strong> e não são enviados por esta sincronização; Biblioteca, arquivos do aparelho e preferências também ficam fora. Editar a mesma nota ou texto nos dois aparelhos ao mesmo tempo vale a edição mais recente.
+          </p>
+          <div class="browser-path" style="margin:0 0 9px;">
+            ${lastSyncStr ? `<div><strong>Última sincronização:</strong> ${escapeHtml(lastSyncStr)}</div>` : '<div>Ainda não sincronizou neste aparelho.</div>'}
+            ${sync.lastError ? `<div style="color:#b91c1c;font-weight:600;">Último erro: ${escapeHtml(sync.lastError)}</div>` : ''}
+            ${connected ? '' : '<div>Conecte o Google Drive neste aparelho (botão Conectar Google Drive logo abaixo) para sincronizar.</div>'}
+          </div>
+          <label style="display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;">
+            <input type="checkbox" id="cfg-device-sync-auto" ${sync.enabled ? 'checked' : ''} style="width:22px;height:22px;" />
+            <span>Sincronizar automaticamente entre aparelhos</span>
+          </label>
+          <div class="browser-actions" style="margin:4px 0 0;flex-wrap:wrap;">
+            <button type="button" class="primary-btn" id="cfg-device-sync-now" ${driveBusy ? 'disabled' : ''}>
+              Sincronizar notas, Editor e marcações agora
+            </button>
+          </div>
+        </div>`;
+        })()}
+
         ${needCredForm ? `
           <form id="cfg-gd-login-form" style="display:flex;flex-direction:column;gap:8px;margin-top:6px;">
             <label style="display:flex;flex-direction:column;gap:4px;">
@@ -741,6 +772,30 @@ export function createReadingPrioDataTabs({
       handleDriveConnect();
     });
     modal.body.querySelector('#cfg-gd-backup-inc')?.addEventListener('click', () => handleDriveBackup(false));
+
+    modal.body.querySelector('#cfg-device-sync-auto')?.addEventListener('change', (ev) => {
+      setDeviceSyncEnabled(Boolean(ev.target.checked));
+      eventBus.emit(EVENTS.TOAST, ev.target.checked
+        ? 'Sincronização automática entre aparelhos ligada.'
+        : 'Sincronização automática entre aparelhos desligada. O botão manual continua funcionando.');
+    });
+    modal.body.querySelector('#cfg-device-sync-now')?.addEventListener('click', async () => {
+      if (driveBusy) return;
+      driveBusy = true;
+      driveBusyLabel = 'Sincronizando notas, Editor e marcações...';
+      driveError = '';
+      if (isModalOpen() && isTabActive('data')) renderDataTab();
+      try {
+        await syncDeviceDataNow({ manual: true });
+        eventBus.emit(EVENTS.TOAST, 'Notas, Editor e marcações sincronizados entre os aparelhos.');
+      } catch (err) {
+        await noteDriveError(err, 'Erro ao sincronizar notas, Editor e marcações.');
+      } finally {
+        driveBusy = false;
+        driveBusyLabel = '';
+        if (isModalOpen() && isTabActive('data')) renderDataTab();
+      }
+    });
 
     const handleDriveRestore = async () => {
       if (driveBusy) return;

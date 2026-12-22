@@ -177,6 +177,8 @@ import {
 } from './preflight.js';
 import { scheduleAppUpdateCheck } from './app-update.js';
 import { scheduleDriveModuleUpdateCheck } from '../formats/drive-module-updates.js';
+import { scheduleDeviceSync } from '../formats/device-sync-service.js';
+import { initPhoneMode } from './phone-mode.js';
 import { createAppNavigation } from './app-navigation.js';
 import { createAppChrome } from './app-chrome.js';
 import { createAppSourcesSync } from './app-sources-sync.js';
@@ -188,6 +190,7 @@ import {
 import { createAppCrossLinks } from './app-cross-links.js';
 import { createAppShellBindings } from './app-shell-bindings.js';
 
+initPhoneMode();
 appLogger.installGlobalHandlers();
 
 // Lote A19: registro dos provedores de diagnóstico do logger e do
@@ -1129,6 +1132,9 @@ async function bootstrap() {
     scheduleDriveModuleUpdateCheck({
       onDownloaded: () => { triggerDownloadInboxCheck(); }
     });
+    // Sincronização tablet x celular (notas, Editor, marcações):
+    // mesma disciplina — depois do pré-voo, silêncio sem conexão.
+    scheduleDeviceSync();
   };
 
   const initialPreflightState = capturePreflightState();

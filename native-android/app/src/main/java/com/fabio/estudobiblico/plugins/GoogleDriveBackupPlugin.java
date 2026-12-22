@@ -89,12 +89,14 @@ public class GoogleDriveBackupPlugin extends Plugin {
     private static final String SUB_TRANSLATIONS = "Traducoes";
     private static final String SUB_PREFS = "Preferencias";
     private static final String SUB_APP_FILES = "ArquivosDoAplicativo";
+    private static final String SUB_SYNC = "Sincronizacao";
     private static final String FILE_APP_MANIFEST = "manifesto.json";
 
     private static final String FILE_LIBRARY = "biblioteca_catalogo.eblib";
     private static final String FILE_NOTEBOOKS = "cadernos_notebook.json";
     private static final String FILE_TRANSLATIONS = "traducoes_ptbr.json";
     private static final String FILE_PREFS = "preferencias_app.json";
+    private static final String FILE_SYNC = "notas-editor-marcacoes.json";
 
     private ExecutorService ioExecutor;
 
@@ -777,6 +779,63 @@ public class GoogleDriveBackupPlugin extends Plugin {
         });
     }
 
+
+    // =========================================================================
+    // SINCRONIZAÇÃO ENTRE APARELHOS (Fabio, 21/12/2026 — tablet x A55)
+    // Arquivo dedicado, separado do backup completo: só notas, textos
+    // do Editor e marcações (pacote autoral montado no JS). Módulos das
+    // pastas mysword, Biblioteca e arquivos do aparelho NÃO entram —
+    // cada aparelho mantém os seus módulos, independentes.
+    // =========================================================================
+
+    @PluginMethod
+    public void downloadSyncJson(PluginCall call) {
+        runAsync(call, () -> {
+            try {
+                String token = ensureValidAccessToken();
+                String rootId = findFolderId(token, ROOT_FOLDER_NAME, null);
+                String syncFolderId = rootId == null ? null : findFolderId(token, SUB_SYNC, rootId);
+                String fileId = syncFolderId == null ? null : findFileIdByName(token, FILE_SYNC, syncFolderId);
+                JSObject out = new JSObject();
+                out.put("ok", true);
+                out.put("exists", fileId != null);
+                out.put("syncJson", fileId == null ? "" :
+                    new String(downloadDriveFileBytes(token, fileId), StandardCharsets.UTF_8));
+                call.resolve(out);
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage()
+                    : "Falha ao baixar a sincronização do Google Drive.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void uploadSyncJson(PluginCall call) {
+        final String syncJson = call.getString("syncJson", "");
+        if (syncJson == null || syncJson.trim().isEmpty()) {
+            call.reject("Nada para sincronizar: pacote vazio.");
+            return;
+        }
+        runAsync(call, () -> {
+            try {
+                String token = ensureValidAccessToken();
+                String rootId = findOrCreateFolder(token, ROOT_FOLDER_NAME, null);
+                String syncFolderId = findOrCreateFolder(token, SUB_SYNC, rootId);
+                byte[] bytes = syncJson.getBytes(StandardCharsets.UTF_8);
+                upsertDriveFile(token, FILE_SYNC, "application/json", syncFolderId, bytes);
+                long now = System.currentTimeMillis();
+                prefs().edit().putLong("last_sync_at", now).apply();
+                JSObject out = new JSObject();
+                out.put("ok", true);
+                out.put("syncedAt", now);
+                out.put("bytes", bytes.length);
+                call.resolve(out);
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage()
+                    : "Falha ao enviar a sincronização ao Google Drive.");
+            }
+        });
+    }
 
     // =========================================================================
     // PASTAS DO APLICATIVO: ESPELHO COMPLETO COM MANIFESTO E CONFERÊNCIA

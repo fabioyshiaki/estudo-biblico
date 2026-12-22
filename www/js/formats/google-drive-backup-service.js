@@ -749,4 +749,22 @@ export async function runGoogleDriveRestore({
   };
 }
 
+// Sincronização entre aparelhos: arquivo dedicado no Drive, separado
+// do backup completo (nunca sobrescreve preferencias_app.json).
+export async function downloadDeviceSyncJson() {
+  const p = requirePlugin();
+  if (typeof p.downloadSyncJson !== 'function') {
+    throw new Error('Atualize o aplicativo para sincronizar notas, Editor e marcações entre aparelhos.');
+  }
+  return p.downloadSyncJson();
+}
+
+export async function uploadDeviceSyncJson(syncJson) {
+  const p = requirePlugin();
+  if (typeof p.uploadSyncJson !== 'function') {
+    throw new Error('Atualize o aplicativo para sincronizar notas, Editor e marcações entre aparelhos.');
+  }
+  return p.uploadSyncJson({ syncJson: String(syncJson || '') });
+}
+
 // FIM google-drive-backup-service.js
