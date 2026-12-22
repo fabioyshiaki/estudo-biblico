@@ -28,6 +28,12 @@ public class SourceRegistryDb extends SQLiteOpenHelper {
     private static final int DB_VERSION = 2;
     private volatile Set<String> registeredPathsCache = null;
 
+    // O registro é aberto por mais de uma instância (plugin e
+    // serviço de cópia dos módulos externos em segundo plano):
+    // escrita é serializada entre instâncias para uma rodada não
+    // apagar o que a outra acabou de registrar.
+    private static final Object DB_WRITE_LOCK = new Object();
+
     public SourceRegistryDb(Context context) {
         super(context, DB_NAME, null, DB_VERSION);
     }
@@ -97,7 +103,20 @@ public class SourceRegistryDb extends SQLiteOpenHelper {
         return false;
     }
 
-    public synchronized long upsertSource(
+    public long upsertSource(
+            String path,
+            String mode,
+            boolean recursive,
+            String resourceKind,
+            String formatId,
+            String label
+    ) {
+        synchronized (DB_WRITE_LOCK) {
+            return upsertSourceLocked(path, mode, recursive, resourceKind, formatId, label);
+        }
+    }
+
+    private synchronized long upsertSourceLocked(
             String path,
             String mode,
             boolean recursive,
@@ -131,7 +150,13 @@ public class SourceRegistryDb extends SQLiteOpenHelper {
         return db.insertOrThrow("sources", null, cv);
     }
 
-    public synchronized void replaceModulesForSource(long sourceId, List<ContentValues> items) {
+    public void replaceModulesForSource(long sourceId, List<ContentValues> items) {
+        synchronized (DB_WRITE_LOCK) {
+            replaceModulesForSourceLocked(sourceId, items);
+        }
+    }
+
+    private synchronized void replaceModulesForSourceLocked(long sourceId, List<ContentValues> items) {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
@@ -174,7 +199,13 @@ public class SourceRegistryDb extends SQLiteOpenHelper {
         }
     }
 
-    public synchronized List<String> deleteSource(long sourceId) {
+    public List<String> deleteSource(long sourceId) {
+        synchronized (DB_WRITE_LOCK) {
+            return deleteSourceLocked(sourceId);
+        }
+    }
+
+    private synchronized List<String> deleteSourceLocked(long sourceId) {
         SQLiteDatabase db = getWritableDatabase();
         List<String> removedPaths = new ArrayList<>();
 
@@ -371,9 +402,17 @@ public class SourceRegistryDb extends SQLiteOpenHelper {
                 ordered.add(row);
                 continue;
             }
-            // Cópia idêntica: fica o caminho melhor; o outro só é anotado.
+            // Cópia idêntica: fica o caminho melhor; o outro só é
+            // anotado. Duplicado na pasta externa e na pasta do
+            // aplicativo: usa sempre a da pasta do aplicativo
+            // (Fabio, 21/12/2026 às 22:39); favorito da escondida
+            // é herdado pela mostrada.
             JSObject winner = preferredDuplicate(kept, row);
             JSObject loser = winner == kept ? row : kept;
+            if (loser.optBoolean("isFavorite", false)
+                    && !winner.optBoolean("isFavorite", false)) {
+                winner.put("isFavorite", true);
+            }
             if (winner != kept) {
                 ordered.set(ordered.indexOf(kept), winner);
                 keptByContent.put(contentKey, winner);
@@ -459,14 +498,19 @@ public class SourceRegistryDb extends SQLiteOpenHelper {
 
     private static int duplicatePreferenceScore(JSObject row) {
         int score = 0;
-        if (row.optBoolean("isFavorite", false)) score += 8;
-        String fileName = row.optString("fileName", "");
-        if (fileName != null && !hasRepeatedDownloadSuffix(fileName)) score += 4;
         String path = row.optString("path", "");
-        if (path != null && path.replace('\\', '/')
+        // Pasta do aplicativo vence qualquer duplicado idêntico de
+        // fora dela (Fabio, 21/12/2026 às 22:39), inclusive favorito
+        // externo — o favorito é herdado pela cópia mostrada.
+        if (path != null && ExternalModuleCopier.isInsideAppModulesDir(path)) {
+            score += 16;
+        } else if (path != null && path.replace('\\', '/')
                 .toLowerCase(Locale.ROOT).contains("/estudobiblico/modulos/")) {
             score += 2;
         }
+        if (row.optBoolean("isFavorite", false)) score += 8;
+        String fileName = row.optString("fileName", "");
+        if (fileName != null && !hasRepeatedDownloadSuffix(fileName)) score += 4;
         return score;
     }
 
@@ -513,7 +557,17 @@ public class SourceRegistryDb extends SQLiteOpenHelper {
         return map;
     }
 
-    public synchronized void applySourceIncrementalSync(
+    public void applySourceIncrementalSync(
+            long sourceId,
+            Set<String> keepPaths,
+            List<ContentValues> freshOrUpdatedItems
+    ) {
+        synchronized (DB_WRITE_LOCK) {
+            applySourceIncrementalSyncLocked(sourceId, keepPaths, freshOrUpdatedItems);
+        }
+    }
+
+    private synchronized void applySourceIncrementalSyncLocked(
             long sourceId,
             Set<String> keepPaths,
             List<ContentValues> freshOrUpdatedItems
@@ -600,7 +654,50 @@ public class SourceRegistryDb extends SQLiteOpenHelper {
         return snapshot;
     }
 
-    public synchronized void setModuleFavorite(long moduleId, boolean favorite) {
+    /**
+     * Guarda o SHA-256 conferido de um módulo registrado (só se o
+     * arquivo em disco continua o mesmo tamanho/data informados),
+     * para a cópia dos módulos externos não reler arquivo grande a
+     * cada rodada só para provar que o duplicado já está copiado.
+     */
+    public void updateContentHash(
+            String path, String hash, long fileSize, long lastModified) {
+        if (path == null || hash == null || hash.isEmpty()) return;
+        synchronized (DB_WRITE_LOCK) {
+            try {
+                ContentValues cv = new ContentValues();
+                cv.put("content_hash", hash);
+                getWritableDatabase().update("modules", cv,
+                        "path = ? AND file_size = ? AND last_modified = ?",
+                        new String[]{path, String.valueOf(fileSize),
+                                String.valueOf(lastModified)});
+            } catch (Exception ignored) {
+                // Sem gravar, recalcula na próxima rodada.
+            }
+        }
+    }
+
+    public void setModuleFavorite(long moduleId, boolean favorite) {
+        synchronized (DB_WRITE_LOCK) {
+            setModuleFavoriteLocked(moduleId, favorite);
+        }
+    }
+
+    /** Favorito pelo caminho (cópia recém-registrada ainda sem id conhecido). */
+    public void setModuleFavoriteByPath(String path, boolean favorite) {
+        if (path == null || path.trim().isEmpty()) return;
+        synchronized (DB_WRITE_LOCK) {
+            try {
+                ContentValues cv = new ContentValues();
+                cv.put("is_favorite", favorite ? 1 : 0);
+                getWritableDatabase().update("modules", cv,
+                        "path = ?", new String[]{path.trim()});
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private synchronized void setModuleFavoriteLocked(long moduleId, boolean favorite) {
         SQLiteDatabase db = getWritableDatabase();
         ContentValues cv = new ContentValues();
         cv.put("is_favorite", favorite ? 1 : 0);
@@ -613,7 +710,13 @@ public class SourceRegistryDb extends SQLiteOpenHelper {
      * caminhos informados saem; a fonte continua registrada e os
      * demais módulos dela ficam intactos.
      */
-    public synchronized int deleteModuleRecords(List<String> paths) {
+    public int deleteModuleRecords(List<String> paths) {
+        synchronized (DB_WRITE_LOCK) {
+            return deleteModuleRecordsLocked(paths);
+        }
+    }
+
+    private synchronized int deleteModuleRecordsLocked(List<String> paths) {
         if (paths == null || paths.isEmpty()) return 0;
         SQLiteDatabase db = getWritableDatabase();
         int removed = 0;

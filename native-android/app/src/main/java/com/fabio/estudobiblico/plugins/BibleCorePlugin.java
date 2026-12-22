@@ -83,6 +83,11 @@ public class BibleCorePlugin extends Plugin {
 
     private volatile boolean workspaceBootstrapped = false;
 
+    // Instância viva para o serviço de cópia dos módulos externos
+    // avisar a tela quando a cópia termina (a lista troca para os
+    // recursos da pasta do aplicativo sem esperar reabrir).
+    private static volatile BibleCorePlugin activeInstance = null;
+
     // Resultado real da última sincronização de Aplicações (.ebapp): quantos
     // arquivos da pasta entraram no registro e quais foram recusados. Sem
     // isto, "módulos atualizados" era afirmado mesmo com 0 registrados
@@ -92,6 +97,7 @@ public class BibleCorePlugin extends Plugin {
 
     @Override
     public void load() {
+        activeInstance = this;
         executor = Executors.newFixedThreadPool(4);
         indexExecutor = Executors.newSingleThreadExecutor();
         dictIndexExecutor = Executors.newSingleThreadExecutor();
@@ -1182,6 +1188,9 @@ public class BibleCorePlugin extends Plugin {
                 scheduleCommentaryIndexSync(true);
                 scheduleDictionaryIndexSync(true);
 
+                // Fonte nova pode trazer módulo de pasta externa:
+                // a cópia para a pasta do aplicativo começa sozinha.
+                scheduleExternalModuleCopy();
                 JSObject ret = new JSObject();
                 ret.put("sourceId", sourceId);
                 ret.put("addedCount", "mixed".equals(effectiveResourceKind) ? matchedRequestedCount : validModules.size());
@@ -1290,6 +1299,7 @@ public class BibleCorePlugin extends Plugin {
                 scheduleCommentaryIndexSync(true);
                 scheduleDictionaryIndexSync(true);
 
+                scheduleExternalModuleCopy();
                 ret.put("sources", registryDb.listSources());
                 ret.put("modules", registryDb.listModules(null));
                 call.resolve(ret);
@@ -1366,6 +1376,7 @@ public class BibleCorePlugin extends Plugin {
                     ret.put("sources", registryDb.listSources());
                     ret.put("modules", registryDb.listModules(null));
                 }
+                scheduleExternalModuleCopy();
                 call.resolve(ret);
             } catch (Exception e) {
                 call.reject("Erro ao verificar alterações nas fontes: " + e.getMessage());
@@ -2306,7 +2317,40 @@ public class BibleCorePlugin extends Plugin {
                 }
             } catch (Exception ignored) {
             }
+            scheduleExternalModuleCopy();
         });
+    }
+
+    /**
+     * Cópia automática dos módulos das pastas externas para a pasta
+     * do aplicativo (Fabio, 21/12/2026 às 22:39): acorda o serviço
+     * em segundo plano (só notificação com o status) quando há
+     * módulo de Bíblia/Comentário/Dicionário fora da pasta do
+     * aplicativo esperando cópia. Sem mudança desde a última rodada
+     * completa, não acorda nada.
+     */
+    private void scheduleExternalModuleCopy() {
+        if (executor == null || registryDb == null || !hasStorageAccess()) return;
+        executor.execute(() -> {
+            try {
+                ExternalModuleCopyService.scheduleIfNeeded(getContext(), registryDb);
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    /** Aviso do serviço de cópia: módulo novo registrado na pasta do aplicativo. */
+    public static void notifyExternalModulesCopied(ExternalModuleCopier.Result result) {
+        BibleCorePlugin plugin = activeInstance;
+        if (plugin == null || result == null) return;
+        try {
+            JSObject data = new JSObject();
+            data.put("copiedCount", result.copied);
+            data.put("alreadyThereCount", result.alreadyThere);
+            data.put("pendingCount", result.pendingLeft());
+            plugin.notifyListeners("externalModulesCopied", data);
+        } catch (Exception ignored) {
+        }
     }
 
     private void mergeConvertedBiblesIntoInboxResult(JSObject result, JSObject convSummary) {

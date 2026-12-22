@@ -1276,6 +1276,32 @@ export const nativeBridge = {
     };
   },
 
+  onExternalModulesCopied(callback) {
+    const plugin = getNativePlugin();
+    if (!plugin || typeof plugin.addListener !== 'function' || typeof callback !== 'function') {
+      return () => {};
+    }
+    let handle = null;
+    let removed = false;
+    try {
+      const maybePromise = plugin.addListener('externalModulesCopied', callback);
+      if (maybePromise && typeof maybePromise.then === 'function') {
+        maybePromise.then((h) => {
+          handle = h;
+          if (removed && handle && typeof handle.remove === 'function') handle.remove();
+        }).catch(() => {});
+      } else {
+        handle = maybePromise;
+      }
+    } catch (err) { /* sem aviso: a próxima abertura já usa a cópia */ }
+    return () => {
+      removed = true;
+      try {
+        if (handle && typeof handle.remove === 'function') handle.remove();
+      } catch (err) { /* já removido */ }
+    };
+  },
+
   async writeClipboard(text = '') {
     if (!this.isNative()) return { ok: false };
     try {

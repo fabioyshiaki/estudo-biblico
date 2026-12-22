@@ -194,6 +194,18 @@ export function createAppSourcesSync({ setSuppressSourcesUpdated, setMaculaDbSna
   }
 
 
+  // Cópia dos módulos das pastas externas terminou (Fabio,
+  // 21/12/2026): relê fontes/módulos para a lista passar a usar os
+  // recursos da pasta do aplicativo sem esperar a próxima abertura.
+  // O ativo que era a cópia externa migra para a mostrada no store.
+  if (typeof nativeBridge.onExternalModulesCopied === 'function') {
+    nativeBridge.onExternalModulesCopied((res) => {
+      if (res && Number(res.copiedCount) > 0) {
+        syncPermissionAndData().catch(() => {});
+      }
+    });
+  }
+
   return {
     syncDictionariesFromStore,
     handleInboxSourcesUpdated,

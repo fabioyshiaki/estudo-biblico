@@ -90,10 +90,14 @@ function normalizeModuleIdentityText(value) {
  *      mudando formato/idioma entre versões), ou
  *   3. mesmo nome-base de arquivo (download repetido "(1)", versão
  *      nova com o mesmo nome),
- * e mostra um só: o arquivo mais recente (a versão mais nova, pois
- * o registro não expõe a versão do módulo); empatando a data,
- * favorito e nome sem sufixo de download repetido. Favorito e nome
- * personalizado da cópia escondida são herdados pelo mostrado.
+ * e mostra um só: a versão mais nova do nome do arquivo; na mesma
+ * versão, a cópia da pasta do aplicativo (EstudoBiblico/Modulos)
+ * vence a da pasta externa (Fabio, 21/12/2026 às 22:39: duplicado
+ * usa sempre o recurso da pasta do aplicativo; só na externa
+ * ainda, usa lá até a cópia terminar); depois o arquivo mais
+ * recente, favorito e nome sem sufixo de download repetido.
+ * Favorito e nome personalizado da cópia escondida são herdados
+ * pelo mostrado.
  * Nenhum arquivo é apagado nem o registro é mexido: os caminhos
  * escondidos ficam anotados em duplicatePaths do módulo mostrado,
  * e Configurações → Módulos continua listando os arquivos.
@@ -143,9 +147,52 @@ export function dedupeRepeatedModules(modules) {
     return score;
   };
 
+  // Versão do nome do arquivo ("..._v1.4.cmt.mybible" -> [1, 4]);
+  // sem versão conta como a mais antiga, como na limpeza nativa.
+  const fileVersion = (mod) => {
+    const raw = String(mod.fileName || mod.path || '').split(/[\\/]/).pop() || '';
+    // Extensão de módulo sai inteira antes: tirar ".5.cmt.mybible"
+    // como extensão genérica comeria o ".5" da versão v1.5.
+    const stem = raw
+      .replace(/\.(?:bbl|cmt|dct|bok|map|dev)\.mybible$/i, '')
+      .replace(/\.(?:mybible|ebapp)$/i, '')
+      .replace(/\s*\(\d+\)\s*$/i, '');
+    const match = stem.match(/[_\-\s]v(\d+(?:\.\d+)*)$/i);
+    return match ? match[1].split('.').map((n) => Number(n) || 0) : null;
+  };
+
+  const compareFileVersions = (a, b) => {
+    if (!a && !b) return 0;
+    if (!a) return -1;
+    if (!b) return 1;
+    const len = Math.max(a.length, b.length);
+    for (let i = 0; i < len; i++) {
+      const diff = (a[i] || 0) - (b[i] || 0);
+      if (diff !== 0) return diff;
+    }
+    return 0;
+  };
+
+  // Pasta do aplicativo (interna) > pasta EstudoBiblico/Modulos de
+  // outro volume (cartão) > pasta externa qualquer.
+  const appFolderTier = (mod) => {
+    const path = String(mod.path || '').replace(/\\/g, '/').toLowerCase();
+    if (path.includes('/storage/emulated/0/estudobiblico/modulos/')) return 2;
+    if (path.includes('/estudobiblico/modulos/')) return 1;
+    return 0;
+  };
+
   const isPreferred = (candidate, current) => {
     // Versão mais nova primeiro: a v1.1 baixada depois costuma vir
-    // com sufixo "(1)" no nome e mesmo assim é a que fica.
+    // com sufixo "(1)" no nome e mesmo assim é a que fica. Versão
+    // nova ainda só na pasta externa é a usada até a cópia dela
+    // para a pasta do aplicativo terminar.
+    const versionDiff = compareFileVersions(fileVersion(candidate), fileVersion(current));
+    if (versionDiff !== 0) return versionDiff > 0;
+    // Mesma versão: duplicado usa sempre a cópia da pasta do
+    // aplicativo (Fabio, 21/12/2026 às 22:39).
+    const tierDiff = appFolderTier(candidate) - appFolderTier(current);
+    if (tierDiff !== 0) return tierDiff > 0;
     const modifiedDiff = (Number(candidate.lastModified) || 0)
       - (Number(current.lastModified) || 0);
     if (modifiedDiff !== 0) return modifiedDiff > 0;
