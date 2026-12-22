@@ -26,6 +26,7 @@
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { userErrorMessage } from '../core/user-facing-error.js';
+import { isRetiredEbAppFileName } from './ebapp.js';
 import {
   getGoogleDriveStatus,
   isGoogleDriveBackupAvailable
@@ -142,6 +143,11 @@ export function planDriveModuleUpdates(installed, remoteFiles) {
   for (const file of remoteFiles || []) {
     const parsed = parseModuleFileName(file && file.name);
     if (!parsed) continue;
+    // .ebapp aposentado (aplicação removida/transformado em MySword)
+    // que ainda estiver na pasta Go Bible do Drive não baixa de
+    // novo: sem isso, a limpeza do aparelho e a procura entrariam
+    // em laço de baixar/apagar. Nada é apagado do Drive.
+    if (isRetiredEbAppFileName(parsed.fileName)) continue;
     const key = moduleKey(parsed);
     const prev = remoteByKey.get(key);
     if (!prev || compareModuleVersions(parsed.version, prev.parsed.version) > 0) {

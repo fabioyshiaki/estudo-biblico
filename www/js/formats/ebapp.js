@@ -58,6 +58,30 @@ export const EBAPP_SPECS = Object.freeze({
   'harpa-crista': { fileName: 'HarpaCrista.ebapp', abbr: 'HarpaCrista', rotulo: 'o módulo da Harpa Cristã (letra dos hinos 1–640)' }
 });
 
+/**
+ * .ebapp aposentados (Fabio, 22/12/2026): aplicação removida ou
+ * módulo já transformado em MySword. Não estão em EBAPP_SPECS, o
+ * pré-voo não os cobra, a procura no Drive não os baixa de novo e a
+ * limpeza nativa (ModuleVersionCleanup) apaga arquivo registrado em
+ * Modulos/Aplicacoes/ + registro — transformado só com o sucessor
+ * MySword registrado e íntegro. CatenaPatristica.ebapp não entra:
+ * as telas da Catena ainda dependem dele.
+ */
+export const RETIRED_EBAPP_FILE_NAMES = Object.freeze([
+  'CasaCotidiano.ebapp',
+  'InscricoesAntigas.ebapp',
+  'EpigrafiaAntiga.ebapp',
+  'PseudepigrafosOCP.ebapp',
+  'Profecias_PT_ARC.ebapp',
+  'Mandamentos613_PT_ARC.ebapp'
+]);
+
+export function isRetiredEbAppFileName(fileName) {
+  const normalized = normalizeModuleFileName(fileName);
+  return RETIRED_EBAPP_FILE_NAMES.some(
+    (name) => normalizeModuleFileName(name) === normalized);
+}
+
 export function ebappMissingMessage(id) {
   const spec = EBAPP_SPECS[id] || { fileName: `${id}.ebapp`, rotulo: 'o módulo' };
   return `Falta ${spec.rotulo} no tablet. Baixe o arquivo ${spec.fileName} na conversa e `

@@ -45,6 +45,21 @@ import java.util.regex.Pattern;
  * Roda depois da sincronização do registro (baixar/registrar versão
  * nova e também a limpeza das já acumuladas, na abertura), igual no
  * tablet e no celular — é código nativo compartilhado, sem tela.
+ *
+ * Módulos próprios aposentados (Fabio, 22/12/2026, relatório de
+ * abertura com 41 Aplicações registradas): .ebapp de aplicação
+ * removida (Casa e Cotidiano, Inscrições Antigas, Epigrafia Antiga,
+ * Pseudoepígrafos) e de módulo já transformado em MySword
+ * (Profecias, 613 Mandamentos) não fica como órfão registrado nem
+ * gera aviso. A limpeza apaga só o arquivo .ebapp registrado dentro
+ * de EstudoBiblico/Modulos/Aplicacoes/ e o registro dele — dado
+ * salvo do Fabio (notas, marcações, estudos) não mora nesses
+ * arquivos e não é tocado. Transformado só sai com o MySword
+ * sucessor registrado e íntegro no aparelho: se o sucessor faltar
+ * ou estiver danificado, o .ebapp fica. CatenaPatristica.ebapp NÃO
+ * é aposentado aqui: a fonte especial da Catena, a Rede da Catena,
+ * o Dossiê e as demais telas ainda dependem dele; ele só sai quando
+ * essas aplicações migrarem para o comentário MySword da Catena.
  */
 public final class ModuleVersionCleanup {
 
@@ -60,6 +75,21 @@ public final class ModuleVersionCleanup {
             Pattern.compile("^(.*?)[_\\-\\s]v(\\d+(?:\\.\\d+)*)$", Pattern.CASE_INSENSITIVE);
     private static final Pattern DUPLICATE_SUFFIX =
             Pattern.compile("\\s*\\(\\d+\\)$");
+
+    /**
+     * Nome-base normalizado do .ebapp aposentado -> abreviação do
+     * MySword sucessor que precisa estar registrado e íntegro para
+     * ele sair ("" = aplicação removida, sem sucessor).
+     */
+    private static final Map<String, String> RETIRED_EBAPPS = new LinkedHashMap<>();
+    static {
+        RETIRED_EBAPPS.put("casacotidiano", "");
+        RETIRED_EBAPPS.put("inscricoesantigas", "");
+        RETIRED_EBAPPS.put("epigrafiaantiga", "");
+        RETIRED_EBAPPS.put("pseudepigrafosocp", "");
+        RETIRED_EBAPPS.put("profeciasptarc", "profeciaspayne");
+        RETIRED_EBAPPS.put("mandamentos613ptarc", "m613pt");
+    }
 
     static final class ParsedName {
         final String base;
@@ -105,6 +135,10 @@ public final class ModuleVersionCleanup {
             List<List<Item>> clusters = clusterSameModule(items);
             List<String> removedRecords = new ArrayList<>();
             int deleted = 0;
+            // Aposentados primeiro: fora dos agrupamentos de versão,
+            // para um .ebapp transformado nunca "vencer" o sucessor.
+            deleted += cleanupRetiredEbApps(registryDb, sqlPool, items,
+                    removedRecords, deletedNames, failedNames);
             for (List<Item> cluster : clusters) {
                 if (cluster.size() < 2) continue;
                 Item winner = pickWinner(cluster);
@@ -140,6 +174,69 @@ public final class ModuleVersionCleanup {
             // apagou fica para a próxima rodada.
         }
         return ret;
+    }
+
+    /**
+     * Apaga .ebapp aposentado registrado dentro de
+     * Modulos/Aplicacoes/ (arquivo + registro). Transformado só com
+     * o sucessor MySword registrado e íntegro; falha ao apagar
+     * mantém arquivo e registro e é relatada, sem fingir sucesso.
+     */
+    private static int cleanupRetiredEbApps(SourceRegistryDb registryDb,
+            SqlReadOnlyPool sqlPool, List<Item> items,
+            List<String> removedRecords, JSArray deletedNames,
+            JSArray failedNames) {
+        int deleted = 0;
+        for (Item item : items) {
+            String successorAbbr = RETIRED_EBAPPS.get(item.parsed.base);
+            if (successorAbbr == null) continue;
+            if (!item.fileName.toLowerCase(Locale.ROOT).endsWith(".ebapp")) continue;
+            if (!"application".equals(item.kind)) continue;
+            if (!isInsideApplicationsFolder(item.path)) continue;
+            if (!successorAbbr.isEmpty()
+                    && !successorIsRegisteredAndSound(registryDb, successorAbbr)) {
+                continue;
+            }
+            if (deleteLoserFile(item, sqlPool)) {
+                deleted++;
+                removedRecords.add(item.path);
+                if (deletedNames.length() < 80) deletedNames.put(item.fileName);
+            } else if (failedNames.length() < 40) {
+                failedNames.put(item.fileName);
+            }
+        }
+        return deleted;
+    }
+
+    /** Sucessor MySword registrado (qualquer pasta) e íntegro. */
+    private static boolean successorIsRegisteredAndSound(
+            SourceRegistryDb registryDb, String successorAbbr) {
+        JSArray rows = registryDb.listAllModuleRecords();
+        for (int i = 0; i < rows.length(); i++) {
+            JSObject row;
+            try {
+                row = JSObject.fromJSONObject(rows.getJSONObject(i));
+            } catch (Exception e) {
+                continue;
+            }
+            if (!successorAbbr.equals(normalizeIdentity(row.optString("abbr", "")))) {
+                continue;
+            }
+            Item candidate = new Item();
+            candidate.path = row.optString("path", "");
+            if (!candidate.path.isEmpty() && winnerFileIsSound(candidate)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Só EstudoBiblico/Modulos/Aplicacoes/ (qualquer volume). */
+    static boolean isInsideApplicationsFolder(String path) {
+        if (path == null) return false;
+        String normalized = path.replace('\\', '/').toLowerCase(Locale.ROOT);
+        if (normalized.contains("/../") || normalized.endsWith("/..")) return false;
+        return normalized.contains("/estudobiblico/modulos/aplicacoes/");
     }
 
     private static List<Item> collectRegisteredItems(SourceRegistryDb registryDb) {
