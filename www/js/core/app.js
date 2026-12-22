@@ -1053,13 +1053,19 @@ async function bootstrap() {
   await syncPermissionAndData();
   await restoreInitialWorkspace();
 
-  // Pré-voo Go Bible (18/12/2026): a imagem de abertura FICA até as 67
-  // verificações concluírem (correção do Fabio no mesmo dia — nada de
-  // entrar antes nem de pílula sobre o aplicativo). Se ele sair para
-  // outro aplicativo no meio, o serviço dedicado mantém a verificação
-  // rodando em segundo plano e, ao voltar, a imagem continua até concluir
-  // (ver preflight.js). Por isso o bootstrap aguarda o pré-voo.
+  // Pré-voo Go Bible (18/12/2026): sem tocar em nada, a imagem de
+  // abertura FICA até as verificações concluírem (correção do Fabio no
+  // mesmo dia — nada de entrar antes nem de pílula sobre o aplicativo).
+  // Se ele sair para outro aplicativo no meio, o serviço dedicado mantém
+  // a verificação rodando em segundo plano e, ao voltar, a imagem
+  // continua até concluir (ver preflight.js). Por isso o bootstrap
+  // aguarda o pré-voo. Exceção escolhida por ele em 22/12/2026 às 19:25:
+  // o botãozinho "Início rápido" sobre a imagem — tocando, ele entra e a
+  // parte sem tela da verificação continua em segundo plano; os ganchos
+  // abaixo liberam memória de áreas, abas e tarefas de fundo sem que o
+  // fim da verificação sobrescreva o que ele fizer depois de entrar.
   let preflightStateRestored = false;
+  let preflightQuickEntered = false;
   const capturePreflightState = () => {
     // A partir daqui a verificação navega por todas as áreas: a
     // memória de áreas não grava nada até a restauração (lote A2).
@@ -1137,6 +1143,32 @@ async function bootstrap() {
     scheduleDeviceSync();
   };
 
+  // Fechamento do bootstrap uma vez só: no caminho normal roda depois do
+  // pré-voo; pelo início rápido roda ao entrar, para o aplicativo ser
+  // considerado carregado (erro posterior não vira erro fatal de abertura)
+  // e a sincronização com o outro lado da divisão já valer.
+  let bootstrapFinished = false;
+  const finishBootstrapOnce = () => {
+    if (bootstrapFinished) return;
+    bootstrapFinished = true;
+    // Fonte configurada no outro lado da tela dividida aparece neste:
+    // o store anuncia a mudança e aqui relê fontes/módulos do nativo.
+    try {
+      const splitSync = new BroadcastChannel('estudo_biblico_split_sync_v1');
+      let splitSyncTimer = 0;
+      splitSync.onmessage = (ev) => {
+        const data = ev && ev.data;
+        if (!data || data.type !== 'sources-changed') return;
+        if (data.from === (isInSplitPane() ? 'pane' : 'main')) return;
+        window.clearTimeout(splitSyncTimer);
+        splitSyncTimer = window.setTimeout(() => {
+          syncPermissionAndData().catch(() => {});
+        }, 250);
+      };
+    } catch (err) { /* sem BroadcastChannel: vale ao reabrir */ }
+    window.__APP_MAIN_LOADED__ = true;
+  };
+
   const initialPreflightState = capturePreflightState();
   // Abertura limpa: fotografa as abas antes do pré-voo (só a área
   // restaurada) para podar depois as que a verificação criar ao
@@ -1153,7 +1185,24 @@ async function bootstrap() {
     isSplitPane: () => isInSplitPane(),
     captureState: capturePreflightState,
     restoreState: restorePreflightState,
-    restore: () => restorePreflightState(initialPreflightState)
+    restore: () => restorePreflightState(initialPreflightState),
+    // Início rápido: ele entrou. Memória de áreas volta a gravar sem
+    // sobrescrever a navegação dele com o snapshot de antes da
+    // verificação; abas de teste só são podadas se os testes de tela já
+    // tinham começado (antes disso, aba aberta é dele). Tarefas de fundo
+    // só depois das pré-cargas, para não disputar com a verificação.
+    onQuickStartEnter: ({ navStarted = false, preloadDone = false } = {}) => {
+      preflightQuickEntered = true;
+      preflightStateRestored = true;
+      setWorkspacePersistenceSuspended(false);
+      if (navStarted) pruneTabsToSnapshot(tabsBeforePreflight);
+      finishBootstrapOnce();
+      if (preloadDone) startBackgroundTasks();
+    },
+    onQuickStartBackgroundReady: () => {
+      finishBootstrapOnce();
+      startBackgroundTasks();
+    }
   });
   // Aguarda atrás da imagem de abertura. Falha inesperada do pré-voo nunca
   // prende o Fabio na imagem: esconde a splash e segue para o aplicativo.
@@ -1165,33 +1214,22 @@ async function bootstrap() {
   } finally {
     if (!preflightStateRestored) {
       // Pré-voo falhou antes de restaurar: descarta a memória suja das
-      // telas de teste e retoma a gravação a partir do disco.
+      // telas de teste e retoma a gravação a partir do disco. Pelo
+      // início rápido ele já entrou e a memória é dele: não recarregar
+      // (preflightStateRestored já vem marcado nesse caminho).
       reloadWorkspaceStateFromStorage();
       setWorkspacePersistenceSuspended(false);
     }
-    // Poda as abas criadas pela verificação (a restauração já
-    // reabriu a área inicial, que fica como aba atual).
-    pruneTabsToSnapshot(tabsBeforePreflight);
+    if (!preflightQuickEntered) {
+      // Poda as abas criadas pela verificação (a restauração já
+      // reabriu a área inicial, que fica como aba atual). Pelo início
+      // rápido a poda já foi feita ao entrar, se cabia: podar de novo
+      // aqui apagaria aba que ele abriu usando o aplicativo.
+      pruneTabsToSnapshot(tabsBeforePreflight);
+    }
     startBackgroundTasks();
+    finishBootstrapOnce();
   }
-
-  // Fonte configurada no outro lado da tela dividida aparece neste:
-  // o store anuncia a mudança e aqui relê fontes/módulos do nativo.
-  try {
-    const splitSync = new BroadcastChannel('estudo_biblico_split_sync_v1');
-    let splitSyncTimer = 0;
-    splitSync.onmessage = (ev) => {
-      const data = ev && ev.data;
-      if (!data || data.type !== 'sources-changed') return;
-      if (data.from === (isInSplitPane() ? 'pane' : 'main')) return;
-      window.clearTimeout(splitSyncTimer);
-      splitSyncTimer = window.setTimeout(() => {
-        syncPermissionAndData().catch(() => {});
-      }, 250);
-    };
-  } catch (err) { /* sem BroadcastChannel: vale ao reabrir */ }
-
-  window.__APP_MAIN_LOADED__ = true;
 }
 
 bootstrap().catch((err) => {

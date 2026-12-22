@@ -7,6 +7,18 @@
  * a imagem de fundo ficasse até concluir". Nada de entrar no aplicativo
  * antes nem de pílula de progresso sobre a tela utilizável.
  *
+ * Início rápido (Fabio, 22/12/2026 às 19:25): botãozinho pequeno sobre a
+ * imagem, visível desde a primeira pintura. Sem tocar, nada muda. Tocando,
+ * ele entra direto e a parte que não abre tela (organizar módulos baixados,
+ * pré-cargas e diagnóstico) continua em segundo plano, com paralelismo
+ * reduzido para não disputar a tela com o uso, e o relatório continua
+ * aparecendo se houver erro/aviso. Os testes que abrem cada tela NÃO rodam
+ * por cima do uso dele — eles literalmente navegam pelas áreas e tomariam
+ * a tela —, então ficam para a próxima abertura sem tocar no botão; se o
+ * toque vier no meio deles, a tela em andamento termina, a área/passagem
+ * dele é restaurada e só então a imagem sai. Relatório com problema declara
+ * que os testes de tela ficaram para a próxima abertura.
+ *
  *  1. organiza os módulos baixados e pré-carrega os recursos (módulos
  *     .ebapp, pessoas, eventos, geografia, fotos aéreas, referências
  *     cruzadas, resumo/índice da Biblioteca, estado do Texto Original e
@@ -388,7 +400,7 @@ async function stopPreflightService() {
   } catch (err) { /* serviço morre com o processo; WakeLock tem teto */ }
 }
 
-function showPreflightReport(problems, onRetry) {
+function showPreflightReport(problems, onRetry, note = '') {
   if (!problems.length) return;
   const errors = problems.filter((p) => p.level === 'error');
   const warnings = problems.filter((p) => p.level !== 'error');
@@ -428,6 +440,7 @@ function showPreflightReport(problems, onRetry) {
     + `ao testar as funções e pré-carregar os recursos:</p>
         ${missingHtml}
         ${items ? `<ul>${items}</ul>` : ''}
+        ${note ? `<p>${esc(note)}</p>` : ''}
         <p data-gb-copy-status role="status" style="min-height:1.2em;margin:8px 0 0"></p>
       </div>
       <div class="gb-preflight-actions">
@@ -451,7 +464,8 @@ function showPreflightReport(problems, onRetry) {
         + 'baixe o arquivo na conversa, mova para EstudoBiblico/Download e abra o aplicativo.',
       `Módulos faltando: ${missingNames.join(' · ')}`
     ] : []),
-    ...others.map((p) => `- ${p.name} — ${p.reason}`)
+    ...others.map((p) => `- ${p.name} — ${p.reason}`),
+    ...(note ? [note] : [])
   ].join('\n');
   const copyBtn = box.querySelector('[data-gb-copy]');
   const copyStatus = box.querySelector('[data-gb-copy-status]');
@@ -499,7 +513,9 @@ function showPreflightReport(problems, onRetry) {
 /**
  * hooks: { openWorkspace(id), openExegesis(tab), openVisualStudio(tab),
  *          openTools(tab), openSettings(tab), closeSettings(),
- *          captureState(), restoreState(state), restore(), isSplitPane() }
+ *          captureState(), restoreState(state), restore(), isSplitPane(),
+ *          onQuickStartEnter({navStarted, preloadDone}),
+ *          onQuickStartBackgroundReady() }
  * No segundo lado da divisão não roda (o principal já testou/pré-carregou).
  * Chamada repetida na mesma abertura devolve a mesma promessa: nunca
  * duplica verificações.
@@ -542,9 +558,47 @@ async function runStartupPreflightOnce(hooks) {
   // contar só tempo visível, sem "tempo limite" falso ao voltar. A
   // saída da imagem continua esperando o aplicativo ficar visível.
   const clock = createVisibilityClock();
+
+  // Início rápido (Fabio, 22/12/2026 às 19:25): a escolha pode ter sido
+  // feita antes de este módulo carregar (botão na primeira pintura,
+  // index.html) ou chegar pelo evento durante a verificação. Entrar
+  // libera a tela e a memória de áreas na hora — menos no meio dos
+  // testes que abrem telas: aí a tela em andamento termina, a área dele
+  // é restaurada e só então a imagem sai, para ele nunca cair numa tela
+  // de teste. A parte sem tela continua em segundo plano.
+  let quickRequested = Boolean(window.__gbQuickStartRequested);
+  let quickEntered = false;
+  let quickScreenTestsSkipped = false;
+  let preloadDone = false;
+  let navStarted = false;
+  let phase = 'starting';
+  const enterQuickStart = () => {
+    if (quickEntered) return;
+    quickEntered = true;
+    hideSplash();
+    try {
+      if (typeof hooks.onQuickStartEnter === 'function') {
+        hooks.onQuickStartEnter({ navStarted, preloadDone });
+      }
+    } catch (err) {
+      appLogger.warn('PREFLIGHT', 'início rápido', err);
+    }
+  };
+  const onQuickStart = () => {
+    quickRequested = true;
+    // Resposta síncrona ao botão: quem esconde a imagem é daqui, no
+    // momento certo (index.html só esconde se ninguém responder).
+    window.__gbQuickStartHandled = true;
+    if (phase === 'nav' || phase === 'restore') return;
+    enterQuickStart();
+  };
+  window.addEventListener('gb-quick-start', onQuickStart);
+  if (quickRequested) enterQuickStart();
+
   const cleanupListeners = () => {
     window.removeEventListener('error', onError);
     window.removeEventListener('unhandledrejection', onRejection);
+    window.removeEventListener('gb-quick-start', onQuickStart);
     clock.dispose();
   };
 
@@ -752,12 +806,15 @@ async function runStartupPreflightOnce(hooks) {
     ['manual', 'Configurações · Manual']
   ]) nav(label, () => hooks.openSettings(tab));
 
-  const total = preloadSteps.length + navSteps.length;
+  // Total cai para o que realmente vai rodar se o início rápido pular
+  // os testes de tela: progresso/notificação não contam pulado como feito.
+  let total = preloadSteps.length + navSteps.length;
   let done = 0;
   let currentLabel = 'Verificando e pré-carregando';
   const tick = (label) => {
     done += 1;
     currentLabel = label;
+    if (quickRequested && !navStarted) total = preloadSteps.length;
     setSplashProgress(done, total, label);
     updatePreflightService(done, total, label);
   };
@@ -781,19 +838,25 @@ async function runStartupPreflightOnce(hooks) {
     else delete window.__gbBackgroundTick;
   };
 
-  // A imagem de abertura FICA até concluir (pedido do Fabio, 18/12/2026).
-  // O serviço dedicado mantém a verificação rodando se ele sair para
-  // outro aplicativo no meio; sem ele, ela segue atrás da imagem e pode
-  // pausar fora de foco — aviso honesto no relatório, sem travar.
+  // Sem tocar no início rápido, a imagem de abertura FICA até concluir
+  // (pedido do Fabio, 18/12/2026). O serviço dedicado mantém a
+  // verificação rodando se ele sair para outro aplicativo no meio; sem
+  // ele, ela segue atrás da imagem — ou em segundo plano, se ele já
+  // entrou pelo início rápido — e pode pausar fora de foco: aviso
+  // honesto no relatório, sem travar.
   setSplashProgress(0, total, 'Verificando e pré-carregando');
   let serviceStarted = false;
   try {
     const service = await startPreflightService(total);
     serviceStarted = Boolean(service && service.ok);
+    if (serviceStarted && quickEntered) {
+      updatePreflightService(done, total,
+        'Início rápido · verificando em segundo plano');
+    }
     if (!serviceStarted && nativeBridge.isNative && nativeBridge.isNative()) {
       addProblem('warning', 'Verificação em segundo plano',
         'O Android não deixou manter a verificação rodando fora do aplicativo. '
-        + 'Ela continua atrás da imagem de abertura, mas pode pausar se você sair '
+        + 'Ela continua, mas pode pausar se você sair '
         + 'para outro aplicativo e retomar ao voltar.');
     }
   } catch (err) {
@@ -812,6 +875,7 @@ async function runStartupPreflightOnce(hooks) {
     : new Promise((resolve) => { window.setTimeout(resolve, ms); }));
 
   try {
+    phase = 'organize';
     // Organizar EstudoBiblico/Download ANTES de testar os módulos, atrás da
     // imagem (só essa pasta; nunca o Downloads do Android — regra do Fabio).
     // Prazo pelo raceStep: relógio de verdade com o serviço rodando.
@@ -840,12 +904,16 @@ async function runStartupPreflightOnce(hooks) {
       }
     }
 
+    phase = 'preload';
     // Pré-carga com paralelismo limitado (memória do Legion Y700). Os
     // passos rodam também fora de foco (serviço + batimento nativo) e
-    // passo concluído nunca repete.
+    // passo concluído nunca repete. Com o início rápido, o paralelismo
+    // cai para um passo por vez depois dos já em andamento: a verificação
+    // continua em segundo plano sem disputar a tela com o uso dele.
     let nextPreload = 0;
-    const workers = Array.from({ length: 3 }, async () => {
+    const workers = Array.from({ length: 3 }, async (_, workerIndex) => {
       while (nextPreload < preloadSteps.length) {
+        if (quickRequested && workerIndex > 0) return;
         const step = preloadSteps[nextPreload];
         nextPreload += 1;
         currentLabel = step.name;
@@ -861,7 +929,29 @@ async function runStartupPreflightOnce(hooks) {
       }
     });
     await Promise.all(workers);
+    preloadDone = true;
+    if (quickEntered) {
+      // Organização e pré-cargas terminaram: as tarefas de fundo do
+      // aplicativo (inbox, sincronização, atualização) podem começar sem
+      // disputar com a verificação, mesmo com ele já usando o aplicativo.
+      try {
+        if (typeof hooks.onQuickStartBackgroundReady === 'function') {
+          hooks.onQuickStartBackgroundReady();
+        }
+      } catch (err) {
+        appLogger.warn('PREFLIGHT', 'início rápido: tarefas de fundo', err);
+      }
+    }
 
+    if (quickRequested) {
+      // Ele já entrou: os testes que abrem cada tela não rodam por cima
+      // do uso dele nesta abertura. Capturar estado aqui suspenderia a
+      // memória de áreas de novo — não capturar.
+      quickScreenTestsSkipped = navSteps.length > 0;
+      total = done;
+    } else {
+    phase = 'nav';
+    navStarted = true;
     // Navegação real em cada área, atrás da imagem de abertura: o Fabio
     // não vê as telas de teste nem precisa esperar ociosidade. A montagem
     // (DOM) continua fora de foco com o batimento nativo; a pintura da
@@ -873,7 +963,8 @@ async function runStartupPreflightOnce(hooks) {
         ? hooks.captureState() : null;
     } catch (err) { capturedState = null; }
 
-    for (const step of navSteps) {
+    for (let navIndex = 0; navIndex < navSteps.length; navIndex += 1) {
+      const step = navSteps[navIndex];
       currentLabel = step.name;
       setSplashProgress(done, total, step.name);
       updatePreflightService(done, total, step.name);
@@ -896,8 +987,16 @@ async function runStartupPreflightOnce(hooks) {
         addProblem('error', step.name, friendlyReason(err));
       }
       tick(step.name);
+      if (quickRequested) {
+        // Toque no meio dos testes de tela: esta tela terminou, as
+        // restantes ficam para a próxima abertura sem início rápido.
+        quickScreenTestsSkipped = navIndex < navSteps.length - 1;
+        total = done;
+        break;
+      }
     }
 
+    phase = 'restore';
     try {
       if (hooks.closeSettings) hooks.closeSettings();
       if (capturedState && typeof hooks.restoreState === 'function') {
@@ -909,7 +1008,12 @@ async function runStartupPreflightOnce(hooks) {
       appLogger.warn('PREFLIGHT', 'restaurar área inicial', err);
       addProblem('error', 'Restaurar área inicial', friendlyReason(err));
     }
+    // Área dele restaurada: agora sim o início rápido entra, sem cair
+    // numa tela de teste. Sem toque, nada muda.
+    if (quickRequested) enterQuickStart();
+    }
 
+    phase = 'diagnostic';
     // Diagnóstico quando algum módulo de Aplicações faltar: pastas
     // procuradas, o que foi encontrado nelas e quantos estão registrados —
     // a captura mostra a causa, sem adivinhação.
@@ -938,14 +1042,17 @@ async function runStartupPreflightOnce(hooks) {
       }
     }
 
-    // Concluiu: a imagem só sai com o aplicativo visível (se ele estiver
-    // em outro aplicativo, ao voltar vê a imagem concluir e entrar).
-    // Relatório logo depois, só havendo erro/aviso; tudo certo, silêncio.
-    // Tentar de novo recarrega e refaz o pré-voo do zero, como antes.
+    // Concluiu: sem início rápido, a imagem só sai com o aplicativo
+    // visível (se ele estiver em outro aplicativo, ao voltar vê a imagem
+    // concluir e entrar). Com início rápido, ele já entrou e só o
+    // relatório espera o aplicativo visível. Relatório só havendo
+    // erro/aviso; tudo certo, silêncio. Tentar de novo recarrega e refaz
+    // o pré-voo do zero, como antes.
+    phase = 'waiting-visible';
     setSplashProgress(total, total, 'Verificação concluída');
     updatePreflightService(total, total, 'Verificação concluída');
     // Trabalho acabou: serviço/notificação/WakeLock encerram já, mesmo
-    // fora de foco. Só a saída da imagem espera o Fabio voltar.
+    // fora de foco. Só a saída da imagem/relatório espera o Fabio voltar.
     if (serviceStarted) {
       serviceStarted = false;
       await stopPreflightService();
@@ -953,9 +1060,15 @@ async function runStartupPreflightOnce(hooks) {
     await clock.waitUntilVisible();
     hideSplash();
     if (problems.length) {
-      showPreflightReport(problems, () => { window.location.reload(); });
+      showPreflightReport(problems, () => { window.location.reload(); },
+        quickScreenTestsSkipped
+          ? 'Você entrou pelo início rápido: a organização e as pré-cargas '
+            + 'terminaram em segundo plano, e os testes que abrem cada tela '
+            + 'ficam para a próxima abertura sem tocar no botão.'
+          : '');
     }
-    return { problems, tested: total };
+    return { problems, tested: total, quickStart: quickEntered,
+      screenTestsSkipped: quickScreenTestsSkipped };
   } finally {
     // Serviço e WakeLock só durante a verificação: libera ao concluir,
     // falhar ou cancelar, sem tocar nas tarefas de IA/auditoria.

@@ -105,6 +105,22 @@
     #gb-splash-bar{height:100%;width:0;background:#e8c476;border-radius:2px;transition:width .3s ease}
     #gb-splash-status{margin-top:8px;text-align:center;color:#d8e2f0;
       font:13px/1.4 system-ui,sans-serif}
+    /* Início rápido (Fabio, 22/12/2026 às 19:25): botãozinho discreto
+       sobre a imagem, visível desde a primeira pintura nos dois modos.
+       Sem tocar, a imagem fica até a verificação terminar, como antes;
+       tocando, ele entra e a parte sem tela da verificação continua em
+       segundo plano (ver preflight.js §4.59 do AGENTS.md). Alvo de dedo
+       de 44px mesmo com o desenho pequeno. */
+    #gb-splash-quick{position:absolute;z-index:1;
+      top:max(16px,env(safe-area-inset-top));
+      right:max(16px,env(safe-area-inset-right));
+      min-height:44px;padding:10px 14px;border-radius:999px;
+      border:1px solid rgba(232,196,118,.65);
+      background:rgba(10,16,28,.55);color:#f3e3b3;
+      font:13px/1.2 system-ui,sans-serif;cursor:pointer;
+      backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+    #gb-splash-quick:focus-visible{outline:2px solid #e8c476;outline-offset:2px}
+    #gb-splash-quick:disabled{opacity:.75;cursor:default}
     .gb-preflight-report{position:fixed;inset:0;z-index:2147482000;
       background:rgba(10,16,28,.55);display:flex;align-items:center;justify-content:center;padding:20px}
     .gb-preflight-card{background:var(--bg-surface,#fff);color:var(--text-main,#162030);max-width:640px;width:100%;
@@ -127,11 +143,44 @@
   </style>
   <div id="gb-splash" role="status" aria-label="Go Bible, verificando e pré-carregando">
     <img src="img/go-bible-splash.webp" alt="Go Bible" fetchpriority="high" decoding="async" />
+    <button type="button" id="gb-splash-quick"
+      aria-label="Início rápido: entrar agora e continuar a verificação em segundo plano">Início rápido</button>
     <div id="gb-splash-progress">
       <div id="gb-splash-track"><div id="gb-splash-bar"></div></div>
       <div id="gb-splash-status">Verificando e pré-carregando…</div>
     </div>
   </div>
+  <script>
+    // Início rápido já na primeira pintura, antes de os módulos do
+    // aplicativo carregarem: o toque marca a escolha e avisa quem já
+    // estiver ouvindo (preflight.js). Se ninguém responder na hora —
+    // aplicativo ainda carregando — a imagem sai aqui mesmo e a escolha
+    // fica marcada para a verificação nascer em segundo plano. Se a
+    // verificação já estiver ouvindo, ela decide o momento de esconder
+    // (terminar a tela de teste em andamento e restaurar a área dele).
+    (function bindQuickStart() {
+      var btn = document.getElementById('gb-splash-quick');
+      if (!btn) return;
+      try {
+        // Segundo lado da tela dividida não roda a verificação: sem botão.
+        if (window.parent && window.parent !== window) { btn.remove(); return; }
+      } catch (e) { btn.remove(); return; }
+      btn.addEventListener('click', function () {
+        if (window.__gbQuickStartRequested) return;
+        window.__gbQuickStartRequested = true;
+        btn.disabled = true;
+        btn.textContent = 'Entrando…';
+        try { window.dispatchEvent(new CustomEvent('gb-quick-start')); } catch (e) {}
+        if (!window.__gbQuickStartHandled) {
+          var splash = document.getElementById('gb-splash');
+          if (splash) {
+            splash.classList.add('gb-splash--out');
+            window.setTimeout(function () { splash.remove(); }, 450);
+          }
+        }
+      });
+    })();
+  </script>
   <div class="app-shell" id="app-shell">
     <header class="topbar ms-topbar" id="topbar">
       <button type="button" class="ms-menu-trigger" id="btn-main-menu" aria-label="Menu principal" title="Menu de recursos">
