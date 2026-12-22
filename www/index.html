@@ -7,6 +7,23 @@
   <title>Go Bible</title>
   <link rel="icon" href="img/go-bible-icon.webp" />
   <script>
+    // Modo celular (Fabio, 21/12/2026 — A55): reconhece sozinho pelo
+    // menor lado da tela física (<600px CSS = celular, em retrato e
+    // paisagem; tablet ≈800px nunca entra, nem dividido). Roda antes
+    // da pintura para a camada phone-mode.css já nascer certa, sem
+    // piscar. Sem a classe, o tablet fica exatamente como estava.
+    (function detectPhoneMode() {
+      try {
+        var w = (window.screen && window.screen.width) || window.innerWidth || 0;
+        var h = (window.screen && window.screen.height) || window.innerHeight || 0;
+        var smallest = Math.min(w, h);
+        var phone = smallest > 0 && smallest < 600;
+        document.documentElement.classList.toggle('gb-phone', phone);
+        document.documentElement.dataset.gbDevice = phone ? 'celular' : 'tablet';
+      } catch (e) { /* sem detecção, segue como tablet (estado atual) */ }
+    })();
+  </script>
+  <script>
     // Divisão de tela: o segundo lado é o MESMO aplicativo num iframe.
     // O Capacitor injeta a ponte nativa (window.Capacitor) só no quadro
     // principal; sem herdá-la, o segundo lado caía no fallback web, sem
@@ -63,6 +80,7 @@
   <link rel="stylesheet" href="./css/editorial-design-system.css" />
   <link rel="stylesheet" href="./css/word-editor.css" />
   <link rel="stylesheet" href="./css/ajustes-fabio.css" />
+  <link rel="stylesheet" href="./css/phone-mode.css" />
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css" media="print" onload="this.media='all'" />
   <script src="/build-info.js"></script>
   <script async src="vendor/leaflet/leaflet.js"></script>
