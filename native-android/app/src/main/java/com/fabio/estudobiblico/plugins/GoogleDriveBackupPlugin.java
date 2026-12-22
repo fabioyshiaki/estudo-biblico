@@ -75,10 +75,13 @@ public class GoogleDriveBackupPlugin extends Plugin {
         "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly";
     private static final String DRIVE_READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
     // Pasta dos módulos criados pelo Fabio no Drive (subpastas Bíblia,
-    // Dicionários e Comentários). Procurada pelo nome, sem ID fixo no
-    // código: se ele recriar a pasta, continua funcionando.
+    // Dicionários e Comentários, com os módulos MySword, e Go Bible, com
+    // os módulos próprios .ebapp do aplicativo — Fabio, 21/12/2026).
+    // Procurada pelo nome, sem ID fixo no código: se ele recriar a
+    // pasta, continua funcionando. Subpasta que não existir é só
+    // anotada em missingSubfolders, sem derrubar as demais.
     private static final String MODULES_ROOT_FOLDER = "Módulos criados";
-    private static final String[] MODULES_SUBFOLDERS = { "Bíblia", "Dicionários", "Comentários" };
+    private static final String[] MODULES_SUBFOLDERS = { "Bíblia", "Dicionários", "Comentários", "Go Bible" };
     private static final String AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
     private static final String TOKEN_URL = "https://oauth2.googleapis.com/token";
     private static final String DRIVE_FILES_API = "https://www.googleapis.com/drive/v3/files";
@@ -373,8 +376,9 @@ public class GoogleDriveBackupPlugin extends Plugin {
     // =========================================================================
 
     /**
-     * Lista os arquivos das subpastas Bíblia/Dicionários/Comentários da
-     * pasta "Módulos criados". Só leitura: nada é alterado no Drive.
+     * Lista os arquivos das subpastas Bíblia/Dicionários/Comentários
+     * (MySword) e Go Bible (módulos próprios .ebapp) da pasta
+     * "Módulos criados". Só leitura: nada é alterado no Drive.
      * Exige o escopo drive.readonly; sem ele, o Drive não mostra a pasta
      * (foi criada fora do aplicativo) e a resposta pede reconexão.
      */
@@ -396,7 +400,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
                     JSObject out = new JSObject();
                     out.put("ok", false);
                     out.put("folderMissing", true);
-                    out.put("message", "Não achei a pasta \"Módulos criados\" no seu Google Drive. Confira se ela existe com esse nome, com as subpastas Bíblia, Dicionários e Comentários.");
+                    out.put("message", "Não achei a pasta \"Módulos criados\" no seu Google Drive. Confira se ela existe com esse nome, com as subpastas Bíblia, Dicionários, Comentários e Go Bible.");
                     call.resolve(out);
                     return;
                 }

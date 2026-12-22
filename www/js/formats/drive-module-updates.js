@@ -2,11 +2,14 @@
  * Módulos criados no Google Drive (pedido do Fabio, 21/12/2026).
  *
  * Os módulos que o Zé cria ficam na pasta "Módulos criados" do Drive
- * dele, nas subpastas Bíblia, Dicionários e Comentários, com a versão
- * no nome do arquivo (ex.: Dicionario_Biblico_Wycliffe_v1.1.dct.mybible).
- * Este serviço procura nessa pasta, compara a versão do nome com a do
+ * dele: Bíblia, Dicionários e Comentários com os módulos MySword
+ * (versão no nome do arquivo, ex.:
+ * Dicionario_Biblico_Wycliffe_v1.1.dct.mybible) e Go Bible com os
+ * módulos próprios .ebapp do aplicativo (Fabio, 21/12/2026). Este
+ * serviço procura nessas subpastas, compara a versão do nome com a do
  * módulo instalado e baixa a mais nova para EstudoBiblico/Download,
- * de onde o organizador registra como qualquer módulo movido para lá.
+ * de onde o organizador registra como qualquer módulo movido para lá
+ * (.ebapp vai para Modulos/Aplicacoes, MySword para a pasta dele).
  *
  * Limite técnico: a pasta foi criada fora do aplicativo, então o
  * escopo antigo do backup (drive.file, só arquivos criados pelo app)
@@ -100,19 +103,33 @@ function moduleKey(parsed) {
 /**
  * Decide, para cada arquivo do Drive, se é novo, atualização ou já
  * está no aparelho na mesma versão (ou mais nova). Puro, testável.
- * installedNames: nomes de arquivo dos módulos registrados.
- * remoteFiles: [{ id, name, category, sizeBytes, md5, modifiedTime }]
+ * installed: nomes de arquivo dos módulos registrados, ou objetos
+ * { name/fileName, fileSize } (o tamanho entra na comparação do
+ * .ebapp, abaixo). remoteFiles: [{ id, name, category, sizeBytes,
+ * md5, modifiedTime }] — category é a subpasta (Bíblia, Dicionários,
+ * Comentários ou Go Bible).
+ *
+ * Módulo próprio .ebapp (subpasta Go Bible) costuma não ter versão no
+ * nome (ex.: HarpaCrista.ebapp): sem versão dos dois lados, presença
+ * com o mesmo tamanho conta como já instalado igual e não baixa de
+ * novo; tamanho diferente é arquivo refeito no Drive e baixa (o
+ * organizador sempre substitui o .ebapp de destino, então não entra
+ * em laço). Com versão no nome, vale a versão, como no MySword.
  */
-export function planDriveModuleUpdates(installedNames, remoteFiles) {
+export function planDriveModuleUpdates(installed, remoteFiles) {
   const installedByKey = new Map();
-  for (const name of installedNames || []) {
+  for (const item of installed || []) {
+    const name = typeof item === 'string'
+      ? item
+      : String((item && (item.fileName || item.name
+        || String(item.path || '').split(/[\\/]/).pop())) || '');
     const parsed = parseModuleFileName(name);
     if (!parsed) continue;
+    parsed.fileSize = typeof item === 'string'
+      ? 0 : Number(item && (item.fileSize ?? item.sizeBytes)) || 0;
     const key = moduleKey(parsed);
-    const prev = installedByKey.get(key);
-    if (!prev || compareModuleVersions(parsed.version, prev.version) > 0) {
-      installedByKey.set(key, parsed);
-    }
+    if (!installedByKey.has(key)) installedByKey.set(key, []);
+    installedByKey.get(key).push(parsed);
   }
 
   // No Drive pode haver mais de uma versão do mesmo módulo: vale a maior.
@@ -130,20 +147,43 @@ export function planDriveModuleUpdates(installedNames, remoteFiles) {
   const updates = [];
   const upToDate = [];
   for (const [key, { file, parsed }] of remoteByKey) {
-    const installed = installedByKey.get(key) || null;
+    const copies = installedByKey.get(key) || [];
+    // Instalado que manda na comparação: a maior versão; empatando,
+    // qualquer cópia com o mesmo tamanho do arquivo do Drive prova
+    // que ele já está no aparelho igual.
+    let installedBest = null;
+    for (const copy of copies) {
+      if (!installedBest
+          || compareModuleVersions(copy.version, installedBest.version) > 0) {
+        installedBest = copy;
+      }
+    }
+    const remoteSize = Number(file.sizeBytes) || 0;
+    const sameSizeInstalled = installedBest && remoteSize > 0 && copies.some(
+      (copy) => compareModuleVersions(copy.version, installedBest.version) === 0
+        && copy.fileSize === remoteSize);
     const entry = {
       id: String(file.id || ''),
       name: parsed.fileName,
       category: String(file.category || ''),
-      sizeBytes: Number(file.sizeBytes) || 0,
+      sizeBytes: remoteSize,
       md5: String(file.md5 || ''),
       modifiedTime: String(file.modifiedTime || ''),
       remoteVersionLabel: parsed.versionLabel,
-      installedVersionLabel: installed ? installed.versionLabel : '',
-      installedFileName: installed ? installed.fileName : '',
-      kind: !installed ? 'novo' : 'atualizacao'
+      installedVersionLabel: installedBest ? installedBest.versionLabel : '',
+      installedFileName: installedBest ? installedBest.fileName : '',
+      kind: !installedBest ? 'novo' : 'atualizacao'
     };
-    if (!installed || compareModuleVersions(parsed.version, installed.version) > 0) {
+    const versionCmp = installedBest
+      ? compareModuleVersions(parsed.version, installedBest.version) : 1;
+    // .ebapp sem versão nova no nome, mas com tamanho diferente do
+    // instalado: foi refeito no Drive e baixa. MySword na mesma
+    // versão não baixa por tamanho (o organizador preserva cópia
+    // diferente mais recente e a busca entraria em laço).
+    const ebappRefreshed = Boolean(installedBest) && versionCmp === 0
+      && parsed.extension === '.ebapp' && remoteSize > 0
+      && installedBest.fileSize > 0 && !sameSizeInstalled;
+    if (!installedBest || versionCmp > 0 || ebappRefreshed) {
       updates.push(entry);
     } else {
       upToDate.push(entry);
@@ -186,13 +226,19 @@ function saveLastResult(result) {
   } catch (err) { /* resumo é conveniência, não bloqueia */ }
 }
 
-async function installedModuleNames() {
+async function installedModules() {
+  // Sem filtro de tipo: a lista traz Bíblia/Comentários/Dicionários
+  // MySword e também os módulos próprios .ebapp (Aplicações), que é
+  // o que a subpasta Go Bible compara.
   const res = await nativeBridge.listModules();
   const modules = res && Array.isArray(res.modules) ? res.modules : [];
   return modules
-    .map((m) => String((m && (m.fileName
-      || String(m.path || '').split(/[\\/]/).pop())) || ''))
-    .filter(Boolean);
+    .map((m) => ({
+      fileName: String((m && (m.fileName
+        || String(m.path || '').split(/[\\/]/).pop())) || ''),
+      fileSize: Number(m && m.fileSize) || 0
+    }))
+    .filter((m) => m.fileName);
 }
 
 let checkInFlight = null;
@@ -251,14 +297,14 @@ export function checkDriveModuleUpdates({ download = true, onProgress = null } =
 
       const remoteFiles = Array.isArray(listed.files) ? listed.files : [];
       const { updates, upToDate } = planDriveModuleUpdates(
-        await installedModuleNames(), remoteFiles);
+        await installedModules(), remoteFiles);
 
       if (!updates.length) {
         return finish({
           status: 'up-to-date', updates: [], upToDate, downloaded: [],
           message: remoteFiles.length
             ? `Tudo atualizado: ${upToDate.length} módulo(s) da pasta já estão no aparelho na versão mais nova.`
-            : 'A pasta Módulos criados está vazia no Google Drive (subpastas Bíblia, Dicionários e Comentários).'
+            : 'A pasta Módulos criados está vazia no Google Drive (subpastas Bíblia, Dicionários, Comentários e Go Bible).'
         });
       }
 

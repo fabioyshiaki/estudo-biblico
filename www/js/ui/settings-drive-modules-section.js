@@ -109,11 +109,13 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
     return `
       <div class="row-title">Módulos criados no Google Drive</div>
       <p class="row-sub" style="margin:5px 0 8px;">
-        Procura na pasta <strong>Módulos criados</strong> do seu Drive (subpastas Bíblia, Dicionários e Comentários),
-        compara a versão do nome do arquivo (ex.: <code>_v1.1</code>) com a instalada e baixa a mais nova direto
-        para <strong>EstudoBiblico/Download</strong>, onde o aplicativo registra o módulo. A versão antiga continua
-        no aparelho e nada é apagado do Drive. A verificação roda sozinha a cada abertura e de tempos em tempos
-        com o aplicativo aberto.
+        Procura na pasta <strong>Módulos criados</strong> do seu Drive: subpastas Bíblia, Dicionários e Comentários
+        (módulos MySword) e <strong>Go Bible</strong> (módulos próprios do aplicativo, <code>.ebapp</code>). Compara a
+        versão do nome do arquivo (ex.: <code>_v1.1</code>) com a instalada — módulo próprio sem versão no nome é
+        comparado pela presença e pelo tamanho — e baixa só o novo ou atualizado, direto para
+        <strong>EstudoBiblico/Download</strong>, onde o aplicativo registra o módulo na área dele. O que já está
+        instalado igual não baixa de novo, a versão antiga continua no aparelho e nada é apagado do Drive.
+        A verificação roda sozinha a cada abertura e de tempos em tempos com o aplicativo aberto.
       </p>
       ${!driveStatus ? `
         <p class="row-sub" style="margin:0 0 8px;">Verificando a conexão com o Google Drive...</p>

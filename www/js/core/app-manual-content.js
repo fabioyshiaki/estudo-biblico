@@ -450,7 +450,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Aba Fontes',
-        desc: 'Gerencia a permissão de leitura do Android e a Lista Branca somente leitura de arquivos e pastas (.bbl.mybible, .cmt.mybible, .dct.mybible e peopledata.mybible), configura a pasta de Mapas e Fotos (.bok.mybible), reverifica fontes, aciona a reindexação rápida de busca e, no grupo Módulos do Drive, procura atualização de módulos na pasta Módulos criados do Google Drive comparando a versão do nome do arquivo e baixando a mais nova (se faltar conectar ou autorizar a leitura do Drive, o botão de conectar/reconectar fica visível nesse grupo e também em Dados & Offline → Backup).'
+        desc: 'Gerencia a permissão de leitura do Android e a Lista Branca somente leitura de arquivos e pastas (.bbl.mybible, .cmt.mybible, .dct.mybible e peopledata.mybible), configura a pasta de Mapas e Fotos (.bok.mybible), reverifica fontes, aciona a reindexação rápida de busca e, no grupo Módulos do Drive, procura atualização de módulos na pasta Módulos criados do Google Drive (subpastas Bíblia, Dicionários e Comentários com módulos MySword e Go Bible com os módulos próprios .ebapp do aplicativo) comparando a versão do nome do arquivo — módulo próprio sem versão, pela presença e pelo tamanho — e baixando só o novo ou atualizado para EstudoBiblico/Download, onde o aplicativo registra (se faltar conectar ou autorizar a leitura do Drive, o botão de conectar/reconectar fica visível nesse grupo e também em Dados & Offline → Backup).'
       },
       {
         name: 'Aba Prioridades',
