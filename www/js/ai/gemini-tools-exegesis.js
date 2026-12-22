@@ -1,5 +1,8 @@
 import { store } from '../core/store.js';
-import { loadEbAppJson } from '../formats/ebapp.js';
+import {
+  loadProfeciasPayne,
+  profeciasPayneMissingMessage
+} from '../formats/profecias-payne-service.js';
 import { getBookName, formatReference } from '../core/canon.js';
 import { getAdapterForModule } from '../formats/format-registry.js';
 import {
@@ -641,20 +644,19 @@ export async function execAnaliseEstudio(args = {}, { signal = null } = {}) {
 async function ensurePropheciesRaw() {
   if (cachedPropheciesRaw) return cachedPropheciesRaw;
   try {
-    const json = await loadEbAppJson('profecias', 'dados');
-    const arr = Array.isArray(json) ? json : (Array.isArray(json && json.profecias) ? json.profecias : null);
+    const arr = await loadProfeciasPayne();
     if (arr && arr.length) {
       cachedPropheciesRaw = arr;
       return arr;
     }
-  } catch (err) { /* módulo não instalado */ }
+  } catch (err) { /* comentário não instalado */ }
   return [];
 }
 
 export async function execConsultarProfeciasPayne(args = {}) {
   const all = await ensurePropheciesRaw();
   if (!all.length) {
-    return { erro: 'Módulo das Profecias (Profecias_PT_ARC.ebapp) não instalado no tablet, em EstudoBiblico/Modulos/Aplicacoes/.' };
+    return { erro: profeciasPayneMissingMessage() };
   }
 
   const rawQ = String(args.consulta || '').trim();
@@ -666,9 +668,9 @@ export async function execConsultarProfeciasPayne(args = {}) {
 
   const scored = [];
   for (const p of all) {
-    if (statusFilter && p.status !== statusFilter && (!p.original || p.original.status !== statusFilter)) continue;
+    if (statusFilter && p.status !== statusFilter) continue;
     const hay = normalizeWordKey(
-      `${p.ref || ''} ${p.book || ''} ${p.category || ''} ${p.sub || ''} ${p.prophet || ''} ${p.desc || ''} ${p.text || ''} ${p.payneRef || ''} ${(Array.isArray(p.keywords) ? p.keywords.join(' ') : '')} ${p.original ? `${p.original.ref || ''} ${p.original.book || ''} ${p.original.category || ''} ${p.original.sub || ''} ${p.original.prophet || ''} ${p.original.desc || ''} ${(Array.isArray(p.original.keywords) ? p.original.keywords.join(' ') : '')}` : ''}`
+      `${p.ref || ''} ${p.book || ''} ${p.category || ''} ${p.sub || ''} ${p.group || ''} ${p.prophet || ''} ${p.desc || ''} ${p.text || ''} ${p.payneRef || ''} ${(Array.isArray(p.keywords) ? p.keywords.join(' ') : '')}`
     );
 
     let score = 0;
@@ -717,7 +719,7 @@ export async function execConsultarProfeciasPayne(args = {}) {
   }));
 
   return {
-    fonte: 'Catálogo Payne traduzido pt-BR, padrão ARC (módulo Profecias_PT_ARC.ebapp)',
+    fonte: 'Catálogo Payne traduzido pt-BR, padrão ARC (comentário Profecias Payne instalado)',
     consulta: rawQ,
     total_base: all.length,
     total_encontradas: scored.length,

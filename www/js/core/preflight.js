@@ -93,7 +93,6 @@ const NAV_SETTLE_MS = 180;
 const EBAPP_KEYS = {
   mandamentos613: ['dados'],
   'nave-topicos': ['dados'],
-  profecias: ['dados'],
   pessoas: ['dados'],
   eventos: ['dados'],
   geografia: ['lugares', 'agua', 'fotos', 'rotas', 'ligados'],

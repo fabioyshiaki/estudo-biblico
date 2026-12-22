@@ -1,7 +1,7 @@
 /**
  * Módulos de APLICAÇÕES do Estudo Bíblico (.ebapp) — tipo próprio, que não
  * existe no MySword, para recursos que não são Bíblia, comentário,
- * dicionário nem livro (613 Mandamentos, Nave, Profecias, pessoas,
+ * dicionário nem livro (613 Mandamentos, Nave, pessoas,
  * eventos, geografia, referências cruzadas, conteúdo das abas...).
  *
  * Regra permanente do Fabio (18/12/2026): leveza no aplicativo, mínimo
@@ -22,7 +22,6 @@ export const EBAPP_FOLDER = '/storage/emulated/0/EstudoBiblico/Modulos/Aplicacoe
 export const EBAPP_SPECS = Object.freeze({
   mandamentos613: { fileName: 'Mandamentos613_PT_ARC.ebapp', abbr: 'M613PT', rotulo: 'o módulo dos 613 Mandamentos' },
   'nave-topicos': { fileName: 'NaveTopicos_PT_ARC.ebapp', abbr: 'NavePT', rotulo: 'o módulo do Índice Tópico de Nave' },
-  profecias: { fileName: 'Profecias_PT_ARC.ebapp', abbr: 'ProfeciasPT', rotulo: 'o módulo das Profecias' },
   pessoas: { fileName: 'PessoasTheographic.ebapp', abbr: 'PessoasTheo', rotulo: 'o módulo de Pessoas e Genealogia (Theographic)' },
   eventos: { fileName: 'EventosTheographic.ebapp', abbr: 'EventosTheo', rotulo: 'o módulo de Eventos (Theographic)' },
   geografia: { fileName: 'GeografiaBiblica.ebapp', abbr: 'GeografiaBib', rotulo: 'o módulo de Geografia Bíblica (OpenBible)' },

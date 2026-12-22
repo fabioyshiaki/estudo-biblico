@@ -231,7 +231,7 @@ export function listCovenants({ filter = 'todas', query = '' } = {}) {
 }
 
 /**
- * Casa profecias do módulo Profecias com os termos da aliança.
+ * Casa profecias do comentário Profecias Payne com os termos da aliança.
  * Entrada: lista crua do módulo + aliança. Saída: até `limit`
  * itens { refLabel, prophet, desc, status } — cruzamento por
  * termo é Modelo, declarado na tela.

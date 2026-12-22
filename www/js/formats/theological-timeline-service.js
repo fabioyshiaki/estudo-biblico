@@ -14,7 +14,7 @@
 import { CANON_BOOKS } from '../core/canon.js';
 import { searchMaculaOccurrences, getMaculaStatus } from './macula-service.js';
 import { getDataPackageRecords } from './data-packages-service.js';
-import { loadEbAppJson } from './ebapp.js';
+import { loadProfeciasPayne } from './profecias-payne-service.js';
 import { loadMandamentos } from './ponto5-bancos.js';
 
 export const CANON_ERAS = Object.freeze([
@@ -190,13 +190,17 @@ async function loadNaveTopics(resolved) {
 }
 
 async function loadProphecies(resolved) {
-  const json = await loadEbAppJson('profecias', 'dados');
-  const arr = Array.isArray(json) ? json
-    : (Array.isArray(json && json.profecias) ? json.profecias : null);
-  if (!arr) return null;
+  let arr = null;
+  try {
+    arr = await loadProfeciasPayne();
+  } catch (err) {
+    return null;
+  }
+  if (!arr || !arr.length) return null;
   return arr
     .filter((item) => matchesTerms(
       `${item.desc || ''} ${item.sub || ''} ${item.category || ''} `
+      + `${item.group || ''} ${item.text || ''} `
       + `${Array.isArray(item.keywords) ? item.keywords.join(' ') : ''}`,
       resolved.terms))
     .slice(0, 30)

@@ -1,5 +1,9 @@
 import { getBookName } from '../core/canon.js';
-import { loadEbAppJson, clearEbAppCache } from '../formats/ebapp.js';
+import {
+  loadProfeciasPayne,
+  clearProfeciasPayneCache,
+  profeciasPayneMissingMessage
+} from '../formats/profecias-payne-service.js';
 import {
   buildAutoLoadSentinelHtml,
   bindAutoLoadSentinel
@@ -82,7 +86,10 @@ const CATEGORY_MAP = {
   'Milênio': { label: 'Milênio', color: '#4f46e5' },
   'Novos Céus e Nova Terra': { label: 'Novos Céus e Nova Terra', color: '#0891b2' },
   'Igreja': { label: 'Igreja', color: '#0f766e' },
-  'Jerusalém': { label: 'Jerusalém', color: '#b45309' }
+  'Jerusalém': { label: 'Jerusalém', color: '#b45309' },
+  'Cumprida em Cristo': { label: 'Cumprida em Cristo', color: '#2563eb' },
+  'Cumprida na história': { label: 'Cumprida na história', color: '#0f766e' },
+  'Ainda por cumprir': { label: 'Ainda por cumprir', color: '#7c3aed' }
 };
 
 const TRADITION_PT = {
@@ -154,7 +161,7 @@ function normalizeDataset(rawArray) {
     const st = translateStatus(item.status);
     const cat = translateCategory(item.category);
     const subClean = String(item.sub || '').trim();
-    const prophetClean = String(item.prophet || 'Não informado').trim();
+    const prophetClean = String(item.prophet || '').trim();
     const fulfList = Array.isArray(item.fulfillmentRefs)
       ? item.fulfillmentRefs.map((r) => {
           const p = parseBibleRef(r);
@@ -184,7 +191,7 @@ function normalizeDataset(rawArray) {
       text: String(item.text || ''),
       desc: String(item.desc || ''),
       payneRef: String(item.payneRef || ''),
-      confidence: Number.isFinite(Number(item.confidence)) ? Number(item.confidence) : null,
+      confidence: item.confidence !== null && item.confidence !== undefined && item.confidence !== '' && Number.isFinite(Number(item.confidence)) ? Number(item.confidence) : null,
       hebrewKey: item.hebrewKey ? String(item.hebrewKey) : '',
       archaeology: item.archaeology ? String(item.archaeology) : '',
       scholarship: item.scholarship ? String(item.scholarship) : '',
@@ -192,7 +199,7 @@ function normalizeDataset(rawArray) {
       fourViews: item.fourViews && typeof item.fourViews === 'object' ? item.fourViews : null,
       fulfillmentRefs: fulfList,
       searchIndex: normalizeWordKey(
-        `${parsedMain ? parsedMain.ptLabel : ''} ${bookId ? getBookName(bookId) : ''} ${item.ref || ''} ${item.book || ''} ${prophetClean} ${cat.label} ${subClean} ${item.desc || ''} ${item.text || ''} ${item.payneRef || ''} ${(Array.isArray(item.keywords) ? item.keywords.join(' ') : '')} ${item.original ? `${item.original.ref || ''} ${item.original.book || ''} ${item.original.prophet || ''} ${item.original.category || ''} ${item.original.sub || ''} ${item.original.desc || ''} ${(Array.isArray(item.original.keywords) ? item.original.keywords.join(' ') : '')}` : ''}`
+        `${parsedMain ? parsedMain.ptLabel : ''} ${bookId ? getBookName(bookId) : ''} ${item.ref || ''} ${item.book || ''} ${prophetClean} ${cat.label} ${subClean} ${item.group || ''} ${item.desc || ''} ${item.text || ''} ${item.payneRef || ''} ${(Array.isArray(item.keywords) ? item.keywords.join(' ') : '')}`
       )
     };
   });
@@ -204,13 +211,12 @@ async function loadPropheciesDataset() {
 
   loadPromise = (async () => {
     try {
-      const json = await loadEbAppJson('profecias', 'dados');
-      const arr = Array.isArray(json) ? json : (Array.isArray(json && json.profecias) ? json.profecias : null);
+      const arr = await loadProfeciasPayne();
       if (arr && arr.length) {
         cachedProphecies = normalizeDataset(arr);
         return cachedProphecies;
       }
-    } catch (err) { /* módulo não instalado: aviso honesto na tela */ }
+    } catch (err) { /* comentário não instalado: aviso honesto na tela */ }
     loadPromise = null;
     return null;
   })();
@@ -280,7 +286,7 @@ export function renderPropheciesTab(containerEl, {
   function rebuildFilterFacets() {
     allCats = Array.from(new Set(allData.map((p) => p.catLabel))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
     allBooks = Array.from(new Set(allData.map((p) => p.bookId).filter((b) => b > 0))).sort((a, b) => a - b);
-    allProphets = Array.from(new Set(allData.map((p) => p.prophet))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    allProphets = Array.from(new Set(allData.map((p) => p.prophet).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   }
 
   if (allData.length) {
@@ -320,7 +326,7 @@ export function renderPropheciesTab(containerEl, {
       return '<section class="vs-card"><div class="vs-card-title">Explorador de Profecias</div><div style="font-size:13px;color:var(--text-muted);">Carregando base de profecias...</div></section>';
     }
     if (loadFailed || !allData.length) {
-      return '<section class="vs-card"><div class="vs-card-title">Explorador de Profecias</div><div style="font-size:13px;color:var(--text-muted);">Falta o módulo das Profecias no tablet (Profecias_PT_ARC.ebapp em EstudoBiblico/Modulos/Aplicacoes/).</div></section>';
+      return `<section class="vs-card"><div class="vs-card-title">Explorador de Profecias</div><div style="font-size:13px;color:var(--text-muted);">${escapeHtml(profeciasPayneMissingMessage())}</div></section>`;
     }
 
     return `
@@ -506,7 +512,7 @@ export function renderPropheciesTab(containerEl, {
           ${escapeHtml(p.refPt)}${p.payneRef ? ` <span style="font-size:12px;font-weight:500;color:var(--text-muted);">[${escapeHtml(p.payneRef)}]</span>` : ''}
         </div>
         <div style="font-size:12.8px;color:var(--text-muted);">
-          <strong>Profeta:</strong> ${escapeHtml(p.prophet)}${p.dateGiven ? ` • <strong>Data:</strong> ${escapeHtml(p.dateGiven)}` : ''}${p.confidence !== null ? ` • <strong>Confiança:</strong> ${p.confidence}%` : ''}
+          ${p.prophet ? `<strong>Profeta:</strong> ${escapeHtml(p.prophet)}` : ''}${p.dateGiven ? `${p.prophet ? ' • ' : ''}<strong>Data:</strong> ${escapeHtml(p.dateGiven)}` : ''}${p.confidence !== null ? ` • <strong>Confiança:</strong> ${p.confidence}%` : ''}
         </div>
         ${p.desc ? `<div style="color:var(--text-main);">${escapeHtml(p.desc)}</div>` : ''}
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-top:4px;">
@@ -549,7 +555,7 @@ export function renderPropheciesTab(containerEl, {
     if (destroyed || !containerEl) return;
 
     if (loading) {
-      containerEl.innerHTML = '<section class="vs-progress-box"><div style="font-weight:700;">Carregando base de profecias traduzida (padrão ARC)...</div></section>';
+      containerEl.innerHTML = '<section class="vs-progress-box"><div style="font-weight:700;">Carregando as profecias do comentário Profecias Payne...</div></section>';
       return;
     }
 
@@ -558,13 +564,13 @@ export function renderPropheciesTab(containerEl, {
         <section class="vs-card">
           <div class="vs-card-title">Base de Profecias indisponível</div>
           <p style="margin:0 0 10px;color:var(--text-muted);line-height:1.5;">
-            Falta o módulo das Profecias no tablet. Baixe Profecias_PT_ARC.ebapp na conversa, coloque em /storage/emulated/0/EstudoBiblico/Modulos/Aplicacoes/, atualize as fontes em Configurações e tente de novo.
+            ${escapeHtml(profeciasPayneMissingMessage())}
           </p>
           <button type="button" class="vs-chip-btn" id="vs-prop-retry">Tentar de novo</button>
         </section>
       `;
       containerEl.querySelector('#vs-prop-retry')?.addEventListener('click', () => {
-        cachedProphecies = null; loadPromise = null; loadFailed = false; clearEbAppCache('profecias'); loading = true; render(); loadData();
+        cachedProphecies = null; loadPromise = null; loadFailed = false; clearProfeciasPayneCache(); loading = true; render(); loadData();
       });
       return;
     }
@@ -686,7 +692,7 @@ export function renderPropheciesTab(containerEl, {
       <section class="vs-card">
         ${contentHtml}
         <div style="font-size:12px;color:var(--text-muted);text-align:right;margin-top:6px;">
-          Fonte dos dados: BibleProphecyExplorer.com (CC BY 4.0 • Catálogo Payne).
+          Fonte dos dados: comentário Profecias Payne instalado neste aparelho (catálogo Payne via BibleProphecyExplorer.com, CC BY 4.0; texto ARC).
         </div>
       </section>
     `;

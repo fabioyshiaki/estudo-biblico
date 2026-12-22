@@ -265,13 +265,13 @@ export function getGeminiFunctionDeclarations({
     },
     {
       name: 'consultar_profecias_payne',
-      description: 'Consulta o catálogo completo de profecias bíblicas (módulo Profecias_PT_ARC.ebapp — base Payne traduzida pt-BR, padrão ARC) com referências de cumprimento, arqueologia, termos hebraicos/gregos, 4 visões escatológicas e leituras das tradições (Judaica, Católica, Protestante, Dispensacionalista, Amilenista, Preterista, Acadêmica).',
+      description: 'Consulta o catálogo completo de profecias bíblicas (comentário Profecias Payne instalado — 1.817 profecias, base Payne traduzida pt-BR, padrão ARC) com referências de cumprimento, arqueologia, termos hebraicos/gregos, 4 visões escatológicas e leituras das tradições (Judaica, Católica, Protestante, Dispensacionalista, Amilenista, Preterista, Acadêmica).',
       parameters: {
         type: 'OBJECT',
         properties: {
           consulta: {
             type: 'STRING',
-            description: 'Referência, livro, profeta ou tema (ex.: "Daniel 9:24", "Isaiah 53", "Tiro", "Babilônia", "Messianic").'
+            description: 'Referência, livro, profeta ou tema em português (ex.: "Daniel 9:24", "Isaías 53", "Tiro", "Babilônia", "Messiânica").'
           },
           status: {
             type: 'STRING',

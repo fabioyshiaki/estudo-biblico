@@ -4,8 +4,8 @@
  * alianças e renovações, no padrão Festas. Referências e
  * sinal são Fato; condicional/incondicional é Modelo,
  * declarado no cartão. Leitura na versão de comparação
- * escolhida, profecias ligadas sob demanda (módulo
- * Profecias, degradação independente), pontes para Bíblia,
+ * escolhida, profecias ligadas sob demanda (comentário
+ * Profecias Payne, degradação independente), pontes para Bíblia,
  * Pessoas e Genealogia e Linha Teológica — sem popup.
  */
 import {
@@ -14,7 +14,10 @@ import {
 import {
   COVENANTS, COVENANT_FILTERS, listCovenants, matchCovenantProphecies
 } from '../domain/covenants-catalog.js';
-import { loadEbAppJson } from '../formats/ebapp.js';
+import {
+  loadProfeciasPayne,
+  profeciasPayneMissingMessage
+} from '../formats/profecias-payne-service.js';
 import {
   getSelectedComparisonBiblePath, getComparisonBibleLabel,
   renderComparisonBibleSelectHtml, bindComparisonBibleSelect,
@@ -160,19 +163,18 @@ export function renderCovenantsTab(container, opts = {}) {
 
   function propheciesHtml(entry) {
     if (propheciesState === 'loading') {
-      return '<p class="ev-muted">Procurando no módulo Profecias…</p>';
+      return '<p class="ev-muted">Procurando no comentário Profecias Payne…</p>';
     }
     if (propheciesState === 'missing') {
-      return `<p class="ev-muted">Módulo Profecias não localizado neste aparelho.
-        Baixe Profecias_PT_ARC.ebapp na conversa, mova para EstudoBiblico/Download
-        e abra o aplicativo; o restante desta tela funciona sem ele.</p>`;
+      return `<p class="ev-muted">${esc(profeciasPayneMissingMessage())}
+        O restante desta tela funciona sem ele.</p>`;
     }
     if (propheciesState !== 'ready') {
       return '<p class="ev-muted">Abra de novo para carregar as profecias ligadas.</p>';
     }
     const matches = matchCovenantProphecies(propheciesList, entry);
     if (!matches.length) {
-      return '<p class="ev-muted">Nenhuma profecia do módulo casou com os termos desta aliança.</p>';
+      return '<p class="ev-muted">Nenhuma profecia do comentário casou com os termos desta aliança.</p>';
     }
     return `<p class="cv-note">Cruzamento por termo — confira cada referência.</p>
       <ul class="cv-list">${matches.map((m) => `<li><strong>${esc(m.refLabel)}</strong>${m.prophet ? ` · ${esc(m.prophet)}` : ''}${m.status ? ` · ${esc(m.status)}` : ''}<br>${esc(m.desc)}</li>`).join('')}</ul>`;
@@ -211,7 +213,7 @@ export function renderCovenantsTab(container, opts = {}) {
         ? groupHtml(entry, 'nt', `Cumprimento e ecos no NT (${entry.ntEchoes.length})`,
           `<div class="ev-row">${entry.ntEchoes.map(refPill).join('')}</div>`)
         : ''}
-      ${groupHtml(entry, 'profecias', 'Profecias ligadas no módulo Profecias',
+      ${groupHtml(entry, 'profecias', 'Profecias ligadas no comentário Profecias Payne',
         propheciesHtml(entry))}
       ${reading ? readingHtml(entry) : ''}
       <p class="cv-note" data-cv-people-note="${esc(entry.id)}" hidden></p>
@@ -238,10 +240,8 @@ export function renderCovenantsTab(container, opts = {}) {
     propheciesState = 'loading';
     render();
     try {
-      const json = await loadEbAppJson('profecias', 'dados');
-      const arr = Array.isArray(json) ? json
-        : (Array.isArray(json && json.profecias) ? json.profecias : null);
-      if (!arr) throw new Error('sem dados');
+      const arr = await loadProfeciasPayne();
+      if (!arr || !arr.length) throw new Error('sem dados');
       propheciesList = arr;
       propheciesState = 'ready';
     } catch (err) {
@@ -311,7 +311,7 @@ export function renderCovenantsTab(container, opts = {}) {
         : (filtered.length ? renderEndOfList(`Fim da lista — ${filtered.length} ${filtered.length === 1 ? 'aliança' : 'alianças'}.`) : '')}
       ${renderSourceLicenseFooter([
         { label: 'Catálogo de alianças e promessas', license: 'curadoria do aplicativo, referências conferíveis na Bíblia' },
-        { label: 'Profecias ligadas', license: 'módulo Profecias instalado no aparelho, cruzamento por termo' },
+        { label: 'Profecias ligadas', license: 'comentário Profecias Payne instalado no aparelho, cruzamento por termo' },
         { label: 'Texto da passagem', license: 'versão escolhida por você entre as Bíblias instaladas' }
       ])}
     </div>`;

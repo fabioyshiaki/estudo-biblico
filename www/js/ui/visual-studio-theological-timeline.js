@@ -254,7 +254,7 @@ export function renderTheologicalTimelineTab(container, opts = {}) {
             <div class="ev-row">${topic.refs.map((ref) => renderPassagePill(ref.book, ref.chapter, ref.verse)).join('')}</div>
           </div>`).join('')
         : '<p class="ev-muted">Nenhum tópico de Nave com este termo.</p>';
-    const propheciesBody = prophecies === null ? missing('O módulo de Profecias')
+    const propheciesBody = prophecies === null ? missing('O comentário Profecias Payne')
       : prophecies.length
         ? prophecies.map((item) => `<div class="ev-card">
             <div class="ev-card-head">
