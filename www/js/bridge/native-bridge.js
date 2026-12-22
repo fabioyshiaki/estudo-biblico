@@ -1091,12 +1091,24 @@ export const nativeBridge = {
   fmGetDocumentPreview(path, maxWidth = 280) {
     const cleanPath = String(path || '').trim();
     const safeW = Math.max(140, Math.min(420, Number(maxWidth) || 280));
+    // Banco de capas: com arquivo local exibível, a capa volta como caminho
+    // (sem Base64 e sem decodificar de novo); sem, volta como dataUrl.
+    const cap = typeof window !== 'undefined' ? window.Capacitor : null;
+    const canUseFile = Boolean(cap && typeof cap.convertFileSrc === 'function');
     return runLogged('FM', 'fmGetDocumentPreview', { file: shortFileName(cleanPath), maxWidth: safeW }, () =>
       invokeMethod('fmGetDocumentPreview', {
         path: cleanPath,
-        maxWidth: safeW
+        maxWidth: safeW,
+        preferFile: canUseFile
       })
-    );
+    ).then((res) => {
+      if (res && res.coverFilePath && !res.coverDataUrl && canUseFile) {
+        try {
+          res.coverDataUrl = cap.convertFileSrc(res.coverFilePath);
+        } catch (err) { /* mantém sem capa; o cartão mostra o formato */ }
+      }
+      return res;
+    });
   },
 
   // =========================================================================

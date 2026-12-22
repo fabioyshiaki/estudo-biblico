@@ -1881,6 +1881,7 @@ public class BibleCorePlugin extends Plugin {
     public void fmGetDocumentPreview(PluginCall call) {
         String path = call.getString("path", "");
         int maxWidth = call.getInt("maxWidth", 280);
+        boolean preferFile = Boolean.TRUE.equals(call.getBoolean("preferFile", false));
 
         executor.execute(() -> {
             try {
@@ -1888,7 +1889,7 @@ public class BibleCorePlugin extends Plugin {
                     call.reject("Permissão de acesso aos arquivos não concedida.");
                     return;
                 }
-                JSObject ret = ToolsFileManagerEngine.getDocumentPreview(getContext(), path, maxWidth);
+                JSObject ret = ToolsFileManagerEngine.getDocumentPreview(getContext(), path, maxWidth, preferFile);
                 call.resolve(ret);
             } catch (Exception e) {
                 call.reject("Erro ao gerar prévia do documento: " + e.getMessage());

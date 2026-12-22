@@ -205,14 +205,30 @@ public final class LibraryCoverTools {
         }
     }
 
+    /**
+     * "Limpar cache de capas" não apaga mais capa nenhuma (ordem do Fabio,
+     * 21/12/2026: banco de capas salvo no aplicativo). O cache antigo em
+     * disco continua no lugar e é importado para o banco quando a capa é
+     * pedida; a limpeza de leitura/páginas continua no motor PDF/EPUB.
+     */
     public static void clearHqCoverCache(Context ctx) {
-        File dir = getHqCacheDir(ctx);
-        if (dir == null || !dir.exists()) return;
-        File[] files = dir.listFiles();
-        if (files == null) return;
-        for (File f : files) {
-            if (f != null && f.isFile()) f.delete();
+        // Intencionalmente sem exclusão: capas salvas ficam.
+    }
+
+    private static JSObject coverStoreResult(CoverStoreDb.Entry entry, boolean preferFile, boolean cached) {
+        if (entry == null || entry.file == null) return null;
+        JSObject out = new JSObject();
+        out.put("ok", true);
+        out.put("cached", cached);
+        out.put("coverStore", true);
+        if (preferFile) {
+            out.put("filePath", entry.file.getAbsolutePath());
+            return out;
         }
+        String dataUrl = CoverStoreDb.fileToDataUrl(entry.file);
+        if (dataUrl.isEmpty()) return null;
+        out.put("dataUrl", dataUrl);
+        return out;
     }
 
     // =========================================================================
@@ -236,45 +252,75 @@ public final class LibraryCoverTools {
             : null;
         boolean hasSavedCover = covFile != null && covFile.exists() && covFile.isFile() && covFile.length() > 150;
 
-        // Se for EPUB sem capa customizada salva, delega ao EpubPdfEngine com resolução ampliada
+        File bookFile = LibraryCatalogDb.resolveReadableFile(rawBookPath);
+        boolean bookExists = bookFile != null && bookFile.exists() && bookFile.isFile();
+        int canonicalW = CoverStoreDb.canonicalWidth(targetW);
+
+        // Banco de capas compartilhado (Biblioteca + Explorador): capa já
+        // salva volta direto, sem decodificar o livro de novo.
+        if (bookExists) {
+            CoverStoreDb.Entry saved = CoverStoreDb.find(
+                ctx, bookFile, hasSavedCover ? covFile : null, targetW, false);
+            JSObject hit = coverStoreResult(saved, preferFile, true);
+            if (hit != null) return hit;
+        }
+
+        // Se for EPUB sem capa customizada salva, delega ao EpubPdfEngine,
+        // que também consulta/grava no mesmo banco de capas.
         if (!hasSavedCover && "epub".equals(fmt) && fallbackEngine != null) {
             return fallbackEngine.renderCoverThumbnail(rawBookPath, fmt, savedCoverPath, Math.min(480, targetW), preferFile);
         }
 
-        File bookFile = LibraryCatalogDb.resolveReadableFile(rawBookPath);
         long stamp = hasSavedCover
             ? covFile.lastModified()
-            : ((bookFile != null && bookFile.exists()) ? bookFile.lastModified() : 0L);
+            : (bookExists ? bookFile.lastModified() : 0L);
 
+        // Cache antigo (lib_covers_hq): importa para o banco copiando, sem
+        // apagar nem mover o arquivo de origem.
         File hqDir = getHqCacheDir(ctx);
         File cacheFile = null;
-        if (preferFile && hqDir != null) {
-            String key = sha1Hex(
-                (rawBookPath == null ? "" : rawBookPath) + "|" +
-                (savedCoverPath == null ? "" : savedCoverPath) + "|" +
-                stamp + "|" + targetW + "|hq90"
-            );
-            cacheFile = new File(hqDir, "chq_" + key + ".jpg");
-            if (cacheFile.exists() && cacheFile.length() > 150) {
-                cacheFile.setLastModified(System.currentTimeMillis());
-                JSObject hit = new JSObject();
-                hit.put("ok", true);
-                hit.put("cached", true);
-                hit.put("filePath", cacheFile.getAbsolutePath());
-                return hit;
+        if (hqDir != null) {
+            int[] legacyWidths = {targetW, 480, 440, 420, 280, 260, 180};
+            for (int legacyW : legacyWidths) {
+                String key = sha1Hex(
+                    (rawBookPath == null ? "" : rawBookPath) + "|" +
+                    (savedCoverPath == null ? "" : savedCoverPath) + "|" +
+                    stamp + "|" + legacyW + "|hq90"
+                );
+                File legacy = new File(hqDir, "chq_" + key + ".jpg");
+                if (legacyW == targetW) cacheFile = legacy;
+                if (bookExists && legacy.exists() && legacy.length() > 150) {
+                    CoverStoreDb.Entry imported = CoverStoreDb.putFile(
+                        ctx, bookFile, hasSavedCover ? covFile : null, legacy, "biblioteca-cache-antigo");
+                    // Só usa a importada se ela atende ao tamanho pedido;
+                    // pequena demais gera a canônica nítida abaixo.
+                    if (imported != null && imported.width >= Math.round(targetW * 0.9f)) {
+                        JSObject hit = coverStoreResult(imported, preferFile, true);
+                        if (hit != null) return hit;
+                    }
+                    break;
+                }
             }
         }
 
         Bitmap bmp = null;
         try {
             if (hasSavedCover) {
-                bmp = decodeFileToBitmap(covFile, targetW);
+                bmp = decodeFileToBitmap(covFile, canonicalW);
             }
-            if (bmp == null && "pdf".equals(fmt) && bookFile != null && bookFile.exists()) {
-                bmp = renderPdfFirstPageBitmap(bookFile, targetW);
+            if (bmp == null && "pdf".equals(fmt) && bookExists) {
+                bmp = renderPdfFirstPageBitmap(bookFile, canonicalW);
             }
 
             if (bmp != null) {
+                // Grava no banco de capas (vale para Biblioteca e Explorador).
+                if (bookExists) {
+                    CoverStoreDb.Entry stored = CoverStoreDb.putBitmap(
+                        ctx, bookFile, hasSavedCover ? covFile : null, bmp, 90,
+                        "biblioteca", targetW);
+                    JSObject storedOut = coverStoreResult(stored, preferFile, false);
+                    if (storedOut != null) return storedOut;
+                }
                 JSObject out = new JSObject();
                 if (preferFile && cacheFile != null && writeJpegAtomically(bmp, 90, cacheFile)) {
                     out.put("ok", true);

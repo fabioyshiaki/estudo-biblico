@@ -572,6 +572,10 @@ public final class ToolsFileManagerEngine {
     // =========================================================================
 
     public static JSObject getDocumentPreview(Context ctx, String path, int maxWidth) {
+        return getDocumentPreview(ctx, path, maxWidth, false);
+    }
+
+    public static JSObject getDocumentPreview(Context ctx, String path, int maxWidth, boolean preferFile) {
         JSObject out = new JSObject();
         File f = new File(path == null ? "" : path.trim());
         if (!f.exists() || !f.isFile()) {
@@ -589,9 +593,61 @@ public final class ToolsFileManagerEngine {
         out.put("sizeBytes", f.length());
         out.put("lastModified", f.lastModified());
 
+        int canonicalW = CoverStoreDb.canonicalWidth(targetW);
+
+        // Banco de capas compartilhado (Biblioteca + Explorador): capa já
+        // salva volta direto do arquivo, sem renderizar/decodificar de novo
+        // e sem Base64 quando a tela aceita arquivo local.
+        CoverStoreDb.Entry savedCover = CoverStoreDb.find(ctx, f, null, targetW, true);
+        if (savedCover != null && putCoverResult(out, savedCover, preferFile)) {
+            if ("pdf".equals(ext)) {
+                out.put("title", stripExt(f.getName()));
+                out.put("author", "");
+                out.put("pageCount", getPdfPageCount(f));
+                return out;
+            }
+            if ("epub".equals(ext)) {
+                EpubMeta meta = readEpubMeta(f, false, 0);
+                out.put("title", (meta != null && !meta.title.isEmpty()) ? meta.title : stripExt(f.getName()));
+                out.put("author", meta != null ? meta.author : "");
+                out.put("pageCount", 0);
+                return out;
+            }
+        }
+
+        // Cache antigo do Explorador (tools_doc_covers): importa para o
+        // banco copiando, sem apagar nem mover a origem.
         File cacheDir = getCoverCacheDir(ctx);
-        String cacheKey = sha1Hex(f.getAbsolutePath() + "|" + f.length() + "|" + f.lastModified() + "|" + targetW);
-        File cachedImg = cacheDir != null ? new File(cacheDir, "fm_" + cacheKey + ".jpg") : null;
+        File cachedImg = null;
+        if (cacheDir != null) {
+            int[] legacyWidths = {targetW, 480, 440, 420, 280, 260, 180};
+            for (int legacyW : legacyWidths) {
+                String cacheKey = sha1Hex(f.getAbsolutePath() + "|" + f.length() + "|" + f.lastModified() + "|" + legacyW);
+                File legacy = new File(cacheDir, "fm_" + cacheKey + ".jpg");
+                if (legacyW == targetW) cachedImg = legacy;
+                if (legacy.exists() && legacy.length() > 150) {
+                    CoverStoreDb.Entry imported = CoverStoreDb.putFile(
+                        ctx, f, null, legacy, "explorador-cache-antigo");
+                    if (imported != null && imported.width >= Math.round(targetW * 0.9f)
+                            && putCoverResult(out, imported, preferFile)) {
+                        if ("pdf".equals(ext)) {
+                            out.put("title", stripExt(f.getName()));
+                            out.put("author", "");
+                            out.put("pageCount", getPdfPageCount(f));
+                            return out;
+                        }
+                        if ("epub".equals(ext)) {
+                            EpubMeta meta = readEpubMeta(f, false, 0);
+                            out.put("title", (meta != null && !meta.title.isEmpty()) ? meta.title : stripExt(f.getName()));
+                            out.put("author", meta != null ? meta.author : "");
+                            out.put("pageCount", 0);
+                            return out;
+                        }
+                    }
+                    break;
+                }
+            }
+        }
 
         if ("pdf".equals(ext)) {
             int pages = getPdfPageCount(f);
@@ -599,16 +655,15 @@ public final class ToolsFileManagerEngine {
             out.put("author", "");
             out.put("pageCount", pages);
 
-            if (cachedImg != null && cachedImg.exists() && cachedImg.length() > 150) {
-                out.put("coverDataUrl", fileToDataUrl(cachedImg));
-                return out;
-            }
-
-            Bitmap bmp = renderPdfCoverBitmap(f, targetW);
+            Bitmap bmp = renderPdfCoverBitmap(f, canonicalW);
             if (bmp != null) {
                 try {
-                    String dataUrl = bitmapToJpegDataUrl(bmp, 86, cachedImg);
-                    if (dataUrl != null) out.put("coverDataUrl", dataUrl);
+                    CoverStoreDb.Entry stored = CoverStoreDb.putBitmap(
+                        ctx, f, null, bmp, 88, "explorador", targetW);
+                    if (stored == null || !putCoverResult(out, stored, preferFile)) {
+                        String dataUrl = bitmapToJpegDataUrl(bmp, 86, cachedImg);
+                        if (dataUrl != null) out.put("coverDataUrl", dataUrl);
+                    }
                 } finally {
                     bmp.recycle();
                 }
@@ -617,21 +672,19 @@ public final class ToolsFileManagerEngine {
         }
 
         if ("epub".equals(ext)) {
-            boolean needBitmap = (cachedImg == null || !cachedImg.exists() || cachedImg.length() <= 150);
-            EpubMeta meta = readEpubMeta(f, needBitmap, targetW);
+            EpubMeta meta = readEpubMeta(f, true, canonicalW);
             out.put("title", (meta != null && !meta.title.isEmpty()) ? meta.title : stripExt(f.getName()));
             out.put("author", meta != null ? meta.author : "");
             out.put("pageCount", 0);
 
-            if (!needBitmap && cachedImg != null) {
-                out.put("coverDataUrl", fileToDataUrl(cachedImg));
-                return out;
-            }
-
             if (meta != null && meta.coverBitmap != null) {
                 try {
-                    String dataUrl = bitmapToJpegDataUrl(meta.coverBitmap, 86, cachedImg);
-                    if (dataUrl != null) out.put("coverDataUrl", dataUrl);
+                    CoverStoreDb.Entry stored = CoverStoreDb.putBitmap(
+                        ctx, f, null, meta.coverBitmap, 88, "explorador", targetW);
+                    if (stored == null || !putCoverResult(out, stored, preferFile)) {
+                        String dataUrl = bitmapToJpegDataUrl(meta.coverBitmap, 86, cachedImg);
+                        if (dataUrl != null) out.put("coverDataUrl", dataUrl);
+                    }
                 } finally {
                     meta.coverBitmap.recycle();
                 }
@@ -641,6 +694,17 @@ public final class ToolsFileManagerEngine {
 
         out.put("ok", false);
         return out;
+    }
+
+    private static boolean putCoverResult(JSObject out, CoverStoreDb.Entry entry, boolean preferFile) {
+        if (out == null || entry == null || entry.file == null) return false;
+        out.put("coverStore", true);
+        out.put("coverFilePath", entry.file.getAbsolutePath());
+        if (preferFile) return true;
+        String dataUrl = CoverStoreDb.fileToDataUrl(entry.file);
+        if (dataUrl.isEmpty()) return false;
+        out.put("coverDataUrl", dataUrl);
+        return true;
     }
 
     private static int getPdfPageCount(File pdfFile) {

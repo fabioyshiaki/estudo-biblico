@@ -1054,7 +1054,7 @@ export async function openLibraryModal({
       openCoversManagerFromMenu('download_internet');
     } else if (action === 'covers_clear_cache') {
       await clearLibraryNativeImageCache();
-      emitToast('Cache de capas limpo. Recarregando em alta qualidade...');
+      emitToast('Capas salvas no banco do aplicativo mantidas. Recarregando...');
       renderShelfContent({ preserveScrollTop: shelfScrollEl ? shelfScrollEl.scrollTop : 0 });
     }
   };

@@ -66,6 +66,7 @@ public class EpubPdfEngine {
     private static final Pattern TITLE_TAG_PATTERN = Pattern.compile("(?is)<(?:h1|h2|title)[^>]*>(.*?)</(?:h1|h2|title)>");
     private static final Pattern OCTAL_ESCAPE_PATTERN = Pattern.compile("\\\\([0-3][0-7]{2})");
 
+    private final Context appContext;
     private final File pdfCacheDir;
     private final File coverCacheDir;
     private final AtomicInteger pdfWriteCounter = new AtomicInteger(0);
@@ -91,6 +92,7 @@ public class EpubPdfEngine {
     }
 
     public EpubPdfEngine(Context context) {
+        this.appContext = context != null ? context.getApplicationContext() : null;
         File pDir = null;
         File cDir = null;
         if (context != null) {
@@ -216,8 +218,10 @@ public class EpubPdfEngine {
     }
 
     public void clearDiskCaches() {
+        // Só páginas renderizadas: capa nenhuma é apagada (banco de capas
+        // salvo no aplicativo, ordem do Fabio em 21/12/2026). O cache antigo
+        // de capas também fica e é importado para o banco ao ser pedido.
         deleteDirContents(pdfCacheDir);
-        deleteDirContents(coverCacheDir);
         pdfPageCountCache.clear();
     }
 
@@ -692,30 +696,73 @@ public class EpubPdfEngine {
             : null;
 
         long stamp = 0L;
-        if (covFile != null && covFile.exists() && covFile.isFile()) {
+        boolean hasSavedCover = covFile != null && covFile.exists() && covFile.isFile()
+            && covFile.length() > 100;
+        if (hasSavedCover) {
             stamp = covFile.lastModified();
         } else if (bookFile != null && bookFile.exists() && bookFile.isFile()) {
             stamp = bookFile.lastModified();
         }
+        boolean bookExists = bookFile != null && bookFile.exists() && bookFile.isFile();
+        int canonicalW = CoverStoreDb.canonicalWidth(targetW);
 
-        File cacheFile = null;
-        if (preferFile && coverCacheDir != null) {
-            String key = sha1Hex((rawBookPath == null ? "" : rawBookPath) + "|" +
-                (savedCoverPath == null ? "" : savedCoverPath) + "|" + stamp + "|" + targetW);
-            cacheFile = new File(coverCacheDir, "c_" + key + ".jpg");
-            if (cacheFile.exists() && cacheFile.length() > 100) {
-                cacheFile.setLastModified(System.currentTimeMillis());
+        // Banco de capas compartilhado (Biblioteca + Explorador).
+        if (appContext != null && bookExists) {
+            CoverStoreDb.Entry saved = CoverStoreDb.find(
+                appContext, bookFile, hasSavedCover ? covFile : null, targetW, false);
+            if (saved != null) {
                 out.put("ok", true);
                 out.put("cached", true);
-                out.put("filePath", cacheFile.getAbsolutePath());
-                return out;
+                out.put("coverStore", true);
+                if (preferFile) {
+                    out.put("filePath", saved.file.getAbsolutePath());
+                    return out;
+                }
+                String dataUrl = CoverStoreDb.fileToDataUrl(saved.file);
+                if (!dataUrl.isEmpty()) {
+                    out.put("dataUrl", dataUrl);
+                    return out;
+                }
+            }
+        }
+
+        // Cache antigo (lib_covers): importa para o banco copiando, sem
+        // apagar nem mover a origem; pequena demais gera a canônica abaixo.
+        File cacheFile = null;
+        if (coverCacheDir != null) {
+            int[] legacyWidths = {targetW, 480, 440, 420, 280, 260, 220, 180};
+            for (int legacyW : legacyWidths) {
+                String key = sha1Hex((rawBookPath == null ? "" : rawBookPath) + "|" +
+                    (savedCoverPath == null ? "" : savedCoverPath) + "|" + stamp + "|" + legacyW);
+                File legacy = new File(coverCacheDir, "c_" + key + ".jpg");
+                if (legacyW == targetW) cacheFile = legacy;
+                if (appContext != null && bookExists && legacy.exists() && legacy.length() > 100) {
+                    CoverStoreDb.Entry imported = CoverStoreDb.putFile(
+                        appContext, bookFile, hasSavedCover ? covFile : null, legacy,
+                        "biblioteca-cache-antigo");
+                    if (imported != null && imported.width >= Math.round(targetW * 0.9f)) {
+                        out.put("ok", true);
+                        out.put("cached", true);
+                        out.put("coverStore", true);
+                        if (preferFile) {
+                            out.put("filePath", imported.file.getAbsolutePath());
+                            return out;
+                        }
+                        String dataUrl = CoverStoreDb.fileToDataUrl(imported.file);
+                        if (!dataUrl.isEmpty()) {
+                            out.put("dataUrl", dataUrl);
+                            return out;
+                        }
+                    }
+                    break;
+                }
             }
         }
 
         Bitmap coverBmp = null;
         try {
             if (covFile != null && covFile.exists() && covFile.isFile()) {
-                coverBmp = decodeFileToScaledBitmap(covFile, targetW);
+                coverBmp = decodeFileToScaledBitmap(covFile, canonicalW);
             }
 
             if (coverBmp == null && bookFile != null && bookFile.exists() && bookFile.isFile()) {
@@ -731,9 +778,9 @@ public class EpubPdfEngine {
                             page = renderer.openPage(0);
                             int ptW = Math.max(1, page.getWidth());
                             int ptH = Math.max(1, page.getHeight());
-                            float scale = (float) targetW / (float) ptW;
+                            float scale = (float) canonicalW / (float) ptW;
                             int bmpW = Math.max(1, Math.round(ptW * scale));
-                            int bmpH = Math.max(1, Math.min(targetW * 2, Math.round(ptH * scale)));
+                            int bmpH = Math.max(1, Math.min(canonicalW * 2, Math.round(ptH * scale)));
                             coverBmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888);
                             Canvas c = new Canvas(coverBmp);
                             c.drawColor(Color.WHITE);
@@ -754,7 +801,7 @@ public class EpubPdfEngine {
                                 if (ze != null) {
                                     byte[] bytes = readZipBytes(zf, ze, 2_500_000);
                                     if (bytes != null) {
-                                        coverBmp = decodeBytesToScaledBitmap(bytes, targetW);
+                                        coverBmp = decodeBytesToScaledBitmap(bytes, canonicalW);
                                     }
                                 }
                             }
@@ -765,6 +812,26 @@ public class EpubPdfEngine {
             }
 
             if (coverBmp != null) {
+                // Grava no banco de capas (Biblioteca + Explorador).
+                if (appContext != null && bookExists) {
+                    CoverStoreDb.Entry stored = CoverStoreDb.putBitmap(
+                        appContext, bookFile, hasSavedCover ? covFile : null, coverBmp, 88,
+                        "biblioteca", targetW);
+                    if (stored != null) {
+                        out.put("ok", true);
+                        out.put("cached", false);
+                        out.put("coverStore", true);
+                        if (preferFile) {
+                            out.put("filePath", stored.file.getAbsolutePath());
+                            return out;
+                        }
+                        String dataUrl = CoverStoreDb.fileToDataUrl(stored.file);
+                        if (!dataUrl.isEmpty()) {
+                            out.put("dataUrl", dataUrl);
+                            return out;
+                        }
+                    }
+                }
                 if (preferFile && cacheFile != null && writeBitmapToJpegFileAtomically(coverBmp, 78, cacheFile)) {
                     out.put("ok", true);
                     out.put("cached", false);
