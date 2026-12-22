@@ -740,6 +740,8 @@ export async function getGoogleDriveStatus() {
       connected: false,
       hasRefreshToken: false,
       clientIdSaved: false,
+      clientSecretSaved: false,
+      canReadDriveModules: false,
       clientIdHint: '',
       lastBackupAt: 0,
       lastBackupSummary: '',

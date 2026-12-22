@@ -73,6 +73,12 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
         const next = res || null;
         const changed = JSON.stringify(next) !== JSON.stringify(driveStatus);
         driveStatus = next;
+        // Conectou (aqui ou em Dados & Offline → Backup): erro antigo
+        // de conexão não continua na tela como se ainda valesse.
+        if (driveStatus && driveStatus.connected && driveStatus.canReadDriveModules
+            && !authExpired()) {
+          connectError = '';
+        }
         if (changed && isModalOpen() && isTabActive('sources') && !busy) rerender();
       })
       .catch(() => {
@@ -90,7 +96,10 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
     if (!driveStatus.supported) return 'só no Android';
     if (!driveStatus.connected || authExpired()) return 'Drive não conectado';
     if (!driveStatus.canReadDriveModules) return 'falta autorizar a leitura';
-    const last = result || lastDriveModuleCheck();
+    const lastRaw = result || lastDriveModuleCheck();
+    const last = (lastRaw
+      && (lastRaw.status === 'not-connected' || lastRaw.status === 'needs-reconnect'))
+      ? null : lastRaw;
     if (last && last.at) {
       const pending = Number(last.pendingCount) || 0;
       const downloaded = Number(last.downloadedCount) || 0;
@@ -104,7 +113,12 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
   function bodyHtml() {
     const connected = Boolean(driveStatus && driveStatus.connected) && !authExpired();
     const canRead = connected && Boolean(driveStatus.canReadDriveModules);
-    const last = result || lastDriveModuleCheck();
+    const lastRaw = result || lastDriveModuleCheck();
+    // Última verificação de quando ainda não estava conectado não
+    // continua mandando conectar depois que a conexão existe.
+    const last = (canRead && lastRaw
+      && (lastRaw.status === 'not-connected' || lastRaw.status === 'needs-reconnect'))
+      ? null : lastRaw;
     const autoDownload = isAutoDownloadEnabled();
     return `
       <div class="row-title">Módulos criados no Google Drive</div>
@@ -171,6 +185,15 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
   function bindEvents() {
     modal.body.querySelector('#cfg-drive-modules-connect')?.addEventListener('click', async () => {
       if (busy) return;
+      if (driveStatus && driveStatus.clientIdSaved && !driveStatus.clientSecretSaved) {
+        // Sem o Client Secret o Google autoriza no navegador, mas
+        // recusa concluir (Fabio, 22/12/2026): o campo que o aviso
+        // aponta existe e fica visível em Dados & Offline → Backup.
+        connectError = 'Falta o Client Secret deste cliente OAuth: sem ele o Google autoriza no navegador, mas recusa concluir a conexão. Pegue o Client Secret do mesmo cliente em console.cloud.google.com → APIs e serviços → Credenciais, cole no campo Client Secret em Dados & Offline → Backup e toque em Conectar Google Drive.';
+        eventBus.emit(EVENTS.TOAST, connectError);
+        rerender();
+        return;
+      }
       if (!(driveStatus && driveStatus.clientIdSaved)) {
         // Sem Client ID salvo não há como abrir a autorização daqui:
         // o formulário que o aviso aponta existe e fica visível em
@@ -202,6 +225,7 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
       } catch (err) {
         connectError = userErrorMessage(err, 'Falha ao conectar com o Google Drive.');
         eventBus.emit(EVENTS.TOAST, connectError);
+        driveStatus = await getGoogleDriveStatus().catch(() => driveStatus);
       } finally {
         busy = false;
         busyLabel = '';

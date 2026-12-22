@@ -94,6 +94,7 @@ export function createReadingPrioDataTabs({
 
   let driveStatus = null;
   let driveStatusLoaded = false;
+  let driveStatusLoading = false;
   let driveBusy = false;
   let driveBusyLabel = '';
   let driveError = '';
@@ -264,18 +265,46 @@ export function createReadingPrioDataTabs({
     }
   }
 
+  // Relê o status a cada redesenho (com uma leitura por vez): a aba
+  // ficava com o estado da primeira abertura e continuava dizendo
+  // "não conectado" depois de conectar em Fontes → Módulos do Drive
+  // ou de fechar e reabrir as Configurações (Fabio, 22/12/2026).
+  // Redesenha só quando algo mudou, para não entrar em laço.
   async function ensureDriveStatusLoaded(force = false) {
-    if (driveStatusLoaded && !force) return;
-    driveStatusLoaded = true;
+    if (driveStatusLoading && !force) return;
+    driveStatusLoading = true;
     try {
       const res = await getGoogleDriveStatus();
+      driveStatusLoaded = true;
       if (!isModalOpen()) return;
-      driveStatus = res || null;
-      if (isTabActive('data')) {
+      // O sinal de autorização expirada pode ter sido limpo na outra
+      // aba ao reconectar: sincroniza com o armazenamento.
+      try {
+        const savedExpired = window.localStorage.getItem(DRIVE_AUTH_EXPIRED_KEY);
+        if (!savedExpired && driveAuthExpired) {
+          driveAuthExpired = false;
+          driveError = '';
+        }
+      } catch (err) { /* sem armazenamento: vale o sinal em memória */ }
+      const next = res || null;
+      const changed = JSON.stringify(next) !== JSON.stringify(driveStatus);
+      driveStatus = next;
+      // Conectado com leitura autorizada: erro antigo de conexão não
+      // continua na tela como se ainda valesse.
+      if (driveStatus && driveStatus.connected && driveStatus.canReadDriveModules
+          && !driveAuthExpired && driveError
+          && /conectar|Client Secret|autorização do Google Drive/i.test(driveError)) {
+        driveError = '';
+        if (isTabActive('data') && !driveBusy) renderDataTab();
+        return;
+      }
+      if (changed && isTabActive('data') && !driveBusy) {
         renderDataTab();
       }
     } catch (err) {
       driveStatus = { supported: false, connected: false };
+    } finally {
+      driveStatusLoading = false;
     }
   }
 
@@ -609,14 +638,15 @@ export function createReadingPrioDataTabs({
               ${driveStatus.clientIdSaved ? '<span class="row-sub">O Client ID salvo inteiro pode ser mostrado ou copiado no bloco “Client ID salvo”, nesta mesma seção de Backup.</span>' : ''}
             </label>
             <label style="display:flex;flex-direction:column;gap:4px;">
-              <span class="section-label" style="margin:0;">Client Secret (opcional se o Google exigir no seu projeto)</span>
+              <span class="section-label" style="margin:0;">Client Secret${driveStatus.clientSecretSaved ? ' — salvo neste aparelho' : ' (obrigatório neste cliente)'}</span>
               <input
                 type="password"
                 class="map-select"
                 id="cfg-gd-client-secret"
-                placeholder="GOCSPX-... (opcional)"
+                placeholder="${driveStatus.clientSecretSaved ? 'Deixe vazio para reutilizar o Client Secret salvo' : 'GOCSPX-...'}"
                 autocomplete="off"
               />
+              <span class="row-sub">Sem o Client Secret o Google autoriza no navegador, mas recusa concluir a conexão. Pegue o do mesmo cliente em console.cloud.google.com → APIs e serviços → Credenciais. Ele não é mostrado nem copiado do outro aparelho.</span>
             </label>
             <div class="browser-actions" style="margin:0;">
               <button type="submit" class="primary-btn" ${driveBusy ? 'disabled' : ''}>
@@ -748,6 +778,16 @@ export function createReadingPrioDataTabs({
         modal.body.querySelector('#cfg-gd-client-id')?.focus();
         return;
       }
+      // Cliente "App para computador" exige o Client Secret na troca
+      // do código: sem ele (nem salvo para este Client ID), abrir o
+      // navegador só desperdiça o consentimento (Fabio, 22/12/2026).
+      if (!clientSecret && (clientId || !(driveStatus && driveStatus.clientSecretSaved))) {
+        showDriveCreds = true;
+        driveError = 'Falta o Client Secret deste cliente OAuth: sem ele o Google autoriza no navegador, mas recusa concluir a conexão. Pegue o Client Secret do mesmo cliente em console.cloud.google.com → APIs e serviços → Credenciais, cole no campo Client Secret abaixo e toque em Conectar Google Drive.';
+        renderDataTab();
+        modal.body.querySelector('#cfg-gd-client-secret')?.focus();
+        return;
+      }
       driveBusy = true;
       driveError = '';
       // Conectar pode trocar o Client ID salvo: o inteiro mostrado
@@ -766,6 +806,7 @@ export function createReadingPrioDataTabs({
           : 'Google Drive conectado, mas a leitura não foi autorizada. Toque em Reconectar e autorizar leitura do Drive e aceite a leitura na tela do Google.');
       } catch (err) {
         await noteDriveError(err, 'Falha ao conectar com o Google Drive.');
+        await ensureDriveStatusLoaded(true).catch(() => {});
       } finally {
         driveBusy = false;
         driveBusyLabel = '';

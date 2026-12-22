@@ -201,6 +201,8 @@ public class GoogleDriveBackupPlugin extends Plugin {
         out.put("connected", connected);
         out.put("hasRefreshToken", !refreshToken.isEmpty());
         out.put("clientIdSaved", !sp.getString("client_id", "").isEmpty());
+        // Só a existência: o valor do Client Secret nunca sai do nativo.
+        out.put("clientSecretSaved", !sp.getString("client_secret", "").isEmpty());
         out.put("clientIdHint", maskClientId(sp.getString("client_id", "")));
         out.put("lastBackupAt", sp.getLong("last_backup_at", 0L));
         out.put("lastBackupSummary", sp.getString("last_backup_summary", ""));
@@ -264,18 +266,33 @@ public class GoogleDriveBackupPlugin extends Plugin {
         final String rawClientSecret = call.getString("clientSecret", "").trim();
 
         SharedPreferences sp = prefs();
-        final String clientId = !rawClientId.isEmpty() ? rawClientId : sp.getString("client_id", "").trim();
-        final String clientSecret = !rawClientSecret.isEmpty() ? rawClientSecret : sp.getString("client_secret", "").trim();
+        final String savedClientId = sp.getString("client_id", "").trim();
+        final String clientId = !rawClientId.isEmpty() ? rawClientId : savedClientId;
+        // O Client Secret salvo só vale para o Client ID salvo: trocar
+        // o ID e deixar o campo vazio não pode reusar o segredo do
+        // cliente anterior (o Google recusaria com invalid_client).
+        final String clientSecret = !rawClientSecret.isEmpty() ? rawClientSecret
+            : (clientId.equals(savedClientId) ? sp.getString("client_secret", "").trim() : "");
 
         if (clientId.isEmpty()) {
             call.reject("Informe o Client ID OAuth 2.0 (tipo App para computador) antes de conectar.");
             return;
         }
-
-        sp.edit()
-            .putString("client_id", clientId)
-            .putString("client_secret", clientSecret)
-            .apply();
+        // Cliente "App para computador" exige o Client Secret na troca
+        // do código por token, mesmo com PKCE (caso do Fabio em
+        // 22/12/2026: o celular tinha só o Client ID copiado do tablet,
+        // o navegador autorizou, mas a troca foi recusada e nada
+        // conectou). Sem ele, nem abrir o navegador: consentimento
+        // desperdiçado e página de sucesso mentirosa.
+        if (clientSecret.isEmpty()) {
+            call.reject("Falta o Client Secret deste cliente OAuth: sem ele o Google autoriza no navegador, mas recusa concluir a conexão. "
+                + "Pegue o Client Secret do mesmo cliente em console.cloud.google.com → APIs e serviços → Credenciais, "
+                + "cole no campo Client Secret em Configurações → Dados & Offline → Backup e toque em Conectar Google Drive.");
+            return;
+        }
+        // Client ID/Secret novos só são gravados depois que o token
+        // chega e é salvo: tentativa recusada não substitui a
+        // credencial que já funcionava neste aparelho.
 
         runAsync(call, () -> {
             ServerSocket server = null;
@@ -305,80 +322,87 @@ public class GoogleDriveBackupPlugin extends Plugin {
                 getContext().startActivity(browserIntent);
 
                 Socket client = server.accept();
-                String requestLine = "";
+                // A resposta ao navegador só sai depois do desfecho:
+                // antes ela dizia "Google Drive conectado!" assim que o
+                // código chegava, antes da troca por token — se a troca
+                // era recusada (ex.: sem Client Secret), o Fabio via
+                // sucesso no navegador e "não conectado" no aplicativo
+                // (22/12/2026). Agora sucesso só com token salvo.
                 try (BufferedReader br = new BufferedReader(new InputStreamReader(client.getInputStream(), StandardCharsets.UTF_8));
                      OutputStream os = client.getOutputStream()) {
-                    requestLine = br.readLine();
-                    String htmlOk = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Conectado</title>"
-                        + "<style>body{font-family:sans-serif;padding:32px;text-align:center;background:#f5f1e8;color:#1f2328;}"
-                        + ".box{max-width:420px;margin:40px auto;padding:24px;border-radius:12px;background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.1);}</style>"
-                        + "</head><body><div class=\"box\"><h2>Google Drive conectado!</h2>"
-                        + "<p>Você já pode fechar esta aba e voltar ao <strong>Estudo Bíblico Digital</strong>.</p></div></body></html>";
-                    byte[] bodyBytes = htmlOk.getBytes(StandardCharsets.UTF_8);
-                    String httpResp = "HTTP/1.1 200 OK\r\n"
-                        + "Content-Type: text/html; charset=utf-8\r\n"
-                        + "Content-Length: " + bodyBytes.length + "\r\n"
-                        + "Connection: close\r\n\r\n";
-                    os.write(httpResp.getBytes(StandardCharsets.UTF_8));
-                    os.write(bodyBytes);
-                    os.flush();
+                    String requestLine = br.readLine();
+                    try {
+                        Map<String, String> params = parseQueryFromRequestLine(requestLine);
+                        if (params.containsKey("error")) {
+                            throw new IllegalStateException(
+                                "Autorização cancelada ou recusada no Google. Volte ao aplicativo e toque em Conectar Google Drive para tentar de novo.");
+                        }
+                        String code = params.get("code");
+                        String returnedState = params.get("state");
+                        if (code == null || code.isEmpty()) {
+                            throw new IllegalStateException("Código de autorização não recebido do navegador. Volte ao aplicativo e tente conectar de novo.");
+                        }
+                        if (returnedState == null || !state.equals(returnedState)) {
+                            throw new IllegalStateException("Falha de verificação de segurança (state inválido). Volte ao aplicativo e tente conectar de novo.");
+                        }
+
+                        StringBuilder form = new StringBuilder();
+                        form.append("code=").append(urlEnc(code));
+                        form.append("&client_id=").append(urlEnc(clientId));
+                        form.append("&client_secret=").append(urlEnc(clientSecret));
+                        form.append("&redirect_uri=").append(urlEnc(redirectUri));
+                        form.append("&grant_type=authorization_code");
+                        form.append("&code_verifier=").append(urlEnc(codeVerifier));
+
+                        JSONObject tokenJson;
+                        try {
+                            tokenJson = postFormJson(TOKEN_URL, form.toString());
+                        } catch (Exception tokenError) {
+                            throw new IllegalStateException(friendlyOAuthTokenError(tokenError));
+                        }
+                        String accessToken = tokenJson.optString("access_token", "");
+                        String refreshToken = tokenJson.optString("refresh_token", "");
+                        String grantedScope = tokenJson.optString("scope", "");
+                        long expiresIn = tokenJson.optLong("expires_in", 3500L);
+
+                        if (accessToken.isEmpty()) {
+                            throw new IllegalStateException("O Google não retornou o token de acesso. Volte ao aplicativo e tente conectar de novo.");
+                        }
+
+                        SharedPreferences.Editor ed = prefs().edit();
+                        ed.putString("client_id", clientId);
+                        ed.putString("client_secret", clientSecret);
+                        ed.putString("access_token", accessToken);
+                        ed.putLong("expires_at", System.currentTimeMillis() + (expiresIn * 1000L) - 60_000L);
+                        if (!refreshToken.isEmpty()) {
+                            ed.putString("refresh_token", refreshToken);
+                        }
+                        if (!grantedScope.isEmpty()) {
+                            ed.putString("granted_scope", grantedScope);
+                        }
+                        ed.apply();
+
+                        writeOAuthCallbackPage(os, true,
+                            "Você já pode fechar esta aba e voltar ao <strong>Go Bible</strong>.");
+                        JSObject out = new JSObject();
+                        out.put("ok", true);
+                        out.put("connected", true);
+                        out.put("hasRefreshToken", !prefs().getString("refresh_token", "").isEmpty());
+                        out.put("canReadDriveModules",
+                            prefs().getString("granted_scope", "").contains(DRIVE_READONLY_SCOPE));
+                        call.resolve(out);
+                    } catch (Exception flowError) {
+                        String message = flowError.getMessage() != null && !flowError.getMessage().trim().isEmpty()
+                            ? flowError.getMessage()
+                            : "Tempo esgotado ou erro ao conectar com o Google Drive.";
+                        try {
+                            writeOAuthCallbackPage(os, false, escapeHtmlText(message));
+                        } catch (Exception ignored) { /* navegador já fechou */ }
+                        call.reject(message);
+                    }
                 } finally {
                     try { client.close(); } catch (Exception ignored) {}
                 }
-
-                Map<String, String> params = parseQueryFromRequestLine(requestLine);
-                if (params.containsKey("error")) {
-                    call.reject("Autorização cancelada ou recusada no Google: " + params.get("error"));
-                    return;
-                }
-                String code = params.get("code");
-                String returnedState = params.get("state");
-                if (code == null || code.isEmpty()) {
-                    call.reject("Código de autorização não recebido do navegador.");
-                    return;
-                }
-                if (returnedState == null || !state.equals(returnedState)) {
-                    call.reject("Falha de verificação de segurança (state inválido). Tente novamente.");
-                    return;
-                }
-
-                StringBuilder form = new StringBuilder();
-                form.append("code=").append(urlEnc(code));
-                form.append("&client_id=").append(urlEnc(clientId));
-                if (!clientSecret.isEmpty()) {
-                    form.append("&client_secret=").append(urlEnc(clientSecret));
-                }
-                form.append("&redirect_uri=").append(urlEnc(redirectUri));
-                form.append("&grant_type=authorization_code");
-                form.append("&code_verifier=").append(urlEnc(codeVerifier));
-
-                JSONObject tokenJson = postFormJson(TOKEN_URL, form.toString());
-                String accessToken = tokenJson.optString("access_token", "");
-                String refreshToken = tokenJson.optString("refresh_token", "");
-                String grantedScope = tokenJson.optString("scope", "");
-                long expiresIn = tokenJson.optLong("expires_in", 3500L);
-
-                if (accessToken.isEmpty()) {
-                    call.reject("O Google não retornou o token de acesso.");
-                    return;
-                }
-
-                SharedPreferences.Editor ed = prefs().edit();
-                ed.putString("access_token", accessToken);
-                ed.putLong("expires_at", System.currentTimeMillis() + (expiresIn * 1000L) - 60_000L);
-                if (!refreshToken.isEmpty()) {
-                    ed.putString("refresh_token", refreshToken);
-                }
-                if (!grantedScope.isEmpty()) {
-                    ed.putString("granted_scope", grantedScope);
-                }
-                ed.apply();
-
-                JSObject out = new JSObject();
-                out.put("ok", true);
-                out.put("connected", true);
-                out.put("hasRefreshToken", !prefs().getString("refresh_token", "").isEmpty());
-                call.resolve(out);
             } catch (Exception e) {
                 call.reject(e.getMessage() != null ? e.getMessage() : "Tempo esgotado ou erro ao conectar com o Google Drive.");
             } finally {
@@ -390,6 +414,55 @@ public class GoogleDriveBackupPlugin extends Plugin {
     }
 
 
+
+    // Página do retorno OAuth no navegador: sucesso só depois do
+    // token salvo; falha diz o motivo em pt-BR e o próximo passo.
+    private static void writeOAuthCallbackPage(OutputStream os, boolean ok, String messageHtml) throws Exception {
+        String title = ok ? "Google Drive conectado!" : "Não foi possível conectar";
+        String html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>"
+            + (ok ? "Conectado" : "Não conectado") + "</title>"
+            + "<style>body{font-family:sans-serif;padding:32px;text-align:center;background:#f5f1e8;color:#1f2328;}"
+            + ".box{max-width:420px;margin:40px auto;padding:24px;border-radius:12px;background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.1);}</style>"
+            + "</head><body><div class=\"box\"><h2>" + title + "</h2>"
+            + "<p>" + messageHtml + "</p></div></body></html>";
+        byte[] bodyBytes = html.getBytes(StandardCharsets.UTF_8);
+        String httpResp = "HTTP/1.1 200 OK\r\n"
+            + "Content-Type: text/html; charset=utf-8\r\n"
+            + "Content-Length: " + bodyBytes.length + "\r\n"
+            + "Connection: close\r\n\r\n";
+        os.write(httpResp.getBytes(StandardCharsets.UTF_8));
+        os.write(bodyBytes);
+        os.flush();
+    }
+
+    private static String escapeHtmlText(String text) {
+        return String.valueOf(text)
+            .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace("\"", "&quot;");
+    }
+
+    // Erro da troca/renovação de token em pt-BR acionável: o corpo cru
+    // do Google (invalid_client, client_secret is missing...) virava
+    // só "Falha ao conectar" na tela e escondia o que faltava.
+    private static String friendlyOAuthTokenError(Exception e) {
+        String msg = e.getMessage() != null ? e.getMessage() : "";
+        if (msg.contains("client_secret is missing") || msg.contains("invalid_client")
+                || msg.contains("client secret is invalid")) {
+            return "O Google recusou concluir a conexão porque o Client Secret falta ou não confere com este Client ID. "
+                + "Confira o Client Secret do mesmo cliente em console.cloud.google.com → APIs e serviços → Credenciais, "
+                + "cole no campo Client Secret em Configurações → Dados & Offline → Backup e toque em Conectar Google Drive.";
+        }
+        if (msg.contains("invalid_grant")) {
+            return "O código de autorização expirou ou já foi usado. Volte ao aplicativo e toque em Conectar Google Drive para autorizar de novo.";
+        }
+        if (msg.contains("redirect_uri_mismatch")) {
+            return "O Google recusou o endereço de retorno deste cliente OAuth. Confira se o cliente é do tipo App para computador em console.cloud.google.com → APIs e serviços → Credenciais e tente conectar de novo.";
+        }
+        if (isTransientNetworkError(e)) {
+            return "A conexão com o Google caiu no meio do caminho (rede instável) e nada foi conectado. Tente de novo com internet estável.";
+        }
+        return "O Google não concluiu a conexão. Volte ao aplicativo e toque em Conectar Google Drive para tentar de novo.";
+    }
 
     // =========================================================================
     // 2b. MÓDULOS CRIADOS NO DRIVE (leitura da pasta do Fabio + download)
@@ -1387,6 +1460,10 @@ public class GoogleDriveBackupPlugin extends Plugin {
                     .apply();
                 throw new IllegalStateException(
                     "A autorização do Google Drive expirou ou foi revogada. Toque em Conectar Google Drive para autorizar de novo; nenhum backup foi apagado da nuvem.");
+            }
+            if (msg.contains("client_secret is missing") || msg.contains("invalid_client")
+                    || msg.contains("client secret is invalid")) {
+                throw new IllegalStateException(friendlyOAuthTokenError(e));
             }
             throw e;
         }
