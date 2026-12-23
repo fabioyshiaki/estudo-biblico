@@ -2471,6 +2471,25 @@ public class LibraryReaderPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void exportLibraryBookmarksSync(PluginCall call) {
+        runDb(call, () -> call.resolve(
+            LibraryStudyStore.exportBookmarksSync(catalogDb.getWritableDatabase())
+        ));
+    }
+
+    @PluginMethod
+    public void importLibraryBookmarksSync(PluginCall call) {
+        final JSObject data = call.getData();
+        runDb(call, () -> call.resolve(
+            LibraryStudyStore.importBookmarksSync(
+                catalogDb.getWritableDatabase(),
+                data.optJSONArray("items"),
+                data.optJSONArray("tombstones")
+            )
+        ));
+    }
+
+    @PluginMethod
     public void getBookEnrichment(PluginCall call) {
         final long bookId = call.getData().optLong("bookId", 0L);
         if (bookId <= 0) {

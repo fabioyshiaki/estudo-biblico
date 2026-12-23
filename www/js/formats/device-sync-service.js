@@ -1,12 +1,14 @@
 /**
  * Sincronização entre aparelhos (Fabio, 21/12/2026 — tablet x Samsung A55).
  *
- * Sincroniza SOMENTE o que Fabio produz: notas, textos do Editor e
- * marcações (o pacote autoral/exegese que o backup já sabe mesclar por
- * updatedAt e lápides — apagar num aparelho não ressuscita no outro).
- * Módulos das pastas mysword são independentes em cada aparelho e NUNCA
- * entram aqui; Biblioteca, arquivos das pastas do aplicativo,
- * preferências gerais e chaves de API também ficam fora.
+ * Sincroniza SOMENTE o que Fabio produz: notas, textos do Editor,
+ * marcações e as marcações da Biblioteca (S12, decisão dele em
+ * 23/12/2026: identidade e lápide — apagar num aparelho não ressuscita
+ * no outro; livro ainda não catalogado no outro aparelho fica pendente
+ * preservado até aparecer). Módulos das pastas mysword são
+ * independentes em cada aparelho e NUNCA entram aqui; arquivos de
+ * livro, arquivos das pastas do aplicativo, preferências gerais e
+ * chaves de API também ficam fora.
  *
  * Caminho: arquivo dedicado EstudoBiblicoDigital/Sincronizacao/
  * notas-editor-marcacoes.json no Google Drive já conectado. Cada

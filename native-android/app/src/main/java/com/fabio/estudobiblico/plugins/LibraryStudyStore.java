@@ -10,6 +10,8 @@ import com.getcapacitor.JSObject;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -17,6 +19,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Camada modular da Biblioteca v6 (armazenada dentro do mesmo estudo_biblico_library.db):
@@ -59,9 +62,11 @@ public class LibraryStudyStore {
             "color TEXT DEFAULT 'study'," +
             "kind TEXT DEFAULT 'user'," +
             "created_at INTEGER DEFAULT 0," +
-            "updated_at INTEGER DEFAULT 0" +
+            "updated_at INTEGER DEFAULT 0," +
+            "sync_id TEXT DEFAULT ''" +
             ")"
         );
+        ensureBookmarkSyncSchema(db);
 
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS library_book_enrichment (" +
@@ -369,6 +374,10 @@ public class LibraryStudyStore {
     // =========================================================================
 
     public static JSObject getBookBookmarks(SQLiteDatabase db, long bookId, String kindFilter, String colorFilter) {
+        if (db != null && db.isOpen() && !db.isReadOnly()) {
+            ensureBookmarkSyncSchema(db);
+            applyPendingBookmarks(db);
+        }
         StringBuilder sql = new StringBuilder(
             "SELECT id, book_id, page_number, chapter_index, label, note, color, kind, created_at, updated_at " +
             "FROM library_book_bookmarks WHERE book_id=?"
@@ -425,6 +434,7 @@ public class LibraryStudyStore {
         String cleanNote = cleanText(note, 2000);
         String normColor = normalizeBookmarkColor(color);
         String normKind = "ai_highlight".equalsIgnoreCase(safeStr(kind)) ? "ai_highlight" : "user";
+        ensureBookmarkSyncSchema(db);
         long now = System.currentTimeMillis();
 
         ContentValues cv = new ContentValues();
@@ -444,8 +454,10 @@ public class LibraryStudyStore {
         } else {
             cv.put("book_id", bookId);
             cv.put("created_at", now);
+            cv.put("sync_id", "libbm-" + UUID.randomUUID().toString());
             finalId = db.insert("library_book_bookmarks", null, cv);
         }
+        if (finalId > 0) ensureBookmarkSyncIds(db);
 
         JSObject item = null;
         try (Cursor c = db.rawQuery(
@@ -464,9 +476,424 @@ public class LibraryStudyStore {
     }
 
     public static JSObject deleteBookBookmark(SQLiteDatabase db, long bookmarkId) {
+        ensureBookmarkSyncSchema(db);
+        ensureBookmarkSyncIds(db);
+        String syncId = "";
+        try (Cursor c = db.rawQuery(
+            "SELECT sync_id FROM library_book_bookmarks WHERE id=?",
+            new String[] { String.valueOf(bookmarkId) }
+        )) {
+            if (c.moveToFirst() && !c.isNull(0)) syncId = c.getString(0);
+        } catch (Exception ignored) {
+        }
         int del = db.delete("library_book_bookmarks", "id=?", new String[] { String.valueOf(bookmarkId) });
+        if (del > 0 && syncId != null && !syncId.trim().isEmpty()) {
+            // S12: apagar num aparelho não ressuscita no outro (lápide).
+            upsertBookmarkTombstone(db, syncId.trim(), System.currentTimeMillis());
+            db.delete("library_bookmark_sync_pending", "sync_id=?", new String[] { syncId.trim() });
+        }
         JSObject out = new JSObject();
         out.put("ok", del > 0);
+        return out;
+    }
+
+    // =========================================================================
+    // S12 — SINCRONIZAÇÃO DAS MARCAÇÕES DA BIBLIOTECA ENTRE APARELHOS
+    // Decisão do Fabio (23/12/2026): sincronizar com identidade e lápide,
+    // em vez de marcação presa ao aparelho. A identidade da marcação é o
+    // sync_id (UUID nas novas; nas antigas, derivado do conteúdo + livro,
+    // para a mesma marcação legada convergir nos dois aparelhos). A
+    // identidade do livro NÃO é o book_id local: viaja nome do arquivo,
+    // tamanho, formato, título e autor, e o outro aparelho só liga a
+    // marcação quando o livro casa sem ambiguidade; sem casar, ela fica
+    // pendente preservada (e continua viajando) até o livro aparecer.
+    // =========================================================================
+
+    public static void ensureBookmarkSyncSchema(SQLiteDatabase db) {
+        if (db == null || !db.isOpen() || db.isReadOnly()) return;
+        try {
+            boolean hasSyncId = false;
+            try (Cursor c = db.rawQuery("PRAGMA table_info(library_book_bookmarks)", null)) {
+                while (c.moveToNext()) {
+                    if ("sync_id".equalsIgnoreCase(c.getString(1))) hasSyncId = true;
+                }
+            }
+            if (!hasSyncId) {
+                db.execSQL("ALTER TABLE library_book_bookmarks ADD COLUMN sync_id TEXT DEFAULT ''");
+            }
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS library_bookmark_tombstones (" +
+                "sync_id TEXT PRIMARY KEY," +
+                "deleted_at INTEGER DEFAULT 0" +
+                ")"
+            );
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS library_bookmark_sync_pending (" +
+                "sync_id TEXT PRIMARY KEY," +
+                "payload TEXT NOT NULL," +
+                "updated_at INTEGER DEFAULT 0" +
+                ")"
+            );
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_bm_sync ON library_book_bookmarks(sync_id)");
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static String bookIdentityKey(String fileName, long fileSize, String format, String title, String author) {
+        return safeStr(fileName).trim().toLowerCase(Locale.ROOT) + "|" + fileSize + "|" +
+            safeStr(format).trim().toLowerCase(Locale.ROOT) + "|" +
+            safeStr(title).trim().toLowerCase(Locale.ROOT) + "|" +
+            safeStr(author).trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static String legacyBookmarkSyncId(String bookKey, int page, int chapter, String label,
+                                               String note, String color, String kind, long createdAt) {
+        String raw = bookKey + "|" + page + "|" + chapter + "|" + safeStr(label) + "|" +
+            safeStr(note) + "|" + safeStr(color) + "|" + safeStr(kind) + "|" + createdAt;
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                .digest(raw.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder("libbm-");
+            for (int i = 0; i < 16 && i < digest.length; i++) {
+                hex.append(String.format(Locale.ROOT, "%02x", digest[i]));
+            }
+            return hex.toString();
+        } catch (Exception err) {
+            return "libbm-" + Integer.toHexString(raw.hashCode());
+        }
+    }
+
+    private static boolean syncIdTaken(SQLiteDatabase db, String syncId, long exceptId) {
+        try (Cursor c = db.rawQuery(
+            "SELECT COUNT(*) FROM library_book_bookmarks WHERE sync_id=? AND id<>?",
+            new String[] { syncId, String.valueOf(exceptId) }
+        )) {
+            return c.moveToFirst() && c.getInt(0) > 0;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static void ensureBookmarkSyncIds(SQLiteDatabase db) {
+        List<Object[]> pending = new ArrayList<>();
+        try (Cursor c = db.rawQuery(
+            "SELECT m.id, m.page_number, m.chapter_index, m.label, m.note, m.color, m.kind, m.created_at, " +
+            "b.file_name, IFNULL(b.file_size,0), b.format, b.title, b.author " +
+            "FROM library_book_bookmarks m LEFT JOIN library_books b ON b.id = m.book_id " +
+            "WHERE m.sync_id IS NULL OR m.sync_id=''",
+            null
+        )) {
+            while (c.moveToNext()) {
+                String bookKey = bookIdentityKey(
+                    c.isNull(8) ? "" : c.getString(8), c.getLong(9),
+                    c.isNull(10) ? "" : c.getString(10),
+                    c.isNull(11) ? "" : c.getString(11),
+                    c.isNull(12) ? "" : c.getString(12)
+                );
+                pending.add(new Object[] {
+                    c.getLong(0),
+                    legacyBookmarkSyncId(bookKey, c.getInt(1), c.getInt(2),
+                        c.isNull(3) ? "" : c.getString(3), c.isNull(4) ? "" : c.getString(4),
+                        c.isNull(5) ? "" : c.getString(5), c.isNull(6) ? "" : c.getString(6),
+                        c.getLong(7))
+                });
+            }
+        } catch (Exception ignored) {
+            return;
+        }
+        for (Object[] row : pending) {
+            long id = (Long) row[0];
+            String base = (String) row[1];
+            String syncId = base;
+            int suffix = 2;
+            while (syncIdTaken(db, syncId, id)) {
+                syncId = base + "-" + suffix;
+                suffix++;
+            }
+            ContentValues cv = new ContentValues();
+            cv.put("sync_id", syncId);
+            db.update("library_book_bookmarks", cv, "id=?", new String[] { String.valueOf(id) });
+        }
+    }
+
+    private static void upsertBookmarkTombstone(SQLiteDatabase db, String syncId, long deletedAt) {
+        long current = 0;
+        try (Cursor c = db.rawQuery(
+            "SELECT deleted_at FROM library_bookmark_tombstones WHERE sync_id=?",
+            new String[] { syncId }
+        )) {
+            if (c.moveToFirst()) current = c.getLong(0);
+        } catch (Exception ignored) {
+        }
+        if (deletedAt <= current) return;
+        ContentValues cv = new ContentValues();
+        cv.put("sync_id", syncId);
+        cv.put("deleted_at", deletedAt);
+        db.insertWithOnConflict("library_bookmark_tombstones", null, cv,
+            SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    private static long bookmarkTombstoneAt(SQLiteDatabase db, String syncId) {
+        try (Cursor c = db.rawQuery(
+            "SELECT deleted_at FROM library_bookmark_tombstones WHERE sync_id=?",
+            new String[] { syncId }
+        )) {
+            if (c.moveToFirst()) return c.getLong(0);
+        } catch (Exception ignored) {
+        }
+        return 0;
+    }
+
+    /** Livro do outro aparelho -> book_id local, só sem ambiguidade. */
+    private static long resolveSyncBookId(SQLiteDatabase db, JSONObject book) {
+        if (book == null) return 0;
+        String fileName = book.optString("fileName", "").trim().toLowerCase(Locale.ROOT);
+        long fileSize = book.optLong("fileSize", 0);
+        String format = book.optString("format", "").trim().toLowerCase(Locale.ROOT);
+        String title = book.optString("title", "").trim().toLowerCase(Locale.ROOT);
+        String author = book.optString("author", "").trim().toLowerCase(Locale.ROOT);
+        String[][] attempts = new String[][] {
+            { "lower(file_name)=? AND IFNULL(file_size,0)=?", fileName, String.valueOf(fileSize) },
+            { "lower(file_name)=?", fileName, null },
+            { "lower(title)=? AND lower(IFNULL(author,''))=? AND lower(format)=?", title, author }
+        };
+        for (int i = 0; i < attempts.length; i++) {
+            if (i < 2 && fileName.isEmpty()) continue;
+            if (i == 0 && fileSize <= 0) continue;
+            if (i == 2 && (title.isEmpty() || format.isEmpty())) continue;
+            List<String> args = new ArrayList<>();
+            args.add(attempts[i][1]);
+            if (i == 0) args.add(attempts[i][2]);
+            if (i == 2) { args.add(author); args.add(format); }
+            List<Long> ids = new ArrayList<>();
+            try (Cursor c = db.rawQuery(
+                "SELECT id FROM library_books WHERE " + attempts[i][0] + " LIMIT 3",
+                args.toArray(new String[0])
+            )) {
+                while (c.moveToNext()) ids.add(c.getLong(0));
+            } catch (Exception ignored) {
+            }
+            if (ids.size() == 1) return ids.get(0);
+            if (ids.size() > 1 && i == 0) return 0; // ambíguo: pendente, nunca no livro errado
+        }
+        return 0;
+    }
+
+    private static int applyPendingBookmarks(SQLiteDatabase db) {
+        List<String[]> rows = new ArrayList<>();
+        try (Cursor c = db.rawQuery(
+            "SELECT sync_id, payload, updated_at FROM library_bookmark_sync_pending", null
+        )) {
+            while (c.moveToNext()) {
+                rows.add(new String[] { c.getString(0), c.getString(1), String.valueOf(c.getLong(2)) });
+            }
+        } catch (Exception ignored) {
+            return 0;
+        }
+        int applied = 0;
+        for (String[] row : rows) {
+            try {
+                JSONObject item = new JSONObject(row[1]);
+                if (bookmarkTombstoneAt(db, row[0]) >= item.optLong("updatedAt", 0)) {
+                    db.delete("library_bookmark_sync_pending", "sync_id=?", new String[] { row[0] });
+                    continue;
+                }
+                long bookId = resolveSyncBookId(db, item.optJSONObject("book"));
+                if (bookId <= 0) continue;
+                if (insertOrUpdateSyncedBookmark(db, bookId, item)) applied++;
+                db.delete("library_bookmark_sync_pending", "sync_id=?", new String[] { row[0] });
+            } catch (Exception ignored) {
+            }
+        }
+        return applied;
+    }
+
+    private static boolean insertOrUpdateSyncedBookmark(SQLiteDatabase db, long bookId, JSONObject item) {
+        String syncId = item.optString("syncId", "").trim();
+        if (syncId.isEmpty()) return false;
+        long updatedAt = item.optLong("updatedAt", 0);
+        long existingId = 0;
+        long existingUpdated = -1;
+        try (Cursor c = db.rawQuery(
+            "SELECT id, updated_at FROM library_book_bookmarks WHERE sync_id=?",
+            new String[] { syncId }
+        )) {
+            if (c.moveToFirst()) {
+                existingId = c.getLong(0);
+                existingUpdated = c.getLong(1);
+            }
+        } catch (Exception ignored) {
+        }
+        if (existingId > 0 && updatedAt <= existingUpdated) return false;
+        ContentValues cv = new ContentValues();
+        cv.put("book_id", bookId);
+        cv.put("page_number", Math.max(0, item.optInt("pageNumber", 0)));
+        cv.put("chapter_index", item.optInt("chapterIndex", -1));
+        cv.put("label", cleanText(item.optString("label", ""), 220));
+        cv.put("note", cleanText(item.optString("note", ""), 2000));
+        cv.put("color", normalizeBookmarkColor(item.optString("color", "study")));
+        cv.put("kind", "ai_highlight".equalsIgnoreCase(item.optString("kind", ""))
+            ? "ai_highlight" : "user");
+        cv.put("created_at", item.optLong("createdAt", updatedAt));
+        cv.put("updated_at", updatedAt > 0 ? updatedAt : System.currentTimeMillis());
+        cv.put("sync_id", syncId);
+        if (existingId > 0) {
+            return db.update("library_book_bookmarks", cv, "id=?",
+                new String[] { String.valueOf(existingId) }) > 0;
+        }
+        return db.insert("library_book_bookmarks", null, cv) > 0;
+    }
+
+    public static JSObject exportBookmarksSync(SQLiteDatabase db) {
+        ensureBookmarkSyncSchema(db);
+        ensureBookmarkSyncIds(db);
+        applyPendingBookmarks(db);
+        JSArray items = new JSArray();
+        try (Cursor c = db.rawQuery(
+            "SELECT m.sync_id, m.page_number, m.chapter_index, m.label, m.note, m.color, m.kind, " +
+            "m.created_at, m.updated_at, b.file_name, IFNULL(b.file_size,0), b.format, b.title, b.author " +
+            "FROM library_book_bookmarks m JOIN library_books b ON b.id = m.book_id " +
+            "WHERE m.sync_id IS NOT NULL AND m.sync_id<>''",
+            null
+        )) {
+            while (c.moveToNext()) {
+                JSObject book = new JSObject();
+                book.put("fileName", c.isNull(9) ? "" : c.getString(9));
+                book.put("fileSize", c.getLong(10));
+                book.put("format", c.isNull(11) ? "" : c.getString(11));
+                book.put("title", c.isNull(12) ? "" : c.getString(12));
+                book.put("author", c.isNull(13) ? "" : c.getString(13));
+                JSObject item = new JSObject();
+                item.put("syncId", c.getString(0));
+                item.put("pageNumber", c.getInt(1));
+                item.put("chapterIndex", c.getInt(2));
+                item.put("label", c.isNull(3) ? "" : c.getString(3));
+                item.put("note", c.isNull(4) ? "" : c.getString(4));
+                item.put("color", c.isNull(5) ? "study" : c.getString(5));
+                item.put("kind", c.isNull(6) ? "user" : c.getString(6));
+                item.put("createdAt", c.getLong(7));
+                item.put("updatedAt", c.getLong(8));
+                item.put("book", book);
+                items.put(item);
+            }
+        } catch (Exception ignored) {
+        }
+        // Pendentes (livro ainda não neste aparelho) continuam viajando,
+        // para a rodada do outro aparelho não apagar o que não coube aqui.
+        int pendingCount = 0;
+        try (Cursor c = db.rawQuery(
+            "SELECT payload FROM library_bookmark_sync_pending", null
+        )) {
+            while (c.moveToNext()) {
+                try {
+                    items.put(new JSONObject(c.getString(0)));
+                    pendingCount++;
+                } catch (Exception ignoredItem) {
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        JSArray tombstones = new JSArray();
+        try (Cursor c = db.rawQuery(
+            "SELECT sync_id, deleted_at FROM library_bookmark_tombstones", null
+        )) {
+            while (c.moveToNext()) {
+                JSObject t = new JSObject();
+                t.put("syncId", c.getString(0));
+                t.put("deletedAt", c.getLong(1));
+                tombstones.put(t);
+            }
+        } catch (Exception ignored) {
+        }
+        JSObject out = new JSObject();
+        out.put("ok", true);
+        out.put("schema", "go_bible_library_bookmarks_sync_v1");
+        out.put("items", items);
+        out.put("tombstones", tombstones);
+        out.put("pendingCount", pendingCount);
+        return out;
+    }
+
+    public static JSObject importBookmarksSync(SQLiteDatabase db, JSONArray rawItems, JSONArray rawTombstones) {
+        ensureBookmarkSyncSchema(db);
+        ensureBookmarkSyncIds(db);
+        int applied = 0;
+        int deleted = 0;
+        int pending = 0;
+        int skipped = 0;
+        db.beginTransaction();
+        try {
+            if (rawTombstones != null) {
+                for (int i = 0; i < rawTombstones.length(); i++) {
+                    JSONObject t = rawTombstones.optJSONObject(i);
+                    if (t == null) continue;
+                    String syncId = t.optString("syncId", "").trim();
+                    long deletedAt = t.optLong("deletedAt", 0);
+                    if (syncId.isEmpty() || deletedAt <= 0) continue;
+                    upsertBookmarkTombstone(db, syncId, deletedAt);
+                    deleted += db.delete("library_book_bookmarks",
+                        "sync_id=? AND updated_at<=?",
+                        new String[] { syncId, String.valueOf(deletedAt) });
+                    db.delete("library_bookmark_sync_pending",
+                        "sync_id=? AND updated_at<=?",
+                        new String[] { syncId, String.valueOf(deletedAt) });
+                }
+            }
+            if (rawItems != null) {
+                for (int i = 0; i < rawItems.length(); i++) {
+                    JSONObject item = rawItems.optJSONObject(i);
+                    if (item == null) { skipped++; continue; }
+                    String syncId = item.optString("syncId", "").trim();
+                    long updatedAt = item.optLong("updatedAt", 0);
+                    if (syncId.isEmpty() || item.optString("label", "").trim().isEmpty()) {
+                        skipped++;
+                        continue;
+                    }
+                    long tombstoneAt = bookmarkTombstoneAt(db, syncId);
+                    if (tombstoneAt >= updatedAt && tombstoneAt > 0) { skipped++; continue; }
+                    if (tombstoneAt > 0) {
+                        // Edição mais nova que a exclusão: a marcação vive.
+                        db.delete("library_bookmark_tombstones", "sync_id=?",
+                            new String[] { syncId });
+                    }
+                    long bookId = resolveSyncBookId(db, item.optJSONObject("book"));
+                    if (bookId > 0) {
+                        if (insertOrUpdateSyncedBookmark(db, bookId, item)) applied++;
+                        else skipped++;
+                        db.delete("library_bookmark_sync_pending", "sync_id=?",
+                            new String[] { syncId });
+                    } else {
+                        long pendingUpdated = -1;
+                        try (Cursor c = db.rawQuery(
+                            "SELECT updated_at FROM library_bookmark_sync_pending WHERE sync_id=?",
+                            new String[] { syncId }
+                        )) {
+                            if (c.moveToFirst()) pendingUpdated = c.getLong(0);
+                        } catch (Exception ignored) {
+                        }
+                        if (updatedAt > pendingUpdated) {
+                            ContentValues cv = new ContentValues();
+                            cv.put("sync_id", syncId);
+                            cv.put("payload", item.toString());
+                            cv.put("updated_at", updatedAt);
+                            db.insertWithOnConflict("library_bookmark_sync_pending", null, cv,
+                                SQLiteDatabase.CONFLICT_REPLACE);
+                        }
+                        pending++;
+                    }
+                }
+            }
+            applied += applyPendingBookmarks(db);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        JSObject out = new JSObject();
+        out.put("ok", true);
+        out.put("applied", applied);
+        out.put("deleted", deleted);
+        out.put("pending", pending);
+        out.put("skipped", skipped);
         return out;
     }
 

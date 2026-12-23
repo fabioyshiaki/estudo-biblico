@@ -53,6 +53,10 @@ import {
   exportMarkupSessionsSnapshot,
   importMarkupSessionsSnapshot
 } from './legacy-markup-sessions-store.js';
+import {
+  exportLibraryBookmarksSync,
+  importLibraryBookmarksSync
+} from './library-study-service.js';
 
 const NOTEBOOKS_DB = 'estudo_biblico_ai_notebooks_v1';
 const NOTEBOOKS_STORE = 'notebooks';
@@ -606,6 +610,12 @@ export async function collectSafePreferencesAndExegesisPayload({ includePrefs = 
     ? await exportMarkupSessionsSnapshot().catch(() => null)
     : null;
 
+  // S12: marcações da Biblioteca com identidade e lápide (só as
+  // marcações; nenhum arquivo de livro viaja por aqui).
+  const libraryBookmarks = includeExegesis
+    ? await exportLibraryBookmarksSync().catch(() => null)
+    : null;
+
   const settingsKeys = Object.keys(settingsEntries).sort();
   return {
     schema: 'estudo_biblico_prefs_backup_v3',
@@ -621,7 +631,8 @@ export async function collectSafePreferencesAndExegesisPayload({ includePrefs = 
     studyMurals,
     studyDesks,
     richStudies,
-    myswordMarkupSessions
+    myswordMarkupSessions,
+    libraryBookmarks
   };
 }
 
@@ -722,7 +733,13 @@ export async function restoreSafePreferencesAndExegesisPayload(jsonStr, { restor
       await importMarkupSessionsSnapshot(parsed.myswordMarkupSessions).catch(() => 0);
     }
 
-    return { prefsCount, authorialCount, richStudiesCount, exegesisRestored };
+    let libraryBookmarksRestored = null;
+    if (restoreExegesis && parsed && parsed.libraryBookmarks) {
+      libraryBookmarksRestored = await importLibraryBookmarksSync(parsed.libraryBookmarks)
+        .catch(() => null);
+    }
+
+    return { prefsCount, authorialCount, richStudiesCount, exegesisRestored, libraryBookmarksRestored };
   } catch (err) {
     return { prefsCount: 0, authorialCount: 0, richStudiesCount: 0, exegesisRestored: null };
   }
@@ -936,7 +953,7 @@ export async function runGoogleDriveRestore({
 export async function downloadDeviceSyncJson() {
   const p = requirePlugin();
   if (typeof p.downloadSyncJson !== 'function') {
-    throw new Error('Atualize o aplicativo para sincronizar notas, Editor e marcações entre aparelhos.');
+    throw new Error('Atualize o aplicativo para sincronizar notas, Editor e marcações (inclusive da Biblioteca) entre aparelhos.');
   }
   return p.downloadSyncJson();
 }
@@ -944,7 +961,7 @@ export async function downloadDeviceSyncJson() {
 export async function uploadDeviceSyncJson(syncJson) {
   const p = requirePlugin();
   if (typeof p.uploadSyncJson !== 'function') {
-    throw new Error('Atualize o aplicativo para sincronizar notas, Editor e marcações entre aparelhos.');
+    throw new Error('Atualize o aplicativo para sincronizar notas, Editor e marcações (inclusive da Biblioteca) entre aparelhos.');
   }
   return p.uploadSyncJson({ syncJson: String(syncJson || '') });
 }

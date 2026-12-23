@@ -603,7 +603,7 @@ export function createReadingPrioDataTabs({
         <div style="border-top:1px solid var(--border);margin:12px 0 0;padding-top:12px;">
           <div class="row-title">Sincronização entre aparelhos</div>
           <p class="row-sub" style="margin:5px 0 8px;">
-            Notas, textos do Editor e marcações sincronizam entre o tablet e o celular pelo Google Drive (arquivo próprio em <strong>EstudoBiblicoDigital/Sincronizacao/</strong>), depois da abertura, a cada 15 minutos com o aplicativo aberto e ao voltar ao primeiro plano. <strong>Os módulos das pastas mysword de cada aparelho são independentes</strong> e não são enviados por esta sincronização; Biblioteca, arquivos do aparelho e preferências também ficam fora. Editar a mesma nota ou texto nos dois aparelhos ao mesmo tempo vale a edição mais recente.
+            Notas, textos do Editor, marcações e as marcações da Biblioteca sincronizam entre o tablet e o celular pelo Google Drive (arquivo próprio em <strong>EstudoBiblicoDigital/Sincronizacao/</strong>), depois da abertura, a cada 15 minutos com o aplicativo aberto e ao voltar ao primeiro plano. <strong>Os módulos das pastas mysword de cada aparelho são independentes</strong> e não são enviados por esta sincronização; Arquivos de livro, arquivos do aparelho e preferências também ficam fora; marcação de livro ainda não catalogado no outro aparelho fica guardada e entra quando o livro aparecer. Editar a mesma nota ou texto nos dois aparelhos ao mesmo tempo vale a edição mais recente.
           </p>
           <div class="browser-path" style="margin:0 0 9px;">
             ${lastSyncStr ? `<div><strong>Última sincronização:</strong> ${escapeHtml(lastSyncStr)}</div>` : '<div>Ainda não sincronizou neste aparelho.</div>'}
@@ -945,9 +945,9 @@ export function createReadingPrioDataTabs({
       if (isModalOpen() && isTabActive('data')) renderDataTab();
       try {
         await syncDeviceDataNow({ manual: true });
-        eventBus.emit(EVENTS.TOAST, 'Notas, Editor e marcações sincronizados entre os aparelhos.');
+        eventBus.emit(EVENTS.TOAST, 'Notas, Editor e marcações (inclusive da Biblioteca) sincronizados entre os aparelhos.');
       } catch (err) {
-        await noteDriveError(err, 'Erro ao sincronizar notas, Editor e marcações.');
+        await noteDriveError(err, 'Erro ao sincronizar notas, Editor e marcações (inclusive da Biblioteca).');
       } finally {
         driveBusy = false;
         driveBusyLabel = '';

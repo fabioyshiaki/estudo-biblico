@@ -45,7 +45,7 @@ import java.util.TreeMap;
 public class LibraryCatalogDb extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "estudo_biblico_library.db";
-    private static final int DB_VERSION = 12;
+    private static final int DB_VERSION = 13;
 
     private final Context appContext;
 
@@ -384,6 +384,11 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             addColumnIfMissing(db, "library_books", "title_sort", "TEXT");
             addColumnIfMissing(db, "library_books", "author_sort", "TEXT");
             addColumnIfMissing(db, "library_books", "publisher_sort", "TEXT");
+        }
+        if (oldVersion < 13) {
+            // S12: identidade + lápide + pendentes das marcações da
+            // Biblioteca para sincronizar entre tablet e celular.
+            LibraryStudyStore.ensureBookmarkSyncSchema(db);
         }
         createIndexes(db);
     }

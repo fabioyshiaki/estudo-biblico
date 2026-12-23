@@ -186,6 +186,34 @@ export async function deleteBookBookmark(bookmarkId) {
   return p.deleteBookBookmark({ id: Number(bookmarkId) });
 }
 
+// S12 (decisão do Fabio, 23/12/2026): marcações da Biblioteca sincronizam
+// entre tablet e celular com identidade e lápide. O pacote leva a
+// identidade do livro (nome/tamanho/formato/título/autor), nunca o
+// book_id local; livro ainda não catalogado no outro aparelho fica
+// pendente preservado no nativo até aparecer.
+export async function exportLibraryBookmarksSync() {
+  const p = getPlugin();
+  if (!p || typeof p.exportLibraryBookmarksSync !== 'function') return null;
+  const res = await p.exportLibraryBookmarksSync();
+  if (!res || res.ok === false) return null;
+  return {
+    schema: 'go_bible_library_bookmarks_sync_v1',
+    items: Array.isArray(res.items) ? res.items : [],
+    tombstones: Array.isArray(res.tombstones) ? res.tombstones : [],
+    pendingCount: Number(res.pendingCount) || 0
+  };
+}
+
+export async function importLibraryBookmarksSync(snapshot) {
+  const p = getPlugin();
+  if (!p || typeof p.importLibraryBookmarksSync !== 'function') return null;
+  if (!snapshot || typeof snapshot !== 'object') return null;
+  return p.importLibraryBookmarksSync({
+    items: Array.isArray(snapshot.items) ? snapshot.items : [],
+    tombstones: Array.isArray(snapshot.tombstones) ? snapshot.tombstones : []
+  });
+}
+
 // ============================================================================
 // ENRIQUECIMENTO BIBLIOGRÁFICO E BUSCA INTELIGENTE (FTS5/FTS4)
 // ============================================================================
