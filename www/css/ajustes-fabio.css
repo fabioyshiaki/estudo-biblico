@@ -248,6 +248,18 @@ select:not(.we-select):not(.we-field):not(.tdt-select) {
   border-radius: 999px !important;
   box-shadow: none !important;
 }
+/* Um x só no campo de filtro/busca (Fabio, 23/12/2026): onde já
+   existe o x do aplicativo (azul), o x nativo do WebView para
+   input[type="search"] (preto) não aparece junto. Campo sem botão
+   próprio continua com o x nativo para limpar. */
+#ms-pop-input::-webkit-search-cancel-button,
+#ms-query-input::-webkit-search-cancel-button,
+#ev-menu-search-inp::-webkit-search-cancel-button,
+#lib-pop-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
 
 /* Etiquetas de fonte do versículo (Clear-Bible, Septuaginta,
    STEPBible, Peshitta, BibCrit, BHSA, BDB Raízes, Papéis
