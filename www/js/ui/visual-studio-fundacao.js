@@ -595,7 +595,7 @@ export function renderGrafoTab(container, opts = {}) {
       (catena.items || []).forEach((c) => edges.push({
         id: `catena:${c.id}`, source: 'patristica', rel: 'citado por',
         label: `${c.autor}${c.ano ? ` (${c.ano})` : ''}`, selo: 'Fato',
-        evidence: `${c.obra || 'Catena patrística'} — ${String(c.textoEn || '').slice(0, 360)}`
+        evidence: `${c.obra || 'Catena patrística'} — ${String(c.textoPt || '').slice(0, 360)}`
       }));
       if (state.centerText) {
         const sem = await searchSemantic(state.centerText, { limit: 14 }).catch(() => null);

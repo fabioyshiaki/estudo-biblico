@@ -383,10 +383,10 @@ export function mountExegesisConnectivesView({
         group.items = page && Array.isArray(page.items)
           ? page.items.map((c) => ({
             title: `${c.autor}${c.ano ? ` (${c.ano})` : ''}${c.obra ? ` — ${c.obra}` : ''}`,
-            text: stripHtml(c.textoEn).slice(0, 600)
+            text: stripHtml(c.textoPt).slice(0, 600)
           }))
           : [];
-        if (!page) group.error = 'A Catena não respondeu (módulo CatenaPatristica pode não estar no aparelho).';
+        if (!page) group.error = 'A Catena não respondeu (o comentário MySword Catena Patrística pode não estar no aparelho).';
       } else if (kind === 'comentarios') {
         const mods = (store.getCommentaries ? store.getCommentaries() : []).slice(0, 6);
         if (!mods.length) {

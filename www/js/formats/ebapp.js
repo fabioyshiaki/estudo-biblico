@@ -31,7 +31,6 @@ export const EBAPP_SPECS = Object.freeze({
   'conteudo-visual': { fileName: 'ConteudoVisual.ebapp', abbr: 'ConteudoVisual', rotulo: 'o módulo de Conteúdo do Estúdio Visual (Milagres, Parábolas, Harmonia, Festas, Medidas e estrutura literária)' },
   'introducoes-livros': { fileName: 'IntroducoesLivros.ebapp', abbr: 'IntrosLivros', rotulo: 'o módulo de Introduções dos Livros' },
   'ocupacao-arqueologica': { fileName: 'OcupacaoArqueologica.ebapp', abbr: 'OcupacaoArq', rotulo: 'o módulo de Ocupação Arqueológica (Sul do Levante)' },
-  'catena-patristica': { fileName: 'CatenaPatristica.ebapp', abbr: 'CatenaPatristica', rotulo: 'o módulo da Catena Patrística' },
   'retorica-apocalipse': { fileName: 'RetoricaApocalipse.ebapp', abbr: 'RetoricaAp', rotulo: 'o módulo da Análise Retórica do Apocalipse' },
   'bibcrit-pt': { fileName: 'BibCrit_PT_ARC.ebapp', abbr: 'BibCritPT', rotulo: 'o módulo do BibCrit em português (padrão ARC)' },
   'mar-morto': { fileName: 'MarMorto.ebapp', abbr: 'MarMortoDSS', rotulo: 'o módulo dos Manuscritos do Mar Morto' },
@@ -64,8 +63,10 @@ export const EBAPP_SPECS = Object.freeze({
  * pré-voo não os cobra, a procura no Drive não os baixa de novo e a
  * limpeza nativa (ModuleVersionCleanup) apaga arquivo registrado em
  * Modulos/Aplicacoes/ + registro — transformado só com o sucessor
- * MySword registrado e íntegro. CatenaPatristica.ebapp não entra:
- * as telas da Catena ainda dependem dele.
+ * MySword registrado e íntegro. CatenaPatristica.ebapp entrou
+ * em 22/12/2026 às 22:55, quando Comentários, Rede da Catena,
+ * Dossiê, Conectivos, Biografia da Palavra e Grafo migraram
+ * para o comentário MySword CatenaPatristicaPT.
  */
 export const RETIRED_EBAPP_FILE_NAMES = Object.freeze([
   'CasaCotidiano.ebapp',
@@ -73,7 +74,8 @@ export const RETIRED_EBAPP_FILE_NAMES = Object.freeze([
   'EpigrafiaAntiga.ebapp',
   'PseudepigrafosOCP.ebapp',
   'Profecias_PT_ARC.ebapp',
-  'Mandamentos613_PT_ARC.ebapp'
+  'Mandamentos613_PT_ARC.ebapp',
+  'CatenaPatristica.ebapp'
 ]);
 
 export function isRetiredEbAppFileName(fileName) {

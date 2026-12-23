@@ -2,10 +2,10 @@
  * Estúdio Visual → Rede da Catena (Item 24 do plano das 24
  * ferramentas, 19/12/2026).
  *
- * Grafo patrística × versículo × autor × século sobre o módulo
- * CatenaPatristica: modo Versículo (autores ao redor, filtro por
- * século, passagens associadas, citação completa com fonte e tradução
- * pt-BR sob demanda identificada), modo Autor (passagens mais
+ * Grafo patrística × versículo × autor × século sobre o
+ * comentário MySword Catena Patrística PT instalado: modo
+ * Versículo (autores ao redor, filtro por século, passagens
+ * associadas e citação completa já em português), modo Autor (passagens mais
  * citadas, co-citações, autores-ponte) e modo Caminho (BFS entre
  * dois autores via passagens compartilhadas). Zoom/arrastar no grafo.
  * Selos: citações/fontes = Fato; atenção histórica = Inferência;
@@ -15,13 +15,13 @@
 import { CANON_BOOKS, formatReference } from '../core/canon.js';
 import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel, createSentinelTracker } from '../core/auto-load-more.js';
 import {
-  getCatenaVerseNetwork, searchCatenaAuthors, getCatenaAuthorNetwork,
+  getCatenaVerseNetwork, getCatenaAssociatedPassages,
+  resolveCatenaAuthorId, searchCatenaAuthors, getCatenaAuthorNetwork,
   getCatenaAuthorVerseCitations, findCatenaAuthorPath,
-  centuryLabel
+  centuryLabel, centuryOfYear
 } from '../formats/catena-network-service.js';
 import {
-  getCatenaCitationById, translateCatenaCitation,
-  getCachedCatenaTranslation
+  CATENA_PROVENANCE, getCatenaCitationById
 } from '../formats/catena-service.js';
 import {
   getSelectedComparisonBiblePath, renderComparisonBibleSelectHtml,
@@ -55,8 +55,9 @@ export function renderCatenaNetworkTab(container, opts = {}) {
     century: 0, // 0 = todos
     busy: false, error: '', errorDetail: '',
     network: null, visible: PAGE_SIZE,
+    associatedLoading: false, associatedError: '',
     selectedAuthor: null, authorCitations: null, citation: null,
-    citationPt: '', translating: false, translateError: '',
+    citationError: '',
     authorTerm: '', authorResults: [], authorNetwork: null,
     pathFrom: null, pathTo: null, pathResult: null,
     pathTermFrom: '', pathTermTo: '', pathResultsFrom: [], pathResultsTo: [],
@@ -68,19 +69,22 @@ export function renderCatenaNetworkTab(container, opts = {}) {
   // voltar na mesma abertura; passagem nova explícita recarrega.
   const preserved = preservedViewState('vs-rede-catena');
   const incomingKey = `${Number(opts.initialBook) || 0}:${Number(opts.initialChapter) || 0}:${Number(opts.initialVerse) || 0}`;
-  const canRestore = Boolean(preserved.snapshot && preserved.incomingKey === incomingKey);
+  const canRestore = Boolean(preserved.snapshot
+    && preserved.snapshot.sourceVersion === 'mysword-pt-v1'
+    && preserved.incomingKey === incomingKey);
   if (canRestore) Object.assign(state, preserved.snapshot);
-  state.busy = false; state.translating = false;
+  state.busy = false;
   state.comparisonPath = getSelectedComparisonBiblePath(SCOPE_KEY);
   const restoredResult = canRestore && Boolean(state.network || state.authorNetwork || state.pathResult);
   function savePreserved() {
     preserved.incomingKey = incomingKey;
     preserved.snapshot = {
+      sourceVersion: 'mysword-pt-v1',
       mode: state.mode, book: state.book, chapter: state.chapter,
       verse: state.verse, century: state.century, network: state.network,
       visible: state.visible, selectedAuthor: state.selectedAuthor,
       authorCitations: state.authorCitations, citation: state.citation,
-      citationPt: state.citationPt, authorTerm: state.authorTerm,
+      authorTerm: state.authorTerm,
       authorResults: state.authorResults, authorNetwork: state.authorNetwork,
       pathFrom: state.pathFrom, pathTo: state.pathTo,
       pathResult: state.pathResult, pathTermFrom: state.pathTermFrom,
@@ -106,13 +110,14 @@ export function renderCatenaNetworkTab(container, opts = {}) {
     const seq = ++runSeq;
     state.busy = true; state.error = ''; state.errorDetail = '';
     state.selectedAuthor = null; state.authorCitations = null;
-    state.citation = null; state.citationPt = '';
+    state.citation = null; state.citationError = '';
     render();
     try {
       const network = await getCatenaVerseNetwork(state.book, state.chapter, state.verse);
       if (destroyed || seq !== runSeq) return;
       state.network = network;
       state.visible = PAGE_SIZE;
+      loadAssociated(seq);
     } catch (err) {
       if (destroyed || seq !== runSeq) return;
       state.network = null;
@@ -124,14 +129,43 @@ export function renderCatenaNetworkTab(container, opts = {}) {
     loadVerseText();
   }
 
+  async function loadAssociated(seq) {
+    if (!state.network || state.network.associatedLoaded) return;
+    state.associatedLoading = true; state.associatedError = '';
+    render();
+    try {
+      const associated = await getCatenaAssociatedPassages(
+        state.book, state.chapter, state.verse);
+      if (destroyed || seq !== runSeq || !state.network) return;
+      state.network = { ...state.network, associated, associatedLoaded: true };
+    } catch (err) {
+      if (destroyed || seq !== runSeq) return;
+      state.associatedError = String((err && err.message)
+        || 'Não foi possível carregar as passagens associadas.');
+    } finally {
+      if (!destroyed && seq === runSeq) {
+        state.associatedLoading = false;
+        render();
+      }
+    }
+  }
+
   async function openAuthor(author) {
     state.selectedAuthor = author;
     state.authorCitations = null;
-    state.citation = null; state.citationPt = '';
+    state.citation = null; state.citationError = '';
     render();
     try {
-      state.authorCitations = await getCatenaAuthorVerseCitations(
-        author.id, state.book, state.chapter, state.verse);
+      const authorId = author.id > 0
+        ? author.id
+        : await resolveCatenaAuthorId(author.name);
+      if (authorId > 0 && state.selectedAuthor) {
+        state.selectedAuthor = { ...state.selectedAuthor, id: authorId };
+      }
+      state.authorCitations = authorId > 0
+        ? await getCatenaAuthorVerseCitations(
+          authorId, state.book, state.chapter, state.verse)
+        : [];
     } catch (err) {
       state.authorCitations = [];
     }
@@ -139,34 +173,17 @@ export function renderCatenaNetworkTab(container, opts = {}) {
   }
 
   async function openCitation(id) {
-    state.citation = null; state.citationPt = ''; state.translateError = '';
+    state.citation = null; state.citationError = '';
     render();
     try {
       state.citation = await getCatenaCitationById(id);
-      if (state.citation) {
-        state.citationPt = await getCachedCatenaTranslation(state.citation).catch(() => '');
+      if (!state.citation) {
+        state.citationError = 'Não foi possível abrir esta citação agora.';
       }
     } catch (err) {
-      state.translateError = 'Não foi possível abrir esta citação agora.';
+      state.citationError = 'Não foi possível abrir esta citação agora.';
     }
     if (!destroyed) render();
-  }
-
-  async function translateCitation() {
-    if (!state.citation || state.translating) return;
-    state.translating = true; state.translateError = '';
-    render();
-    try {
-      const refPt = formatReference(state.book, state.chapter, state.verse);
-      const res = await translateCatenaCitation(state.citation, refPt);
-      state.citationPt = res.textPt;
-    } catch (err) {
-      state.translateError = String((err && err.message)
-        || 'Não foi possível traduzir agora.');
-    } finally {
-      state.translating = false;
-      if (!destroyed) render();
-    }
   }
 
   async function openAuthorNetwork(author) {
@@ -253,29 +270,23 @@ export function renderCatenaNetworkTab(container, opts = {}) {
   }
 
   function citationHtml() {
-    if (state.translateError && !state.citation) {
-      return renderStatusBox({ kind: 'error', title: 'Citação', message: state.translateError });
+    if (state.citationError && !state.citation) {
+      return renderStatusBox({ kind: 'error', title: 'Citação', message: state.citationError });
     }
     if (!state.citation) return '';
     const c = state.citation;
+    const yearLabel = c.ano
+      ? `${Math.abs(c.ano)} ${c.ano < 0 ? 'a.C.' : 'd.C.'} · ${esc(centuryLabel(centuryOfYear(c.ano)))}`
+      : 'sem ano na fonte';
     return `<section class="ev-card" style="border-left-color:#047857;">
       <div class="ev-card-head">
         <span class="ev-cat">Citação completa </span>
-        <span class="ev-muted">${c.ano ? `${c.ano} d.C. · ${esc(centuryLabel(Math.floor((c.ano - 1) / 100) + 1))}` : 'sem ano na fonte'}</span>
+        <span class="ev-muted">${yearLabel}</span>
       </div>
       <div class="ev-title">${esc(c.autor)}</div>
-      <p class="ev-muted" style="margin:0;">Obra (como na fonte): ${esc(c.obra || 'não informada')}
-        ${c.licenca ? `· Licença: ${esc(c.licenca)}` : ''}</p>
-      <p class="ev-verse" style="white-space:pre-wrap;">${esc(c.textoEn)}</p>
-      <p class="ev-muted" style="margin:0;">Texto-fonte em inglês (tradução de domínio público da base; não é o original grego/latim).</p>
-      ${state.citationPt ? `
-        <div class="ev-note"><strong>Tradução pt-BR sob demanda</strong> (identificada: ${esc(c.autor)},
-        ${esc(c.obra || 'obra não informada')}, ${c.ano || 'ano não informado'},
-        ${esc(formatReference(state.book, state.chapter, state.verse))}; citação bíblica pela ARC):
-        <span style="white-space:pre-wrap;">${esc(state.citationPt)}</span></div>`
-        : `<div><button type="button" class="ev-btn small" data-cn-translate="1" ${state.translating ? 'disabled' : ''}>
-            ${state.translating ? 'Traduzindo…' : 'Traduzir esta citação (pt-BR)'}</button></div>`}
-      ${state.translateError ? `<p class="ev-muted" role="alert">${esc(state.translateError)}</p>` : ''}
+      <p class="ev-muted" style="margin:0;">Obra: ${esc(c.obra || 'não informada')}</p>
+      <p class="ev-verse" style="white-space:pre-wrap;">${esc(c.textoPt)}</p>
+      <p class="ev-muted" style="margin:0;">${esc(CATENA_PROVENANCE)}</p>
     </section>`;
   }
 
@@ -323,7 +334,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
           <span class="ev-title">${authors.length} ${authors.length === 1 ? 'autor' : 'autores'} · ${authors.reduce((s, a) => s + a.citations, 0)} ${authors.reduce((s, a) => s + a.citations, 0) === 1 ? 'citação' : 'citações'}${state.century ? ` no ${esc(centuryLabel(state.century))}` : ''}</span>
           <span></span>
         </div>
-        <p class="ev-muted" style="margin:0;">Nomes como na fonte (inglês). Toque num autor para abrir as citações dele neste versículo.</p>
+        <p class="ev-muted" style="margin:0;">Nomes em português, como no comentário MySword. Toque num autor para abrir as citações dele neste versículo.</p>
       </section>
       <div class="ev-grid">
         ${visible.map((a) => `
@@ -352,7 +363,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
               ? state.authorCitations.map((c) => `
                 <div class="ev-row" style="align-items:center;">
                   <button type="button" class="ev-chip" data-cn-citation="${esc(c.id)}">
-                    Abrir citação${c.year ? ` (${c.year} d.C.)` : ''}</button>
+                    Abrir citação${c.year ? ` (${Math.abs(c.year)} ${c.year < 0 ? 'a.C.' : 'd.C.'})` : ''}</button>
                   <span class="ev-muted">${esc(c.work || 'obra não informada na fonte')}</span>
                 </div>`).join('')
               : '<p class="ev-muted" style="margin:0;">Nenhuma citação listada para este autor neste versículo.</p>'}
@@ -361,8 +372,14 @@ export function renderCatenaNetworkTab(container, opts = {}) {
       <div data-accordion-group="rede-catena" style="display:flex;flex-direction:column;gap:9px;">
         ${renderCollapsibleGroup({
           title: 'Passagens associadas pelos mesmos autores',
-          summary: `${net.associated.length} ${net.associated.length === 1 ? 'passagem' : 'passagens'}`,
-          bodyHtml: net.associated.length
+          summary: net.associatedLoaded
+            ? `${net.associated.length} ${net.associated.length === 1 ? 'passagem' : 'passagens'}`
+            : 'carregando…',
+          bodyHtml: state.associatedLoading && !net.associatedLoaded
+            ? '<p class="ev-muted" style="margin:0;">Carregando passagens associadas do comentário MySword…</p>'
+            : state.associatedError && !net.associatedLoaded
+              ? `<p class="ev-muted" style="margin:0;">${esc(state.associatedError)}</p>`
+              : net.associated.length
             ? `<p class="ev-muted" style="margin:0;">Outras passagens ligadas às <strong>mesmas citações</strong>
                que citam este versículo — o autor juntou os textos no mesmo trecho.</p>
                <div class="ev-row">${net.associated.map((a) =>
@@ -380,7 +397,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
         })}
       </div>
       ${renderSourceLicenseFooter([
-        { label: 'CatenaPatristica (HistoricalChristianFaith/Commentaries-Database)', license: 'traduções em domínio público; licença por citação no cartão' },
+        { label: 'Comentário Catena Patrística (MySword) — HistoricalChristianFaith/Commentaries-Database', license: 'texto-fonte em inglês em domínio público; português por tradução automática offline, sem revisão humana integral' },
         { label: 'Texto do versículo', license: 'versão de comparação escolhida por você' }
       ])}`;
   }
@@ -468,7 +485,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
         ? buildAutoLoadSentinelHtml({ id: 'cn-sentinel', text: 'Carregando mais autores…' })
         : renderEndOfList(`Fim da lista — ${net.coAuthors.length} ${net.coAuthors.length === 1 ? 'autor' : 'autores'} que citam as mesmas passagens.`)}
       ${renderSourceLicenseFooter([
-        { label: 'CatenaPatristica (HistoricalChristianFaith/Commentaries-Database)', license: 'traduções em domínio público' }
+        { label: 'Comentário Catena Patrística (MySword) — HistoricalChristianFaith/Commentaries-Database', license: 'texto-fonte em inglês em domínio público; português por tradução automática offline, sem revisão humana integral' }
       ])}`;
   }
 
@@ -510,13 +527,13 @@ export function renderCatenaNetworkTab(container, opts = {}) {
             ${step.viaPassage ? renderPassagePill(step.viaPassage.book, step.viaPassage.chapter, step.viaPassage.verse) : ''}
           </div>` : ''}
           <section class="ev-card" style="margin:6px 0;">
-            <span class="ev-cat">${step.year ? `${step.year} d.C. · ${esc(centuryLabel(Math.floor((step.year - 1) / 100) + 1))}` : 'sem ano na fonte'}</span>
+            <span class="ev-cat">${step.year ? `${Math.abs(step.year)} ${step.year < 0 ? 'a.C.' : 'd.C.'} · ${esc(centuryLabel(centuryOfYear(step.year)))}` : 'sem ano na fonte'}</span>
             <span class="ev-title">${esc(step.name || 'Autor')}</span>
           </section>`).join('')}
       </div>
       ${renderEndOfList(`Fim do caminho — ${res.steps.length} autores ligados.`)}
       ${renderSourceLicenseFooter([
-        { label: 'CatenaPatristica (HistoricalChristianFaith/Commentaries-Database)', license: 'traduções em domínio público' }
+        { label: 'Comentário Catena Patrística (MySword) — HistoricalChristianFaith/Commentaries-Database', license: 'texto-fonte em inglês em domínio público; português por tradução automática offline, sem revisão humana integral' }
       ])}`;
   }
 
@@ -573,7 +590,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
     container.innerHTML = `<div class="ev-wrap" style="padding:12px;overflow-y:auto;max-height:100%;box-sizing:border-box;">
               ${opts.docked ? '' : controlsHtml()}
         <p class="ev-intro">Quem citou este texto, em que século, e que passagens esses autores associam.</p>
-        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">As citações vêm do módulo CatenaPatristica instalado, com a obra e a licença de cada uma; o texto-fonte é a tradução de domínio público da base, e a tradução em português é feita sob demanda e identificada. Autor-ponte e caminho entre autores são agrupamentos calculados das passagens citadas em comum — mostram repertório compartilhado, não provam que um autor leu o outro.</p></details>
+        <details class="ev-about"><summary>Sobre esta tela ▾</summary><p class="ev-muted" style="margin-top:6px;">As citações vêm do comentário MySword Catena Patrística instalado, já em português por tradução automática offline (Argos en→pt), sem revisão humana integral; a fonte é HistoricalChristianFaith/Commentaries-Database e o texto-fonte é a tradução inglesa em domínio público dessas obras, não o original grego/latim. Autor-ponte e caminho entre autores são agrupamentos calculados das passagens citadas em comum — mostram repertório compartilhado, não provam que um autor leu o outro.</p></details>
       
       ${body}
     </div>`;
@@ -701,7 +718,6 @@ export function renderCatenaNetworkTab(container, opts = {}) {
     root.querySelectorAll('[data-cn-citation]').forEach((btn) => {
       btn.addEventListener('click', () => openCitation(btn.getAttribute('data-cn-citation')));
     });
-    root.querySelector('[data-cn-translate]')?.addEventListener('click', translateCitation);
     root.querySelectorAll('[data-cn-coauthor]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = Number(btn.getAttribute('data-cn-coauthor'));
@@ -737,5 +753,7 @@ export function renderCatenaNetworkTab(container, opts = {}) {
   }
   render();
   if (!restoredResult) runVerse();
+  else if (state.mode === 'versiculo' && state.network
+      && !state.network.associatedLoaded) loadAssociated(runSeq);
   return () => { savePreserved(); destroyed = true; runSeq += 1; sentinels.clearAll(); };
 }

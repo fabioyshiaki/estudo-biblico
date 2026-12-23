@@ -1568,6 +1568,27 @@ public class BibleCorePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getCatenaMySwordIndex(PluginCall call) {
+        String path = call.getString("path", "");
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Caminho do módulo não informado.");
+            return;
+        }
+        indexExecutor.execute(() -> {
+            try {
+                if (!registryDb.isRegisteredModulePath(path)) {
+                    call.reject("Acesso bloqueado: módulo fora da lista de fontes autorizadas.");
+                    return;
+                }
+                call.resolve(CatenaMySwordIndex.load(getContext(), path));
+            } catch (Exception e) {
+                call.reject("Erro ao ler o comentário Catena Patrística: "
+                        + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
     public void syncCommentaryIndex(PluginCall call) {
         if (!hasStorageAccess()) {
             JSObject ret = new JSObject();

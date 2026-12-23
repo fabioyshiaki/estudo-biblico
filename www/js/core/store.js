@@ -38,33 +38,26 @@ export {
 
 const STORAGE_KEY = 'estudo_biblico_v1_state';
 
-// Fontes especiais de Comentários (Catena Patrística e
-// unfoldingWord): módulos .ebapp próprios, sem arquivo MySword.
-// São selecionáveis no seletor de comentários como qualquer outro
-// comentário e só aparecem quando selecionadas — nunca anexadas
-// abaixo de outro comentário (relato do Fabio, 20/12/2026 22:17:
-// "Catena está aparecendo em outros dicionários, e este outro está
-// aparecendo junto"). Não entram em getCommentaries() (lista de
-// arquivos reais: contagens, busca, comparação e varreduras por
-// passagem continuam só com MySword); a seleção vive em
-// activeCommentaryPath com caminho virtual, como a Wikipédia no
-// Dicionário.
+// Fonte especial de Comentários (unfoldingWord): módulo .ebapp
+// próprio, sem arquivo MySword. É selecionável no seletor de
+// comentários como qualquer outro comentário e só aparece quando
+// selecionada — nunca anexada abaixo de outro comentário (relato
+// do Fabio, 20/12/2026 22:17). Não entra em getCommentaries()
+// (lista de arquivos reais: contagens, busca, comparação e
+// varreduras por passagem continuam só com MySword); a seleção
+// vive em activeCommentaryPath com caminho virtual, como a
+// Wikipédia no Dicionário.
+//
+// A Catena Patrística NÃO é mais fonte especial (Fabio,
+// 22/12/2026 às 22:55: "deixa só o catena do módulo mysword"):
+// ela é o comentário MySword real CatenaPatristicaPT, listado e
+// lido como qualquer comentário instalado. Seleção antiga
+// salva no caminho virtual migra para esse comentário em
+// setSourcesAndModules().
+export const CATENA_LEGACY_VIRTUAL_PATH =
+  'virtual://commentary/catena-patristica';
+
 export const SPECIAL_COMMENTARY_MODULES = Object.freeze([
-  Object.freeze({
-    id: -9101,
-    path: 'virtual://commentary/catena-patristica',
-    fileName: 'CatenaPatristica.ebapp',
-    abbr: 'Catena',
-    title: 'Catena Patrística',
-    description: 'Citações históricas ligadas ao versículo, tradução sob demanda',
-    language: 'en',
-    resourceKind: 'commentary',
-    formatId: 'ebapp_special',
-    hasStrongs: false,
-    isFavorite: false,
-    isSpecialCommentary: true,
-    specialKind: 'catena'
-  }),
   Object.freeze({
     id: -9102,
     path: 'virtual://commentary/unfoldingword-notas',
@@ -93,6 +86,34 @@ export function getSpecialCommentaryModule(modOrPath) {
 
 export function isSpecialCommentaryModule(modOrPath) {
   return Boolean(getSpecialCommentaryModule(modOrPath));
+}
+
+function catenaModuleVersion(fileName) {
+  const match = String(fileName || '').match(/_v(\d+(?:\.\d+)*)/i);
+  return match ? match[1].split('.').map((n) => Number(n) || 0) : [0];
+}
+
+function findCatenaMySwordCommentary(commentaries) {
+  const candidates = (commentaries || []).filter((mod) => {
+    if (!mod || !mod.path) return false;
+    const file = String(mod.fileName || String(mod.path).split('/').pop() || '');
+    const abbr = String(mod.abbr || mod.abbreviation || '');
+    const title = String(mod.title || '');
+    return abbr.toLowerCase() === 'catenapatristicapt'
+      || /^comentario[_ ]catena[_ ]patristica.*\.cmt\.mybible$/i.test(file)
+      || (/catena/i.test(title) && /patr[ií]stica/i.test(title));
+  });
+  candidates.sort((a, b) => {
+    const va = catenaModuleVersion(a.fileName || a.path);
+    const vb = catenaModuleVersion(b.fileName || b.path);
+    const len = Math.max(va.length, vb.length);
+    for (let i = 0; i < len; i++) {
+      const diff = (vb[i] || 0) - (va[i] || 0);
+      if (diff) return diff;
+    }
+    return (Number(b.lastModified) || 0) - (Number(a.lastModified) || 0);
+  });
+  return candidates[0] || null;
 }
 
 function loadPersisted() {
@@ -501,8 +522,19 @@ export const store = {
     }
 
     const commentaries = this.getCommentaries();
-    // Fonte especial selecionada (Catena/unfoldingWord) não é
-    // arquivo da lista: recarregar as fontes não desfaz a escolha.
+    // Seleção antiga da Catena especial em inglês migra para o
+    // comentário MySword Catena Patrística instalado (maior
+    // versão); sem ele, cai para outro comentário real, sem
+    // manter fonte fantasma (Fabio, 22/12/2026 às 22:55).
+    if (state.activeCommentaryPath === CATENA_LEGACY_VIRTUAL_PATH) {
+      const catena = findCatenaMySwordCommentary(commentaries);
+      state.activeCommentaryPath = catena
+        ? catena.path
+        : (commentaries.length > 0 ? commentaries[0].path : '');
+      changed = true;
+    }
+    // Fonte especial selecionada (unfoldingWord) não é arquivo
+    // da lista: recarregar as fontes não desfaz a escolha.
     const cmtIsSpecial = isSpecialCommentaryModule(state.activeCommentaryPath);
     const cmtRepresentative = cmtIsSpecial
       ? ''
@@ -655,6 +687,9 @@ export const store = {
     if (special) return applyModuleOverride(special, state.moduleOverrides);
     const list = this.getCommentaries();
     if (!list.length) return null;
+    if (state.activeCommentaryPath === CATENA_LEGACY_VIRTUAL_PATH) {
+      return findCatenaMySwordCommentary(list) || list[0];
+    }
     return list.find((m) => m.path === state.activeCommentaryPath) || list[0];
   },
 

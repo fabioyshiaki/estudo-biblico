@@ -144,11 +144,11 @@ export function mountExegesisWordBiographyView({
     if (page && Array.isArray(page.items)) {
       state.catena = page.items.map((c) => ({
         title: `${c.autor}${c.ano ? ` (${c.ano})` : ''}${c.obra ? ` — ${c.obra}` : ''}`,
-        text: stripHtml(c.textoEn).slice(0, 500)
+        text: stripHtml(c.textoPt).slice(0, 500)
       }));
     } else {
       state.catena = [];
-      state.catenaError = 'A Catena não respondeu (módulo CatenaPatristica pode não estar no aparelho).';
+      state.catenaError = 'A Catena não respondeu (o comentário MySword Catena Patrística pode não estar no aparelho).';
     }
     render();
   }
@@ -358,7 +358,7 @@ export function mountExegesisWordBiographyView({
       ${renderSourceLicenseFooter([
         { label: 'Texto Original (WLC/SBLGNT, análise Clear-Bible)', license: 'base local do aparelho' },
         { label: 'RenderizacoesPT', license: 'traduções em português agrupadas (CC0), módulo instalado' },
-        { label: 'LXXMorfologia, VersoesOrientais, UBSOpenLicense, CatenaPatristica', license: 'módulos instalados, quando presentes' }
+        { label: 'LXXMorfologia, VersoesOrientais, UBSOpenLicense, Comentário Catena Patrística (MySword)', license: 'módulos instalados, quando presentes' }
       ])}`;
   }
 

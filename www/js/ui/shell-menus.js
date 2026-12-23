@@ -742,7 +742,8 @@ export async function openModuleDropdown({
 
   const getAll = () => {
     if (isDict) return store.getDictionaries();
-    // Fontes especiais (Catena Patrística, unfoldingWord) no topo
+    // Fonte especial (unfoldingWord) no topo; a Catena é
+    // comentário MySword comum na lista
     // do seletor: são comentário selecionável, não cartão anexado
     // a outro comentário (Fabio, 20/12/2026 22:17).
     if (isCmt) return [...store.getSpecialCommentaries(), ...store.getCommentaries()];

@@ -5,9 +5,6 @@ import { appLogger } from '../core/logger.js';
 import { myswordCommentaryAdapter } from '../formats/mysword-commentary.js';
 import { resolveDictionaryImageUrl } from '../formats/media-cache.js';
 import { ensureCompanionStyles } from '../formats/companion-dicts.js';
-import { getCatenaPage, getCatenaAuthors, getCatenaManifesto, translateCatenaCitation, getCachedCatenaTranslation } from '../formats/catena-service.js';
-import { ebappMissingMessage } from '../formats/ebapp.js';
-import { buildAutoLoadSentinelHtml, bindAutoLoadSentinel } from '../core/auto-load-more.js';
 import { mountUnfoldingWordSection } from './unfoldingword-section.js';
 import { applyMarkupRoots } from './markup-areas.js';
 
@@ -411,139 +408,6 @@ export function initCommentaryView(userCallbacks = {}) {
 }
 
 
-/**
- * Catena Patrística: fonte especial de Comentários, paginada.
- * Só monta quando é o comentário selecionado no seletor — nunca
- * anexada abaixo de outro comentário (Fabio, 20/12/2026 22:17).
- */
-let catenaMountSeq = 0;
-async function mountCatenaSection(rootEl, book, chapter, verse) {
-  if (!rootEl) return;
-  // Só a montagem mais nova pinta: versículo lento anterior não
-  // sobrescreve a Catena do versículo atual (lote A17b).
-  const mySeq = ++catenaMountSeq;
-  const host = document.createElement('section');
-  host.className = 'cmt-entry-card catena-section';
-  host.innerHTML = '<div class="cmt-entry-head"><h2 class="cmt-entry-ref">Catena Patrística</h2></div>'
-    + '<div class="cmt-entry-body"><p style="color:var(--text-muted);">Carregando citações históricas deste versículo…</p></div>';
-  rootEl.appendChild(host);
-  const refPt = formatReference(book, chapter, verse);
-  let offset = 0; let total = 0; const shown = [];
-  // Fabio, 19/12/2026: "+ N autores" expande a lista completa ali mesmo,
-  // sem rolar a página; o estado sobrevive às páginas seguintes da catena.
-  let autoresExpandidos = false;
-  let paginaEmAndamento = null;
-  function renderPage() {
-    if (paginaEmAndamento) return paginaEmAndamento;
-    paginaEmAndamento = renderPageInner().finally(() => { paginaEmAndamento = null; });
-    return paginaEmAndamento;
-  }
-  async function renderPageInner() {
-    try {
-      const page = await getCatenaPage(book, chapter, verse, offset);
-      if (mySeq !== catenaMountSeq || !host.isConnected) return;
-      total = page.total; shown.push(...page.items); offset += page.items.length;
-      const manifesto = await getCatenaManifesto().catch(() => null);
-      const cards = [];
-      for (const c of shown) {
-        const cached = await getCachedCatenaTranslation(c).catch(() => '');
-        cards.push(
-           '<article class="catena-card" data-catena-id="' + escapeHtml(c.id) + '" data-catena-author="' + escapeHtml(c.autor) + '" style="border-top:1px solid var(--border);padding:10px 0;">'
-          + '<div style="font-weight:700;">' + escapeHtml(c.autor)
-          + (c.ano ? ' <span style="color:var(--text-muted);font-weight:400;">(' + c.ano + ')</span>' : ' <span style="color:var(--text-muted);font-weight:400;">(ano não informado na fonte)</span>')
-          + '</div>'
-          // Rodada 4: procedência curta por citação; a completa fica
-          // em "Procedência" no topo da seção, sem repetir em cada uma.
-          + '<div style="color:var(--text-muted);font-size:0.92em;">' + escapeHtml(c.obra || 'Obra não informada na fonte')
-          + ' · ' + escapeHtml(refPt) + ' · fonte em inglês · domínio público</div>'
-          + '<p class="catena-text" style="white-space:pre-wrap;">' + escapeHtml(cached || c.textoEn) + '</p>'
-          + '<button type="button" class="secondary-btn" data-catena-translate="' + escapeHtml(c.id) + '"'
-          + (cached ? ' data-showing-pt="1"' : '') + '>'
-          + (cached ? 'Ver original (inglês)' : 'Traduzir para português') + '</button>'
-          + '</article>');
-      }
-      // Rodada 3, proposta 2: comentário primeiro; catena resumida com
-      // autores tocáveis e procedência atrás de toque, plural certo.
-      const autores = total ? await getCatenaAuthors(book, chapter, verse).catch(() => []) : [];
-      if (mySeq !== catenaMountSeq || !host.isConnected) return;
-      const chipAutor = (a) =>
-        '<button type="button" class="catena-author-chip" data-catena-author-jump="' + escapeHtml(a.autor) + '">' + escapeHtml(a.autor) + '</button>';
-      const chipsHtml = () => {
-        if (!autores.length) return '';
-        if (autores.length <= 3) return autores.map(chipAutor).join('');
-        if (!autoresExpandidos) {
-          return autores.slice(0, 3).map(chipAutor).join('')
-            + '<button type="button" class="catena-author-chip" data-catena-more-authors="1" aria-expanded="false">+ ' + (autores.length - 3) + ' autores</button>';
-        }
-        return autores.map(chipAutor).join('')
-          + '<button type="button" class="catena-author-chip" data-catena-more-authors="1" aria-expanded="true">Mostrar menos</button>';
-      };
-      const chips = chipsHtml();
-      const fmtNum = (n) => Number(n || 0).toLocaleString('pt-BR');
-      host.innerHTML = '<div class="cmt-entry-head"><h2 class="cmt-entry-ref">Catena Patrística</h2>'
-        + '<span class="cmt-scope-badge cmt-scope-badge--verse">' + fmtNum(total) + (total === 1 ? ' citação' : ' citações') + '</span></div>'
-        + '<div class="cmt-entry-body">'
-        + '<p class="catena-short-note">Texto-fonte em inglês; tradução sob demanda, citação a citação.</p>'
-        + (chips ? '<div class="catena-author-chips">' + chips + '</div>' : '')
-        + '<details class="catena-provenance"><summary>Procedência ▾</summary>'
-        + '<p>Citações históricas ligadas a ' + escapeHtml(refPt) + ', texto-fonte em inglês (traduções em domínio público; não é o original grego/latim). Tradução para português sob demanda, citação a citação, com a citação bíblica pelo texto exato da ARC.'
-        + (manifesto ? ' Módulo com ' + fmtNum(manifesto.citacoes_no_modulo) + ' citações; ' + fmtNum(manifesto.citacoes_fora) + ' ficaram fora por licença/procedência e estão listadas no manifesto do módulo.' : '')
-        + '</p></details>'
-        + (total ? cards.join('') : '<p>Sem citações da catena para este versículo.</p>')
-        + (offset < total ? buildAutoLoadSentinelHtml({ attrs: 'data-catena-more="1"', text: 'Carregando mais citações (' + offset + ' de ' + total + ')…' }) : '')
-        + '</div>';
-      // "+ N autores" expande/recolhe no lugar, sem rolar; tocar num autor
-      // leva até a citação dele, carregando as páginas que faltarem.
-      const chipsBox = host.querySelector('.catena-author-chips');
-      chipsBox?.addEventListener('click', async (ev) => {
-        if (ev.target.closest('[data-catena-more-authors]')) {
-          autoresExpandidos = !autoresExpandidos;
-          chipsBox.innerHTML = chipsHtml();
-          return;
-        }
-        const btn = ev.target.closest('[data-catena-author-jump]');
-        if (!btn) return;
-        const nome = btn.getAttribute('data-catena-author-jump');
-        const buscar = () => host.querySelector('[data-catena-author="' + CSS.escape(nome) + '"]');
-        let alvo = buscar();
-        while (!alvo && offset < total) {
-          const antes = offset;
-          await renderPage();
-          if (offset === antes) break;
-          alvo = buscar();
-        }
-        if (alvo) alvo.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
-      // Rolagem infinita (Fabio, 18/12/2026): sem botão; o sentinela
-      // carrega a próxima página ao rolar até perto do fim da lista.
-      bindAutoLoadSentinel(host, '[data-catena-more]', renderPage);
-      host.querySelectorAll('[data-catena-translate]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          const c = shown.find((x) => x.id === btn.getAttribute('data-catena-translate'));
-          const textEl = btn.closest('.catena-card')?.querySelector('.catena-text');
-          if (!c || !textEl) return;
-          if (btn.dataset.showingPt === '1') {
-            textEl.textContent = c.textoEn; btn.dataset.showingPt = ''; btn.textContent = 'Ver tradução salva'; return;
-          }
-          btn.disabled = true; btn.textContent = 'Traduzindo…';
-          try {
-            const res = await translateCatenaCitation(c, refPt);
-            textEl.textContent = res.textPt; btn.dataset.showingPt = '1'; btn.textContent = 'Ver original (inglês)';
-          } catch (err) {
-            callbacks.onToast(err && err.message ? err.message : 'Não foi possível traduzir esta citação.');
-            btn.textContent = 'Traduzir para português';
-          } finally { btn.disabled = false; }
-        });
-      });
-    } catch (err) {
-      if (mySeq !== catenaMountSeq || !host.isConnected) return;
-      host.innerHTML = '<div class="cmt-entry-head"><h2 class="cmt-entry-ref">Catena Patrística</h2></div>'
-        + '<div class="cmt-entry-body"><p>' + escapeHtml(ebappMissingMessage('catena-patristica')) + '</p></div>';
-    }
-  }
-  renderPage();
-}
-
 export function getCommentaryViewState() {
   const st = store.getState();
   return {
@@ -603,14 +467,15 @@ export async function renderCommentaryView({
     container.querySelector('#cmt-btn-open-sources')?.addEventListener('click', () => {
       callbacks.onOpenSources();
     });
-    // Sem comentário MySword, nada de cartão anexado: Catena e
-    // unfoldingWord se escolhem no seletor de comentários.
+    // Sem comentário MySword, nada de cartão anexado:
+    // unfoldingWord se escolhe no seletor de comentários.
     notifyMeta(null, book, chapter, verse);
     return;
   }
 
-  // Fonte especial selecionada (Catena Patrística ou
-  // unfoldingWord): a tela é só dela, seguindo o versículo.
+  // Fonte especial selecionada (unfoldingWord): a tela é só
+  // dela, seguindo o versículo. A Catena é comentário MySword
+  // comum e cai no caminho normal abaixo.
   // Comentário comum nunca recebe esses cartões anexados.
   if (mod.isSpecialCommentary) {
     const specialKey = buildRenderKey(mod.path, book, chapter, verse, false, null);
@@ -634,11 +499,7 @@ export async function renderCommentaryView({
     const specialRoot = container.querySelector('.cmt-reader');
     if (specialRoot) {
       bindCommentaryEvents(specialRoot, mod, book, chapter, verse);
-      if (mod.specialKind === 'catena') {
-        mountCatenaSection(specialRoot, book, chapter, verse);
-      } else {
-        mountUnfoldingWordSection(specialRoot, book, chapter, verse);
-      }
+      mountUnfoldingWordSection(specialRoot, book, chapter, verse);
     }
     notifyMeta(mod, book, chapter, verse);
     if (scrollBox) {
@@ -756,8 +617,8 @@ export async function renderCommentaryView({
     const rootEl = container.querySelector('.cmt-reader');
     if (rootEl) {
       bindCommentaryEvents(rootEl, mod, book, chapter, verse);
-      // Nenhum cartão de outra fonte anexado aqui: Catena e
-      // unfoldingWord só quando selecionados no seletor.
+      // Nenhum cartão de outra fonte anexado aqui: unfoldingWord
+      // só quando selecionado no seletor.
       centerActiveChipHorizontally(rootEl);
 
       if (entries.some((e) => e.hasImages)) {

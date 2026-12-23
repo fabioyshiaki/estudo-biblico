@@ -415,6 +415,12 @@ function createWebFallback() {
       }
       return { rows: mockVerses };
     },
+    async getCatenaMySwordIndex() {
+      return {
+        authorCount: 0, citationCount: 0, linkCount: 0,
+        authorsText: '', citationsText: '', linksText: '', elapsedMs: 0
+      };
+    },
     async syncCommentaryIndex() {
       return {
         ready: false,
@@ -963,6 +969,14 @@ export const nativeBridge = {
         sql,
         params: strParams
       })
+    );
+  },
+
+  getCatenaMySwordIndex(path) {
+    const cleanPath = String(path || '').trim();
+    return runLogged('INDEX', 'getCatenaMySwordIndex',
+      { file: shortFileName(cleanPath) }, () =>
+        invokeMethod('getCatenaMySwordIndex', { path: cleanPath })
     );
   },
 

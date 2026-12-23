@@ -204,13 +204,13 @@ async function sectionCatena({ book, chapter, startVerse }) {
   const page = await getCatenaPage(book, chapter, startVerse, 0);
   const items = (page.items || []).slice(0, 6).map((c) => ({
     id: c.id, autor: c.autor, obra: c.obra, ano: c.ano,
-    excerpt: plain(c.textoEn, 420), licenca: c.licenca
+    excerpt: plain(c.textoPt, 420), licenca: c.licenca
   }));
   return {
     items,
     total: Number(page.total) || items.length,
     note: items.length
-      ? 'Recepção patrística ligada ao versículo inicial; texto-fonte em inglês (tradução sob demanda na Rede da Catena). Citação histórica não decide o sentido do texto.'
+      ? 'Recepção patrística ligada ao versículo inicial, do comentário MySword Catena Patrística em português (tradução automática offline, sem revisão humana integral). Citação histórica não decide o sentido do texto.'
       : 'Sem citações da Catena ligadas ao versículo inicial.'
   };
 }

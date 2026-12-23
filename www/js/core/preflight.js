@@ -114,7 +114,6 @@ const EBAPP_KEYS = {
   'conteudo-visual': ['canon', 'converter', 'feasts', 'harmony', 'miracles', 'parables'],
   'introducoes-livros': ['dados'],
   'ocupacao-arqueologica': ['resumo', 'cruzamentos', 'sitios', 'fases'],
-  'catena-patristica': ['manifesto'],
   'retorica-apocalipse': ['dados', 'manifesto'],
   'bibcrit-pt': ['dados', 'manifesto'],
   'mar-morto': ['manifesto', 'indice'],

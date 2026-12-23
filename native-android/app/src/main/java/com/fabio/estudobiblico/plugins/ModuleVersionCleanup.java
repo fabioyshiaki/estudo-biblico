@@ -50,16 +50,17 @@ import java.util.regex.Pattern;
  * abertura com 41 Aplicações registradas): .ebapp de aplicação
  * removida (Casa e Cotidiano, Inscrições Antigas, Epigrafia Antiga,
  * Pseudoepígrafos) e de módulo já transformado em MySword
- * (Profecias, 613 Mandamentos) não fica como órfão registrado nem
+ * (Profecias, 613 Mandamentos, Catena Patrística) não fica como órfão registrado nem
  * gera aviso. A limpeza apaga só o arquivo .ebapp registrado dentro
  * de EstudoBiblico/Modulos/Aplicacoes/ e o registro dele — dado
  * salvo do Fabio (notas, marcações, estudos) não mora nesses
  * arquivos e não é tocado. Transformado só sai com o MySword
  * sucessor registrado e íntegro no aparelho: se o sucessor faltar
- * ou estiver danificado, o .ebapp fica. CatenaPatristica.ebapp NÃO
- * é aposentado aqui: a fonte especial da Catena, a Rede da Catena,
- * o Dossiê e as demais telas ainda dependem dele; ele só sai quando
- * essas aplicações migrarem para o comentário MySword da Catena.
+ * ou estiver danificado, o .ebapp fica. CatenaPatristica.ebapp
+ * entrou em 22/12/2026 às 22:55 (Fabio: "deixa só o catena do
+ * módulo mysword"), com sucessor CatenaPatristicaPT: Comentários,
+ * Rede da Catena, Dossiê, Conectivos, Biografia da Palavra e
+ * Grafo já leem o comentário MySword.
  */
 public final class ModuleVersionCleanup {
 
@@ -89,6 +90,7 @@ public final class ModuleVersionCleanup {
         RETIRED_EBAPPS.put("pseudepigrafosocp", "");
         RETIRED_EBAPPS.put("profeciasptarc", "profeciaspayne");
         RETIRED_EBAPPS.put("mandamentos613ptarc", "m613pt");
+        RETIRED_EBAPPS.put("catenapatristica", "catenapatristicapt");
     }
 
     static final class ParsedName {
