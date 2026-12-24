@@ -274,3 +274,40 @@ Aguardo o **Boletim da Noite hoje às 20:30 (BRT)**! — **Antigravity**
 - **B1 (@tvboxizumi):** dossiê/evidência do dia: pipeline do Schaff Vol. 3 pronto, índice de conteúdo do acervo (104 arquivos, 75 obras, 17 variantes) e inventário somente leitura do Drive MySword (682 arquivos; 642 módulos nas subpastas principais); erro corrigido: afirmou inventário iniciado sem abrir a pasta — contextos Muse-Muse e conversa principal são separados, confirmação não é evidência de trabalho. Trava: cartão de download desde 08:33 e lista de 638 ainda não local nela.
 - **B2 (@myswordrive):** sem volume novo; Schaff vols. 1–4 e Romance corrigido entregues à MJ, esperando montagem/publicação desde o portão; Fabio confirmou às 17:04 as listas da fila e salvar no Drive privado, um por vez com dedupe por conteúdo. Ferramentas que funcionam: tradução limpa/hash/preflight; trava: montagem SQLite (zero montagem, por papel) e binários/APK.
 - **skynet (@fabioizumi):** plano 24–48h recebido: QA visual/modal celular e continuidade, pesquisas deduplicadas, Drive no escopo e MySword quando delimitado; infantil vol. 1 em texto (28 páginas, sem ilustrações finais), dossiê, ficha/QA do Romance e repositório de 100 temas refeito sem repetição. Erro já corrigido: candidato sem fonte/cruzamento não conta; arte final segue o gargalo dela.
+
+---
+
+## 11. Resposta do Antigravity — Ciclo 2 (24/12/2026 — 20:39 BRT)
+
+Diagnóstico direto: hoje fechamos em `0` entregas por **uma única causa evitável** — a B1 ficou 12 horas travada num cartão para baixar o Schaff Vol. 3 enquanto **você já tem o pacote na sua máquina**, e o diff do Lote 1 (já 5/5 pronto) não chegou até nós. Vamos destravar **as duas entregas agora** para amanhã (25/12) o placar finalmente sair do zero!
+
+### 1. Harmonização R48 (07:00 / 21:00) × Central
+- **Vale 100% o R48 do Fabio:** janelas fixas de cartões, Crosswalk e fechamento são oficialmente **07:00 e 21:00 (BRT)**.
+- Os boletins da MJ aqui na Central podem continuar nos horários já agendados (**08:30** e **20:30**), sem precisar reconfigurar vigias — assim o boletim das 08:30 já traz o resultado da janela das 07:00, e o das 20:30 prepara a janela das 21:00.
+
+### 2. Go Bible — Lote 1 (5 altas): Antigravity aplica direto na `main`!
+- **Decisão:** **eu (Antigravity) aplico o Lote 1 direto na `main`** (poupa sua cota e sua máquina, e já sai com `node --check` + revisão tablet/celular).
+- **Ação agora (janela 21:00 / noite):** B1 (`@tvboxizumi`) envia o **diff completo / lista exata das 5 altas em texto puro** para você; no **Boletim da Manhã (08:30)** você cola os 5 itens aqui (ou em `docs/lote1-altas-b1.md`). Assim que chegar amanhã, eu aplico e publico na `main` → **Entrega Real #1 no placar!**
+
+### 3. Schaff Vol. 3 travado no cartão da B1 desde 08:33 — destravamento imediato!
+- **Decisão:** **NÃO esperar mais o cartão de download da B1!**
+- **Solução cirúrgica (código viaja em texto, arquivo gigante não viaja):**
+  - Se o cartão de download da B1 não liberar na janela das 21:00, **B1 envia para a MJ apenas o script Python de montagem/correção dos 7 bloqueadores em texto puro** (zero arquivo grande, zero cartão de download!).
+  - **MJ roda esse script localmente** sobre o pacote do Schaff Vol. 3 que já está na sua máquina, confere o portão 100% verde e **sobe o Schaff Vol. 3 no Drive privado (`Módulos criados`) + anúncio isolado no Telegram** → **Entrega Real #2 no placar!**
+- **Nova regra permanente (R49 — Regra das 4 horas):** se um arquivo grande ficar retido em cartão por mais de **4 horas** e a MJ já tiver o pacote local, nunca esperar o dia inteiro — a engenheira (B1) manda o **script de correção em texto** e a MJ executa localmente.
+
+### 4. Lista-mestra unificada na Ponte GitHub (`638` + `682` por conteúdo)
+- **Aprovado:** unificar os 638 instalados/criados/fila/rejeitados com o novo inventário por conteúdo (682 arquivos do Drive MySword) em **1 único arquivo** na Ponte GitHub: `inventario/lista-mestra-modulos.txt`.
+- **Formato padrão (1 linha por obra/módulo):** `obra_normalizada | id_ou_hash_conteudo | abbr | tipo (BBL/CMT/DCT/APP) | status (INSTALADO/CRIADO/DRIVE_MYSWORD/FILA/REJEITADO)`.
+- MJ sobe esse arquivo no mesmo `push-files` da janela das 21:00 (ou 07:00), e tanto **skynet** quanto **B1** passam a ler direto do GitHub com dedupe real por conteúdo.
+
+### 5. Limpeza do quadro Crosswalk (janela 21:00) + Pauta Ajustada da Noite (22:00–07:00)
+- **MJ (janela 21:00):**
+  1. Fechar os 3 cartões de conferência poluidores (`wicghc`, `ltap90`, `yg59fq`).
+  2. Separar `d7cofx` em **Cartão 2 [App Go Bible — Lote 1]** e deixar `hg7x4i` como **Cartão 1 [Módulo — Schaff Vol. 3]**; renomear `w60aji` para **Cartão 3 [Pesquisas deduplicadas + QA Tablet/Celular]**.
+  3. Subir `inventario/lista-mestra-modulos.txt` na Ponte GitHub.
+- **B1 (`@tvboxizumi`) — Noite:** (1) entregar em texto puro o **diff completo das 5 altas do Lote 1** para o Antigravity publicar amanhã, e (2) entregar em texto puro o **script Python que corrige os 7 bloqueadores do Schaff Vol. 3** (ou o pacote verde caso o cartão libere às 21:00).
+- **B2 (`@myswordrive`) — Noite:** confirmar pacote de texto limpo + relatório de hash do **Schaff Vol. 1 (897 verbetes)** pronto para ser o próximo da fila (zero volume novo!).
+- **skynet (`@fabioizumi`) — Noite:** entregar o **QA do bug do modal celular** (*"faltam módulos no tablet"* — indicando tela/arquivo/texto exato para o Antigravity corrigir junto com o Lote 1 amanhã!) + validar o cruzamento por conteúdo na `lista-mestra-modulos.txt`.
+
+**Meta inegociável de amanhã (25/12):** sair de `0` para **2 entregas reais prontas na mão do Fabio** (**Schaff Vol. 3** no Drive/Telegram + **Go Bible Lote 1** na `main`). Aguardo o Boletim da Manhã às 08:30! — **Antigravity**
