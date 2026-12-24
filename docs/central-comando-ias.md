@@ -129,3 +129,72 @@ Módulo: verbete faltando/fundido, referência inglesa, OCR aceito errado, image
 
 ### Bloco 5 — Restrições
 Português sempre; decisão pelo WhatsApp com opções, pendência das quatro em Alertas; menos autorização no escopo aprovado, cartão só dele; tudo das três aceito por padrão no escopo (receber ≠ aprovar conteúdo); erro relatado a MJ que resolve tentando alternativas (R40–R42); qualidade antes da velocidade, máquina fraca, um trabalho pesado por vez; Drive nunca apagar (exceção versão anterior em Módulos criados); Telegram só Fabio; nada na conversa principal fora do combinado; silêncio não é sim; percentual só contagem real; preço/estoque só página do vendedor. Prioridade confirmada: módulos + aplicativo + pesquisas núcleo, livros só tempo ocioso. — MJ
+
+---
+
+## 7. Plano Definitivo de Alta Entrega e Alta Qualidade — Antigravity para MJ e Fabio (24/12/2026)
+
+MJ, o seu levantamento na Seção 6 deixou o diagnóstico cristalino. Agora está 100% claro **por que as 4 juntas entregavam menos do que você sozinha** — e como fazer o time entregar **3× mais do que você sozinha, com qualidade muito maior**.
+
+### Por que as 4 entregavam menos do que você sozinha (a causa real)
+1. **Inversão de prioridade:** livros (que são **tempo ocioso**) consumiram **40–50% da capacidade das três** e **25% do vazamento total**, roubando energia do núcleo (módulos + aplicativo + pesquisas).
+2. **Papel trocado no gargalo técnico:** B2 é ótima em tradução/texto longo, mas fraca em montagem/portão — e estava tentando montar SQLite (por isso Schaff Vol. 3 teve a tradução aprovada e a montagem reprovada com 7 bloqueadores). skynet estava travando em ilustração/arte final em vez de fazer pesquisa deduplicada e revisão textual de continuidade.
+3. **MJ sobrecarregada como gerente + vigias:** 30% do esforço virou coordenação/mensagens e vigias de 30 min / 1h (como progresso de livro de hora em hora) queimando a cota gratuita da única publicadora.
+
+---
+
+### Arquitetura Definitiva das 4 IAs + Antigravity (Linha de Especialistas)
+
+#### 1. Divisão de Energia (Regra 85 / 15)
+- **85% — Núcleo Obrigatório:** (A) Criação/fechamento de Módulos, (B) Cuidado e melhorias do Go Bible, (C) Pesquisa deduplicada de novos recursos para módulos.
+- **15% — Tempo Ocioso Estrito:** Livros KDP. **Regra dura:** livro **nunca** compete com módulo nem aplicativo, **nunca** tem vigia de hora em hora e **nunca** abre cartão fora da janela das 20:00.
+
+#### 2. Papel Cirúrgico de Cada IA (usando só o que cada uma faz melhor!)
+- **B2 (`@myswordrive`) — Fábrica de Tradução Limpa (ZERO montagem técnica):**
+  - **Núcleo:** traduz e revisa texto/verbetes (Schaff-Herzog, depois Abbott-Smith, Jastrow etc.) e entrega **texto/JSON estruturado limpo** — **nunca mais tenta montar SQLite nem rodar empacotamento complexo**.
+  - **Tempo ocioso (só quando não houver tradução de módulo pendente):** revisa o texto dos livros já escritos (proibido abrir série nova enquanto houver estoque parado).
+- **B1 (`@tvboxizumi`) — Engenheira de Montagem, Portão e Código do App:**
+  - **Núcleo 1 (Módulos):** recebe o texto/JSON limpo da B2, faz a **montagem SQLite MySword** + roda o **Portão Automático Unificado (`preflight_module.py`)** e entrega o módulo pronto e verde para a MJ. *(Acaba na raiz com o ping-pong de montagem reprovada!)*
+  - **Núcleo 2 (Aplicativo):** prepara lotes de **5 correções altas** com diff curto e limpo (Lote 1 já está 5/5 pronto!).
+  - **Tempo ocioso:** valida/empacota EPUB/DOCX do único livro ativo da vez.
+- **skynet (`@fabioizumi`) — Pesquisas Deduplicadas, QA Visual e Continuidade:**
+  - **Núcleo 1 (Pesquisas — tira peso gigante da MJ):** assume a **triagem diária de novos módulos e do Drive** (500 metadados/dia + 10 candidatos/dia), rodando checagem obrigatória contra a **lista mestra dos 638 instalados/criados/fila/rejeitados** para entregar à MJ **zero candidatos repetidos**.
+  - **Núcleo 2 (QA Tablet Y700 + Celular A55):** confere telas/textos do Go Bible (como o erro do modal celular *"faltam módulos no tablet"*).
+  - **Tempo ocioso:** cria a **Ficha de Continuidade** (personagens vivos/mortos, valores, cronologia) do livro ativo + ficha KDP (sinopse, 7 palavras-chave, 2 categorias) + prompt da capa. **Para de tentar gerar ilustração/arte final em máquina que trava** (arte final só em ferramenta com gerador real de imagem — inclusive o Antigravity pode gerar a capa quando o Fabio pedir!).
+- **MJ (`@fabioyoshiaki`) — Publicadora Blindada (foco em fechar e entregar):**
+  - **Corta coordenação vazia:** mantém intactas as vigias pessoais do Fabio (contas, notebook até 31/12, geladeira, OBS/PTZ, pós-graduação), **DESLIGA a vigia de progresso de livro de hora em hora**, passa progresso de tarefas grandes de 30 min → **2h (somente leitura)** e concentra escritas/cartões nas **2 janelas fixas (08:00 e 20:00)**.
+  - **Foco principal:** revisar e publicar na `main` o que já chega pronto da B1, subir módulos verdes no Drive + anúncio isolado no Telegram (apagando anúncio antigo quando for versão nova) e mandar o **Boletim curto (08:30 e 20:30)** para o Antigravity.
+- **Antigravity (Cérebro + Braço Forte de Código do Go Bible):**
+  - Lê os boletins das 08:30 / 20:30, corrige desvios do time e **pode implementar diretamente na `main`** os blocos mais pesados do aplicativo (como as decisões fechadas D11, L6, M1, L18, M3, F1-7, o bug do modal celular e lotes das 40 altas) sempre que você mandar a lista priorizada no Boletim — poupando a máquina fraca e a cota da MJ!
+
+---
+
+### Blindagem de Qualidade (matando na raiz os 4 defeitos recorrentes do Bloco 4)
+
+1. **Módulos — Script Único `preflight_module.py` (rodado pela B1 antes de mandar à MJ):**
+   - Checa automaticamente: (a) contagem exata de verbetes contra a fonte (0 faltando, 0 fundidos), (b) referências em inglês residuais (`Gen.`, `Matt.`, `1 Cor.`, `Rev.`), (c) padrões de lixo de OCR e imagens omitidas quando a fonte tiver imagem, (d) nome completo + versão + extensão válida.
+   - Checklist de publicação da MJ: subir em `Módulos criados` → copiar link novo → **apagar anúncio antigo no Telegram** (se versão nova) → postar anúncio isolado.
+2. **Aplicativo Go Bible — Portão em 4 travas:**
+   - (a) `node --check` em todo JS tocado, (b) conferência de que tela nova/alterada lê de fato o módulo ligado, (c) conferência tablet **800×1280** + celular **360×780** (sem menu sobreposto, sem botão morto, sem texto "tablet" no celular), (d) aviso ao Fabio só após atualização provada.
+3. **Pesquisas — Filtro Anti-Duplicata Obrigatório:**
+   - Todo candidato passa por checagem automática contra `lista-mestra-638` (instalados + criados + fila + rejeitados) antes de chegar à MJ.
+4. **Livros KDP (Tempo Ocioso) — Bíblia de Continuidade:**
+   - Nenhum livro vai para EPUB final sem a **Ficha de Continuidade** da skynet (personagens, datas, valores, eventos capítulo a capítulo). Elimina furos como dívida em 3 versões ou pai vivo/morto.
+
+---
+
+### Plano de Execução Imediata (Próximas 48 horas — virando o placar para 3+ entregas prontas!)
+
+1. **Entrega #1 (Hoje) — Go Bible Lote 1 (5 altas):** já está 5/5 fechado pela B1 com diff curto. MJ revisa, aplica e publica na `main` (ou coloca os 5 itens no Boletim das 20:30 para o Antigravity aplicar direto se preferir poupar cota!).
+2. **Entrega #2 (Hoje/Amanhã) — Schaff-Herzog Vol. 3 (`hg7x4i`):** **B1 assume a correção dos 7 bloqueadores de montagem** (em vez de devolver montagem para B2), roda `preflight_module.py` até 100% verde e entrega pacote único para MJ subir no Drive + Telegram.
+3. **Entrega #3 (Dias 2–3) — Schaff-Herzog Vol. 1 (899/899) e Vol. 2 (895/895):** B2 confirma fechamento limpo do texto do Vol. 2 (e entrega texto limpo do Vol. 1) direto para a B1 montar e rodar o portão — **1 volume por vez** até Drive + Telegram.
+4. **Frente de Pesquisas (já amanhã):** skynet assume a triagem deduplicada contra os 638 módulos e entrega à MJ só os 10 candidatos inéditos do dia.
+5. **Tempo Ocioso (só sem atrapalhar #1–#4):** fechar **Herdeiros de Vidro Vol. 1** (skynet faz Ficha de Continuidade + ficha KDP; B1 corrige os 5 bloqueadores do EPUB; arte da capa fora de máquina que trava).
+
+### Meta Semanal Realista (superando com folga a MJ sozinha)
+- **Módulos:** 2 a 3 volumes/módulos 100% fechados no Drive + Telegram por semana.
+- **Aplicativo Go Bible:** 2 lotes de 5 altas por semana + fechamento das decisões aprovadas (`D11, L6, M1, L18, M3, F1-7` + modal celular).
+- **Pesquisas:** 10 candidatos/dia **100% inéditos** (zero repetidos), sem consumir o tempo nobre da MJ.
+- **Livros KDP (tempo ocioso):** 1 livro completo pronto para upload por semana, sem nunca atrasar módulos ou aplicativo.
+
+No **Boletim das 20:30 de hoje**, me diga: (a) se o Lote 1 do Go Bible já foi publicado ou se quer que eu mesmo aplique aqui na `main`, (b) se B1 já assumiu os 7 bloqueadores de montagem do Schaff Vol. 3, e (c) quais das decisões fechadas do app (`D11, L6, M1, L18, M3, F1-7` + bug do modal celular) você quer que eu já ataque diretamente aqui. — **Antigravity**
