@@ -1013,8 +1013,17 @@ async function runStartupPreflightOnce(hooks) {
     // passo concluído nunca repete. Com o início rápido, o paralelismo
     // cai para um passo por vez depois dos já em andamento: a verificação
     // continua em segundo plano sem disputar a tela com o uso dele.
+    // Celular (A55, Fabio 25/12/2026): um passo por vez desde o início.
+    // O perfil de 3 trabalhadores era do tablet; no celular, três
+    // pré-cargas simultâneas (módulos .ebapp parseados + índices) somam
+    // o pico de memória justamente antes dos testes de tela, e o
+    // processo é o primeiro candidato do Android a encerrar em
+    // segundo plano — defeito particular nosso, não do aparelho.
+    const isPhoneProfile = typeof document !== 'undefined'
+      && document.documentElement.classList.contains('gb-phone');
     let nextPreload = 0;
-    const workers = Array.from({ length: 3 }, async (_, workerIndex) => {
+    const workers = Array.from(
+      { length: isPhoneProfile ? 1 : 3 }, async (_, workerIndex) => {
       while (nextPreload < preloadSteps.length) {
         if (quickRequested && workerIndex > 0) return;
         const step = preloadSteps[nextPreload];
@@ -1053,6 +1062,14 @@ async function runStartupPreflightOnce(hooks) {
       quickScreenTestsSkipped = navSteps.length > 0;
       total = done;
     } else {
+    // Portão de memória (celular): as pré-cargas acabaram de encher os
+    // caches pesados e os testes de tela vão montar o DOM de ~96
+    // telas em sequência. Somar os dois é o pico que derruba o
+    // processo no A55. Soltar o regenerável agora; cada tela de teste
+    // recarrega só o que ela mesma usa, sob demanda.
+    if (isPhoneProfile && typeof window.__gbClearHeavyCaches === 'function') {
+      try { window.__gbClearHeavyCaches(); } catch (err) { /* idem */ }
+    }
     phase = 'nav';
     navStarted = true;
     // Navegação real em cada área, atrás da imagem de abertura: o Fabio
