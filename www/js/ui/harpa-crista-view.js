@@ -43,18 +43,19 @@ import {
   getWorkspaceTopbarAnchorTop
 } from '../core/workspace-topbar-bridge.js';
 import { claimMenu, registerMenuCloser } from './menu-coordinator.js';
-import { clearEbAppCache } from '../formats/ebapp.js';
+import { clearEbAppCache, deviceLabel } from '../formats/ebapp.js';
+import { pickLibraryFolder } from './library-folder-picker.js';
 import {
   HARPA_EBAPP_ID,
   HARPA_CIFRADA_FILE,
   HARPA_CIFRADA_FOLDER,
-  HARPA_AUDIO_FOLDER,
   loadHarpaIndice,
   loadHarpaLetra,
   searchHarpaHinos,
   findHarpaCifrada,
   loadHarpaCifra,
   findHarpaAudio,
+  setHarpaAudioFolder,
   requestHarpaAudioPermission,
   clearHarpaServiceCaches
 } from '../formats/harpa-service.js';
@@ -623,16 +624,16 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
           + '"Permitir acesso aos arquivos", conceda o acesso na tela do '
           + 'Android, volte e toque em "Procurar de novo". A letra abre normalmente sem o áudio.'
         : found.reason === 'pasta' || !found.total
-          ? `Não achei a pasta de áudios no aparelho (procurei em ${found.folder || HARPA_AUDIO_FOLDER} `
-            + 'e andando pelas pastas do cartão e do armazenamento interno). '
-            + 'Confira se o cartão está no tablet e se a pasta dos 640 hinos continua dentro de gospel/audio; a letra abre normalmente sem o áudio.'
-          : `A pasta de áudios foi encontrada (${found.folder || HARPA_AUDIO_FOLDER}, ${found.total} ${found.total === 1 ? 'arquivo' : 'arquivos'}), `
+          ? `Os áudios dos hinos não estão neste ${deviceLabel()}. `
+            + 'Se eles estiverem numa pasta daqui, toque em "Escolher a pasta"; a letra abre normalmente sem o áudio.'
+          : `A pasta de áudios foi encontrada (${found.total} ${found.total === 1 ? 'arquivo' : 'arquivos'}), `
             + `mas nenhum arquivo começa com o número ${hymn.n} e o nome deste hino. A letra abre normalmente sem o áudio.`;
       host.innerHTML = `<section class="harpa-audio" aria-label="Áudio do hino">
         ${headHtml('Áudio não encontrado')}
         <p class="harpa-audio-msg">${esc(msg)}</p>
         <div>
           ${semPermissao ? '<button type="button" class="harpa-btn" data-harpa-audio-permitir="1">Permitir acesso aos arquivos</button> ' : ''}
+          <button type="button" class="harpa-btn" data-harpa-audio-choose="1">Escolher a pasta</button>
           <button type="button" class="harpa-btn" data-harpa-audio-retry="1">Procurar de novo</button>
         </div>
       </section>`;
@@ -640,6 +641,15 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
         await requestHarpaAudioPermission();
       });
       host.querySelector('[data-harpa-audio-retry]')?.addEventListener('click', () => {
+        mountHarpaAudioPlayer(host, hymn, mySeq, true);
+      });
+      host.querySelector('[data-harpa-audio-choose]')?.addEventListener('click', async () => {
+        const chosen = await pickLibraryFolder({
+          title: 'Pasta dos áudios da Harpa Cristã',
+          confirmLabel: 'Usar esta pasta'
+        }).catch(() => null);
+        if (!chosen || destroyed || mySeq !== seq || !host.isConnected) return;
+        setHarpaAudioFolder(chosen);
         mountHarpaAudioPlayer(host, hymn, mySeq, true);
       });
       return;
@@ -652,7 +662,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
     if (!src) {
       host.innerHTML = `<section class="harpa-audio" aria-label="Áudio do hino">
         ${headHtml(found.name)}
-        <p class="harpa-audio-msg">O arquivo foi encontrado (${esc(found.name)}), mas tocar o áudio só funciona no aplicativo no tablet.</p>
+        <p class="harpa-audio-msg">O arquivo foi encontrado (${esc(found.name)}), mas tocar o áudio só funciona no aplicativo neste aparelho.</p>
       </section>`;
       return;
     }

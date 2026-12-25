@@ -848,6 +848,14 @@ export const nativeBridge = {
     );
   },
 
+  // Sondagem de pasta que pode não existir NESTE aparelho (caminho de
+  // outro aparelho, cartão ausente): ausência é resultado esperado,
+  // nunca ERROR no log (Fabio, 25/12/2026, pasta da Harpa do tablet
+  // sondada no celular). Quem chama decide o que a ausência significa.
+  listDirectoryQuiet(path, formatId = 'mysword_bbl') {
+    return invokeMethod('listDirectory', { path, formatId });
+  },
+
   listPeopleDirectory(path) {
     return runLogged('NATIVE', 'listPeopleDirectory', { path }, () =>
       invokeMethod('listPeopleDirectory', { path })

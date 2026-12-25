@@ -32,10 +32,14 @@ import { formatMySwordDictionaryData } from './mysword-dictionary.js';
 export const HARPA_EBAPP_ID = 'harpa-crista';
 export const HARPA_CIFRADA_FILE = 'HARPACRISTA-cifrada.bok.mybible';
 export const HARPA_CIFRADA_FOLDER = '/storage/emulated/0/mysword/books/';
-// Pasta dos áudios dos 640 hinos no cartão do Fabio (caminho que
-// ele passou em 20/12/2026); cada arquivo começa com o número e o
-// nome do hino.
-export const HARPA_AUDIO_FOLDER = '/storage/3F08-9662/gospel/audio/640 hinos Harpa Cristã local';
+// Pasta dos áudios dos 640 hinos: caminho RELATIVO às raízes reais
+// de cada aparelho (o caminho absoluto que o Fabio passou em
+// 20/12/2026 era o cartão do tablet; no celular esse cartão não
+// existe e sondar o caminho dele virava ERROR no log, 25/12/2026).
+// Cada aparelho procura nas próprias raízes; a pasta escolhida
+// neste aparelho fica guardada só nele (fora da sincronização).
+export const HARPA_AUDIO_RELATIVE_FOLDER = 'gospel/audio/640 hinos Harpa Cristã local';
+export const HARPA_AUDIO_FOLDER = HARPA_AUDIO_RELATIVE_FOLDER;
 
 let indiceCache = null;
 let buscaCache = null;
@@ -862,7 +866,7 @@ function saveAudioFolder(path) {
 
 async function tryListDir(path) {
   try {
-    const res = await nativeBridge.listDirectory(path, 'audio');
+    const res = await nativeBridge.listDirectoryQuiet(path, 'audio');
     return {
       path: String((res && res.currentPath) || path),
       directories: (Array.isArray(res && res.directories) ? res.directories : [])
@@ -918,7 +922,6 @@ async function resolveHarpaAudioListing(force = false) {
   if (!force && audioFolderCache) candidates.push(audioFolderCache);
   const saved = readSavedAudioFolder();
   if (saved && !candidates.includes(saved)) candidates.push(saved);
-  if (!candidates.includes(HARPA_AUDIO_FOLDER)) candidates.push(HARPA_AUDIO_FOLDER);
   for (const candidate of candidates) {
     const listing = await tryListDir(candidate);
     if (listing) {
@@ -926,19 +929,29 @@ async function resolveHarpaAudioListing(force = false) {
       return listing;
     }
   }
-  // Caminho exato não casou: anda pelas raízes reais (interno e
-  // cartão, do mesmo getStorageRoots que a Biblioteca usa).
+  // Pasta guardada que não existe neste aparelho (veio de outro
+  // aparelho ou o cartão saiu): esquece sem erro e procura nas
+  // raízes reais daqui.
+  if (saved) {
+    audioFolderCache = '';
+    try { window.localStorage.removeItem(HARPA_AUDIO_FOLDER_KEY); } catch (err) { /* idem */ }
+  }
   let roots = [];
   try {
     const res = await nativeBridge.getStorageRoots();
     roots = (Array.isArray(res && res.roots) ? res.roots : [])
       .map((r) => String((r && r.path) || '')).filter(Boolean);
-  } catch (err) { /* segue com as raízes conhecidas abaixo */ }
-  for (const known of ['/storage/3F08-9662', '/storage/emulated/0']) {
-    if (!roots.includes(known)) roots.push(known);
-  }
-  // Cartão primeiro: é onde a pasta do Fabio mora.
+  } catch (err) { /* segue com a raiz interna conhecida abaixo */ }
+  if (!roots.includes('/storage/emulated/0')) roots.push('/storage/emulated/0');
+  // Cartão primeiro: é onde a pasta do Fabio mora, quando há cartão.
   roots.sort((a, b) => (a.includes('emulated') ? 1 : 0) - (b.includes('emulated') ? 1 : 0));
+  for (const rootPath of roots) {
+    const exact = await tryListDir(`${rootPath.replace(/\/+$/, '')}/${HARPA_AUDIO_RELATIVE_FOLDER}`);
+    if (exact) {
+      saveAudioFolder(exact.path);
+      return exact;
+    }
+  }
   for (const rootPath of roots) {
     const listing = await walkToHarpaAudioFolder(rootPath);
     if (listing) {
@@ -947,6 +960,14 @@ async function resolveHarpaAudioListing(force = false) {
     }
   }
   return null;
+}
+
+/** Pasta escolhida pelo Fabio neste aparelho (botão da tela). */
+export function setHarpaAudioFolder(path) {
+  const clean = String(path || '').trim();
+  if (!clean) return;
+  saveAudioFolder(clean);
+  audioListCache = null;
 }
 
 async function listHarpaAudioFiles(force = false) {
@@ -998,7 +1019,7 @@ export async function findHarpaAudio(numero, titulo, { force = false } = {}) {
     return {
       path: '', name: '', total: 0,
       reason: err && err.reason === 'permissao' ? 'permissao' : 'pasta',
-      folder: audioFolderCache || readSavedAudioFolder() || HARPA_AUDIO_FOLDER
+      folder: audioFolderCache || readSavedAudioFolder() || ''
     };
   }
   const tituloNorm = normalizeAudioName(titulo);
