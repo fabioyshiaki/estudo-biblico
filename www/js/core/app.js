@@ -858,6 +858,23 @@ async function bootstrap() {
     showToast
   });
 
+  // Contexto leve de cada erro (Fabio, 25/12/2026): onde ele estava
+  // quando falhou, sem coletar estatística de todos os serviços.
+  appLogger.setLightContextProvider(() => {
+    const st = store.getState();
+    const bible = store.getActiveBible();
+    const cmt = store.getActiveCommentary();
+    const dict = store.getActiveDictionary();
+    return {
+      telaAtiva: appState.currentWorkspace,
+      modoLeitor: store.getActiveMode(),
+      passagem: formatReference(st.book, st.chapter, st.verse || 1),
+      bibliaAtiva: bible ? getPreferredModuleLabel(bible, '', 'bible') : '',
+      comentarioAtivo: cmt ? getPreferredModuleLabel(cmt, '', 'commentary') : '',
+      dicionarioAtivo: dict ? getPreferredModuleLabel(dict, '', 'dictionary') : ''
+    };
+  });
+
   appLogger.setContextProvider(() => {
     const st = store.getState();
     const bible = store.getActiveBible();

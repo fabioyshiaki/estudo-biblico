@@ -8,6 +8,15 @@ const CURRENT_SESSION_ID = `${Date.now().toString(36)}_${Math.random().toString(
 let memoryLogs = loadFromStorage();
 let globalsInstalled = false;
 let contextProvider = null;
+// Contexto leve do momento do erro (tela, passagem, módulo ativo),
+// registrado por app.js: barato o bastante para rodar a cada erro,
+// ao contrário do contexto completo do relatório (estatísticas de
+// todos os serviços), que só é coletado ao gerar o relatório.
+let lightContextProvider = null;
+// Ouvintes de erro novo (envio automático ao Drive): chamados só
+// quando entra impressão digital nova ou erro conhecido volta em
+// versão nova do aplicativo — nunca a cada repetição.
+const newErrorListeners = new Set();
 // Lote A19: provedores de diagnóstico registrados por quem conhece os
 // serviços (app.js). O logger não importa formats/* (nem estático nem
 // dinâmico), quebrando os ciclos logger <-> serviços.
@@ -162,12 +171,17 @@ function loadFromStorage() {
           if (parsedDetail && parsedDetail.message) entry.message = String(parsedDetail.message);
         } catch (err) { /* detalhe não-JSON: fica como está */ }
       }
-      const key = `${entry.sessionId || ''}|${logDedupeKey(
-        entry.level, entry.scope, entry.message, entry.detail)}`;
+      entry.fingerprint = entry.fingerprint || errorFingerprint(
+        entry.level, entry.scope, entry.message, entry.detail);
+      entry.firstTs = Number(entry.firstTs) || Number(entry.ts) || 0;
+      entry.lastTs = Number(entry.lastTs) || Number(entry.ts) || 0;
+      const key = entry.fingerprint;
       const prev = seen.get(key);
       if (prev) {
         prev.count = (Number(prev.count) || 1) + (Number(entry.count) || 1);
+        prev.firstTs = Math.min(prev.firstTs || entry.firstTs, entry.firstTs);
         prev.ts = Math.max(Number(prev.ts) || 0, Number(entry.ts) || 0);
+        prev.lastTs = prev.ts;
       } else {
         entry.count = Number(entry.count) || 1;
         seen.set(key, entry);
@@ -296,6 +310,73 @@ function logDedupeKey(level, scope, message, detailText) {
   return `${level}|${scope}|${message}|${detailCore}`;
 }
 
+// Impressão digital estável do erro (Fabio, 25/12/2026): o mesmo
+// defeito em sessões, aparelhos e versões diferentes tem a mesma
+// impressão, para agrupar, deduplicar entre sessões e o envio ao
+// Drive só disparar em erro novo ou mudança. Números, caminhos,
+// URLs e ids variáveis saem da mensagem antes de resumir; do stack
+// entra só o primeiro quadro (arquivo:linha), que aponta o lugar.
+export function normalizeErrorMessage(message) {
+  return String(message || '')
+    .replace(/https?:\/\/[^\s"']+/gi, '[url]')
+    .replace(/\/[\w.\-\/]+/g, '[caminho]')
+    .replace(/\b[0-9a-f]{16,}\b/gi, '[id]')
+    .replace(/\d+(?:[.,]\d+)?/g, '#')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase()
+    .slice(0, 300);
+}
+
+function firstStackFrame(detailText) {
+  const line = String(detailText || '').split('\n')
+    .find((l) => /^\s*at\s/.test(l));
+  if (!line) return '';
+  const m = line.match(/([\w.\-]+\.js)(?::(\d+))?/);
+  return m ? `${m[1]}${m[2] ? `:${m[2]}` : ''}` : '';
+}
+
+export function errorFingerprint(level, scope, message, detailText) {
+  const text = `${level}|${String(scope || '').toUpperCase()}|`
+    + `${normalizeErrorMessage(message)}|${firstStackFrame(detailText)}`;
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0;
+  }
+  return `e${h1.toString(16)}${h2.toString(16)}`;
+}
+
+function captureLightContext() {
+  const ctx = {};
+  try {
+    if (typeof navigator !== 'undefined') ctx.rede = navigator.onLine ? 'online' : 'offline';
+    if (typeof document !== 'undefined') {
+      ctx.visibilidade = document.hidden ? 'segundo plano' : 'primeiro plano';
+      ctx.modo = document.documentElement.classList.contains('gb-phone')
+        ? 'celular' : 'tablet';
+    }
+    if (typeof window !== 'undefined') {
+      ctx.tela = `${window.innerWidth}x${window.innerHeight}`;
+    }
+  } catch (err) { /* contexto é bônus, nunca quebra o registro */ }
+  if (lightContextProvider) {
+    try {
+      const extra = lightContextProvider();
+      if (extra && typeof extra === 'object') {
+        for (const [k, v] of Object.entries(extra)) {
+          if (v === undefined || v === null || v === '') continue;
+          ctx[k] = SECRET_KEY.test(k) ? '[oculto]'
+            : truncate(redactSecrets(String(v)), 200);
+        }
+      }
+    } catch (err) { /* idem */ }
+  }
+  return ctx;
+}
+
 function readableMessage(message, detail) {
   const msg = String(message || '').trim();
   if (msg && msg !== '[object Object]') return msg;
@@ -309,34 +390,87 @@ function readableMessage(message, detail) {
 function pushEntry(level, scope, message, detail = '') {
   const cleanMessage = readableMessage(message, detail);
   if (isKnownThirdPartyNoise(cleanMessage)) return null;
-  const entry = {
-    id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    ts: Date.now(),
-    level: level === 'error' || level === 'warn' ? level : 'info',
-    scope: String(scope || 'APP').toUpperCase(),
-    version: getCurrentVersionTag(),
-    sessionId: CURRENT_SESSION_ID,
-    message: truncate(redactSecrets(cleanMessage), 500),
-    detail: serializeValue(detail),
-    count: 1
-  };
-  const key = logDedupeKey(entry.level, entry.scope, entry.message, entry.detail);
+  const cleanLevel = level === 'error' || level === 'warn' ? level : 'info';
+  const cleanScope = String(scope || 'APP').toUpperCase();
+  const cleanMsg = truncate(redactSecrets(cleanMessage), 500);
+  const detailText = serializeValue(detail);
+  const fingerprint = errorFingerprint(cleanLevel, cleanScope, cleanMsg, detailText);
+  const version = getCurrentVersionTag();
+  const now = Date.now();
+
+  // Dedupe entre sessões (antes era só na mesma sessão): o mesmo
+  // defeito voltando amanhã soma na contagem e atualiza a última
+  // vez, sem criar linha nova nem disparar envio de novo — salvo se
+  // voltar em versão nova do aplicativo, que é mudança de verdade
+  // (correção não pegou ou regressão) e avisa os ouvintes.
   const existing = memoryLogs.find((item) => item
-    && item.sessionId === CURRENT_SESSION_ID
-    && logDedupeKey(item.level, item.scope, item.message, item.detail) === key);
+    && (item.fingerprint === fingerprint
+      || (!item.fingerprint
+        && errorFingerprint(item.level, item.scope, item.message, item.detail) === fingerprint)));
   if (existing) {
+    const versionChanged = Boolean(version && existing.version !== version);
+    existing.fingerprint = fingerprint;
     existing.count = (Number(existing.count) || 1) + 1;
-    existing.ts = entry.ts;
+    existing.firstTs = Number(existing.firstTs) || Number(existing.ts) || now;
+    existing.ts = now;
+    existing.lastTs = now;
+    if (existing.sessionId !== CURRENT_SESSION_ID) {
+      existing.sessions = (Number(existing.sessions) || 1) + 1;
+      existing.sessionId = CURRENT_SESSION_ID;
+    }
+    if (versionChanged) {
+      existing.versionsSeen = Array.from(new Set([
+        ...(Array.isArray(existing.versionsSeen) ? existing.versionsSeen : []),
+        existing.version, version
+      ].filter(Boolean))).slice(-8);
+      existing.version = version;
+      existing.context = captureLightContext();
+    }
     saveToStorage();
+    if (cleanLevel === 'error' && versionChanged) notifyNewError(existing);
     return existing;
   }
 
+  const entry = {
+    id: `${now}_${Math.random().toString(36).slice(2, 7)}`,
+    ts: now,
+    firstTs: now,
+    lastTs: now,
+    level: cleanLevel,
+    scope: cleanScope,
+    version,
+    versionsSeen: version ? [version] : [],
+    sessionId: CURRENT_SESSION_ID,
+    sessions: 1,
+    fingerprint,
+    message: cleanMsg,
+    detail: detailText,
+    context: cleanLevel === 'info' ? undefined : captureLightContext(),
+    count: 1
+  };
   memoryLogs.push(entry);
-  if (memoryLogs.length > MAX_LOGS) {
-    memoryLogs = memoryLogs.slice(-MAX_LOGS);
-  }
+  trimLogs();
   saveToStorage();
+  if (cleanLevel === 'error') notifyNewError(entry);
   return entry;
+}
+
+// Teto sem inundar nem perder erro: aviso/info repetido não empurra
+// erro para fora. Estourando o teto, sai primeiro o info mais
+// antigo, depois o aviso mais antigo; erro só sai se só houver erro.
+function trimLogs() {
+  while (memoryLogs.length > MAX_LOGS) {
+    let idx = memoryLogs.findIndex((i) => i && i.level === 'info');
+    if (idx < 0) idx = memoryLogs.findIndex((i) => i && i.level === 'warn');
+    if (idx < 0) idx = 0;
+    memoryLogs.splice(idx, 1);
+  }
+}
+
+function notifyNewError(entry) {
+  for (const fn of newErrorListeners) {
+    try { fn(entry); } catch (err) { /* ouvinte nunca quebra o registro */ }
+  }
 }
 
 async function runLiveHealthChecks() {
@@ -473,6 +607,27 @@ export const appLogger = {
 
   setContextProvider(fn) {
     contextProvider = typeof fn === 'function' ? fn : null;
+  },
+
+  setLightContextProvider(fn) {
+    lightContextProvider = typeof fn === 'function' ? fn : null;
+  },
+
+  // Avisa quando entra erro com impressão digital nova, ou erro
+  // conhecido volta em versão nova do aplicativo. Repetição do
+  // mesmo erro na mesma versão não avisa (não inundar).
+  onNewError(fn) {
+    if (typeof fn === 'function') newErrorListeners.add(fn);
+    return () => newErrorListeners.delete(fn);
+  },
+
+  // Erros e avisos agrupados por impressão digital, mais recentes
+  // primeiro, para o documento de erros enviado ao Drive.
+  getGroupedProblems() {
+    return memoryLogs
+      .filter((i) => i && (i.level === 'error' || i.level === 'warn'))
+      .slice()
+      .sort((a, b) => (Number(b.lastTs || b.ts) || 0) - (Number(a.lastTs || a.ts) || 0));
   },
 
   getBuildInfo() {
@@ -650,6 +805,14 @@ export const appLogger = {
       const verTag = formatEntryVersionLabel(item.version);
       const repeated = Number(item.count) > 1 ? ` (repetiu ${item.count}×)` : '';
       lines.push(`[${formatTime(item.ts)}] [${verTag}] [${item.level.toUpperCase()}] [${item.scope}] ${item.message}${repeated}`);
+      if (item.firstTs && item.lastTs && item.lastTs > item.firstTs) {
+        lines.push(`Primeira vez: ${formatTime(item.firstTs)} · última: ${formatTime(item.lastTs)}`
+          + `${Number(item.sessions) > 1 ? ` · em ${item.sessions} aberturas` : ''}`);
+      }
+      if (item.context && Object.keys(item.context).length) {
+        lines.push(`Contexto: ${Object.entries(item.context)
+          .map(([k, v]) => `${k}=${v}`).join(' · ')}`);
+      }
       if (item.detail) {
         lines.push(item.detail);
       }
@@ -677,6 +840,19 @@ export const appLogger = {
       };
       pushEntry('error', 'WINDOW', msg, detail);
     });
+
+    // Recurso que não carrega (imagem, script, folha de estilo) não
+    // passa pelo evento de erro comum: só na fase de captura, com o
+    // alvo. Sem a parte depois do ? (pode levar chave).
+    window.addEventListener('error', (ev) => {
+      const t = ev && ev.target;
+      if (!t || t === window || !t.tagName) return;
+      const src = String(t.src || t.href || '').split('?')[0];
+      if (!src) return;
+      pushEntry('error', 'RECURSO',
+        `${String(t.tagName).toLowerCase()} não carregou: ${src.split('/').pop()}`,
+        { recurso: redactSecrets(src) });
+    }, true);
 
     window.addEventListener('unhandledrejection', (ev) => {
       const reason = ev ? ev.reason : 'Promessa rejeitada sem motivo';
