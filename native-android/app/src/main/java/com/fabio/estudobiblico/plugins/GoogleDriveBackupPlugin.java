@@ -1314,6 +1314,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
     private void emitUploadProgress(String fileName, long doneBytes, long totalBytes) {
         JSObject ev = new JSObject();
         ev.put("fileName", fileName);
+        ev.put("uploading", true);
         ev.put("doneBytes", doneBytes);
         ev.put("totalBytes", totalBytes);
         ev.put("percent", totalBytes > 0

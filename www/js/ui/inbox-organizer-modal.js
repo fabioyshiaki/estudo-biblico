@@ -23,6 +23,7 @@ import {
 } from '../ai/inbox-ai-classifier.js';
 import { renderUiIcon } from './ui-icons.js';
 import { userErrorMessage } from '../core/user-facing-error.js';
+import { recordModulesFromDownload } from '../formats/drive-module-updates.js';
 
 const AUTO_SCAN_MIN_INTERVAL_MS = 2500;
 const CONFIRM_ARM_TIMEOUT_MS = 6000;
@@ -399,6 +400,11 @@ function notifyPostActionHooks(res, {
   onMaculaUpdated = null
 } = {}) {
   if (!res || typeof res !== 'object') return;
+  // Módulo registrado vindo de EstudoBiblico/Download entra na fila
+  // de envio ao Drive (Fabio, 25/12/2026): sobe sozinho para
+  // Módulos criados se lá não tiver ou estiver mais velho, para o
+  // outro aparelho baixar. O que baixou do Drive não sobe de volta.
+  try { recordModulesFromDownload(res.moved); } catch (err) { /* fila é retomada */ }
   if (res.sourcesUpdated) {
     if (typeof onSourcesUpdated === 'function') {
       try { onSourcesUpdated(res); } catch (err) { /* noop */ }
@@ -733,7 +739,9 @@ export function openDownloadInboxModal({
     let totalMoved = 0;
     let totalDeleted = 0;
     let totalFailed = 0;
-    let mergedHooks = { sourcesUpdated: false, peopleUpdated: false, maculaUpdated: false };
+    let mergedHooks = {
+      sourcesUpdated: false, peopleUpdated: false, maculaUpdated: false, moved: []
+    };
 
     if (nativeBridge.isWorkspaceBatchSupported()) {
       const totalChunks = Math.ceil(actions.length / NATIVE_BATCH_CHUNK_SIZE);
@@ -757,6 +765,7 @@ export function openDownloadInboxModal({
           }
           if (res.peopleUpdated) mergedHooks.peopleUpdated = true;
           if (res.maculaUpdated) mergedHooks.maculaUpdated = true;
+          if (Array.isArray(res.moved)) mergedHooks.moved.push(...res.moved);
         }
       }
     } else {
@@ -772,6 +781,7 @@ export function openDownloadInboxModal({
           if (act.action === 'move' && act.destinationKey) {
             const r = await nativeBridge.moveDownloadInboxItem(act.path, act.destinationKey);
             totalMoved++;
+            if (r && r.name && r.toPath) mergedHooks.moved.push(r);
             if (r && r.sourcesUpdated) mergedHooks.sourcesUpdated = true;
             if (r && r.peopleUpdated) mergedHooks.peopleUpdated = true;
             if (r && r.maculaUpdated) mergedHooks.maculaUpdated = true;

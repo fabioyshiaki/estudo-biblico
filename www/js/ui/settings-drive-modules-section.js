@@ -76,7 +76,7 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
         // Conectou (aqui ou em Dados & Offline → Backup): erro antigo
         // de conexão não continua na tela como se ainda valesse.
         if (driveStatus && driveStatus.connected && driveStatus.canReadDriveModules
-            && !authExpired()) {
+            && driveStatus.canWriteDriveModules && !authExpired()) {
           connectError = '';
         }
         if (changed && isModalOpen() && isTabActive('sources') && !busy) rerender();
@@ -96,13 +96,17 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
     if (!driveStatus.supported) return 'só no Android';
     if (!driveStatus.connected || authExpired()) return 'Drive não conectado';
     if (!driveStatus.canReadDriveModules) return 'falta autorizar a leitura';
+    if (!driveStatus.canWriteDriveModules) return 'falta autorizar o envio';
     const lastRaw = result || lastDriveModuleCheck();
     const last = (lastRaw
       && (lastRaw.status === 'not-connected' || lastRaw.status === 'needs-reconnect'))
       ? null : lastRaw;
     if (last && last.at) {
-      const pending = Number(last.pendingCount) || 0;
+      const pending = (Number(last.pendingCount) || 0)
+        + (Number(last.uploadPendingCount) || 0);
       const downloaded = Number(last.downloadedCount) || 0;
+      const uploaded = Number(last.uploadedCount) || 0;
+      if (uploaded) return `${uploaded} enviado(s) · ${formatDateBr(last.at)}`;
       if (downloaded) return `${downloaded} baixado(s) · ${formatDateBr(last.at)}`;
       if (pending) return `${pending} aguardando · ${formatDateBr(last.at)}`;
       return `atualizado · ${formatDateBr(last.at)}`;
@@ -128,14 +132,22 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
         </details>`;
     }
     const downloaded = Array.isArray(report.downloaded) ? report.downloaded : [];
+    const uploaded = Array.isArray(report.uploaded) ? report.uploaded : [];
+    const uploadPending = Array.isArray(report.uploadPending)
+      ? report.uploadPending : [];
     const pending = Array.isArray(report.pending) ? report.pending : [];
     const groups = Array.isArray(report.failedGroups) ? report.failedGroups : [];
+    const uploadGroups = Array.isArray(report.uploadFailedGroups)
+      ? report.uploadFailedGroups : [];
     const failedCount = groups.reduce(
-      (sum, g) => sum + (Array.isArray(g.names) ? g.names.length : 0), 0);
+      (sum, g) => sum + (Array.isArray(g.names) ? g.names.length : 0), 0)
+      + uploadGroups.reduce(
+        (sum, g) => sum + (Array.isArray(g.names) ? g.names.length : 0), 0);
     const nameList = (names) => names
       .map((n) => `<div style="word-break:break-word;">${escapeHtml(n)}</div>`)
       .join('');
-    const hasDetail = downloaded.length || pending.length || failedCount
+    const hasDetail = downloaded.length || uploaded.length
+      || uploadPending.length || pending.length || failedCount
       || report.diagnostic;
     return `
       <div>${escapeHtml(last.message)}</div>
@@ -143,10 +155,15 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
       <details style="margin-top:6px;">
         <summary style="cursor:pointer;font-weight:600;">Ver detalhes</summary>
         <div style="margin-top:6px;">
-          ${downloaded.length ? `<div><strong>Baixados (${downloaded.length}):</strong></div>${nameList(downloaded)}` : ''}
+          ${uploaded.length ? `<div><strong>Enviados ao Drive (${uploaded.length}):</strong></div>${nameList(uploaded)}` : ''}
+          ${downloaded.length ? `<div style="margin-top:6px;"><strong>Baixados (${downloaded.length}):</strong></div>${nameList(downloaded)}` : ''}
+          ${uploadPending.length ? `<div style="margin-top:6px;"><strong>Aguardando envio (${uploadPending.length})${report.networkLost ? ' — rede caiu, retoma sozinho' : ''}:</strong></div>${nameList(uploadPending)}` : ''}
           ${pending.length ? `<div style="margin-top:6px;"><strong>Pendentes (${pending.length})${report.networkLost ? ' — rede caiu, retoma sozinho' : ''}:</strong></div>${nameList(pending)}` : ''}
           ${groups.map((g) => `
             <div style="margin-top:6px;"><strong>Não baixaram (${(g.names || []).length}):</strong> ${escapeHtml(g.reason || '')}</div>
+            ${nameList(g.names || [])}`).join('')}
+          ${uploadGroups.map((g) => `
+            <div style="margin-top:6px;"><strong>Não subiram (${(g.names || []).length}):</strong> ${escapeHtml(g.reason || '')}</div>
             ${nameList(g.names || [])}`).join('')}
           ${report.diagnostic ? `<div style="margin-top:6px;">${escapeHtml(report.diagnostic)}</div>` : ''}
         </div>
@@ -156,6 +173,7 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
   function bodyHtml() {
     const connected = Boolean(driveStatus && driveStatus.connected) && !authExpired();
     const canRead = connected && Boolean(driveStatus.canReadDriveModules);
+    const canWrite = connected && Boolean(driveStatus.canWriteDriveModules);
     const lastRaw = result || lastDriveModuleCheck();
     // Última verificação de quando ainda não estava conectado não
     // continua mandando conectar depois que a conexão existe.
@@ -171,8 +189,12 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
         versão do nome do arquivo (ex.: <code>_v1.1</code>) com a instalada — módulo próprio sem versão no nome é
         comparado pela presença e pelo tamanho — e baixa só o novo ou atualizado, direto para
         <strong>EstudoBiblico/Download</strong>, onde o aplicativo registra o módulo na área dele. O que já está
-        instalado igual não baixa de novo e nada é apagado do Drive. Registrada a versão nova, as antigas do
+        instalado igual não baixa de novo. Registrada a versão nova, as antigas do
         mesmo módulo são apagadas do aparelho — fica só a mais nova; se a nova falhar, a antiga continua.
+        Módulo que você adicionar em <strong>EstudoBiblico/Download</strong> sobe sozinho para a subpasta certa
+        daqui, se lá não tiver ou estiver mais velho — colocou pelo celular, o tablet baixa; colocou pelo
+        tablet, o celular baixa. Atualização conferida tira o antigo do mesmo módulo desta pasta (lixeira do
+        Drive); nada fora dela é apagado.
         A verificação roda sozinha a cada abertura e de tempos em tempos com o aplicativo aberto.
       </p>
       ${!driveStatus ? `
@@ -181,19 +203,28 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
         <p class="row-sub" style="margin:0 0 8px;">A busca de módulos no Google Drive funciona no aplicativo Android instalado e atualizado.</p>
       ` : !connected ? `
         <div class="browser-path" style="margin:0 0 9px;border-color:#b45309;color:#b45309;font-weight:600;">
-          <div>Conecte o Google Drive e autorize a leitura (somente leitura) para o aplicativo procurar módulos na pasta Módulos criados.</div>
+          <div>Conecte o Google Drive e autorize a leitura e o envio para o aplicativo procurar e enviar módulos na pasta Módulos criados.</div>
           <div class="browser-actions" style="margin:8px 0 0;">
             <button type="button" class="primary-btn" id="cfg-drive-modules-connect" ${busy ? 'disabled' : ''}>
-              Conectar Google Drive e autorizar leitura
+              Conectar Google Drive e autorizar leitura e envio
             </button>
           </div>
         </div>
       ` : !canRead ? `
         <div class="browser-path" style="margin:0 0 9px;border-color:#b45309;color:#b45309;font-weight:600;">
-          <div>Falta autorizar a leitura do Drive: a pasta Módulos criados foi criada fora do aplicativo e a permissão antiga do backup não a enxerga. Reconecte uma vez e autorize a leitura (somente leitura); o backup continua como está. O mesmo botão está em Dados &amp; Offline → Backup.</div>
+          <div>Falta autorizar a leitura do Drive: a pasta Módulos criados foi criada fora do aplicativo e a permissão antiga do backup não a enxerga. Reconecte uma vez e autorize a leitura e o envio; o backup continua como está. O mesmo botão está em Dados &amp; Offline → Backup.</div>
           <div class="browser-actions" style="margin:8px 0 0;">
             <button type="button" class="primary-btn" id="cfg-drive-modules-connect" ${busy ? 'disabled' : ''}>
-              Reconectar e autorizar leitura do Drive
+              Reconectar e autorizar leitura e envio do Drive
+            </button>
+          </div>
+        </div>
+      ` : !canWrite ? `
+        <div class="browser-path" style="margin:0 0 9px;border-color:#b45309;color:#b45309;font-weight:600;">
+          <div>Falta autorizar o envio ao Drive: a leitura já funciona, mas subir módulo de EstudoBiblico/Download para Módulos criados (e tirar o antigo de lá) pede a permissão de escrita. Reconecte uma vez e autorize; o que estiver aguardando sobe sozinho depois.</div>
+          <div class="browser-actions" style="margin:8px 0 0;">
+            <button type="button" class="primary-btn" id="cfg-drive-modules-connect" ${busy ? 'disabled' : ''}>
+              Reconectar e autorizar leitura e envio do Drive
             </button>
           </div>
         </div>
@@ -254,15 +285,18 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
         await connectGoogleDrive({});
         try { window.localStorage.removeItem(DRIVE_AUTH_EXPIRED_KEY); } catch (err) { /* sem armazenamento */ }
         driveStatus = await getGoogleDriveStatus();
-        const ok = Boolean(driveStatus && driveStatus.connected && driveStatus.canReadDriveModules);
+        const ok = Boolean(driveStatus && driveStatus.connected
+          && driveStatus.canReadDriveModules && driveStatus.canWriteDriveModules);
         result = {
           at: Date.now(),
           status: ok ? 'authorized' : 'needs-reconnect',
           message: ok
-            ? 'Leitura do Drive autorizada. Toque em Procurar atualização de módulos.'
-            : 'O Google Drive conectou, mas a leitura não foi autorizada. Toque em Reconectar e autorizar leitura do Drive e aceite a leitura na tela do Google.',
+            ? 'Leitura e envio do Drive autorizados. Toque em Procurar atualização de módulos.'
+            : 'O Google Drive conectou, mas a leitura e o envio não foram autorizados. Toque em Reconectar e autorizar leitura e envio do Drive e aceite na tela do Google.',
           pendingCount: 0,
-          downloadedCount: 0
+          downloadedCount: 0,
+          uploadedCount: 0,
+          uploadPendingCount: 0
         };
         eventBus.emit(EVENTS.TOAST, result.message);
       } catch (err) {
@@ -293,9 +327,10 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
           download: true,
           onProgress: (ev) => {
             const pct = Number(ev && ev.percent) || 0;
+            const verb = ev && ev.uploading ? 'Enviando' : 'Baixando';
             busyLabel = ev && ev.starting
-              ? `Baixando ${ev.fileName}...`
-              : `Baixando ${ev.fileName}... ${pct}%`;
+              ? `${verb} ${ev.fileName}...`
+              : `${verb} ${ev.fileName}... ${pct}%`;
             const labelEl = modal.body.querySelector('[data-drive-modules-label]');
             if (labelEl) labelEl.textContent = busyLabel;
             const summaryEl = modal.body.querySelector('[data-src-summary="modulos-drive"]');
@@ -308,6 +343,8 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
           message: res.message,
           pendingCount: (res.pending || res.updates || []).length,
           downloadedCount: (res.downloaded || []).length,
+          uploadedCount: (res.uploaded || []).length,
+          uploadPendingCount: (res.uploadPending || []).length,
           report: res.report || null
         };
         eventBus.emit(EVENTS.TOAST, res.message);

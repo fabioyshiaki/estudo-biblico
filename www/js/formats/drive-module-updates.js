@@ -15,12 +15,24 @@
  * escopo antigo do backup (drive.file, só arquivos criados pelo app)
  * não a enxerga. A conexão passou a pedir também drive.readonly
  * (somente leitura); quem já tinha conectado precisa reconectar uma
- * vez e autorizar a leitura. Nada é apagado do Drive. No aparelho,
- * registrada a versão nova, as antigas do mesmo módulo são apagadas
- * e fica só a mais nova (Fabio, 21/12/2026; limpeza nativa em
- * ModuleVersionCleanup, só módulo registrado dentro de
- * EstudoBiblico/Modulos, identidade conferida; se a nova falhar no
- * download ou no registro, a antiga fica).
+ * vez e autorizar a leitura. No aparelho, registrada a versão nova,
+ * as antigas do mesmo módulo são apagadas e fica só a mais nova
+ * (Fabio, 21/12/2026; limpeza nativa em ModuleVersionCleanup, só
+ * módulo registrado dentro de EstudoBiblico/Modulos, identidade
+ * conferida; se a nova falhar no download ou no registro, a antiga
+ * fica).
+ *
+ * Envio (Fabio, 25/12/2026): módulo que ele adicionar em
+ * EstudoBiblico/Download e o organizador registrar entra na fila de
+ * envio; a verificação compara com a subpasta certa de Módulos
+ * criados pelos mesmos critérios (§4.69/§4.70) e, ausente ou mais
+ * novo que o de lá, sobe sozinho — colocou pelo celular, o tablet
+ * baixa; colocou pelo tablet, o celular baixa. Só entra na fila o
+ * que veio de EstudoBiblico/Download nesta passagem: o acervo já
+ * instalado não é enviado em massa. Atualização conferida tira o
+ * antigo do mesmo módulo de Módulos criados (lixeira do Drive);
+ * nada fora dessa pasta é apagado. Enviar exige o escopo de escrita
+ * do Drive: quem autorizou só leitura reconecta uma vez.
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -40,6 +52,25 @@ const PENDING_KEY = 'go_bible_drive_modules_pending_v1';
 // 25/12/2026): sem este registro, se o organizador preservar a data
 // antiga do arquivo, a procura baixaria o mesmo arquivo em laço.
 const DATE_DOWNLOADED_KEY = 'go_bible_drive_modules_date_downloaded_v1';
+// Fila de envio (Fabio, 25/12/2026): módulos que o organizador
+// registrou vindos de EstudoBiblico/Download e ainda não foram
+// conferidos/enviados para Módulos criados. Sobrevive a fechar o
+// aplicativo e a queda de rede; sai da fila quando o Drive já tem
+// igual/mais novo ou quando o envio confere.
+const UPLOAD_QUEUE_KEY = 'go_bible_drive_modules_upload_queue_v1';
+// Destino do organizador -> subpasta de Módulos criados no Drive.
+const UPLOAD_CATEGORY_BY_DESTINATION = {
+  modulesBibles: 'Bíblia',
+  modulesCommentaries: 'Comentários',
+  modulesDictionaries: 'Dicionários',
+  modulesApplications: 'Go Bible'
+};
+const UPLOAD_CATEGORY_BY_EXTENSION = {
+  '.bbl.mybible': 'Bíblia',
+  '.cmt.mybible': 'Comentários',
+  '.dct.mybible': 'Dicionários',
+  '.ebapp': 'Go Bible'
+};
 
 // Extensões de módulo aceitas na pasta (as mesmas que o organizador de
 // EstudoBiblico/Download reconhece para Bíblia/Comentários/Dicionário).
@@ -187,6 +218,10 @@ function sameDriveModule(remote, other) {
   if (other.titleTokens && !variantCompatible(remote.tokens, other.titleTokens)) {
     return false;
   }
+  // Nome de arquivo idêntico é o mesmo módulo mesmo com núcleo
+  // curto ("NT_v1.bbl.mybible"): sem isto, o igual subiria/baixaria
+  // de novo em laço por não casar na identidade.
+  if (remote.fileName && remote.fileName === other.fileName) return true;
   if (remote.base.length >= 3 && remote.base === other.base) return true;
   if (remote.base.length >= 4
       && (remote.base === other.titleCore || remote.base === other.abbrCore)) {
@@ -251,40 +286,46 @@ export function compareModuleVersions(a, b) {
  * baixado por data (dateDownloaded: { chave: modifiedTime }) não
  * baixa de novo — sem laço. Edição diferente nunca funde (§4.69).
  */
+/** Nome + identidade interna (título/abreviação/versão de dentro). */
+function parseInstalledModule(item) {
+  const name = typeof item === 'string'
+    ? item
+    : String((item && (item.fileName || item.name
+      || String(item.path || '').split(/[\\/]/).pop())) || '');
+  const parsed = parseModuleFileName(name);
+  if (!parsed) return null;
+  parsed.fileSize = typeof item === 'string'
+    ? 0 : Number(item && (item.fileSize ?? item.sizeBytes)) || 0;
+  parsed.titleCore = typeof item === 'string'
+    ? '' : internalCoreOf(item && (item.originalTitle || item.title));
+  parsed.abbrCore = typeof item === 'string'
+    ? '' : internalCoreOf(item && (item.originalAbbr || item.abbr));
+  parsed.titleTokens = typeof item === 'string'
+    ? [] : identityTokens(item && (item.originalTitle || item.title));
+  parsed.lastModified = typeof item === 'string'
+    ? 0 : Number(item && item.lastModified) || 0;
+  // Versão marcada dentro do módulo manda como a do nome: vale a
+  // maior das duas (nome, título interno, abreviação interna).
+  if (typeof item !== 'string') {
+    const internal = [item && (item.originalTitle || item.title),
+      item && (item.originalAbbr || item.abbr)]
+      .map(internalVersionOf)
+      .filter(Boolean)
+      .sort(compareModuleVersions)
+      .pop() || null;
+    if (compareModuleVersions(internal, parsed.version) > 0) {
+      parsed.version = internal;
+      parsed.versionLabel = `v${internal.join('.')}`;
+    }
+  }
+  return parsed;
+}
+
 export function planDriveModuleUpdates(installed, remoteFiles, dateDownloaded = {}) {
   const installedParsed = [];
   for (const item of installed || []) {
-    const name = typeof item === 'string'
-      ? item
-      : String((item && (item.fileName || item.name
-        || String(item.path || '').split(/[\\/]/).pop())) || '');
-    const parsed = parseModuleFileName(name);
-    if (!parsed) continue;
-    parsed.fileSize = typeof item === 'string'
-      ? 0 : Number(item && (item.fileSize ?? item.sizeBytes)) || 0;
-    parsed.titleCore = typeof item === 'string'
-      ? '' : internalCoreOf(item && (item.originalTitle || item.title));
-    parsed.abbrCore = typeof item === 'string'
-      ? '' : internalCoreOf(item && (item.originalAbbr || item.abbr));
-    parsed.titleTokens = typeof item === 'string'
-      ? [] : identityTokens(item && (item.originalTitle || item.title));
-    parsed.lastModified = typeof item === 'string'
-      ? 0 : Number(item && item.lastModified) || 0;
-    // Versão marcada dentro do módulo manda como a do nome: vale a
-    // maior das duas (nome, título interno, abreviação interna).
-    if (typeof item !== 'string') {
-      const internal = [item && (item.originalTitle || item.title),
-        item && (item.originalAbbr || item.abbr)]
-        .map(internalVersionOf)
-        .filter(Boolean)
-        .sort(compareModuleVersions)
-        .pop() || null;
-      if (compareModuleVersions(internal, parsed.version) > 0) {
-        parsed.version = internal;
-        parsed.versionLabel = `v${internal.join('.')}`;
-      }
-    }
-    installedParsed.push(parsed);
+    const parsed = parseInstalledModule(item);
+    if (parsed) installedParsed.push(parsed);
   }
 
   // No Drive pode haver mais de uma versão do mesmo módulo (inclusive
@@ -386,6 +427,118 @@ export function planDriveModuleUpdates(installed, remoteFiles, dateDownloaded = 
   return { updates, upToDate };
 }
 
+/**
+ * Decide, para cada módulo da fila de envio (veio de
+ * EstudoBiblico/Download e foi registrado), se sobe para Módulos
+ * criados ou se o Drive já tem igual/mais novo. Puro, testável.
+ * candidates: [{ name/fileName, path, category, sizeBytes,
+ * lastModified, title, abbr }]. remoteFiles como no plano de
+ * download. Mesma ordem de critérios (§4.70), espelhada:
+ * 1) versão manda — local maior sobe e tira o antigo; Drive maior
+ *    nunca é rebaixado pelo envio. Sem versão local sobre Drive
+ *    versionado não sobe (versão existente manda sobre data).
+ * 2) Versão igual ou nenhuma dos dois lados: mesmo tamanho é o
+ *    mesmo arquivo (inclusive o que acabou de baixar do Drive e
+ *    passou pelo organizador — nunca sobe de volta em laço);
+ *    tamanho diferente e arquivo local mais novo que o envio no
+ *    Drive é atualização e sobe; local mais velho não sobrescreve.
+ * Edição diferente nunca funde (§4.69) e .ebapp aposentado não sobe.
+ */
+export function planDriveModuleUploads(candidates, remoteFiles) {
+  const remoteParsed = [];
+  for (const file of remoteFiles || []) {
+    const parsed = parseModuleFileName(file && file.name);
+    if (parsed) remoteParsed.push({ file, parsed });
+  }
+
+  // Mesmo módulo duas vezes na fila: vale a maior versão; empatando,
+  // o arquivo local mais novo.
+  const candidateGroups = [];
+  for (const item of candidates || []) {
+    const parsed = parseInstalledModule(item);
+    if (!parsed) continue;
+    const group = candidateGroups.find((g) => sameDriveModule(parsed, g.parsed)
+      && variantCompatible(parsed.tokens, g.parsed.tokens));
+    if (!group) {
+      candidateGroups.push({ item, parsed });
+    } else {
+      const cmp = compareModuleVersions(parsed.version, group.parsed.version);
+      if (cmp > 0 || (cmp === 0 && parsed.lastModified > group.parsed.lastModified)) {
+        group.item = item;
+        group.parsed = parsed;
+      }
+    }
+  }
+
+  const uploads = [];
+  const skipped = [];
+  for (const { item, parsed } of candidateGroups) {
+    const category = String((item && item.category) || '')
+      || UPLOAD_CATEGORY_BY_EXTENSION[parsed.extension] || '';
+    const entry = {
+      name: parsed.fileName,
+      path: String((item && item.path) || ''),
+      category,
+      sizeBytes: parsed.fileSize,
+      localVersionLabel: parsed.versionLabel
+    };
+    if (isRetiredEbAppFileName(parsed.fileName)) {
+      skipped.push({ ...entry, reason: 'aposentado' });
+      continue;
+    }
+    if (!category || !parsed.fileSize) {
+      skipped.push({ ...entry, reason: 'sem-pasta-ou-tamanho' });
+      continue;
+    }
+    const remotes = remoteParsed.filter(
+      (r) => sameDriveModule(r.parsed, parsed));
+    if (!remotes.length) {
+      uploads.push({ ...entry, kind: 'novo', criterion: 'novo', replaceIds: [] });
+      continue;
+    }
+    let remoteBest = remotes[0];
+    for (const r of remotes) {
+      const cmp = compareModuleVersions(r.parsed.version, remoteBest.parsed.version);
+      if (cmp > 0 || (cmp === 0
+          && driveDateMs(r.file) > driveDateMs(remoteBest.file))) {
+        remoteBest = r;
+      }
+    }
+    const versionCmp = compareModuleVersions(
+      parsed.version, remoteBest.parsed.version);
+    const remoteSize = Number(remoteBest.file.sizeBytes) || 0;
+    const sameSizeRemote = remoteSize > 0 && remotes.some(
+      (r) => compareModuleVersions(r.parsed.version, remoteBest.parsed.version) === 0
+        && (Number(r.file.sizeBytes) || 0) === parsed.fileSize);
+    const localNewer = parsed.lastModified > 0
+      && driveDateMs(remoteBest.file) > 0
+      && parsed.lastModified > driveDateMs(remoteBest.file);
+    const replaceIds = remotes.map((r) => String(r.file.id || '')).filter(Boolean);
+    if (versionCmp > 0) {
+      uploads.push({
+        ...entry, kind: 'atualizacao', criterion: 'versao', replaceIds
+      });
+    } else if (versionCmp < 0) {
+      skipped.push({
+        ...entry,
+        reason: parsed.version ? 'drive-mais-novo' : 'sem-versao-sobre-versionado'
+      });
+    } else if (sameSizeRemote) {
+      skipped.push({ ...entry, reason: 'ja-esta' });
+    } else if (localNewer) {
+      uploads.push({
+        ...entry, kind: 'atualizacao', criterion: 'data', replaceIds
+      });
+    } else {
+      skipped.push({ ...entry, reason: 'drive-mais-novo' });
+    }
+  }
+  const byName = (a, b) => a.name.localeCompare(b.name, 'pt-BR');
+  uploads.sort(byName);
+  skipped.sort(byName);
+  return { uploads, skipped };
+}
+
 export function isAutoDownloadEnabled() {
   try {
     return window.localStorage.getItem(AUTO_DOWNLOAD_KEY) !== '0';
@@ -427,6 +580,7 @@ async function installedModules() {
     .map((m) => ({
       fileName: String((m && (m.fileName
         || String(m.path || '').split(/[\\/]/).pop())) || ''),
+      path: String((m && m.path) || ''),
       fileSize: Number(m && m.fileSize) || 0,
       lastModified: Number(m && m.lastModified) || 0,
       // Identidade interna: arquivo do Drive renomeado casa com o
@@ -510,12 +664,67 @@ export function pendingDriveModules() {
   }
 }
 
+export function pendingUploadModules() {
+  try {
+    const parsed = JSON.parse(
+      window.localStorage.getItem(UPLOAD_QUEUE_KEY) || 'null');
+    return Array.isArray(parsed)
+      ? parsed.filter((e) => e && e.name && e.path) : [];
+  } catch (err) {
+    return [];
+  }
+}
+
+function saveUploadQueue(queue) {
+  try {
+    if (queue && queue.length) {
+      window.localStorage.setItem(UPLOAD_QUEUE_KEY, JSON.stringify(queue));
+    } else {
+      window.localStorage.removeItem(UPLOAD_QUEUE_KEY);
+    }
+  } catch (err) { /* fila é conveniência de retomada */ }
+}
+
+/**
+ * Registra na fila de envio os módulos que o organizador acabou de
+ * mover de EstudoBiblico/Download para a pasta deles (Fabio,
+ * 25/12/2026). Só esses sobem: o acervo já instalado não entra.
+ * Módulo baixado do Drive também passa por aqui, mas a comparação
+ * reconhece o mesmo arquivo lá e não sobe de volta.
+ */
+export function recordModulesFromDownload(moved) {
+  const items = (Array.isArray(moved) ? moved : [])
+    .filter((m) => m && UPLOAD_CATEGORY_BY_DESTINATION[m.destinationKey]
+      && m.name && m.toPath && parseModuleFileName(m.name)
+      && !isRetiredEbAppFileName(m.name));
+  if (!items.length) return 0;
+  const queue = pendingUploadModules();
+  let added = 0;
+  for (const m of items) {
+    const entry = {
+      name: String(m.name),
+      path: String(m.toPath),
+      category: UPLOAD_CATEGORY_BY_DESTINATION[m.destinationKey],
+      at: Date.now()
+    };
+    const existing = queue.findIndex((e) => e.path === entry.path);
+    if (existing >= 0) queue[existing] = entry;
+    else { queue.push(entry); added++; }
+  }
+  saveUploadQueue(queue);
+  bindResumeListeners();
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new window.Event('gb:drive-module-upload-wanted'));
+  }
+  return added;
+}
+
 function resumePending() {
-  if (!pendingDriveModules().length || checkInFlight) return;
+  if ((!pendingDriveModules().length && !pendingUploadModules().length)
+      || checkInFlight) return;
   if (typeof document !== 'undefined' && document.hidden) return;
   checkDriveModuleUpdates({ download: true }).then((res) => {
-    if ((res.status === 'downloaded' || res.status === 'partial')
-        && (res.downloaded || []).length) {
+    if ((res.downloaded || []).length || (res.uploaded || []).length) {
       eventBus.emit(EVENTS.TOAST, res.message);
     }
   }).catch(() => { /* retomada automática nunca vira erro na tela */ });
@@ -546,6 +755,10 @@ function bindResumeListeners() {
   // (ebapp.js) e avisa aqui: baixa sozinho, sem esperar a próxima
   // procura de 6 horas nem Fabio mover arquivo.
   window.addEventListener('gb:drive-module-wanted', resumePending);
+  // Módulo registrado vindo de EstudoBiblico/Download entra na fila
+  // de envio e avisa aqui: sobe sozinho, sem esperar a próxima
+  // procura de 6 horas (Fabio, 25/12/2026).
+  window.addEventListener('gb:drive-module-upload-wanted', resumePending);
 }
 
 /**
@@ -566,6 +779,8 @@ export function checkDriveModuleUpdates({ download = true, onProgress = null } =
         message: result.message,
         pendingCount: (result.pending || result.updates || []).length,
         downloadedCount: (result.downloaded || []).length,
+        uploadedCount: (result.uploaded || []).length,
+        uploadPendingCount: (result.uploadPending || []).length,
         // Relatório estruturado e curto (25/12/2026): nomes agrupados
         // por motivo e diagnóstico uma vez só; a tela nunca repete o
         // mesmo parágrafo por módulo.
@@ -584,13 +799,13 @@ export function checkDriveModuleUpdates({ download = true, onProgress = null } =
       if (!status || !status.connected) {
         return finish({
           status: 'not-connected', updates: [], downloaded: [],
-          message: 'Conecte o Google Drive tocando em "Conectar Google Drive e autorizar leitura" em Configurações → Fontes → Módulos do Drive (ou em Dados & Offline → Backup) para o aplicativo procurar módulos na pasta Módulos criados.'
+          message: 'Conecte o Google Drive tocando em "Conectar Google Drive e autorizar leitura e envio" em Configurações → Fontes → Módulos do Drive (ou em Dados & Offline → Backup) para o aplicativo procurar e enviar módulos na pasta Módulos criados.'
         });
       }
       if (!status.canReadDriveModules) {
         return finish({
           status: 'needs-reconnect', updates: [], downloaded: [],
-          message: 'Falta autorizar a leitura do Drive: toque em "Reconectar e autorizar leitura do Drive" em Configurações → Fontes → Módulos do Drive (o mesmo botão está em Dados & Offline → Backup) e autorize a leitura uma vez. É isso que permite enxergar a pasta Módulos criados; o backup continua como está.'
+          message: 'Falta autorizar a leitura do Drive: toque em "Reconectar e autorizar leitura e envio do Drive" em Configurações → Fontes → Módulos do Drive (o mesmo botão está em Dados & Offline → Backup) e autorize uma vez. É isso que permite enxergar a pasta Módulos criados e enviar módulos para ela; o backup continua como está.'
         });
       }
 
@@ -605,24 +820,56 @@ export function checkDriveModuleUpdates({ download = true, onProgress = null } =
         });
       }
 
-      const remoteFiles = Array.isArray(listed.files) ? listed.files : [];
-      const { updates, upToDate } = planDriveModuleUpdates(
-        await installedModules(), remoteFiles, loadDateDownloaded());
+      let remoteFiles = Array.isArray(listed.files) ? listed.files : [];
+      const installed = await installedModules();
 
-      if (!updates.length) {
-        return finish({
-          status: 'up-to-date', updates: [], upToDate, downloaded: [],
-          message: remoteFiles.length
-            ? `Tudo atualizado: ${upToDate.length} módulo(s) da pasta já estão no aparelho na versão mais nova.`
-            : 'A pasta Módulos criados está vazia no Google Drive (subpastas Bíblia, Dicionários, Comentários e Go Bible).'
+      // Envio primeiro (Fabio, 25/12/2026): módulo da fila que veio
+      // de EstudoBiblico/Download e está ausente/mais novo que o do
+      // Drive sobe antes do plano de download — senão o plano, feito
+      // sobre a listagem antiga, baixaria o antigo por cima do novo.
+      const queue = pendingUploadModules();
+      const candidates = [];
+      const uploadWaiting = [];
+      let queueChanged = false;
+      for (const entry of queue) {
+        const match = installed.find((m) => m.path === entry.path)
+          || installed.find((m) => m.fileName === entry.name);
+        if (!match) {
+          // Ainda não registrado (ou já substituído e limpo): fica
+          // na fila aguardando registro, sem travar o resto.
+          uploadWaiting.push({ ...entry, reason: 'aguardando-registro' });
+          continue;
+        }
+        candidates.push({
+          ...entry,
+          path: match.path || entry.path,
+          sizeBytes: match.fileSize,
+          lastModified: match.lastModified,
+          title: match.title,
+          abbr: match.abbr
         });
       }
+      const uploadPlan = planDriveModuleUploads(candidates, remoteFiles);
+      // Quem o plano pulou (Drive já tem igual/mais novo) sai da
+      // fila: conferido, não sobe de volta em laço.
+      const skippedNames = new Set(uploadPlan.skipped.map((s) => s.path));
+      const remainingQueue = queue.filter((entry) => {
+        const candidate = candidates.find((c) => c.name === entry.name);
+        return !candidate || !skippedNames.has(candidate.path);
+      });
+      if (remainingQueue.length !== queue.length) queueChanged = true;
 
-      if (!download) {
-        return finish({
-          status: 'updates-available', updates, upToDate, downloaded: [],
-          message: `${updates.length} módulo(s) novo(s) ou atualizado(s) na pasta do Drive, aguardando download.`
-        });
+      const uploaded = [];
+      const uploadFailed = [];
+      const uploadPending = [...uploadWaiting];
+      let uploadBlockedReason = '';
+      const canUpload = Boolean(status.canWriteDriveModules)
+        && typeof plugin.uploadDriveModuleFile === 'function';
+      if (uploadPlan.uploads.length && !canUpload) {
+        uploadBlockedReason = 'Falta autorizar o envio ao Drive: toque em "Reconectar e autorizar leitura e envio do Drive" em Configurações → Fontes → Módulos do Drive e autorize uma vez; o módulo sobe sozinho depois.';
+        for (const entry of uploadPlan.uploads) {
+          uploadPending.push({ ...entry, reason: 'falta-autorizar-envio' });
+        }
       }
 
       const downloaded = [];
@@ -630,20 +877,94 @@ export function checkDriveModuleUpdates({ download = true, onProgress = null } =
       const pending = [];
       let networkLost = false;
       let diagnostic = '';
-      let progressHandle = null;
+      let progressHandles = [];
       if (typeof onProgress === 'function' && typeof plugin.addListener === 'function') {
-        try {
-          progressHandle = await plugin.addListener(
-            'driveModuleDownloadProgress', onProgress);
-        } catch (err) { progressHandle = null; }
+        for (const eventName of ['driveModuleDownloadProgress', 'driveModuleUploadProgress']) {
+          try {
+            progressHandles.push(await plugin.addListener(eventName, onProgress));
+          } catch (err) { /* progresso é conveniência */ }
+        }
       }
       // Primeiro plano discreto durante o lote (mesmo tratamento do
       // OAuth): sair do aplicativo não derruba a rede do processo.
       if (typeof plugin.beginDriveModuleBatch === 'function') {
         try { await plugin.beginDriveModuleBatch(); } catch (err) { /* segue sem */ }
       }
+      let updates = [];
+      let upToDate = [];
       try {
-        for (let i = 0; i < updates.length; i++) {
+        // Envio da fila, um a um, no mesmo lote em primeiro plano.
+        if (canUpload) {
+          for (let i = 0; i < uploadPlan.uploads.length; i++) {
+            const entry = uploadPlan.uploads[i];
+            if (typeof onProgress === 'function') {
+              onProgress({
+                fileName: entry.name, percent: 0, starting: true, uploading: true
+              });
+            }
+            try {
+              const res = await plugin.uploadDriveModuleFile({
+                path: entry.path,
+                fileName: entry.name,
+                category: entry.category,
+                replaceIds: entry.replaceIds
+              });
+              if (res && res.ok === true) {
+                uploaded.push({ ...entry, id: String(res.id || '') });
+                const idx = remainingQueue.findIndex((e) => e.name === entry.name);
+                if (idx >= 0) { remainingQueue.splice(idx, 1); queueChanged = true; }
+              } else {
+                uploadBlockedReason = String((res && res.message) || uploadBlockedReason);
+                uploadPending.push({ ...entry, reason: 'falta-autorizar-envio' });
+                for (let j = i + 1; j < uploadPlan.uploads.length; j++) {
+                  uploadPending.push({
+                    ...uploadPlan.uploads[j], reason: 'falta-autorizar-envio'
+                  });
+                }
+                break;
+              }
+            } catch (err) {
+              const error = String((err && err.message) || err || 'falha no envio');
+              if (isDriveNetworkLoss(err)) {
+                networkLost = true;
+                const diag = error.match(/Diagnóstico:[^.]*\./);
+                diagnostic = diag ? diag[0] : '';
+                for (let j = i; j < uploadPlan.uploads.length; j++) {
+                  uploadPending.push({
+                    ...uploadPlan.uploads[j], reason: 'rede-caiu'
+                  });
+                }
+                break;
+              }
+              uploadFailed.push({ ...entry, error });
+              if (/autoriza[cç][aã]o expirou/i.test(error)) {
+                for (let j = i + 1; j < uploadPlan.uploads.length; j++) {
+                  uploadPending.push({
+                    ...uploadPlan.uploads[j], reason: 'falta-autorizar-envio'
+                  });
+                }
+                break;
+              }
+            }
+          }
+        }
+        if (queueChanged) saveUploadQueue(remainingQueue);
+
+        // Subiu algo: relista para o plano de download enxergar o
+        // Drive já atualizado (e não baixar o antigo por cima).
+        if (uploaded.length && !networkLost) {
+          try {
+            const relisted = await plugin.listDriveModuleFiles();
+            if (relisted && relisted.ok === true
+                && Array.isArray(relisted.files)) {
+              remoteFiles = relisted.files;
+            }
+          } catch (err) { /* segue com a listagem anterior */ }
+        }
+        ({ updates, upToDate } = planDriveModuleUpdates(
+          installed, remoteFiles, loadDateDownloaded()));
+
+        for (let i = 0; download && !networkLost && i < updates.length; i++) {
           const entry = updates[i];
           if (typeof onProgress === 'function') {
             onProgress({ fileName: entry.name, percent: 0, starting: true });
@@ -682,11 +1003,13 @@ export function checkDriveModuleUpdates({ download = true, onProgress = null } =
         if (typeof plugin.endDriveModuleBatch === 'function') {
           try { await plugin.endDriveModuleBatch(); } catch (err) { /* já parou */ }
         }
-        try {
-          if (progressHandle && typeof progressHandle.remove === 'function') {
-            await progressHandle.remove();
-          }
-        } catch (err) { /* listener já removido */ }
+        for (const handle of progressHandles) {
+          try {
+            if (handle && typeof handle.remove === 'function') {
+              await handle.remove();
+            }
+          } catch (err) { /* listener já removido */ }
+        }
       }
 
       if (downloaded.length) clearEbAppCache();
@@ -696,7 +1019,7 @@ export function checkDriveModuleUpdates({ download = true, onProgress = null } =
         scheduleResume();
       } else {
         savePending([]);
-        resumeAttempt = 0;
+        if (!uploadPending.length) resumeAttempt = 0;
       }
 
       // Relatório curto: resumo com contagens, nomes agrupados por
@@ -713,29 +1036,65 @@ export function checkDriveModuleUpdates({ download = true, onProgress = null } =
         if (!failedByReason.has(reason)) failedByReason.set(reason, []);
         failedByReason.get(reason).push(f.name);
       }
+      const uploadFailedByReason = new Map();
+      for (const f of uploadFailed) {
+        const reason = reasonOf(f);
+        if (!uploadFailedByReason.has(reason)) uploadFailedByReason.set(reason, []);
+        uploadFailedByReason.get(reason).push(f.name);
+      }
       const report = {
         downloaded: downloaded.map((d) => d.name),
+        uploaded: uploaded.map((u) => u.name),
+        uploadPending: uploadPending.map((u) => u.name),
+        uploadBlockedReason,
         failedGroups: [...failedByReason.entries()]
+          .map(([reason, names]) => ({ reason, names })),
+        uploadFailedGroups: [...uploadFailedByReason.entries()]
           .map(([reason, names]) => ({ reason, names })),
         pending: pending.map((u) => u.name),
         networkLost,
         diagnostic
       };
       const parts = [];
+      if (uploaded.length) {
+        parts.push(`Enviados ${uploaded.length} módulo(s) para Módulos criados no Drive — o outro aparelho baixa sozinho e fica só a versão mais nova.`);
+      }
       if (downloaded.length) {
         parts.push(`Baixados ${downloaded.length} módulo(s) para EstudoBiblico/Download, registrando agora (fica só a versão mais nova de cada um).`);
       }
+      if (!download && updates.length) {
+        parts.push(`${updates.length} módulo(s) novo(s) ou atualizado(s) na pasta do Drive, aguardando download.`);
+      }
       if (networkLost) {
-        parts.push(`A rede caiu no meio: ${pending.length} módulo(s) ficaram pendentes e o aplicativo retoma sozinho quando a internet voltar.`);
+        const waiting = pending.length + uploadPending.length;
+        parts.push(`A rede caiu no meio: ${waiting} módulo(s) ficaram pendentes e o aplicativo retoma sozinho quando a internet voltar.`);
       } else if (pending.length) {
         parts.push(`${pending.length} módulo(s) ficaram pendentes para a próxima verificação.`);
+      }
+      if (uploadPending.length && !networkLost) {
+        parts.push(uploadBlockedReason
+          || `${uploadPending.length} módulo(s) aguardando envio ao Drive.`);
       }
       if (failed.length) {
         parts.push(`${failed.length} módulo(s) não baixaram — motivo em Ver detalhes.`);
       }
+      if (uploadFailed.length) {
+        parts.push(`${uploadFailed.length} módulo(s) não subiram — motivo em Ver detalhes.`);
+      }
+      if (!parts.length) {
+        parts.push(remoteFiles.length
+          ? `Tudo atualizado: ${upToDate.length} módulo(s) da pasta já estão no aparelho na versão mais nova.`
+          : 'A pasta Módulos criados está vazia no Google Drive (subpastas Bíblia, Dicionários, Comentários e Go Bible).');
+      }
+      const partial = failed.length || pending.length
+        || uploadFailed.length || uploadPending.length;
       return finish({
-        status: (failed.length || pending.length) ? 'partial' : 'downloaded',
-        updates, upToDate, downloaded, failed, pending, networkLost, report,
+        status: partial ? 'partial'
+          : downloaded.length ? 'downloaded'
+            : uploaded.length ? 'uploaded'
+              : (!download && updates.length) ? 'updates-available' : 'up-to-date',
+        updates, upToDate, downloaded, uploaded, uploadPending,
+        failed, pending, networkLost, report,
         message: parts.join(' ')
       });
     } catch (err) {
@@ -776,7 +1135,7 @@ export function scheduleDriveModuleUpdateCheck({ onDownloaded = null } = {}) {
         // automático desligado: foi download já começado.
         download: isAutoDownloadEnabled() || pendingDriveModules().length > 0
       });
-      if (res.status === 'downloaded' || res.status === 'partial') {
+      if ((res.downloaded || []).length || (res.uploaded || []).length) {
         eventBus.emit(EVENTS.TOAST, res.message);
         if ((res.downloaded || []).length && typeof onDownloaded === 'function') {
           onDownloaded(res);

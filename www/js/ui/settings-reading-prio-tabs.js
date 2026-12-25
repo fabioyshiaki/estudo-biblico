@@ -518,10 +518,10 @@ export function createReadingPrioDataTabs({
 
         ${needsReadAuth ? `
           <div class="browser-path" style="margin:0 0 9px;border-color:#b45309;color:#b45309;font-weight:600;">
-            <div>Falta autorizar a leitura do Drive: a conexão atual só alcança os arquivos do backup e não enxerga a pasta Módulos criados. Reconecte uma vez e autorize a leitura (somente leitura); o backup continua como está.</div>
+            <div>Falta autorizar a leitura do Drive: a conexão atual só alcança os arquivos do backup e não enxerga a pasta Módulos criados. Reconecte uma vez e autorize a leitura e o envio; o backup continua como está.</div>
             <div class="browser-actions" style="margin:8px 0 0;">
               <button type="button" class="primary-btn" id="cfg-gd-authorize-read" ${driveBusy ? 'disabled' : ''}>
-                Reconectar e autorizar leitura do Drive
+                Reconectar e autorizar leitura e envio do Drive
               </button>
             </div>
           </div>
@@ -803,7 +803,7 @@ export function createReadingPrioDataTabs({
         driveStatusLoaded = true;
         eventBus.emit(EVENTS.TOAST, driveStatus && driveStatus.canReadDriveModules
           ? 'Google Drive conectado e leitura autorizada. Em Fontes → Módulos do Drive, toque em Procurar atualização de módulos.'
-          : 'Google Drive conectado, mas a leitura não foi autorizada. Toque em Reconectar e autorizar leitura do Drive e aceite a leitura na tela do Google.');
+          : 'Google Drive conectado, mas a leitura e o envio não foram autorizados. Toque em Reconectar e autorizar leitura e envio do Drive e aceite na tela do Google.');
       } catch (err) {
         await noteDriveError(err, 'Falha ao conectar com o Google Drive.');
         await ensureDriveStatusLoaded(true).catch(() => {});
@@ -1101,7 +1101,7 @@ export function createReadingPrioDataTabs({
             action: () => handleDriveConnect() }
         ] : []),
         ...(needsReadAuth ? [
-          { label: 'Reconectar e autorizar leitura do Drive', disabled: driveBusy,
+          { label: 'Reconectar e autorizar leitura e envio do Drive', disabled: driveBusy,
             action: () => handleDriveConnect() }
         ] : []),
         { label: 'Backup local da Biblioteca (.eblib)', disabled: driveBusy, action: handleLocalLibraryBackup },
