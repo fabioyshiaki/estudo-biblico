@@ -378,6 +378,74 @@ public final class StorageBrowser {
     }
 
     /**
+     * Abertura conferida de um módulo já no caminho final (D2): fecha
+     * qualquer conexão antiga do pool para o caminho, reinspeciona e faz
+     * a consulta mínima do tipo (uma linha da tabela de dados). Devolve
+     * "" se abre, ou o motivo específico da falha em pt-BR.
+     */
+    public static String verifyModuleOpening(
+            File file,
+            String resourceKind,
+            String formatId,
+            SqlReadOnlyPool sqlPool
+    ) {
+        if (file == null || !file.isFile()) {
+            return "arquivo não encontrado no caminho final";
+        }
+        if (sqlPool == null) {
+            return "verificador de abertura indisponível";
+        }
+        String path = file.getAbsolutePath();
+        try {
+            sqlPool.closePath(path);
+        } catch (Exception ignored) {
+        }
+        Inspection inspection = inspectMySwordModuleDetailed(file, resourceKind, formatId, sqlPool);
+        if (inspection.values == null) {
+            return inspection.rejectionReason == null
+                    || inspection.rejectionReason.trim().isEmpty()
+                    ? "inspeção recusou o módulo no caminho final"
+                    : inspection.rejectionReason.trim();
+        }
+        try {
+            String table;
+            if ("application".equals(resourceKind)) {
+                table = "EbDados";
+            } else if ("book".equals(resourceKind)) {
+                table = firstTableName(path, sqlPool,
+                        "SELECT name FROM sqlite_master WHERE type='table' "
+                                + "AND lower(name) IN ('journal', 'data') LIMIT 1");
+            } else if ("dictionary".equals(resourceKind) || "commentary".equals(resourceKind)) {
+                table = firstTableName(path, sqlPool,
+                        "SELECT name FROM sqlite_master WHERE type='table' "
+                                + "AND lower(name) NOT IN ('details', 'info', 'android_metadata', 'bible') "
+                                + "AND lower(name) NOT LIKE 'sqlite_%' LIMIT 1");
+            } else {
+                table = "bible";
+            }
+            if (table == null || table.trim().isEmpty()) {
+                return "tabela de dados não encontrada ao abrir o módulo";
+            }
+            String quoted = "\"" + table.replace("\"", "\"\"") + "\"";
+            JSArray rows = sqlPool.query(path,
+                    "SELECT 1 AS ok FROM " + quoted + " LIMIT 1", null);
+            if (rows.length() == 0) {
+                return "tabela de dados " + table + " está vazia";
+            }
+            return "";
+        } catch (Exception e) {
+            return "falha ao abrir/consultar o módulo instalado: " + describeException(e);
+        }
+    }
+
+    private static String firstTableName(String path, SqlReadOnlyPool sqlPool, String sql) {
+        JSArray rows = sqlPool.query(path, sql, null);
+        if (rows.length() == 0) return "";
+        JSONObject row = rows.optJSONObject(0);
+        return row == null ? "" : row.optString("name", "").trim();
+    }
+
+    /**
      * Inspeção .ebapp sem depender do pool nem de consulta agregada.
      *
      * Caso real (18/12/2026): mesmo depois de retirar o GROUP BY, os 12

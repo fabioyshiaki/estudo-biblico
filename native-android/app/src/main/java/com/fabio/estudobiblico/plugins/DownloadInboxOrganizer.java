@@ -65,6 +65,24 @@ public final class DownloadInboxOrganizer {
         }
         int unrecognizedCount = 0;
         boolean touchedModules = false;
+        // D2: trocas de módulo aguardando registro+abertura conferidos
+        // (BibleCorePlugin fecha o ciclo: libera a cópia retida da antiga
+        // só depois de conferir; falhou, volta a antiga).
+        final JSArray pendingModuleSwaps = new JSArray();
+        SqlReadOnlyPool sqlPool;
+        File inboxDir;
+
+        void recordPendingSwap(String name, File finalFile, File retained,
+                               String destKey, String kind, String formatId) {
+            JSObject obj = new JSObject();
+            obj.put("name", name != null ? name : "");
+            obj.put("finalPath", finalFile != null ? finalFile.getAbsolutePath() : "");
+            obj.put("retainedPath", retained != null ? retained.getAbsolutePath() : "");
+            obj.put("destinationKey", destKey != null ? destKey : "");
+            obj.put("resourceKind", kind != null ? kind : "");
+            obj.put("formatId", formatId != null ? formatId : "");
+            pendingModuleSwaps.put(obj);
+        }
         boolean externalDbsUpdated = false;
         String movedPeoplePath = "";
         String movedMaculaPath = "";
@@ -128,6 +146,8 @@ public final class DownloadInboxOrganizer {
         File inboxDir = AppWorkspaceStorage.getDownloadInboxDir();
 
         ScanAccumulator acc = new ScanAccumulator();
+        acc.sqlPool = sqlPool;
+        acc.inboxDir = inboxDir;
         if (!inboxDir.exists() || !inboxDir.isDirectory()) {
             JSObject err = new JSObject();
             err.put("ok", false);
@@ -195,6 +215,7 @@ public final class DownloadInboxOrganizer {
         ret.put("organizeErrors", acc.organizeErrors);
         ret.put("searchedFolders", acc.searchedFolders);
         ret.put("touchedModules", acc.touchedModules);
+        ret.put("pendingModuleSwaps", acc.pendingModuleSwaps);
         ret.put("externalDbsUpdated", acc.externalDbsUpdated);
         ret.put("movedPeoplePath", acc.movedPeoplePath);
         ret.put("movedMaculaPath", acc.movedMaculaPath);
@@ -204,7 +225,7 @@ public final class DownloadInboxOrganizer {
     /**
      * Move manualmente um arquivo pendente de EstudoBiblico/Download para a pasta escolhida.
      */
-    public static JSObject moveInboxItem(String sourcePath, String destinationKey) {
+    public static JSObject moveInboxItem(String sourcePath, String destinationKey, SqlReadOnlyPool sqlPool) {
         if (!AppWorkspaceStorage.isInsideDownloadInbox(sourcePath)) {
             throw new IllegalArgumentException("Operação bloqueada: o arquivo deve estar dentro de EstudoBiblico/Download.");
         }
@@ -228,7 +249,20 @@ public final class DownloadInboxOrganizer {
                 || AppWorkspaceStorage.isExternalDbDestinationKey(destinationKey);
         String manualCanonical = canonicalModuleName(src.getName());
         String manualDestName = isModuleFileName(manualCanonical) ? manualCanonical : src.getName();
-        File finalDest = moveFileSafe(src, new File(destDir, manualDestName), shouldOverwrite);
+        // D2: módulo inspecionável só sai da quarentena (Download) depois
+        // de validar; recusado fica onde está, com o motivo.
+        String[] manualKindFormat = inspectableKindFormat(manualCanonical);
+        if (manualKindFormat != null) {
+            String reason = validateModuleInQuarantine(src, manualKindFormat, sqlPool);
+            if (!reason.isEmpty()) {
+                throw new IllegalArgumentException("Módulo " + src.getName()
+                        + " recusado e preservado em EstudoBiblico/Download: " + reason);
+            }
+        }
+        MoveResult manualMove = moveFileSafeRetaining(
+                src, new File(destDir, manualDestName), shouldOverwrite,
+                isModuleDestinationKey(destinationKey));
+        File finalDest = manualMove.target;
         pruneEmptyDirectories(AppWorkspaceStorage.getDownloadInboxDir(), false);
 
         JSObject ret = new JSObject();
@@ -239,6 +273,20 @@ public final class DownloadInboxOrganizer {
         ret.put("destinationKey", destinationKey);
         ret.put("destinationLabel", AppWorkspaceStorage.getFolderLabel(destinationKey));
         ret.put("externalDbsUpdated", AppWorkspaceStorage.isExternalDbDestinationKey(destinationKey));
+        JSArray pending = new JSArray();
+        if (isModuleDestinationKey(destinationKey)
+                && (manualKindFormat != null || manualMove.retained != null)) {
+            JSObject swap = new JSObject();
+            swap.put("name", finalDest.getName());
+            swap.put("finalPath", finalDest.getAbsolutePath());
+            swap.put("retainedPath", manualMove.retained != null
+                    ? manualMove.retained.getAbsolutePath() : "");
+            swap.put("destinationKey", destinationKey);
+            swap.put("resourceKind", manualKindFormat != null ? manualKindFormat[0] : "");
+            swap.put("formatId", manualKindFormat != null ? manualKindFormat[1] : "");
+            pending.put(swap);
+        }
+        ret.put("pendingModuleSwaps", pending);
         return ret;
     }
 
@@ -273,7 +321,7 @@ public final class DownloadInboxOrganizer {
      * Aplica em lote uma lista de ações (`move` ou `delete`) sobre arquivos dentro de
      * EstudoBiblico/Download (usado pela classificação em lote da IA Gemini e ações por pasta).
      */
-    public static JSObject applyBatchActions(JSONArray actions) {
+    public static JSObject applyBatchActions(JSONArray actions, SqlReadOnlyPool sqlPool) {
         AppWorkspaceStorage.ensureWorkspaceTree();
 
         int movedCount = 0;
@@ -287,6 +335,7 @@ public final class DownloadInboxOrganizer {
 
         JSArray movedSummary = new JSArray();
         JSArray errors = new JSArray();
+        JSArray pendingModuleSwaps = new JSArray();
 
         if (actions != null) {
             for (int i = 0; i < actions.length(); i++) {
@@ -339,7 +388,38 @@ public final class DownloadInboxOrganizer {
                         boolean shouldOverwrite = "maculaDbDir".equals(destKey)
                                 || destKey.startsWith("clear")
                                 || AppWorkspaceStorage.isExternalDbDestinationKey(destKey);
-                        File finalDest = moveFileSafe(src, new File(destDir, src.getName()), shouldOverwrite);
+                        // D2: validar na quarentena antes de instalar.
+                        String[] batchKindFormat =
+                                inspectableKindFormat(canonicalModuleName(src.getName()));
+                        if (batchKindFormat != null) {
+                            String reason = validateModuleInQuarantine(src, batchKindFormat, sqlPool);
+                            if (!reason.isEmpty()) {
+                                failedCount++;
+                                if (errors.length() < 20) {
+                                    errors.put("Módulo " + src.getName()
+                                            + " recusado e preservado em EstudoBiblico/Download: "
+                                            + reason);
+                                }
+                                continue;
+                            }
+                        }
+                        MoveResult batchMove = moveFileSafeRetaining(
+                                src, new File(destDir, src.getName()), shouldOverwrite,
+                                isModuleDestinationKey(destKey));
+                        File finalDest = batchMove.target;
+                        if (isModuleDestinationKey(destKey)
+                                && (batchKindFormat != null || batchMove.retained != null)) {
+                            JSObject swap = new JSObject();
+                            swap.put("name", finalDest.getName());
+                            swap.put("finalPath", finalDest.getAbsolutePath());
+                            swap.put("retainedPath", batchMove.retained != null
+                                    ? batchMove.retained.getAbsolutePath() : "");
+                            swap.put("destinationKey", destKey);
+                            swap.put("resourceKind", batchKindFormat != null ? batchKindFormat[0] : "");
+                            swap.put("formatId", batchKindFormat != null ? batchKindFormat[1] : "");
+                            pendingModuleSwaps.put(swap);
+                            touchedModules = true;
+                        }
                         movedCount++;
 
                         if ("modulesBibles".equals(destKey)
@@ -385,6 +465,7 @@ public final class DownloadInboxOrganizer {
         ret.put("moved", movedSummary);
         ret.put("errors", errors);
         ret.put("touchedModules", touchedModules);
+        ret.put("pendingModuleSwaps", pendingModuleSwaps);
         ret.put("externalDbsUpdated", externalDbsUpdated);
         ret.put("movedPeoplePath", movedPeoplePath);
         ret.put("movedMaculaPath", movedMaculaPath);
@@ -998,6 +1079,44 @@ public final class DownloadInboxOrganizer {
         String canonical = canonicalModuleName(src.getName());
         String destName = isModuleFileName(canonical) ? canonical : src.getName();
         File dst = new File(destDir, destName);
+        String originalFromPath = src.getAbsolutePath();
+        // D2 (antiga apagada antes de validar a nova): módulo
+        // inspecionável é validado na quarentena — em Download, fora do
+        // caminho registrado — antes de tocar no destino. Recusado fica
+        // em Download com o motivo e a antiga nem é tocada.
+        String[] kindFormat = isModuleDestinationKey(destKey)
+                ? inspectableKindFormat(canonical) : null;
+        if (kindFormat != null) {
+            File quarantine = src;
+            try {
+                if (src.getCanonicalPath().startsWith(destDir.getCanonicalPath() + File.separator)) {
+                    // Variante já parada na pasta de destino (pode estar
+                    // registrada): sai para a quarentena em Download com
+                    // nome único que preserva a extensão canônica.
+                    quarantine = uniqueQuarantineFile(canonical);
+                    MoveResult toQuarantine = moveFileSafeRetaining(src, quarantine, false, false);
+                    quarantine = toQuarantine.target;
+                }
+            } catch (Exception e) {
+                acc.recordError("Não consegui pôr " + src.getName()
+                        + " em quarentena para validar; nada foi alterado: " + e.getMessage());
+                acc.touchedModules = true;
+                return;
+            }
+            String reason = validateModuleInQuarantine(quarantine, kindFormat, acc.sqlPool);
+            if (!reason.isEmpty()) {
+                acc.recordError("Módulo novo " + canonical + " recusado na validação ("
+                        + reason + "); ele ficou em EstudoBiblico/Download e a versão "
+                        + "antiga continua instalada.");
+                if (acc.inboxDir != null) {
+                    acc.recordUnrecognized(acc.inboxDir, quarantine,
+                            "Módulo recusado na validação: " + reason);
+                }
+                acc.touchedModules = true;
+                return;
+            }
+            src = quarantine;
+        }
         // .ebapp baixado sempre substitui o destino: cabeçalho SQLite no
         // destino não prova tabelas/dados, e consumir a cópia nova por ela
         // ser "mais antiga" mantinha módulo recusado no registro para sempre.
@@ -1021,8 +1140,92 @@ public final class DownloadInboxOrganizer {
             }
             return;
         }
-        File moved = moveFileSafe(src, dst, overwrite);
-        acc.recordMoved(moved.getName(), src.getAbsolutePath(), moved.getAbsolutePath(), destKey, category);
+        boolean moduleDest = isModuleDestinationKey(destKey);
+        MoveResult move = moveFileSafeRetaining(src, dst, overwrite, moduleDest && overwrite);
+        File moved = move.target;
+        acc.recordMoved(moved.getName(), originalFromPath, moved.getAbsolutePath(), destKey, category);
+        if (moduleDest && overwrite && (kindFormat != null || move.retained != null)) {
+            // Registro no caminho final + abertura conferida fecham no
+            // BibleCorePlugin; até lá a cópia retida da antiga fica.
+            acc.recordPendingSwap(moved.getName(), moved, move.retained, destKey,
+                    kindFormat != null ? kindFormat[0] : "",
+                    kindFormat != null ? kindFormat[1] : "");
+        }
+    }
+
+    private static boolean isModuleDestinationKey(String destKey) {
+        return "modulesBibles".equals(destKey)
+                || "modulesCommentaries".equals(destKey)
+                || "modulesDictionaries".equals(destKey)
+                || "modulesApplications".equals(destKey)
+                || "modulesExegesis".equals(destKey)
+                || "modulesMaps".equals(destKey);
+    }
+
+    /**
+     * Tipo inspecionável pelo nome canônico: {resourceKind, formatId} ou
+     * null para mapa/devocional/theWord/e-Sword/SQLite genérico, que hoje
+     * não têm inspeção/registro conferido (D2 protege só a troca).
+     */
+    private static String[] inspectableKindFormat(String canonicalName) {
+        if (canonicalName == null) return null;
+        String low = canonicalName.toLowerCase(Locale.ROOT);
+        if (low.endsWith(".ebapp")) return new String[]{"application", "eb_app"};
+        if (low.endsWith(".dct.mybible")) return new String[]{"dictionary", "mysword_dct"};
+        if (low.endsWith(".cmt.mybible")) return new String[]{"commentary", "mysword_cmt"};
+        if (low.endsWith(".bok.mybible")) return new String[]{"book", "mysword_bok"};
+        if (low.endsWith(".bbl.mybible")) return new String[]{"bible", "mysword_bbl"};
+        return null;
+    }
+
+    /** "" se válido na quarentena; senão o motivo da recusa em pt-BR. */
+    private static String validateModuleInQuarantine(
+            File quarantine, String[] kindFormat, SqlReadOnlyPool sqlPool) {
+        if (sqlPool == null) {
+            return "verificador de módulos indisponível nesta organização";
+        }
+        try {
+            StorageBrowser.Inspection inspection = StorageBrowser.inspectMySwordModuleDetailed(
+                    quarantine, kindFormat[0], kindFormat[1], sqlPool);
+            if (inspection.values != null) return "";
+            return inspection.rejectionReason == null
+                    || inspection.rejectionReason.trim().isEmpty()
+                    ? "inspeção recusou sem motivo informado"
+                    : inspection.rejectionReason.trim();
+        } catch (Exception e) {
+            return "falha ao validar: " + e.getClass().getSimpleName()
+                    + (e.getMessage() == null ? "" : ": " + e.getMessage());
+        } finally {
+            try {
+                sqlPool.closePath(quarantine.getAbsolutePath());
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    /** Nome único em Download preservando a extensão canônica p/ inspeção. */
+    private static File uniqueQuarantineFile(String canonicalName) {
+        File inbox = AppWorkspaceStorage.getDownloadInboxDir();
+        if (!inbox.exists()) inbox.mkdirs();
+        String low = canonicalName.toLowerCase(Locale.ROOT);
+        String ext = "";
+        for (String compound : COMPOUND_MODULE_EXTENSIONS) {
+            if (low.endsWith(compound)) {
+                ext = canonicalName.substring(canonicalName.length() - compound.length());
+                break;
+            }
+        }
+        if (ext.isEmpty()) {
+            int dot = canonicalName.lastIndexOf('.');
+            if (dot > 0) ext = canonicalName.substring(dot);
+        }
+        String stem = canonicalName.substring(0, canonicalName.length() - ext.length());
+        for (int i = 0; i < 1000; i++) {
+            File cand = new File(inbox, stem + ".gb-quarentena-"
+                    + System.nanoTime() + (i == 0 ? "" : "-" + i) + ext);
+            if (!cand.exists()) return cand;
+        }
+        throw new RuntimeException("Não foi possível reservar quarentena para " + canonicalName);
     }
 
     // =========================================================================
@@ -1075,13 +1278,36 @@ public final class DownloadInboxOrganizer {
         throw new RuntimeException("Não foi possível reservar arquivo temporário para " + desired.getName());
     }
 
+    private static final class MoveResult {
+        final File target;
+        /** Cópia retida do destino anterior (.gb-old), ou null. */
+        final File retained;
+
+        MoveResult(File target, File retained) {
+            this.target = target;
+            this.retained = retained;
+        }
+    }
+
     private static File moveFileSafe(File src, File dst, boolean overwrite) {
+        return moveFileSafeRetaining(src, dst, overwrite, false).target;
+    }
+
+    /**
+     * Como moveFileSafe, mas com retainBackup a cópia .gb-old do destino
+     * anterior NÃO é apagada ao instalar: ela fica retida até o chamador
+     * conferir registro+abertura da nova (D2) e liberar ou voltar.
+     */
+    private static MoveResult moveFileSafeRetaining(
+            File src, File dst, boolean overwrite, boolean retainBackup) {
         File parent = dst.getParentFile();
         if (parent != null && !parent.exists()) {
             parent.mkdirs();
         }
         try {
-            if (src.getCanonicalPath().equals(dst.getCanonicalPath())) return dst;
+            if (src.getCanonicalPath().equals(dst.getCanonicalPath())) {
+                return new MoveResult(dst, null);
+            }
         } catch (Exception ignored) {
             // Segue pelo fluxo normal.
         }
@@ -1090,7 +1316,7 @@ public final class DownloadInboxOrganizer {
         if (target.exists() && !overwrite) {
             if (target.isFile() && src.isFile() && sameFileContent(src, target)) {
                 src.delete();
-                return target;
+                return new MoveResult(target, null);
             }
             target = resolveUniqueFile(target);
         }
@@ -1140,9 +1366,16 @@ public final class DownloadInboxOrganizer {
                 if (backup != null && backup.exists()) backup.renameTo(target);
                 throw new RuntimeException("Destino conferido não bate com a origem ao mover " + src.getName());
             }
-            if (backup != null) backup.delete();
+            File retained = null;
+            if (backup != null) {
+                if (retainBackup) {
+                    retained = backup;
+                } else {
+                    backup.delete();
+                }
+            }
             if (!sourceMovedToTemp) src.delete();
-            return target;
+            return new MoveResult(target, retained);
         } catch (RuntimeException e) {
             // Se a origem tinha sido renomeada para o temporário, devolve-a.
             if (sourceMovedToTemp && temp.exists() && !src.exists()) {

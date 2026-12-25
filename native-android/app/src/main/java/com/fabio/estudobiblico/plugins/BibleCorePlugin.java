@@ -341,7 +341,7 @@ public class BibleCorePlugin extends Plugin {
                     return;
                 }
 
-                JSObject moved = DownloadInboxOrganizer.moveInboxItem(sourcePath.trim(), destinationKey.trim());
+                JSObject moved = DownloadInboxOrganizer.moveInboxItem(sourcePath.trim(), destinationKey.trim(), sqlPool);
                 String destKey = moved.optString("destinationKey", "");
                 String finalPath = moved.optString("toPath", "");
 
@@ -353,6 +353,11 @@ public class BibleCorePlugin extends Plugin {
                     boolean workspaceSynced = syncWorkspaceModulesSource();
                     boolean applicationsSynced = syncApplicationsSource();
                     sourcesUpdated = workspaceSynced || applicationsSynced;
+                    // D2: registro+abertura conferidos antes de liberar
+                    // a cópia retida da antiga / limpar versões.
+                    if (verifyPendingModuleSwaps(moved)) {
+                        sourcesUpdated = true;
+                    }
                     // Versão nova registrada: as antigas do mesmo
                     // módulo saem, fica só a mais nova (Fabio,
                     // 21/12/2026). Se a nova não registrou, a antiga
@@ -428,7 +433,7 @@ public class BibleCorePlugin extends Plugin {
                     call.reject("Permissão de acesso aos arquivos não concedida.");
                     return;
                 }
-                JSObject result = DownloadInboxOrganizer.applyBatchActions(actions);
+                JSObject result = DownloadInboxOrganizer.applyBatchActions(actions, sqlPool);
                 applyPostInboxHooks(result);
                 call.resolve(result);
             } catch (Exception e) {
@@ -2469,10 +2474,19 @@ public class BibleCorePlugin extends Plugin {
         boolean peopleUpdated = false;
         boolean maculaUpdated = false;
 
+        JSONArray pendingSwaps = result.optJSONArray("pendingModuleSwaps");
+        if (pendingSwaps != null && pendingSwaps.length() > 0) {
+            touchedModules = true;
+        }
         if (touchedModules) {
             boolean workspaceSynced = syncWorkspaceModulesSource();
             boolean applicationsSynced = syncApplicationsSource();
             sourcesUpdated = workspaceSynced || applicationsSynced;
+            // D2: só com registro+abertura conferidos a cópia retida da
+            // antiga é liberada; falhou, a antiga volta e registra de novo.
+            if (verifyPendingModuleSwaps(result)) {
+                sourcesUpdated = true;
+            }
         }
         // Só a versão mais nova de cada módulo fica (Fabio,
         // 21/12/2026): depois de registrar a nova, as antigas do
@@ -2508,7 +2522,211 @@ public class BibleCorePlugin extends Plugin {
         return "modulesBibles".equals(destKey)
                 || "modulesCommentaries".equals(destKey)
                 || "modulesDictionaries".equals(destKey)
-                || "modulesApplications".equals(destKey);
+                || "modulesApplications".equals(destKey)
+                || "modulesExegesis".equals(destKey)
+                || "modulesMaps".equals(destKey);
+    }
+
+    /**
+     * Fecha o ciclo D2 das trocas pendentes do organizador: a nova já
+     * está no caminho final e a antiga retida em .gb-old. Confere
+     * registro (lista crua, caminho final + tipo certo) e abertura;
+     * só então libera a retida. Falhou: a nova sai para quarentena em
+     * Download, a retida volta ao caminho final, registra de novo e
+     * confere a abertura da antiga. Livro (.bok) não registra
+     * automaticamente (só via Adicionar fonte) e mapa/devocional/
+     * theWord/e-Sword não têm inspeção hoje: resíduo declarado, troca
+     * protegida só pela cópia retida. Devolve true se algo mudou no
+     * registro (rollback/resincronização).
+     */
+    private boolean verifyPendingModuleSwaps(JSObject result) {
+        if (result == null) return false;
+        JSONArray pending = result.optJSONArray("pendingModuleSwaps");
+        if (pending == null || pending.length() == 0) return false;
+        boolean registryChanged = false;
+        int verified = 0;
+        int rollbacks = 0;
+        JSArray rollbackNames = new JSArray();
+        JSArray residues = new JSArray();
+        for (int i = 0; i < pending.length(); i++) {
+            JSONObject swap = pending.optJSONObject(i);
+            if (swap == null) continue;
+            String name = swap.optString("name", "");
+            String finalPath = swap.optString("finalPath", "");
+            String retainedPath = swap.optString("retainedPath", "");
+            String kind = swap.optString("resourceKind", "");
+            String formatId = swap.optString("formatId", "");
+            File finalFile = new File(finalPath);
+            File retained = retainedPath.isEmpty() ? null : new File(retainedPath);
+
+            if (kind.isEmpty()) {
+                residues.put(name + ": sem inspeção/registro conferido hoje "
+                        + "(mapa/devocional/theWord/e-Sword/SQLite genérico); "
+                        + "troca protegida só pela cópia retida, liberada após "
+                        + "instalação conferida em tamanho.");
+                releaseRetainedCopy(result, name, retained);
+                verified++;
+                continue;
+            }
+            if ("book".equals(kind)) {
+                String opening = StorageBrowser.verifyModuleOpening(
+                        finalFile, kind, formatId, sqlPool);
+                if (opening.isEmpty()) {
+                    residues.put(name + ": livro aberto e conferido, mas não é "
+                            + "registrado automaticamente; registre em "
+                            + "Configurações → Fontes → Adicionar fonte.");
+                    releaseRetainedCopy(result, name, retained);
+                    verified++;
+                } else if (rollbackModuleSwap(result, name, finalFile, retained, kind, formatId,
+                        "abertura do livro novo falhou (" + opening + ")")) {
+                    registryChanged = true;
+                    rollbacks++;
+                    rollbackNames.put(name);
+                }
+                continue;
+            }
+            String failure = "";
+            if (!isRegisteredAtPath(finalPath, kind)) {
+                failure = "não entrou no registro no caminho final";
+            } else {
+                String opening = StorageBrowser.verifyModuleOpening(
+                        finalFile, kind, formatId, sqlPool);
+                if (!opening.isEmpty()) {
+                    failure = "registro ok, mas a abertura falhou (" + opening + ")";
+                }
+            }
+            if (failure.isEmpty()) {
+                releaseRetainedCopy(result, name, retained);
+                verified++;
+            } else if (rollbackModuleSwap(result, name, finalFile, retained, kind, formatId, failure)) {
+                registryChanged = true;
+                rollbacks++;
+                rollbackNames.put(name);
+            }
+        }
+        result.put("pendingModuleSwaps", new JSArray());
+        result.put("moduleSwapsVerifiedCount", verified);
+        result.put("moduleSwapRollbacksCount", rollbacks);
+        result.put("moduleSwapRollbackNames", rollbackNames);
+        result.put("moduleSwapResidues", residues);
+        return registryChanged;
+    }
+
+    private boolean isRegisteredAtPath(String path, String kind) {
+        if (registryDb == null || path == null || path.isEmpty()) return false;
+        try {
+            JSONArray modules = registryDb.listAllModuleRecords();
+            for (int i = 0; i < modules.length(); i++) {
+                JSONObject m = modules.optJSONObject(i);
+                if (m != null
+                        && path.equals(m.optString("path", ""))
+                        && kind.equals(m.optString("resourceKind", ""))) {
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    private void releaseRetainedCopy(JSObject result, String name, File retained) {
+        if (retained == null || !retained.exists()) return;
+        if (!retained.delete()) {
+            appendSwapError(result, "Módulo " + name + " conferido, mas não consegui "
+                    + "apagar a cópia retida da versão antiga (" + retained.getAbsolutePath()
+                    + "); ela continua no aparelho.");
+        }
+    }
+
+    /**
+     * Volta a antiga retida ao caminho final e registra de novo.
+     * Devolve true se mexeu no registro (resincronizou).
+     */
+    private boolean rollbackModuleSwap(
+            JSObject result, String name, File finalFile, File retained,
+            String kind, String formatId, String failure) {
+        String finalPath = finalFile.getAbsolutePath();
+        try {
+            sqlPool.closePath(finalPath);
+        } catch (Exception ignored) {
+        }
+        File quarantine = uniqueQuarantinePath(finalFile.getName());
+        boolean newRemoved = !finalFile.exists() || finalFile.renameTo(quarantine);
+        if (!newRemoved) {
+            appendSwapError(result, "Módulo novo " + name + " falhou (" + failure
+                    + ") e não consegui tirá-lo do caminho final; a cópia retida da "
+                    + "antiga foi preservada em "
+                    + (retained != null ? retained.getAbsolutePath() : "(sem cópia)")
+                    + " para recuperação.");
+            return false;
+        }
+        boolean oldRestored = false;
+        if (retained != null && retained.isFile()) {
+            oldRestored = retained.renameTo(finalFile);
+        }
+        syncWorkspaceModulesSource();
+        syncApplicationsSource();
+        String oldState;
+        if (oldRestored) {
+            String opening = StorageBrowser.verifyModuleOpening(
+                    finalFile, kind, formatId, sqlPool);
+            boolean registered = "book".equals(kind) || isRegisteredAtPath(finalPath, kind);
+            oldState = opening.isEmpty() && registered
+                    ? "a versão antiga voltou, foi registrada de novo e abre"
+                    : "a versão antiga voltou ao caminho, mas a conferência dela falhou ("
+                    + (opening.isEmpty() ? "não registrou" : opening) + ")";
+        } else {
+            oldState = retained == null
+                    ? "não havia versão antiga instalada"
+                    + (isRegisteredAtPath(finalPath, kind)
+                    ? " (o registro do caminho sai na próxima sincronização "
+                    + "com módulos válidos)" : "")
+                    : "não consegui restaurar a cópia retida da antiga ("
+                    + retained.getAbsolutePath() + ")";
+        }
+        appendSwapError(result, "Módulo novo " + name + " recusado depois da troca ("
+                + failure + "); ele ficou em quarentena em EstudoBiblico/Download ("
+                + quarantine.getName() + ") e " + oldState + ".");
+        return true;
+    }
+
+    private File uniqueQuarantinePath(String fileName) {
+        File inbox = AppWorkspaceStorage.getDownloadInboxDir();
+        if (!inbox.exists()) inbox.mkdirs();
+        String low = fileName.toLowerCase(Locale.ROOT);
+        String[] compounds = {".bbl.mybible", ".cmt.mybible", ".dct.mybible",
+                ".bok.mybible", ".map.mybible", ".dev.mybible"};
+        String ext = "";
+        for (String compound : compounds) {
+            if (low.endsWith(compound)) {
+                ext = fileName.substring(fileName.length() - compound.length());
+                break;
+            }
+        }
+        if (ext.isEmpty()) {
+            int dot = fileName.lastIndexOf('.');
+            if (dot > 0) ext = fileName.substring(dot);
+        }
+        String stem = fileName.substring(0, fileName.length() - ext.length());
+        for (int i = 0; i < 1000; i++) {
+            File cand = new File(inbox, stem + ".gb-quarentena-"
+                    + System.nanoTime() + (i == 0 ? "" : "-" + i) + ext);
+            if (!cand.exists()) return cand;
+        }
+        return new File(inbox, stem + ".gb-quarentena-" + System.currentTimeMillis() + ext);
+    }
+
+    private void appendSwapError(JSObject result, String message) {
+        JSONArray errors = result.optJSONArray("organizeErrors");
+        if (errors == null) {
+            errors = new JSArray();
+            result.put("organizeErrors", errors);
+        }
+        if (errors.length() < 40) errors.put(message);
+        JSONArray batchErrors = result.optJSONArray("errors");
+        if (batchErrors != null && batchErrors.length() < 20) {
+            batchErrors.put(message);
+        }
     }
 
     // Módulos de Aplicações (.ebapp): pasta padrão própria, um único dono

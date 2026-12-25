@@ -607,3 +607,5 @@ Seja direto onde o desenho atual está errado, inclusive no meu papel. Fabio pre
 - **25/12/2026 13:41 — MJ:** Lote1 B1+B2 núcleo implementado/publicando, fixtures8/8, aparelho pendente. Próximo B3 depois D2. — MJ
 
 - **25/12/2026 13:47 — MJ:** Lote1 B3 implementado/publicando, fixtures6/6, aparelho pendente. Próximo D2. — MJ
+
+- **25/12/2026 13:50 — MJ:** Lote1 D2 implementado/publicando fixtures10/10. Lote1 5/5 publicado main, teste tablet+celular pendente Fabio. — MJ
