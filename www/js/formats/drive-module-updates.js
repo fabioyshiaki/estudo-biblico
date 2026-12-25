@@ -35,6 +35,7 @@ import {
 const LAST_CHECK_KEY = 'go_bible_drive_modules_last_check_v1';
 const AUTO_DOWNLOAD_KEY = 'go_bible_drive_modules_auto_download_v1';
 const LAST_RESULT_KEY = 'go_bible_drive_modules_last_result_v1';
+const PENDING_KEY = 'go_bible_drive_modules_pending_v1';
 
 // Extensões de módulo aceitas na pasta (as mesmas que o organizador de
 // EstudoBiblico/Download reconhece para Bíblia/Comentários/Dicionário).
@@ -253,6 +254,77 @@ async function installedModules() {
 }
 
 let checkInFlight = null;
+let resumeTimer = null;
+let resumeAttempt = 0;
+
+// Perda de rede/DNS no meio do lote (Fabio, 25/12/2026): o lote
+// baixou 2 módulos e tentou dezenas de arquivos um a um com o mesmo
+// erro de DNS por extenso. Perda de rede PARA o lote na hora: o
+// arquivo da vez e os seguintes viram pendentes guardados, e a
+// retomada é sozinha quando a rede voltar (evento online, volta ao
+// primeiro plano ou espera crescente), sem Fabio tocar em nada.
+export function isDriveNetworkLoss(err) {
+  if (err && err.code === 'DRIVE_NETWORK_LOST') return true;
+  const msg = String((err && err.message) || err || '');
+  return /sem internet|falha de DNS|nenhuma rede ativa|não conseguiu localizar o servidor|conexão com o Google foi cortada|não conseguiu abrir a conexão/i
+    .test(msg);
+}
+
+function savePending(names) {
+  try {
+    if (names && names.length) {
+      window.localStorage.setItem(PENDING_KEY, JSON.stringify({
+        at: Date.now(), names
+      }));
+    } else {
+      window.localStorage.removeItem(PENDING_KEY);
+    }
+  } catch (err) { /* pendente é conveniência de retomada */ }
+}
+
+export function pendingDriveModules() {
+  try {
+    const raw = window.localStorage.getItem(PENDING_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed && Array.isArray(parsed.names) ? parsed.names : [];
+  } catch (err) {
+    return [];
+  }
+}
+
+function resumePending() {
+  if (!pendingDriveModules().length || checkInFlight) return;
+  if (typeof document !== 'undefined' && document.hidden) return;
+  checkDriveModuleUpdates({ download: true }).then((res) => {
+    if ((res.status === 'downloaded' || res.status === 'partial')
+        && (res.downloaded || []).length) {
+      eventBus.emit(EVENTS.TOAST, res.message);
+    }
+  }).catch(() => { /* retomada automática nunca vira erro na tela */ });
+}
+
+function scheduleResume() {
+  if (resumeTimer || typeof window === 'undefined') return;
+  const waits = [60_000, 5 * 60_000, 15 * 60_000, 30 * 60_000];
+  const wait = waits[Math.min(resumeAttempt, waits.length - 1)];
+  resumeAttempt += 1;
+  resumeTimer = window.setTimeout(() => {
+    resumeTimer = null;
+    if (typeof document !== 'undefined' && document.hidden) {
+      scheduleResume();
+      return;
+    }
+    resumePending();
+  }, wait);
+}
+
+let resumeListenersBound = false;
+function bindResumeListeners() {
+  if (resumeListenersBound || typeof window === 'undefined') return;
+  resumeListenersBound = true;
+  window.addEventListener('online', resumePending);
+  document.addEventListener('visibilitychange', resumePending);
+}
 
 /**
  * Procura módulos novos/atualizados na pasta do Drive e, se
@@ -269,8 +341,12 @@ export function checkDriveModuleUpdates({ download = true, onProgress = null } =
         at: Date.now(),
         status: result.status,
         message: result.message,
-        pendingCount: (result.updates || []).length,
-        downloadedCount: (result.downloaded || []).length
+        pendingCount: (result.pending || result.updates || []).length,
+        downloadedCount: (result.downloaded || []).length,
+        // Relatório estruturado e curto (25/12/2026): nomes agrupados
+        // por motivo e diagnóstico uma vez só; a tela nunca repete o
+        // mesmo parágrafo por módulo.
+        report: result.report || null
       });
       return result;
     };
@@ -328,6 +404,9 @@ export function checkDriveModuleUpdates({ download = true, onProgress = null } =
 
       const downloaded = [];
       const failed = [];
+      const pending = [];
+      let networkLost = false;
+      let diagnostic = '';
       let progressHandle = null;
       if (typeof onProgress === 'function' && typeof plugin.addListener === 'function') {
         try {
@@ -335,8 +414,14 @@ export function checkDriveModuleUpdates({ download = true, onProgress = null } =
             'driveModuleDownloadProgress', onProgress);
         } catch (err) { progressHandle = null; }
       }
+      // Primeiro plano discreto durante o lote (mesmo tratamento do
+      // OAuth): sair do aplicativo não derruba a rede do processo.
+      if (typeof plugin.beginDriveModuleBatch === 'function') {
+        try { await plugin.beginDriveModuleBatch(); } catch (err) { /* segue sem */ }
+      }
       try {
-        for (const entry of updates) {
+        for (let i = 0; i < updates.length; i++) {
+          const entry = updates[i];
           if (typeof onProgress === 'function') {
             onProgress({ fileName: entry.name, percent: 0, starting: true });
           }
@@ -350,14 +435,29 @@ export function checkDriveModuleUpdates({ download = true, onProgress = null } =
             downloaded.push({ ...entry, path: String((res && res.path) || '') });
           } catch (err) {
             const error = String((err && err.message) || err || 'falha no download');
+            // Perda de rede/DNS para o lote na hora: este e os
+            // seguintes são pendentes guardados para retomar
+            // sozinho, não falhas repetidas arquivo a arquivo.
+            if (isDriveNetworkLoss(err)) {
+              networkLost = true;
+              const diag = error.match(/Diagnóstico:[^.]*\./);
+              diagnostic = diag ? diag[0] : '';
+              for (let j = i; j < updates.length; j++) pending.push(updates[j]);
+              break;
+            }
             failed.push({ ...entry, error });
             // Auth expirada para o lote: repetir arquivo a arquivo só
-            // repetiria o mesmo 401. O relato parcial nomeia o que
-            // baixou, o que falhou e o motivo; o resto não é tentado.
-            if (/autoriza[cç][aã]o expirou/i.test(error)) break;
+            // repetiria o mesmo 401. O resto vira pendente nomeado.
+            if (/autoriza[cç][aã]o expirou/i.test(error)) {
+              for (let j = i + 1; j < updates.length; j++) pending.push(updates[j]);
+              break;
+            }
           }
         }
       } finally {
+        if (typeof plugin.endDriveModuleBatch === 'function') {
+          try { await plugin.endDriveModuleBatch(); } catch (err) { /* já parou */ }
+        }
         try {
           if (progressHandle && typeof progressHandle.remove === 'function') {
             await progressHandle.remove();
@@ -365,20 +465,53 @@ export function checkDriveModuleUpdates({ download = true, onProgress = null } =
         } catch (err) { /* listener já removido */ }
       }
 
-      // Aviso separa o que deu certo do que falhou, com o motivo de
-      // cada falha em pt-BR (Fabio, 22/12/2026): sucesso nunca vem
-      // misturado com erro genérico, e o registro é a etapa seguinte
-      // (organizador de Download), que avisa o resultado dela.
-      const names = downloaded.map((d) => d.name).join(', ');
-      const failedText = failed.map((f) => `${f.name} (${userErrorMessage(
-        f.error, 'falha no download, tente de novo')})`).join('; ');
+      if (networkLost) {
+        savePending(pending.map((u) => u.name));
+        bindResumeListeners();
+        scheduleResume();
+      } else {
+        savePending([]);
+        resumeAttempt = 0;
+      }
+
+      // Relatório curto: resumo com contagens, nomes agrupados por
+      // motivo e diagnóstico uma vez só (Fabio, 25/12/2026 — antes
+      // cada módulo repetia o parágrafo inteiro do erro e a página
+      // nem cabia). Detalhe completo fica atrás de "Ver detalhes"
+      // na tela, a partir de report.
+      const reasonOf = (f) => userErrorMessage(
+        f.error, 'falha no download, tente de novo')
+        .replace(/\s*Diagnóstico:[^.]*\./, '').trim();
+      const failedByReason = new Map();
+      for (const f of failed) {
+        const reason = reasonOf(f);
+        if (!failedByReason.has(reason)) failedByReason.set(reason, []);
+        failedByReason.get(reason).push(f.name);
+      }
+      const report = {
+        downloaded: downloaded.map((d) => d.name),
+        failedGroups: [...failedByReason.entries()]
+          .map(([reason, names]) => ({ reason, names })),
+        pending: pending.map((u) => u.name),
+        networkLost,
+        diagnostic
+      };
+      const parts = [];
+      if (downloaded.length) {
+        parts.push(`Baixados ${downloaded.length} módulo(s) para EstudoBiblico/Download, registrando agora (fica só a versão mais nova de cada um).`);
+      }
+      if (networkLost) {
+        parts.push(`A rede caiu no meio: ${pending.length} módulo(s) ficaram pendentes e o aplicativo retoma sozinho quando a internet voltar.`);
+      } else if (pending.length) {
+        parts.push(`${pending.length} módulo(s) ficaram pendentes para a próxima verificação.`);
+      }
+      if (failed.length) {
+        parts.push(`${failed.length} módulo(s) não baixaram — motivo em Ver detalhes.`);
+      }
       return finish({
-        status: failed.length ? 'partial' : 'downloaded',
-        updates, upToDate, downloaded, failed,
-        message: downloaded.length
-          ? `Baixado(s) para EstudoBiblico/Download: ${names}. Registrando agora: o módulo aparece na área dele e, registrada a versão nova, as antigas do mesmo módulo são apagadas — fica só a mais nova.`
-            + (failed.length ? ` Não baixou: ${failedText}.` : '')
-          : `Não foi possível baixar: ${failedText}.`
+        status: (failed.length || pending.length) ? 'partial' : 'downloaded',
+        updates, upToDate, downloaded, failed, pending, networkLost, report,
+        message: parts.join(' ')
       });
     } catch (err) {
       return finish({
@@ -414,7 +547,9 @@ export function scheduleDriveModuleUpdateCheck({ onDownloaded = null } = {}) {
     if (typeof document !== 'undefined' && document.hidden) return;
     try {
       const res = await checkDriveModuleUpdates({
-        download: isAutoDownloadEnabled()
+        // Pendente de lote interrompido por rede retoma mesmo com o
+        // automático desligado: foi download já começado.
+        download: isAutoDownloadEnabled() || pendingDriveModules().length > 0
       });
       if (res.status === 'downloaded' || res.status === 'partial') {
         eventBus.emit(EVENTS.TOAST, res.message);
@@ -427,6 +562,7 @@ export function scheduleDriveModuleUpdateCheck({ onDownloaded = null } = {}) {
       }
     } catch (err) { /* automático nunca vira erro na tela */ }
   };
+  bindResumeListeners();
   window.setTimeout(run, 4000);
   window.setInterval(run, AUTO_CHECK_INTERVAL_MS);
 }

@@ -346,6 +346,60 @@ public class GoogleDriveBackupPlugin extends Plugin {
         return msg != null && !msg.trim().isEmpty() ? msg : fallback;
     }
 
+    // Perda de rede/DNS (Fabio, 25/12/2026, capturas das 14:30): o
+    // lote baixou 2 módulos e depois tentou dezenas de arquivos um a
+    // um com o mesmo UnknownHostException ("nenhuma rede ativa no
+    // aparelho") — a rede do processo caiu no meio (segundo plano/
+    // restrição do A55 ou troca de rede) e cada arquivo repetia a
+    // falha por extenso no relatório. Quem chama precisa saber que
+    // foi perda de rede para PARAR o lote e guardar os pendentes,
+    // não para tentar o próximo arquivo: código DRIVE_NETWORK_LOST.
+    private static boolean isNetworkLoss(Throwable t) {
+        for (Throwable cur = t; cur != null; cur = cur.getCause()) {
+            if (cur instanceof UnknownHostException
+                    || cur instanceof ConnectException
+                    || cur instanceof SocketException
+                    || cur instanceof SocketTimeoutException) return true;
+            String msg = cur.getMessage() == null ? "" : cur.getMessage();
+            if (msg.contains("connection abort") || msg.contains("Connection reset")
+                    || msg.contains("Broken pipe")) return true;
+        }
+        return false;
+    }
+
+    private void rejectDriveError(PluginCall call, Exception e, String fallback) {
+        if (isNetworkLoss(e)) {
+            call.reject(friendlyDriveError(e, fallback), "DRIVE_NETWORK_LOST");
+        } else {
+            call.reject(friendlyDriveError(e, fallback));
+        }
+    }
+
+    // Lote de download de módulos em primeiro plano discreto, mesmo
+    // tratamento da conexão OAuth: sem isso, sair do aplicativo (ou
+    // a restrição de bateria do A55) derruba a rede do processo no
+    // meio do lote mesmo com o aparelho online. O JS abre no início
+    // do lote e fecha no fim (inclusive quando para por perda de
+    // rede); o serviço tem teto próprio e some sozinho.
+    @PluginMethod
+    public void beginDriveModuleBatch(PluginCall call) {
+        DriveOAuthForegroundService.start(getContext(),
+            "Go Bible — baixando módulos do Drive",
+            "O download continua aqui mesmo se você sair do aplicativo.",
+            60L * 60L * 1000L);
+        JSObject out = new JSObject();
+        out.put("ok", true);
+        call.resolve(out);
+    }
+
+    @PluginMethod
+    public void endDriveModuleBatch(PluginCall call) {
+        DriveOAuthForegroundService.stop(getContext());
+        JSObject out = new JSObject();
+        out.put("ok", true);
+        call.resolve(out);
+    }
+
     // =========================================================================
     // 1. STATUS E DESCONEXÃO
     // =========================================================================
@@ -788,7 +842,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
                 out.put("missingSubfolders", missing);
                 call.resolve(out);
             } catch (Exception e) {
-                call.reject(friendlyDriveError(e, "Falha ao procurar módulos no Google Drive."));
+                rejectDriveError(call, e, "Falha ao procurar módulos no Google Drive.");
             }
         });
     }
@@ -863,8 +917,36 @@ public class GoogleDriveBackupPlugin extends Plugin {
                     return;
                 }
                 part = new File(downloadDir, fileName + ".part");
-                String token = ensureValidAccessToken();
-                downloadDriveFileToFileWithProgress(token, fileId, part, fileName, expectedSize, false);
+                // Espera a rede validada e repete queda transitória
+                // até 3 vezes com espera crescente (mesmo tratamento
+                // do OAuth): troca Wi-Fi/dados ou liberação da rede
+                // do processo leva segundos e não pode derrubar o
+                // lote inteiro. Perda de rede depois disso sobe com
+                // código DRIVE_NETWORK_LOST e o JS para o lote,
+                // guardando os pendentes para retomar sozinho.
+                Exception lastNetworkError = null;
+                for (int attempt = 1; attempt <= 3; attempt++) {
+                    try {
+                        waitForUsableNetwork(attempt == 1 ? 8_000L : 15_000L);
+                        String token = ensureValidAccessToken();
+                        downloadDriveFileToFileWithProgress(token, fileId, part, fileName, expectedSize, false);
+                        lastNetworkError = null;
+                        break;
+                    } catch (Exception e) {
+                        if (!isNetworkLoss(e) || attempt == 3) throw e;
+                        lastNetworkError = e;
+                        if (part.exists()) {
+                            //noinspection ResultOfMethodCallIgnored
+                            part.delete();
+                        }
+                        try { Thread.sleep(2_000L * attempt); }
+                        catch (InterruptedException ie) {
+                            Thread.currentThread().interrupt();
+                            throw e;
+                        }
+                    }
+                }
+                if (lastNetworkError != null) throw lastNetworkError;
                 if (expectedSize > 0 && part.length() != expectedSize) {
                     throw new IllegalStateException(
                         "O download de " + fileName + " veio incompleto e foi descartado; o módulo antigo continua como estava.");
@@ -889,7 +971,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
                 out.put("sizeBytes", dest.length());
                 call.resolve(out);
             } catch (Exception e) {
-                call.reject(friendlyDriveError(e, "Falha ao baixar módulo do Google Drive."));
+                rejectDriveError(call, e, "Falha ao baixar módulo do Google Drive.");
             } finally {
                 if (part != null && part.exists()) {
                     // Temporário incompleto não vira módulo nem fica na pasta.

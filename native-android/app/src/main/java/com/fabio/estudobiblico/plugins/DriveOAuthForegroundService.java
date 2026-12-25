@@ -43,14 +43,27 @@ public class DriveOAuthForegroundService extends Service {
             "com.fabio.estudobiblico.DRIVE_OAUTH_STOP";
 
     private static final long MAX_RUN_MS = 10L * 60L * 1000L;
+    public static final String EXTRA_TITLE = "gb_title";
+    public static final String EXTRA_TEXT = "gb_text";
+    public static final String EXTRA_MAX_MS = "gb_max_ms";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable autoStop = this::stopSelf;
 
     public static void start(Context context) {
+        start(context, null, null, MAX_RUN_MS);
+    }
+
+    // Mesmo serviço para o lote de download de módulos do Drive
+    // (25/12/2026): título/texto próprios e teto maior, porque lote
+    // grande leva mais que a autorização no navegador.
+    public static void start(Context context, String title, String text, long maxMs) {
         if (context == null) return;
         try {
             Intent intent = new Intent(context, DriveOAuthForegroundService.class);
             intent.setAction(ACTION_START);
+            if (title != null) intent.putExtra(EXTRA_TITLE, title);
+            if (text != null) intent.putExtra(EXTRA_TEXT, text);
+            intent.putExtra(EXTRA_MAX_MS, maxMs);
             ContextCompat.startForegroundService(context, intent);
         } catch (Exception e) {
             // Sem o serviço a conexão ainda tenta pelo caminho antigo
@@ -83,7 +96,11 @@ public class DriveOAuthForegroundService extends Service {
             return START_NOT_STICKY;
         }
         ensureNotificationChannel();
-        Notification notification = buildNotification();
+        String title = intent != null ? intent.getStringExtra(EXTRA_TITLE) : null;
+        String text = intent != null ? intent.getStringExtra(EXTRA_TEXT) : null;
+        long maxMs = intent != null
+                ? intent.getLongExtra(EXTRA_MAX_MS, MAX_RUN_MS) : MAX_RUN_MS;
+        Notification notification = buildNotification(title, text);
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(NOTIFICATION_ID, notification,
@@ -101,7 +118,7 @@ public class DriveOAuthForegroundService extends Service {
             }
         }
         handler.removeCallbacks(autoStop);
-        handler.postDelayed(autoStop, MAX_RUN_MS);
+        handler.postDelayed(autoStop, Math.max(60_000L, maxMs));
         return START_NOT_STICKY;
     }
 
@@ -129,7 +146,7 @@ public class DriveOAuthForegroundService extends Service {
         nm.createNotificationChannel(channel);
     }
 
-    private Notification buildNotification() {
+    private Notification buildNotification(String title, String text) {
         Intent open = new Intent(this, MainActivity.class);
         open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent contentIntent = PendingIntent.getActivity(
@@ -137,8 +154,10 @@ public class DriveOAuthForegroundService extends Service {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         return new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_sys_upload)
-                .setContentTitle("Go Bible — conectando ao Google Drive")
-                .setContentText("Autorizando no navegador; a conexão termina sozinha aqui.")
+                .setContentTitle(title != null && !title.isEmpty()
+                        ? title : "Go Bible — conectando ao Google Drive")
+                .setContentText(text != null && !text.isEmpty()
+                        ? text : "Autorizando no navegador; a conexão termina sozinha aqui.")
                 .setContentIntent(contentIntent)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
