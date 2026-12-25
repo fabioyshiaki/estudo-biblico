@@ -701,7 +701,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
                 }
                 part = new File(downloadDir, fileName + ".part");
                 String token = ensureValidAccessToken();
-                downloadDriveFileToFileWithProgress(token, fileId, part, fileName, expectedSize);
+                downloadDriveFileToFileWithProgress(token, fileId, part, fileName, expectedSize, false);
                 if (expectedSize > 0 && part.length() != expectedSize) {
                     throw new IllegalStateException(
                         "O download de " + fileName + " veio incompleto e foi descartado; o módulo antigo continua como estava.");
@@ -739,7 +739,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
     }
 
     private void downloadDriveFileToFileWithProgress(
-            String token, String fileId, File dest, String fileName, long totalBytes) throws Exception {
+            String token, String fileId, File dest, String fileName, long totalBytes, boolean retried401) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(
             DRIVE_FILES_API + "/" + fileId + "?alt=media").openConnection();
         conn.setRequestMethod("GET");
@@ -749,8 +749,12 @@ public class GoogleDriveBackupPlugin extends Plugin {
         int code = conn.getResponseCode();
         if (code == 401) {
             conn.disconnect();
+            if (retried401) {
+                throw new IllegalStateException(
+                    "A autorização expirou. Reconecte a conta em Configurações → Fontes → Módulos do Drive para continuar o download.");
+            }
             String fresh = ensureValidAccessToken(true);
-            downloadDriveFileToFileWithProgress(fresh, fileId, dest, fileName, totalBytes);
+            downloadDriveFileToFileWithProgress(fresh, fileId, dest, fileName, totalBytes, true);
             return;
         }
         if (code < 200 || code >= 300) {

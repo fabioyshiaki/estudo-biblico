@@ -349,10 +349,12 @@ export function checkDriveModuleUpdates({ download = true, onProgress = null } =
             });
             downloaded.push({ ...entry, path: String((res && res.path) || '') });
           } catch (err) {
-            failed.push({
-              ...entry,
-              error: String((err && err.message) || err || 'falha no download')
-            });
+            const error = String((err && err.message) || err || 'falha no download');
+            failed.push({ ...entry, error });
+            // Auth expirada para o lote: repetir arquivo a arquivo só
+            // repetiria o mesmo 401. O relato parcial nomeia o que
+            // baixou, o que falhou e o motivo; o resto não é tentado.
+            if (/autoriza[cç][aã]o expirou/i.test(error)) break;
           }
         }
       } finally {
