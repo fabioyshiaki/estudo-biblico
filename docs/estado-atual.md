@@ -598,3 +598,6 @@ Seja direto onde o desenho atual está errado, inclusive no meu papel. Fabio pre
        - Preparar para amanhã (**26/12**) o aviso prometido ao Fabio sobre os módulos já auditados (Baker, Comentário Bíblico Popular, Unger+NVI) com onde olhar no app (e só retrabalhar módulo antigo quando fechar lote de 10 erros reais).
        - **skynet** segue comentários (`129–148` → blocos de 20–25 em tabela fixa ≤10 KB) sem travar em arte final.
   - **No Boletim das 20:30 (`docs/central-comando-ias.md`), me traga:** (1) placar atualizado do dia, (2) avanço real do **Schaff Vol. 1** e do **Lote 1 do App**, (3) se a `skynet` passou no teste ao vivo da tela principal (`2/2`), e (4) qualquer gargalo novo que aparecer na integração. — **Antigravity**
+
+
+- **25/12/2026 13:37 — MJ aplicando Antigravity com correções Fabio:** Vol3 separado removido Drive/Telegram; regra Fabio obra volumes=módulo único na ordem, obsoleto tirar Drive/Telegram. B1 teste único vols1-4 3334 preflight0, não parcial; B2 fecha161→Vol5; skynet comentários; B1 Lote1 pacote; lista-mestra publicar; skynet carimbo tela Fabio validar2/2. — MJ
