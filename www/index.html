@@ -89,7 +89,11 @@
   <!-- Tela de abertura Go Bible (imagem do Fabio, 18/12/2026): cobre o
        pré-voo que testa/pré-carrega tudo antes de liberar o aplicativo. -->
   <style>
+    /* Fundo opaco próprio, independente da imagem: se o bitmap for
+       descartado sob pressão de memória, a camada continua escura e
+       por cima — nunca tela branca vazando a tela de teste. */
     #gb-splash{position:fixed;inset:0;z-index:2147483000;background:#162030;
+      background-color:#162030;opacity:1;
       overflow:hidden;transition:opacity .45s ease}
     #gb-splash.gb-splash--out{opacity:0;pointer-events:none}
     /* Tela cheia (pedido do Fabio, 18/12/2026): a arte cobre toda a tela
@@ -174,6 +178,7 @@
         if (!window.__gbQuickStartHandled) {
           var splash = document.getElementById('gb-splash');
           if (splash) {
+            splash.dataset.gbSplashHiding = '1';
             splash.classList.add('gb-splash--out');
             window.setTimeout(function () { splash.remove(); }, 450);
           }

@@ -410,7 +410,36 @@ function friendlyReason(err) {
   return clean.length > 240 ? `${clean.slice(0, 240)}…` : clean;
 }
 
+// Trava da tela branca (Fabio, 25/12/2026): durante a verificação a
+// camada de abertura fica opaca e por cima, sem vazar tela de teste.
+// Se algo a escondeu antes da hora (classe de saída sem início rápido,
+// imagem trocada pela limpeza de memória, bitmap descartado), cada
+// avanço de progresso e cada volta ao primeiro plano restauram a
+// camada. Só sai de verdade pelo hideSplash() (fim ou início rápido),
+// que marca data-gb-splash-hiding antes de animar.
+function ensureSplashPainted() {
+  try {
+    const splash = document.getElementById('gb-splash');
+    if (!splash || splash.dataset.gbSplashHiding) return;
+    splash.classList.remove('gb-splash--out');
+    splash.style.opacity = '1';
+    splash.style.backgroundColor = '#162030';
+    const img = splash.querySelector('img');
+    if (img) {
+      const released = img.dataset.gbReleasedSrc;
+      const src = img.getAttribute('src') || '';
+      if (released && (src.startsWith('data:image/gif') || !src)) {
+        img.src = released;
+        delete img.dataset.gbReleasedSrc;
+      } else if (!src) {
+        img.src = 'img/go-bible-splash.webp';
+      }
+    }
+  } catch (err) { /* splash é só exibição */ }
+}
+
 function setSplashProgress(done, total, label) {
+  ensureSplashPainted();
   try {
     const bar = document.getElementById('gb-splash-bar');
     const text = document.getElementById('gb-splash-status');
@@ -422,6 +451,8 @@ function setSplashProgress(done, total, label) {
 export function hideSplash() {
   const splash = document.getElementById('gb-splash');
   if (!splash) return;
+  splash.dataset.gbSplashHiding = '1';
+  splash.style.opacity = '';
   splash.classList.add('gb-splash--out');
   window.setTimeout(() => { splash.remove(); }, 450);
 }
@@ -648,7 +679,7 @@ async function runStartupPreflightOnce(hooks) {
   // verdade pelo batimento nativo; sem ele, este relógio faz o prazo
   // contar só tempo visível, sem "tempo limite" falso ao voltar. A
   // saída da imagem continua esperando o aplicativo ficar visível.
-  const clock = createVisibilityClock();
+  const clock = createVisibilityClock(() => ensureSplashPainted());
 
   // Início rápido (Fabio, 22/12/2026 às 19:25): a escolha pode ter sido
   // feita antes de este módulo carregar (botão na primeira pintura,

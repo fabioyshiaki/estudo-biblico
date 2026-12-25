@@ -152,6 +152,13 @@ export function createAppShellBindings(ctx) {
     const vh = window.innerHeight || 0;
     document.querySelectorAll('img[src]').forEach((img) => {
       try {
+        // A imagem de abertura NUNCA é liberada (Fabio, 25/12/2026:
+        // tela branca com só Início rápido e barra durante a
+        // verificação). Ela é grande, então caía nesta limpeza ao
+        // esconder/trim no meio do pré-voo e voltava como pixel
+        // transparente sobre a tela de teste em branco. É uma imagem
+        // só, sai junto com a camada ao fim da verificação.
+        if (img.closest && img.closest('#gb-splash')) return;
         if (img.dataset.gbReleasedSrc) return;
         const src = img.getAttribute('src') || '';
         if (!src || src === RELEASED_IMG_PLACEHOLDER) return;
