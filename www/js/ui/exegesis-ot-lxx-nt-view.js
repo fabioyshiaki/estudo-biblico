@@ -211,7 +211,7 @@ export function mountExegesisOtLxxNtView({
     return `
       ${!detail.dbAvailable ? renderStatusBox({
         kind: 'error', title: 'Base do Texto Original não encontrada',
-        message: `Hebraico e grego do NT vêm da base já instalada. Copie o arquivo macula_bible.db para ${detail.expectedPath} (ou para EstudoBiblico/Download e reabra o aplicativo).`,
+        message: `A base do Texto Original ainda não está neste aparelho. Ela baixa sozinha da pasta Go Bible do Drive quando houver internet; para forçar: Configurações → Fontes → Módulos do Drive → Procurar atualização de módulos.expectedPath} (ou para EstudoBiblico/Download e reabra o aplicativo).`,
         copyableDetail: `Arquivo esperado: ${detail.expectedPath}`
       }) : ''}
       <div class="ev-grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));">

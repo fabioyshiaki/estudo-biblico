@@ -43,6 +43,11 @@ const MODULE_EXTENSIONS = [
   '.bbl.mybible', '.cmt.mybible', '.dct.mybible', '.bok.mybible',
   '.mybible', '.ebapp'
 ];
+// Base do Texto Original (25/12/2026): macula_bible.db mora na
+// pasta Go Bible do Drive e baixa como módulo; o organizador de
+// EstudoBiblico/Download já sabe guardá-la em Bancos/MACULA.
+// Só este nome exato — .db genérico nunca entra.
+const MACULA_FILE_NAME = 'macula_bible.db';
 
 function getPlugin() {
   if (typeof window === 'undefined') return null;
@@ -68,7 +73,9 @@ export function isDriveModuleUpdateSupported() {
 export function parseModuleFileName(fileName) {
   const raw = String(fileName || '').trim();
   const lower = raw.toLowerCase();
-  const ext = MODULE_EXTENSIONS.find((e) => lower.endsWith(e)) || '';
+  const ext = lower === MACULA_FILE_NAME
+    ? '.db'
+    : (MODULE_EXTENSIONS.find((e) => lower.endsWith(e)) || '');
   if (!ext) return null;
   const stem = raw.slice(0, raw.length - ext.length);
   const match = stem.match(/^(.*?)[_\-\s]v(\d+(?:\.\d+)*)$/i);
@@ -193,7 +200,8 @@ export function planDriveModuleUpdates(installed, remoteFiles) {
     // versão não baixa por tamanho (o organizador preserva cópia
     // diferente mais recente e a busca entraria em laço).
     const ebappRefreshed = Boolean(installedBest) && versionCmp === 0
-      && parsed.extension === '.ebapp' && remoteSize > 0
+      && (parsed.extension === '.ebapp' || parsed.extension === '.db')
+      && remoteSize > 0
       && installedBest.fileSize > 0 && !sameSizeInstalled;
     if (!installedBest || versionCmp > 0 || ebappRefreshed) {
       updates.push(entry);
@@ -244,13 +252,28 @@ async function installedModules() {
   // o que a subpasta Go Bible compara.
   const res = await nativeBridge.listModules();
   const modules = res && Array.isArray(res.modules) ? res.modules : [];
-  return modules
+  const installed = modules
     .map((m) => ({
       fileName: String((m && (m.fileName
         || String(m.path || '').split(/[\\/]/).pop())) || ''),
       fileSize: Number(m && m.fileSize) || 0
     }))
     .filter((m) => m.fileName);
+  // macula_bible.db não é módulo registrado: sem isto, baixaria de
+  // novo (392 MB) a cada procura. Instalada e válida, entra na
+  // comparação pelo tamanho, como .ebapp.
+  try {
+    if (typeof nativeBridge.getMaculaDb === 'function') {
+      const macula = await nativeBridge.getMaculaDb();
+      if (macula && macula.valid && macula.path) {
+        installed.push({
+          fileName: MACULA_FILE_NAME,
+          fileSize: Number(macula.sizeBytes) || 0
+        });
+      }
+    }
+  } catch (err) { /* sem base: ela entra como nova e baixa */ }
+  return installed;
 }
 
 let checkInFlight = null;

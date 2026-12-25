@@ -298,7 +298,7 @@ export function mountExegesisTranslatorProfileView({
     if (!result.available) {
       return renderStatusBox({
         kind: 'error', title: 'Base do Texto Original não encontrada',
-        message: 'Esta tela lê as ocorrências da base do Texto Original já instalada no aparelho. Copie macula_bible.db para EstudoBiblico/Download, reabra o aplicativo e tente de novo.',
+        message: 'A base do Texto Original ainda não está neste aparelho. Ela baixa sozinha da pasta Go Bible do Drive quando houver internet; para forçar: Configurações → Fontes → Módulos do Drive → Procurar atualização de módulos.',
         copyableDetail: 'Arquivo esperado: macula_bible.db'
       });
     }

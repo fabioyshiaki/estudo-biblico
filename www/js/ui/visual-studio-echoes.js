@@ -245,7 +245,7 @@ export function renderEchoesTab(container, opts = {}) {
     if (!result.available) {
       return renderStatusBox({
         kind: 'error', title: 'Base do Texto Original não encontrada',
-        message: `Esta tela lê a base do Texto Original já instalada no aparelho. Copie o arquivo macula_bible.db para ${result.expectedPath} (ou para EstudoBiblico/Download e reabra o aplicativo) e tente de novo.`,
+        message: `A base do Texto Original ainda não está neste aparelho. Ela baixa sozinha da pasta Go Bible do Drive quando houver internet; para forçar: Configurações → Fontes → Módulos do Drive → Procurar atualização de módulos.expectedPath} (ou para EstudoBiblico/Download e reabra o aplicativo) e tente de novo.`,
         copyableDetail: `Arquivo esperado: ${result.expectedPath}`
       });
     }
