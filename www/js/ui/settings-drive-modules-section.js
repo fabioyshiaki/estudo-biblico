@@ -110,6 +110,49 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
     return 'procurar atualização';
   }
 
+  // Relatório curto e legível (Fabio, 25/12/2026, capturas das
+  // 14:30): resumo com contagens no topo, nomes agrupados por
+  // motivo e diagnóstico uma vez só, atrás de "Ver detalhes"
+  // recolhível. Relatório antigo gigante (sem estrutura) também
+  // não ocupa a página: resumo de uma linha + detalhe recolhido.
+  function reportHtml(last) {
+    const report = last.report && typeof last.report === 'object'
+      ? last.report : null;
+    if (!report) {
+      const msg = String(last.message || '');
+      if (msg.length <= 800) return `<div>${escapeHtml(msg)}</div>`;
+      return `<div>Verificação anterior com muitos itens — resumo em Ver detalhes.</div>
+        <details style="margin-top:6px;">
+          <summary style="cursor:pointer;font-weight:600;">Ver detalhes</summary>
+          <div style="margin-top:6px;word-break:break-word;">${escapeHtml(msg)}</div>
+        </details>`;
+    }
+    const downloaded = Array.isArray(report.downloaded) ? report.downloaded : [];
+    const pending = Array.isArray(report.pending) ? report.pending : [];
+    const groups = Array.isArray(report.failedGroups) ? report.failedGroups : [];
+    const failedCount = groups.reduce(
+      (sum, g) => sum + (Array.isArray(g.names) ? g.names.length : 0), 0);
+    const nameList = (names) => names
+      .map((n) => `<div style="word-break:break-word;">${escapeHtml(n)}</div>`)
+      .join('');
+    const hasDetail = downloaded.length || pending.length || failedCount
+      || report.diagnostic;
+    return `
+      <div>${escapeHtml(last.message)}</div>
+      ${hasDetail ? `
+      <details style="margin-top:6px;">
+        <summary style="cursor:pointer;font-weight:600;">Ver detalhes</summary>
+        <div style="margin-top:6px;">
+          ${downloaded.length ? `<div><strong>Baixados (${downloaded.length}):</strong></div>${nameList(downloaded)}` : ''}
+          ${pending.length ? `<div style="margin-top:6px;"><strong>Pendentes (${pending.length})${report.networkLost ? ' — rede caiu, retoma sozinho' : ''}:</strong></div>${nameList(pending)}` : ''}
+          ${groups.map((g) => `
+            <div style="margin-top:6px;"><strong>Não baixaram (${(g.names || []).length}):</strong> ${escapeHtml(g.reason || '')}</div>
+            ${nameList(g.names || [])}`).join('')}
+          ${report.diagnostic ? `<div style="margin-top:6px;">${escapeHtml(report.diagnostic)}</div>` : ''}
+        </div>
+      </details>` : ''}`;
+  }
+
   function bodyHtml() {
     const connected = Boolean(driveStatus && driveStatus.connected) && !authExpired();
     const canRead = connected && Boolean(driveStatus.canReadDriveModules);
@@ -167,7 +210,7 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
       ` : last && last.message ? `
         <div class="browser-path" style="margin:0 0 9px;">
           ${last.at ? `<div><strong>Última verificação:</strong> ${escapeHtml(formatDateBr(last.at))}</div>` : ''}
-          <div>${escapeHtml(last.message)}</div>
+          ${reportHtml(last)}
         </div>
       ` : ''}
       <div class="browser-actions" style="margin:0 0 8px;flex-wrap:wrap;align-items:center;">
@@ -263,8 +306,9 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
           at: Date.now(),
           status: res.status,
           message: res.message,
-          pendingCount: (res.updates || []).length,
-          downloadedCount: (res.downloaded || []).length
+          pendingCount: (res.pending || res.updates || []).length,
+          downloadedCount: (res.downloaded || []).length,
+          report: res.report || null
         };
         eventBus.emit(EVENTS.TOAST, res.message);
         if ((res.downloaded || []).length) {
