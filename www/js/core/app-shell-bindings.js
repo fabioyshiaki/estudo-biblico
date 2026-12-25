@@ -285,6 +285,15 @@ export function createAppShellBindings(ctx) {
 
   function bindShellEvents() {
     window.__gbTrimMemory = handleTrimMemory;
+    // Pré-voo chama ao terminar fora de foco: as pré-cargas acabaram
+    // de encher os caches e o aplicativo vai ficar parado — soltar
+    // tudo regenerável reduz a chance de o Android encerrar o
+    // processo em segundo plano (Fabio, 25/12/2026; ângulo skynet).
+    window.__gbClearHeavyCaches = () => {
+      clearHeavyContentCaches();
+      releaseDecodedImages({ onlyOffscreen: false });
+      forwardToSplitPane('__gbClearHeavyCaches');
+    };
     window.__gbRestoreReleasedImages = restoreReleasedImages;
     document.getElementById('btn-main-menu')?.addEventListener('click', (ev) => {
       closeWordActionPopover();

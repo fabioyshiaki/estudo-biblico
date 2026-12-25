@@ -102,6 +102,77 @@ const NAV_TIMEOUT_MS = 30000;
 // (vistoria de desempenho, 20/12/2026).
 const NAV_SETTLE_MS = 180;
 
+// Cache da verificação (Fabio, 25/12/2026: o aplicativo fechou em
+// segundo plano no celular e, ao voltar, refez a verificação inteira
+// — "atrapalha muito toda vez ele tem que ficar abrindo e refazendo
+// as coisas"). Verificação completa que terminou sem erro fica
+// guardada com a impressão digital do que foi verificado (versão do
+// aplicativo + lista de módulos registrados com tamanho/data) e vale
+// por 24 horas. Abertura seguinte com a mesma impressão digital e
+// dentro do prazo entra direto na tela restaurada, sem pré-cargas nem
+// testes de tela — as telas carregam sob demanda, como já fazem.
+// Mudou a versão, mudou qualquer módulo, venceu o prazo ou a última
+// verificação teve erro: roda inteira de novo, atrás da imagem, como
+// sempre. Organizar EstudoBiblico/Download continua em toda abertura
+// (é função, não verificação: módulo novo baixado entra na hora) e a
+// impressão digital é tirada depois de organizar. "Tentar de novo" do
+// relatório sempre força a verificação completa.
+const PREFLIGHT_CACHE_KEY = 'go_bible_preflight_cache_v1';
+const PREFLIGHT_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const PREFLIGHT_FORCE_KEY = 'go_bible_preflight_force_once';
+
+function preflightBuildStamp() {
+  const info = (typeof window !== 'undefined' && window.__APP_BUILD_INFO__) || {};
+  return `${Number(info.versionCode) || 0}|${String(info.commitSha || '')}`;
+}
+
+function fingerprintModules(modules) {
+  const rows = (Array.isArray(modules) ? modules : [])
+    .map((m) => `${String((m && m.path) || '')}|${Number(m && (m.fileSize ?? m.sizeBytes ?? m.size)) || 0}|${Number(m && m.lastModified) || 0}`)
+    .sort();
+  let hash = 0x811c9dc5;
+  const text = rows.join('\n');
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `${rows.length}:${hash.toString(16)}`;
+}
+
+function readPreflightCache() {
+  try {
+    const raw = window.localStorage.getItem(PREFLIGHT_CACHE_KEY);
+    const data = raw ? JSON.parse(raw) : null;
+    return data && typeof data === 'object' ? data : null;
+  } catch (err) { return null; }
+}
+
+function savePreflightCache(fingerprint) {
+  try {
+    window.localStorage.setItem(PREFLIGHT_CACHE_KEY, JSON.stringify({
+      build: preflightBuildStamp(),
+      fingerprint,
+      savedAt: Date.now()
+    }));
+  } catch (err) { /* sem cache: próxima abertura verifica inteira */ }
+}
+
+function preflightCacheValid(fingerprint) {
+  if (!fingerprint) return false;
+  try {
+    if (window.sessionStorage.getItem(PREFLIGHT_FORCE_KEY)) {
+      window.sessionStorage.removeItem(PREFLIGHT_FORCE_KEY);
+      return false;
+    }
+  } catch (err) { /* sessionStorage indisponível: segue pelo cache */ }
+  const cache = readPreflightCache();
+  if (!cache) return false;
+  const age = Date.now() - (Number(cache.savedAt) || 0);
+  return cache.build === preflightBuildStamp()
+    && cache.fingerprint === fingerprint
+    && age >= 0 && age < PREFLIGHT_CACHE_TTL_MS;
+}
+
 const EBAPP_KEYS = {
   'nave-topicos': ['dados'],
   pessoas: ['dados'],
@@ -873,6 +944,7 @@ async function runStartupPreflightOnce(hooks) {
     ? waitRealMs(ms)
     : new Promise((resolve) => { window.setTimeout(resolve, ms); }));
 
+  let modulesFingerprint = null;
   try {
     phase = 'organize';
     // Organizar EstudoBiblico/Download ANTES de testar os módulos, atrás da
@@ -901,6 +973,38 @@ async function runStartupPreflightOnce(hooks) {
         appLogger.warn('PREFLIGHT', 'organizar módulos baixados', err);
         addProblem('warning', 'Organizar módulos baixados', friendlyReason(err));
       }
+    }
+
+    // Impressão digital depois de organizar: módulo novo baixado já
+    // entrou no registro e muda a impressão, forçando a verificação
+    // completa nesta abertura. Sem conseguir listar, sem cache.
+    try {
+      const listed = await raceStep(
+        nativeBridge.listModules(), STEP_TIMEOUT_MS,
+        'Fontes e módulos registrados');
+      modulesFingerprint = fingerprintModules(listed && listed.modules);
+    } catch (err) {
+      appLogger.warn('PREFLIGHT', 'impressão digital dos módulos', err);
+      modulesFingerprint = null;
+    }
+
+    if (problems.length === 0 && preflightCacheValid(modulesFingerprint)) {
+      // Mesma versão, mesmos módulos, verificação completa sem erro
+      // há menos de 24h: entra direto na tela restaurada. Sem
+      // pré-cargas (menos memória residente = menos chance de o
+      // Android encerrar em segundo plano) e sem testes de tela.
+      phase = 'cached';
+      appLogger.info('PREFLIGHT',
+        'Verificação reaproveitada do cache (mesma versão e módulos, menos de 24h): entrada direta.');
+      setSplashProgress(total, total, 'Verificação reaproveitada');
+      if (serviceStarted) {
+        serviceStarted = false;
+        await stopPreflightService();
+      }
+      await clock.waitUntilVisible();
+      hideSplash();
+      return { problems, tested: 0, cached: true,
+        quickStart: quickEntered, screenTestsSkipped: false };
     }
 
     phase = 'preload';
@@ -1047,6 +1151,17 @@ async function runStartupPreflightOnce(hooks) {
     // relatório espera o aplicativo visível. Relatório só havendo
     // erro/aviso; tudo certo, silêncio. Tentar de novo recarrega e refaz
     // o pré-voo do zero, como antes.
+    // Verificação completa (pré-cargas + testes de tela) sem erro:
+    // guarda o cache para as próximas aberturas entrarem direto.
+    // Pelo início rápido os testes de tela não rodaram, então não
+    // grava — a próxima abertura sem tocar completa e aí sim grava.
+    // Com erro também não grava: próxima abertura tenta de novo.
+    if (!quickScreenTestsSkipped
+        && !problems.some((p) => p.level === 'error')
+        && modulesFingerprint) {
+      savePreflightCache(modulesFingerprint);
+    }
+
     phase = 'waiting-visible';
     setSplashProgress(total, total, 'Verificação concluída');
     updatePreflightService(total, total, 'Verificação concluída');
@@ -1059,7 +1174,11 @@ async function runStartupPreflightOnce(hooks) {
     await clock.waitUntilVisible();
     hideSplash();
     if (problems.length) {
-      showPreflightReport(problems, () => { window.location.reload(); },
+      showPreflightReport(problems, () => {
+        // Tentar de novo é pedido explícito: ignora o cache uma vez.
+        try { window.sessionStorage.setItem(PREFLIGHT_FORCE_KEY, '1'); } catch (err) { /* recarrega mesmo assim */ }
+        window.location.reload();
+      },
         quickScreenTestsSkipped
           ? 'Você entrou pelo início rápido: a organização e as pré-cargas '
             + 'terminaram em segundo plano, e os testes que abrem cada tela '
@@ -1072,6 +1191,15 @@ async function runStartupPreflightOnce(hooks) {
     // Serviço e WakeLock só durante a verificação: libera ao concluir,
     // falhar ou cancelar, sem tocar nas tarefas de IA/auditoria.
     if (serviceStarted) await stopPreflightService();
+    // Terminou fora de foco: as pré-cargas encheram os caches pesados
+    // e o processo vai ficar parado — soltar o regenerável agora
+    // (o sair de foco não limpou porque a verificação estava usando).
+    try {
+      if (document.visibilityState === 'hidden'
+          && typeof window.__gbClearHeavyCaches === 'function') {
+        window.__gbClearHeavyCaches();
+      }
+    } catch (err) { /* limpeza nunca quebra a abertura */ }
     removeBackgroundTick();
     cleanupListeners();
   }
