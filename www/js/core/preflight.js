@@ -505,8 +505,19 @@ function showPreflightReport(problems, onRetry, note = '') {
         <summary>Módulos faltando <span>${missing.length} ▾</span></summary>
         <p>${missingNames.map(esc).join(' · ')}</p>
       </details>` : '';
-  const items = others.map((p) => (
-    `<li><strong>${esc(p.name)}</strong> — ${esc(p.reason)}</li>`
+  // Mesmo defeito varrido em 25/12/2026 (relatório do Drive gigante):
+  // motivo repetido não repete o parágrafo por item — agrupa os
+  // nomes pelo motivo, que aparece uma vez só.
+  const othersByReason = new Map();
+  for (const p of others) {
+    const reason = String(p.reason || '');
+    if (!othersByReason.has(reason)) othersByReason.set(reason, []);
+    othersByReason.get(reason).push(String(p.name || ''));
+  }
+  const items = [...othersByReason.entries()].map(([reason, names]) => (
+    names.length === 1
+      ? `<li><strong>${esc(names[0])}</strong> — ${esc(reason)}</li>`
+      : `<li><strong>${names.length} itens</strong> — ${esc(reason)}<br>${names.map(esc).join(' · ')}</li>`
   )).join('');
   box.innerHTML = `
     <div class="gb-preflight-card">
@@ -541,7 +552,10 @@ function showPreflightReport(problems, onRetry, note = '') {
         + 'baixe o arquivo na conversa, mova para EstudoBiblico/Download e abra o aplicativo.',
       `Módulos faltando: ${missingNames.join(' · ')}`
     ] : []),
-    ...others.map((p) => `- ${p.name} — ${p.reason}`),
+    ...[...othersByReason.entries()].map(([reason, names]) => (
+      names.length === 1
+        ? `- ${names[0]} — ${reason}`
+        : `- ${names.length} itens — ${reason}: ${names.join(' · ')}`)),
     ...(note ? [note] : [])
   ].join('\n');
   const copyBtn = box.querySelector('[data-gb-copy]');
