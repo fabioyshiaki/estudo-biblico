@@ -44,6 +44,10 @@ import {
   getGoogleDriveStatus,
   isGoogleDriveBackupAvailable
 } from './google-drive-backup-service.js';
+import {
+  syncMjDriveBox,
+  queueModulesForPriorityAudit
+} from './mj-drive-box.js';
 
 const LAST_CHECK_KEY = 'go_bible_drive_modules_last_check_v1';
 const AUTO_DOWNLOAD_KEY = 'go_bible_drive_modules_auto_download_v1';
@@ -1179,6 +1183,21 @@ export function checkDriveModuleUpdates({ download = true, onProgress = null } =
         try {
           inventory = await syncModuleInventory(plugin, canUpload);
         } catch (err) { /* lista nunca derruba a verificação */ }
+      }
+
+      // Caixa da MJ (Fabio, 25/12/2026): módulo que acabou de
+      // entrar/sair entra na fila de auditoria prioritária, e a
+      // caixa sincroniza junto (erros explicados, pedidos, uso
+      // agregado, respostas/sugestões) só quando algo muda.
+      // Falha da caixa nunca derruba a verificação de módulos.
+      if (!networkLost) {
+        try {
+          queueModulesForPriorityAudit([
+            ...downloaded.map((d) => d.name),
+            ...uploaded.map((u) => u.name)
+          ]);
+          await syncMjDriveBox();
+        } catch (err) { /* caixa nunca derruba a verificação */ }
       }
 
       if (networkLost) {

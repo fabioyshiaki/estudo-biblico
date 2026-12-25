@@ -1216,6 +1216,35 @@ public class GoogleDriveBackupPlugin extends Plugin {
         final byte[] bytes = document.getBytes(StandardCharsets.UTF_8);
         if (bytes.length > 512 * 1024) {
             call.reject("Documento de erros grande demais para enviar ao Google Drive.");
+     * Caixa de entrada/saída aplicativo <-> MJ no Drive (Fabio,
+     * 25/12/2026): subpasta "caixa-mj" dentro de "Módulos criados".
+     * O aplicativo só envia/lê JSON de uma lista fechada de nomes
+     * (erros/pedidos/uso/auditoria por aparelho; sugestões e
+     * respostas da MJ). Nada vindo do Drive é executado: é texto
+     * para mostrar. Upsert no mesmo arquivo, nada apagado.
+     */
+    private static final String MJ_BOX_FOLDER = "caixa-mj";
+
+    private boolean isMjBoxUploadName(String fileName) {
+        return fileName.matches("^(pedidos|uso|auditoria)-(tablet|celular)\\.json$");
+    }
+
+    private boolean isMjBoxDownloadName(String fileName) {
+        return "sugestoes-mj.json".equals(fileName)
+            || "respostas-mj.json".equals(fileName);
+    }
+
+    @PluginMethod
+    public void uploadMjBoxJson(PluginCall call) {
+        final String fileName = call.getString("fileName", "").trim();
+        final String json = call.getString("json", "");
+        if (!isMjBoxUploadName(fileName)) {
+            call.reject("Nome de arquivo da caixa da MJ inválido para enviar ao Google Drive.");
+            return;
+        }
+        if (json == null || json.trim().isEmpty()
+                || json.getBytes(StandardCharsets.UTF_8).length > 512 * 1024) {
+            call.reject("Nada para enviar: arquivo da caixa da MJ vazio ou grande demais.");
             return;
         }
         runAsync(call, () -> {
@@ -1228,6 +1257,10 @@ public class GoogleDriveBackupPlugin extends Plugin {
                     call.resolve(out);
                     return;
                 }
+                    call.resolve(out);
+                    return;
+                }
+                byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
                 waitForUsableNetwork(8_000L);
                 String fileId = withNetworkRetry(() -> {
                     String token = ensureValidAccessToken();
@@ -1257,6 +1290,60 @@ public class GoogleDriveBackupPlugin extends Plugin {
                 call.resolve(out);
             } catch (Exception e) {
                 rejectDriveError(call, e, "Falha ao enviar o documento de erros ao Google Drive.");
+                    String boxId = findOrCreateFolder(token, MJ_BOX_FOLDER, rootId);
+                    upsertDriveFile(token, fileName, "application/json", boxId, bytes);
+                    return findFileIdByName(token, fileName, boxId);
+                });
+                JSObject out = new JSObject();
+                out.put("ok", fileId != null && !fileId.isEmpty());
+                out.put("folderMissing", fileId == null || fileId.isEmpty());
+                out.put("fileName", fileName);
+                out.put("path", MODULES_ROOT_FOLDER + "/" + MJ_BOX_FOLDER + "/" + fileName);
+                out.put("sentAt", System.currentTimeMillis());
+                call.resolve(out);
+            } catch (Exception e) {
+                rejectDriveError(call, e, "Falha ao enviar arquivo da caixa da MJ ao Google Drive.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void downloadMjBoxJson(PluginCall call) {
+        final String fileName = call.getString("fileName", "").trim();
+        if (!isMjBoxDownloadName(fileName)) {
+            call.reject("Nome de arquivo da caixa da MJ inválido para ler do Google Drive.");
+            return;
+        }
+        runAsync(call, () -> {
+            try {
+                if (!canReadDriveModules()) {
+                    JSObject out = new JSObject();
+                    out.put("ok", false);
+                    out.put("needsReconnect", true);
+                    call.resolve(out);
+                    return;
+                }
+                waitForUsableNetwork(8_000L);
+                String content = withNetworkRetry(() -> {
+                    String token = ensureValidAccessToken();
+                    String rootId = findFolderId(token, MODULES_ROOT_FOLDER, null);
+                    if (rootId == null || rootId.isEmpty()) return null;
+                    String boxId = findFolderId(token, MJ_BOX_FOLDER, rootId);
+                    if (boxId == null || boxId.isEmpty()) return null;
+                    String fileId = findFileIdByName(token, fileName, boxId);
+                    if (fileId == null || fileId.isEmpty()) return null;
+                    byte[] bytes = downloadDriveFileBytes(token, fileId);
+                    if (bytes.length > 512 * 1024) return null;
+                    return new String(bytes, StandardCharsets.UTF_8);
+                });
+                JSObject out = new JSObject();
+                out.put("ok", content != null);
+                out.put("missing", content == null);
+                out.put("fileName", fileName);
+                if (content != null) out.put("json", content);
+                call.resolve(out);
+            } catch (Exception e) {
+                rejectDriveError(call, e, "Falha ao ler arquivo da caixa da MJ do Google Drive.");
             }
         });
     }
