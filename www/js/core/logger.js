@@ -152,9 +152,29 @@ function loadFromStorage() {
     if (!Array.isArray(parsed)) return [];
     // Limpa também os avisos já gravados por versões anteriores, para o
     // próximo relatório não repetir o ruído antigo.
-    return parsed
-      .filter((entry) => !(entry && isKnownThirdPartyNoise(entry.message)))
-      .slice(-MAX_LOGS);
+    const deduped = [];
+    const seen = new Map();
+    for (const entry of parsed) {
+      if (!entry || isKnownThirdPartyNoise(entry.message)) continue;
+      if (entry.message === '[object Object]') {
+        try {
+          const parsedDetail = JSON.parse(String(entry.detail || ''));
+          if (parsedDetail && parsedDetail.message) entry.message = String(parsedDetail.message);
+        } catch (err) { /* detalhe não-JSON: fica como está */ }
+      }
+      const key = `${entry.sessionId || ''}|${logDedupeKey(
+        entry.level, entry.scope, entry.message, entry.detail)}`;
+      const prev = seen.get(key);
+      if (prev) {
+        prev.count = (Number(prev.count) || 1) + (Number(entry.count) || 1);
+        prev.ts = Math.max(Number(prev.ts) || 0, Number(entry.ts) || 0);
+      } else {
+        entry.count = Number(entry.count) || 1;
+        seen.set(key, entry);
+        deduped.push(entry);
+      }
+    }
+    return deduped.slice(-MAX_LOGS);
   } catch (err) {
     return [];
   }
@@ -217,7 +237,10 @@ function serializeValue(val) {
   if (val === undefined || val === null) return '';
   if (typeof val === 'string') return truncate(redactSecrets(val));
   if (val instanceof Error) {
-    return truncate(redactSecrets(`${val.name || 'Error'}: ${val.message || ''}${val.stack ? `\n${val.stack}` : ''}`));
+    // Stack já começa com "Error: mensagem": não repetir a linha.
+    const stack = String(val.stack || '');
+    const head = `${val.name || 'Error'}: ${val.message || ''}`;
+    return truncate(redactSecrets(stack.startsWith(head) ? stack : `${head}${stack ? `\n${stack}` : ''}`));
   }
   try {
     const seen = new WeakSet();
@@ -259,8 +282,33 @@ function formatEntryVersionLabel(version) {
   return clean.startsWith('v') ? clean : `v${clean}`;
 }
 
+// Log sem repetição (Fabio, 25/12/2026): o mesmo erro entra uma
+// vez só, com contagem — dezenas de ERROR iguais do Drive e o
+// mesmo módulo ausente com stack a cada tela enchiam o relatório.
+// A chave ignora as linhas de stack (mudam por tela); o stack da
+// primeira vez fica guardado.
+function logDedupeKey(level, scope, message, detailText) {
+  const detailCore = String(detailText || '')
+    .split('\n')
+    .filter((line) => !/^\s*at\s/.test(line))
+    .join('\n')
+    .slice(0, 400);
+  return `${level}|${scope}|${message}|${detailCore}`;
+}
+
+function readableMessage(message, detail) {
+  const msg = String(message || '').trim();
+  if (msg && msg !== '[object Object]') return msg;
+  if (detail && typeof detail === 'object' && detail.message) {
+    return String(detail.message);
+  }
+  if (detail && typeof detail === 'string' && detail.trim()) return detail.trim();
+  return 'Erro sem mensagem legível';
+}
+
 function pushEntry(level, scope, message, detail = '') {
-  if (isKnownThirdPartyNoise(message)) return null;
+  const cleanMessage = readableMessage(message, detail);
+  if (isKnownThirdPartyNoise(cleanMessage)) return null;
   const entry = {
     id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     ts: Date.now(),
@@ -268,9 +316,20 @@ function pushEntry(level, scope, message, detail = '') {
     scope: String(scope || 'APP').toUpperCase(),
     version: getCurrentVersionTag(),
     sessionId: CURRENT_SESSION_ID,
-    message: truncate(redactSecrets(String(message || 'Sem mensagem')), 500),
-    detail: serializeValue(detail)
+    message: truncate(redactSecrets(cleanMessage), 500),
+    detail: serializeValue(detail),
+    count: 1
   };
+  const key = logDedupeKey(entry.level, entry.scope, entry.message, entry.detail);
+  const existing = memoryLogs.find((item) => item
+    && item.sessionId === CURRENT_SESSION_ID
+    && logDedupeKey(item.level, item.scope, item.message, item.detail) === key);
+  if (existing) {
+    existing.count = (Number(existing.count) || 1) + 1;
+    existing.ts = entry.ts;
+    saveToStorage();
+    return existing;
+  }
 
   memoryLogs.push(entry);
   if (memoryLogs.length > MAX_LOGS) {
@@ -589,7 +648,8 @@ export const appLogger = {
 
     for (const item of entries) {
       const verTag = formatEntryVersionLabel(item.version);
-      lines.push(`[${formatTime(item.ts)}] [${verTag}] [${item.level.toUpperCase()}] [${item.scope}] ${item.message}`);
+      const repeated = Number(item.count) > 1 ? ` (repetiu ${item.count}×)` : '';
+      lines.push(`[${formatTime(item.ts)}] [${verTag}] [${item.level.toUpperCase()}] [${item.scope}] ${item.message}${repeated}`);
       if (item.detail) {
         lines.push(item.detail);
       }
@@ -630,7 +690,8 @@ export const appLogger = {
     if (origError) {
       console.error = (...args) => {
         try {
-          const msg = args.map((a) => (a instanceof Error ? a.message : String(a))).join(' ');
+          const msg = args.map((a) => (a instanceof Error ? a.message
+            : (a && typeof a === 'object' && a.message ? String(a.message) : String(a)))).join(' ');
           const extra = args.find((a) => a instanceof Error || (typeof a === 'object' && a !== null));
           pushEntry('error', 'CONSOLE', msg, extra || '');
         } catch (err) {
@@ -643,7 +704,8 @@ export const appLogger = {
     if (origWarn) {
       console.warn = (...args) => {
         try {
-          const msg = args.map((a) => (a instanceof Error ? a.message : String(a))).join(' ');
+          const msg = args.map((a) => (a instanceof Error ? a.message
+            : (a && typeof a === 'object' && a.message ? String(a.message) : String(a)))).join(' ');
           const extra = args.find((a) => a instanceof Error || (typeof a === 'object' && a !== null));
           pushEntry('warn', 'CONSOLE', msg, extra || '');
         } catch (err) {
