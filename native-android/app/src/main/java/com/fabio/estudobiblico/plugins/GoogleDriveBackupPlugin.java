@@ -1348,6 +1348,128 @@ public class GoogleDriveBackupPlugin extends Plugin {
         });
     }
 
+    /**
+     * Print para a MJ (Fabio, 25/12/2026): sobe imagem + áudio
+     * opcional + documento de contexto (texto dele, transcrição
+     * quando houver, tela/passagem, aparelho, versão, data/hora)
+     * para "Módulos criados/caixa-mj/prints". Só arquivo da fila
+     * interna de prints (files/prints-mj) pode subir — caminho
+     * arbitrário do aparelho nunca é enviado. Nome fechado por
+     * padrão; nada é apagado do Drive.
+     */
+    @PluginMethod
+    public void uploadMjPrint(PluginCall call) {
+        final String baseName = call.getString("baseName", "").trim();
+        final String imagePath = call.getString("imagePath", "").trim();
+        final String audioPath = call.getString("audioPath", "").trim();
+        final String document = call.getString("document", "");
+        if (!baseName.matches("^print-(tablet|celular)-[0-9]{8}-[0-9]{6}-[a-z0-9]{4,8}$")) {
+            call.reject("Nome de print inválido para enviar ao Google Drive.");
+            return;
+        }
+        if (document == null || document.trim().isEmpty()
+                || document.getBytes(StandardCharsets.UTF_8).length > 128 * 1024) {
+            call.reject("Documento do print vazio ou grande demais.");
+            return;
+        }
+        final File imageFile = new File(imagePath);
+        final File audioFile = audioPath.isEmpty() ? null : new File(audioPath);
+        if (!isInsidePrintsQueue(imageFile) || !imageFile.isFile()
+                || imageFile.length() == 0
+                || imageFile.length() > 25L * 1024L * 1024L) {
+            call.reject("Imagem do print não está na fila interna do aplicativo.");
+            return;
+        }
+        if (audioFile != null && (!isInsidePrintsQueue(audioFile)
+                || !audioFile.isFile() || audioFile.length() == 0
+                || audioFile.length() > 25L * 1024L * 1024L)) {
+            call.reject("Áudio do print não está na fila interna do aplicativo.");
+            return;
+        }
+        runAsync(call, () -> {
+            try {
+                if (!canWriteDriveModules()) {
+                    JSObject out = new JSObject();
+                    out.put("ok", false);
+                    out.put("needsReconnect", true);
+                    out.put("message", "Para enviar o print à MJ, toque em \"Reconectar e autorizar leitura e envio do Drive\" em Configurações → Fontes → Módulos do Drive e autorize uma vez; o print fica guardado e sobe sozinho depois.");
+                    call.resolve(out);
+                    return;
+                }
+                byte[] imageBytes = readFileBytes(imageFile);
+                byte[] audioBytes = audioFile == null
+                    ? null : readFileBytes(audioFile);
+                String imageExt = extensionOf(imageFile.getName(), "png");
+                String imageMime = "jpg".equals(imageExt) || "jpeg".equals(imageExt)
+                    ? "image/jpeg" : "webp".equals(imageExt)
+                    ? "image/webp" : "image/png";
+                waitForUsableNetwork(8_000L);
+                String folderId = withNetworkRetry(() -> {
+                    String token = ensureValidAccessToken();
+                    String rootId = findFolderId(token, MODULES_ROOT_FOLDER, null);
+                    if (rootId == null || rootId.isEmpty()) return null;
+                    String boxId = findOrCreateFolder(token, MJ_BOX_FOLDER, rootId);
+                    String printsId = findOrCreateFolder(token, "prints", boxId);
+                    upsertDriveFile(token, baseName + "." + imageExt,
+                        imageMime, printsId, imageBytes);
+                    if (audioBytes != null) {
+                        String audioExt = extensionOf(audioFile.getName(), "webm");
+                        String audioMime = "m4a".equals(audioExt)
+                            ? "audio/mp4" : "ogg".equals(audioExt)
+                            ? "audio/ogg" : "mp3".equals(audioExt)
+                            ? "audio/mpeg" : "wav".equals(audioExt)
+                            ? "audio/wav" : "audio/webm";
+                        upsertDriveFile(token, baseName + "." + audioExt,
+                            audioMime, printsId, audioBytes);
+                    }
+                    upsertDriveFile(token, baseName + ".md",
+                        "text/markdown; charset=UTF-8", printsId,
+                        document.getBytes(StandardCharsets.UTF_8));
+                    return printsId;
+                });
+                JSObject out = new JSObject();
+                out.put("ok", folderId != null && !folderId.isEmpty());
+                out.put("folderMissing", folderId == null || folderId.isEmpty());
+                out.put("path", MODULES_ROOT_FOLDER + "/" + MJ_BOX_FOLDER
+                    + "/prints/" + baseName + ".md");
+                out.put("sentAt", System.currentTimeMillis());
+                call.resolve(out);
+            } catch (Exception e) {
+                rejectDriveError(call, e, "Falha ao enviar o print à MJ pelo Google Drive.");
+            }
+        });
+    }
+
+    private boolean isInsidePrintsQueue(File file) {
+        try {
+            String dir = PrintMjPlugin.printsDir(getContext())
+                .getCanonicalPath();
+            return file.getCanonicalPath()
+                .startsWith(dir + File.separator);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private byte[] readFileBytes(File file) throws Exception {
+        try (FileInputStream in = new FileInputStream(file);
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = in.read(buffer)) > 0) {
+                out.write(buffer, 0, read);
+            }
+            return out.toByteArray();
+        }
+    }
+
+    private String extensionOf(String name, String fallback) {
+        int dot = name == null ? -1 : name.lastIndexOf('.');
+        if (dot < 0 || dot == name.length() - 1) return fallback;
+        String ext = name.substring(dot + 1).toLowerCase(Locale.ROOT);
+        return ext.matches("[a-z0-9]{2,5}") ? ext : fallback;
+    }
+
     // Só sobe arquivo de módulo já registrado dentro de
     // EstudoBiblico/Modulos (ou ainda em EstudoBiblico/Download):
     // caminho arbitrário do aparelho nunca é enviado.

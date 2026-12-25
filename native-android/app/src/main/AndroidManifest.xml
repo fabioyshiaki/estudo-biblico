@@ -29,6 +29,15 @@
         android:name="android.hardware.microphone"
         android:required="false" />
 
+    <!-- Print para a MJ (Fabio, 25/12/2026): nenhum botão visível;
+         tirar um print com o Go Bible na tela abre a caixinha de
+         envio. DETECT_SCREEN_CAPTURE é a permissão normal da API
+         oficial do Android 14+ (ele pode desligar nas configurações
+         do Android). READ_MEDIA_IMAGES só é pedida dentro da
+         caixinha, se o print não puder ser lido. -->
+    <uses-permission android:name="android.permission.DETECT_SCREEN_CAPTURE" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+
     <!-- Compatibilidade somente leitura para Android 10 a 12 -->
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
@@ -92,6 +101,14 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- Compartilhar uma imagem para o Go Bible abre a mesma
+                 caixinha de envio do print para a MJ. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
             </intent-filter>
 
         </activity>

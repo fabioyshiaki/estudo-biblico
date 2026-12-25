@@ -23,6 +23,7 @@ import com.fabio.estudobiblico.plugins.GoogleDriveBackupPlugin;
 import com.fabio.estudobiblico.plugins.LibraryReaderPlugin;
 import com.fabio.estudobiblico.plugins.MapReaderPlugin;
 import com.fabio.estudobiblico.plugins.PreflightBackgroundService;
+import com.fabio.estudobiblico.plugins.PrintMjPlugin;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -86,6 +87,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(LibraryReaderPlugin.class);
         registerPlugin(AiBackgroundPlugin.class);
         registerPlugin(GoogleDriveBackupPlugin.class);
+        registerPlugin(PrintMjPlugin.class);
         super.onCreate(savedInstanceState);
         // Prioridade do renderizador da WebView (25/12/2026): por
         // padrão o Android rebaixa o processo renderizador quando a

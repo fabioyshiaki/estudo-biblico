@@ -180,6 +180,7 @@ import { scheduleDriveModuleUpdateCheck } from '../formats/drive-module-updates.
 import { installUsageLearningHooks } from '../formats/mj-drive-box.js';
 import { scheduleDeviceSync } from '../formats/device-sync-service.js';
 import { scheduleErrorReportSync } from '../formats/drive-error-report.js';
+import { initMjPrint } from '../formats/mj-print.js';
 import { initPhoneMode } from './phone-mode.js';
 import { createAppNavigation } from './app-navigation.js';
 import { createAppChrome } from './app-chrome.js';
@@ -1160,6 +1161,10 @@ async function bootstrap() {
     // Caixa da MJ: contagem agregada de uso (só aberturas, sem
     // conteúdo, com interruptor em Fontes) para sugestões da MJ.
     installUsageLearningHooks();
+    // Print para a MJ (Fabio, 25/12/2026): nenhum botão visível em
+    // tela nenhuma; só tirar um print com o Go Bible na tela (ou
+    // compartilhar uma imagem para ele) abre a caixinha de envio.
+    initMjPrint();
     // Sincronização tablet x celular (notas, Editor, marcações):
     // mesma disciplina — depois do pré-voo, silêncio sem conexão.
     scheduleDeviceSync();
