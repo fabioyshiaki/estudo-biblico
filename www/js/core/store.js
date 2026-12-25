@@ -14,6 +14,8 @@ import {
   compareModules,
   dedupeRepeatedModules,
   representativeModulePath,
+  moduleIdentitySnapshot,
+  findModuleByIdentity,
   applyModuleOverride,
   sourcesSignature,
   createAreaModulesCache
@@ -37,6 +39,30 @@ export {
 } from './store-catalog.js';
 
 const STORAGE_KEY = 'estudo_biblico_v1_state';
+// Retrato de identidade dos módulos escolhidos (Fabio, 25/12/2026):
+// versão nova substitui a antiga no lugar dela; se o caminho salvo
+// sumiu com a antiga, a escolha reaponta para a nova do mesmo
+// módulo em vez de cair no padrão.
+const ACTIVE_IDENTITY_KEY = 'go_bible_active_module_identity_v1';
+
+function loadActiveIdentities() {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(ACTIVE_IDENTITY_KEY) || 'null');
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (err) {
+    return {};
+  }
+}
+
+function saveActiveIdentity(area, mod) {
+  const snapshot = moduleIdentitySnapshot(mod);
+  if (!snapshot) return;
+  try {
+    const all = loadActiveIdentities();
+    all[area] = snapshot;
+    window.localStorage.setItem(ACTIVE_IDENTITY_KEY, JSON.stringify(all));
+  } catch (err) { /* retrato é conveniência de escolha */ }
+}
 
 // Fonte especial de Comentários (unfoldingWord): módulo .ebapp
 // próprio, sem arquivo MySword. É selecionável no seletor de
@@ -488,8 +514,19 @@ export const store = {
     }
     const bibleExists = bibles.some((m) => m.path === state.activeModulePath);
     if (!bibleExists) {
-      state.activeModulePath = bibles.length > 0 ? bibles[0].path : '';
+      // A antiga saiu ao ser atualizada: mesma Bíblia, arquivo novo.
+      const sameBible = findModuleByIdentity(bibles, loadActiveIdentities().bible);
+      state.activeModulePath = sameBible
+        ? sameBible.path
+        : (bibles.length > 0 ? bibles[0].path : '');
       changed = true;
+    }
+    // Só grava o retrato com o módulo presente: carga parcial sem
+    // ele não apaga a identidade da escolha guardada.
+    if (bibleExists || bibles.some((m) => m.path === state.activeModulePath
+        && findModuleByIdentity([m], loadActiveIdentities().bible))) {
+      saveActiveIdentity('bible',
+        bibles.find((m) => m.path === state.activeModulePath));
     }
 
     const dicts = this.getDictionaries();
@@ -505,9 +542,11 @@ export const store = {
     );
     const chosenExists = chosenPath && dicts.some((m) => m.path === chosenPath);
     if (!dictExists) {
-      const fallback = chosenExists
+      const sameDict = findModuleByIdentity(
+        dicts, loadActiveIdentities().dictionary);
+      const fallback = sameDict || (chosenExists
         ? dicts.find((m) => m.path === chosenPath)
-        : pickDefaultDictionary(dicts);
+        : pickDefaultDictionary(dicts));
       state.activeDictionaryPath = fallback ? fallback.path : '';
       changed = true;
     } else if (!chosenExists && state.activeDictionaryPath === WIKIPEDIA_DICT_PATH) {
@@ -519,6 +558,11 @@ export const store = {
         state.activeDictionaryPath = fallback.path;
         changed = true;
       }
+    }
+    if (dictExists || dicts.some((m) => m.path === state.activeDictionaryPath
+        && findModuleByIdentity([m], loadActiveIdentities().dictionary))) {
+      saveActiveIdentity('dictionary',
+        dicts.find((m) => m.path === state.activeDictionaryPath));
     }
 
     const commentaries = this.getCommentaries();
@@ -546,8 +590,18 @@ export const store = {
     const cmtExists = cmtIsSpecial
       || commentaries.some((m) => m.path === state.activeCommentaryPath);
     if (!cmtExists) {
-      state.activeCommentaryPath = commentaries.length > 0 ? commentaries[0].path : '';
+      const sameCmt = findModuleByIdentity(
+        commentaries, loadActiveIdentities().commentary);
+      state.activeCommentaryPath = sameCmt
+        ? sameCmt.path
+        : (commentaries.length > 0 ? commentaries[0].path : '');
       changed = true;
+    }
+    if (!cmtIsSpecial && (cmtExists || commentaries.some(
+        (m) => m.path === state.activeCommentaryPath
+          && findModuleByIdentity([m], loadActiveIdentities().commentary)))) {
+      saveActiveIdentity('commentary',
+        commentaries.find((m) => m.path === state.activeCommentaryPath));
     }
 
     if (changed) {
@@ -629,7 +683,9 @@ export const store = {
       dicts,
       String(state.prefs.dictionaryChosenPath || '')
     );
+    // Escolha antiga substituída por versão nova: mesmo dicionário.
     const target = (chosenPath && dicts.find((m) => m.path === chosenPath))
+      || findModuleByIdentity(dicts, loadActiveIdentities().dictionary)
       || pickDefaultDictionary(dicts);
     if (target && target.path !== state.activeDictionaryPath) {
       state.activeDictionaryPath = target.path;

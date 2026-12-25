@@ -36,6 +36,10 @@ const LAST_CHECK_KEY = 'go_bible_drive_modules_last_check_v1';
 const AUTO_DOWNLOAD_KEY = 'go_bible_drive_modules_auto_download_v1';
 const LAST_RESULT_KEY = 'go_bible_drive_modules_last_result_v1';
 const PENDING_KEY = 'go_bible_drive_modules_pending_v1';
+// Arquivo do Drive já baixado pelo critério de data (Fabio,
+// 25/12/2026): sem este registro, se o organizador preservar a data
+// antiga do arquivo, a procura baixaria o mesmo arquivo em laço.
+const DATE_DOWNLOADED_KEY = 'go_bible_drive_modules_date_downloaded_v1';
 
 // Extensões de módulo aceitas na pasta (as mesmas que o organizador de
 // EstudoBiblico/Download reconhece para Bíblia/Comentários/Dicionário).
@@ -191,6 +195,22 @@ function sameDriveModule(remote, other) {
   return false;
 }
 
+/** Versão marcada dentro do módulo (título/abreviação internos). */
+function internalVersionOf(value) {
+  let version = null;
+  String(value || '').replace(VERSION_TOKEN_RE, (whole, digits) => {
+    version = digits.split('.').map((n) => Number(n) || 0);
+    return ' ';
+  });
+  return version;
+}
+
+/** Data de envio/modificação do Drive em ms; 0 quando ausente/inválida. */
+function driveDateMs(file) {
+  const ms = Date.parse(String((file && file.modifiedTime) || ''));
+  return Number.isFinite(ms) ? ms : 0;
+}
+
 /** -1 a mais velha, 0 igual, 1 a mais nova. Sem versão = mais velha que qualquer versão. */
 export function compareModuleVersions(a, b) {
   if (!a && !b) return 0;
@@ -220,8 +240,18 @@ export function compareModuleVersions(a, b) {
  * novo; tamanho diferente é arquivo refeito no Drive e baixa (o
  * organizador sempre substitui o .ebapp de destino, então não entra
  * em laço). Com versão no nome, vale a versão, como no MySword.
+ *
+ * Ordem dos critérios (Fabio, 25/12/2026): 1) versão — no nome do
+ * arquivo ou marcada dentro do módulo instalado (título/abreviação);
+ * versão existente manda sobre data, sempre. 2) Sem versão
+ * comparável dos dois lados, vale a data de envio/modificação no
+ * Drive contra a data do arquivo instalado: arquivo do Drive mais
+ * novo e com tamanho diferente é atualização e baixa; mesmo tamanho
+ * conta como o mesmo arquivo reenviado e não baixa. O que já foi
+ * baixado por data (dateDownloaded: { chave: modifiedTime }) não
+ * baixa de novo — sem laço. Edição diferente nunca funde (§4.69).
  */
-export function planDriveModuleUpdates(installed, remoteFiles) {
+export function planDriveModuleUpdates(installed, remoteFiles, dateDownloaded = {}) {
   const installedParsed = [];
   for (const item of installed || []) {
     const name = typeof item === 'string'
@@ -238,6 +268,22 @@ export function planDriveModuleUpdates(installed, remoteFiles) {
       ? '' : internalCoreOf(item && (item.originalAbbr || item.abbr));
     parsed.titleTokens = typeof item === 'string'
       ? [] : identityTokens(item && (item.originalTitle || item.title));
+    parsed.lastModified = typeof item === 'string'
+      ? 0 : Number(item && item.lastModified) || 0;
+    // Versão marcada dentro do módulo manda como a do nome: vale a
+    // maior das duas (nome, título interno, abreviação interna).
+    if (typeof item !== 'string') {
+      const internal = [item && (item.originalTitle || item.title),
+        item && (item.originalAbbr || item.abbr)]
+        .map(internalVersionOf)
+        .filter(Boolean)
+        .sort(compareModuleVersions)
+        .pop() || null;
+      if (compareModuleVersions(internal, parsed.version) > 0) {
+        parsed.version = internal;
+        parsed.versionLabel = `v${internal.join('.')}`;
+      }
+    }
     installedParsed.push(parsed);
   }
 
@@ -256,9 +302,14 @@ export function planDriveModuleUpdates(installed, remoteFiles) {
     const group = remoteGroups.find((g) => sameDriveModule(parsed, g.parsed));
     if (!group) {
       remoteGroups.push({ file, parsed });
-    } else if (compareModuleVersions(parsed.version, group.parsed.version) > 0) {
-      group.file = file;
-      group.parsed = parsed;
+    } else {
+      const cmp = compareModuleVersions(parsed.version, group.parsed.version);
+      // Versão manda; empatando (inclusive sem versão dos dois
+      // lados), vale o envio mais novo no Drive (Fabio, 25/12/2026).
+      if (cmp > 0 || (cmp === 0 && driveDateMs(file) > driveDateMs(group.file))) {
+        group.file = file;
+        group.parsed = parsed;
+      }
     }
   }
 
@@ -302,7 +353,28 @@ export function planDriveModuleUpdates(installed, remoteFiles) {
       && (parsed.extension === '.ebapp' || parsed.extension === '.db')
       && remoteSize > 0
       && installedBest.fileSize > 0 && !sameSizeInstalled;
-    if (!installedBest || versionCmp > 0 || ebappRefreshed) {
+    // Sem versão comparável (nenhuma dos dois lados — nem no nome,
+    // nem marcada dentro do instalado): a data de envio no Drive
+    // desempata (Fabio, 25/12/2026). Só baixa se o envio é mais novo
+    // que o arquivo instalado E o tamanho difere (mesmo tamanho =
+    // mesmo arquivo reenviado) E este envio ainda não foi baixado
+    // por data. Versão de qualquer lado desliga o critério de data.
+    const noVersionEitherSide = !parsed.version
+      && Boolean(installedBest) && !installedBest.version;
+    const installedDateMs = copies.reduce(
+      (max, copy) => Math.max(max, copy.lastModified || 0), 0);
+    const dateKey = `${parsed.base}|${parsed.extension}|${entry.id}`;
+    const dateRefreshed = noVersionEitherSide
+      && parsed.extension !== '.ebapp' && parsed.extension !== '.db'
+      && driveDateMs(file) > 0 && installedDateMs > 0
+      && driveDateMs(file) > installedDateMs
+      && remoteSize > 0 && installedBest.fileSize > 0 && !sameSizeInstalled
+      && String((dateDownloaded || {})[dateKey] || '') !== entry.modifiedTime;
+    entry.criterion = !installedBest ? 'novo'
+      : versionCmp > 0 ? 'versao'
+        : dateRefreshed ? 'data' : 'tamanho';
+    entry.dateKey = dateRefreshed ? dateKey : '';
+    if (!installedBest || versionCmp > 0 || ebappRefreshed || dateRefreshed) {
       updates.push(entry);
     } else {
       upToDate.push(entry);
@@ -356,6 +428,7 @@ async function installedModules() {
       fileName: String((m && (m.fileName
         || String(m.path || '').split(/[\\/]/).pop())) || ''),
       fileSize: Number(m && m.fileSize) || 0,
+      lastModified: Number(m && m.lastModified) || 0,
       // Identidade interna: arquivo do Drive renomeado casa com o
       // módulo instalado pelo título/abreviação, não só pelo nome.
       title: String((m && (m.originalTitle || m.title)) || ''),
@@ -394,6 +467,25 @@ export function isDriveNetworkLoss(err) {
   const msg = String((err && err.message) || err || '');
   return /sem internet|falha de DNS|nenhuma rede ativa|não conseguiu localizar o servidor|conexão com o Google foi cortada|não conseguiu abrir a conexão/i
     .test(msg);
+}
+
+function loadDateDownloaded() {
+  try {
+    const parsed = JSON.parse(
+      window.localStorage.getItem(DATE_DOWNLOADED_KEY) || 'null');
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (err) {
+    return {};
+  }
+}
+
+function recordDateDownloaded(entry) {
+  if (!entry || !entry.dateKey) return;
+  try {
+    const all = loadDateDownloaded();
+    all[entry.dateKey] = entry.modifiedTime;
+    window.localStorage.setItem(DATE_DOWNLOADED_KEY, JSON.stringify(all));
+  } catch (err) { /* sem registro, a data do arquivo baixado segura */ }
 }
 
 function savePending(names) {
@@ -515,7 +607,7 @@ export function checkDriveModuleUpdates({ download = true, onProgress = null } =
 
       const remoteFiles = Array.isArray(listed.files) ? listed.files : [];
       const { updates, upToDate } = planDriveModuleUpdates(
-        await installedModules(), remoteFiles);
+        await installedModules(), remoteFiles, loadDateDownloaded());
 
       if (!updates.length) {
         return finish({
@@ -563,6 +655,7 @@ export function checkDriveModuleUpdates({ download = true, onProgress = null } =
               sizeBytes: entry.sizeBytes,
               md5: entry.md5
             });
+            recordDateDownloaded(entry);
             downloaded.push({ ...entry, path: String((res && res.path) || '') });
           } catch (err) {
             const error = String((err && err.message) || err || 'falha no download');

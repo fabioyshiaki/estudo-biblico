@@ -361,6 +361,50 @@ export function representativeModulePath(modules, path) {
   return kept ? kept.path : '';
 }
 
+/**
+ * Identidade guardada do módulo escolhido (Fabio, 25/12/2026):
+ * atualizar o módulo que já está dentro do aplicativo é no lugar do
+ * antigo — um só no seletor, preservando a escolha. Quando a versão
+ * nova substitui e a antiga sai do aparelho, o caminho salvo aponta
+ * para arquivo que não existe mais; sem a identidade, a escolha
+ * cairia no padrão. O retrato (abreviação + título-núcleo internos +
+ * núcleo do nome do arquivo) reaponta para a versão nova do mesmo
+ * módulo. Descritor contraditório continua separando edição.
+ */
+export function moduleIdentitySnapshot(mod) {
+  if (!mod || !mod.path || mod.path === WIKIPEDIA_DICT_PATH) return null;
+  const abbr = normalizeModuleIdentityText(mod.originalAbbr || mod.abbr)
+    .replace(/\s+/g, '');
+  const titleCore = variantCoreText(mod.originalTitle || mod.title);
+  const raw = String(mod.fileName || mod.path || '').split(/[\\/]/).pop() || '';
+  const fileCore = variantCoreText(
+    raw.replace(/(\.[a-z0-9]+)+$/i, '').replace(/\s*\(\d+\)\s*$/i, ''));
+  if (!abbr && !titleCore && fileCore.length < 4) return null;
+  return {
+    abbr,
+    titleCore,
+    fileCore,
+    variantText: `${mod.originalTitle || mod.title || ''} ${raw}`
+  };
+}
+
+/** Módulo da lista que é o mesmo do retrato guardado, ou null. */
+export function findModuleByIdentity(modules, snapshot) {
+  if (!snapshot) return null;
+  const list = Array.isArray(modules) ? modules : [];
+  return list.find((mod) => {
+    const snap = moduleIdentitySnapshot(mod);
+    if (!snap) return false;
+    if (!variantCompatible(snapshot.variantText, snap.variantText)) return false;
+    if (snapshot.abbr && snapshot.titleCore
+        && snap.abbr === snapshot.abbr && snap.titleCore === snapshot.titleCore) {
+      return true;
+    }
+    return snapshot.fileCore.length >= 4 && snap.fileCore === snapshot.fileCore
+      && (!snapshot.abbr || !snap.abbr || snap.abbr === snapshot.abbr);
+  }) || null;
+}
+
 export function applyModuleOverride(mod, moduleOverrides) {
   if (!mod || !mod.path) return mod;
   const ov = (moduleOverrides || {})[mod.path];
