@@ -200,8 +200,10 @@ public final class ExternalModuleCopier {
         item.fileName = row.fileName;
         item.kind = row.kind;
         item.abbrNorm = ModuleVersionCleanup.normalizeIdentity(row.abbr);
-        item.titleNorm = ModuleVersionCleanup.normalizeIdentity(row.title)
-                .replaceFirst("v\\d+$", "");
+        item.titleNorm = ModuleVersionCleanup.titleNormOf(row.title);
+        item.titleCoreNorm = ModuleVersionCleanup.titleCoreOf(row.title);
+        item.titleTokens = new java.util.HashSet<>(
+                ModuleVersionCleanup.tokenize(row.title));
         item.favorite = row.favorite;
         item.lastModified = row.lastModified;
         item.fileSize = row.fileSize;

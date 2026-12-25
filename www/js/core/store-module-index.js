@@ -68,12 +68,47 @@ function normalizeModuleIdentityText(value) {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
-    // Versão no nome não faz módulo diferente: "AquiferPT 1.1" e
-    // "AquiferPT" são o mesmo módulo em versões diferentes.
+    // Versão no nome não faz módulo diferente, esteja onde estiver:
+    // "AquiferPT 1.1", "MMM_PT_COMPLETO_AT_NT_v14_sem_nomes_hebraicos"
+    // e "MMM_PT" são o mesmo módulo em versões diferentes (Fabio,
+    // 25/12/2026, módulo vindo do Telegram).
+    .replace(/(?:^|[_\-\s.])(?:v|vers[aã]o|ver)[._\-\s]?\d+(?:\.\d+)*(?=$|[_\-\s.])/g, ' ')
     .replace(/\bv?\d+(?:\.\d+){1,3}\b/g, ' ')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
     .replace(/\s+/g, ' ');
+}
+
+// Descritores de pacote/cobertura que não mudam a obra (mesma lista
+// estreita da limpeza nativa): saem do núcleo comparado, mas
+// descritor contraditório explícito separa edições ("com nomes
+// hebraicos" x "sem nomes hebraicos", só AT x só NT aparecem uma
+// vez cada no seletor); nome sem descritor casa com a variante.
+const VARIANT_DESCRIPTORS = new Set([
+  'completo', 'completa', 'completos', 'completas', 'integral',
+  'at', 'nt', 'sem', 'com', 'nome', 'nomes',
+  'hebraico', 'hebraica', 'hebraicos', 'hebraicas'
+]);
+
+function variantCoreText(value) {
+  return normalizeModuleIdentityText(value)
+    .split(' ')
+    .filter((t) => t && !VARIANT_DESCRIPTORS.has(t))
+    .join('');
+}
+
+function variantCompatible(valueA, valueB) {
+  const a = new Set(normalizeModuleIdentityText(valueA).split(' '));
+  const b = new Set(normalizeModuleIdentityText(valueB).split(' '));
+  if ((a.has('sem') && b.has('com')) || (a.has('com') && b.has('sem'))) return false;
+  const aAtOnly = a.has('at') && !a.has('nt');
+  const bAtOnly = b.has('at') && !b.has('nt');
+  const aNtOnly = a.has('nt') && !a.has('at');
+  const bNtOnly = b.has('nt') && !b.has('at');
+  if ((aAtOnly && bNtOnly) || (aNtOnly && bAtOnly)) return false;
+  const complete = (t) => t.has('completo') || t.has('completa') || t.has('integral');
+  if ((complete(a) && b.has('parcial')) || (complete(b) && a.has('parcial'))) return false;
+  return true;
 }
 
 /**
@@ -105,16 +140,21 @@ function normalizeModuleIdentityText(value) {
 export function dedupeRepeatedModules(modules) {
   const list = Array.isArray(modules) ? modules : [];
 
-  // Nome-base do arquivo sem extensões, sufixo de download repetido
-  // ("(1)") nem versão: "Aquifer_PT_ARC (1).dct.mybible" e
-  // "Aquifer_PT_ARC.dct.mybible" são o mesmo módulo baixado de novo.
-  const fileBaseKey = (mod) => {
+  // Núcleo do nome do arquivo sem extensões, sufixo de download
+  // repetido ("(1)"), versão (onde ela estiver) nem descritores de
+  // variante: "Aquifer_PT_ARC (1).dct.mybible" casa com
+  // "Aquifer_PT_ARC.dct.mybible", e
+  // "MMM_PT_COMPLETO_AT_NT_v14_sem_nomes_hebraicos.bbl.mybible" casa
+  // com "MMM_PT.bbl.mybible" — a compatibilidade de descritores
+  // mantém edição contraditória explícita separada (com x sem,
+  // só AT x só NT), sem separar variante de nome sem descritor.
+  const fileCoreInfo = (mod) => {
     const raw = String(mod.fileName || mod.path || '').split(/[\\/]/).pop() || '';
     const base = raw
       .replace(/(\.[a-z0-9]+)+$/i, '')
       .replace(/\s*\(\d+\)\s*$/i, '');
-    const normalized = normalizeModuleIdentityText(base).replace(/\s+/g, '');
-    return normalized.length >= 4 ? normalized : '';
+    const core = variantCoreText(base);
+    return core.length >= 4 ? { core, base } : null;
   };
 
   // Chaves de identidade: basta UMA em comum para agrupar (união).
@@ -128,13 +168,26 @@ export function dedupeRepeatedModules(modules) {
     const keys = [];
     const hash = String(mod.contentHash || '').trim();
     if (hash) keys.push(`hash|${mod.resourceKind || ''}|${hash}`);
-    const abbr = normalizeModuleIdentityText(mod.originalAbbr || mod.abbr);
-    const title = normalizeModuleIdentityText(mod.originalTitle || mod.title);
+    const abbr = normalizeModuleIdentityText(mod.originalAbbr || mod.abbr)
+      .replace(/\s+/g, '');
+    // Título interno é chave pelo núcleo: descritor de variante e
+    // versão no título não fazem módulo diferente.
+    const title = variantCoreText(mod.originalTitle || mod.title);
     if (abbr && title) {
-      keys.push(['modulo', mod.resourceKind || '', abbr, title].join('|'));
+      // Assinatura de variante do título+arquivo: edição "com" e
+      // edição "sem" com mesmo título-núcleo não fundem por aqui
+      // (a variante casa com o nome sem descritor pelo núcleo do
+      // arquivo, par a par, abaixo).
+      const sigTokens = new Set(normalizeModuleIdentityText(
+        `${mod.originalTitle || mod.title || ''} ${mod.fileName || ''}`).split(' '));
+      let sig = '';
+      if (sigTokens.has('sem')) sig += '|sem';
+      else if (sigTokens.has('com')) sig += '|com';
+      if (sigTokens.has('at') && !sigTokens.has('nt')) sig += '|at';
+      else if (sigTokens.has('nt') && !sigTokens.has('at')) sig += '|nt';
+      if (sigTokens.has('parcial')) sig += '|parcial';
+      keys.push(['modulo', mod.resourceKind || '', abbr, title + sig].join('|'));
     }
-    const base = fileBaseKey(mod);
-    if (base) keys.push(['arquivo', mod.resourceKind || '', base].join('|'));
     return keys;
   };
 
@@ -147,7 +200,8 @@ export function dedupeRepeatedModules(modules) {
     return score;
   };
 
-  // Versão do nome do arquivo ("..._v1.4.cmt.mybible" -> [1, 4]);
+  // Versão do nome do arquivo em qualquer posição
+  // ("..._v1.4.cmt.mybible" -> [1, 4], "..._v14_sem_..." -> [14]);
   // sem versão conta como a mais antiga, como na limpeza nativa.
   const fileVersion = (mod) => {
     const raw = String(mod.fileName || mod.path || '').split(/[\\/]/).pop() || '';
@@ -157,8 +211,13 @@ export function dedupeRepeatedModules(modules) {
       .replace(/\.(?:bbl|cmt|dct|bok|map|dev)\.mybible$/i, '')
       .replace(/\.(?:mybible|ebapp)$/i, '')
       .replace(/\s*\(\d+\)\s*$/i, '');
-    const match = stem.match(/[_\-\s]v(\d+(?:\.\d+)*)$/i);
-    return match ? match[1].split('.').map((n) => Number(n) || 0) : null;
+    let version = null;
+    const versionRe = /(?:^|[_\-\s.])(?:v|vers[aã]o|ver)[._\-\s]?(\d+(?:\.\d+)*)(?=$|[_\-\s.])/gi;
+    let match;
+    while ((match = versionRe.exec(stem)) !== null) {
+      version = match[1].split('.').map((n) => Number(n) || 0);
+    }
+    return version;
   };
 
   const compareFileVersions = (a, b) => {
@@ -214,6 +273,11 @@ export function dedupeRepeatedModules(modules) {
     }
     return root;
   };
+  const union = (x, y) => {
+    const rootA = find(x);
+    const rootB = find(y);
+    if (rootA !== rootB) parent[rootB] = rootA;
+  };
   const firstByKey = new Map();
   list.forEach((mod, idx) => {
     for (const key of identityKeys(mod)) {
@@ -221,12 +285,31 @@ export function dedupeRepeatedModules(modules) {
       if (first === undefined) {
         firstByKey.set(key, idx);
       } else {
-        const rootA = find(first);
-        const rootB = find(idx);
-        if (rootA !== rootB) parent[rootB] = rootA;
+        union(first, idx);
       }
     }
   });
+  // Mesmo núcleo de nome de arquivo agrupa par a par, só sem
+  // descritor contraditório: chave única fundiria "com" com "sem"
+  // ou separaria a variante do nome sem descritor.
+  const byFileCore = new Map();
+  list.forEach((mod, idx) => {
+    if (!mod || !mod.path || mod.path === WIKIPEDIA_DICT_PATH) return;
+    const info = fileCoreInfo(mod);
+    if (!info) return;
+    const key = `${mod.resourceKind || ''}|${info.core}`;
+    if (!byFileCore.has(key)) byFileCore.set(key, []);
+    byFileCore.get(key).push({ idx, base: info.base });
+  });
+  for (const bucket of byFileCore.values()) {
+    for (let i = 0; i < bucket.length; i++) {
+      for (let j = i + 1; j < bucket.length; j++) {
+        if (variantCompatible(bucket[i].base, bucket[j].base)) {
+          union(bucket[i].idx, bucket[j].idx);
+        }
+      }
+    }
+  }
 
   const groups = new Map();
   list.forEach((mod, idx) => {

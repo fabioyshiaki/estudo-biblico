@@ -63,10 +63,80 @@ export function isDriveModuleUpdateSupported() {
     && typeof p.downloadDriveModuleFile === 'function');
 }
 
+// Descritores de pacote/cobertura que não mudam a obra (mesma lista
+// estreita da limpeza nativa ModuleVersionCleanup): saem do núcleo
+// do nome na comparação, mas descritor contraditório explícito
+// (com × sem, só AT × só NT, idioma diferente) separa edições.
+const VARIANT_DESCRIPTORS = new Set([
+  'completo', 'completa', 'completos', 'completas', 'integral',
+  'at', 'nt', 'sem', 'com', 'nome', 'nomes',
+  'hebraico', 'hebraica', 'hebraicos', 'hebraicas'
+]);
+
+// Versão em qualquer posição do nome ("_v14_" no meio vale tanto
+// quanto "_v1.4" no fim; "versao_14" também), sempre com separador
+// antes e depois para "Vida"/"Nivel2" não virarem versão. Com mais
+// de um token, vale o último.
+const VERSION_TOKEN_RE = /(?:^|[_\-\s.])(?:v|vers[aã]o|ver)[._\-\s]?(\d+(?:\.\d+)*)(?=$|[_\-\s.])/gi;
+
+function identityTokens(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+}
+
+function coreOfTokens(tokens) {
+  return tokens.filter((t) => !VARIANT_DESCRIPTORS.has(t)).join('');
+}
+
+/** Título/abreviação internos -> núcleo comparável com o nome. */
+function internalCoreOf(value) {
+  const withoutVersion = String(value || '')
+    .replace(VERSION_TOKEN_RE, ' ')
+    .replace(/(?<![\w])\d+(?:\.\d+)+(?![\w])/g, ' ');
+  return coreOfTokens(identityTokens(withoutVersion));
+}
+
+function languageTokens(tokens) {
+  const langs = new Set();
+  for (const token of tokens) {
+    if (token === 'pt' || token === 'ptbr' || token === 'portugues') langs.add('pt');
+    else if (token === 'en' || token === 'eng' || token === 'ingles') langs.add('en');
+    else if (token === 'es' || token === 'esp' || token === 'espanol') langs.add('es');
+  }
+  return langs;
+}
+
+/** Descritores explícitos contraditórios separam edições. */
+function variantCompatible(tokensA, tokensB) {
+  const a = new Set(tokensA || []);
+  const b = new Set(tokensB || []);
+  if ((a.has('sem') && b.has('com')) || (a.has('com') && b.has('sem'))) return false;
+  const aAtOnly = a.has('at') && !a.has('nt');
+  const bAtOnly = b.has('at') && !b.has('nt');
+  const aNtOnly = a.has('nt') && !a.has('at');
+  const bNtOnly = b.has('nt') && !b.has('at');
+  if ((aAtOnly && bNtOnly) || (aNtOnly && bAtOnly)) return false;
+  const complete = (s) => s.has('completo') || s.has('completa') || s.has('integral');
+  if ((complete(a) && b.has('parcial')) || (complete(b) && a.has('parcial'))) return false;
+  const langA = languageTokens(a);
+  const langB = languageTokens(b);
+  if (langA.size && langB.size && ![...langA].some((l) => langB.has(l))) return false;
+  return true;
+}
+
 /**
- * Quebra o nome do arquivo em base + versão.
+ * Quebra o nome do arquivo em núcleo + versão.
  * "Dicionario_Biblico_Wycliffe_v1.1.dct.mybible"
- *   -> { base: 'dicionario_biblico_wycliffe', version: [1,1], versionLabel: 'v1.1' }
+ *   -> { base: 'dicionariobiblicowycliffe', version: [1,1], versionLabel: 'v1.1' }
+ * "MMM_PT_COMPLETO_AT_NT_v14_sem_nomes_hebraicos.bbl.mybible"
+ *   -> { base: 'mmmpt', version: [14], versionLabel: 'v14' } — o
+ * mesmo núcleo de "MMM_PT.bbl.mybible" (sem versão): é atualização
+ * dele, não módulo novo, e o arquivo antigo do Drive não baixa de
+ * novo por cima da v14 instalada (Fabio, 25/12/2026).
  * Sem versão no nome -> version null (instalado antigo, anterior ao
  * padrão de versão no nome; qualquer versão no Drive conta como nova).
  */
@@ -77,24 +147,48 @@ export function parseModuleFileName(fileName) {
     ? '.db'
     : (MODULE_EXTENSIONS.find((e) => lower.endsWith(e)) || '');
   if (!ext) return null;
-  const stem = raw.slice(0, raw.length - ext.length);
-  const match = stem.match(/^(.*?)[_\-\s]v(\d+(?:\.\d+)*)$/i);
-  if (match) {
-    return {
-      fileName: raw,
-      base: match[1].toLowerCase(),
-      extension: ext,
-      version: match[2].split('.').map((n) => Number(n) || 0),
-      versionLabel: `v${match[2]}`
-    };
-  }
+  const stem = raw.slice(0, raw.length - ext.length)
+    .replace(/\s*\(\d+\)\s*$/, '');
+  let version = null;
+  let versionLabel = '';
+  const cleaned = stem.replace(VERSION_TOKEN_RE, (whole, digits) => {
+    version = digits.split('.').map((n) => Number(n) || 0);
+    versionLabel = `v${digits}`;
+    return ' ';
+  });
+  const tokens = identityTokens(cleaned);
   return {
     fileName: raw,
-    base: stem.toLowerCase(),
+    base: coreOfTokens(tokens),
+    tokens,
     extension: ext,
-    version: null,
-    versionLabel: ''
+    version,
+    versionLabel
   };
+}
+
+/**
+ * Mesmo módulo entre arquivo do Drive e instalado (ou entre dois do
+ * Drive): mesmo núcleo do nome sem descritores de variante, sem
+ * descritor contraditório, na mesma extensão (genérica .mybible casa
+ * com a específica). Instalado também casa pelo título/abreviação
+ * internos quando o nome do arquivo do Drive é o núcleo deles —
+ * arquivo renomeado continua sendo o módulo que já está no aparelho.
+ */
+function sameDriveModule(remote, other) {
+  const extOk = remote.extension === other.extension
+    || remote.extension === '.mybible' || other.extension === '.mybible';
+  if (!extOk) return false;
+  if (!variantCompatible(remote.tokens, other.tokens)) return false;
+  if (other.titleTokens && !variantCompatible(remote.tokens, other.titleTokens)) {
+    return false;
+  }
+  if (remote.base.length >= 3 && remote.base === other.base) return true;
+  if (remote.base.length >= 4
+      && (remote.base === other.titleCore || remote.base === other.abbrCore)) {
+    return true;
+  }
+  return false;
 }
 
 /** -1 a mais velha, 0 igual, 1 a mais nova. Sem versão = mais velha que qualquer versão. */
@@ -110,18 +204,15 @@ export function compareModuleVersions(a, b) {
   return 0;
 }
 
-function moduleKey(parsed) {
-  return `${parsed.base}|${parsed.extension}`;
-}
-
 /**
  * Decide, para cada arquivo do Drive, se é novo, atualização ou já
  * está no aparelho na mesma versão (ou mais nova). Puro, testável.
  * installed: nomes de arquivo dos módulos registrados, ou objetos
- * { name/fileName, fileSize } (o tamanho entra na comparação do
- * .ebapp, abaixo). remoteFiles: [{ id, name, category, sizeBytes,
- * md5, modifiedTime }] — category é a subpasta (Bíblia, Dicionários,
- * Comentários ou Go Bible).
+ * { name/fileName, fileSize, title, abbr } (o tamanho entra na
+ * comparação do .ebapp, abaixo; título/abreviação internos casam
+ * arquivo renomeado com o módulo já instalado). remoteFiles:
+ * [{ id, name, category, sizeBytes, md5, modifiedTime }] — category
+ * é a subpasta (Bíblia, Dicionários, Comentários ou Go Bible).
  *
  * Módulo próprio .ebapp (subpasta Go Bible) costuma não ter versão no
  * nome (ex.: HarpaCrista.ebapp): sem versão dos dois lados, presença
@@ -131,7 +222,7 @@ function moduleKey(parsed) {
  * em laço). Com versão no nome, vale a versão, como no MySword.
  */
 export function planDriveModuleUpdates(installed, remoteFiles) {
-  const installedByKey = new Map();
+  const installedParsed = [];
   for (const item of installed || []) {
     const name = typeof item === 'string'
       ? item
@@ -141,13 +232,19 @@ export function planDriveModuleUpdates(installed, remoteFiles) {
     if (!parsed) continue;
     parsed.fileSize = typeof item === 'string'
       ? 0 : Number(item && (item.fileSize ?? item.sizeBytes)) || 0;
-    const key = moduleKey(parsed);
-    if (!installedByKey.has(key)) installedByKey.set(key, []);
-    installedByKey.get(key).push(parsed);
+    parsed.titleCore = typeof item === 'string'
+      ? '' : internalCoreOf(item && (item.originalTitle || item.title));
+    parsed.abbrCore = typeof item === 'string'
+      ? '' : internalCoreOf(item && (item.originalAbbr || item.abbr));
+    parsed.titleTokens = typeof item === 'string'
+      ? [] : identityTokens(item && (item.originalTitle || item.title));
+    installedParsed.push(parsed);
   }
 
-  // No Drive pode haver mais de uma versão do mesmo módulo: vale a maior.
-  const remoteByKey = new Map();
+  // No Drive pode haver mais de uma versão do mesmo módulo (inclusive
+  // com nome variante, ex.: MMM_PT e MMM_PT_COMPLETO_AT_NT_v14_...):
+  // vale a maior versão de cada módulo, sem baixar as duas.
+  const remoteGroups = [];
   for (const file of remoteFiles || []) {
     const parsed = parseModuleFileName(file && file.name);
     if (!parsed) continue;
@@ -156,17 +253,19 @@ export function planDriveModuleUpdates(installed, remoteFiles) {
     // novo: sem isso, a limpeza do aparelho e a procura entrariam
     // em laço de baixar/apagar. Nada é apagado do Drive.
     if (isRetiredEbAppFileName(parsed.fileName)) continue;
-    const key = moduleKey(parsed);
-    const prev = remoteByKey.get(key);
-    if (!prev || compareModuleVersions(parsed.version, prev.parsed.version) > 0) {
-      remoteByKey.set(key, { file, parsed });
+    const group = remoteGroups.find((g) => sameDriveModule(parsed, g.parsed));
+    if (!group) {
+      remoteGroups.push({ file, parsed });
+    } else if (compareModuleVersions(parsed.version, group.parsed.version) > 0) {
+      group.file = file;
+      group.parsed = parsed;
     }
   }
 
   const updates = [];
   const upToDate = [];
-  for (const [key, { file, parsed }] of remoteByKey) {
-    const copies = installedByKey.get(key) || [];
+  for (const { file, parsed } of remoteGroups) {
+    const copies = installedParsed.filter((copy) => sameDriveModule(parsed, copy));
     // Instalado que manda na comparação: a maior versão; empatando,
     // qualquer cópia com o mesmo tamanho do arquivo do Drive prova
     // que ele já está no aparelho igual.
@@ -256,7 +355,11 @@ async function installedModules() {
     .map((m) => ({
       fileName: String((m && (m.fileName
         || String(m.path || '').split(/[\\/]/).pop())) || ''),
-      fileSize: Number(m && m.fileSize) || 0
+      fileSize: Number(m && m.fileSize) || 0,
+      // Identidade interna: arquivo do Drive renomeado casa com o
+      // módulo instalado pelo título/abreviação, não só pelo nome.
+      title: String((m && (m.originalTitle || m.title)) || ''),
+      abbr: String((m && (m.originalAbbr || m.abbr)) || '')
     }))
     .filter((m) => m.fileName);
   // macula_bible.db não é módulo registrado: sem isto, baixaria de

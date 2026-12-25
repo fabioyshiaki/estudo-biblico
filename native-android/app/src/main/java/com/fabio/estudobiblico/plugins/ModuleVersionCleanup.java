@@ -6,10 +6,13 @@ import com.getcapacitor.JSObject;
 import java.io.File;
 import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -25,12 +28,23 @@ import java.util.regex.Pattern;
  *   (pasta mysword externa, Biblioteca, arquivo solto não registrado)
  *   nunca é tocado.
  * - Mesmo módulo é identidade conferida, não só nome parecido: mesmo
- *   nome-base do arquivo (sem a versão _vX.Y e sem sufixo de download
+ *   nome-base do arquivo (sem a versão e sem sufixo de download
  *   repetido) E mesma abreviação interna ou mesmo título interno, no
- *   mesmo tipo (Bíblia/Comentário/Dicionário/Aplicação/Livro). Troca
- *   de tipo (módulo transformado, ex.: Profecias dicionário v1.0 ->
- *   comentário v1.2) só entra com abreviação E título iguais e versão
- *   estritamente mais antiga que a que fica.
+ *   mesmo tipo (Bíblia/Comentário/Dicionário/Aplicação/Livro). A
+ *   versão vale em qualquer posição do nome, não só no sufixo _vX.Y
+ *   (caso Fabio, 25/12/2026: MMM_PT_COMPLETO_AT_NT_v14_sem_nomes_
+ *   hebraicos.bbl.mybible vindo do Telegram é a v14 do MMM_PT que já
+ *   estava no aparelho — antes duplicava, porque "v14" no meio não
+ *   era lido como versão e o nome-base diferia). Variante de nome
+ *   (descritores de pacote/cobertura como COMPLETO, AT, NT, sem/com
+ *   nomes hebraicos) é o mesmo módulo quando a identidade interna
+ *   confere: abreviação E título-núcleo internos iguais, ou núcleo
+ *   do nome igual com abreviação ou título-núcleo iguais. Descritor
+ *   contraditório explícito (com × sem, só AT × só NT, idioma
+ *   diferente) nunca funde: são edições diferentes e as duas ficam.
+ *   Troca de tipo (módulo transformado, ex.: Profecias dicionário
+ *   v1.0 -> comentário v1.2) só entra com abreviação E título iguais
+ *   e versão estritamente mais antiga que a que fica.
  * - Fica a versão mais nova (sem versão no nome conta como a mais
  *   antiga; empate de versão fica a cópia mais recente, sem sufixo de
  *   download repetido). As demais do mesmo módulo são apagadas do
@@ -72,10 +86,32 @@ public final class ModuleVersionCleanup {
             ".map.mybible", ".dev.mybible", ".ebapp", ".mybible"
     };
 
-    private static final Pattern VERSION_SUFFIX =
-            Pattern.compile("^(.*?)[_\\-\\s]v(\\d+(?:\\.\\d+)*)$", Pattern.CASE_INSENSITIVE);
+    /**
+     * Versão em qualquer posição do nome: "_v14_", "_v1.4" no fim,
+     * "versao_14", "ver2" — sempre com separador antes e depois, para
+     * "Vida" ou "Nivel2" não virarem versão. Com mais de um token de
+     * versão no nome, vale o último.
+     */
+    private static final Pattern VERSION_TOKEN = Pattern.compile(
+            "(?:^|[_\\-\\s.])(?:v|vers[aã]o|ver)[._\\-\\s]?(\\d+(?:\\.\\d+)*)(?=$|[_\\-\\s.])",
+            Pattern.CASE_INSENSITIVE);
+    /** Versão solta com ponto no título interno ("AquiferPT 1.1"). */
+    private static final Pattern BARE_DOTTED_VERSION = Pattern.compile(
+            "(?<![\\w])\\d+(?:\\.\\d+)+(?![\\w])");
     private static final Pattern DUPLICATE_SUFFIX =
             Pattern.compile("\\s*\\(\\d+\\)$");
+
+    /**
+     * Descritores de pacote/cobertura que não mudam a obra: saem do
+     * núcleo do nome/título na comparação de variante. Lista estreita
+     * de propósito — palavra que pode ser título ("nova", "vida")
+     * nunca entra, e descritor contraditório explícito (com × sem,
+     * só AT × só NT) continua separando edições diferentes.
+     */
+    private static final Set<String> VARIANT_DESCRIPTORS = new HashSet<>(Arrays.asList(
+            "completo", "completa", "completos", "completas", "integral",
+            "at", "nt", "sem", "com", "nome", "nomes",
+            "hebraico", "hebraica", "hebraicos", "hebraicas"));
 
     /**
      * Nome-base normalizado do .ebapp aposentado -> abreviação do
@@ -95,11 +131,18 @@ public final class ModuleVersionCleanup {
 
     static final class ParsedName {
         final String base;
+        /** Núcleo do nome sem descritores de variante ("mmmpt"). */
+        final String coreBase;
+        /** Palavras do nome sem a versão, para as travas de variante. */
+        final Set<String> tokens;
         final int[] version; // null = sem versão no nome
         final boolean duplicateSuffix;
 
-        ParsedName(String base, int[] version, boolean duplicateSuffix) {
+        ParsedName(String base, String coreBase, Set<String> tokens,
+                int[] version, boolean duplicateSuffix) {
             this.base = base;
+            this.coreBase = coreBase;
+            this.tokens = tokens;
             this.version = version;
             this.duplicateSuffix = duplicateSuffix;
         }
@@ -112,6 +155,10 @@ public final class ModuleVersionCleanup {
         String kind;
         String abbrNorm;
         String titleNorm;
+        /** Título interno sem versão nem descritores de variante. */
+        String titleCoreNorm;
+        /** Palavras do título interno, para as travas de variante. */
+        Set<String> titleTokens;
         boolean favorite;
         long lastModified;
         long fileSize;
@@ -267,9 +314,12 @@ public final class ModuleVersionCleanup {
             item.kind = row.optString("resourceKind", "");
             item.abbrNorm = normalizeIdentity(row.optString("abbr", ""));
             // Título de reserva vem do nome do arquivo e traz a
-            // versão junto ("..._v1.4"); ela não diferencia o módulo.
-            item.titleNorm = normalizeIdentity(row.optString("title", ""))
-                    .replaceFirst("v\\d+$", "");
+            // versão junto ("..._v14_sem_..."); ela não diferencia o
+            // módulo, esteja onde estiver no título.
+            item.titleNorm = titleNormOf(row.optString("title", ""));
+            item.titleCoreNorm = titleCoreOf(row.optString("title", ""));
+            item.titleTokens = new HashSet<>(
+                    tokenize(row.optString("title", "")));
             item.favorite = row.optBoolean("isFavorite", false);
             item.lastModified = row.optLong("lastModified", 0);
             item.fileSize = row.optLong("fileSize", 0);
@@ -280,61 +330,141 @@ public final class ModuleVersionCleanup {
     }
 
     /**
-     * Agrupa só o que é o mesmo módulo: mesmo nome-base e identidade
-     * interna conferida (abreviação ou título; troca de tipo exige os
-     * dois). Nome-base igual com abreviação e título diferentes são
-     * módulos diferentes e nunca se apagam entre si.
+     * Agrupa só o que é o mesmo módulo (sameModuleIdentity). Os
+     * candidatos são os que dividem alguma chave — nome-base, núcleo
+     * do nome, abreviação ou título-núcleo internos — porque a
+     * variante de nome (MMM_PT × MMM_PT_COMPLETO_AT_NT_v14_...) não
+     * divide o nome-base com a versão anterior. Nome parecido com
+     * abreviação e título diferentes são módulos diferentes e nunca
+     * se apagam entre si.
      */
     static List<List<Item>> clusterSameModule(List<Item> items) {
-        Map<String, List<Item>> byBase = new LinkedHashMap<>();
-        for (Item item : items) {
-            List<Item> group = byBase.get(item.parsed.base);
-            if (group == null) {
-                group = new ArrayList<>();
-                byBase.put(item.parsed.base, group);
+        int n = items.size();
+        int[] parent = new int[n];
+        for (int i = 0; i < n; i++) parent[i] = i;
+        Map<String, List<Integer>> byKey = new LinkedHashMap<>();
+        for (int i = 0; i < n; i++) {
+            Item item = items.get(i);
+            addCandidateKey(byKey, "base|" + item.parsed.base, i);
+            if (!item.parsed.coreBase.isEmpty()) {
+                addCandidateKey(byKey, "core|" + item.parsed.coreBase, i);
             }
-            group.add(item);
+            if (item.abbrNorm != null && !item.abbrNorm.isEmpty()) {
+                addCandidateKey(byKey, "abbr|" + item.abbrNorm, i);
+            }
+            if (item.titleCoreNorm != null && !item.titleCoreNorm.isEmpty()) {
+                addCandidateKey(byKey, "title|" + item.titleCoreNorm, i);
+            }
         }
-        List<List<Item>> clusters = new ArrayList<>();
-        for (List<Item> group : byBase.values()) {
-            if (group.size() < 2) {
-                clusters.add(group);
-                continue;
-            }
-            int n = group.size();
-            int[] parent = new int[n];
-            for (int i = 0; i < n; i++) parent[i] = i;
-            for (int i = 0; i < n; i++) {
-                for (int j = i + 1; j < n; j++) {
-                    if (sameModuleIdentity(group.get(i), group.get(j))) {
-                        union(parent, i, j);
+        for (List<Integer> group : byKey.values()) {
+            for (int i = 0; i < group.size(); i++) {
+                for (int j = i + 1; j < group.size(); j++) {
+                    int x = group.get(i);
+                    int y = group.get(j);
+                    if (find(parent, x) != find(parent, y)
+                            && sameModuleIdentity(items.get(x), items.get(y))) {
+                        union(parent, x, y);
                     }
                 }
             }
-            Map<Integer, List<Item>> byRoot = new LinkedHashMap<>();
-            for (int i = 0; i < n; i++) {
-                int root = find(parent, i);
-                List<Item> cluster = byRoot.get(root);
-                if (cluster == null) {
-                    cluster = new ArrayList<>();
-                    byRoot.put(root, cluster);
-                }
-                cluster.add(group.get(i));
-            }
-            clusters.addAll(byRoot.values());
         }
-        return clusters;
+        Map<Integer, List<Item>> byRoot = new LinkedHashMap<>();
+        for (int i = 0; i < n; i++) {
+            int root = find(parent, i);
+            List<Item> cluster = byRoot.get(root);
+            if (cluster == null) {
+                cluster = new ArrayList<>();
+                byRoot.put(root, cluster);
+            }
+            cluster.add(items.get(i));
+        }
+        return new ArrayList<>(byRoot.values());
+    }
+
+    private static void addCandidateKey(
+            Map<String, List<Integer>> byKey, String key, int index) {
+        List<Integer> group = byKey.get(key);
+        if (group == null) {
+            group = new ArrayList<>();
+            byKey.put(key, group);
+        }
+        group.add(index);
     }
 
     static boolean sameModuleIdentity(Item a, Item b) {
-        if (!a.parsed.base.equals(b.parsed.base)) return false;
-        boolean sameAbbr = !a.abbrNorm.isEmpty() && a.abbrNorm.equals(b.abbrNorm);
-        boolean sameTitle = !a.titleNorm.isEmpty() && a.titleNorm.equals(b.titleNorm);
+        if (a.parsed == null || b.parsed == null) return false;
+        boolean sameBase = a.parsed.base.equals(b.parsed.base);
+        boolean sameAbbr = a.abbrNorm != null && !a.abbrNorm.isEmpty()
+                && a.abbrNorm.equals(b.abbrNorm);
+        boolean sameTitle = a.titleNorm != null && !a.titleNorm.isEmpty()
+                && a.titleNorm.equals(b.titleNorm);
+        boolean sameTitleCore = a.titleCoreNorm != null
+                && a.titleCoreNorm.length() >= 4
+                && a.titleCoreNorm.equals(b.titleCoreNorm);
+        boolean sameCore = a.parsed.coreBase.length() >= 3
+                && a.parsed.coreBase.equals(b.parsed.coreBase);
+        // Variante de nome só funde sem descritor contraditório
+        // explícito: "com nomes hebraicos" × "sem nomes hebraicos",
+        // só AT × só NT e idioma diferente são edições diferentes.
+        boolean variant = variantCompatible(a.parsed.tokens, b.parsed.tokens)
+                && variantCompatible(a.titleTokens, b.titleTokens)
+                && ((sameAbbr && sameTitleCore)
+                        || (sameCore && (sameAbbr || sameTitleCore)));
         if (a.kind != null && a.kind.equals(b.kind)) {
-            return sameAbbr || sameTitle;
+            return (sameBase && (sameAbbr || sameTitle)) || variant;
         }
         // Tipo diferente (módulo transformado): só com os dois iguais.
-        return sameAbbr && sameTitle;
+        return (sameBase && sameAbbr && sameTitle)
+                || (variant && sameAbbr && sameTitleCore);
+    }
+
+    /** Descritores explícitos contraditórios separam edições. */
+    static boolean variantCompatible(Set<String> a, Set<String> b) {
+        if (a == null || b == null) return true;
+        if ((a.contains("sem") && b.contains("com"))
+                || (a.contains("com") && b.contains("sem"))) {
+            return false;
+        }
+        boolean aAtOnly = a.contains("at") && !a.contains("nt");
+        boolean bAtOnly = b.contains("at") && !b.contains("nt");
+        boolean aNtOnly = a.contains("nt") && !a.contains("at");
+        boolean bNtOnly = b.contains("nt") && !b.contains("at");
+        if ((aAtOnly && bNtOnly) || (aNtOnly && bAtOnly)) return false;
+        if ((a.contains("completo") || a.contains("completa")
+                || a.contains("integral")) && b.contains("parcial")) {
+            return false;
+        }
+        if ((b.contains("completo") || b.contains("completa")
+                || b.contains("integral")) && a.contains("parcial")) {
+            return false;
+        }
+        Set<String> langA = languageTokens(a);
+        Set<String> langB = languageTokens(b);
+        if (!langA.isEmpty() && !langB.isEmpty()) {
+            boolean shared = false;
+            for (String lang : langA) {
+                if (langB.contains(lang)) shared = true;
+            }
+            if (!shared) return false;
+        }
+        return true;
+    }
+
+    private static Set<String> languageTokens(Set<String> tokens) {
+        Set<String> langs = new HashSet<>();
+        for (String token : tokens) {
+            if ("pt".equals(token) || "ptbr".equals(token)
+                    || "portugues".equals(token)) {
+                langs.add("pt");
+            } else if ("en".equals(token) || "eng".equals(token)
+                    || "ingles".equals(token)) {
+                langs.add("en");
+            } else if ("es".equals(token) || "esp".equals(token)
+                    || "espanol".equals(token)) {
+                langs.add("es");
+            }
+        }
+        return langs;
     }
 
     /**
@@ -441,6 +571,9 @@ public final class ModuleVersionCleanup {
     /**
      * "Dicionario_Biblico_Wycliffe_v1.4.dct.mybible" ->
      * base "dicionariobiblicowycliffe", versão [1,4].
+     * "MMM_PT_COMPLETO_AT_NT_v14_sem_nomes_hebraicos.bbl.mybible" ->
+     * versão [14] (no meio do nome), núcleo "mmmpt" — o mesmo núcleo
+     * de "MMM_PT.bbl.mybible", sem versão.
      * "Dicionário Bíblico Wycliffe.mybible" -> mesma base, sem versão.
      * Sufixo de download repetido "(1)" sai antes da comparação.
      */
@@ -465,10 +598,10 @@ public final class ModuleVersionCleanup {
             dup = DUPLICATE_SUFFIX.matcher(stem);
         }
         int[] version = null;
-        Matcher versioned = VERSION_SUFFIX.matcher(stem);
-        if (versioned.matches()) {
-            stem = versioned.group(1);
-            String[] parts = versioned.group(2).split("\\.");
+        Matcher versioned = VERSION_TOKEN.matcher(stem);
+        StringBuffer cleaned = new StringBuffer();
+        while (versioned.find()) {
+            String[] parts = versioned.group(1).split("\\.");
             version = new int[parts.length];
             for (int i = 0; i < parts.length; i++) {
                 try {
@@ -477,8 +610,62 @@ public final class ModuleVersionCleanup {
                     version[i] = 0;
                 }
             }
+            versioned.appendReplacement(cleaned, " ");
         }
-        return new ParsedName(normalizeIdentity(stem), version, duplicate);
+        versioned.appendTail(cleaned);
+        stem = cleaned.toString();
+        List<String> tokens = tokenize(stem);
+        return new ParsedName(normalizeIdentity(stem), coreOf(tokens),
+                new HashSet<>(tokens), version, duplicate);
+    }
+
+    /** Palavras normalizadas: sem acento, minúsculas, só letra/dígito. */
+    static List<String> tokenize(String value) {
+        List<String> tokens = new ArrayList<>();
+        if (value == null) return tokens;
+        String decomposed = Normalizer.normalize(value, Normalizer.Form.NFD);
+        StringBuilder current = new StringBuilder();
+        for (int i = 0; i < decomposed.length(); i++) {
+            char c = decomposed.charAt(i);
+            if (Character.getType(c) == Character.NON_SPACING_MARK) continue;
+            if (Character.isLetterOrDigit(c)) {
+                current.append(Character.toLowerCase(c));
+            } else if (current.length() > 0) {
+                tokens.add(current.toString());
+                current.setLength(0);
+            }
+        }
+        if (current.length() > 0) tokens.add(current.toString());
+        return tokens;
+    }
+
+    /** Núcleo: palavras juntas sem descritores de variante. */
+    static String coreOf(List<String> tokens) {
+        StringBuilder out = new StringBuilder();
+        for (String token : tokens) {
+            if (!VARIANT_DESCRIPTORS.contains(token)) out.append(token);
+        }
+        return out.toString();
+    }
+
+    private static String stripTitleVersion(String title) {
+        if (title == null) return "";
+        String withoutToken = VERSION_TOKEN.matcher(title).replaceAll(" ");
+        return BARE_DOTTED_VERSION.matcher(withoutToken).replaceAll(" ");
+    }
+
+    /** Título interno normalizado, sem a versão onde ela estiver. */
+    static String titleNormOf(String title) {
+        StringBuilder out = new StringBuilder();
+        for (String token : tokenize(stripTitleVersion(title))) {
+            out.append(token);
+        }
+        return out.toString();
+    }
+
+    /** Título-núcleo interno: sem versão nem descritores de variante. */
+    static String titleCoreOf(String title) {
+        return coreOf(tokenize(stripTitleVersion(title)));
     }
 
     /** Sem versão = mais antiga que qualquer versão. */
