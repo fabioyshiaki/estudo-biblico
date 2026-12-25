@@ -248,15 +248,13 @@ export function createAppShellBindings(ctx) {
   function handleTrimMemory(level, nativeInfo) {
     const lvl = Number(level) || 0;
     const heapBefore = jsHeapMb();
-    // Com a verificação de abertura/tarefa rodando em segundo
-    // plano, o aviso de "interface oculta" (20) é só a troca de
-    // aplicativo: limpar os caches no meio só atrasaria a
-    // checagem (decisão de 20/12/2026). Pressão de verdade
-    // (crítica em uso, 15, ou processo em segundo plano, 40+)
-    // limpa mesmo assim: cache é regenerável, processo morto não.
-    const backgroundTaskActive = typeof window.__gbBackgroundTick === 'function';
-    const skipCaches = backgroundTaskActive && lvl === 20;
-    if (!skipCaches) clearHeavyContentCaches();
+    // Sem exceção para tarefa em segundo plano (revisão de
+    // 25/12/2026, Fabio: outros aplicativos não fecham assim).
+    // Antes, com verificação/tarefa rodando, o nível 20 mantinha
+    // os caches pesados residentes justamente no processo parado
+    // — o alvo preferido do Android. Cache é regenerável e a
+    // tarefa recarrega o que precisar; processo morto refaz tudo.
+    clearHeavyContentCaches();
     const released = releaseDecodedImages({
       onlyOffscreen: document.visibilityState === 'visible'
     });
@@ -277,7 +275,6 @@ export function createAppShellBindings(ctx) {
       parts.push(`RAM livre ${info.availMemMb} MB de ${info.totalMemMb} MB`
         + (info.lowMemory ? ' (sistema em memória baixa)' : ''));
     }
-    if (skipCaches) parts.push('caches mantidos: verificação em andamento');
     appLogger.info('MEMORIA',
       `Pressão de memória do Android (nível ${lvl}): ${parts.join('; ')}`);
     forwardToSplitPane('__gbTrimMemory', [lvl, nativeInfo]);
@@ -846,16 +843,24 @@ export function createAppShellBindings(ctx) {
         // Original, referências etc.) reduz a pegada e a chance de o
         // sistema matar o aplicativo; tudo recarrega sob demanda ao
         // voltar, e a tela/verbete/rolagem já ficaram gravados acima.
-        // Com a verificação de abertura rodando em segundo plano
-        // (__gbBackgroundTick presente), não limpar: ela está usando
-        // esses caches e limpar no meio só atrasaria a checagem.
-        if (typeof window.__gbBackgroundTick !== 'function') {
-          clearHeavyContentCaches();
-        }
+        // Mesmo com verificação/tarefa em segundo plano, limpar
+        // (25/12/2026): manter o pesado residente no processo
+        // parado é o que faz o Android encerrá-lo; a tarefa
+        // recarrega sob demanda e o serviço em primeiro plano
+        // protege a importância enquanto ela roda.
+        clearHeavyContentCaches();
         // Imagens decodificadas saem sempre ao esconder (a
         // verificação de abertura não depende delas) e voltam ao
         // retornar o foco, antes de qualquer outra reação.
         releaseDecodedImages({ onlyOffscreen: false });
+        // O segundo lado da tela dividida é um segundo aplicativo
+        // inteiro (outro documento, caches e imagens próprios).
+        // Ele recebe o próprio visibilitychange, mas se a divisão
+        // foi aberta/fechada no meio ou o evento não chegou, o peso
+        // dele ficava residente em segundo plano. Repassar a mesma
+        // limpeza como garantia (idempotente); a restauração das
+        // imagens já era repassada ao voltar.
+        forwardToSplitPane('__gbClearHeavyCaches');
         return;
       }
       if (document.visibilityState !== 'visible') return;
