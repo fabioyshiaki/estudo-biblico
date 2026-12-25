@@ -123,6 +123,11 @@ public class GoogleDriveBackupPlugin extends Plugin {
     // pasta, continua funcionando. Subpasta que não existir é só
     // anotada em missingSubfolders, sem derrubar as demais.
     private static final String MODULES_ROOT_FOLDER = "Módulos criados";
+    // Documento de erros do aplicativo (Fabio, 25/12/2026): pasta
+    // própria dentro de Módulos criados, um arquivo estável por
+    // aparelho, para a MJ ler periodicamente e corrigir sem o Fabio
+    // precisar mandar log. Criada pelo aplicativo se não existir.
+    private static final String ERRORS_FOLDER = "Erros do aplicativo";
     private static final String[] MODULES_SUBFOLDERS = { "Bíblia", "Dicionários", "Comentários", "Go Bible" };
     private static final String AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
     private static final String TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -1180,6 +1185,78 @@ public class GoogleDriveBackupPlugin extends Plugin {
                 call.resolve(out);
             } catch (Exception e) {
                 rejectDriveError(call, e, "Falha ao enviar a lista de módulos ao Google Drive.");
+            }
+        });
+    }
+
+    /**
+     * Documento de erros deste aparelho (Fabio, 25/12/2026): o JS
+     * monta o documento completo (o que aconteceu, onde, quando,
+     * aparelho, versão, contexto, sem segredo) e só chama quando há
+     * erro novo ou mudança — repetição não reenvia. Arquivo estável
+     * por aparelho em "Módulos criados/Erros do aplicativo"
+     * (erros-go-bible-tablet.md / erros-go-bible-celular.md),
+     * atualizado no lugar (upsert), nunca apaga nada. Nome fora da
+     * lista e documento gigante são recusados aqui, não só no JS.
+     * Exige o escopo de escrita; sem ele, needsReconnect sem enviar.
+     */
+    @PluginMethod
+    public void uploadErrorReport(PluginCall call) {
+        final String fileName = call.getString("fileName", "").trim();
+        final String document = call.getString("document", "");
+        if (!"erros-go-bible-tablet.md".equals(fileName)
+                && !"erros-go-bible-celular.md".equals(fileName)) {
+            call.reject("Nome de documento de erros inválido para enviar ao Google Drive.");
+            return;
+        }
+        if (document == null || document.trim().isEmpty()) {
+            call.reject("Nada para enviar: documento de erros vazio.");
+            return;
+        }
+        final byte[] bytes = document.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > 512 * 1024) {
+            call.reject("Documento de erros grande demais para enviar ao Google Drive.");
+            return;
+        }
+        runAsync(call, () -> {
+            try {
+                if (!canWriteDriveModules()) {
+                    JSObject out = new JSObject();
+                    out.put("ok", false);
+                    out.put("needsReconnect", true);
+                    out.put("message", "Para o aplicativo enviar o documento de erros ao Drive, toque em \"Reconectar e autorizar leitura e envio do Drive\" em Configurações → Fontes → Módulos do Drive e autorize uma vez; os erros sobem sozinhos depois.");
+                    call.resolve(out);
+                    return;
+                }
+                waitForUsableNetwork(8_000L);
+                String fileId = withNetworkRetry(() -> {
+                    String token = ensureValidAccessToken();
+                    String rootId = findFolderId(token, MODULES_ROOT_FOLDER, null);
+                    if (rootId == null || rootId.isEmpty()) return null;
+                    String errorsId = findOrCreateFolder(token, ERRORS_FOLDER, rootId);
+                    upsertDriveFile(token, fileName, "text/markdown; charset=UTF-8", errorsId, bytes);
+                    return findFileIdByName(token, fileName, errorsId);
+                });
+                if (fileId == null || fileId.isEmpty()) {
+                    JSObject out = new JSObject();
+                    out.put("ok", false);
+                    out.put("folderMissing", true);
+                    out.put("message", "Não achei a pasta \"Módulos criados\" no seu Google Drive; o documento de erros fica aguardando envio.");
+                    call.resolve(out);
+                    return;
+                }
+                long now = System.currentTimeMillis();
+                prefs().edit().putLong("last_error_report_at", now).apply();
+                JSObject out = new JSObject();
+                out.put("ok", true);
+                out.put("id", fileId);
+                out.put("fileName", fileName);
+                out.put("path", MODULES_ROOT_FOLDER + "/" + ERRORS_FOLDER + "/" + fileName);
+                out.put("bytes", bytes.length);
+                out.put("sentAt", now);
+                call.resolve(out);
+            } catch (Exception e) {
+                rejectDriveError(call, e, "Falha ao enviar o documento de erros ao Google Drive.");
             }
         });
     }

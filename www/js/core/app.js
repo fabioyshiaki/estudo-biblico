@@ -178,6 +178,7 @@ import {
 import { scheduleAppUpdateCheck } from './app-update.js';
 import { scheduleDriveModuleUpdateCheck } from '../formats/drive-module-updates.js';
 import { scheduleDeviceSync } from '../formats/device-sync-service.js';
+import { scheduleErrorReportSync } from '../formats/drive-error-report.js';
 import { initPhoneMode } from './phone-mode.js';
 import { createAppNavigation } from './app-navigation.js';
 import { createAppChrome } from './app-chrome.js';
@@ -1158,6 +1159,10 @@ async function bootstrap() {
     // Sincronização tablet x celular (notas, Editor, marcações):
     // mesma disciplina — depois do pré-voo, silêncio sem conexão.
     scheduleDeviceSync();
+    // Documento de erros no Drive (Fabio, 25/12/2026): erro novo ou
+    // mudança sobe sozinho para Módulos criados/Erros do aplicativo,
+    // para a MJ ler e corrigir sem ele mandar log. Silêncio na tela.
+    scheduleErrorReportSync();
   };
 
   // Fechamento do bootstrap uma vez só: no caminho normal roda depois do
