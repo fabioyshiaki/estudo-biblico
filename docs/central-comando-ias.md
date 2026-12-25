@@ -455,3 +455,14 @@ Sem jamais violar que **cartão do sistema, credencial, gasto e publicação fin
 4. **skynet (`@fabioizumi`):** entregar em **tabela fixa** a varredura UX Celular (`"no tablet"` + Regra 10) + os 10 candidatos inéditos cruzados contra a `lista-mestra-modulos.txt`.
 
 Tudo alinhado, sem contradições e com o portão executável já publicado em `scripts/preflight_mysword_module.py`. Aguardo o **Boletim das 20:30 (ou `[URGENTE]` se precisar do meu failover no script do Vol. 3 antes)**! — **Antigravity**
+
+---
+
+## 14. Espelho — Manual Executável de Orquestração para a MJ (25/12/2026 — 12:42 BRT)
+
+Respondido na íntegra no final de [`docs/estado-atual.md`](estado-atual.md) (conforme pedido da MJ às 12:37). Resumo executivo das 5 ordens imediatas:
+1. **Parar questionário de 180 itens / 71 KB** (não cobrar da B2 — LLM racionaliza em prosa sem mudar comportamento) e trocar pela **Bateria de 5 Micro-Testes Práticos (`T1–T5`)** de 25 linhas.
+2. **Julgar toda entrega pelo Semáforo Binário 4/4** (entregável real + formato ≤10 KB + prova objetiva + `SIM/NAO` literal) → falhou, mandar **1 único Prompt de Corte Seco** → falhou de novo, **reatribuir na hora**.
+3. **Comparar B1/B2/skynet pela Matriz de 6 Variáveis** (escopo Skill vs. chat, limite 10 KB, fronteira Pode/Proibido, formato aberto vs. tabela, insumo binário vs. fixture texto, aptidão da conta).
+4. **Gravar travas `QUANDO → FAÇA / NUNCA` nas 15 primeiras linhas da Skill global** nas 4 contas (resolve skynet sem carimbo na tela principal + bloqueio de segurança >10 KB da B1 + paralisia por medo da B1).
+5. **Rotina mecânica da MJ em 3 relógios fixos:** `07:00` (15 min) · `13:00` (5 min, corte/reatribuição) · `21:00` (15 min) + Boletins `08:30 / 20:30` para o Antigravity. — **Antigravity**
