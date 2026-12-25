@@ -11,6 +11,15 @@
  * aparelho quando der, tela/passagem, tablet ou celular detectado
  * sozinho, versão e data/hora). Sem rede ou sem autorização de
  * escrita, fica na fila local e sobe sozinho depois.
+ *
+ * Vários prints (Fabio, 25/12/2026 às 16:41): "Adicionar outro
+ * print" ou Minimizar faz a caixinha sumir por completo da vista
+ * — minimizada também não deixa botão flutuante, em todo o
+ * aplicativo não aparece nada — preservando prints anexados,
+ * texto, áudio e contexto de cada print. Ele navega, tira novo
+ * print e a mesma caixinha reabre já com todos os prints em
+ * ordem; repetir quantas vezes necessário. O envio final manda
+ * o conjunto inteiro numa remessa só.
  */
 
 import { store } from '../core/store.js';
@@ -19,7 +28,9 @@ import { isPhoneMode } from '../core/phone-mode.js';
 import { redactSecrets } from '../core/logger.js';
 
 const QUEUE_KEY = 'go_bible_mj_print_queue_v1';
+const DRAFT_KEY = 'go_bible_mj_print_draft_v1';
 const MAX_QUEUE = 20;
+const MAX_PRINTS = 20;
 
 let installed = false;
 let sheetOpen = false;
@@ -47,6 +58,41 @@ function saveQueue(queue) {
   try {
     window.localStorage.setItem(QUEUE_KEY, JSON.stringify(queue.slice(0, MAX_QUEUE)));
   } catch (err) { /* sem armazenamento: tenta enviar na hora */ }
+}
+
+/**
+ * Rascunho da remessa em montagem: sobrevive a minimizar, trocar
+ * de tela e até fechar/reabrir o aplicativo. Minimizado, nada
+ * dele aparece em tela nenhuma; só um novo print reabre.
+ */
+function loadDraft() {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(DRAFT_KEY) || 'null');
+    if (parsed && Array.isArray(parsed.prints)) return parsed;
+  } catch (err) { /* rascunho ilegível: começa outro */ }
+  return null;
+}
+
+function saveDraft(draft) {
+  try {
+    if (draft) {
+      window.localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    } else {
+      window.localStorage.removeItem(DRAFT_KEY);
+    }
+  } catch (err) { /* sem armazenamento: vale a memória da sessão */ }
+}
+
+let draftMemory = null;
+
+function getDraft() {
+  if (!draftMemory) draftMemory = loadDraft();
+  return draftMemory;
+}
+
+function setDraft(draft) {
+  draftMemory = draft;
+  saveDraft(draft);
 }
 
 async function appVersion() {
@@ -98,27 +144,64 @@ function baseNameFor(device, when) {
   return `print-${device}-${stamp}-${suffix}`;
 }
 
+function printFileName(item, print, index, total) {
+  const ext = print.imageExtension || 'png';
+  return total > 1
+    ? `${item.baseName}-${index + 1}.${ext}`
+    : `${item.baseName}.${ext}`;
+}
+
+function itemPrints(item) {
+  if (Array.isArray(item.prints) && item.prints.length) return item.prints;
+  // Remessa antiga da fila, de um print só.
+  return [{
+    imagePath: item.imagePath || '',
+    imageExtension: item.imageExtension || 'png',
+    origem: item.origem || 'print',
+    contexto: item.contexto || {},
+    aparelho: item.aparelho || '',
+    versaoAplicativo: item.versaoAplicativo || '',
+    criadoEm: item.criadoEm || ''
+  }];
+}
+
 function buildDocument(item) {
+  const prints = itemPrints(item);
   const lines = [
-    `# Print para a MJ — ${item.aparelho}`,
+    `# ${prints.length > 1 ? 'Prints' : 'Print'} para a MJ — ${item.aparelho}`,
     '',
-    `- Data e hora: ${item.criadoEm}`,
+    `- Data e hora do envio: ${item.criadoEm}`,
     `- Aparelho: ${item.aparelho} (detectado sozinho pelo aplicativo)`,
     `- Versão do aplicativo: ${item.versaoAplicativo || 'não lida'}`,
-    `- Origem: ${item.origem === 'compartilhado'
-      ? 'imagem compartilhada para o Go Bible' : 'print tirado com o Go Bible na tela'}`,
-    `- Tela aberta: ${item.contexto.tela || 'tela atual'}`,
-    item.contexto.passagem ? `- Passagem: ${item.contexto.passagem}` : '',
-    item.contexto.moduloBiblia
-      ? `- Módulo de Bíblia ativo: ${item.contexto.moduloBiblia}` : '',
-    `- Imagem: ${item.baseName}.${item.imageExtension || 'png'}`,
+    `- Prints nesta remessa: ${prints.length}`,
     item.audioPath ? `- Áudio: ${item.baseName}.${item.audioExtension || 'webm'}` : '',
-    '',
-    '## O que o Fabio escreveu',
-    '',
-    item.texto || '(sem texto — ver o print e/ou o áudio)',
     ''
   ];
+  prints.forEach((print, index) => {
+    const ctx = print.contexto || {};
+    lines.push(
+      `## Print ${index + 1} de ${prints.length}`,
+      '',
+      `- Imagem: ${printFileName(item, print, index, prints.length)}`,
+      print.criadoEm ? `- Tirado em: ${print.criadoEm}` : '',
+      `- Origem: ${print.origem === 'compartilhado'
+        ? 'imagem compartilhada para o Go Bible'
+        : 'print tirado com o Go Bible na tela'}`,
+      `- Tela aberta: ${ctx.tela || 'tela atual'}`,
+      ctx.passagem ? `- Passagem: ${ctx.passagem}` : '',
+      ctx.moduloBiblia ? `- Módulo de Bíblia ativo: ${ctx.moduloBiblia}` : '',
+      print.aparelho ? `- Aparelho: ${print.aparelho}` : '',
+      print.versaoAplicativo
+        ? `- Versão do aplicativo: ${print.versaoAplicativo}` : '',
+      ''
+    );
+  });
+  lines.push(
+    '## O que o Fabio escreveu',
+    '',
+    item.texto || '(sem texto — ver os prints e/ou o áudio)',
+    ''
+  );
   if (item.transcricao) {
     lines.push('## Transcrição do áudio (feita no aparelho)', '',
       item.transcricao, '');
@@ -144,9 +227,11 @@ export async function flushMjPrintQueue() {
   try {
     for (const item of queue) {
       try {
+        const prints = itemPrints(item);
         const res = await drive.uploadMjPrint({
           baseName: item.baseName,
-          imagePath: item.imagePath,
+          imagePath: prints[0] ? prints[0].imagePath : '',
+          imagePaths: prints.map((print) => print.imagePath).filter(Boolean),
           audioPath: item.audioPath || '',
           document: buildDocument(item)
         });
@@ -154,7 +239,8 @@ export async function flushMjPrintQueue() {
           sent += 1;
           const print = plugins().PrintMj;
           if (print && typeof print.discardFiles === 'function') {
-            const paths = [item.imagePath, item.audioPath].filter(Boolean);
+            const paths = [...prints.map((entry) => entry.imagePath),
+              item.audioPath].filter(Boolean);
             try { await print.discardFiles({ paths }); } catch (err) { /* fila interna limpa depois */ }
           }
         } else {
@@ -198,19 +284,75 @@ function blobToBase64(blob) {
 }
 
 /**
- * A caixinha: só existe depois do print. Prévia, texto, áudio com
- * transcrição quando der, contexto declarado, Cancelar/Enviar.
+ * Acrescenta um print ao rascunho da remessa, sem duplicar o
+ * mesmo arquivo por detecção repetida. Cada print guarda o
+ * contexto da tela em que foi tirado. Devolve true se entrou.
  */
-function openPrintSheet(data) {
+function appendPrintToDraft(data) {
+  const imagePath = String((data && data.imagePath) || '');
+  let draft = getDraft();
+  if (!draft) {
+    draft = {
+      prints: [], texto: '', audioPath: '', audioExtension: '',
+      transcricao: '', criadoEm: new Date().toISOString()
+    };
+  }
+  if (imagePath
+    && draft.prints.some((print) => print.imagePath === imagePath)) {
+    setDraft(draft);
+    return false;
+  }
+  // Print detectado sem imagem legível ainda: um marcador só,
+  // preenchido quando a permissão liberar a leitura.
+  const pending = draft.prints.find((print) => !print.imagePath);
+  if (!imagePath && pending) {
+    setDraft(draft);
+    return false;
+  }
+  if (imagePath && pending) {
+    pending.imagePath = imagePath;
+    pending.imageExtension = (imagePath.split('.').pop() || 'png').toLowerCase();
+    setDraft(draft);
+    return true;
+  }
+  if (draft.prints.length >= MAX_PRINTS) {
+    setDraft(draft);
+    return false;
+  }
+  draft.prints.push({
+    imagePath,
+    imageExtension: imagePath
+      ? (imagePath.split('.').pop() || 'png').toLowerCase() : 'png',
+    origem: String((data && data.source) || 'print'),
+    contexto: currentContext(),
+    aparelho: deviceLabel(),
+    versaoAplicativo: '',
+    criadoEm: new Date().toISOString()
+  });
+  setDraft(draft);
+  const entry = draft.prints[draft.prints.length - 1];
+  appVersion().then((version) => {
+    if (version && !entry.versaoAplicativo) {
+      entry.versaoAplicativo = version;
+      if (getDraft() === draft) saveDraft(draft);
+    }
+  }).catch(() => {});
+  return true;
+}
+
+/**
+ * A caixinha: só existe depois do print. Prévias de todos os
+ * prints em ordem, texto, áudio com transcrição quando der,
+ * contexto declarado, Adicionar outro print/Minimizar (some por
+ * completo, sem botão flutuante), Cancelar/Enviar.
+ */
+function openPrintSheet() {
   if (sheetOpen) return;
+  const draft = getDraft();
+  if (!draft) return;
   sheetOpen = true;
   const print = plugins().PrintMj;
   const device = deviceLabel();
-  const context = currentContext();
-  let imagePath = String((data && data.imagePath) || '');
-  let audioPath = '';
-  let audioExtension = '';
-  let transcript = '';
   let recorder = null;
   let stream = null;
   let chunks = [];
@@ -218,7 +360,7 @@ function openPrintSheet(data) {
 
   const overlay = document.createElement('div');
   overlay.setAttribute('role', 'dialog');
-  overlay.setAttribute('aria-label', 'Enviar print para a MJ');
+  overlay.setAttribute('aria-label', 'Enviar prints para a MJ');
   overlay.style.cssText = 'position:fixed;inset:0;z-index:2147482000;'
     + 'background:rgba(10,18,28,.55);display:flex;align-items:flex-end;'
     + 'justify-content:center';
@@ -230,19 +372,15 @@ function openPrintSheet(data) {
   overlay.appendChild(sheet);
 
   const title = document.createElement('div');
-  title.textContent = 'Enviar print para a MJ';
   title.style.cssText = 'font-size:19px;font-weight:700;margin-bottom:6px';
   sheet.appendChild(title);
 
   const contextLine = document.createElement('div');
   contextLine.style.cssText = 'font-size:14px;opacity:.78;margin-bottom:12px;line-height:1.45';
-  contextLine.textContent = `Aparelho: ${device} · Tela: ${context.tela}`
-    + (context.passagem ? ` · Passagem: ${context.passagem}` : '')
-    + '. Nada sai sem você tocar Enviar.';
   sheet.appendChild(contextLine);
 
   const previewWrap = document.createElement('div');
-  previewWrap.style.cssText = 'margin-bottom:12px;text-align:center';
+  previewWrap.style.cssText = 'margin-bottom:12px';
   sheet.appendChild(previewWrap);
 
   const status = document.createElement('div');
@@ -250,49 +388,90 @@ function openPrintSheet(data) {
   sheet.appendChild(status);
 
   const textarea = document.createElement('textarea');
-  textarea.placeholder = 'Escreva aqui o que quer dizer sobre este print (opcional se mandar áudio)';
+  textarea.placeholder = 'Escreva aqui o que quer dizer sobre estes prints (opcional se mandar áudio)';
   textarea.rows = 3;
+  textarea.value = draft.texto || '';
   textarea.style.cssText = 'width:100%;box-sizing:border-box;font-size:16px;'
     + 'padding:12px;border-radius:12px;border:1px solid var(--border,#c8d2dc);'
     + 'background:var(--surface,#fff);color:inherit;resize:vertical;margin-bottom:12px';
+  textarea.addEventListener('input', () => {
+    draft.texto = textarea.value;
+    saveDraft(draft);
+  });
   sheet.appendChild(textarea);
+
+  const buttonStyle = 'min-height:48px;padding:12px 18px;border-radius:999px;'
+    + 'font-size:16px;border:1px solid var(--border,#c8d2dc);'
+    + 'background:var(--surface,#fff);color:inherit;cursor:pointer';
 
   const audioLine = document.createElement('div');
   audioLine.style.cssText = 'display:flex;gap:10px;align-items:center;'
     + 'flex-wrap:wrap;margin-bottom:14px';
   const recordButton = document.createElement('button');
   recordButton.type = 'button';
-  recordButton.textContent = 'Gravar áudio dizendo o problema';
+  recordButton.textContent = draft.audioPath
+    ? 'Gravar outro áudio dizendo o problema'
+    : 'Gravar áudio dizendo o problema';
+  recordButton.style.cssText = buttonStyle;
   const audioStatus = document.createElement('span');
   audioStatus.style.cssText = 'font-size:14px;opacity:.8';
+  audioStatus.textContent = draft.audioPath
+    ? (draft.transcricao
+      ? `Áudio guardado. Transcrição: “${draft.transcricao.slice(0, 140)}”`
+      : 'Áudio guardado (sem transcrição no aparelho desta vez).')
+    : '';
   audioLine.appendChild(recordButton);
   audioLine.appendChild(audioStatus);
   sheet.appendChild(audioLine);
 
   const actions = document.createElement('div');
-  actions.style.cssText = 'display:flex;gap:10px;justify-content:flex-end';
+  actions.style.cssText = 'display:flex;gap:10px;justify-content:flex-end;'
+    + 'flex-wrap:wrap';
+  const addButton = document.createElement('button');
+  addButton.type = 'button';
+  addButton.textContent = 'Adicionar outro print';
+  const minimizeButton = document.createElement('button');
+  minimizeButton.type = 'button';
+  minimizeButton.textContent = 'Minimizar';
   const cancelButton = document.createElement('button');
   cancelButton.type = 'button';
   cancelButton.textContent = 'Cancelar';
   const sendButton = document.createElement('button');
   sendButton.type = 'button';
   sendButton.textContent = 'Enviar para a MJ';
+  actions.appendChild(addButton);
+  actions.appendChild(minimizeButton);
   actions.appendChild(cancelButton);
   actions.appendChild(sendButton);
   sheet.appendChild(actions);
 
-  const buttonStyle = 'min-height:48px;padding:12px 18px;border-radius:999px;'
-    + 'font-size:16px;border:1px solid var(--border,#c8d2dc);'
-    + 'background:var(--surface,#fff);color:inherit;cursor:pointer';
-  recordButton.style.cssText = buttonStyle;
+  addButton.style.cssText = buttonStyle;
+  minimizeButton.style.cssText = buttonStyle;
   cancelButton.style.cssText = buttonStyle;
   sendButton.style.cssText = buttonStyle
     + ';background:var(--accent,#24496E);color:#fff;border-color:transparent;'
     + 'font-weight:700';
 
-  function showPreview() {
+  function readyPrints() {
+    return draft.prints.filter((entry) => entry.imagePath);
+  }
+
+  function showPreviews() {
+    const total = draft.prints.length;
+    const ready = readyPrints().length;
+    title.textContent = total > 1
+      ? `Enviar prints para a MJ (${total} prints)`
+      : 'Enviar print para a MJ';
+    contextLine.textContent = `Aparelho: ${device} · `
+      + (total > 1
+        ? `${total} prints anexados, na ordem em que foram tirados. `
+        : '')
+      + 'Nada sai sem você tocar Enviar. Para juntar outro print, '
+      + 'toque em Adicionar outro print: esta caixinha some, você '
+      + 'navega e tira o próximo print, e ela reabre com todos.';
     previewWrap.innerHTML = '';
-    if (!imagePath) {
+    status.textContent = '';
+    if (!ready) {
       status.textContent = 'Você tirou um print, mas o aplicativo ainda não '
         + 'consegue ler a imagem dele neste aparelho. Toque em Permitir '
         + 'para autorizar a leitura das imagens uma vez; o print aparece '
@@ -310,7 +489,7 @@ function openPrintSheet(data) {
           if (res && res.granted) {
             status.textContent = 'Permissão concedida. Buscando o print…';
             window.setTimeout(() => {
-              if (!imagePath) {
+              if (!readyPrints().length) {
                 status.textContent = 'Não achei a imagem do print agora. '
                   + 'Tire o print de novo que a caixinha abre com ele.';
               }
@@ -326,31 +505,69 @@ function openPrintSheet(data) {
         }
       });
       previewWrap.appendChild(allow);
-      sendButton.disabled = true;
-      sendButton.style.opacity = '.5';
-      return;
+    } else {
+      const grid = document.createElement('div');
+      grid.style.cssText = 'display:flex;gap:10px;overflow-x:auto;'
+        + 'padding-bottom:6px';
+      draft.prints.forEach((entry, index) => {
+        if (!entry.imagePath) return;
+        const cell = document.createElement('div');
+        cell.style.cssText = 'flex:0 0 auto;width:min(220px,62vw);'
+          + 'text-align:center';
+        const img = document.createElement('img');
+        img.alt = `Prévia do print ${index + 1} de ${total}`;
+        const cap = window.Capacitor;
+        img.src = cap && typeof cap.convertFileSrc === 'function'
+          ? cap.convertFileSrc(entry.imagePath) : entry.imagePath;
+        img.style.cssText = 'width:100%;max-height:34vh;border-radius:12px;'
+          + 'border:1px solid var(--border,#c8d2dc);object-fit:contain';
+        cell.appendChild(img);
+        const caption = document.createElement('div');
+        caption.style.cssText = 'font-size:13px;opacity:.78;margin-top:4px;'
+          + 'line-height:1.4';
+        const ctx = entry.contexto || {};
+        caption.textContent = `Print ${index + 1} de ${total} · `
+          + (ctx.tela || 'tela atual')
+          + (ctx.passagem ? ` · ${ctx.passagem}` : '');
+        cell.appendChild(caption);
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.textContent = 'Remover este print';
+        remove.setAttribute('aria-label', `Remover o print ${index + 1}`);
+        remove.style.cssText = 'min-height:44px;padding:8px 14px;'
+          + 'border-radius:999px;font-size:14px;margin-top:4px;'
+          + 'border:1px solid var(--border,#c8d2dc);'
+          + 'background:var(--surface,#fff);color:inherit;cursor:pointer';
+        remove.addEventListener('click', async () => {
+          const [gone] = draft.prints.splice(index, 1);
+          saveDraft(draft);
+          showPreviews();
+          if (gone && gone.imagePath && print
+            && typeof print.discardFiles === 'function') {
+            try {
+              await print.discardFiles({ paths: [gone.imagePath] });
+            } catch (err) { /* cópia interna limpa depois */ }
+          }
+        });
+        cell.appendChild(remove);
+        grid.appendChild(cell);
+      });
+      previewWrap.appendChild(grid);
+      if (ready < total) {
+        status.textContent = 'Um print ainda está sem imagem legível; '
+          + 'os demais já podem ser enviados juntos.';
+      }
     }
-    status.textContent = '';
-    sendButton.disabled = false;
-    sendButton.style.opacity = '1';
-    const img = document.createElement('img');
-    img.alt = 'Prévia do print que será enviado';
-    const cap = window.Capacitor;
-    img.src = cap && typeof cap.convertFileSrc === 'function'
-      ? cap.convertFileSrc(imagePath) : imagePath;
-    img.style.cssText = 'max-width:100%;max-height:38vh;border-radius:12px;'
-      + 'border:1px solid var(--border,#c8d2dc);object-fit:contain';
-    previewWrap.appendChild(img);
+    sendButton.disabled = !ready;
+    sendButton.style.opacity = ready ? '1' : '.5';
   }
-  showPreview();
+  showPreviews();
 
-  // Print lido depois da permissão chega pelo mesmo evento.
+  // Print novo (ou lido depois da permissão) chega pelo mesmo
+  // evento e entra na mesma remessa, sem duplicar arquivo.
   const latePrintHandler = (ev) => {
     const detail = ev && ev.detail;
-    if (detail && detail.imagePath && !imagePath) {
-      imagePath = String(detail.imagePath);
-      showPreview();
-    }
+    if (detail && appendPrintToDraft(detail)) showPreviews();
   };
   window.addEventListener('gobible:mj-print', latePrintHandler);
 
@@ -389,13 +606,14 @@ function openPrintSheet(data) {
       recorder = mime
         ? new MediaRecorder(stream, { mimeType: mime })
         : new MediaRecorder(stream);
-      audioExtension = mime.includes('ogg') ? 'ogg' : 'webm';
+      const extension = mime.includes('ogg') ? 'ogg' : 'webm';
       chunks = [];
       recorder.ondataavailable = (ev) => {
         if (ev.data && ev.data.size) chunks.push(ev.data);
       };
       recorder.onstop = async () => {
         stopStream();
+        let transcript = '';
         try {
           if (print && typeof print.stopTranscription === 'function') {
             const res = await print.stopTranscription();
@@ -406,10 +624,21 @@ function openPrintSheet(data) {
         try {
           const blob = new Blob(chunks, { type: mime || 'audio/webm' });
           const base64 = await blobToBase64(blob);
-          const saved = await print.saveVoiceNote({
-            base64, extension: audioExtension
-          });
-          audioPath = String((saved && saved.audioPath) || '');
+          const saved = await print.saveVoiceNote({ base64, extension });
+          const audioPath = String((saved && saved.audioPath) || '');
+          if (audioPath) {
+            const oldAudio = draft.audioPath;
+            draft.audioPath = audioPath;
+            draft.audioExtension = extension;
+            draft.transcricao = transcript;
+            saveDraft(draft);
+            if (oldAudio && oldAudio !== audioPath && print
+              && typeof print.discardFiles === 'function') {
+              try {
+                await print.discardFiles({ paths: [oldAudio] });
+              } catch (err) { /* cópia interna limpa depois */ }
+            }
+          }
           audioStatus.textContent = audioPath
             ? (transcript
               ? `Áudio guardado. Transcrição: “${transcript.slice(0, 140)}”`
@@ -445,8 +674,27 @@ function openPrintSheet(data) {
     sheetOpen = false;
   }
 
+  // Minimizar/Adicionar outro print: a caixinha some por
+  // completo da vista, sem botão flutuante nem aviso na tela,
+  // para não sair no print seguinte. O rascunho fica guardado e
+  // o próximo print reabre a mesma caixinha com tudo.
+  function minimizeSheet() {
+    if (recording) {
+      audioStatus.textContent = 'Pare a gravação antes de minimizar, '
+        + 'para o áudio não se perder.';
+      return;
+    }
+    draft.texto = textarea.value;
+    saveDraft(draft);
+    closeSheet();
+  }
+  addButton.addEventListener('click', minimizeSheet);
+  minimizeButton.addEventListener('click', minimizeSheet);
+
   cancelButton.addEventListener('click', async () => {
-    const paths = [imagePath, audioPath].filter(Boolean);
+    const paths = [...draft.prints.map((entry) => entry.imagePath),
+      draft.audioPath].filter(Boolean);
+    setDraft(null);
     closeSheet();
     if (paths.length && print && typeof print.discardFiles === 'function') {
       try { await print.discardFiles({ paths }); } catch (err) { /* nada enviado */ }
@@ -454,7 +702,8 @@ function openPrintSheet(data) {
   });
 
   sendButton.addEventListener('click', async () => {
-    if (!imagePath || recording) return;
+    const prints = readyPrints();
+    if (!prints.length || recording) return;
     sendButton.disabled = true;
     sendButton.textContent = 'Enviando…';
     const now = new Date();
@@ -463,25 +712,25 @@ function openPrintSheet(data) {
       aparelho: device,
       criadoEm: now.toISOString(),
       versaoAplicativo: await appVersion(),
-      origem: String((data && data.source) || 'print'),
-      contexto: context,
+      prints: prints.map((entry) => ({ ...entry })),
       texto: redactSecrets(textarea.value || '').trim().slice(0, 4000),
-      transcricao: transcript,
-      imagePath,
-      imageExtension: (imagePath.split('.').pop() || 'png').toLowerCase(),
-      audioPath,
-      audioExtension
+      transcricao: draft.transcricao || '',
+      audioPath: draft.audioPath || '',
+      audioExtension: draft.audioExtension || ''
     };
     saveQueue([item, ...loadQueue()]);
+    setDraft(null);
     closeSheet();
     const result = await flushMjPrintQueue();
     toast(result.sent > 0
-      ? 'Print enviado para a MJ pelo Drive.'
-      : 'Print guardado: sobe sozinho para a MJ quando houver rede e autorização do Drive.');
+      ? (prints.length > 1
+        ? `${prints.length} prints enviados para a MJ pelo Drive.`
+        : 'Print enviado para a MJ pelo Drive.')
+      : 'Prints guardados: sobem sozinhos para a MJ quando houver rede e autorização do Drive.');
   });
 
   document.body.appendChild(overlay);
-  window.setTimeout(() => textarea.focus(), 350);
+  if (!draft.texto) window.setTimeout(() => textarea.focus(), 350);
 }
 
 /** Liga a escuta do print. Nenhum botão é criado em tela nenhuma. */
@@ -490,8 +739,15 @@ export function initMjPrint() {
   installed = true;
   const print = plugins().PrintMj;
   const onPrint = (data) => {
-    window.dispatchEvent(new CustomEvent('gobible:mj-print', { detail: data }));
-    if (!sheetOpen) openPrintSheet(data || {});
+    if (sheetOpen) {
+      // Caixinha aberta: o evento interno acrescenta à remessa.
+      window.dispatchEvent(new CustomEvent('gobible:mj-print', { detail: data }));
+      return;
+    }
+    // Minimizada ou nenhuma: o print entra no rascunho (sem
+    // duplicar arquivo) e a mesma caixinha reabre com todos.
+    appendPrintToDraft(data || {});
+    openPrintSheet();
   };
   if (print && typeof print.addListener === 'function') {
     try {

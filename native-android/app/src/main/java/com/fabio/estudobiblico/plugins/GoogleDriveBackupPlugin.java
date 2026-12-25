@@ -1391,13 +1391,36 @@ public class GoogleDriveBackupPlugin extends Plugin {
             call.reject("Documento do print vazio ou grande demais.");
             return;
         }
-        final File imageFile = new File(imagePath);
+        // Remessa de vários prints (Fabio, 25/12/2026): imagePaths
+        // traz todos em ordem; imagePath sozinho continua valendo
+        // para remessa antiga de um print só.
+        final List<File> imageFiles = new ArrayList<>();
+        JSArray imagePaths = call.getArray("imagePaths");
+        if (imagePaths != null && imagePaths.length() > 0) {
+            if (imagePaths.length() > 20) {
+                call.reject("Prints demais numa remessa só.");
+                return;
+            }
+            for (int i = 0; i < imagePaths.length(); i++) {
+                String path = imagePaths.optString(i, "").trim();
+                if (!path.isEmpty()) imageFiles.add(new File(path));
+            }
+        }
+        if (imageFiles.isEmpty() && !imagePath.isEmpty()) {
+            imageFiles.add(new File(imagePath));
+        }
         final File audioFile = audioPath.isEmpty() ? null : new File(audioPath);
-        if (!isInsidePrintsQueue(imageFile) || !imageFile.isFile()
-                || imageFile.length() == 0
-                || imageFile.length() > 25L * 1024L * 1024L) {
+        if (imageFiles.isEmpty()) {
             call.reject("Imagem do print não está na fila interna do aplicativo.");
             return;
+        }
+        for (File imageFile : imageFiles) {
+            if (!isInsidePrintsQueue(imageFile) || !imageFile.isFile()
+                    || imageFile.length() == 0
+                    || imageFile.length() > 25L * 1024L * 1024L) {
+                call.reject("Imagem do print não está na fila interna do aplicativo.");
+                return;
+            }
         }
         if (audioFile != null && (!isInsidePrintsQueue(audioFile)
                 || !audioFile.isFile() || audioFile.length() == 0
@@ -1415,13 +1438,12 @@ public class GoogleDriveBackupPlugin extends Plugin {
                     call.resolve(out);
                     return;
                 }
-                byte[] imageBytes = readFileBytes(imageFile);
+                List<byte[]> imageBytesList = new ArrayList<>();
+                for (File imageFile : imageFiles) {
+                    imageBytesList.add(readFileBytes(imageFile));
+                }
                 byte[] audioBytes = audioFile == null
                     ? null : readFileBytes(audioFile);
-                String imageExt = extensionOf(imageFile.getName(), "png");
-                String imageMime = "jpg".equals(imageExt) || "jpeg".equals(imageExt)
-                    ? "image/jpeg" : "webp".equals(imageExt)
-                    ? "image/webp" : "image/png";
                 waitForUsableNetwork(8_000L);
                 String folderId = withNetworkRetry(() -> {
                     String token = ensureValidAccessToken();
@@ -1429,8 +1451,19 @@ public class GoogleDriveBackupPlugin extends Plugin {
                     if (rootId == null || rootId.isEmpty()) return null;
                     String boxId = findOrCreateFolder(token, MJ_BOX_FOLDER, rootId);
                     String printsId = findOrCreateFolder(token, "prints", boxId);
-                    upsertDriveFile(token, baseName + "." + imageExt,
-                        imageMime, printsId, imageBytes);
+                    for (int i = 0; i < imageFiles.size(); i++) {
+                        String imageExt = extensionOf(
+                            imageFiles.get(i).getName(), "png");
+                        String imageMime = "jpg".equals(imageExt)
+                                || "jpeg".equals(imageExt)
+                            ? "image/jpeg" : "webp".equals(imageExt)
+                            ? "image/webp" : "image/png";
+                        String imageName = imageFiles.size() > 1
+                            ? baseName + "-" + (i + 1) + "." + imageExt
+                            : baseName + "." + imageExt;
+                        upsertDriveFile(token, imageName,
+                            imageMime, printsId, imageBytesList.get(i));
+                    }
                     if (audioBytes != null) {
                         String audioExt = extensionOf(audioFile.getName(), "webm");
                         String audioMime = "m4a".equals(audioExt)
