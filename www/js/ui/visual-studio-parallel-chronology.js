@@ -456,7 +456,7 @@ export function renderParallelChronologyTab(container, opts = {}) {
       </section>
       ${degraded.length ? renderStatusBox({
         kind: 'empty', title: 'Enriquecimento parcial (declarado)',
-        message: degraded.join(' ') + ' Para enriquecer, baixe os arquivos na conversa, mova para EstudoBiblico/Download e abra o aplicativo.'
+        message: degraded.join(' ') + ' Para enriquecer, os módulos baixam sozinhos da pasta Go Bible do Drive quando houver internet.'
       }) + '<button type="button" class="ev-btn ghost small" data-pc-retry="1">Tentar de novo</button>' : ''}
       ${detailHtml()}
       ${listHtml()}

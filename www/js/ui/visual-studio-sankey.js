@@ -447,7 +447,7 @@ export function renderSankeyTab(container, opts = {}) {
         muitas bandas finas = divergência. ${formatIntBr(layout.flows.length)} ${layout.flows.length === 1 ? 'seção' : 'seções'} neste recorte,
         ${formatIntBr(layout.nodes.length)} ${layout.nodes.length === 1 ? 'versículo' : 'versículos'} com título. Toque numa barra ou banda para o detalhe.</p>
         ${pericopesMissing && state.fontes.some((f) => f !== 'consenso')
-          ? '<p class="sk-muted"><strong>Falta o módulo de períopes traduzidas</strong> (PericopesPT.ebapp) no tablet: baixe o arquivo na conversa, mova para EstudoBiblico/Download e abra o aplicativo. Sem ele, o gráfico usa só o consenso OpenBible.</p>' : ''}
+          ? '<p class="sk-muted"><strong>Falta o módulo de períopes traduzidas</strong> (PericopesPT.ebapp) neste aparelho: ele baixa sozinho da pasta Go Bible do Drive quando houver internet. Sem ele, o gráfico usa só o consenso OpenBible.</p>' : ''}
         ${docked ? '' : controlsHtml()}
         <div class="sk-scroll" data-sk-scroll="1" style="margin-top:10px;height:${layout.height}px;">
           <div class="sk-zoom">

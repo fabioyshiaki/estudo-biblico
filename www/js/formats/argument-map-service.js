@@ -286,7 +286,7 @@ export async function buildArgumentMap({
     return {
       available: false, book: b, bookName: getBookName(b), level,
       blocks: [],
-      missingMessage: 'Módulo PericopesPT.ebapp não encontrado no aparelho: sem a divisão em perícopes não há blocos para mapear. Baixe o arquivo na conversa, mova para EstudoBiblico/Download e abra o aplicativo.'
+      missingMessage: 'Módulo PericopesPT.ebapp não encontrado no aparelho: sem a divisão em perícopes não há blocos para mapear. Ele baixa sozinho da pasta Go Bible do Drive quando houver internet.'
     };
   }
   const rows = bookData[sourceId] || bookData.bsb

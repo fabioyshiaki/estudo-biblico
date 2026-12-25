@@ -284,7 +284,7 @@ export function mountExegesisOtLxxNtView({
       if (!state.xrefAvailable) {
         return renderStatusBox({
           kind: 'error', title: 'Módulo de referências cruzadas não encontrado',
-          message: 'Os pares entre Testamentos vêm do módulo ReferenciasCruzadas.ebapp. Baixe o arquivo na conversa, mova para EstudoBiblico/Download e abra o aplicativo para ele registrar; depois toque numa receita.',
+          message: 'Os pares entre Testamentos vêm do módulo ReferenciasCruzadas.ebapp. Ele baixa sozinho da pasta Go Bible do Drive quando houver internet; depois toque numa receita.',
           copyableDetail: 'Arquivo esperado: ReferenciasCruzadas.ebapp em EstudoBiblico/Download'
         });
       }

@@ -587,7 +587,7 @@ export function renderSemanticExplorer(container, {
     // erro honesto em pt-BR com arquivo/pasta e "Tentar de novo".
     const records = await getDataPackageRecords(PKG_ID);
     if (!records || !records.length) {
-      throw new Error('Falta o módulo do Índice Tópico de Nave no tablet. Baixe NaveTopicos_PT_ARC.ebapp na conversa, coloque em /storage/emulated/0/EstudoBiblico/Modulos/Aplicacoes/, atualize as fontes e toque em "Tentar de novo".');
+      throw new Error('Falta o módulo do Índice Tópico de Nave neste aparelho. Ele baixa sozinho da pasta Go Bible do Drive quando houver internet; para forçar: Configurações → Fontes → Módulos do Drive → Procurar atualização de módulos.');
     }
     return records;
   }

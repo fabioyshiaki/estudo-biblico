@@ -508,7 +508,7 @@ export function openHarpaModal({ restoreMemory = true } = {}) {
     // Título pelo tipo do erro (lote A16): "Módulo não instalado" só
     // quando é mesmo falta do módulo; o resto é falha de leitura.
     const raw = String((err && err.message) || '');
-    const titulo = /falta .* no tablet|não instalado/i.test(raw)
+    const titulo = /falta .* neste (celular|tablet|aparelho)|não instalado/i.test(raw)
       ? 'Módulo não instalado'
       : 'Não foi possível carregar';
     wrapEl.innerHTML = `

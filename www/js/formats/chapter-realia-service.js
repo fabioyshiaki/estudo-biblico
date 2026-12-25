@@ -238,8 +238,7 @@ export async function loadChapterRealia(book, chapter) {
   const ubsAvailable = Array.isArray(ubsResult.rows);
   if (!ubsAvailable) {
     degraded.push('UBSOpenLicense.ebapp não instalado ou ilegível: sem os léxicos de fauna, '
-      + 'flora e realia, restam só os candidatos do Texto Original. Baixe o arquivo na conversa, '
-      + 'mova para EstudoBiblico/Download e abra o aplicativo.');
+      + 'flora e realia, restam só os candidatos do Texto Original. Ele baixa sozinho da pasta Go Bible do Drive quando houver internet.');
   } else {
     items = ubsResult.rows
       .map((row) => ubsItem(row, b, c, tokensByLemma))

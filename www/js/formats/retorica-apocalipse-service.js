@@ -25,7 +25,7 @@ export async function loadRetoricaApocalipse() {
     loadingPromise = loadEbAppJson('retorica-apocalipse', 'dados')
       .then((dados) => {
         if (!dados || !Array.isArray(dados.unidades) || !Array.isArray(dados.vetores)) {
-          throw new Error('O módulo RetoricaApocalipse.ebapp está instalado, mas veio sem as unidades da análise retórica. Baixe o arquivo de novo na conversa e substitua o da pasta de Aplicações. Depois toque em "Tentar de novo".');
+          throw new Error('O módulo RetoricaApocalipse.ebapp está instalado, mas veio sem as unidades da análise retórica. A versão da pasta Go Bible do Drive baixa sozinha quando houver internet e substitui esta.');
         }
         cache = dados;
         return dados;

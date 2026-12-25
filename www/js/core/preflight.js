@@ -570,15 +570,15 @@ function showPreflightReport(problems, onRetry, note = '') {
   // módulo ausente não repete o parágrafo de instalação por item. A
   // instrução aparece uma vez, os nomes ficam agrupados e recolhíveis,
   // e os botões ficam fixos no rodapé do cartão.
-  const isMissingModule = (p) => /EstudoBiblico\/Download/.test(String(p.reason || ''))
+  const isMissingModule = (p) => /baixa sozinho da pasta (Go Bible|Dicionários) do Drive/.test(String(p.reason || ''))
     && /^(Falta |Foi encontrado o arquivo |O arquivo |O módulo )/.test(String(p.reason || ''));
   const missing = problems.filter(isMissingModule);
   const others = problems.filter((p) => !isMissingModule(p));
   const missingNames = missing.map((p) => String(p.name || '').replace(/^Módulo /, ''));
   const missingHtml = missing.length ? `
-      <p><strong>${missing.length} ${Number(missing.length)===1?'aviso':'avisos'}</strong>: faltam módulos no tablet.</p>
-      <p>Para instalar qualquer um: baixe o arquivo na conversa, mova para
-        <strong>EstudoBiblico/Download</strong> e abra o aplicativo.</p>
+      <p><strong>${missing.length} ${Number(missing.length)===1?'aviso':'avisos'}</strong>: faltam módulos neste aparelho.</p>
+      <p>Eles baixam sozinhos do Drive quando houver internet; para forçar:
+        Configurações → Fontes → Módulos do Drive → Procurar atualização de módulos.</p>
       <details class="gb-preflight-group">
         <summary>Módulos faltando <span>${missing.length} ▾</span></summary>
         <p>${missingNames.map(esc).join(' · ')}</p>
@@ -626,8 +626,8 @@ function showPreflightReport(problems, onRetry, note = '') {
       + `${warnings.length ? ` e ${warnings.length} ${Number(warnings.length)===1?'aviso':'avisos'}` : ''} `
       + 'ao testar as funções e pré-carregar os recursos:',
     ...(missing.length ? [
-      `${missing.length} ${Number(missing.length)===1?'módulo':'módulos'} faltando no tablet. Para instalar qualquer um: `
-        + 'baixe o arquivo na conversa, mova para EstudoBiblico/Download e abra o aplicativo.',
+      `${missing.length} ${Number(missing.length)===1?'módulo':'módulos'} faltando neste aparelho. `
+        + 'Eles baixam sozinhos do Drive quando houver internet.',
       `Módulos faltando: ${missingNames.join(' · ')}`
     ] : []),
     ...[...othersByReason.entries()].map(([reason, names]) => (

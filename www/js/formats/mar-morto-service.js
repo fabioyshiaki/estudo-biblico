@@ -28,7 +28,7 @@ export async function loadMarMortoIndice() {
       loadEbAppJson('mar-morto', 'manifesto').catch(() => null)
     ]).then(([indice, manifesto]) => {
       if (!indice || !Array.isArray(indice.rolos) || !indice.rolos.length) {
-        throw new Error('O módulo MarMorto.ebapp está instalado, mas veio sem o índice de rolos. Baixe o arquivo de novo na conversa e substitua o da pasta de Aplicações. Depois toque em "Tentar de novo".');
+        throw new Error('O módulo MarMorto.ebapp está instalado, mas veio sem o índice de rolos. A versão da pasta Go Bible do Drive baixa sozinha quando houver internet e substitui esta.');
       }
       indiceCache = { rolos: indice.rolos, manifesto };
       return indiceCache;
@@ -52,7 +52,7 @@ export async function loadMarMortoRolo(chave) {
     rolo = JSON.parse(await gunzipBase64(bruto.gzipBase64));
   }
   if (!rolo || !Array.isArray(rolo.trechos)) {
-    throw new Error('O módulo MarMorto.ebapp está instalado, mas este rolo veio sem trechos. Baixe o arquivo de novo na conversa e substitua o da pasta de Aplicações.');
+    throw new Error('O módulo MarMorto.ebapp está instalado, mas este rolo veio sem trechos. A versão da pasta Go Bible do Drive baixa sozinha quando houver internet e substitui esta.');
   }
   if (roloCache.size > 8) roloCache.clear();
   roloCache.set(chave, rolo);

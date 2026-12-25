@@ -53,7 +53,7 @@ async function loadDados() {
     dadosPromise = loadEbAppJson('bibcrit-pt', 'dados')
       .then((dados) => {
         if (!dados || !Array.isArray(dados.colacoes)) {
-          throw new Error('O módulo BibCrit_PT_ARC.ebapp está instalado, mas veio sem as colações. Baixe o arquivo de novo na conversa e substitua o da pasta de Aplicações. Depois toque em "Tentar de novo".');
+          throw new Error('O módulo BibCrit_PT_ARC.ebapp está instalado, mas veio sem as colações. A versão da pasta Go Bible do Drive baixa sozinha quando houver internet e substitui esta.');
         }
         dadosCache = dados.colacoes.map((c) => ({
           ...c,

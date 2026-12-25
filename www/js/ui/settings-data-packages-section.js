@@ -6,7 +6,7 @@
  * Linha compacta por pacote (✓, título, tamanho, ⋮); descrição,
  * SHA-256, licença/crédito e estado só ao tocar no pacote. Ações
  * raras/perigosas (baixar de novo, remover) ficam no menu ⋮.
- * Pacote em módulo .ebapp não baixa pelo aplicativo: aviso honesto
+ * Pacote em módulo .ebapp baixa da pasta Go Bible do Drive: aviso honesto
  * com o nome do arquivo, sem botão que não faz nada (§4.20).
  */
 
@@ -137,16 +137,16 @@ export function createDataPackagesSection({ onToast, getOpenGroup, onToggleGroup
     return `Não instalado • download de ${formatBytesPt(pkg.sizeBytes || 0)}`;
   }
 
-  // Pacote em módulo .ebapp não baixa pelo aplicativo (sem hospedagem
-  // própria): o botão antigo não fazia nada. Aviso honesto com o caminho.
+  // Pacote em módulo .ebapp baixa sozinho da pasta Go Bible do
+  // Drive (25/12/2026). Aviso curto com o caminho de forçar.
   function ebappNoteHtml(pkg, installedNow) {
     const spec = EBAPP_SPECS[pkg.ebappId] || {};
     const fileName = spec.fileName || `${pkg.ebappId}.ebapp`;
     if (installedNow) {
-      return `<p class="row-sub" style="margin:0;">Módulo <strong>${escapeHtml(fileName)}</strong> instalado no tablet. Para atualizar, baixe o arquivo novo na conversa, mova para <strong>EstudoBiblico/Download</strong> e abra o aplicativo: ele substitui e registra sozinho.</p>`;
+      return `<p class="row-sub" style="margin:0;">Módulo <strong>${escapeHtml(fileName)}</strong> instalado neste aparelho. Atualização baixa sozinha da pasta Go Bible do Drive e substitui esta.</p>`;
     }
-    return `<p class="row-sub" style="margin:0 0 8px;">Este módulo não baixa pelo aplicativo. Baixe o arquivo <strong>${escapeHtml(fileName)}</strong> na conversa, mova para <strong>EstudoBiblico/Download</strong> e abra o aplicativo: ele procura só nessa pasta, organiza e registra sozinho.</p>
-      <div class="browser-actions" style="margin:0;"><button type="button" class="secondary-btn" data-dpkg-verify="1">Já movi — verificar de novo</button></div>`;
+    return `<p class="row-sub" style="margin:0 0 8px;">Este módulo baixa sozinho da pasta Go Bible do Drive quando houver internet. Para forçar agora: Configurações → Fontes → Módulos do Drive → Procurar atualização de módulos.</p>
+      <div class="browser-actions" style="margin:0;"><button type="button" class="secondary-btn" data-dpkg-verify="1">Verificar de novo</button></div>`;
   }
 
   function detailHtml(pkg) {
@@ -269,7 +269,7 @@ export function createDataPackagesSection({ onToast, getOpenGroup, onToggleGroup
       });
     } else if (pkg.ebappId) {
       if (!installedNow) {
-        items.push({ label: 'Já movi — verificar de novo', action: () => refresh() });
+        items.push({ label: 'Verificar de novo', action: () => refresh() });
       }
     } else if (installedNow && !(st && st.embedded)) {
       items.push(

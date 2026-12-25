@@ -125,7 +125,7 @@ async function findModulePath(spec) {
       || abbr.toLowerCase() === spec.abbr.toLowerCase();
   });
   if (!hit || !hit.path) {
-    throw new Error(`Falta o módulo ${spec.fileName} no tablet. Baixe o arquivo na conversa, coloque em ${PONTO5_MODULE_FOLDER} (a mesma pasta dos seus outros dicionários MySword), atualize as fontes em Configurações e toque em "Tentar de novo".`);
+    throw new Error(`Falta o módulo ${spec.fileName} neste aparelho. Ele baixa sozinho da pasta Dicionários do Drive quando houver internet; para forçar: Configurações → Fontes → Módulos do Drive → Procurar atualização de módulos.`);
   }
   return hit.path;
 }
@@ -173,7 +173,7 @@ export const loadAcaiEntidades = lazyLoader(async () => {
   const base = await loadAcaiComplementos();
   const entidades = await queryAllJson(base.path, 'AcaiEntidades');
   if (!entidades.length) {
-    throw new Error('O módulo ACAI_PT_ARC.dct.mybible está instalado, mas veio sem entidades. Baixe o arquivo de novo na conversa e substitua o da pasta de dicionários.');
+    throw new Error('O módulo ACAI_PT_ARC.dct.mybible está instalado, mas veio sem entidades. A versão nova baixa sozinha da pasta Dicionários do Drive quando houver internet e substitui esta.');
   }
   const byId = new Map();
   entidades.forEach((e) => {
@@ -210,7 +210,7 @@ export const loadAcaiVersiculos = lazyLoader(async () => {
   ]);
   const referentes = new Map(refRows.filter(([, v]) => v));
   if (!referentes.size && !falas.length) {
-    throw new Error('O módulo ACAI_PT_ARC.dct.mybible está instalado, mas veio sem referentes e falas. Baixe o arquivo de novo na conversa e substitua o da pasta de dicionários.');
+    throw new Error('O módulo ACAI_PT_ARC.dct.mybible está instalado, mas veio sem referentes e falas. A versão nova baixa sozinha da pasta Dicionários do Drive quando houver internet e substitui esta.');
   }
   const falasPorVersiculo = new Map();
   falas.forEach((fala) => {
