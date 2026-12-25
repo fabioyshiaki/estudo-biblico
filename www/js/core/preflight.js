@@ -123,7 +123,13 @@ const PREFLIGHT_FORCE_KEY = 'go_bible_preflight_force_once';
 
 function preflightBuildStamp() {
   const info = (typeof window !== 'undefined' && window.__APP_BUILD_INFO__) || {};
-  return `${Number(info.versionCode) || 0}|${String(info.commitSha || '')}`;
+  // build-info.js traz version (1.0.<run>) e commitSha; sem os dois,
+  // carimbo vazio igualaria antes/depois de uma atualização e o
+  // cache sobreviveria à versão nova (auditoria B1, 25/12/2026).
+  const version = String(info.version || info.versionCode || '').trim();
+  const sha = String(info.commitSha || '').trim();
+  if (!version && !sha) return '';
+  return `${version}|${sha}`;
 }
 
 function fingerprintModules(modules) {
@@ -148,6 +154,7 @@ function readPreflightCache() {
 }
 
 function savePreflightCache(fingerprint) {
+  if (!preflightBuildStamp()) return;
   try {
     window.localStorage.setItem(PREFLIGHT_CACHE_KEY, JSON.stringify({
       build: preflightBuildStamp(),
@@ -166,7 +173,7 @@ function preflightCacheValid(fingerprint) {
     }
   } catch (err) { /* sessionStorage indisponível: segue pelo cache */ }
   const cache = readPreflightCache();
-  if (!cache) return false;
+  if (!cache || !preflightBuildStamp()) return false;
   const age = Date.now() - (Number(cache.savedAt) || 0);
   return cache.build === preflightBuildStamp()
     && cache.fingerprint === fingerprint
