@@ -34,6 +34,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
 import java.net.ConnectException;
 import java.net.HttpURLConnection;
 import java.net.InetAddress;
@@ -67,9 +68,15 @@ import javax.net.ssl.SSLException;
  * - Escopos: `drive.file` (backup: só arquivos criados pelo app) +
  *   `drive.readonly` (somente leitura, para enxergar a pasta "Módulos
  *   criados" do Fabio, criada fora do app, e baixar módulos novos dela;
- *   pedido dele em 21/12/2026). Sem o readonly, o Drive esconde essa
- *   pasta do aplicativo — por isso conectar de novo uma vez é necessário
- *   para quem já tinha conectado só com drive.file.
+ *   pedido dele em 21/12/2026) + `drive` (escrita, pedido dele em
+ *   25/12/2026: módulo que ele adicionar em EstudoBiblico/Download
+ *   sobe sozinho para a subpasta certa de "Módulos criados", para o
+ *   outro aparelho baixar; atualização tira o antigo de lá). Sem o
+ *   readonly, o Drive esconde essa pasta do aplicativo; sem o drive
+ *   de escrita, o aplicativo não cria arquivo dentro dela nem tira o
+ *   antigo — por isso conectar de novo uma vez é necessário para quem
+ *   autorizou só leitura. A escrita só é usada nessa pasta, nos
+ *   módulos da fila de envio e no antigo do mesmo módulo.
  * - Backup incremental por SHA-256 organizado em EstudoBiblicoDigital/{Biblioteca,Cadernos,Traducoes,Preferencias,ArquivosDoAplicativo}.
  * - ArquivosDoAplicativo espelha os arquivos de EstudoBiblico/ e Documents/EstudoBiblico/
  *   (módulos, bancos, backups e dados salvos), com manifesto e conferência.
@@ -84,8 +91,31 @@ public class GoogleDriveBackupPlugin extends Plugin {
 
     private static final String PREFS_NAME = "estudo_biblico_gdrive_oauth_v1";
     private static final String DRIVE_SCOPE =
-        "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly";
+        "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly"
+            + " https://www.googleapis.com/auth/drive";
     private static final String DRIVE_READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
+    // Escrita no Drive (Fabio, 25/12/2026): subir módulo vindo de
+    // EstudoBiblico/Download para "Módulos criados" e tirar o antigo
+    // do mesmo módulo de lá. Comparação por token exato: o escopo de
+    // leitura (.../drive.readonly) contém o de escrita como prefixo.
+    private static final String DRIVE_WRITE_SCOPE = "https://www.googleapis.com/auth/drive";
+
+    private boolean hasGrantedScope(String scope) {
+        String granted = prefs().getString("granted_scope", "");
+        for (String token : granted.split("\\s+")) {
+            if (scope.equals(token)) return true;
+        }
+        return false;
+    }
+
+    private boolean canReadDriveModules() {
+        return hasGrantedScope(DRIVE_READONLY_SCOPE) || hasGrantedScope(DRIVE_WRITE_SCOPE);
+    }
+
+    private boolean canWriteDriveModules() {
+        return hasGrantedScope(DRIVE_WRITE_SCOPE);
+    }
+
     // Pasta dos módulos criados pelo Fabio no Drive (subpastas Bíblia,
     // Dicionários e Comentários, com os módulos MySword, e Go Bible, com
     // os módulos próprios .ebapp do aplicativo — Fabio, 21/12/2026).
@@ -384,8 +414,8 @@ public class GoogleDriveBackupPlugin extends Plugin {
     @PluginMethod
     public void beginDriveModuleBatch(PluginCall call) {
         DriveOAuthForegroundService.start(getContext(),
-            "Go Bible — baixando módulos do Drive",
-            "O download continua aqui mesmo se você sair do aplicativo.",
+            "Go Bible — sincronizando módulos com o Drive",
+            "O envio e o download continuam aqui mesmo se você sair do aplicativo.",
             60L * 60L * 1000L);
         JSObject out = new JSObject();
         out.put("ok", true);
@@ -424,8 +454,10 @@ public class GoogleDriveBackupPlugin extends Plugin {
         out.put("lastRestoreAt", sp.getLong("last_restore_at", 0L));
         // Só sabe ler a pasta de módulos quem já autorizou o escopo de
         // leitura; conexão antiga (só drive.file) precisa reconectar 1 vez.
-        out.put("canReadDriveModules",
-            sp.getString("granted_scope", "").contains(DRIVE_READONLY_SCOPE));
+        // Enviar módulo para lá exige também o escopo de escrita
+        // (25/12/2026); quem autorizou só leitura reconecta 1 vez.
+        out.put("canReadDriveModules", canReadDriveModules());
+        out.put("canWriteDriveModules", canWriteDriveModules());
         call.resolve(out);
     }
 
@@ -670,8 +702,8 @@ public class GoogleDriveBackupPlugin extends Plugin {
                             out.put("ok", true);
                             out.put("connected", true);
                             out.put("hasRefreshToken", !prefs().getString("refresh_token", "").isEmpty());
-                            out.put("canReadDriveModules",
-                                prefs().getString("granted_scope", "").contains(DRIVE_READONLY_SCOPE));
+                            out.put("canReadDriveModules", canReadDriveModules());
+                            out.put("canWriteDriveModules", canWriteDriveModules());
                             call.resolve(out);
                             break;
                         } catch (Exception flowError) {
@@ -808,7 +840,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
     public void listDriveModuleFiles(PluginCall call) {
         runAsync(call, () -> {
             try {
-                if (!prefs().getString("granted_scope", "").contains(DRIVE_READONLY_SCOPE)) {
+                if (!canReadDriveModules()) {
                     JSObject out = new JSObject();
                     out.put("ok", false);
                     out.put("needsReconnect", true);
@@ -980,6 +1012,313 @@ public class GoogleDriveBackupPlugin extends Plugin {
                 }
             }
         });
+    }
+
+    /**
+     * Sobe um módulo registrado (vindo de EstudoBiblico/Download) para a
+     * subpasta certa de "Módulos criados" (Fabio, 25/12/2026), para o
+     * outro aparelho baixar pelo caminho de sempre. Envio retomável em
+     * pedaços de 8 MiB (arquivo de 214 MB não cabe no envio simples):
+     * queda de rede no meio consulta a sessão e continua do ponto
+     * confirmado pelo Drive, sem recomeçar do zero. Só depois de o
+     * arquivo novo estar conferido (tamanho e MD5) é que os antigos do
+     * mesmo módulo (replaceIds, vindos da listagem dessa pasta) vão
+     * para a lixeira do Drive — nada fora de "Módulos criados" é
+     * tocado e lixeira é recuperável. Exige o escopo de escrita; sem
+     * ele, responde needsReconnect sem enviar nada.
+     */
+    @PluginMethod
+    public void uploadDriveModuleFile(PluginCall call) {
+        final String path = call.getString("path", "").trim();
+        final String fileName = call.getString("fileName", "").trim();
+        final String category = call.getString("category", "").trim();
+        final List<String> replaceIds = new ArrayList<>();
+        JSArray rawReplace = call.getArray("replaceIds");
+        if (rawReplace != null) {
+            for (int i = 0; i < rawReplace.length(); i++) {
+                String id = rawReplace.optString(i, "").trim();
+                if (!id.isEmpty()) replaceIds.add(id);
+            }
+        }
+        boolean categoryOk = false;
+        for (String sub : MODULES_SUBFOLDERS) {
+            if (sub.equals(category)) categoryOk = true;
+        }
+        if (path.isEmpty() || fileName.isEmpty() || !categoryOk
+                || fileName.contains("/") || fileName.contains("\\")
+                || fileName.startsWith(".")) {
+            call.reject("Arquivo de módulo inválido para enviar ao Google Drive.");
+            return;
+        }
+        runAsync(call, () -> {
+            try {
+                if (!canWriteDriveModules()) {
+                    JSObject out = new JSObject();
+                    out.put("ok", false);
+                    out.put("needsReconnect", true);
+                    out.put("message", "Para o aplicativo enviar módulos de EstudoBiblico/Download para a pasta Módulos criados, toque em \"Reconectar e autorizar leitura e envio do Drive\" em Configurações → Fontes → Módulos do Drive e autorize uma vez. O módulo fica aguardando e sobe sozinho depois.");
+                    call.resolve(out);
+                    return;
+                }
+                File file = new File(path);
+                if (!file.isFile() || file.length() <= 0
+                        || !fileName.equals(file.getName())
+                        || !isInsideModuleRoots(file)) {
+                    throw new IllegalStateException(
+                        "O módulo " + fileName + " não está mais no lugar registrado neste aparelho; nada foi enviado.");
+                }
+                waitForUsableNetwork(8_000L);
+                String token = ensureValidAccessToken();
+                String rootId = findFolderId(token, MODULES_ROOT_FOLDER, null);
+                if (rootId == null || rootId.isEmpty()) {
+                    JSObject out = new JSObject();
+                    out.put("ok", false);
+                    out.put("folderMissing", true);
+                    out.put("message", "Não achei a pasta \"Módulos criados\" no seu Google Drive; o módulo fica aguardando envio. Confira se ela existe com esse nome.");
+                    call.resolve(out);
+                    return;
+                }
+                String subId = findFolderId(token, category, rootId);
+                if (subId == null || subId.isEmpty()) {
+                    subId = findOrCreateFolder(token, category, rootId);
+                }
+                String localMd5 = md5File(file);
+                JSONObject uploaded = resumableUploadModule(token, file, fileName, subId);
+                String newId = uploaded.optString("id", "");
+                if (newId.isEmpty() || !verifyDriveFile(token, newId, file.length(), localMd5)) {
+                    if (!newId.isEmpty()) {
+                        try { trashDriveFile(token, newId); } catch (Exception ignored) { }
+                    }
+                    throw new IllegalStateException(
+                        "A conferência do envio de " + fileName + " não bateu; o arquivo enviado foi descartado e o antigo continua no Drive.");
+                }
+                int replaced = 0;
+                int replaceFailed = 0;
+                for (String oldId : replaceIds) {
+                    if (oldId.equals(newId)) continue;
+                    try {
+                        trashDriveFile(ensureValidAccessToken(), oldId);
+                        replaced++;
+                    } catch (Exception e) {
+                        replaceFailed++;
+                    }
+                }
+                JSObject out = new JSObject();
+                out.put("ok", true);
+                out.put("id", newId);
+                out.put("sizeBytes", file.length());
+                out.put("modifiedTime", uploaded.optString("modifiedTime", ""));
+                out.put("replacedCount", replaced);
+                out.put("replaceFailedCount", replaceFailed);
+                call.resolve(out);
+            } catch (Exception e) {
+                rejectDriveError(call, e, "Falha ao enviar módulo ao Google Drive.");
+            }
+        });
+    }
+
+    // Só sobe arquivo de módulo já registrado dentro de
+    // EstudoBiblico/Modulos (ou ainda em EstudoBiblico/Download):
+    // caminho arbitrário do aparelho nunca é enviado.
+    private boolean isInsideModuleRoots(File file) {
+        try {
+            String canonical = file.getCanonicalPath();
+            File modules = AppWorkspaceStorage.getSubfolder("modules");
+            File inbox = AppWorkspaceStorage.getDownloadInboxDir();
+            return (modules != null && canonical.startsWith(modules.getCanonicalPath() + File.separator))
+                || (inbox != null && canonical.startsWith(inbox.getCanonicalPath() + File.separator));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void trashDriveFile(String token, String fileId) throws Exception {
+        HttpURLConnection conn = openDriveConnection(
+            DRIVE_FILES_API + "/" + fileId + "?fields=id,trashed");
+        conn.setRequestMethod("POST");
+        conn.setRequestProperty("X-HTTP-Method-Override", "PATCH");
+        conn.setRequestProperty("Authorization", "Bearer " + token);
+        conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+        conn.setDoOutput(true);
+        conn.setConnectTimeout(25_000);
+        conn.setReadTimeout(30_000);
+        try (OutputStream os = conn.getOutputStream()) {
+            os.write("{\"trashed\":true}".getBytes(StandardCharsets.UTF_8));
+            os.flush();
+        }
+        readResponseOrThrow(conn);
+    }
+
+    // Envio retomável do Drive: abre sessão com os metadados e manda
+    // pedaços de 8 MiB. Resposta 308 diz até onde o Drive confirmou;
+    // queda de rede consulta a sessão (Content-Range bytes */total) e
+    // continua dali. Sessão expirada (404) reabre uma vez.
+    private JSONObject resumableUploadModule(
+            String token, File file, String fileName, String parentId) throws Exception {
+        long total = file.length();
+        String sessionUri = null;
+        long offset = 0L;
+        int networkFailures = 0;
+        boolean sessionRestarted = false;
+        boolean retried401 = false;
+        final long chunkSize = 8L * 1024L * 1024L;
+        while (true) {
+            try {
+                if (sessionUri == null) {
+                    JSONObject meta = new JSONObject();
+                    meta.put("name", fileName);
+                    JSONArray parents = new JSONArray();
+                    parents.put(parentId);
+                    meta.put("parents", parents);
+                    HttpURLConnection conn = openDriveConnection(
+                        DRIVE_UPLOAD_API + "?uploadType=resumable"
+                            + "&fields=" + urlEnc("id,name,size,md5Checksum,modifiedTime"));
+                    conn.setRequestMethod("POST");
+                    conn.setRequestProperty("Authorization", "Bearer " + token);
+                    conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+                    conn.setRequestProperty("X-Upload-Content-Type", "application/octet-stream");
+                    conn.setRequestProperty("X-Upload-Content-Length", String.valueOf(total));
+                    conn.setDoOutput(true);
+                    conn.setConnectTimeout(30_000);
+                    conn.setReadTimeout(60_000);
+                    try (OutputStream os = conn.getOutputStream()) {
+                        os.write(meta.toString().getBytes(StandardCharsets.UTF_8));
+                        os.flush();
+                    }
+                    int code = conn.getResponseCode();
+                    if (code == 401 && !retried401) {
+                        conn.disconnect();
+                        retried401 = true;
+                        token = ensureValidAccessToken(true);
+                        continue;
+                    }
+                    if (code < 200 || code >= 300) {
+                        throw new IllegalStateException(
+                            "Erro HTTP " + code + " ao abrir o envio de " + fileName + " ao Google Drive.");
+                    }
+                    sessionUri = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    if (sessionUri == null || sessionUri.isEmpty()) {
+                        throw new IllegalStateException(
+                            "O Google Drive não abriu a sessão de envio de " + fileName + ".");
+                    }
+                    offset = 0L;
+                }
+
+                long end = Math.min(offset + chunkSize, total);
+                int length = (int) (end - offset);
+                HttpURLConnection conn = openDriveConnection(sessionUri);
+                conn.setRequestMethod("PUT");
+                conn.setRequestProperty("Authorization", "Bearer " + token);
+                conn.setRequestProperty("Content-Type", "application/octet-stream");
+                conn.setRequestProperty("Content-Range",
+                    "bytes " + offset + "-" + (end - 1) + "/" + total);
+                conn.setDoOutput(true);
+                conn.setConnectTimeout(30_000);
+                conn.setReadTimeout(300_000);
+                conn.setFixedLengthStreamingMode(length);
+                try (OutputStream os = conn.getOutputStream();
+                     RandomAccessFile raf = new RandomAccessFile(file, "r")) {
+                    raf.seek(offset);
+                    byte[] buf = new byte[65536];
+                    int remaining = length;
+                    while (remaining > 0) {
+                        int n = raf.read(buf, 0, Math.min(buf.length, remaining));
+                        if (n <= 0) break;
+                        os.write(buf, 0, n);
+                        remaining -= n;
+                    }
+                    os.flush();
+                }
+                int code = conn.getResponseCode();
+                if (code == 308) {
+                    offset = confirmedOffset(conn.getHeaderField("Range"), end);
+                    conn.disconnect();
+                    networkFailures = 0;
+                    emitUploadProgress(fileName, offset, total);
+                    continue;
+                }
+                if (code == 401 && !retried401) {
+                    conn.disconnect();
+                    retried401 = true;
+                    token = ensureValidAccessToken(true);
+                    continue;
+                }
+                if (code == 404 && !sessionRestarted) {
+                    conn.disconnect();
+                    sessionRestarted = true;
+                    sessionUri = null;
+                    continue;
+                }
+                String body = readResponseOrThrow(conn);
+                emitUploadProgress(fileName, total, total);
+                return new JSONObject(body.isEmpty() ? "{}" : body);
+            } catch (IOException e) {
+                networkFailures++;
+                if (networkFailures > 5) throw e;
+                // Consulta a sessão para saber o ponto confirmado e
+                // continua dali quando a rede voltar; sem sessão,
+                // reabre. Perda de rede definitiva sobe para o JS
+                // guardar o pendente e retomar sozinho.
+                waitForUsableNetwork(15_000L);
+                try { Thread.sleep(2_000L * networkFailures); }
+                catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+                if (sessionUri != null) {
+                    try {
+                        HttpURLConnection probe = openDriveConnection(sessionUri);
+                        probe.setRequestMethod("PUT");
+                        probe.setRequestProperty("Authorization", "Bearer " + token);
+                        probe.setRequestProperty("Content-Range", "bytes */" + total);
+                        probe.setRequestProperty("Content-Length", "0");
+                        probe.setConnectTimeout(30_000);
+                        probe.setReadTimeout(60_000);
+                        int probeCode = probe.getResponseCode();
+                        if (probeCode == 308) {
+                            offset = confirmedOffset(probe.getHeaderField("Range"), offset);
+                            probe.disconnect();
+                        } else if (probeCode >= 200 && probeCode < 300) {
+                            String body = readResponseOrThrow(probe);
+                            emitUploadProgress(fileName, total, total);
+                            return new JSONObject(body.isEmpty() ? "{}" : body);
+                        } else if (probeCode == 404 && !sessionRestarted) {
+                            probe.disconnect();
+                            sessionRestarted = true;
+                            sessionUri = null;
+                        } else {
+                            probe.disconnect();
+                            throw e;
+                        }
+                    } catch (IOException probeError) {
+                        if (networkFailures >= 5) throw probeError;
+                    }
+                }
+            }
+        }
+    }
+
+    // "Range: bytes=0-8388607" -> próximo byte a enviar (8388608).
+    private static long confirmedOffset(String rangeHeader, long fallback) {
+        if (rangeHeader == null) return fallback;
+        int dash = rangeHeader.lastIndexOf('-');
+        if (dash < 0) return fallback;
+        try {
+            return Long.parseLong(rangeHeader.substring(dash + 1).trim()) + 1L;
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    private void emitUploadProgress(String fileName, long doneBytes, long totalBytes) {
+        JSObject ev = new JSObject();
+        ev.put("fileName", fileName);
+        ev.put("doneBytes", doneBytes);
+        ev.put("totalBytes", totalBytes);
+        ev.put("percent", totalBytes > 0
+            ? (int) Math.min(100L, doneBytes * 100L / totalBytes) : 0);
+        notifyListeners("driveModuleUploadProgress", ev);
     }
 
     private void downloadDriveFileToFileWithProgress(
