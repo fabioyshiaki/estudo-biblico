@@ -407,6 +407,11 @@ export function scheduleDriveModuleUpdateCheck({ onDownloaded = null } = {}) {
   if (autoCheckScheduled) return;
   autoCheckScheduled = true;
   const run = async () => {
+    // Escondido em segundo plano não procura nem baixa (25/12/2026):
+    // rede + download acordando o processo parado só aumenta a
+    // pegada e a chance de o Android encerrá-lo. A próxima abertura
+    // (4s) ou o botão manual em Fontes fazem a procura.
+    if (typeof document !== 'undefined' && document.hidden) return;
     try {
       const res = await checkDriveModuleUpdates({
         download: isAutoDownloadEnabled()
