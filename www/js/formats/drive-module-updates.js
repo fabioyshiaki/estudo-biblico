@@ -26,7 +26,7 @@
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { userErrorMessage } from '../core/user-facing-error.js';
-import { isRetiredEbAppFileName } from './ebapp.js';
+import { isRetiredEbAppFileName, clearEbAppCache } from './ebapp.js';
 import {
   getGoogleDriveStatus,
   isGoogleDriveBackupAvailable
@@ -324,6 +324,10 @@ function bindResumeListeners() {
   resumeListenersBound = true;
   window.addEventListener('online', resumePending);
   document.addEventListener('visibilitychange', resumePending);
+  // Módulo ausente detectado numa tela entra na fila de pendentes
+  // (ebapp.js) e avisa aqui: baixa sozinho, sem esperar a próxima
+  // procura de 6 horas nem Fabio mover arquivo.
+  window.addEventListener('gb:drive-module-wanted', resumePending);
 }
 
 /**
@@ -334,6 +338,7 @@ function bindResumeListeners() {
  * com mensagem em pt-BR pronta para a tela.
  */
 export function checkDriveModuleUpdates({ download = true, onProgress = null } = {}) {
+  bindResumeListeners();
   if (checkInFlight) return checkInFlight;
   checkInFlight = (async () => {
     const finish = (result) => {
@@ -465,6 +470,7 @@ export function checkDriveModuleUpdates({ download = true, onProgress = null } =
         } catch (err) { /* listener já removido */ }
       }
 
+      if (downloaded.length) clearEbAppCache();
       if (networkLost) {
         savePending(pending.map((u) => u.name));
         bindResumeListeners();

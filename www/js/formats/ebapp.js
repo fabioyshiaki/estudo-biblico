@@ -16,6 +16,7 @@
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
+import { isPhoneMode } from '../core/phone-mode.js';
 
 export const EBAPP_FOLDER = '/storage/emulated/0/EstudoBiblico/Modulos/Aplicacoes/';
 
@@ -84,14 +85,47 @@ export function isRetiredEbAppFileName(fileName) {
     (name) => normalizeModuleFileName(name) === normalized);
 }
 
+export function deviceLabel() {
+  try { return isPhoneMode() ? 'celular' : 'tablet'; } catch (err) { return 'aparelho'; }
+}
+
 export function ebappMissingMessage(id) {
   const spec = EBAPP_SPECS[id] || { fileName: `${id}.ebapp`, rotulo: 'o módulo' };
-  return `Falta ${spec.rotulo} no tablet. Baixe o arquivo ${spec.fileName} na conversa e `
-    + 'mova o arquivo para a pasta EstudoBiblico/Download do tablet e abra o aplicativo: ele procura só nessa pasta, '
-    + `organiza para ${EBAPP_FOLDER} e registra. Depois toque em "Tentar de novo".`;
+  return `Falta ${spec.rotulo} neste ${deviceLabel()}. `
+    + 'Ele baixa sozinho da pasta Go Bible do Drive quando houver internet; '
+    + 'para forçar agora: Configurações → Fontes → Módulos do Drive → Procurar atualização de módulos.';
+}
+
+// Módulo ausente entra na fila de pendentes do Drive na hora
+// (25/12/2026): a procura automática já baixava o que falta da
+// pasta Go Bible, mas quem esbarrava na tela antes da procura
+// recebia instrução velha de baixar na conversa e mover arquivo.
+// Agora a ausência vira pendente guardado e avisa o serviço do
+// Drive, que retoma sozinho quando a rede voltar.
+const DRIVE_PENDING_KEY = 'go_bible_drive_modules_pending_v1';
+const queuedMissing = new Set();
+export function queueMissingEbAppDownload(id) {
+  const spec = EBAPP_SPECS[id];
+  if (!spec || queuedMissing.has(spec.fileName)) return;
+  queuedMissing.add(spec.fileName);
+  try {
+    const raw = window.localStorage.getItem(DRIVE_PENDING_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    const names = parsed && Array.isArray(parsed.names) ? parsed.names : [];
+    if (!names.includes(spec.fileName)) names.push(spec.fileName);
+    window.localStorage.setItem(DRIVE_PENDING_KEY,
+      JSON.stringify({ at: Date.now(), names }));
+    window.dispatchEvent(new CustomEvent('gb:drive-module-wanted',
+      { detail: { fileName: spec.fileName } }));
+  } catch (err) { /* sem persistência: a procura automática cobre */ }
 }
 
 const pathCache = new Map();
+// Cache negativo (25/12/2026): módulo ausente não é procurado de
+// novo a cada tela (o log repetia nave-topicos com stack por tela).
+// Vale 5 min; clearEbAppCache (Tentar de novo/download) limpa.
+const missingCache = new Map();
+const MISSING_CACHE_MS = 5 * 60 * 1000;
 // LRU com teto de entradas e de bytes estimados: módulos
 // grandes não podem acumular na WebView até derrubar o aplicativo.
 // O despejado é relido do módulo quando pedido de novo.
@@ -230,6 +264,10 @@ function listAllModules() {
 
 export async function findEbAppPath(id) {
   if (pathCache.has(id)) return pathCache.get(id);
+  const missing = missingCache.get(id);
+  if (missing && Date.now() - missing.at < MISSING_CACHE_MS) {
+    throw new Error(missing.message);
+  }
   const spec = EBAPP_SPECS[id];
   if (!spec) throw new Error(`Módulo de aplicação desconhecido: ${id}.`);
   if (!nativeBridge.isNative || !nativeBridge.isNative()) {
@@ -270,12 +308,13 @@ export async function findEbAppPath(id) {
     ({ hit, wrongFormat } = pick(modules));
   }
   if (!hit || !hit.path) {
-    if (wrongFormat) {
-      throw new Error(`Foi encontrado o arquivo ${wrongFormat}, mas ele não é o módulo de Aplicações certo. `
-        + `Baixe o arquivo ${spec.fileName} na conversa, mova para EstudoBiblico/Download e abra o aplicativo: ele organiza e registra sozinho. `
-        + 'Depois toque em "Tentar de novo".');
-    }
-    throw new Error(ebappMissingMessage(id));
+    queueMissingEbAppDownload(id);
+    const message = wrongFormat
+      ? `Foi encontrado o arquivo ${wrongFormat}, mas ele não é o módulo de Aplicações certo. `
+        + ebappMissingMessage(id)
+      : ebappMissingMessage(id);
+    missingCache.set(id, { at: Date.now(), message });
+    throw new Error(message);
   }
   pathCache.set(id, hit.path);
   return hit.path;
@@ -307,14 +346,14 @@ export async function loadEbAppJson(id, key = 'dados') {
     // Nunca mostrar SQL/erro cru: arquivo errado ou danificado, em pt-BR.
     const spec = EBAPP_SPECS[id] || {};
     const found = String(path || '').split('/').pop() || spec.fileName || id;
+    queueMissingEbAppDownload(id);
     throw new Error(`O arquivo ${found} não é um módulo de Aplicações válido ou está danificado. `
-      + `Baixe o arquivo ${spec.fileName || `${id}.ebapp`} na conversa, mova para EstudoBiblico/Download e abra o aplicativo: ele substitui, organiza e registra sozinho. `
-      + 'Depois toque em "Tentar de novo".');
+      + 'A versão da pasta Go Bible do Drive baixa sozinha quando houver internet e substitui esta.');
   }
   const rows = res && Array.isArray(res.rows) ? res.rows : [];
   if (!rows.length) {
     const spec = EBAPP_SPECS[id] || {};
-    throw new Error(`O módulo ${spec.fileName || id} está instalado, mas veio sem os dados "${key}". Baixe o arquivo de novo na conversa e substitua o da pasta de Aplicações.`);
+    throw new Error(`O módulo ${spec.fileName || id} está instalado, mas veio sem os dados "${key}". A versão da pasta Go Bible do Drive baixa sozinha quando houver internet e substitui esta.`);
   }
   const text = rows.map((row) => String(rowField(row, 'dados') || '')).join('');
   let parsed;
@@ -330,7 +369,7 @@ export async function loadEbAppJson(id, key = 'dados') {
       return parsed;
     }
     const spec = EBAPP_SPECS[id] || {};
-    throw new Error(`O módulo ${spec.fileName || id} está danificado (dados ilegíveis). Baixe o arquivo de novo na conversa e substitua o da pasta de Aplicações.`);
+    throw new Error(`O módulo ${spec.fileName || id} está danificado (dados ilegíveis). A versão da pasta Go Bible do Drive baixa sozinha quando houver internet e substitui esta.`);
   }
   dataCacheSet(cacheKey, parsed, text.length);
   return parsed;
@@ -339,10 +378,15 @@ export async function loadEbAppJson(id, key = 'dados') {
 export function clearEbAppCache(id = '') {
   if (!id) {
     pathCache.clear();
+    missingCache.clear();
+    queuedMissing.clear();
     dataCacheClear();
     return;
   }
   pathCache.delete(id);
+  missingCache.delete(id);
+  const spec = EBAPP_SPECS[id];
+  if (spec) queuedMissing.delete(spec.fileName);
   dataCacheClear(id);
 }
 
