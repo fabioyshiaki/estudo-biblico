@@ -304,3 +304,56 @@ html.gb-phone .gb-dock-quick {
   overflow-x: auto;
   scrollbar-width: none;
 }
+
+/* ---------- Vistorias B2 25/12/2026: alvo de dedo no celular ----------
+   Etiquetas D3 do fim do versículo: desenho aprovado intacto (ícone
+   monocromático + contagem, sem palavra/cor/realce); no celular a
+   contagem nunca fica abaixo de 12px e a área de toque invisível
+   chega a 44px de altura sem empurrar o texto nem mudar o tablet. */
+html.gb-phone body button[class].v-companion-btn,
+html.gb-phone body button[class].verse-measure-btn,
+html.gb-phone body button[class].verse-xref-btn,
+html.gb-phone body button[class].v-map-pin-btn,
+html.gb-phone body button[class].verse-people-btn,
+html.gb-phone body button[class].verse-event-btn,
+html.gb-phone body button[class].verse-note-btn,
+html.gb-phone body button[class].v-orig-pill {
+  position: relative !important;
+}
+html.gb-phone body button[class].v-companion-btn::after,
+html.gb-phone body button[class].verse-measure-btn::after,
+html.gb-phone body button[class].verse-xref-btn::after,
+html.gb-phone body button[class].v-map-pin-btn::after,
+html.gb-phone body button[class].verse-people-btn::after,
+html.gb-phone body button[class].verse-event-btn::after,
+html.gb-phone body button[class].verse-note-btn::after,
+html.gb-phone body button[class].v-orig-pill::after {
+  content: "" !important;
+  position: absolute !important;
+  left: -2px !important;
+  right: -2px !important;
+  top: 50% !important;
+  height: 44px !important;
+  transform: translateY(-50%) !important;
+}
+html.gb-phone body .verse-tag-count {
+  font-size: max(12px, calc(var(--etiqueta-fonte, 11px) * 0.95)) !important;
+  font-weight: 700 !important;
+}
+
+/* Dicionário no celular: busca, ações e lista de termos com alvo de
+   dedo (44px) e selo "Atual" nunca abaixo de 12px. Só celular. */
+html.gb-phone body .dct-search-input,
+html.gb-phone body .dct-action-btn,
+html.gb-phone body .dct-terms-input,
+html.gb-phone body .dct-terms-search-btn {
+  height: 44px !important;
+  min-height: 44px !important;
+  max-height: 44px !important;
+}
+html.gb-phone body .dct-terms-item {
+  min-height: 44px !important;
+}
+html.gb-phone body .dct-terms-item-badge {
+  font-size: 12px !important;
+}

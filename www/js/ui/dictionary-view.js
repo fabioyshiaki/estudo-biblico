@@ -96,10 +96,18 @@ function getModuleOriginLabel(mod, fallbackPath = '') {
   if (isWikipediaModule(mod) || isWikipediaModule(fallbackPath)) {
     return (mod && (mod.abbr || mod.title)) || 'Wikipédia';
   }
-  if (mod) {
-    return mod.abbr || mod.title || mod.sourceFileName || mod.fileName || getFileNameFromPath(mod.path) || '';
+  // Vistoria B2 V01 (25/12/2026): nome do dicionário ativo sempre com a
+  // versão do nome do arquivo (_vX.Y) quando ela existir e ainda não
+  // estiver no rótulo — sem inventar versão onde o arquivo não traz.
+  const fileName = (mod && (mod.sourceFileName || mod.fileName)) || getFileNameFromPath((mod && mod.path) || fallbackPath);
+  const versionMatch = String(fileName || '').match(/_v(\d+(?:\.\d+)*)(?=\.|$)/i);
+  const base = mod
+    ? (mod.abbr || mod.title || mod.sourceFileName || mod.fileName || getFileNameFromPath(mod.path) || '')
+    : getFileNameFromPath(fallbackPath);
+  if (versionMatch && base && !new RegExp(`v${versionMatch[1].replace(/\./g, '\\.')}\\b`, 'i').test(base)) {
+    return `${base} · v${versionMatch[1]}`;
   }
-  return getFileNameFromPath(fallbackPath);
+  return base;
 }
 
 function getActiveModule() {
@@ -1772,8 +1780,16 @@ export async function openActiveDictionaryTerms() {
     btn.className = isAct ? 'dct-terms-item is-active' : 'dct-terms-item';
     btn.__dictWord = rawWord;
     btn.__dictRowid = Number(item.rowid) || 0;
+    // Vistoria B2 V04 (25/12/2026): palavra alternativa do próprio
+    // módulo como segunda linha discreta — distingue homônimo sem
+    // inventar dado; item sem alternativa continua igual.
+    const altWords = String(item.altWords || '').trim();
+    const showAlt = altWords && altWords.toLowerCase() !== displayWord.toLowerCase();
     btn.innerHTML =
+      '<span class="dct-terms-item-col">' +
       `<span class="dct-terms-item-text">${escapeHtml(displayWord)}</span>` +
+      (showAlt ? `<span class="dct-terms-item-sub">${escapeHtml(altWords)}</span>` : '') +
+      '</span>' +
       (isAct ? '<span class="dct-terms-item-badge">Atual</span>' : '');
     return btn;
   }
@@ -1830,7 +1846,9 @@ export async function openActiveDictionaryTerms() {
 
       resultsBox.innerHTML = '';
       if (!list.length) {
-        resultsBox.innerHTML = '<div class="dct-terms-status">Nenhum termo encontrado.</div>';
+        resultsBox.innerHTML = filterQuery
+          ? `<div class="dct-terms-status">Nenhum termo encontrado para "${escapeHtml(filterQuery)}" neste dicionário.</div>`
+          : '<div class="dct-terms-status">Este dicionário não tem termos para listar.</div>';
         updateMetaLine();
         return;
       }
@@ -1873,7 +1891,7 @@ export async function openActiveDictionaryTerms() {
     } catch (err) {
       if (seq !== loadSeq || !resultsBox || !resultsBox.isConnected) return;
       appLogger.warn('DICT_TERMS', 'Falha ao listar termos do dicionário', err);
-      resultsBox.innerHTML = '<div class="dct-terms-status">Não foi possível carregar os termos.</div>';
+      resultsBox.innerHTML = '<div class="dct-terms-status">Não foi possível carregar os termos deste dicionário. Feche esta lista e abra de novo para tentar outra vez; o restante do aplicativo continua funcionando.</div>';
     }
   }
 
