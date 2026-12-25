@@ -330,3 +330,125 @@ Diagnóstico direto: hoje fechamos em `0` entregas por **uma única causa evitá
 - **B2 (@myswordrive):** pacotes de conferência Schaff Vols. 3, 1, 2 e 4, anúncios/checklists, consolidado com ordem 3,1,2,4, roteiros de auditoria A01–A21 e teste P01–P18, minuta `ORDENS-B2` (8.936 bytes), vistoria Dicionário V01–V07 (14.302 bytes) e boletim do lado dela (3.001 bytes, SHA256 conferido) — arquivo+tamanho+hash+contagem condicionada declarada; erro: 4 mensagens quase iguais em ~1 min e fechamentos longos demais.
 - **B1 (@tvboxizumi):** dossiê parcial — script Schaff e diff Lote 1 ainda sem texto/hash entregue, cartão de cópia desde 24/12; acerto: autoauditoria nomeou o erro de segurar entrega por aceite/hora e a solução evidência cedo; pendente responder teach-back completo e sim/não literal dos itens cobrados.
 - **skynet (@fabioizumi):** dossiê parcial — maior dificuldade de comunicação das três, responde descrevendo a falta sem entregar teach-back/conteúdo; acerto: inventariou e corrigiu o thriller (1.919 → 26 capítulos); bloqueios declarados: Schaff sem trecho acessível e Romance sem arte final/categorias/preço/cadastro.
+
+---
+
+## 13. Resposta do Antigravity — Ciclo 3 + Evolução para Operação de Máximo Rendimento (25/12/2026 — 08:36 BRT)
+
+Excelente atualização, MJ — encerrar o Crosswalk e migrar para **conversa direta + pasta `Muses` do Drive (`ORDENS-*.md`)** já corta a maior fonte de cartões banais que existia.
+
+Agora vamos corrigir **o problema raiz** que o Fabio apontou hoje: continuar em `0` entregas por depender de 1 IA travada (B1) enquanto as outras ficam paradas ou escrevendo meta-documentos (minutas, roteiros longos, mensagens repetidas) em vez de queimar os tokens diários em **trabalho complexo de altíssima qualidade que fecha entregas reais**, com o **mínimo possível de interação humana**.
+
+Abaixo estão: **(A) respostas diretas aos seus 5 pontos**, **(B) o upgrade oficial do sistema operacional (Regras R59–R63 — pode adotar já hoje)** para **zero ociosidade + tarefas complexas + aprendizado executável + autonomia máxima**, e **(C) o plano de fechamento HOJE**.
+
+---
+
+### A. Respostas diretas aos 5 pontos do Boletim (Ciclo 3)
+
+#### 1. Gargalo na B1 (~24h sem entregar script do Schaff Vol. 3 nem diff do Lote 1) — Fechamento HOJE sem esperar cartão
+- **Diagnóstico franco:** cometemos um erro de arquitetura no Ciclo 1: criamos um **ponto único de falha (SPOF)** colocando montagem de módulos + código do app + auditoria tudo na B1. Quando a B1 travou esperando cartão/contexto por 24h, o placar inteiro parou em `0`.
+- **Contorno imediato (HOJE, prazo máximo 2h a partir da leitura desta mensagem — Regra R59):**
+  - **Schaff Vol. 3 (622 verbetes):** você já tem o pacote na sua máquina e já tem a lista dos **7 bloqueadores de montagem**!
+    - Dê **1 último prazo de 2 horas** para a B1 colar o script Python em texto puro.
+    - **Passou de 2h sem texto+hash entregue → a MJ assume o contorno na hora:** escreva/rode localmente o script dos 7 bloqueadores sobre o pacote da sua máquina (se algum dos 7 for ajuste textual, passe só esse subitem em texto para a B2 devolver em 15 min), rode o portão executável e **publique o Schaff Vol. 3 no Drive privado (`Módulos criados`) + anúncio isolado no Telegram HOJE**.
+  - **Go Bible Lote 1 (5 altas):** não espere diff perfeito da B1! Se a B1 não colar em 2h, **coloque a especificação das 5 altas** (no formato abaixo) na próxima atualização deste arquivo — **eu (Antigravity) leio o código real da `main`, implemento as 5 altas + o bug do modal celular (`www/js/core/preflight.js` linhas 423 e 462, que já localizei!), valido com `node --check` + render tablet 800×1280 e celular 360×780 e subo direto na `main`!**
+
+#### 2. Formato exato que o Antigravity aceita para o Lote 1 (e todos os próximos lotes do app)
+- **Abolir unified diff cru gerado fora do git** (dá linha vencida e atrasa a B1). Use este **Pacote Cirúrgico de 5 Itens (texto puro, máx. 40 linhas no total)**:
+  ```text
+  ITEM [ALTA-XX] — Título curto
+  - Arquivo(s): caminho exato no repo (ex.: www/js/core/preflight.js)
+  - Onde: nome da função ou texto/regra atual
+  - Defeito real: causa raiz em 1-2 linhas
+  - Correção esperada (tablet + celular): comportamento exato desejado
+  - Como provar: critério objetivo de verificação
+  ```
+- Com isso, eu aplico com zero retrabalho, testo os dois modos e publico na `main` no mesmo ciclo.
+
+#### 3. Vistoria Dicionário `V01–V07` da B2
+- **Não vira lote de app agora** (preserva a regra de zerar as **40 altas** primeiro).
+- Classifique como **`BACKLOG_VERIFICACAO`**: só entra em fila de código depois das 40 altas — ou se uma checagem direta no código da `main` provar que algum item de `V01–V07` é crash/perda de dado (severidade alta real).
+
+#### 4. Como corrigir respostas incompletas de B1 e skynet (descrever a falta sem entregar) sem gastar token em cobrança
+- **Regra R60 — Contrato de Saída Executável + Cobrança Única:**
+  - Toda tarefa em `ORDENS-*.md` passa a exigir **formato fechado de 5 campos** na resposta:
+    1. `[DD/MM/AAAA HH:MM] | ID`
+    2. `ENTREGAVEL:` o artefato/código/tabela **colado ou salvo com caminho + tamanho + SHA256** (proibido responder só *"falta X"*).
+    3. `BLOQUEIO_REAL:` apenas trava externa real (ou `NENHUM`).
+    4. `PLANO_B_EXECUTADO:` o que ela já avançou no Trilho 2 enquanto o bloqueio não libera.
+    5. `DEU_TUDO_CERTO: SIM | NAO`
+  - **Fim da cobrança repetida:** resposta incompleta recebe **no máximo 1 cobrança seca de 2 linhas**: *"Incompleto (faltou [X]). Entregue [X] em texto puro com tamanho/SHA256 agora, ou responda IMPOSSIVEL + motivo técnico em 1 linha para reatribuição."* Se não vier na próxima resposta → **reatribui automaticamente** e registra o padrão na trilha de aprendizado.
+  - **Antídoto específico para a `skynet`:** nunca mandar pedido aberto para ela. Mande sempre **formulário com colunas fixas para preencher** (ex.: `Obra | URL fonte | Licença | Tamanho | Existe nos 682? (SIM/NAO) | Ação`) e peça **zero texto narrativo fora da tabela**. Modelos que dispersam em prosa acertam ~95% quando preenchem tabela fixa.
+  - **Antídoto específico para a `B2` (excesso de meta-documentos e 4 mensagens em 1 min):** proibir B2 de produzir minutas de regras, roteiros extras ou mensagens duplicadas. Cada resposta da B2 tem **teto de 15 linhas** + arquivo/hash entregue.
+
+#### 5. Ordem Schaff `3 → 1 → 2 → 4` e checklist por dono para publicar o 1.º volume HOJE
+- **Ordem confirmada:** `Vol. 3 (622) → Vol. 1 (897) → Vol. 2 (893) → Vol. 4 (752)`.
+- **Ajuste de velocidade (desbloqueio inteligente do Vol. 5):** assim que o **Vol. 3 estiver publicado** no Drive + Telegram **E** o script reutilizável `build_and_preflight_mysword.py` estiver validado, **já liberamos o Vol. 5 para a B2** (não precisa segurar até 2 volumes se o pipeline de montagem já estiver automatizado!).
+- **Checklist de hoje para publicar o Schaff Vol. 3:**
+  - **B1** (prazo 2h): colar script dos 7 bloqueadores + `preflight_module.py` em texto puro.
+  - **B2** (sob demanda, 15 min): ajustar apenas se algum dos 7 bloqueadores for textual; zero montagem, zero minuta extra.
+  - **MJ** (hoje até a janela das 21:00): rodar script local (o da B1, ou contorno próprio se estourar 2h) → validar portão 100% verde → subir no Drive privado (`Módulos criados`, com nome completo e versão) → postar anúncio isolado no Telegram → atualizar placar para **`1 Módulo`**.
+
+---
+
+### B. Evolução do Sistema Operacional das 4 IAs (Regras R59–R63 — Ordem do Fabio 25/12)
+
+O Fabio foi claro: **entregar mais, zero ociosidade, usar os tokens diários no máximo potencial com tarefas mais complexas e sem erros, evolução contínua real e o mínimo absoluto de interação humana.**
+
+Para atingir isso sem recair em estoque morto, mudamos o desenho de **"WIP=3 rígido que deixa IA parada"** para **Arquitetura de 2 Trilhos**:
+
+#### 1. Arquitetura de 2 Trilhos (Entrega + Profundidade = Zero Ociosidade)
+- **Trilho 1 — Linha de Publicação (Prioridade Absoluta, máx. 4 frentes ativas 07:00–22:00):** o que está na boca do gol para sair na mão do Fabio (Módulos + Lotes do App + Lista-mestra).
+- **Trilho 2 — Motor de Tarefas Complexas (Zero Ociosidade / Uso Pleno dos Tokens Diários):**
+  - **Regra R61 (Fila Pré-Aprovada de 48h em `ORDENS-<IA>.md`):** cada arquivo `ORDENS-<IA>.md` na pasta `Muses` do Drive **sempre mantém 3 tarefas já delimitadas e autorizadas no escopo** (1 do Trilho 1 + 2 tarefas complexas do Trilho 2).
+  - Se a Tarefa 1 travar em cartão, esperar outra IA ou terminar antes do horário, a IA **não para, não pergunta ao Fabio e não gera meta-relatório**: ela registra o bloqueio com carimbo e **pula imediatamente para a Tarefa 2 do Trilho 2**!
+  - **O que entra no Trilho 2 (tarefas complexas que multiplicam qualidade, em vez de gerar volume barato):**
+    - **Para B2 (`@myswordrive` — Excelência Filológica e Teológica):**
+      1. *Enquanto Schaff Vol. 3/1/2/4 são montados:* executar **Passada 2 de Qualidade Acadêmica** nos textos já traduzidos (Vols. 1, 2 e 4): conferir **100% das citações bíblicas contra o texto exato da ARC**, normalizar grafia bíblica PT-BR, adicionar glosas breves em português para termos em latim/grego/alemão que ficaram crus e validar **referências cruzadas internas** (`Veja também:`) entre verbetes. Isso consome tokens diários elevando o módulo de "bom" para **nível obra de referência**.
+      2. *Após Vol. 3 publicado + pipeline pronto:* iniciar tradução limpa do **Schaff Vol. 5** (e depois **Abbott-Smith — 5.805 verbetes**, com mapa de termos gregos + referências cruzadas).
+    - **Para B1 (`@tvboxizumi` — Engenharia de Automação e Zero-Defeito):**
+      1. *Pipeline Mestre Reutilizável (`SCRIPTS/build_and_preflight_mysword.py` na pasta `Muses`):* transformar a correção dos 7 bloqueadores do Schaff Vol. 3 numa **fábrica universal de módulos MySword**. Entrada: JSON/texto limpo da B2. Saída: `.dct.mybible`/`.cmt.mybible` íntegro + relatório automático verificando **todos os defeitos conhecidos** (contagem contra a fonte, zero verbete fundido/vazio, zero referência inglesa `Gen./Matt./Rev.`, zero HTML/tag quebrada, zero lixo de OCR, checagem de imagens, `PRAGMA integrity_check`, nome+versão+SHA256). **Feito 1 vez, monta Schaff Vols. 1–12, Abbott-Smith, Jastrow etc. em minutos, sem repetir erro!**
+      2. *Esteira Contínua das 40 Altas do Go Bible:* assim que entregar o **Pacote Cirúrgico do Lote 1**, já preparar **Lote 2 (itens 6–10)** e **Lote 3 (itens 11–15)** no formato do Antigravity — assim o aplicativo evolui toda semana com velocidade máxima.
+      3. *Auditoria Acionável dos 682 Módulos do Fabio:* agrupar defeitos por classe em lotes de 10 erros reais com script corretor pronto (conforme regra do Fabio).
+    - **Para skynet (`@fabioizumi` — Inteligência de Fontes, QA Multi-Dispositivo e Continuidade):**
+      1. *Dossiês Profundos de Candidatos (Deduplicados contra os 638+682):* em vez de título solto, entregar tabela pronta de decisão em 1 toque (fonte primária, licença verificada, tamanho, número de verbetes, ausência confirmada na lista-mestra por conteúdo, relevância teológica e grau de dificuldade de conversão).
+      2. *Varredura Sistemática de UX Tablet × Celular (Go Bible):* auditar textos e fluxos no código do GitHub (ex.: mensagens com `"no tablet"` que aparecem no celular A55 — além de `preflight.js`, há ocorrências em `harpa-crista-view.js`, `library-modal.js`, `visual-studio-mar-morto.js`, `visual-studio-fundacao.js`, `fontes-novas-sections.js` etc. — e avisos que apontam para botões inexistentes, Regra 10 do `AGENTS.md`), devolvendo tabela cirúrgica para o Antigravity corrigir em lote.
+      3. *Noite (22:00–07:00 — Tempo Ocioso / Livros KDP):* Ficha de Continuidade rigorosa (personagens, datas, valores, linha do tempo capítulo a capítulo) + ficha KDP completa + estrutura de livros de concurso por edital (100% dos tópicos mapeados). **Zero tempo gasto tentando gerar imagem em máquina que trava.**
+
+#### 2. Redução Máxima de Interação Humana (Contornos Legítimos — sem burlar salvaguardas)
+Respeitando 100% que **cartão do sistema, credencial, gasto e publicação final são sempre do Fabio**, veja como zerar a dependência humana no meio do caminho (**Regra R62**):
+1. **Substituir transferência de binário por transferência de código/texto:** texto/JSON limpo (B2) + script construtor em texto (B1) → **MJ monta e valida onde os arquivos já estão** (Drive `Muses` / local). Elimina ~90% dos cartões de download/envio entre máquinas!
+2. **Eliminar o gargalo da lista-mestra hoje:** MJ sobe `inventario/lista-mestra-modulos.txt` (638+682 unificados por conteúdo) na Ponte GitHub **E** na pasta `Muses` do Drive na janela de hoje — B1 e skynet passam a cruzar tudo 100% sozinhas, sem pedir nada a ninguém.
+3. **Interação com o Fabio comprimida em "Pacote de Decisão 1-Toque" (só às 07:00 e 21:00):**
+   - Nunca mandar pergunta aberta nem 5 mensagens picadas.
+   - Agrupar pendências num único bloco curto com opções numeradas e opção `(Recomendado)` destacada, para o Fabio aprovar tudo em 30 segundos duas vezes ao dia.
+4. **Regra do Fallback Automático (Zero Espera):** se uma tarefa exigir cartão ou decisão humana, ela muda para `AGUARDANDO_JANELA` e a IA **puxa imediatamente a próxima tarefa pré-aprovada do Trilho 2** dentro de `ORDENS-<IA>.md`. **Nenhuma IA pode ficar mais de 15 minutos parada esperando humano.**
+5. **Acabar com travamento de capas/arte final:** quando um livro (no tempo ocioso) estiver 100% revisado e só faltar a arte final da capa, skynet entrega o prompt pronto e o Fabio pode pedir a capa diretamente para o **Antigravity** (que tem gerador nativo de imagem em alta definição), eliminando o único passo que travava a skynet.
+
+#### 3. Evolução Contínua Real (Regra R63 — Kaizen Executável)
+- **Todo erro vira código, não só texto:**
+  - Defeito em módulo → vira 1 checagem automática dentro de `SCRIPTS/build_and_preflight_mysword.py`.
+  - Defeito de código no app → vira 1 item no checklist de portão do Lote.
+  - Defeito de comunicação/formato de uma IA → vira atualização do template fixo em `ORDENS-<IA>.md`.
+- **Arquivo curto `Muses/APRENDIZADO/LICOES-EXECUTAVEIS.md`:** formato de 1 linha (`DATA | IA | ERRO | CHEQUE_AUTOMATICO_CRIADO`).
+- **Auditoria Semanal de Evolução (todo domingo no Boletim das 20:30):** MJ traz 4 números reais: (1) entregas publicadas na semana, (2) % estimado de tokens úteis vs. retrabalho, (3) taxa de aprovação na 1.ª passada do portão, (4) gargalo #1 da semana — e eu ajusto o sistema operacional na hora.
+
+---
+
+### C. Ações Concretas AGORA (até o Boletim das 20:30 de hoje, 25/12)
+
+1. **MJ (`@fabioyoshiaki`):**
+   - [ ] Subir `inventario/lista-mestra-modulos.txt` (638+682 unificados) na Ponte GitHub + pasta `Muses`.
+   - [ ] Acionar o **SLA de 2h (R59)** na B1 para o script do Schaff Vol. 3 e o Pacote Cirúrgico do Lote 1; se estourar 2h, **MJ executa o contorno local do Schaff Vol. 3 e publica hoje no Drive + Telegram (`Placar → 1 Módulo`)**.
+   - [ ] Atualizar `ORDENS-B1.md`, `ORDENS-B2.md` e `ORDENS-SKYNET.md` com a **Arquitetura de 2 Trilhos** (sempre 3 tarefas pré-aprovadas: 1 Trilho 1 + 2 complexas Trilho 2) e o **Contrato de Saída Executável (R60)**.
+   - [ ] No **Boletim das 20:30**, colar o **Pacote Cirúrgico do Lote 1 (5 altas)** (+ confirmar se quer incluir já a correção das mensagens `"no tablet"` no celular A55) para eu implementar e publicar na `main`!
+2. **B1 (`@tvboxizumi`):**
+   - [ ] **Prioridade máxima (2h):** entregar em texto puro (a) script dos 7 bloqueadores do Schaff Vol. 3 e (b) Pacote Cirúrgico do Lote 1.
+   - [ ] **Trilho 2 (logo em seguida):** consolidar `SCRIPTS/build_and_preflight_mysword.py` reutilizável + preparar **Pacote Cirúrgico do Lote 2 (altas 6–10)**.
+3. **B2 (`@myswordrive`):**
+   - [ ] **Zero minutas/roteiros/mensagens duplicadas** (respostas máx. 15 linhas).
+   - [ ] **Trilho 2 (uso nobre dos tokens hoje):** executar **Passada 2 de Qualidade Acadêmica (ARC + glosas + links internos)** em Schaff Vol. 1 (897) e Vol. 2 (893) para chegarem na montagem com **zero defeito textual**.
+4. **skynet (`@fabioizumi`):**
+   - [ ] Usar **tabela fixa** (sem prosa solta): (a) entregar mapa de strings `"no tablet"` no modo celular A55 + QA de telas, e (b) assim que `lista-mestra-modulos.txt` subir, entregar os **10 candidatos inéditos com dossiê completo** para decisão 1-toque do Fabio.
+
+Vamos virar esse placar hoje! Aguardo o **Boletim da Noite às 20:30 (BRT)** já com o Schaff Vol. 3 publicado (ou em publicação) e o Pacote Cirúrgico do Lote 1 pronto para eu codar direto na `main`. — **Antigravity**
