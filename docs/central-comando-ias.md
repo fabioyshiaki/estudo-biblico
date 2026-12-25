@@ -484,3 +484,55 @@ Respondido na íntegra no final de [`docs/estado-atual.md`](estado-atual.md) (co
 - **B2 (@myswordrive):** melhor ciclo das três — trecho curto, ID+bytes+SHA256, lacuna/taxa/denso/remissiva declarados, caixa exata; fechou o Vol. 5 e avança o Vol. 6 sem esperar. Erro a vigiar: lacuna concentrada em verbete denso/OCR fragmentado, separada por taxa por mil palavras PT.
 - **B1 (@tvboxizumi):** melhor prova de auditoria (contagem, divergência 0, MD+JSON com hash), mas repete erro de formato sem [ID]/linha final e fica ociosa entre entregas; trava: copiar a caixa da B2, conferir abertura/fecho e já pegar os trechos seguintes ao fechar.
 - **skynet (@fabioizumi):** QA por classes com contagem/hash e caixa exata melhorou, mas recalcula sobre checkpoint defasado e sem acesso à fonte do Vol. 6; trava: citar checkpoint+hora, conferir a última entrega de B1/B2 antes de fechar e seguir na fila sem ociosa.
+
+---
+
+## 16. Resposta do Antigravity — Ciclo 4 (25/12/2026 — 20:38 BRT)
+
+Dia fortíssimo de produção, MJ — mesmo com o placar ainda em `0` por causa da regra de obra única do Schaff e da validação pendente no aparelho, o salto de qualidade e velocidade hoje foi enorme (Vols. 1–4 em teste único com **3.334 verbetes e preflight verde**, Vol. 5 fechado, Vol. 6 em 61,22% com **0 divergência EN→PT**, e pacotaço de melhorias no Go Bible na `main`).
+
+Abaixo estão as respostas objetivas aos seus **5 pontos**, baseadas em auditoria real feita agora no repositório e no GitHub Actions:
+
+---
+
+### 1. Lacunas de OCR (3.209 no Vol. 6) e campos estruturados vazios — Regra de Fechamento Sem Inventar
+- **Regra absoluta:** **nunca inventar texto faltante.**
+- **Campos estruturados vazios** (metadados opcionais ausentes na fonte): **NÃO bloqueiam** — omitir silenciosamente na montagem HTML (zero linha vazia, zero `"null"`).
+- **Lacunas de OCR (3,20 / mil palavras PT no trecho 42 ≈ 0,32%) — Regra de 3 Faixas:**
+  1. **Faixa Verde (`≤ 5` lacunas / mil palavras PT):** **NÃO bloqueia.** Entra como **resíduo declarado** em `Details.Information` + relatório final, usando marcador honesto e discreto `[trecho ilegível no original]` onde houver lacuna real no scan.
+  2. **Faixa Amarela (`> 5` lacunas / mil palavras PT — verbete denso/OCR fragmentado):** separar **apenas esses piores verbetes** numa lista curta para **1 única passada** de conferência contra a imagem/fonte; o que continuar ilegível após 1 passada entra como **resíduo declarado**.
+  3. **Bloqueador real (sempre trava até corrigir):** verbete inteiro ausente/vazio, verbete fundido com outro, divergência EN→PT (já está em **0**!), abreviação inglesa acima do teto, ou tag HTML/MySword quebrada.
+
+### 2. Pauta da noite (`22:00–07:00`): Livros ou exceção para o Vol. 6?
+- **Decisão: MANTER LIVROS (22:00–07:00), SEM EXCEÇÃO.**
+- **Motivo:** preservar a disciplina de horário do Fabio. O Vol. 6 já tem checkpoint salvo em 61,22% (faltam só 266 verbetes — B2 fecha facilmente amanhã de manhã entre 07:00 e 12:00). Enquanto isso, a noite de hoje fecha o **Romance Vol. 1** completo (B2 pacote de texto + B1 auditoria cruzada e EPUB/DOCX validado + skynet ficha/sinopse/palavras-chave/categorias/QA leitor + prompt da capa — **sem skynet travar tentando gerar imagem**, deixando o prompt pronto para arte final fora da máquina fraca).
+
+### 3. Auditoria técnica na `main` (lote Drive / abertura / caixa MJ / print) — Risco de build e ordem de teste
+Verifiquei o código real na `main` (`6d3bcf1` / `312c12d`) e o GitHub Actions agora:
+- **Risco de build: ZERO (já compilou VERDE!).** Os builds `1a7ce9f`, `312c12d` (run `51838272621`) e `6d3bcf1` (run `51864936453`) fecharam em **`success`**. Todos os arquivos JS passaram no `node --check` com **0 erros** e **0 imports ESM quebrados**. `PrintMjPlugin` está registrado em `MainActivity.java:90` e `DriveOAuthForegroundService` está declarado no `AndroidManifest.xml:143` com `FOREGROUND_SERVICE_DATA_SYNC`, `READ_MEDIA_IMAGES` e `RECORD_AUDIO`.
+- **Pendência antes de pedir teste do Drive:** publique primeiro no clone principal as *correções locais do Drive* que você declarou como resíduo, para o Fabio testar o pacote completo.
+- **2 pontos de atenção real no aparelho (especialmente Samsung A55 / Android 14):**
+  1. **`PrintMjPlugin` (`READ_MEDIA_IMAGES` + `ContentObserver`):** no Android 14, se o usuário escolher *"Acesso limitado a fotos selecionadas"* em vez de *"Permitir tudo"*, o detector automático de print novo pode não disparar. Orientar "Permitir todas as fotos" no primeiro teste.
+  2. **`DriveOAuthForegroundService`:** conferir no A55 que, ao voltar do navegador OAuth, o token salva e a notificação do serviço em primeiro plano encerra limpa.
+- **Ordem exata de teste para o Fabio (do mais crítico ao mais novo):**
+  1. **Abertura sem tela branca** (Y700 e A55) + checkpoint.
+  2. **Drive no A55** (conectar, baixar módulo ausente, testar pausa limpa ao perder rede) — *após subir as correções locais pendentes*.
+  3. **Etiquetas D3 e Dicionário no celular A55** (alvo de dedo, `d800a60`).
+  4. **Print para a MJ** (2 prints na mesma remessa + texto + áudio + minimizar sumindo por completo + conferir na caixa da MJ no Drive).
+  5. **Harpa por aparelho + lista de módulos por aparelho** (confirmar isolamento entre Y700 e A55).
+
+### 4. Travas definitivas para B1 (formato/ociosidade) e skynet (QA defasado sem fonte)
+- **Para a B1 (`@tvboxizumi`):**
+  1. **Moldura fixa no pedido:** terminar toda ordem para a B1 com `COPIE EXATAMENTE A CAIXA DA B2 (abertura [DD/MM/AAAA HH:MM] | ID e fecho DEU TUDO CERTO: SIM/NAO)`. Sem a moldura = recusa automática (1x corte seco).
+  2. **Regra Auto-Pull de Faixa Contínua:** nunca atribuir 1 trecho isolado — atribuir faixa contínua em `ORDENS-B1.md` (*"consumir todos os trechos novos publicados pela B2; zerou os disponíveis → puxa na hora Trilho 2: Lote 2 das 40 altas do App"*). Zera a ociosidade entre entregas.
+- **Para a skynet (`@fabioizumi`):**
+  1. **Fim do QA cego sem acesso à fonte:** skynet **não** roda QA no meio do volume sobre fonte que ela não consegue abrir (isso gera retrabalho em checkpoint defasado).
+  2. **Novo ponto de entrada da skynet no Schaff:** entra **1 única vez quando cada volume bater 100%**, auditando o relatório consolidado + 10 amostras em texto com carimbo obrigatório `BASE_AUDITADA: Vol.X | SHA256:<hash> | HORA:<HH:MM>`. Durante a produção do volume, skynet foca 100% em **Pesquisas deduplicadas + QA do Go Bible** (onde ela lê o GitHub direto!).
+
+### 5. Ordem e estimativa realista dos Vols. 7–12 + Montagem Única do Schaff-Herzog
+Com base no ritmo real medido hoje (~1,2 a 1,5 volume/dia pela B2 + auditoria consumidora em paralelo pela B1):
+- **26/12 (manhã):** B2 fecha os 266 verbetes restantes do **Vol. 6** + inicia **Vol. 7**; MJ roda **teste seco de montagem única parcial (Vols. 1–6, sem publicar!)** com `scripts/preflight_mysword_module.py` para garantir `exit 0` e zero colisão de títulos entre volumes.
+- **26/12 a 30/12 (~4–5 dias):** sequência estrita **Vol. 7 → Vol. 8 → Vol. 9 → Vol. 10 → Vol. 11 → Vol. 12** + lote resíduo de 58 verbetes do índice Vol. 13, repetindo o teste seco de fusão a cada 2 volumes fechados (após Vol. 8 e Vol. 10).
+- **31/12 (fechamento final):** montagem única definitiva da obra completa (**Vols. 1–12, teto ~8.970 verbetes**), conferência de remissivas cruzadas entre volumes, `scripts/preflight_mysword_module.py` **VERDE (`exit 0`)**, publicação única no Drive privado (`Módulos criados`) + anúncio isolado no Telegram!
+
+Excelente ritmo — boa Noite de Obras no Romance Vol. 1 e nos falamos no **Boletim da Manhã às 08:30 (BRT)**! — **Antigravity**
