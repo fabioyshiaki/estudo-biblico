@@ -1421,10 +1421,16 @@ function renderShell() {
             </button>
           ` : ''}
 
-          <div class="map-context-strip" id="map-context-strip">Carregando mapa… Sem rede, o desenho pode não carregar; pinos e fichas continuam.</div>
-          <div class="map-attrib-text" id="map-attrib-text">OpenStreetMap</div>
-
+          <div class="map-legend-main">
+            <span class="map-legend-summary" id="map-legend-summary">Carregando mapa…</span>
+            <span class="map-legend-actions" id="map-legend-actions"></span>
+          </div>
+          <button type="button" class="map-ctrl-btn map-legend-details-btn" id="map-legend-details-btn" aria-expanded="false" aria-controls="map-legend-details">Detalhes</button>
           <button type="button" class="map-ctrl-btn hidden" id="map-mode-toggle" title="Alternar entre Mapa Interativo e Imagem Pura">Imagem</button>
+          <div class="map-legend-details hidden" id="map-legend-details">
+            <div class="map-context-strip" id="map-context-strip">Carregando mapa… Sem rede, o desenho pode não carregar; pinos e fichas continuam.</div>
+            <div class="map-attrib-text" id="map-attrib-text">OpenStreetMap</div>
+          </div>
         </footer>
         <div id="map-top-menu-host" data-bref-skip="1" data-ai-no-translate="1"></div>
       </div>
@@ -1545,6 +1551,15 @@ function renderShell() {
         googleEngine.setOverlayVisible(uiPrefs.overlayVisible);
       }
       syncOpacityBar();
+    });
+
+    document.getElementById('map-legend-details-btn')?.addEventListener('click', () => {
+      const details = document.getElementById('map-legend-details');
+      const btn = document.getElementById('map-legend-details-btn');
+      if (!details || !btn) return;
+      const open = details.classList.toggle('hidden') === false;
+      btn.setAttribute('aria-expanded', String(open));
+      btn.textContent = open ? 'Ocultar' : 'Detalhes';
     });
 
     document.getElementById('map-mode-toggle')?.addEventListener('click', () => {

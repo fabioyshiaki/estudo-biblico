@@ -1303,3 +1303,41 @@
   .gj-facts { grid-template-columns: 1fr; }
   .gj-head strong { font-size: 15px; }
 }
+
+/* Legenda inferior compacta (Fabio, 25/12/2026): faixa baixa de uma
+   linha com resumo + ações; fonte/crédito/offline recolhidos em
+   Detalhes, sem perder informação. Vale tablet e celular. */
+.map-bottom-bar { flex-wrap: wrap; row-gap: 4px; }
+.map-legend-main {
+  flex: 1 1 auto; min-width: 0;
+  display: flex; align-items: center; gap: 6px;
+}
+.map-legend-summary {
+  flex: 0 1 auto; min-width: 0;
+  font-size: 13.5px; font-weight: 600; color: var(--map-text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.map-legend-actions { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; }
+.map-legend-actions .map-attrib-link {
+  min-height: 44px; padding: 0 8px;
+  display: inline-flex; align-items: center;
+  font-size: 13.5px; white-space: nowrap;
+}
+.map-legend-details-btn { min-height: 44px; }
+.map-legend-details {
+  flex: 1 1 100%; min-width: 0;
+  display: flex; flex-wrap: wrap; gap: 2px 14px;
+  font-size: 12.5px; line-height: 1.4; color: var(--map-muted);
+}
+.map-legend-details.hidden { display: none; }
+.map-legend-details .map-context-strip,
+.map-legend-details .map-attrib-text {
+  flex: 1 1 260px; min-width: 0;
+  white-space: normal; overflow: visible; text-overflow: clip;
+  font-size: 12.5px;
+}
+html.gb-phone .map-bottom-bar { padding: 4px 8px calc(4px + env(safe-area-inset-bottom, 0px)); gap: 4px; }
+html.gb-phone .map-legend-summary { font-size: 13px; }
+html.gb-phone .map-legend-actions .map-attrib-link { padding: 0 6px; font-size: 13px; }
+html.gb-phone .map-legend-details-btn,
+html.gb-phone .map-bottom-bar .map-ctrl-btn { padding: 0 10px; font-size: 13.5px; }

@@ -60,6 +60,8 @@ export function createMapDrawersView(host) {
       const place = host.focusedPin && host.focusedPin.name ? host.focusedPin.name : (titleEl ? titleEl.textContent : 'Mapas');
       const ref = host.markerInfo && host.markerInfo.book ? formatReference(host.markerInfo.book, host.markerInfo.chapter || 1, host.markerInfo.verse || 1) : '';
       stripEl.textContent = `${place}${ref ? ` · ${ref}` : ''} · ${host.activePins.length} ${host.activePins.length === 1 ? 'local' : 'locais'} no mapa. Sem rede, o desenho pode não carregar; pinos e fichas continuam.`;
+      const summaryEl = document.getElementById('map-legend-summary');
+      if (summaryEl) summaryEl.textContent = `${place}${ref ? ` · ${ref}` : ''} · ${host.activePins.length} ${host.activePins.length === 1 ? 'local' : 'locais'}`;
     }
     if (subEl) {
       const parts = [];
@@ -1112,22 +1114,25 @@ export function createMapDrawersView(host) {
 
     const baseCfg = host.getActiveBaseLayerConfig();
     const parts = [];
+    const actions = [];
     if (host.currentOverlayEntry) {
       const cleanAttrib = formatCleanOverlayAttribution(host.currentOverlayEntry.attribution);
       const cleanTitle = stripHtmlToPlainText(host.currentOverlayEntry.title);
       const srcLabel = cleanAttrib || cleanTitle || 'Sobreposição';
       parts.push(`Sobreposição: ${escapeHtml(srcLabel)}`);
-      parts.push('<button type="button" class="map-attrib-link" data-info-open="map">(Mapa Info)</button>');
+      actions.push('<button type="button" class="map-attrib-link" data-info-open="map">Mapa Info</button>');
     }
     if (host.focusedPin) {
-      parts.push('<button type="button" class="map-attrib-link" data-info-open="location">(Ficha do local)</button>');
+      actions.push('<button type="button" class="map-attrib-link" data-info-open="location">Ficha do local</button>');
     }
     if (!host.leafletUnavailable && host.viewMode === 'geo' && baseCfg && baseCfg.attribution) {
       parts.push(baseCfg.attribution);
     }
 
     attribEl.innerHTML = parts.join(' &bull; ');
-    attribEl.querySelectorAll('[data-info-open]').forEach((b) => {
+    const actionsEl = document.getElementById('map-legend-actions');
+    if (actionsEl) actionsEl.innerHTML = actions.join('');
+    (actionsEl || attribEl).querySelectorAll('[data-info-open]').forEach((b) => {
       b.addEventListener('click', () => {
         const nextMode = b.getAttribute('data-info-open');
         host.infoCardMode = host.infoCardMode === nextMode ? '' : nextMode;
