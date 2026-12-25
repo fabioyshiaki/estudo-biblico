@@ -120,6 +120,16 @@ const NAV_SETTLE_MS = 180;
 const PREFLIGHT_CACHE_KEY = 'go_bible_preflight_cache_v1';
 const PREFLIGHT_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const PREFLIGHT_FORCE_KEY = 'go_bible_preflight_force_once';
+// Checkpoint por passo (Fabio, 25/12/2026: fechou de novo conversando
+// e a verificação recomeçou do zero). Cada passo concluído fica
+// guardado com versão + impressão digital dos módulos; se o processo
+// morrer no meio, a próxima abertura retoma dos passos que faltam em
+// vez de refazer os já verificados com a mesma versão/módulos. Vale
+// 2 horas (retomada da mesma sessão de uso, não verificação velha);
+// mudou versão/módulo ou venceu: descarta e roda inteira. Problemas
+// já encontrados voltam junto — passo pulado não apaga erro achado.
+const PREFLIGHT_CHECKPOINT_KEY = 'go_bible_preflight_checkpoint_v1';
+const PREFLIGHT_CHECKPOINT_TTL_MS = 2 * 60 * 60 * 1000;
 
 function preflightBuildStamp() {
   const info = (typeof window !== 'undefined' && window.__APP_BUILD_INFO__) || {};
@@ -162,6 +172,43 @@ function savePreflightCache(fingerprint) {
       savedAt: Date.now()
     }));
   } catch (err) { /* sem cache: próxima abertura verifica inteira */ }
+}
+
+function readPreflightCheckpoint(fingerprint) {
+  if (!fingerprint || !preflightBuildStamp()) return null;
+  try {
+    if (window.sessionStorage.getItem(PREFLIGHT_FORCE_KEY)) return null;
+  } catch (err) { /* segue pelo checkpoint */ }
+  try {
+    const raw = window.localStorage.getItem(PREFLIGHT_CHECKPOINT_KEY);
+    const data = raw ? JSON.parse(raw) : null;
+    if (!data || data.build !== preflightBuildStamp()
+        || data.fingerprint !== fingerprint) return null;
+    const age = Date.now() - (Number(data.savedAt) || 0);
+    if (!(age >= 0 && age < PREFLIGHT_CHECKPOINT_TTL_MS)) return null;
+    return {
+      doneNames: new Set(Array.isArray(data.doneNames) ? data.doneNames : []),
+      problems: Array.isArray(data.problems) ? data.problems : []
+    };
+  } catch (err) { return null; }
+}
+
+function savePreflightCheckpoint(fingerprint, doneNames, problems) {
+  if (!fingerprint || !preflightBuildStamp()) return;
+  try {
+    window.localStorage.setItem(PREFLIGHT_CHECKPOINT_KEY, JSON.stringify({
+      build: preflightBuildStamp(),
+      fingerprint,
+      doneNames: [...doneNames],
+      problems,
+      savedAt: Date.now()
+    }));
+  } catch (err) { /* sem checkpoint: próxima abertura refaz */ }
+}
+
+function clearPreflightCheckpoint() {
+  try { window.localStorage.removeItem(PREFLIGHT_CHECKPOINT_KEY); }
+  catch (err) { /* idem */ }
 }
 
 function preflightCacheValid(fingerprint) {
@@ -932,10 +979,16 @@ async function runStartupPreflightOnce(hooks) {
   // os testes de tela: progresso/notificação não contam pulado como feito.
   let total = preloadSteps.length + navSteps.length;
   let done = 0;
+  let modulesFingerprint = null;
+  const checkpointDoneNames = new Set();
   let currentLabel = 'Verificando e pré-carregando';
   const tick = (label) => {
     done += 1;
     currentLabel = label;
+    // Checkpoint a cada passo: se o Android encerrar o processo no
+    // meio, a próxima abertura retoma daqui (mesma versão/módulos).
+    checkpointDoneNames.add(label);
+    savePreflightCheckpoint(modulesFingerprint, checkpointDoneNames, problems);
     if (quickRequested && !navStarted) total = preloadSteps.length;
     setSplashProgress(done, total, label);
     updatePreflightService(done, total, label);
@@ -996,7 +1049,6 @@ async function runStartupPreflightOnce(hooks) {
     ? waitRealMs(ms)
     : new Promise((resolve) => { window.setTimeout(resolve, ms); }));
 
-  let modulesFingerprint = null;
   try {
     phase = 'organize';
     // Organizar EstudoBiblico/Download ANTES de testar os módulos, atrás da
@@ -1046,6 +1098,7 @@ async function runStartupPreflightOnce(hooks) {
       // pré-cargas (menos memória residente = menos chance de o
       // Android encerrar em segundo plano) e sem testes de tela.
       phase = 'cached';
+      clearPreflightCheckpoint();
       appLogger.info('PREFLIGHT',
         'Verificação reaproveitada do cache (mesma versão e módulos, menos de 24h): entrada direta.');
       setSplashProgress(total, total, 'Verificação reaproveitada');
@@ -1057,6 +1110,20 @@ async function runStartupPreflightOnce(hooks) {
       hideSplash();
       return { problems, tested: 0, cached: true,
         quickStart: quickEntered, screenTestsSkipped: false };
+    }
+
+    // Retomada: verificação anterior interrompida (processo encerrado)
+    // com mesma versão/módulos há menos de 2h — passos já concluídos
+    // não repetem e os problemas já achados voltam para o relatório.
+    const checkpoint = readPreflightCheckpoint(modulesFingerprint);
+    if (checkpoint && checkpoint.doneNames.size) {
+      for (const name of checkpoint.doneNames) checkpointDoneNames.add(name);
+      for (const p of checkpoint.problems) {
+        if (p && p.name) addProblem(p.level === 'error' ? 'error' : 'warning',
+          String(p.name), String(p.reason || ''));
+      }
+      appLogger.info('PREFLIGHT',
+        `Verificação retomada do checkpoint: ${checkpoint.doneNames.size} passos já concluídos não repetem.`);
     }
 
     phase = 'preload';
@@ -1080,6 +1147,7 @@ async function runStartupPreflightOnce(hooks) {
         if (quickRequested && workerIndex > 0) return;
         const step = preloadSteps[nextPreload];
         nextPreload += 1;
+        if (checkpointDoneNames.has(step.name)) { tick(step.name); continue; }
         currentLabel = step.name;
         setSplashProgress(done, total, step.name);
         updatePreflightService(done, total, step.name);
@@ -1137,6 +1205,7 @@ async function runStartupPreflightOnce(hooks) {
 
     for (let navIndex = 0; navIndex < navSteps.length; navIndex += 1) {
       const step = navSteps[navIndex];
+      if (checkpointDoneNames.has(step.name)) { tick(step.name); continue; }
       currentLabel = step.name;
       setSplashProgress(done, total, step.name);
       updatePreflightService(done, total, step.name);
@@ -1230,6 +1299,10 @@ async function runStartupPreflightOnce(hooks) {
         && modulesFingerprint) {
       savePreflightCache(modulesFingerprint);
     }
+    // Concluiu sem pular testes de tela: checkpoint cumpriu o papel.
+    // Pelo início rápido ele fica: próxima abertura sem tocar retoma
+    // só os testes de tela que faltaram.
+    if (!quickScreenTestsSkipped) clearPreflightCheckpoint();
 
     phase = 'waiting-visible';
     setSplashProgress(total, total, 'Verificação concluída');
