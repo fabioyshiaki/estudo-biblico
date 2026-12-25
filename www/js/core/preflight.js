@@ -95,6 +95,14 @@ const STEP_TIMEOUT_MS = 12000;
 // só não confunde trabalho legítimo de primeira abertura com travamento.
 const LIBRARY_STEP_TIMEOUT_MS = 60000;
 const NAV_TIMEOUT_MS = 30000;
+// Falha rápido (Fabio, 25/12/2026, log do celular): telas estourando
+// o prazo em sequência enfileiravam dezenas de esperas de 30s atrás
+// da imagem (Estúdio Visual inteiro, Mapas, Fotos). Depois da
+// primeira espera vencida, a próxima tela tem prazo curto; duas
+// vencidas seguidas encerram os testes de tela desta abertura com
+// aviso agrupado — verificação que não responde não vira fila.
+const NAV_TIMEOUT_AFTER_TIMEOUT_MS = 8000;
+const NAV_TIMEOUT_BREAKER = 2;
 // Espera entre telas da navegação de verificação: só para erros
 // assíncronos imediatos caírem na tela certa (a abertura em si já é
 // aguardada). 450ms x ~94 telas = ~42s de espera pura atrás da imagem
@@ -771,6 +779,12 @@ async function runStartupPreflightOnce(hooks) {
     clock.dispose();
   };
 
+  // Módulos que a pré-carga confirmou ausentes/danificados neste
+  // aparelho: tela que depende deles não é aberta no teste (abrir
+  // só repetia o aviso e, sem o módulo, a montagem podia esperar o
+  // prazo inteiro). O aviso do módulo já entra na pré-carga; as
+  // telas puladas viram um aviso agrupado só.
+  const unavailableModules = new Set();
   const preloadSteps = [];
   for (const [id, keys] of Object.entries(EBAPP_KEYS)) {
     const spec = EBAPP_SPECS[id] || {};
@@ -785,6 +799,7 @@ async function runStartupPreflightOnce(hooks) {
           let failure = null;
           const data = await loadEbAppJson(id, key).catch((err) => { failure = err; return null; });
           if (!data) {
+            unavailableModules.add(id);
             addProblem('warning', `Módulo ${spec.fileName || id}`,
               (failure && failure.message) || ebappMissingMessage(id));
             return;
@@ -870,7 +885,7 @@ async function runStartupPreflightOnce(hooks) {
   );
 
   const navSteps = [];
-  const nav = (name, open) => navSteps.push({ name, open });
+  const nav = (name, open, requires = []) => navSteps.push({ name, open, requires });
   nav('Bíblia', () => hooks.openWorkspace('bible'));
   nav('Comentários', () => hooks.openWorkspace('commentary'));
   nav('Dicionário', () => hooks.openWorkspace('dictionary'));
@@ -901,6 +916,19 @@ async function runStartupPreflightOnce(hooks) {
     ['perfil-traducao', 'Estudo · Perfil da Tradução'],
     ['dossie-passagem', 'Estudo · Dossiê da Passagem']
   ]) nav(label, () => hooks.openExegesis(tab));
+  const VISUAL_TAB_MODULES = {
+    atlas: ['geografia'],
+    harmony: ['conteudo-visual'], 'harmonia-at': ['conteudo-visual'],
+    parables: ['conteudo-visual'], miracles: ['conteudo-visual'],
+    feasts: ['conteudo-visual'], converter: ['conteudo-visual'],
+    semantic: ['nave-topicos'], marmorto: ['mar-morto'],
+    consulta: ['consulta-ult-ust', 'alinhamentos-jfa11'],
+    sankey: ['sankey-secoes'], 'moedas-fotos': ['moedas-fotos-museus'],
+    estradas: ['estradas-lugares-antigos'], 'christian-pure': ['christian-pure'],
+    'sentido-citacao': ['fundacao-semantica'],
+    'agricultura-calendario': ['clima-agricola'],
+    'templo-camadas': ['templo-camadas']
+  };
   for (const [tab, label] of [
     ['words', 'Estúdio Visual · Palavras e Nuvem'],
     ['macula', 'Estúdio Visual · Texto Original'],
@@ -951,11 +979,11 @@ async function runStartupPreflightOnce(hooks) {
     ['pessoas-lugares', 'Estúdio Visual · Pessoas e Lugares'],
     ['cronologia-paralela', 'Estúdio Visual · Cronologia Paralela'],
     ['realia-capitulo', 'Estúdio Visual · Realia do Capítulo'],
-  ]) nav(label, () => hooks.openVisualStudio(tab));
-  nav('Mapas', () => hooks.openWorkspace('maps'));
-  nav('Fotos e Ilustrações', () => hooks.openWorkspace('photos'));
-  nav('Linha do Tempo', () => hooks.openWorkspace('timeline'));
-  nav('Personagens', () => hooks.openWorkspace('people'));
+  ]) nav(label, () => hooks.openVisualStudio(tab), VISUAL_TAB_MODULES[tab] || []);
+  nav('Mapas', () => hooks.openWorkspace('maps'), ['geografia']);
+  nav('Fotos e Ilustrações', () => hooks.openWorkspace('photos'), ['fotos-aereas']);
+  nav('Linha do Tempo', () => hooks.openWorkspace('timeline'), ['eventos']);
+  nav('Personagens', () => hooks.openWorkspace('people'), ['pessoas']);
   nav('Assistente de IA', () => hooks.openWorkspace('gemini_ai'));
   for (const [tab, label] of [
     ['explorer', 'Ferramentas · Explorador'],
@@ -963,7 +991,7 @@ async function runStartupPreflightOnce(hooks) {
     ['translate', 'Ferramentas · Tradutor de Documentos']
   ]) nav(label, () => hooks.openTools(tab));
   nav('Pesquisa', () => hooks.openWorkspace('search'));
-  nav('Harpa Cristã', () => hooks.openWorkspace('harpa'));
+  nav('Harpa Cristã', () => hooks.openWorkspace('harpa'), ['harpa-crista']);
   for (const [tab, label] of [
     ['sources', 'Configurações · Fontes'],
     ['priorities', 'Configurações · Prioridades'],
@@ -982,13 +1010,17 @@ async function runStartupPreflightOnce(hooks) {
   let modulesFingerprint = null;
   const checkpointDoneNames = new Set();
   let currentLabel = 'Verificando e pré-carregando';
-  const tick = (label) => {
+  const tick = (label, { checkpoint = true } = {}) => {
     done += 1;
     currentLabel = label;
     // Checkpoint a cada passo: se o Android encerrar o processo no
     // meio, a próxima abertura retoma daqui (mesma versão/módulos).
-    checkpointDoneNames.add(label);
-    savePreflightCheckpoint(modulesFingerprint, checkpointDoneNames, problems);
+    // Passo pulado pelo disjuntor de prazos não entra: não foi
+    // verificado e a próxima abertura tenta de novo.
+    if (checkpoint) {
+      checkpointDoneNames.add(label);
+      savePreflightCheckpoint(modulesFingerprint, checkpointDoneNames, problems);
+    }
     if (quickRequested && !navStarted) total = preloadSteps.length;
     setSplashProgress(done, total, label);
     updatePreflightService(done, total, label);
@@ -1203,9 +1235,25 @@ async function runStartupPreflightOnce(hooks) {
         ? hooks.captureState() : null;
     } catch (err) { capturedState = null; }
 
+    let consecutiveNavTimeouts = 0;
+    const skippedMissingModuleScreens = [];
+    const skippedBreakerScreens = [];
     for (let navIndex = 0; navIndex < navSteps.length; navIndex += 1) {
       const step = navSteps[navIndex];
       if (checkpointDoneNames.has(step.name)) { tick(step.name); continue; }
+      // Tela cujo módulo a pré-carga confirmou ausente: não abrir.
+      // O aviso do módulo já está no relatório; abrir repetia o
+      // aviso e podia esperar o prazo inteiro sem o dado.
+      if ((step.requires || []).some((id) => unavailableModules.has(id))) {
+        skippedMissingModuleScreens.push(step.name);
+        tick(step.name);
+        continue;
+      }
+      if (consecutiveNavTimeouts >= NAV_TIMEOUT_BREAKER) {
+        skippedBreakerScreens.push(step.name);
+        tick(step.name, { checkpoint: false });
+        continue;
+      }
       currentLabel = step.name;
       setSplashProgress(done, total, step.name);
       updatePreflightService(done, total, step.name);
@@ -1213,8 +1261,12 @@ async function runStartupPreflightOnce(hooks) {
       try {
         // Abertura com prazo: sem ele, uma tela esperando pintura/rAF da
         // página oculta travava a verificação inteira fora de foco
-        // (111/150 em 20/12/2026). Vencido o prazo, registra e anda.
-        await raceStep(step.open(), NAV_TIMEOUT_MS, step.name);
+        // (111/150 em 20/12/2026). Vencido o prazo, registra e anda;
+        // vencido de novo em seguida, o disjuntor encerra a fila.
+        await raceStep(step.open(),
+          consecutiveNavTimeouts ? NAV_TIMEOUT_AFTER_TIMEOUT_MS : NAV_TIMEOUT_MS,
+          step.name);
+        consecutiveNavTimeouts = 0;
         // Espera entre telas pelo batimento nativo fora de foco: o
         // setTimeout da página oculta é estrangulado pelo Chromium.
         await waitStep(NAV_SETTLE_MS);
@@ -1226,6 +1278,11 @@ async function runStartupPreflightOnce(hooks) {
       } catch (err) {
         appLogger.warn('PREFLIGHT', step.name, err);
         addProblem('error', step.name, friendlyReason(err));
+        if (/tempo limite/i.test(String((err && err.message) || err))) {
+          consecutiveNavTimeouts += 1;
+        } else {
+          consecutiveNavTimeouts = 0;
+        }
       }
       tick(step.name);
       if (quickRequested) {
@@ -1235,6 +1292,19 @@ async function runStartupPreflightOnce(hooks) {
         total = done;
         break;
       }
+    }
+
+    if (skippedMissingModuleScreens.length) {
+      addProblem('warning', 'Telas não testadas sem módulo',
+        `${skippedMissingModuleScreens.length} tela(s) dependem de módulo que falta neste aparelho `
+        + 'e não foram abertas no teste; elas abrem com o aviso do módulo e o módulo baixa sozinho do Drive: '
+        + skippedMissingModuleScreens.join('; '));
+    }
+    if (skippedBreakerScreens.length) {
+      addProblem('warning', 'Testes de tela interrompidos',
+        `Duas telas seguidas não responderam no prazo, então ${skippedBreakerScreens.length} tela(s) `
+        + 'não foram testadas nesta abertura, em vez de esperar o prazo de cada uma. '
+        + 'A próxima abertura tenta de novo.');
     }
 
     phase = 'restore';
