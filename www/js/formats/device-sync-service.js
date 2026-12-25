@@ -98,17 +98,23 @@ export async function syncDeviceDataNow({ manual = false } = {}) {
 
     const remote = await downloadDeviceSyncJson();
     let merged = null;
-    if (remote && remote.exists && remote.syncJson) {
+    if (remote && remote.exists) {
+      // B2-núcleo: remoto existente ilegível nunca é sobrescrito.
       let parsed = null;
       try { parsed = JSON.parse(remote.syncJson); } catch (err) { parsed = null; }
       const payload = parsed && parsed.payload && typeof parsed.payload === 'object'
         ? parsed.payload
         : parsed;
-      if (payload && typeof payload === 'object') {
-        merged = await restoreSafePreferencesAndExegesisPayload(
-          JSON.stringify(payload),
-          { restorePrefs: false, restoreExegesis: true }
-        );
+      if (!remote.syncJson || !payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        throw new Error('A cópia de sincronização no Google Drive está ilegível e não foi sobrescrita. Nada foi apagado neste aparelho; tente de novo ou reconecte o Drive em Configurações → Dados & Offline.');
+      }
+      merged = await restoreSafePreferencesAndExegesisPayload(
+        JSON.stringify(payload),
+        { restorePrefs: false, restoreExegesis: true }
+      );
+      const bad = (merged && merged.items || []).filter((i) => i.estado === 'ilegivel' || i.estado === 'falhou');
+      if (bad.length) {
+        throw new Error(`A sincronização foi interrompida sem enviar: não foi possível conferir ${bad.map((i) => i.nome).join(', ')}. A cópia no Google Drive não foi sobrescrita.`);
       }
     }
 
@@ -124,7 +130,14 @@ export async function syncDeviceDataNow({ manual = false } = {}) {
       payload: localPayload
     };
     const up = await uploadDeviceSyncJson(JSON.stringify(envelope));
-    const at = Number(up && up.syncedAt) || Date.now();
+    // B2-núcleo: sucesso só depois de reler e conferir o enviado.
+    const check = await downloadDeviceSyncJson();
+    let checked = null;
+    try { checked = JSON.parse(check && check.syncJson); } catch (err) { checked = null; }
+    if (!check || !check.exists || !checked || checked.schema !== envelope.schema || Number(checked.syncedAt) !== envelope.syncedAt) {
+      throw new Error('A sincronização foi enviada, mas não foi conferida ao reler do Google Drive. Nada foi anunciado como concluído; tente de novo.');
+    }
+    const at = envelope.syncedAt;
     writeKey(KEY_LAST_AT, at);
     writeKey(KEY_LAST_ERROR, '');
     return { ok: true, syncedAt: at, merged };

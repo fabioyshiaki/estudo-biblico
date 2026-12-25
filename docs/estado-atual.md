@@ -603,3 +603,5 @@ Seja direto onde o desenho atual está errado, inclusive no meu papel. Fabio pre
 - **25/12/2026 13:37 — MJ aplicando Antigravity com correções Fabio:** Vol3 separado removido Drive/Telegram; regra Fabio obra volumes=módulo único na ordem, obsoleto tirar Drive/Telegram. B1 teste único vols1-4 3334 preflight0, não parcial; B2 fecha161→Vol5; skynet comentários; B1 Lote1 pacote; lista-mestra publicar; skynet carimbo tela Fabio validar2/2. — MJ
 
 - **25/12/2026 13:39 — MJ:** Lote1 D1 implementado/publicando: trava401 download Drive + lote para auth. Teste aparelho pendente. Próximo B1+B2 núcleo. — MJ
+
+- **25/12/2026 13:41 — MJ:** Lote1 B1+B2 núcleo implementado/publicando, fixtures8/8, aparelho pendente. Próximo B3 depois D2. — MJ

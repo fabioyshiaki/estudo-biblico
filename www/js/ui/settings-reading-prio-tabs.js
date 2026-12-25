@@ -1035,11 +1035,23 @@ export function createReadingPrioDataTabs({
         if (res.appFiles && res.appFiles.manifestFound) {
           parts.push(`${Number(res.appFiles.restoredCount || 0).toLocaleString('pt-BR')} arquivo(s) das pastas conferido(s) por SHA-256`);
         }
-        const msg = parts.length
-          ? `Restaurado do Google Drive: ${parts.join(', ')}.`
-          : 'Backup restaurado do Google Drive.';
+        // B1: mensagem decidida pela lista por item, nunca sucesso vazio.
+        const restoreItems = Array.isArray(res.items) ? res.items : [];
+        const doneItems = restoreItems.filter((i) => i.estado === 'restaurado');
+        const missingItems = restoreItems.filter((i) => i.estado !== 'restaurado');
+        let msg;
+        if (!doneItems.length) {
+          const anyWritten = restoreItems.some((i) => Number(i.obtido) > 0);
+          msg = anyWritten
+            ? `Nada foi restaurado por completo. Faltou: ${missingItems.map((i) => `${i.nome} (${i.estado})`).join(', ')}.`
+            : `Nada foi restaurado do Google Drive e nada foi alterado. Faltou: ${missingItems.map((i) => `${i.nome} (${i.estado})`).join(', ') || 'itens do backup'}.`;
+        } else if (missingItems.length) {
+          msg = `Restaurado em parte: ${doneItems.length} de ${restoreItems.length} itens (${doneItems.map((i) => i.nome).join(', ')}). Faltou: ${missingItems.map((i) => `${i.nome} (${i.estado})`).join(', ')}.`;
+        } else {
+          msg = `Restaurado do Google Drive: ${parts.length ? parts.join(', ') : doneItems.map((i) => i.nome).join(', ')}.`;
+        }
         eventBus.emit(EVENTS.TOAST, msg);
-        const restoredSomething = parts.length > 0;
+        const restoredSomething = doneItems.length > 0;
         if (restoredSomething && window.confirm('Dados restaurados! Deseja recarregar o aplicativo agora para aplicar tudo (notas, estudos, Lousa, cadernos e preferências)?')) {
           window.location.reload();
         }

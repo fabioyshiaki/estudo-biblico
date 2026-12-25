@@ -937,6 +937,15 @@ public class GoogleDriveBackupPlugin extends Plugin {
     // 4. RESTAURAÇÃO A PARTIR DO GOOGLE DRIVE
     // =========================================================================
 
+    private JSObject restoreItem(String nome, String estado, int esperado, int obtido) {
+        JSObject item = new JSObject();
+        item.put("nome", nome);
+        item.put("estado", estado);
+        item.put("esperado", esperado);
+        item.put("obtido", obtido);
+        return item;
+    }
+
     @PluginMethod
     public void restoreFromDrive(PluginCall call) {
         final boolean restoreLibrary = Boolean.TRUE.equals(call.getBoolean("restoreLibrary", true));
@@ -1033,6 +1042,20 @@ public class GoogleDriveBackupPlugin extends Plugin {
                 out.put("translationsJson", translationsJson);
                 out.put("prefsJson", prefsJson);
                 if (appFiles != null) out.put("appFiles", appFiles);
+                // B1: lista por item pedido; JS finaliza cadernos/
+                // traduções/preferências após gravar e reler.
+                JSONArray restoreItems = new JSONArray();
+                if (restoreLibrary) restoreItems.put(restoreItem("Biblioteca", libraryRestored ? "restaurado" : "ausente", 1, libraryRestored ? 1 : 0));
+                if (restoreNotebooks) restoreItems.put(restoreItem("Cadernos", notebooksJson.isEmpty() ? "ausente" : "restaurado", 1, notebooksJson.isEmpty() ? 0 : 1));
+                if (restoreTranslations) restoreItems.put(restoreItem("Traduções", translationsJson.isEmpty() ? "ausente" : "restaurado", 1, translationsJson.isEmpty() ? 0 : 1));
+                if (restorePrefs) restoreItems.put(restoreItem("Preferências", prefsJson.isEmpty() ? "ausente" : "restaurado", 1, prefsJson.isEmpty() ? 0 : 1));
+                if (restoreAppFolders) {
+                    boolean found = appFiles != null && appFiles.optBoolean("manifestFound", false);
+                    int expected = appFiles == null ? 0 : appFiles.optInt("fileCount", 0);
+                    int obtained = appFiles == null ? 0 : appFiles.optInt("restoredCount", 0);
+                    restoreItems.put(restoreItem("Pastas do aplicativo", !found ? "ausente" : (obtained >= expected ? "restaurado" : "falhou"), expected, obtained));
+                }
+                out.put("restoreItems", restoreItems);
                 call.resolve(out);
             } catch (Exception e) {
                 call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao restaurar backup do Google Drive.");

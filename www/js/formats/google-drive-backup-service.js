@@ -539,6 +539,13 @@ async function restoreRichStudiesSnapshot(snapshot) {
   }
 }
 
+
+async function collectSnapshotOrThrow(nome, fn) {
+  try { return await fn(); } catch (err) {
+    throw new Error(`Não foi possível coletar ${nome} neste aparelho; nada foi enviado e a cópia anterior no Google Drive ficou intacta.`);
+  }
+}
+
 export async function collectSafePreferencesAndExegesisPayload({ includePrefs = true, includeExegesis = true } = {}) {
   const entries = {};
   // Todas as configurações (21/12/2026): varredura completa, não só a
@@ -551,7 +558,7 @@ export async function collectSafePreferencesAndExegesisPayload({ includePrefs = 
       try {
         const raw = window.localStorage.getItem(key);
         if (raw !== null && raw !== undefined) entries[key] = raw;
-      } catch (err) { /* ignora */ }
+      } catch (err) { throw new Error('Não foi possível coletar os dados autorais neste aparelho; nada foi enviado e a cópia anterior no Google Drive ficou intacta.'); }
     }
   }
 
@@ -570,50 +577,50 @@ export async function collectSafePreferencesAndExegesisPayload({ includePrefs = 
         };
       }
     } catch (err) {
-      exegesisAnnotations = null;
+      throw new Error('Não foi possível coletar as anotações do Estudo neste aparelho; nada foi enviado e a cópia anterior no Google Drive ficou intacta.');
     }
   }
 
   // N28: pranchas da Lousa Caneta entram no backup consolidado.
   let stylusBoards = null;
   if (includeExegesis) {
-    stylusBoards = await exportStylusBoardsSnapshot().catch(() => null);
+    stylusBoards = await collectSnapshotOrThrow('a Lousa Caneta', () => exportStylusBoardsSnapshot());
   }
 
   // F3-7: estantes/coleções da Biblioteca (só a lista; nenhum
   // arquivo de livro entra nem é movido por causa delas).
   let libraryShelves = null;
   if (includeExegesis) {
-    libraryShelves = await exportShelvesSnapshot().catch(() => null);
+    libraryShelves = await collectSnapshotOrThrow('as estantes da Biblioteca', () => exportShelvesSnapshot());
   }
 
   // F3-9: murais visuais de estudo (cartões, traços e setas).
   let studyMurals = null;
   if (includeExegesis) {
-    studyMurals = await exportMuralsSnapshot().catch(() => null);
+    studyMurals = await collectSnapshotOrThrow('os murais de estudo', () => exportMuralsSnapshot());
   }
 
   // F3-10: mesas de estudo salvas (fotografias de sessão).
   let studyDesks = null;
   if (includeExegesis) {
-    try { studyDesks = exportDesksSnapshot(); } catch (err) { studyDesks = null; }
+    studyDesks = await collectSnapshotOrThrow('as mesas de estudo', () => exportDesksSnapshot());
   }
 
   const richStudies = includeExegesis
-    ? await readRichStudiesSnapshot().catch(() => null)
+    ? await collectSnapshotOrThrow('os estudos ricos', () => readRichStudiesSnapshot())
     : null;
 
   // Sessões salvas da ferramenta de criação removida (marcação por
   // cores) continuam dados autorais preservados no backup consolidado,
   // com o mesmo campo de antes; a ferramenta em si não existe mais.
   const myswordMarkupSessions = includeExegesis
-    ? await exportMarkupSessionsSnapshot().catch(() => null)
+    ? await collectSnapshotOrThrow('as sessões de marcação', () => exportMarkupSessionsSnapshot())
     : null;
 
   // S12: marcações da Biblioteca com identidade e lápide (só as
   // marcações; nenhum arquivo de livro viaja por aqui).
   const libraryBookmarks = includeExegesis
-    ? await exportLibraryBookmarksSync().catch(() => null)
+    ? await collectSnapshotOrThrow('as marcações da Biblioteca', () => exportLibraryBookmarksSync())
     : null;
 
   const settingsKeys = Object.keys(settingsEntries).sort();
@@ -638,8 +645,12 @@ export async function collectSafePreferencesAndExegesisPayload({ includePrefs = 
 
 export async function restoreSafePreferencesAndExegesisPayload(jsonStr, { restorePrefs = true, restoreExegesis = true } = {}) {
   if (!jsonStr || !String(jsonStr).trim()) {
-    return { prefsCount: 0, authorialCount: 0, richStudiesCount: 0, exegesisRestored: null };
+    return { prefsCount: 0, authorialCount: 0, richStudiesCount: 0, exegesisRestored: null,
+      items: [{ nome: restorePrefs ? 'Preferências' : 'Dados autorais', estado: 'ausente', esperado: 1, obtido: 0 }] };
   }
+  const items = [];
+  const addItem = (nome, estado, esperado = 1, obtido = estado === 'restaurado' ? 1 : 0) =>
+    items.push({ nome, estado, esperado, obtido });
   try {
     const parsed = JSON.parse(jsonStr);
     const entries = parsed && parsed.entries && typeof parsed.entries === 'object'
@@ -647,7 +658,9 @@ export async function restoreSafePreferencesAndExegesisPayload(jsonStr, { restor
       : null;
 
     let prefsCount = 0;
+    let prefsExpected = 0;
     let authorialCount = 0;
+    let authorialExpected = 0;
     if (entries) {
       // Preferências só voltam se marcadas (restorePrefs:false é
       // respeitado de verdade, não só zerado no relatório). Volta
@@ -658,6 +671,7 @@ export async function restoreSafePreferencesAndExegesisPayload(jsonStr, { restor
         for (const key of Object.keys(entries)) {
           if (typeof entries[key] !== 'string') continue;
           if (!isSettingsKey(key) && !SAFE_PREF_KEYS.includes(key)) continue;
+          prefsExpected++;
           try {
             const incoming = sanitizeSettingsRaw(key, entries[key]);
             if (MIXED_SECRET_CONFIG_KEYS[key]) {
@@ -677,71 +691,57 @@ export async function restoreSafePreferencesAndExegesisPayload(jsonStr, { restor
             } else {
               window.localStorage.setItem(key, incoming);
             }
-            prefsCount++;
-          } catch (err) {
-            // ignora uma chave sem perder as outras
-          }
+            if (window.localStorage.getItem(key) !== null) prefsCount++;
+          } catch (err) { /* contado como falha no item Preferências */ }
         }
       }
       // Dados autorais voltam com a Exegese, mesclados (união).
       if (restoreExegesis) {
         for (const key of AUTHORIAL_LOCALSTORAGE_KEYS) {
           if (Object.prototype.hasOwnProperty.call(entries, key) && typeof entries[key] === 'string') {
+            authorialExpected++;
             try {
               const localRaw = window.localStorage.getItem(key);
               window.localStorage.setItem(key, mergeAuthorialRaw(localRaw, entries[key]));
-              authorialCount++;
-            } catch (err) {
-              // ignora cota de uma chave sem perder as outras
-            }
+              if (window.localStorage.getItem(key) !== null) authorialCount++;
+            } catch (err) { /* contado como falha no item Dados autorais */ }
           }
         }
       }
     }
 
+    if (restorePrefs) addItem('Preferências', !entries || prefsExpected === 0 ? 'ausente' : (prefsCount === prefsExpected ? 'restaurado' : 'falhou'), prefsExpected, prefsCount);
+    if (restoreExegesis) addItem('Dados autorais', !entries || authorialExpected === 0 ? 'ausente' : (authorialCount === authorialExpected ? 'restaurado' : 'falhou'), authorialExpected, authorialCount);
+    const importItem = async (nome, value, fn) => {
+      if (!restoreExegesis) return null;
+      if (!value) { addItem(nome, 'ausente'); return null; }
+      try { const out = await fn(value); addItem(nome, 'restaurado'); return out; }
+      catch (err) { addItem(nome, 'falhou'); return null; }
+    };
     let exegesisRestored = null;
-    if (restoreExegesis && parsed && parsed.exegesisAnnotations && typeof parsed.exegesisAnnotations === 'object') {
-      try {
-        exegesisRestored = await importExegesisAnnotationsSnapshot(parsed.exegesisAnnotations, { merge: true });
-      } catch (err) {
-        exegesisRestored = null;
-      }
-    }
-
-    if (restoreExegesis && parsed && parsed.stylusBoards) {
-      await importStylusBoardsSnapshot(parsed.stylusBoards).catch(() => null);
-    }
-
-    if (restoreExegesis && parsed && parsed.libraryShelves) {
-      await importShelvesSnapshot(parsed.libraryShelves).catch(() => null);
-    }
-
-    if (restoreExegesis && parsed && parsed.studyMurals) {
-      await importMuralsSnapshot(parsed.studyMurals).catch(() => null);
-    }
-
-    if (restoreExegesis && parsed && parsed.studyDesks) {
-      try { importDesksSnapshot(parsed.studyDesks); } catch (err) { /* mesa inválida não trava a restauração */ }
-    }
-
+    exegesisRestored = await importItem('Anotações do Estudo', parsed && parsed.exegesisAnnotations,
+      (v) => importExegesisAnnotationsSnapshot(v, { merge: true }));
+    await importItem('Lousa Caneta', parsed && parsed.stylusBoards, importStylusBoardsSnapshot);
+    await importItem('Estantes da Biblioteca', parsed && parsed.libraryShelves, importShelvesSnapshot);
+    await importItem('Murais de estudo', parsed && parsed.studyMurals, importMuralsSnapshot);
+    await importItem('Mesas de estudo', parsed && parsed.studyDesks, async (v) => importDesksSnapshot(v));
     let richStudiesCount = 0;
+    const richExpected = parsed && parsed.richStudies && Array.isArray(parsed.richStudies.studies)
+      ? parsed.richStudies.studies.length : 0;
     if (restoreExegesis && parsed && parsed.richStudies) {
       richStudiesCount = await restoreRichStudiesSnapshot(parsed.richStudies).catch(() => 0);
-    }
-
-    if (restoreExegesis && parsed && parsed.myswordMarkupSessions) {
-      await importMarkupSessionsSnapshot(parsed.myswordMarkupSessions).catch(() => 0);
-    }
-
-    let libraryBookmarksRestored = null;
-    if (restoreExegesis && parsed && parsed.libraryBookmarks) {
-      libraryBookmarksRestored = await importLibraryBookmarksSync(parsed.libraryBookmarks)
-        .catch(() => null);
-    }
-
-    return { prefsCount, authorialCount, richStudiesCount, exegesisRestored, libraryBookmarksRestored };
+      const reread = await readRichStudiesSnapshot().catch(() => null);
+      const obtained = reread && Array.isArray(reread.studies) ? reread.studies.length : 0;
+      addItem('Estudos ricos', obtained >= richExpected && (richExpected === 0 || richStudiesCount > 0) ? 'restaurado' : 'falhou', richExpected, obtained);
+    } else if (restoreExegesis) addItem('Estudos ricos', 'ausente', 0, 0);
+    await importItem('Sessões de marcação', parsed && parsed.myswordMarkupSessions, importMarkupSessionsSnapshot);
+    const libraryBookmarksRestored = await importItem('Marcações da Biblioteca',
+      parsed && parsed.libraryBookmarks, importLibraryBookmarksSync);
+    return { prefsCount, authorialCount, richStudiesCount, exegesisRestored, libraryBookmarksRestored, items };
   } catch (err) {
-    return { prefsCount: 0, authorialCount: 0, richStudiesCount: 0, exegesisRestored: null };
+    // B1: parse falhou = ilegível declarado, nunca sucesso silencioso.
+    return { prefsCount: 0, authorialCount: 0, richStudiesCount: 0, exegesisRestored: null,
+      items: [{ nome: restorePrefs ? 'Preferências' : 'Dados autorais', estado: 'ilegivel', esperado: 1, obtido: 0 }] };
   }
 }
 
@@ -873,6 +873,23 @@ export async function runGoogleDriveBackup({
   }));
 }
 
+
+function countIndexedDbStore(dbName, storeName) {
+  return new Promise((resolve) => {
+    try {
+      const req = window.indexedDB.open(dbName);
+      req.onsuccess = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(storeName)) { db.close(); resolve(0); return; }
+        const countReq = db.transaction(storeName, 'readonly').objectStore(storeName).count();
+        countReq.onsuccess = () => { const n = countReq.result || 0; db.close(); resolve(n); };
+        countReq.onerror = () => { db.close(); resolve(-1); };
+      };
+      req.onerror = () => resolve(-1);
+    } catch (err) { resolve(-1); }
+  });
+}
+
 export async function runGoogleDriveRestore({
   restoreLibrary = true,
   restoreNotebooks = true,
@@ -903,25 +920,24 @@ export async function runGoogleDriveRestore({
     clearLibraryReaderCaches();
   }
 
-  if (restoreNotebooks && res && res.notebooksJson) {
+  const items = [];
+  if (restoreLibrary) items.push({ nome: 'Biblioteca', estado: res && res.libraryRestored ? 'restaurado' : 'ausente', esperado: 1, obtido: res && res.libraryRestored ? 1 : 0 });
+  const restoreListItem = async (nome, json, db, store, fallback) => {
+    if (!json) { items.push({ nome, estado: 'ausente', esperado: 1, obtido: 0 }); return 0; }
+    let list;
     try {
-      const parsed = JSON.parse(res.notebooksJson);
-      const list = Array.isArray(parsed && parsed.items) ? parsed.items : (Array.isArray(parsed) ? parsed : []);
-      notebooksCount = await writeAllToIndexedDb(NOTEBOOKS_DB, NOTEBOOKS_STORE, NOTEBOOKS_FALLBACK_KEY, list);
-    } catch (err) {
-      // ignora JSON malformado
-    }
-  }
-
-  if (restoreTranslations && res && res.translationsJson) {
-    try {
-      const parsed = JSON.parse(res.translationsJson);
-      const list = Array.isArray(parsed && parsed.items) ? parsed.items : (Array.isArray(parsed) ? parsed : []);
-      translationsCount = await writeAllToIndexedDb(TRANSLATIONS_DB, TRANSLATIONS_STORE, TRANSLATIONS_FALLBACK_KEY, list);
-    } catch (err) {
-      // ignora
-    }
-  }
+      const parsed = JSON.parse(json);
+      list = Array.isArray(parsed && parsed.items) ? parsed.items : (Array.isArray(parsed) ? parsed : null);
+    } catch (err) { list = null; }
+    if (!list) { items.push({ nome, estado: 'ilegivel', esperado: 1, obtido: 0 }); return 0; }
+    const written = await writeAllToIndexedDb(db, store, fallback, list);
+    const reread = await countIndexedDbStore(db, store);
+    const ok = written === list.length && reread >= written;
+    items.push({ nome, estado: ok ? 'restaurado' : 'falhou', esperado: list.length, obtido: ok ? written : Math.max(0, reread) });
+    return ok ? written : 0;
+  };
+  if (restoreNotebooks) notebooksCount = await restoreListItem('Cadernos', res && res.notebooksJson, NOTEBOOKS_DB, NOTEBOOKS_STORE, NOTEBOOKS_FALLBACK_KEY);
+  if (restoreTranslations) translationsCount = await restoreListItem('Traduções', res && res.translationsJson, TRANSLATIONS_DB, TRANSLATIONS_STORE, TRANSLATIONS_FALLBACK_KEY);
 
   if ((restorePrefs || restoreExegesis) && res && res.prefsJson) {
     const outPrefs = await restoreSafePreferencesAndExegesisPayload(res.prefsJson, {
@@ -932,6 +948,15 @@ export async function runGoogleDriveRestore({
     authorialCount = outPrefs.authorialCount || 0;
     richStudiesCount = outPrefs.richStudiesCount || 0;
     exegesisRestored = outPrefs.exegesisRestored;
+    items.push(...(outPrefs.items || []));
+  } else if (restorePrefs || restoreExegesis) {
+    items.push({ nome: restorePrefs ? 'Preferências' : 'Dados autorais', estado: 'ausente', esperado: 1, obtido: 0 });
+  }
+  if (restoreAppFolders) {
+    const af = res && res.appFiles;
+    const expected = Number(af && af.fileCount) || 0;
+    const obtained = Number(af && af.restoredCount) || 0;
+    items.push({ nome: 'Pastas do aplicativo', estado: !af || !af.manifestFound ? 'ausente' : (obtained >= expected ? 'restaurado' : 'falhou'), esperado: expected, obtido: obtained });
   }
 
   return {
@@ -944,7 +969,8 @@ export async function runGoogleDriveRestore({
     authorialCount,
     richStudiesCount,
     exegesisRestored,
-    appFiles: (res && res.appFiles) || null
+    appFiles: (res && res.appFiles) || null,
+    items
   };
 }
 
