@@ -177,6 +177,7 @@ import {
 } from './preflight.js';
 import { scheduleAppUpdateCheck } from './app-update.js';
 import { scheduleDriveModuleUpdateCheck } from '../formats/drive-module-updates.js';
+import { installUsageLearningHooks } from '../formats/mj-drive-box.js';
 import { scheduleDeviceSync } from '../formats/device-sync-service.js';
 import { scheduleErrorReportSync } from '../formats/drive-error-report.js';
 import { initPhoneMode } from './phone-mode.js';
@@ -1156,6 +1157,9 @@ async function bootstrap() {
     scheduleDriveModuleUpdateCheck({
       onDownloaded: () => { triggerDownloadInboxCheck(); }
     });
+    // Caixa da MJ: contagem agregada de uso (só aberturas, sem
+    // conteúdo, com interruptor em Fontes) para sugestões da MJ.
+    installUsageLearningHooks();
     // Sincronização tablet x celular (notas, Editor, marcações):
     // mesma disciplina — depois do pré-voo, silêncio sem conexão.
     scheduleDeviceSync();

@@ -24,6 +24,12 @@ import {
   moduleInventoryStatus
 } from '../formats/drive-module-updates.js';
 import { triggerDownloadInboxCheck } from './inbox-organizer-modal.js';
+import {
+  mjBoxStatus,
+  addMjRequest,
+  syncMjDriveBox,
+  setUsageLearningEnabled
+} from '../formats/mj-drive-box.js';
 
 // Mesmo sinal da aba Dados & Offline: autorização expirada/revogada
 // sobrevive ao fechar o aplicativo e manda na tela.
@@ -183,6 +189,7 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
       ? null : lastRaw;
     const autoDownload = isAutoDownloadEnabled();
     const inventory = moduleInventoryStatus();
+    const mj = mjBoxStatus();
     const inventoryLine = inventory.sentAt
       ? `Lista dos módulos instalados neste ${inventory.deviceLabel}: <strong>${escapeHtml(inventory.path)}</strong> (${inventory.total} módulo(s), enviada em ${escapeHtml(formatDateBr(inventory.sentAt))}${inventory.pending ? '; há mudança aguardando envio, sobe sozinha na próxima verificação' : ''}). Sem mudança, não reenvia.`
       : `A lista dos módulos instalados neste ${inventory.deviceLabel} fica em <strong>${escapeHtml(inventory.path)}</strong> no Drive e sobe sozinha na primeira verificação com o envio autorizado; depois só quando um módulo entrar, sair ou atualizar.`;
@@ -259,6 +266,38 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
           Baixar automaticamente quando achar versão nova
         </label>
       </div>
+
+      <div class="row-title" style="margin-top:14px;">Caixa da MJ</div>
+      <p class="row-sub" style="margin:5px 0 8px;">
+        Canal entre este aplicativo e a MJ pelo Drive, em <strong>${escapeHtml(mj.path)}</strong>:
+        o aplicativo deixa lá, só quando muda, os erros explicados deste ${escapeHtml(mj.deviceLabel)},
+        os módulos novos para auditoria e os pedidos que você fizer aqui; a MJ responde e deixa
+        sugestões preparadas fora do aplicativo, que aparecem abaixo como texto. Nada vindo do
+        Drive é executado e nenhuma IA é gasta dentro do aplicativo por isto.
+        ${mj.pending.length ? `Aguardando envio: ${escapeHtml(mj.pending.join(', '))} — sobe sozinho na próxima verificação.` : ''}
+      </p>
+      <div style="margin:0 0 8px;">
+        <label for="cfg-mj-request" style="display:block;font-size:13px;margin:0 0 4px;">Pedir ajuda ou melhoria à MJ, de dentro do aplicativo</label>
+        <textarea id="cfg-mj-request" rows="3" style="width:100%;box-sizing:border-box;" placeholder="Escreva o pedido ou a pergunta para a MJ"></textarea>
+        <div class="browser-actions" style="margin:6px 0 0;flex-wrap:wrap;align-items:center;">
+          <button type="button" class="primary-btn" id="cfg-mj-request-send">Enviar pedido à MJ</button>
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;">
+            <input type="checkbox" id="cfg-mj-usage" ${mj.usageEnabled ? 'checked' : ''} />
+            Anotar o que mais uso (só contagem, sem conteúdo) para a MJ sugerir melhor
+          </label>
+        </div>
+        ${mj.pedidos.length ? `<p class="row-sub" style="margin:6px 0 0;">Último pedido: ${escapeHtml(mj.pedidos[0].pedido)} (${mj.pedidos[0].estado === 'enviado' ? 'enviado ao Drive' : 'aguardando envio, sobe sozinho'}).</p>` : ''}
+      </div>
+      ${mj.respostas.length ? `
+      <div class="browser-path" style="margin:0 0 9px;">
+        <div><strong>Respostas da MJ (${mj.respostas.length})</strong></div>
+        ${mj.respostas.map((r) => `<div style="margin-top:6px;"><strong>${escapeHtml(r.titulo)}</strong>${r.data ? ` · ${escapeHtml(r.data)}` : ''}<div>${escapeHtml(r.texto)}</div></div>`).join('')}
+      </div>` : ''}
+      ${mj.sugestoes.length ? `
+      <div class="browser-path" style="margin:0 0 9px;">
+        <div><strong>Sugestões da MJ (${mj.sugestoes.length})</strong></div>
+        ${mj.sugestoes.map((r) => `<div style="margin-top:6px;"><strong>${escapeHtml(r.titulo)}</strong>${r.data ? ` · ${escapeHtml(r.data)}` : ''}<div>${escapeHtml(r.texto)}</div></div>`).join('')}
+      </div>` : ''}
     `;
   }
 
@@ -321,6 +360,26 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
       eventBus.emit(EVENTS.TOAST, ev.currentTarget.checked
         ? 'Módulos novos do Drive serão baixados automaticamente.'
         : 'Módulos novos do Drive só serão avisados, sem baixar sozinho.');
+    });
+
+    modal.body.querySelector('#cfg-mj-usage')?.addEventListener('change', (ev) => {
+      setUsageLearningEnabled(Boolean(ev.currentTarget.checked));
+      eventBus.emit(EVENTS.TOAST, ev.currentTarget.checked
+        ? 'Contagem de uso ligada: só números de abertura, sem conteúdo.'
+        : 'Contagem de uso desligada e apagada neste aparelho.');
+    });
+
+    modal.body.querySelector('#cfg-mj-request-send')?.addEventListener('click', async () => {
+      const field = modal.body.querySelector('#cfg-mj-request');
+      const text = field ? String(field.value || '').trim() : '';
+      if (!text) {
+        eventBus.emit(EVENTS.TOAST, 'Escreva o pedido para a MJ antes de enviar.');
+        return;
+      }
+      addMjRequest(text, 'Configurações → Fontes → Caixa da MJ');
+      eventBus.emit(EVENTS.TOAST, 'Pedido guardado. Enviando para a caixa da MJ no Drive...');
+      try { await syncMjDriveBox(); } catch (err) { /* fica aguardando envio */ }
+      if (isModalOpen() && isTabActive('sources')) rerender();
     });
 
     modal.body.querySelector('#cfg-drive-modules-check')?.addEventListener('click', async () => {
