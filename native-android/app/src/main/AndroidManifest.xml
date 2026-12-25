@@ -4,6 +4,9 @@
 
     <!-- Reservado para futuras integrações opcionais (ex.: sincronização ou IA) -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Estado da rede para a conexão com o Google Drive: esperar rede
+         validada e diagnosticar a falha real (25/12/2026). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Atualização pelo GitHub: abrir o instalador do Android para o APK
          baixado da Release. A instalação sempre pede confirmação do
@@ -112,6 +115,15 @@
              (Fabio, 21/12/2026). -->
         <service
             android:name=".plugins.ExternalModuleCopyService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- Conexão OAuth do Google Drive: mantém o processo em primeiro
+             plano enquanto o navegador autoriza, para a troca do código
+             por token não morrer sem rede em segundo plano (A55). -->
+        <service
+            android:name=".plugins.DriveOAuthForegroundService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="dataSync" />

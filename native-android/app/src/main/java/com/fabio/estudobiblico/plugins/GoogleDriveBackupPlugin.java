@@ -5,7 +5,12 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Environment;
 import android.os.PowerManager;
 import android.util.Base64;
@@ -221,12 +226,120 @@ public class GoogleDriveBackupPlugin extends Plugin {
         return null;
     }
 
+    // Rede ativa explícita: a conexão sai pela rede padrão validada
+    // do aparelho (Network.openConnection usa o resolvedor DNS
+    // daquela rede), em vez de depender do vínculo de rede do
+    // processo — que, com o aplicativo em segundo plano durante a
+    // autorização no navegador, pode estar sem rede no A55 mesmo com
+    // o navegador navegando (UnknownHostException na troca do código,
+    // capturas do Fabio em 25/12/2026). Sem rede ativa ou sem
+    // permissão de estado, cai na abertura comum.
+    private HttpURLConnection openDriveConnection(String urlStr) throws Exception {
+        URL url = new URL(urlStr);
+        try {
+            ConnectivityManager cm = (ConnectivityManager)
+                getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                Network active = cm.getActiveNetwork();
+                if (active != null) {
+                    return (HttpURLConnection) active.openConnection(url);
+                }
+            }
+        } catch (Exception ignored) {
+            // Estado de rede indisponível: caminho comum abaixo.
+        }
+        return (HttpURLConnection) url.openConnection();
+    }
+
+    // Espera a rede ficar utilizável (internet validada) antes de
+    // gastar uma tentativa: voltando do navegador, a rede do
+    // aplicativo pode levar segundos para ser liberada de novo.
+    private void waitForUsableNetwork(long timeoutMs) {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            try {
+                ConnectivityManager cm = (ConnectivityManager)
+                    getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+                if (cm == null) return;
+                Network active = cm.getActiveNetwork();
+                if (active != null) {
+                    NetworkCapabilities caps = cm.getNetworkCapabilities(active);
+                    if (caps != null
+                            && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                            && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                        return;
+                    }
+                }
+            } catch (Exception ignored) {
+                return;
+            }
+            try { Thread.sleep(500L); }
+            catch (InterruptedException ie) { Thread.currentThread().interrupt(); return; }
+        }
+    }
+
+    // Diagnóstico real e seguro para a tela: servidor chamado, tipo
+    // da falha e estado da rede do aparelho (Wi-Fi/celular, validada,
+    // VPN, DNS privado). Nunca inclui código, token nem segredo.
+    private String networkDiagnostic(String host, Throwable t) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Diagnóstico: servidor ").append(host);
+        Throwable root = t;
+        while (root != null && root.getCause() != null
+                && !"token_attempts_exhausted".equals(root.getMessage())) {
+            root = root.getCause();
+        }
+        if (root != null) {
+            sb.append("; falha ").append(root.getClass().getSimpleName());
+            String m = root.getMessage();
+            if (m != null && !m.trim().isEmpty() && m.length() <= 120
+                    && !m.contains("client_secret") && !m.contains("code=")) {
+                sb.append(" (").append(m.trim()).append(")");
+            }
+        }
+        try {
+            ConnectivityManager cm = (ConnectivityManager)
+                getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+            Network active = cm != null ? cm.getActiveNetwork() : null;
+            if (active == null) {
+                sb.append("; nenhuma rede ativa no aparelho");
+            } else {
+                NetworkCapabilities caps = cm.getNetworkCapabilities(active);
+                String transport = "rede ativa";
+                if (caps != null) {
+                    if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) transport = "Wi-Fi";
+                    else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) transport = "dados móveis";
+                    else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) transport = "cabo";
+                    sb.append("; ").append(transport);
+                    sb.append(caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                        ? " com internet validada" : " sem internet validada");
+                    if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) sb.append(", via VPN");
+                } else {
+                    sb.append("; ").append(transport);
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    LinkProperties lp = cm.getLinkProperties(active);
+                    if (lp != null && lp.isPrivateDnsActive()) {
+                        sb.append(", DNS privado ativo");
+                        String dns = lp.getPrivateDnsServerName();
+                        if (dns != null && !dns.isEmpty()) sb.append(" (").append(dns).append(")");
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            sb.append("; estado da rede não lido");
+        }
+        sb.append(".");
+        return sb.toString();
+    }
+
     // Mensagem em pt-BR para a tela: erro cru de rede nunca aparece,
     // mas o motivo real (DNS, prazo, corte, TLS, HTTP temporário) sim.
-    private static String friendlyDriveError(Exception e, String fallback) {
+    private String friendlyDriveError(Exception e, String fallback) {
         String detail = networkFailureDetail(e);
         if (detail != null) {
             return "A conexão com o Google Drive falhou: " + detail + ". "
+                + networkDiagnostic("www.googleapis.com", e) + " "
                 + "Nada foi apagado; tente de novo com internet estável.";
         }
         String msg = e.getMessage();
@@ -385,99 +498,141 @@ public class GoogleDriveBackupPlugin extends Plugin {
                     + "&code_challenge=" + urlEnc(codeChallenge)
                     + "&code_challenge_method=S256";
 
+                // Serviço em primeiro plano ANTES de abrir o
+                // navegador: WakeLock segura a CPU, mas não a
+                // importância do processo nem a rede em segundo
+                // plano — no A55 a troca do código morria com
+                // UnknownHostException mesmo com o navegador
+                // alcançando o Google (25/12/2026). O serviço mantém
+                // o processo em primeiro plano até o token salvar.
+                DriveOAuthForegroundService.start(getContext());
                 Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(authUrl));
                 browserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 getContext().startActivity(browserIntent);
 
-                Socket client;
-                try {
-                    client = server.accept();
-                } catch (SocketTimeoutException acceptTimeout) {
-                    throw new IllegalStateException(
-                        "A autorização no navegador não foi concluída em 5 minutos e nada foi conectado. "
-                        + "Volte ao aplicativo e toque em Conectar Google Drive para tentar de novo.");
-                }
-                client.setSoTimeout(30_000);
-                // A resposta ao navegador só sai depois do desfecho:
-                // antes ela dizia "Google Drive conectado!" assim que o
-                // código chegava, antes da troca por token — se a troca
-                // era recusada (ex.: sem Client Secret), o Fabio via
-                // sucesso no navegador e "não conectado" no aplicativo
-                // (22/12/2026). Agora sucesso só com token salvo.
-                try (BufferedReader br = new BufferedReader(new InputStreamReader(client.getInputStream(), StandardCharsets.UTF_8));
-                     OutputStream os = client.getOutputStream()) {
-                    String requestLine = br.readLine();
+                // Laço de retorno: /callback traz o código; se a
+                // troca falhar ANTES de sair do aparelho (DNS/conexão,
+                // código não consumido), a página de erro ganha botão
+                // real "Tentar de novo agora" (/retry no mesmo
+                // servidor local) que repete a troca com o mesmo
+                // código, sem autorizar tudo de novo. Sucesso só com
+                // token salvo; recusa definitiva não oferece botão.
+                String pendingForm = null;
+                int manualRetries = 0;
+                while (true) {
+                    Socket client;
                     try {
-                        Map<String, String> params = parseQueryFromRequestLine(requestLine);
-                        if (params.containsKey("error")) {
-                            throw new IllegalStateException(
-                                "Autorização cancelada ou recusada no Google. Volte ao aplicativo e toque em Conectar Google Drive para tentar de novo.");
-                        }
-                        String code = params.get("code");
-                        String returnedState = params.get("state");
-                        if (code == null || code.isEmpty()) {
-                            throw new IllegalStateException("Código de autorização não recebido do navegador. Volte ao aplicativo e tente conectar de novo.");
-                        }
-                        if (returnedState == null || !state.equals(returnedState)) {
-                            throw new IllegalStateException("Falha de verificação de segurança (state inválido). Volte ao aplicativo e tente conectar de novo.");
-                        }
-
-                        StringBuilder form = new StringBuilder();
-                        form.append("code=").append(urlEnc(code));
-                        form.append("&client_id=").append(urlEnc(clientId));
-                        form.append("&client_secret=").append(urlEnc(clientSecret));
-                        form.append("&redirect_uri=").append(urlEnc(redirectUri));
-                        form.append("&grant_type=authorization_code");
-                        form.append("&code_verifier=").append(urlEnc(codeVerifier));
-
-                        JSONObject tokenJson;
-                        try {
-                            tokenJson = postTokenFormJson(form.toString(), true);
-                        } catch (Exception tokenError) {
-                            throw new IllegalStateException(friendlyOAuthTokenError(tokenError));
-                        }
-                        String accessToken = tokenJson.optString("access_token", "");
-                        String refreshToken = tokenJson.optString("refresh_token", "");
-                        String grantedScope = tokenJson.optString("scope", "");
-                        long expiresIn = tokenJson.optLong("expires_in", 3500L);
-
-                        if (accessToken.isEmpty()) {
-                            throw new IllegalStateException("O Google não retornou o token de acesso. Volte ao aplicativo e tente conectar de novo.");
-                        }
-
-                        SharedPreferences.Editor ed = prefs().edit();
-                        ed.putString("client_id", clientId);
-                        ed.putString("client_secret", clientSecret);
-                        ed.putString("access_token", accessToken);
-                        ed.putLong("expires_at", System.currentTimeMillis() + (expiresIn * 1000L) - 60_000L);
-                        if (!refreshToken.isEmpty()) {
-                            ed.putString("refresh_token", refreshToken);
-                        }
-                        if (!grantedScope.isEmpty()) {
-                            ed.putString("granted_scope", grantedScope);
-                        }
-                        ed.apply();
-
-                        writeOAuthCallbackPage(os, true,
-                            "Você já pode fechar esta aba e voltar ao <strong>Go Bible</strong>.");
-                        JSObject out = new JSObject();
-                        out.put("ok", true);
-                        out.put("connected", true);
-                        out.put("hasRefreshToken", !prefs().getString("refresh_token", "").isEmpty());
-                        out.put("canReadDriveModules",
-                            prefs().getString("granted_scope", "").contains(DRIVE_READONLY_SCOPE));
-                        call.resolve(out);
-                    } catch (Exception flowError) {
-                        String message = flowError.getMessage() != null && !flowError.getMessage().trim().isEmpty()
-                            ? flowError.getMessage()
-                            : "Tempo esgotado ou erro ao conectar com o Google Drive.";
-                        try {
-                            writeOAuthCallbackPage(os, false, escapeHtmlText(message));
-                        } catch (Exception ignored) { /* navegador já fechou */ }
-                        call.reject(message);
+                        client = server.accept();
+                    } catch (SocketTimeoutException acceptTimeout) {
+                        throw new IllegalStateException(
+                            "A autorização no navegador não foi concluída em 5 minutos e nada foi conectado. "
+                            + "Volte ao aplicativo e toque em Conectar Google Drive para tentar de novo.");
                     }
-                } finally {
-                    try { client.close(); } catch (Exception ignored) {}
+                    client.setSoTimeout(30_000);
+                    try (BufferedReader br = new BufferedReader(new InputStreamReader(client.getInputStream(), StandardCharsets.UTF_8));
+                         OutputStream os = client.getOutputStream()) {
+                        String requestLine = br.readLine();
+                        String[] requestParts = requestLine != null ? requestLine.split(" ") : new String[0];
+                        String target = requestParts.length > 1 ? requestParts[1] : "";
+                        boolean isRetry = target.startsWith("/retry");
+                        try {
+                            String formBody;
+                            if (isRetry) {
+                                if (pendingForm == null) {
+                                    throw new IllegalStateException("Não há tentativa pendente para repetir. Volte ao aplicativo e toque em Conectar Google Drive.");
+                                }
+                                manualRetries++;
+                                formBody = pendingForm;
+                            } else {
+                                Map<String, String> params = parseQueryFromRequestLine(requestLine);
+                                if (params.containsKey("error")) {
+                                    throw new IllegalStateException(
+                                        "Autorização cancelada ou recusada no Google. Volte ao aplicativo e toque em Conectar Google Drive para tentar de novo.");
+                                }
+                                String code = params.get("code");
+                                String returnedState = params.get("state");
+                                if (code == null || code.isEmpty()) {
+                                    throw new IllegalStateException("Código de autorização não recebido do navegador. Volte ao aplicativo e tente conectar de novo.");
+                                }
+                                if (returnedState == null || !state.equals(returnedState)) {
+                                    throw new IllegalStateException("Falha de verificação de segurança (state inválido). Volte ao aplicativo e tente conectar de novo.");
+                                }
+                                StringBuilder form = new StringBuilder();
+                                form.append("code=").append(urlEnc(code));
+                                form.append("&client_id=").append(urlEnc(clientId));
+                                form.append("&client_secret=").append(urlEnc(clientSecret));
+                                form.append("&redirect_uri=").append(urlEnc(redirectUri));
+                                form.append("&grant_type=authorization_code");
+                                form.append("&code_verifier=").append(urlEnc(codeVerifier));
+                                formBody = form.toString();
+                                pendingForm = formBody;
+                            }
+
+                            // Rede do aplicativo pode levar segundos
+                            // para voltar depois do navegador.
+                            waitForUsableNetwork(20_000L);
+                            JSONObject tokenJson;
+                            try {
+                                tokenJson = postTokenFormJson(formBody, true);
+                            } catch (Exception tokenError) {
+                                // Botão de repetir só quando o pedido
+                                // não chegou ao Google (código válido)
+                                // e ainda há repetição manual.
+                                boolean canRetry = isPreSendNetworkError(tokenError)
+                                    && manualRetries < 3;
+                                String message = friendlyOAuthTokenError(tokenError);
+                                try {
+                                    writeOAuthCallbackPage(os, false, escapeHtmlText(message), canRetry);
+                                } catch (Exception ignored) { /* navegador já fechou */ }
+                                if (canRetry) {
+                                    continue;
+                                }
+                                call.reject(message);
+                                break;
+                            }
+                            String accessToken = tokenJson.optString("access_token", "");
+                            String refreshToken = tokenJson.optString("refresh_token", "");
+                            String grantedScope = tokenJson.optString("scope", "");
+                            long expiresIn = tokenJson.optLong("expires_in", 3500L);
+                            if (accessToken.isEmpty()) {
+                                throw new IllegalStateException("O Google não retornou o token de acesso. Volte ao aplicativo e tente conectar de novo.");
+                            }
+                            SharedPreferences.Editor ed = prefs().edit();
+                            ed.putString("client_id", clientId);
+                            ed.putString("client_secret", clientSecret);
+                            ed.putString("access_token", accessToken);
+                            ed.putLong("expires_at", System.currentTimeMillis() + (expiresIn * 1000L) - 60_000L);
+                            if (!refreshToken.isEmpty()) {
+                                ed.putString("refresh_token", refreshToken);
+                            }
+                            if (!grantedScope.isEmpty()) {
+                                ed.putString("granted_scope", grantedScope);
+                            }
+                            ed.apply();
+                            pendingForm = null;
+                            writeOAuthCallbackPage(os, true,
+                                "Você já pode fechar esta aba e voltar ao <strong>Go Bible</strong>.", false);
+                            JSObject out = new JSObject();
+                            out.put("ok", true);
+                            out.put("connected", true);
+                            out.put("hasRefreshToken", !prefs().getString("refresh_token", "").isEmpty());
+                            out.put("canReadDriveModules",
+                                prefs().getString("granted_scope", "").contains(DRIVE_READONLY_SCOPE));
+                            call.resolve(out);
+                            break;
+                        } catch (Exception flowError) {
+                            String message = flowError.getMessage() != null && !flowError.getMessage().trim().isEmpty()
+                                ? flowError.getMessage()
+                                : "Tempo esgotado ou erro ao conectar com o Google Drive.";
+                            try {
+                                writeOAuthCallbackPage(os, false, escapeHtmlText(message), false);
+                            } catch (Exception ignored) { /* navegador já fechou */ }
+                            call.reject(message);
+                            break;
+                        }
+                    } finally {
+                        try { client.close(); } catch (Exception ignored) {}
+                    }
                 }
             } catch (Exception e) {
                 String detail = networkFailureDetail(e);
@@ -496,6 +651,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
                 if (wakeLock != null) {
                     try { if (wakeLock.isHeld()) wakeLock.release(); } catch (Exception ignored) {}
                 }
+                DriveOAuthForegroundService.stop(getContext());
             }
         });
     }
@@ -504,14 +660,21 @@ public class GoogleDriveBackupPlugin extends Plugin {
 
     // Página do retorno OAuth no navegador: sucesso só depois do
     // token salvo; falha diz o motivo em pt-BR e o próximo passo.
-    private static void writeOAuthCallbackPage(OutputStream os, boolean ok, String messageHtml) throws Exception {
+    private static void writeOAuthCallbackPage(OutputStream os, boolean ok, String messageHtml, boolean canRetry) throws Exception {
         String title = ok ? "Google Drive conectado!" : "Não foi possível conectar";
         String html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>"
             + (ok ? "Conectado" : "Não conectado") + "</title>"
             + "<style>body{font-family:sans-serif;padding:32px;text-align:center;background:#f5f1e8;color:#1f2328;}"
             + ".box{max-width:420px;margin:40px auto;padding:24px;border-radius:12px;background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.1);}</style>"
             + "</head><body><div class=\"box\"><h2>" + title + "</h2>"
-            + "<p>" + messageHtml + "</p></div></body></html>";
+            + "<p>" + messageHtml + "</p>"
+            + (canRetry
+                ? "<p><a href=\"/retry\" style=\"display:inline-block;padding:14px 28px;border-radius:999px;"
+                  + "background:#24496e;color:#fff;text-decoration:none;font-weight:700;font-size:17px\">"
+                  + "Tentar de novo agora</a></p>"
+                  + "<p>Sem autorizar de novo: o código continua válido porque o pedido nem saiu do aparelho.</p>"
+                : "")
+            + "</div></body></html>";
         byte[] bodyBytes = html.getBytes(StandardCharsets.UTF_8);
         String httpResp = "HTTP/1.1 200 OK\r\n"
             + "Content-Type: text/html; charset=utf-8\r\n"
@@ -531,14 +694,14 @@ public class GoogleDriveBackupPlugin extends Plugin {
     // Erro da troca/renovação de token em pt-BR acionável: o corpo cru
     // do Google (invalid_client, client_secret is missing...) virava
     // só "Falha ao conectar" na tela e escondia o que faltava.
-    private static String friendlyOAuthTokenError(Exception e) {
+    private String friendlyOAuthTokenError(Exception e) {
         return friendlyOAuthTokenError(e, true);
     }
 
     // connecting=true: troca do código na conexão nova ("nada foi
     // conectado" é verdade). connecting=false: renovação de quem já
     // está conectado — a redação não pode dizer que desconectou.
-    private static String friendlyOAuthTokenError(Exception e, boolean connecting) {
+    private String friendlyOAuthTokenError(Exception e, boolean connecting) {
         String msg = e.getMessage() != null ? e.getMessage() : "";
         if (msg.startsWith("invalid_grant_after_transient")) {
             return "A primeira tentativa de concluir a conexão caiu no meio do caminho e pode ter consumido "
@@ -561,7 +724,8 @@ public class GoogleDriveBackupPlugin extends Plugin {
         if (detail != null) {
             boolean exhausted = msg.startsWith("token_attempts_exhausted");
             return "Não foi possível concluir a conexão com o Google: " + detail + ". "
-                + (exhausted ? "Tentei 3 vezes automaticamente. " : "")
+                + (exhausted ? "Tentei várias vezes automaticamente, esperando a rede voltar. " : "")
+                + networkDiagnostic("oauth2.googleapis.com", e) + " "
                 + (connecting ? "Nada foi conectado. " : "")
                 + "Confira a internet do aparelho (trocar entre Wi-Fi e dados móveis pode ajudar) "
                 + (connecting ? "e toque em Conectar Google Drive para tentar de novo." : "e tente de novo.");
@@ -624,8 +788,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
                 out.put("missingSubfolders", missing);
                 call.resolve(out);
             } catch (Exception e) {
-                call.reject(e.getMessage() != null ? e.getMessage()
-                    : "Falha ao procurar módulos no Google Drive.");
+                call.reject(friendlyDriveError(e, "Falha ao procurar módulos no Google Drive."));
             }
         });
     }
@@ -726,8 +889,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
                 out.put("sizeBytes", dest.length());
                 call.resolve(out);
             } catch (Exception e) {
-                call.reject(e.getMessage() != null ? e.getMessage()
-                    : "Falha ao baixar módulo do Google Drive.");
+                call.reject(friendlyDriveError(e, "Falha ao baixar módulo do Google Drive."));
             } finally {
                 if (part != null && part.exists()) {
                     // Temporário incompleto não vira módulo nem fica na pasta.
@@ -740,8 +902,8 @@ public class GoogleDriveBackupPlugin extends Plugin {
 
     private void downloadDriveFileToFileWithProgress(
             String token, String fileId, File dest, String fileName, long totalBytes, boolean retried401) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL(
-            DRIVE_FILES_API + "/" + fileId + "?alt=media").openConnection();
+        HttpURLConnection conn = openDriveConnection(
+            DRIVE_FILES_API + "/" + fileId + "?alt=media");
         conn.setRequestMethod("GET");
         conn.setRequestProperty("Authorization", "Bearer " + token);
         conn.setConnectTimeout(30_000);
@@ -928,7 +1090,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
                 if (appFiles != null) out.put("appFiles", appFiles);
                 call.resolve(out);
             } catch (Exception e) {
-                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao enviar backup ao Google Drive.");
+                call.reject(friendlyDriveError(e, "Falha ao enviar backup ao Google Drive."));
             }
         });
     }
@@ -1058,7 +1220,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
                 out.put("restoreItems", restoreItems);
                 call.resolve(out);
             } catch (Exception e) {
-                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao restaurar backup do Google Drive.");
+                call.reject(friendlyDriveError(e, "Falha ao restaurar backup do Google Drive."));
             }
         });
     }
@@ -1468,7 +1630,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
             id = created.optString("id", "");
             if (id.isEmpty()) throw new IllegalStateException("Falha ao criar " + name + " no Google Drive.");
         }
-        HttpURLConnection conn = (HttpURLConnection) new URL(DRIVE_UPLOAD_API + "/" + id + "?uploadType=media").openConnection();
+        HttpURLConnection conn = openDriveConnection(DRIVE_UPLOAD_API + "/" + id + "?uploadType=media");
         conn.setRequestMethod("POST");
         conn.setRequestProperty("X-HTTP-Method-Override", "PATCH");
         conn.setRequestProperty("Authorization", "Bearer " + token);
@@ -1498,7 +1660,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
     }
 
     private void downloadDriveFileToFile(String token, String fileId, File dest, boolean retried401) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL(DRIVE_FILES_API + "/" + fileId + "?alt=media").openConnection();
+        HttpURLConnection conn = openDriveConnection(DRIVE_FILES_API + "/" + fileId + "?alt=media");
         conn.setRequestMethod("GET");
         conn.setRequestProperty("Authorization", "Bearer " + token);
         conn.setConnectTimeout(30_000);
@@ -1680,7 +1842,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
         if (existingId != null && !existingId.isEmpty()) {
             // Atualiza conteúdo in-place usando POST + X-HTTP-Method-Override: PATCH (compatível com todo Android)
             String url = DRIVE_UPLOAD_API + "/" + existingId + "?uploadType=media";
-            HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+            HttpURLConnection conn = openDriveConnection(url);
             conn.setRequestMethod("POST");
             conn.setRequestProperty("X-HTTP-Method-Override", "PATCH");
             conn.setRequestProperty("Authorization", "Bearer " + token);
@@ -1716,7 +1878,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
         body.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
         byte[] payload = body.toByteArray();
 
-        HttpURLConnection conn = (HttpURLConnection) new URL(DRIVE_UPLOAD_API + "?uploadType=multipart&fields=id").openConnection();
+        HttpURLConnection conn = openDriveConnection(DRIVE_UPLOAD_API + "?uploadType=multipart&fields=id");
         conn.setRequestMethod("POST");
         conn.setRequestProperty("Authorization", "Bearer " + token);
         conn.setRequestProperty("Content-Type", "multipart/related; boundary=" + boundary);
@@ -1737,7 +1899,7 @@ public class GoogleDriveBackupPlugin extends Plugin {
 
     private byte[] downloadDriveFileBytesOnce(String token, String fileId) throws Exception {
         String url = DRIVE_FILES_API + "/" + fileId + "?alt=media";
-        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        HttpURLConnection conn = openDriveConnection(url);
         conn.setRequestMethod("GET");
         conn.setRequestProperty("Authorization", "Bearer " + token);
         conn.setConnectTimeout(30_000);
@@ -1790,8 +1952,8 @@ public class GoogleDriveBackupPlugin extends Plugin {
         return obj;
     }
 
-    private static JSONObject getJson(String urlStr, String bearerToken) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+    private JSONObject getJson(String urlStr, String bearerToken) throws Exception {
+        HttpURLConnection conn = openDriveConnection(urlStr);
         conn.setRequestMethod("GET");
         conn.setRequestProperty("Authorization", "Bearer " + bearerToken);
         conn.setConnectTimeout(25_000);
@@ -1799,8 +1961,8 @@ public class GoogleDriveBackupPlugin extends Plugin {
         return new JSONObject(readResponseOrThrow(conn));
     }
 
-    private static JSONObject postJson(String urlStr, String bearerToken, String jsonBody) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+    private JSONObject postJson(String urlStr, String bearerToken, String jsonBody) throws Exception {
+        HttpURLConnection conn = openDriveConnection(urlStr);
         conn.setRequestMethod("POST");
         conn.setRequestProperty("Authorization", "Bearer " + bearerToken);
         conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
@@ -1828,11 +1990,22 @@ public class GoogleDriveBackupPlugin extends Plugin {
     // marcado à parte para o aviso dizer a verdade em vez de
     // "código expirado". Renovação usa refresh_token reutilizável,
     // repetir é seguro.
-    private static JSONObject postTokenFormJson(String formBody, boolean singleUseCode) throws Exception {
+    private JSONObject postTokenFormJson(String formBody, boolean singleUseCode) throws Exception {
         Exception last = null;
         boolean mayHaveReachedGoogle = false;
-        for (int attempt = 1; attempt <= 3; attempt++) {
+        // Falha antes de sair do aparelho (DNS não resolveu, conexão
+        // não abriu) não consome o código de uso único: repetir é
+        // seguro e é o caso do A55 em 25/12/2026 — 3 tentativas em
+        // ~6s não bastavam para a rede do aplicativo voltar depois
+        // do navegador. São até 6 tentativas com espera crescente
+        // (2+4+8+15+25s), esperando rede validada antes de cada uma.
+        // Falha que pode ter chegado ao Google (prazo, corte no meio)
+        // com código de uso único: teto de 3, como antes.
+        // Renovação (refresh_token reutilizável): 6 em qualquer
+        // falha transitória.
+        for (int attempt = 1; attempt <= 6; attempt++) {
             try {
+                if (attempt > 1) waitForUsableNetwork(20_000L);
                 return postFormJsonOnce(TOKEN_URL, formBody, 30_000, 60_000);
             } catch (Exception e) {
                 last = e;
@@ -1840,23 +2013,36 @@ public class GoogleDriveBackupPlugin extends Plugin {
                 if (singleUseCode && mayHaveReachedGoogle && msg.contains("invalid_grant")) {
                     throw new IllegalStateException("invalid_grant_after_transient: " + msg);
                 }
-                if (attempt == 3 || !isTransientNetworkError(e)) {
-                    if (isTransientNetworkError(e)) {
-                        throw new IOException("token_attempts_exhausted", e);
-                    }
-                    throw e;
+                if (!isTransientNetworkError(e)) throw e;
+                boolean neverLeftDevice = isPreSendNetworkError(e);
+                if (!neverLeftDevice) mayHaveReachedGoogle = true;
+                int maxAttempts = (singleUseCode && mayHaveReachedGoogle) ? 3 : 6;
+                if (attempt >= maxAttempts) {
+                    throw new IOException("token_attempts_exhausted", e);
                 }
-                mayHaveReachedGoogle = true;
-                try { Thread.sleep(2000L * attempt); }
+                long[] waits = { 2000L, 4000L, 8000L, 15000L, 25000L };
+                try { Thread.sleep(waits[Math.min(attempt - 1, waits.length - 1)]); }
                 catch (InterruptedException ie) { Thread.currentThread().interrupt(); throw e; }
             }
         }
         throw last;
     }
 
-    private static JSONObject postFormJsonOnce(String urlStr, String formBody,
+    // A falha aconteceu antes de qualquer byte sair: DNS não
+    // resolveu ou a conexão nem abriu. O Google não viu o pedido,
+    // então o código de autorização continua válido para repetir.
+    private static boolean isPreSendNetworkError(Throwable t) {
+        for (Throwable cur = t; cur != null; cur = cur.getCause()) {
+            if (cur instanceof UnknownHostException || cur instanceof ConnectException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private JSONObject postFormJsonOnce(String urlStr, String formBody,
                                                int connectTimeoutMs, int readTimeoutMs) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+        HttpURLConnection conn = openDriveConnection(urlStr);
         conn.setRequestMethod("POST");
         conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
         conn.setDoOutput(true);
