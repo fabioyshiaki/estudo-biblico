@@ -87,6 +87,21 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AiBackgroundPlugin.class);
         registerPlugin(GoogleDriveBackupPlugin.class);
         super.onCreate(savedInstanceState);
+        // Prioridade do renderizador da WebView (25/12/2026): por
+        // padrão o Android rebaixa o processo renderizador quando a
+        // página some da tela (waivedWhenNotVisible) e ele vira
+        // candidato a encerramento em segundo plano — o aplicativo
+        // "fecha" e volta refazendo a abertura, enquanto aplicativos
+        // comuns mantêm a tela. Declarar importância sem dispensa
+        // mantém o renderizador na mesma faixa do aplicativo.
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    && getBridge() != null && getBridge().getWebView() != null) {
+                getBridge().getWebView().setRendererPriorityPolicy(
+                    WebView.RENDERER_PRIORITY_IMPORTANT, false);
+            }
+        } catch (Exception ignored) {
+        }
         // Limpeza automática do cache regenerável (pedido do Fabio em
         // 20/12/2026, depois de limpar 2 GB de cache na mão): em
         // segundo plano, sem travar a abertura.
@@ -158,22 +173,25 @@ public class MainActivity extends BridgeActivity {
         // mesma limpeza de caches pesados do sair de foco e soltar
         // as imagens decodificadas, em vez de esperar o Android
         // matar o processo em segundo plano. O nível "interface
-        // oculta" (20) fica fora: é só a troca de aplicativo, que o
-        // visibilitychange já tratou, e registrar cada troca
-        // encheria o log. Junto vai a medição (heap Java usado,
-        // limite normal e ampliado do aparelho, RAM livre) para o
-        // log do aplicativo mostrar os números reais do tablet —
-        // é com eles que se decide se o largeHeap pode sair sem
-        // risco para o Organizador; não tirar no escuro.
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
-                && level != ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
-            try {
-                if (getBridge() != null && getBridge().getWebView() != null) {
-                    getBridge().getWebView().clearCache(false);
+        // oculta" (20) também é repassado ao JavaScript (revisão de
+        // 25/12/2026): era o aviso exato da troca de aplicativo e
+        // ficava de fora, então o emagrecimento dependia só do
+        // visibilitychange da página. No nível 20, só o aviso ao
+        // JS — sem limpar cache em disco a cada troca. Junto vai a
+        // medição (heap Java usado, limite normal e ampliado do
+        // aparelho, RAM livre) para o log do aplicativo mostrar os
+        // números reais — é com eles que se decide se o largeHeap
+        // pode sair sem risco para o Organizador; não tirar no escuro.
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            if (level != ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+                try {
+                    if (getBridge() != null && getBridge().getWebView() != null) {
+                        getBridge().getWebView().clearCache(false);
+                    }
+                } catch (Exception ignored) {
                 }
-            } catch (Exception ignored) {
+                new Thread(this::trimRegenerableCache, "gb-cache-trim").start();
             }
-            new Thread(this::trimRegenerableCache, "gb-cache-trim").start();
             final String js = "window.__gbTrimMemory&&window.__gbTrimMemory("
                 + level + "," + memorySnapshotJsObject() + ");";
             runOnUiThread(() -> {

@@ -113,6 +113,22 @@ public class LibraryReaderPlugin extends Plugin {
                 createThreadFactory("lib-pdf-heavy", Process.THREAD_PRIORITY_LOWEST)
             );
         }
+        // Threads ociosas morrem (25/12/2026): pool fixo sem prazo
+        // mantém as 11 threads da Biblioteca residentes para sempre
+        // depois do primeiro uso, somando pilhas ao processo parado
+        // em segundo plano. Com prazo de 60s, o processo emagrece
+        // sozinho; a próxima tarefa recria a thread na hora.
+        ExecutorService[] pools = {
+            dbExecutor, pdfRenderExecutor, coverExecutor,
+            heavyExecutor, pdfHeavyExecutor
+        };
+        for (ExecutorService pool : pools) {
+            if (pool instanceof ThreadPoolExecutor) {
+                ThreadPoolExecutor tpe = (ThreadPoolExecutor) pool;
+                tpe.setKeepAliveTime(60L, TimeUnit.SECONDS);
+                tpe.allowCoreThreadTimeOut(true);
+            }
+        }
     }
 
     private static ThreadFactory createThreadFactory(final String prefix, final int androidPriority) {

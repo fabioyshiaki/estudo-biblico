@@ -50,6 +50,8 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 @CapacitorPlugin(name = "BibleCore")
 public class BibleCorePlugin extends Plugin {
@@ -101,6 +103,17 @@ public class BibleCorePlugin extends Plugin {
         executor = Executors.newFixedThreadPool(4);
         indexExecutor = Executors.newSingleThreadExecutor();
         dictIndexExecutor = Executors.newSingleThreadExecutor();
+        // Threads ociosas morrem em 60s (25/12/2026): sem isso as 6
+        // threads ficam residentes no processo parado em segundo
+        // plano depois do primeiro uso.
+        for (ExecutorService pool : new ExecutorService[] {
+                executor, indexExecutor, dictIndexExecutor }) {
+            if (pool instanceof ThreadPoolExecutor) {
+                ThreadPoolExecutor tpe = (ThreadPoolExecutor) pool;
+                tpe.setKeepAliveTime(60L, TimeUnit.SECONDS);
+                tpe.allowCoreThreadTimeOut(true);
+            }
+        }
         sqlPool = new SqlReadOnlyPool(MAX_SQL_CONNECTIONS);
         registryDb = new SourceRegistryDb(getContext());
         commentaryIndexDb = new CommentaryIndexDb(getContext());
