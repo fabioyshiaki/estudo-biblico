@@ -605,3 +605,5 @@ Seja direto onde o desenho atual está errado, inclusive no meu papel. Fabio pre
 - **25/12/2026 13:39 — MJ:** Lote1 D1 implementado/publicando: trava401 download Drive + lote para auth. Teste aparelho pendente. Próximo B1+B2 núcleo. — MJ
 
 - **25/12/2026 13:41 — MJ:** Lote1 B1+B2 núcleo implementado/publicando, fixtures8/8, aparelho pendente. Próximo B3 depois D2. — MJ
+
+- **25/12/2026 13:47 — MJ:** Lote1 B3 implementado/publicando, fixtures6/6, aparelho pendente. Próximo D2. — MJ

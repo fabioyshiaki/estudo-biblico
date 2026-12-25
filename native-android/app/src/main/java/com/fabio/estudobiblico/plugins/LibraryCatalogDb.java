@@ -786,6 +786,9 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
                 out.write(buf, 0, n);
             }
             out.flush();
+            if (out instanceof FileOutputStream) {
+                ((FileOutputStream) out).getFD().sync();
+            }
         }
     }
 
@@ -862,65 +865,341 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         }
     }
 
+    // B3 (Lote 1): restauração validada e atômica. Candidato é copiado
+    // para temporário no MESMO volume do destino e validado somente
+    // leitura (integridade, versão de esquema, tabelas/colunas e
+    // contagens) antes de tocar no banco vivo; cópia pré-restauracao
+    // identificada é retida (3 por destino); troca por rename; reabre
+    // e confere relendo — divergiu, volta a cópia prévia.
+    private static final String[] RESTORE_COUNT_TABLES = {
+        "library_books", "library_groups", "library_folders",
+        "library_pending_categories", "library_excluded_paths",
+        "library_meta", "library_book_toc", "library_book_bookmarks",
+        "library_book_enrichment"
+    };
+    private static final int RESTORE_PRE_COPIES_KEPT = 3;
+
+    private static String sha256Hex(File f) throws Exception {
+        java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+        try (InputStream in = new FileInputStream(f)) {
+            byte[] buf = new byte[32768];
+            int n;
+            while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (byte b : md.digest()) sb.append(String.format(Locale.US, "%02x", b));
+        return sb.toString();
+    }
+
+    private static void fsyncDir(File dir) {
+        if (dir == null) return;
+        try {
+            java.io.FileDescriptor fd = android.system.Os.open(
+                dir.getAbsolutePath(), android.system.OsConstants.O_RDONLY, 0);
+            try {
+                android.system.Os.fsync(fd);
+            } finally {
+                android.system.Os.close(fd);
+            }
+        } catch (Exception ignored) {
+            // Melhor esforço: nem todo sistema de arquivos aceita fsync
+            // de diretório; o rename já é atômico no mesmo volume.
+        }
+    }
+
+    private static boolean integrityOk(SQLiteDatabase db) {
+        try (Cursor c = db.rawQuery("PRAGMA integrity_check", null)) {
+            boolean any = false;
+            while (c.moveToNext()) {
+                any = true;
+                String row = c.isNull(0) ? "" : c.getString(0);
+                if (!"ok".equalsIgnoreCase(row.trim())) return false;
+            }
+            return any;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static Map<String, Long> countRestoreTables(SQLiteDatabase db) {
+        Map<String, Long> counts = new HashMap<>();
+        for (String table : RESTORE_COUNT_TABLES) {
+            if (!tableExists(db, table)) continue;
+            try (Cursor c = db.rawQuery("SELECT COUNT(*) FROM " + table, null)) {
+                counts.put(table, c.moveToFirst() ? c.getLong(0) : -1L);
+            }
+        }
+        return counts;
+    }
+
+    // Valida o candidato sem tocar no banco vivo. Devolve contagens
+    // lidas; lança IllegalArgumentException em pt-BR se recusado.
+    private Map<String, Long> validateRestoreCandidate(File candidate, int[] userVersionOut) {
+        try (InputStream in = new FileInputStream(candidate)) {
+            byte[] header = new byte[16];
+            int read = in.read(header);
+            String magic = read == 16 ? new String(header, "US-ASCII") : "";
+            if (!magic.startsWith("SQLite format 3")) {
+                throw new IllegalArgumentException(
+                    "Este arquivo não é um backup válido da Biblioteca (não é um banco SQLite). Nada foi alterado.");
+            }
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalArgumentException(
+                "Não foi possível ler o arquivo de backup da Biblioteca. Nada foi alterado.");
+        }
+        SQLiteDatabase db = null;
+        try {
+            db = SQLiteDatabase.openDatabase(
+                candidate.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY);
+            if (!integrityOk(db)) {
+                throw new IllegalArgumentException(
+                    "O backup da Biblioteca está corrompido (falha na verificação de integridade) e foi recusado. Nada foi alterado.");
+            }
+            int userVersion;
+            try (Cursor c = db.rawQuery("PRAGMA user_version", null)) {
+                userVersion = c.moveToFirst() ? c.getInt(0) : 0;
+            }
+            userVersionOut[0] = userVersion;
+            if (userVersion > DB_VERSION) {
+                throw new IllegalArgumentException(
+                    "Este backup da Biblioteca é de uma versão mais nova do aplicativo e foi recusado. Nada foi alterado.");
+            }
+            if (!tableExists(db, "library_books")) {
+                throw new IllegalArgumentException(
+                    "Este arquivo não é um backup válido da Biblioteca. Nada foi alterado.");
+            }
+            // Esquema atual exige todas as tabelas do catálogo; backup
+            // antigo (versão menor) é migrado na reabertura, que cria as
+            // tabelas que faltam sem apagar dados.
+            if (userVersion >= DB_VERSION) {
+                for (String table : RESTORE_COUNT_TABLES) {
+                    if (!tableExists(db, table)) {
+                        throw new IllegalArgumentException(
+                            "Este backup da Biblioteca está incompleto (falta a tabela " + table + ") e foi recusado. Nada foi alterado.");
+                    }
+                }
+            }
+            Set<String> cols = new HashSet<>();
+            try (Cursor c = db.rawQuery("PRAGMA table_info(library_books)", null)) {
+                while (c.moveToNext()) cols.add(c.getString(1).toLowerCase(Locale.ROOT));
+            }
+            for (String required : new String[] {"id", "path", "lower_path", "file_name", "title", "format"}) {
+                if (!cols.contains(required)) {
+                    throw new IllegalArgumentException(
+                        "Este backup da Biblioteca tem estrutura incompatível (falta a coluna " + required + ") e foi recusado. Nada foi alterado.");
+                }
+            }
+            Map<String, Long> counts = countRestoreTables(db);
+            Long books = counts.get("library_books");
+            if (books == null || books < 0) {
+                throw new IllegalArgumentException(
+                    "Não foi possível conferir os livros deste backup da Biblioteca. Nada foi alterado.");
+            }
+            return counts;
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalArgumentException(
+                "Este arquivo não é um backup válido da Biblioteca e foi recusado. Nada foi alterado.");
+        } finally {
+            if (db != null) {
+                try { db.close(); } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    private void prunePreRestoreCopies(File preDir) {
+        for (String prefix : new String[] {DB_NAME + ".pre-restore-", DB_NAME + ".rejected-"}) {
+            try {
+                File[] files = preDir.listFiles((d, name) ->
+                    name.startsWith(prefix) && name.endsWith(".db"));
+                if (files == null || files.length <= RESTORE_PRE_COPIES_KEPT) continue;
+                java.util.Arrays.sort(files, (a, b) -> {
+                    int byTime = Long.compare(b.lastModified(), a.lastModified());
+                    return byTime != 0 ? byTime : b.getName().compareTo(a.getName());
+                });
+                for (int i = RESTORE_PRE_COPIES_KEPT; i < files.length; i++) {
+                    //noinspection ResultOfMethodCallIgnored
+                    files[i].delete();
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
     public JSObject restoreLocalBackup(String backupFilePath) throws Exception {
         DB_FILE_RW_LOCK.writeLock().lock();
+        File candidate = null;
         try {
             File srcFile = resolveReadableFile(backupFilePath);
-            if (srcFile == null || !srcFile.exists() || !srcFile.isFile()) {
+            if (srcFile == null || !srcFile.exists() || !srcFile.isFile() || srcFile.length() == 0) {
                 throw new IllegalArgumentException("Arquivo de backup não encontrado: " + backupFilePath);
             }
-
-            SQLiteDatabase testDb = null;
-            try {
-                testDb = SQLiteDatabase.openDatabase(srcFile.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY);
-                if (!tableExists(testDb, "library_books")) {
-                    throw new IllegalArgumentException("Este arquivo não é um backup válido da Biblioteca.");
-                }
-                try (Cursor c = testDb.rawQuery("SELECT COUNT(*) FROM library_books", null)) {
-                    c.moveToFirst();
-                }
-            } finally {
-                if (testDb != null) {
-                    try { testDb.close(); } catch (Exception ignored) {}
-                }
-            }
-
-            close();
             File internalDbFile = appContext.getDatabasePath(DB_NAME);
+            if (internalDbFile == null) {
+                throw new IllegalStateException("Banco interno da biblioteca não encontrado.");
+            }
+            if (srcFile.getCanonicalPath().equals(internalDbFile.getCanonicalPath())) {
+                throw new IllegalArgumentException(
+                    "O arquivo escolhido já é o banco atual da Biblioteca. Nada foi alterado.");
+            }
             File parentDir = internalDbFile.getParentFile();
             if (parentDir != null && !parentDir.exists()) parentDir.mkdirs();
+            if (parentDir == null || !parentDir.isDirectory()) {
+                throw new IllegalStateException("Pasta interna da Biblioteca inacessível.");
+            }
 
+            // 1) Candidato em temporário no mesmo volume + validação
+            // somente leitura, antes de tocar no banco vivo.
+            String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(new Date());
+            candidate = new File(parentDir, DB_NAME + ".restore-candidate-" + stamp + ".tmp");
+            copyFileStream(srcFile, candidate);
+            int[] userVersion = new int[1];
+            Map<String, Long> validatedCounts = validateRestoreCandidate(candidate, userVersion);
+            String candidateSha = sha256Hex(candidate);
+
+            // 2) Banco atual: checkpoint, fechar e cópia prévia
+            // identificada (data + hash), retida fora da limpeza.
+            SQLiteDatabase live = getWritableDatabase();
+            execPragmaSafe(live, "PRAGMA wal_checkpoint(FULL)");
+            close();
+            File preDir = new File(parentDir, "pre-restore");
+            if (!preDir.exists()) preDir.mkdirs();
+            File preCopy = null;
+            long preBooks = -1;
+            try {
+                if (internalDbFile.exists() && internalDbFile.length() > 0) {
+                    String liveSha = sha256Hex(internalDbFile);
+                    preCopy = new File(preDir, DB_NAME + ".pre-restore-" + stamp
+                        + "-" + liveSha.substring(0, 12) + ".db");
+                    copyFileStream(internalDbFile, preCopy);
+                    if (!liveSha.equals(sha256Hex(preCopy))) {
+                        throw new IllegalStateException(
+                            "A cópia de segurança da Biblioteca atual não conferiu; restauração cancelada sem alterar nada.");
+                    }
+                    SQLiteDatabase preDb = null;
+                    try {
+                        preDb = SQLiteDatabase.openDatabase(
+                            preCopy.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY);
+                        Map<String, Long> preCounts = countRestoreTables(preDb);
+                        Long b = preCounts.get("library_books");
+                        preBooks = b == null ? -1 : b;
+                    } finally {
+                        if (preDb != null) {
+                            try { preDb.close(); } catch (Exception ignored) {}
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                // Falha antes da troca: banco vivo intacto, reabrir.
+                try { getWritableDatabase(); } catch (Exception ignored) {}
+                throw e;
+            }
+
+            // 3) Troca atômica por rename no mesmo volume.
             new File(internalDbFile.getAbsolutePath() + "-wal").delete();
             new File(internalDbFile.getAbsolutePath() + "-shm").delete();
             new File(internalDbFile.getAbsolutePath() + "-journal").delete();
-
-            copyFileStream(srcFile, internalDbFile);
-
-            SQLiteDatabase reopened = getWritableDatabase();
-            addColumnIfMissing(reopened, "library_books", "file_size", "INTEGER DEFAULT 0");
-            addColumnIfMissing(reopened, "library_books", "is_hidden", "INTEGER DEFAULT 0");
-            try {
-                reopened.execSQL("UPDATE library_books SET is_hidden = 0 WHERE is_hidden IS NULL");
-            } catch (Exception ignored) {
+            if (!candidate.renameTo(internalDbFile)) {
+                try { getWritableDatabase(); } catch (Exception ignored) {}
+                throw new IllegalStateException(
+                    "Não foi possível trocar o banco da Biblioteca; o catálogo atual foi mantido.");
             }
-            createIndexes(reopened);
+            candidate = null; // virou o banco vivo
+            fsyncDir(parentDir);
 
-            long now = System.currentTimeMillis();
-            setMeta(reopened, "last_restore_path", srcFile.getAbsolutePath());
-            setMeta(reopened, "last_restore_at", String.valueOf(now));
+            // 4) Reabrir (migra backup antigo) e conferir relendo:
+            // integridade + contagens iguais às validadas.
+            try {
+                SQLiteDatabase reopened = getWritableDatabase();
+                addColumnIfMissing(reopened, "library_books", "file_size", "INTEGER DEFAULT 0");
+                addColumnIfMissing(reopened, "library_books", "is_hidden", "INTEGER DEFAULT 0");
+                try {
+                    reopened.execSQL("UPDATE library_books SET is_hidden = 0 WHERE is_hidden IS NULL");
+                } catch (Exception ignored) {
+                }
+                if (!integrityOk(reopened)) {
+                    throw new IllegalStateException("integridade");
+                }
+                Map<String, Long> afterCounts = countRestoreTables(reopened);
+                for (Map.Entry<String, Long> e : validatedCounts.entrySet()) {
+                    Long after = afterCounts.get(e.getKey());
+                    if (after == null || !after.equals(e.getValue())) {
+                        throw new IllegalStateException("contagem " + e.getKey());
+                    }
+                }
+                createIndexes(reopened);
+                long now = System.currentTimeMillis();
+                setMeta(reopened, "last_restore_path", srcFile.getAbsolutePath());
+                setMeta(reopened, "last_restore_at", String.valueOf(now));
 
-            JSObject summary = getSummaryAndGroups();
-            JSObject out = new JSObject();
-            out.put("ok", true);
-            out.put("restoredPath", srcFile.getAbsolutePath());
-            out.put("totalBooks", summary.optInt("totalBooks", 0));
-            out.put("pdfCount", summary.optInt("pdfCount", 0));
-            out.put("epubCount", summary.optInt("epubCount", 0));
-            out.put("favCount", summary.optInt("favCount", 0));
-            out.put("pinnedCount", summary.optInt("pinnedCount", 0));
-            out.put("groupsCount", summary.optJSONArray("groups") != null ? summary.optJSONArray("groups").length() : 0);
-            return out;
+                JSObject summary = getSummaryAndGroups();
+                JSObject out = new JSObject();
+                out.put("ok", true);
+                out.put("restoredPath", srcFile.getAbsolutePath());
+                out.put("totalBooks", summary.optInt("totalBooks", 0));
+                out.put("pdfCount", summary.optInt("pdfCount", 0));
+                out.put("epubCount", summary.optInt("epubCount", 0));
+                out.put("favCount", summary.optInt("favCount", 0));
+                out.put("pinnedCount", summary.optInt("pinnedCount", 0));
+                out.put("groupsCount", summary.optJSONArray("groups") != null ? summary.optJSONArray("groups").length() : 0);
+                out.put("validatedBooks", validatedCounts.get("library_books"));
+                out.put("backupUserVersion", userVersion[0]);
+                out.put("backupSha256", candidateSha);
+                out.put("integrityOk", true);
+                if (preCopy != null) out.put("preRestorePath", preCopy.getAbsolutePath());
+                JSObject countsObj = new JSObject();
+                for (Map.Entry<String, Long> e : validatedCounts.entrySet()) {
+                    countsObj.put(e.getKey(), e.getValue());
+                }
+                out.put("validatedCounts", countsObj);
+                prunePreRestoreCopies(preDir);
+                return out;
+            } catch (Exception verifyError) {
+                // 5) Divergiu depois da troca: volta a cópia prévia e
+                // erro verdadeiro. Nunca parar sem destino válido.
+                String rollbackNote = "";
+                try {
+                    close();
+                    new File(internalDbFile.getAbsolutePath() + "-wal").delete();
+                    new File(internalDbFile.getAbsolutePath() + "-shm").delete();
+                    new File(internalDbFile.getAbsolutePath() + "-journal").delete();
+                    if (preCopy != null && preCopy.exists()) {
+                        File rejected = new File(preDir, DB_NAME + ".rejected-" + stamp + ".db");
+                        //noinspection ResultOfMethodCallIgnored
+                        internalDbFile.renameTo(rejected);
+                        File rollbackTmp = new File(parentDir, DB_NAME + ".rollback-" + stamp + ".tmp");
+                        copyFileStream(preCopy, rollbackTmp);
+                        if (!rollbackTmp.renameTo(internalDbFile)) {
+                            throw new IllegalStateException("rename de volta falhou");
+                        }
+                        fsyncDir(parentDir);
+                    }
+                    SQLiteDatabase restored = getWritableDatabase();
+                    if (!integrityOk(restored)) {
+                        rollbackNote = " A cópia anterior também não passou na verificação de integridade.";
+                    } else if (preBooks >= 0) {
+                        Map<String, Long> backCounts = countRestoreTables(restored);
+                        Long b = backCounts.get("library_books");
+                        if (b == null || b != preBooks) {
+                            rollbackNote = " A contagem da cópia anterior divergiu ao voltar.";
+                        }
+                    }
+                } catch (Exception rollbackError) {
+                    rollbackNote = " Não foi possível voltar automaticamente à cópia anterior"
+                        + (preCopy != null ? " (" + preCopy.getAbsolutePath() + ")" : "") + ".";
+                    try { getWritableDatabase(); } catch (Exception ignored) {}
+                }
+                throw new IllegalStateException(
+                    "O backup restaurado não conferiu ao reabrir e a Biblioteca anterior foi mantida." + rollbackNote);
+            }
         } finally {
+            if (candidate != null && candidate.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                candidate.delete();
+            }
             DB_FILE_RW_LOCK.writeLock().unlock();
         }
     }
