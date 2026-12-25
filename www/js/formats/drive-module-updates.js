@@ -37,6 +37,7 @@
 
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { eventBus, EVENTS } from '../core/events.js';
+import { isPhoneMode } from '../core/phone-mode.js';
 import { userErrorMessage } from '../core/user-facing-error.js';
 import { isRetiredEbAppFileName, clearEbAppCache } from './ebapp.js';
 import {
@@ -58,6 +59,20 @@ const DATE_DOWNLOADED_KEY = 'go_bible_drive_modules_date_downloaded_v1';
 // aplicativo e a queda de rede; sai da fila quando o Drive já tem
 // igual/mais novo ou quando o envio confere.
 const UPLOAD_QUEUE_KEY = 'go_bible_drive_modules_upload_queue_v1';
+// Lista dos módulos instalados neste aparelho no Drive (Fabio,
+// 25/12/2026): arquivo estável na raiz de Módulos criados, um por
+// aparelho (lista-modulos-tablet.json / lista-modulos-celular.json),
+// para a MJ sempre saber os nomes dos módulos que ele tem e cruzar
+// com candidatos. Primeira vez lista completa; depois só reenvia
+// quando a impressão digital da lista mudar (módulo adicionado,
+// removido ou atualizado) — sem mudança, não reenvia.
+const INVENTORY_STATE_KEY = 'go_bible_drive_modules_inventory_v1';
+const INVENTORY_KIND_LABELS = {
+  bible: 'Bíblia',
+  commentary: 'Comentário',
+  dictionary: 'Dicionário',
+  application: 'Aplicação'
+};
 // Destino do organizador -> subpasta de Módulos criados no Drive.
 const UPLOAD_CATEGORY_BY_DESTINATION = {
   modulesBibles: 'Bíblia',
@@ -586,7 +601,9 @@ async function installedModules() {
       // Identidade interna: arquivo do Drive renomeado casa com o
       // módulo instalado pelo título/abreviação, não só pelo nome.
       title: String((m && (m.originalTitle || m.title)) || ''),
-      abbr: String((m && (m.originalAbbr || m.abbr)) || '')
+      abbr: String((m && (m.originalAbbr || m.abbr)) || ''),
+      resourceKind: String((m && m.resourceKind) || ''),
+      language: String((m && m.language) || '')
     }))
     .filter((m) => m.fileName);
   // macula_bible.db não é módulo registrado: sem isto, baixaria de
@@ -604,6 +621,145 @@ async function installedModules() {
     }
   } catch (err) { /* sem base: ela entra como nova e baixa */ }
   return installed;
+}
+
+/**
+ * Monta a lista dos módulos instalados (puro, testável): nomes de
+ * Bíblias/Comentários/Dicionários/Aplicações registrados neste
+ * aparelho, ordenados pt-BR por tipo e nome do arquivo. A base do
+ * Texto Original (macula_bible.db) não é módulo e fica fora.
+ */
+export function buildModuleInventory(installed, deviceLabel, generatedAt) {
+  const seen = new Set();
+  const modules = [];
+  for (const m of installed || []) {
+    const fileName = String((m && m.fileName) || '').trim();
+    if (!fileName || fileName.toLowerCase() === MACULA_FILE_NAME) continue;
+    const kind = INVENTORY_KIND_LABELS[m.resourceKind]
+      || (fileName.toLowerCase().endsWith('.ebapp') ? 'Aplicação'
+        : fileName.toLowerCase().endsWith('.bbl.mybible') ? 'Bíblia'
+          : fileName.toLowerCase().endsWith('.cmt.mybible') ? 'Comentário'
+            : fileName.toLowerCase().endsWith('.dct.mybible') ? 'Dicionário'
+              : 'Outro');
+    const key = `${kind}|${fileName.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    modules.push({
+      tipo: kind,
+      nomeArquivo: fileName,
+      titulo: String((m && m.title) || ''),
+      abreviacao: String((m && m.abbr) || ''),
+      idioma: String((m && m.language) || ''),
+      tamanhoBytes: Number(m && m.fileSize) || 0
+    });
+  }
+  const kindOrder = { 'Bíblia': 0, 'Comentário': 1, 'Dicionário': 2, 'Aplicação': 3, 'Outro': 4 };
+  modules.sort((a, b) => (kindOrder[a.tipo] - kindOrder[b.tipo])
+    || a.nomeArquivo.localeCompare(b.nomeArquivo, 'pt-BR'));
+  const counts = {};
+  for (const m of modules) counts[m.tipo] = (counts[m.tipo] || 0) + 1;
+  return {
+    aparelho: deviceLabel,
+    geradoEm: generatedAt,
+    total: modules.length,
+    contagens: counts,
+    modulos: modules
+  };
+}
+
+/** Impressão digital estável da lista (sem a data de geração). */
+export function moduleInventoryFingerprint(inventory) {
+  const text = JSON.stringify((inventory && inventory.modulos) || []);
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0;
+  }
+  return `${text.length}-${h1.toString(16)}-${h2.toString(16)}`;
+}
+
+function loadInventoryState() {
+  try {
+    const parsed = JSON.parse(
+      window.localStorage.getItem(INVENTORY_STATE_KEY) || 'null');
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch (err) {
+    return null;
+  }
+}
+
+function saveInventoryState(state) {
+  try {
+    window.localStorage.setItem(INVENTORY_STATE_KEY, JSON.stringify(state));
+  } catch (err) { /* sem registro, a próxima verificação reenvia */ }
+}
+
+/** Estado da lista no Drive para a tela de Fontes declarar. */
+export function moduleInventoryStatus() {
+  const state = loadInventoryState();
+  const deviceLabel = isPhoneMode() ? 'celular' : 'tablet';
+  return {
+    deviceLabel,
+    fileName: `lista-modulos-${deviceLabel}.json`,
+    path: `Módulos criados/lista-modulos-${deviceLabel}.json`,
+    total: state ? Number(state.total) || 0 : 0,
+    sentAt: state ? Number(state.sentAt) || 0 : 0,
+    pending: Boolean(state && state.pending)
+  };
+}
+
+/**
+ * Envia a lista ao Drive só quando ela mudou desde o último envio
+ * confirmado (Fabio, 25/12/2026). Falha de rede/autorização não
+ * derruba a verificação: fica pendente e a próxima verificação
+ * (abertura, 6 horas, botão manual ou módulo novo registrado)
+ * tenta de novo sozinha. Devolve { sent, total, fileName }.
+ */
+async function syncModuleInventory(plugin, canWrite) {
+  const deviceLabel = isPhoneMode() ? 'celular' : 'tablet';
+  const fileName = `lista-modulos-${deviceLabel}.json`;
+  const installed = await installedModules();
+  const inventory = buildModuleInventory(
+    installed, deviceLabel, new Date().toISOString());
+  const fingerprint = moduleInventoryFingerprint(inventory);
+  const previous = loadInventoryState();
+  if (previous && previous.fingerprint === fingerprint
+      && previous.fileName === fileName && !previous.pending) {
+    return { sent: false, total: inventory.total, fileName };
+  }
+  if (!canWrite || typeof plugin.uploadModuleInventoryJson !== 'function') {
+    saveInventoryState({
+      fingerprint, fileName, total: inventory.total,
+      sentAt: previous ? Number(previous.sentAt) || 0 : 0, pending: true
+    });
+    return { sent: false, pending: true, total: inventory.total, fileName };
+  }
+  try {
+    const res = await plugin.uploadModuleInventoryJson({
+      fileName,
+      inventoryJson: JSON.stringify(inventory, null, 1)
+    });
+    if (res && res.ok === true) {
+      saveInventoryState({
+        fingerprint, fileName, total: inventory.total,
+        sentAt: Date.now(), pending: false
+      });
+      return { sent: true, total: inventory.total, fileName };
+    }
+    saveInventoryState({
+      fingerprint, fileName, total: inventory.total,
+      sentAt: previous ? Number(previous.sentAt) || 0 : 0, pending: true
+    });
+    return { sent: false, pending: true, total: inventory.total, fileName };
+  } catch (err) {
+    saveInventoryState({
+      fingerprint, fileName, total: inventory.total,
+      sentAt: previous ? Number(previous.sentAt) || 0 : 0, pending: true
+    });
+    return { sent: false, pending: true, total: inventory.total, fileName };
+  }
 }
 
 let checkInFlight = null;
@@ -1013,6 +1169,18 @@ export function checkDriveModuleUpdates({ download = true, onProgress = null } =
       }
 
       if (downloaded.length) clearEbAppCache();
+
+      // Lista dos módulos instalados no Drive (Fabio, 25/12/2026):
+      // conferida a cada verificação, mas só reenviada quando a
+      // impressão digital muda. Rede caída não gasta tentativa:
+      // fica pendente para a retomada/próxima verificação.
+      let inventory = null;
+      if (!networkLost) {
+        try {
+          inventory = await syncModuleInventory(plugin, canUpload);
+        } catch (err) { /* lista nunca derruba a verificação */ }
+      }
+
       if (networkLost) {
         savePending(pending.map((u) => u.name));
         bindResumeListeners();
@@ -1053,7 +1221,13 @@ export function checkDriveModuleUpdates({ download = true, onProgress = null } =
           .map(([reason, names]) => ({ reason, names })),
         pending: pending.map((u) => u.name),
         networkLost,
-        diagnostic
+        diagnostic,
+        inventory: inventory ? {
+          sent: Boolean(inventory.sent),
+          pending: Boolean(inventory.pending),
+          total: inventory.total,
+          fileName: inventory.fileName
+        } : null
       };
       const parts = [];
       if (uploaded.length) {
@@ -1080,6 +1254,9 @@ export function checkDriveModuleUpdates({ download = true, onProgress = null } =
       }
       if (uploadFailed.length) {
         parts.push(`${uploadFailed.length} módulo(s) não subiram — motivo em Ver detalhes.`);
+      }
+      if (inventory && inventory.sent) {
+        parts.push(`Lista de módulos instalados atualizada no Drive (Módulos criados/${inventory.fileName}, ${inventory.total} módulo(s)).`);
       }
       if (!parts.length) {
         parts.push(remoteFiles.length

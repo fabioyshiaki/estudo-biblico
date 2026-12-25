@@ -20,7 +20,8 @@ import {
   checkDriveModuleUpdates,
   isAutoDownloadEnabled,
   setAutoDownloadEnabled,
-  lastDriveModuleCheck
+  lastDriveModuleCheck,
+  moduleInventoryStatus
 } from '../formats/drive-module-updates.js';
 import { triggerDownloadInboxCheck } from './inbox-organizer-modal.js';
 
@@ -181,6 +182,10 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
       && (lastRaw.status === 'not-connected' || lastRaw.status === 'needs-reconnect'))
       ? null : lastRaw;
     const autoDownload = isAutoDownloadEnabled();
+    const inventory = moduleInventoryStatus();
+    const inventoryLine = inventory.sentAt
+      ? `Lista dos módulos instalados neste ${inventory.deviceLabel}: <strong>${escapeHtml(inventory.path)}</strong> (${inventory.total} módulo(s), enviada em ${escapeHtml(formatDateBr(inventory.sentAt))}${inventory.pending ? '; há mudança aguardando envio, sobe sozinha na próxima verificação' : ''}). Sem mudança, não reenvia.`
+      : `A lista dos módulos instalados neste ${inventory.deviceLabel} fica em <strong>${escapeHtml(inventory.path)}</strong> no Drive e sobe sozinha na primeira verificação com o envio autorizado; depois só quando um módulo entrar, sair ou atualizar.`;
     return `
       <div class="row-title">Módulos criados no Google Drive</div>
       <p class="row-sub" style="margin:5px 0 8px;">
@@ -197,6 +202,7 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
         Drive); nada fora dela é apagado.
         A verificação roda sozinha a cada abertura e de tempos em tempos com o aplicativo aberto.
       </p>
+      <p class="row-sub" style="margin:0 0 8px;">${inventoryLine}</p>
       ${!driveStatus ? `
         <p class="row-sub" style="margin:0 0 8px;">Verificando a conexão com o Google Drive...</p>
       ` : !driveStatus.supported ? `

@@ -1117,6 +1117,73 @@ public class GoogleDriveBackupPlugin extends Plugin {
         });
     }
 
+    /**
+     * Lista dos módulos instalados neste aparelho (Fabio,
+     * 25/12/2026): arquivo JSON estável na raiz de "Módulos criados"
+     * — lista-modulos-tablet.json ou lista-modulos-celular.json — para
+     * a MJ sempre saber os nomes dos módulos que ele tem em cada
+     * aparelho e cruzar com candidatos. O JS só chama quando a
+     * impressão digital da lista muda (primeira vez completa; sem
+     * mudança, não reenvia). Atualiza o mesmo arquivo no lugar
+     * (upsert), nunca apaga nada e nunca cria cópia nova. Exige o
+     * escopo de escrita; sem ele, responde needsReconnect sem enviar.
+     */
+    @PluginMethod
+    public void uploadModuleInventoryJson(PluginCall call) {
+        final String fileName = call.getString("fileName", "").trim();
+        final String json = call.getString("inventoryJson", "");
+        if (!"lista-modulos-tablet.json".equals(fileName)
+                && !"lista-modulos-celular.json".equals(fileName)) {
+            call.reject("Nome de lista de módulos inválido para enviar ao Google Drive.");
+            return;
+        }
+        if (json == null || json.trim().isEmpty()) {
+            call.reject("Nada para enviar: lista de módulos vazia.");
+            return;
+        }
+        runAsync(call, () -> {
+            try {
+                if (!canWriteDriveModules()) {
+                    JSObject out = new JSObject();
+                    out.put("ok", false);
+                    out.put("needsReconnect", true);
+                    out.put("message", "Para o aplicativo manter a lista de módulos instalados no Drive, toque em \"Reconectar e autorizar leitura e envio do Drive\" em Configurações → Fontes → Módulos do Drive e autorize uma vez; a lista sobe sozinha depois.");
+                    call.resolve(out);
+                    return;
+                }
+                byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+                waitForUsableNetwork(8_000L);
+                String fileId = withNetworkRetry(() -> {
+                    String token = ensureValidAccessToken();
+                    String rootId = findFolderId(token, MODULES_ROOT_FOLDER, null);
+                    if (rootId == null || rootId.isEmpty()) return null;
+                    upsertDriveFile(token, fileName, "application/json", rootId, bytes);
+                    return findFileIdByName(token, fileName, rootId);
+                });
+                if (fileId == null || fileId.isEmpty()) {
+                    JSObject out = new JSObject();
+                    out.put("ok", false);
+                    out.put("folderMissing", true);
+                    out.put("message", "Não achei a pasta \"Módulos criados\" no seu Google Drive; a lista de módulos fica aguardando envio. Confira se ela existe com esse nome.");
+                    call.resolve(out);
+                    return;
+                }
+                long now = System.currentTimeMillis();
+                prefs().edit().putLong("last_module_inventory_at", now).apply();
+                JSObject out = new JSObject();
+                out.put("ok", true);
+                out.put("id", fileId);
+                out.put("fileName", fileName);
+                out.put("path", MODULES_ROOT_FOLDER + "/" + fileName);
+                out.put("bytes", bytes.length);
+                out.put("sentAt", now);
+                call.resolve(out);
+            } catch (Exception e) {
+                rejectDriveError(call, e, "Falha ao enviar a lista de módulos ao Google Drive.");
+            }
+        });
+    }
+
     // Só sobe arquivo de módulo já registrado dentro de
     // EstudoBiblico/Modulos (ou ainda em EstudoBiblico/Download):
     // caminho arbitrário do aparelho nunca é enviado.
