@@ -331,6 +331,16 @@ public class LibraryReaderPlugin extends Plugin {
             : abs.toLowerCase(Locale.ROOT);
 
         String normCat = LibraryCatalogDb.normalizeCategoryPath(categoryPath);
+        // Mensageiro da Paz: reconhecimento automático pelo nome/caminho,
+        // sem baixar/OCR. Categoria manual de outro assunto não é trocada;
+        // vazia ou do próprio jornal vira Mensageiro da Paz/ANO/MM - Mês.
+        MensageiroDaPazClassifier.Result mensageiro =
+            MensageiroDaPazClassifier.classify(abs);
+        boolean callerGaveCategory = !normCat.isEmpty();
+        if (mensageiro != null
+            && MensageiroDaPazClassifier.isReplaceableCategory(normCat)) {
+            normCat = mensageiro.categoryPath;
+        }
         SQLiteDatabase db = catalogDb.getWritableDatabase();
         if ((correctedFromPath != null && !correctedFromPath.trim().isEmpty())
             || LibraryCatalogDb.isGeneratedCorrectedFileName(f.getName())) {
@@ -353,8 +363,17 @@ public class LibraryReaderPlugin extends Plugin {
         String title = dot > 0 ? fileName.substring(0, dot).trim() : fileName;
 
         long existingId = -1;
-        try (Cursor c = db.rawQuery("SELECT id FROM library_books WHERE lower_path=?", new String[] { lowerKey })) {
-            if (c.moveToFirst()) existingId = c.getLong(0);
+        String existingCat = "";
+        try (Cursor c = db.rawQuery("SELECT id, IFNULL(category_path, '') FROM library_books WHERE lower_path=?", new String[] { lowerKey })) {
+            if (c.moveToFirst()) {
+                existingId = c.getLong(0);
+                existingCat = c.isNull(1) ? "" : c.getString(1);
+            }
+        }
+        if (existingId > 0 && mensageiro != null && !callerGaveCategory
+            && !MensageiroDaPazClassifier.isReplaceableCategory(existingCat)) {
+            // Já classificado manualmente em outro assunto: mantém.
+            normCat = LibraryCatalogDb.normalizeCategoryPath(existingCat);
         }
 
         long bookId;
@@ -430,6 +449,12 @@ public class LibraryReaderPlugin extends Plugin {
         out.put("fileName", fileName);
         out.put("fileSize", f.length());
         out.put("categoryPath", normCat);
+        if (mensageiro != null) {
+            out.put("mensageiroYear", mensageiro.year);
+            out.put("mensageiroMonthStart", mensageiro.monthStart);
+            out.put("mensageiroMonthEnd", mensageiro.monthEnd);
+            out.put("mensageiroDivergent", mensageiro.divergent);
+        }
         return out;
     }
 

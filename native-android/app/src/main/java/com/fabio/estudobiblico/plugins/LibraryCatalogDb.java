@@ -572,6 +572,21 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         return out;
     }
 
+    /** Troca só as entradas do Mensageiro em all_categories, preservando as demais. */
+    private static String mergeMensageiroIntoAllCategories(
+        String existingAll, String primaryCat, String mensageiroCat
+    ) {
+        List<String> kept = new ArrayList<>();
+        kept.add(mensageiroCat);
+        for (String cat : decodeAllCategories(existingAll, primaryCat)) {
+            if (!MensageiroDaPazClassifier.isReplaceableCategory(cat)
+                && !kept.contains(cat)) {
+                kept.add(cat);
+            }
+        }
+        return encodeAllCategories(kept);
+    }
+
     private static String[] splitGroupAndSubgroup(String normalizedCat) {
         if (normalizedCat == null || normalizedCat.isEmpty()) {
             return new String[] { "", "" };
@@ -1252,6 +1267,8 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         int added = 0;
         int skipped = 0;
         int catUpdated = 0;
+        int mensageiroClassified = 0;
+        int mensageiroDivergent = 0;
         Set<String> newGroups = new LinkedHashSet<>();
 
         Set<String> excludedKeys = loadExcludedKeys(db);
@@ -1284,20 +1301,40 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
                 long existingId = -1;
                 long existingSize = 0;
                 String existingCat = "";
-                try (Cursor c = db.rawQuery("SELECT id, IFNULL(file_size, 0), IFNULL(category_path, '') FROM library_books WHERE lower_path=?", new String[] { cKey })) {
+                String existingAllCats = "";
+                try (Cursor c = db.rawQuery("SELECT id, IFNULL(file_size, 0), IFNULL(category_path, ''), IFNULL(all_categories, '') FROM library_books WHERE lower_path=?", new String[] { cKey })) {
                     if (c.moveToFirst()) {
                         existingId = c.getLong(0);
                         existingSize = c.getLong(1);
                         existingCat = c.isNull(2) ? "" : c.getString(2);
+                        existingAllCats = c.isNull(3) ? "" : c.getString(3);
                     }
                 }
+                MensageiroDaPazClassifier.Result mensageiro =
+                    MensageiroDaPazClassifier.classify(fp);
+                if (mensageiro != null && mensageiro.divergent) mensageiroDivergent++;
                 if (existingId > 0) {
                     long diskSize = f.length();
                     ContentValues upd = new ContentValues();
                     if (diskSize > 0 && diskSize != existingSize) {
                         upd.put("file_size", diskSize);
                     }
-                    if (!pendingCat.isEmpty() && existingCat.trim().isEmpty()) {
+                    if (mensageiro != null
+                        && MensageiroDaPazClassifier.isReplaceableCategory(existingCat)
+                        && !mensageiro.categoryPath.equals(existingCat.trim())) {
+                        // Reclassificação retroativa idempotente do Mensageiro
+                        // da Paz: só substitui categoria vazia ou do próprio
+                        // jornal; manual de outro assunto fica intacta.
+                        String[] mParts = splitGroupAndSubgroup(mensageiro.categoryPath);
+                        upd.put("category_path", mensageiro.categoryPath);
+                        upd.put("all_categories", mergeMensageiroIntoAllCategories(
+                            existingAllCats, existingCat, mensageiro.categoryPath));
+                        upd.put("group_name", mParts[0]);
+                        upd.put("subgroup_name", mParts[1]);
+                        registerHierarchyPrefixes(mensageiro.categoryPath, newGroups);
+                        catUpdated++;
+                        mensageiroClassified++;
+                    } else if (!pendingCat.isEmpty() && existingCat.trim().isEmpty()) {
                         String[] pParts = splitGroupAndSubgroup(pendingCat);
                         upd.put("category_path", pendingCat);
                         upd.put("all_categories", "\n" + pendingCat + "\n");
@@ -1314,6 +1351,11 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
                 }
 
                 String catPath = pendingCat;
+                if (mensageiro != null
+                    && MensageiroDaPazClassifier.isReplaceableCategory(catPath)) {
+                    catPath = mensageiro.categoryPath;
+                    mensageiroClassified++;
+                }
                 if (catPath.isEmpty()) {
                     catPath = baseCat;
                     if (deriveSubgroupsFromFolders && fp.startsWith(rootPrefix)) {
@@ -1396,6 +1438,8 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         res.put("addedBooks", added);
         res.put("skippedExisting", skipped);
         res.put("categoryUpdated", catUpdated);
+        res.put("mensageiroClassified", mensageiroClassified);
+        res.put("mensageiroDivergent", mensageiroDivergent);
         return res;
     }
 
@@ -2977,13 +3021,14 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         List<Object[]> sizeUpdates = new ArrayList<>();
         List<Object[]> catUpdates = new ArrayList<>();
 
-        try (Cursor c = db.rawQuery("SELECT id, path, IFNULL(file_size, 0), IFNULL(category_path, ''), IFNULL(corrected_from_lower_path, '') FROM library_books", null)) {
+        try (Cursor c = db.rawQuery("SELECT id, path, IFNULL(file_size, 0), IFNULL(category_path, ''), IFNULL(corrected_from_lower_path, ''), IFNULL(all_categories, '') FROM library_books", null)) {
             while (c.moveToNext()) {
                 long id = c.getLong(0);
                 String p = c.getString(1);
                 long dbSize = c.getLong(2);
                 String dbCat = c.isNull(3) ? "" : c.getString(3);
                 String correctedFrom = c.isNull(4) ? "" : c.getString(4);
+                String dbAllCats = c.isNull(5) ? "" : c.getString(5);
                 if (p == null || p.trim().isEmpty()) {
                     removeIds.add(id);
                     continue;
@@ -3011,7 +3056,17 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
                     if (diskSize > 0 && diskSize != dbSize) {
                         sizeUpdates.add(new Object[] { id, diskSize });
                     }
-                    if (dbCat.trim().isEmpty()) {
+                    MensageiroDaPazClassifier.Result mensageiro =
+                        MensageiroDaPazClassifier.classify(p);
+                    if (mensageiro != null
+                        && MensageiroDaPazClassifier.isReplaceableCategory(dbCat)
+                        && !mensageiro.categoryPath.equals(dbCat.trim())) {
+                        // Retroativo idempotente: exemplar já na Biblioteca
+                        // entra em Mensageiro da Paz/ANO/MM - Mês sem apagar
+                        // arquivo e sem tocar classificação manual alheia.
+                        catUpdates.add(new Object[] { id, mensageiro.categoryPath,
+                            mergeMensageiroIntoAllCategories(dbAllCats, dbCat, mensageiro.categoryPath) });
+                    } else if (dbCat.trim().isEmpty()) {
                         String pendingCat = lookupPendingCategoryForFile(db, f, canonicalKey(f.getAbsolutePath()));
                         if (!pendingCat.isEmpty()) {
                             catUpdates.add(new Object[] { id, pendingCat });
@@ -3058,7 +3113,8 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
                     String[] parts = splitGroupAndSubgroup(cp);
                     ContentValues cv = new ContentValues();
                     cv.put("category_path", cp);
-                    cv.put("all_categories", "\n" + cp + "\n");
+                    cv.put("all_categories", cu.length > 2 && cu[2] != null
+                        ? (String) cu[2] : ("\n" + cp + "\n"));
                     cv.put("group_name", parts[0]);
                     cv.put("subgroup_name", parts[1]);
                     db.update("library_books", cv, "id=?", new String[] { String.valueOf(cu[0]) });
