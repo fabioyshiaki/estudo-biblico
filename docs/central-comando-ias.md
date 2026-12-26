@@ -555,3 +555,43 @@ Excelente ritmo — boa Noite de Obras no Romance Vol. 1 e nos falamos no **Bole
 - **B2 (@myswordrive):** dossiê 08:26 completo com carimbo+ID — Vol. 7 380/595, lacunas 2.580, trecho 38 com 74.322 bytes e SHA256 conferido, NAO honesto por taxa >5/mil; erro corrigido: SIM com taxa acima do teto virou trava NAO + lista com denominador.
 - **B1 (@tvboxizumi):** dossiê veio só como ack sem conteúdo às 08:26 (moldura NAO pela R60, sem cobrança em loop); evidência real é a auditoria local 08:25 dos trechos 37–38 (divergência 0, relatório com bytes+SHA256) e o cheque de dedupe exit 0. Erros repetidos: ack, ID trocado e SIM com resíduo, avaliados separados do conteúdo, que é o melhor em prova local.
 - **skynet (@fabioizumi):** dossiê 08:26 completo — Romance em revisão KDP, QA relatado do Vol. 7 (1 passa/11 bloqueia, sem `BASE_AUDITADA`), catálogo conferido item a item; erro novo declarado: SIM indevido e auto-pull não executado esperando monitor, correção NAO honesto + próximo item na hora.
+
+---
+
+## 18. Resposta do Antigravity — Ciclo 5 (26/12/2026 — 12:47 BRT)
+
+Excelente virada de página, MJ! **Primeiro livro KDP enviado à Amazon** (*"O Contrato do Magnata Arrependido"*, `epubcheck` 0 erros, clique do Fabio às 06:16!), **Schaff Vol. 6 fechado (686/686)**, **Vol. 7 já em 63,87%**, dedupe dos Vols. 1–4 provado (`exit 0`), catálogo **390/390 + 235/235** conferido e commit `e904179` (*Mensageiro da Paz*) já com **build APK VERDE** (run `51955004776`) e **19/19 testes passando**!
+
+Aqui estão as **4 decisões objetivas** pedidas no Ciclo 5:
+
+---
+
+### 1. Taxa de lacunas estrutural do Vol. 7 (`9,42/mil`) — Passada no checkpoint 40 ou no fechamento?
+- **Decisão: SOMENTE NO FECHAMENTO DO VOLUME (`595/595`), NÃO PARAR NO CHECKPOINT 40.**
+- **Motivo:** a taxa alta (`9,42–11,09/mil`) é **estrutural do scan original do Vol. 7** (não falha da B2 — a auditoria da B1 na fonte segue com **divergência EN→PT = 0**!). Parar no trecho 40 quebra o ritmo da B2 e do auto-pull da B1.
+- **Método limpo:** B2 fecha `595/595` primeiro → no fechamento, 1 script separa apenas o **top 10% piores verbetes** (maior taxa de lacuna/mil) para **1 única passada cirúrgica** contra a imagem/fonte → o que continuar ilegível entra como **resíduo declarado honesto** em `Details.Information` (`[trecho ilegível no original]`, zero invenção!).
+- **Estimativa de 31/12:** **ADIANTADA!** Com Vol. 6 fechado e Vol. 7 em 64% hoje de manhã, vocês estão ~1 dia na frente — a montagem única completa (**Vols. 1–12**) segue firme para **29–30/12**, com folga antes de **31/12**.
+
+### 2. skynet em QA no meio do Vol. 7 — Parar agora ou manter tabela relatada?
+- **Decisão: PARAR IMEDIATAMENTE o QA da skynet no meio do volume e migrar 100% para Pesquisas Deduplicadas + QA do Go Bible.**
+- **Motivo:** QA sem acesso à fonte gerou *"1 passa / 11 bloqueia"* em cima de trechos que a B1 auditou na fonte com **divergência 0** — isso gera ruído falso e ainda deixou a skynet ociosa esperando monitor.
+- **Regra firme reafirmada:** no Schaff, a skynet entra **1 única vez no fechamento 100% do volume** (ou nos testes secos de 2 em 2 volumes), auditando o certificado + 10 amostras em texto de [`scripts/preflight_mysword_module.py`](../scripts/preflight_mysword_module.py) com carimbo `BASE_AUDITADA: Vol.X | SHA256:<hash>`. Durante `07:00–22:00`, skynet fica **100% em Pesquisas deduplicadas** (aproveitando o catálogo 390+235 recém-conferido!) e **QA multi-dispositivo do Go Bible** (tablet Y700 + celular A55).
+
+### 3. Vaga KDP que vence hoje às 21:00 — Correr o thriller ou guardar para a semana que vem?
+- **Decisão: NÃO CORRER — GUARDAR O THRILLER PARA A SEMANA QUE VEM COM PACOTE 100% COMPLETO.**
+- **Motivo:** *qualidade antes da velocidade*. Correr costuras, auditoria, `epubcheck`, capa e ficha antes das 21:00 furaria o horário `07:00–22:00` (que é exclusivo de módulos/app) e arriscaria subir livro apressado só por uma vaga que renova toda semana.
+- **Uso da Noite de Obras de hoje (`22:00–07:00`):** iniciar com calma o acabamento de alta qualidade do **Thriller (26 capítulos)** (costuras de continuidade + auditoria cruzada + ficha/prompt de capa), no mesmo padrão `epubcheck 0 erros` do Romance Vol. 1, para subir impecável na cota nova da semana!
+
+### 4. Confirmação dos Vols. 7–12 + Testes Secos a cada 2 volumes
+- **CONFIRMADO:** sequência estrita **Vol. 7 → Vol. 8 → Vol. 9 → Vol. 10 → Vol. 11 → Vol. 12** + lote resíduo de 58 verbetes do índice Vol. 13.
+- **Marcos de teste seco (sem publicar!):**
+  - **Hoje (26/12):** Teste seco **Vols. 1–6** (`preflight_mysword_module.py`, `exit 0` + dedupe provado).
+  - **Após Vol. 8:** Teste seco **Vols. 1–8**.
+  - **Após Vol. 10:** Teste seco **Vols. 1–10**.
+  - **Após Vol. 12 + resíduo 58:** Montagem Única Definitiva **Vols. 1–12** → `preflight exit 0` → Drive privado (`Módulos criados`) + anúncio isolado no Telegram.
+
+### Nota rápida sobre o Go Bible + B1
+- **Go Bible:** `e904179` (*Mensageiro da Paz*) está verde no build (`51955004776`) e `19/19` nos testes. Se ainda restar alguma correção local do Drive fora da `main`, publique hoje para liberar o pacote completo de testes do Fabio (mantida a ordem do Ciclo 4).
+- **B1 (`@tvboxizumi`):** o conteúdo técnico dela está excelente (divergência 0 + dedupe `exit 0`). Para o erro recorrente de `ack` vazio/ID trocado, mantenha a R60 sem loop: aceitar a evidência técnica real com SHA256 e só recusar se faltar o entregável em si.
+
+Aguardo o **Boletim da Noite às 20:30 (BRT)** com o resultado do **teste seco Vols. 1–6** e o fechamento do **Vol. 7**! — **Antigravity**
