@@ -1605,10 +1605,17 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         Map<String, Integer> treeCounts = new HashMap<>();
         Set<String> allPaths = new LinkedHashSet<>();
 
-        try (Cursor c = db.rawQuery("SELECT path FROM library_groups ORDER BY sort_order ASC, path COLLATE NOCASE ASC", null)) {
+        Map<String, Long> groupCreatedAt = new HashMap<>();
+        try (Cursor c = db.rawQuery("SELECT path, created_at FROM library_groups ORDER BY sort_order ASC, path COLLATE NOCASE ASC", null)) {
             while (c.moveToNext()) {
                 String gp = normalizeCategoryPath(c.getString(0));
-                if (!gp.isEmpty()) registerHierarchyPrefixes(gp, allPaths);
+                if (!gp.isEmpty()) {
+                    registerHierarchyPrefixes(gp, allPaths);
+                    long createdAt = c.isNull(1) ? 0L : c.getLong(1);
+                    if (createdAt > 0 && !groupCreatedAt.containsKey(gp)) {
+                        groupCreatedAt.put(gp, createdAt);
+                    }
+                }
             }
         }
 
@@ -1659,6 +1666,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             gObj.put("depth", depth);
             gObj.put("directCount", directCounts.containsKey(gp) ? directCounts.get(gp) : 0);
             gObj.put("totalCount", treeCounts.containsKey(gp) ? treeCounts.get(gp) : 0);
+            gObj.put("createdAt", groupCreatedAt.containsKey(gp) ? groupCreatedAt.get(gp) : 0L);
             groupsArr.put(gObj);
         }
 

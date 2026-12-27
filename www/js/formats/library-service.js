@@ -281,6 +281,83 @@ export function buildGroupTree(flatGroups = []) {
   return { roots, byPath };
 }
 
+// Prints do Fabio (27/12/2026): a arvore Pessoal mostrava o mesmo grupo
+// duas vezes ("Mensageiro da paz" 0 ao lado de "Mensageiro da Paz" 1236;
+// "mensageiro" 0 no celular) e grupo vazio que ele nao criou
+// ("aplicativo" 0). Causa: grupo registrado derivado da pasta fica orfao
+// quando os livros sao reclassificados, e variante de caixa/acento vira
+// linha propria. Correcao na leitura do resumo, sem apagar registro nem
+// livro: variante do mesmo nome (caixa/acento/espaco) funde na forma com
+// livros, contagens somadas e filhos reapontados; grupo sem nenhum livro
+// na arvore e antigo (mais de 24 h, ou sem data) sai da lista — grupo
+// recem-criado pelo Fabio continua visivel para ele classificar. Se um
+// livro voltar ao grupo, ele reaparece sozinho.
+export function normalizePersonalGroups(flatGroups = [], nowMs = Date.now()) {
+  const list = (Array.isArray(flatGroups) ? flatGroups : [])
+    .filter((g) => g && String(g.path || '').trim());
+  const normKey = (path) => String(path || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/\s+/g, ' ').trim();
+  const byKey = new Map();
+  for (const g of list) {
+    const key = normKey(g.path);
+    if (!byKey.has(key)) byKey.set(key, []);
+    byKey.get(key).push(g);
+  }
+  const canonicalPathByKey = new Map();
+  for (const [key, variants] of byKey) {
+    const best = variants.slice().sort((a, b) =>
+      ((Number(b.totalCount) || 0) - (Number(a.totalCount) || 0))
+      || ((Number(b.directCount) || 0) - (Number(a.directCount) || 0))
+      || String(b.path).localeCompare(String(a.path), 'pt'))[0];
+    canonicalPathByKey.set(key, String(best.path));
+  }
+  const remapPath = (path) => {
+    const segs = String(path || '').split('/').map((x) => x.trim()).filter(Boolean);
+    let acc = '';
+    const out = [];
+    for (const seg of segs) {
+      acc = acc ? `${acc}/${seg}` : seg;
+      const canon = canonicalPathByKey.get(normKey(acc));
+      const canonSeg = canon ? canon.split('/').pop() : seg;
+      out.push(canonSeg);
+    }
+    return out.join('/');
+  };
+  const merged = new Map();
+  for (const g of list) {
+    const path = remapPath(g.path);
+    const key = normKey(path);
+    const cur = merged.get(key);
+    const createdAt = Number(g.createdAt) || 0;
+    if (!cur) {
+      const slash = path.lastIndexOf('/');
+      merged.set(key, {
+        ...g,
+        path,
+        name: slash > 0 ? path.slice(slash + 1) : path,
+        parentPath: slash > 0 ? path.slice(0, slash) : '',
+        depth: path.split('/').length - 1,
+        directCount: Number(g.directCount) || 0,
+        totalCount: Number(g.totalCount) || 0,
+        createdAt
+      });
+    } else {
+      cur.directCount += Number(g.directCount) || 0;
+      cur.totalCount += Number(g.totalCount) || 0;
+      if (createdAt && (!cur.createdAt || createdAt < cur.createdAt)) {
+        cur.createdAt = createdAt;
+      }
+    }
+  }
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  return [...merged.values()].filter((g) => {
+    if ((Number(g.totalCount) || 0) > 0) return true;
+    const createdAt = Number(g.createdAt) || 0;
+    return createdAt > 0 && (nowMs - createdAt) < DAY_MS;
+  }).sort((a, b) => String(a.path).localeCompare(String(b.path), 'pt'));
+}
+
 export function getDirectChildGroups(flatGroups = [], parentPath = '') {
   const cleanParent = String(parentPath || '').trim();
   return (Array.isArray(flatGroups) ? flatGroups : [])
@@ -422,6 +499,7 @@ export async function getLibrarySummary({ force = false } = {}) {
   const plugin = requirePlugin();
   const res = await withLibraryTimeout(plugin.getSummary(), 30000, 'resumo da Biblioteca');
   summaryCache = res ? { ...createEmptySummary(), ...res } : createEmptySummary();
+  summaryCache.groups = normalizePersonalGroups(summaryCache.groups);
 
   lastLibraryStats = {
     loaded: true,
