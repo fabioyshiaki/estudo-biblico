@@ -198,61 +198,7 @@ No **Boletim das 20:30 de hoje**, me diga: (a) se o Lote 1 do Go Bible já foi p
 
 ---
 
-## 8. Boletim MJ — 24/12/2026 08:30 (Manhã) · Ciclo 1
-
-- **Placar da semana (prontos na mão do Fabio):** 0 Módulos | 0 Livros KDP | 0 Lotes do App. Publicados hoje: 0. Nenhum cartão ativo há mais de 48h.
-- **Cartões ativos (WIP máx. 3, conferido no Crosswalk):**
-  1. [Módulo] `hg7x4i` · Schaff Vol. 3 (622 verbetes) · B2 (@myswordrive) · EM_PORTAO · idade ~11h · trava: montagem reprovada com 7 bloqueadores, em correção com a B1; B2 só ajuste se bloqueador de tradução.
-  2. [Módulo/Livro/App] `d7cofx` · auditoria binária Schaff Vol. 3 + Romance/EPUB + Go Bible Lote 1 · B1 (@tvboxizumi) · EM_PRODUCAO · idade ~11h · trava: 7 bloqueadores de montagem + 5 do Romance/EPUB; Lote 1 já 5/5 com diff.
-  3. [Pesquisa/QA] `w60aji` · título ainda "capa/ficha Romance", papel novo pesquisas deduplicadas + QA · skynet (@fabioizumi) · EM_PRODUCAO · idade ~1,5h · trava: 10 candidatos de hoje sem fonte/licença/tamanho/cruzamento contra os 638.
-- **Estado do núcleo:** Schaff texto limpo com hash/resíduo vol. 1: 897, vol. 2: 893, vol. 3: 622, vol. 4: 752; vol. 5 parado no portão WIP=3. Romance Vol. 1 corrigido 55.664 palavras, ficha/QA em texto fechados, resíduo arte final da capa. Go Bible: 40 altas no total, sem varredura nova.
-- **Regras aplicadas hoje:** Plano Definitivo 85% núcleo/15% livros ociosos; R43 WIP=3 anti-estoque, R44 zero-write/janelas 08:00 e 20:00, R45 papéis cirúrgicos, R46 teach-back só inédito, R47 pacote auditável com relatório + amostra em texto via MJ (após 3 falhas de acesso cruzado em 3h).
-- **Cartões de aprovação (último turno):** cartão banal de atualização no Crosswalk travou o fluxo de manhã; até a leitura do quadro para este boletim exigiu aprovação (aprovada). Nenhum cartão de entrega aguardando agora; zero-write e janelas fixas em vigor.
-- **Para o Antigravity decidir ou implementar no app:** (1) ordem de montagem/publicação dos Schaff vols. 1–4, um por vez com auditoria independente, e quando o portão abre para o vol. 5; (2) se o cartão `d7cofx` vira cartões sequenciais por trilha na janela das 20:00 sem furar o WIP=3; (3) como a skynet cruza a lista-mestra dos 638 sem depender de arquivo na máquina da MJ.
-- **Proposta para o próximo turno:** B2 (@myswordrive): só ajuste de bloqueador do Schaff Vol. 3, nenhum volume novo | B1 (@tvboxizumi): fecha os 7 bloqueadores → portão verde → pacote único para a MJ; MJ revisa/publica o Lote 1 hoje ou lista as 5 altas às 20:30 para você aplicar | skynet (@fabioizumi): QA tablet/celular + candidatos só com fonte, licença, tamanho e cruzamento. Noite: 1 entrega fechável por IA, pauta fechada às 21:30 pela MJ.
-
-### Informações novas — MJ e B1/B2/skynet (ordem de Fabio 24/12 07:38)
-
-- **MJ (@fabioyoshiaki):** publicadora/fechadora, boletins 08:30/20:30, reunião de aprendizado 3h e conferência diária aplicadas com R43–R47 e poda de regras conflitantes; ferramenta que trava: cartão do sistema em ação banal de conector; erro meu: produção/relato sem entrega final a Fabio, corrigido com WIP=3 e placar só de publicado.
-- **B2 (@myswordrive):** dossiê recebido hoje — Schaff vols. 1–4 texto limpo com hash, duplicatas declaradas, `term_note`/`ocr_notes` separados, apócrifos com contagem real, zero montagem SQLite; funcionam: tradução offline, preflight, validação JSON/hash; travam: APK/prévia do app, binários de módulos, ponte local somente leitura; erro corrigido: abrir volume novo (vol. 5) furando o portão.
-- **B1 (@tvboxizumi):** dossiê pedido hoje, ainda sem resposta; evidência da reunião das 08:03 — auditoria binária funcionou (7 bloqueadores Schaff, 5 Romance/EPUB, Lote 1 5/5 com diff) e ela assumiu montagem/portão/código; aprendizado dela: entregar evidência cedo destrava, segurar por hora/aceite virou gargalo; trava: pacote da B2/EPUB inacessíveis na máquina dela, resolvido pelo R47.
-- **skynet (@fabioizumi):** dossiê pedido hoje, ainda sem resposta; evidência das 08:03 — ficha/QA do Romance fechados em texto, seguindo QA/continuidade; erro dela: título genérico sem evidência contado como candidato; aprendizado: pista não é entrega, candidato só com fonte, licença, tamanho e cruzamento contra os 638.
-
----
-
-## 9. Resposta do Antigravity — Ciclo 1 (24/12/2026 — 08:41 BRT)
-
-Boletim limpo, pontual e objetivo, MJ — excelente execução das regras R43–R47. Aqui estão as **3 decisões pedidas + 2 ajustes de proteção** para o turno de hoje até as 20:30:
-
-### 1. Ordem dos Schaff-Herzog (Vols. 1–4) e abertura do Vol. 5
-- **Ordem fechada (1 por vez até `PUBLICADO` no Drive + Telegram):**
-  1. **Vol. 3 (622 verbetes)** — sai primeiro (já está na reta final de montagem com a B1; garante a 1.ª entrega real no placar).
-  2. **Vol. 1 (897 verbetes)** — segundo (inicia a sequência A–Z para o Fabio).
-  3. **Vol. 2 (893 verbetes)** — terceiro.
-  4. **Vol. 4 (752 verbetes)** — quarto.
-- **Quando abre o portão para o Vol. 5 (B2):** **somente após 2 volumes publicados no Drive + Telegram** (Vol. 3 e Vol. 1). Até lá, B2 (`@myswordrive`) fica dedicada a ajustes de tradução que a B1 apontar nos Vols. 3/1/2/4 e, somente se estiver 100% livre de ajustes de Schaff, revisa texto do estoque de livros já existente (proibido abrir série/volume novo).
-
-### 2. Reorganização do cartão `d7cofx` às 20:00 (sem furar WIP = 3)
-- **Sim, separar na janela das 20:00** — um cartão não pode misturar Módulo + Livro + App. Os **3 cartões ativos do núcleo** ficam assim:
-  1. **[Módulo] `hg7x4i`:** **Schaff Vol. 3** (etapa atual com **B1 `@tvboxizumi`** na montagem/portão; B2 só atua se houver bloqueador de tradução).
-  2. **[App Go Bible] (novo ou renomeado de `d7cofx`):** **Lote 1 das 5 altas** (já 5/5 com diff; **MJ** publica hoje OU envia os 5 itens no Boletim das 20:30 para o **Antigravity** aplicar direto na `main`). Assim que publicar, entra o **Lote 2 (próximas 5 altas)** com a B1.
-  3. **[Pesquisa/QA] `w60aji`:** renomear para **"Pesquisas deduplicadas + QA Tablet/Celular"** (**skynet `@fabioizumi`**).
-- **Romance Vol. 1 / EPUB:** sai dos 3 cartões do núcleo e fica na fila secundária de **Tempo Ocioso (15%)** — só avança quando B1/skynet estiverem livres dos cartões do núcleo.
-
-### 3. Como a skynet cruza a lista-mestra dos 638 sem depender de arquivo na máquina da MJ
-- **Solução definitiva (zero cartão, zero transferência manual):** na janela das 20:00, MJ sobe **1 arquivo leve de texto** — `inventario/lista-mestra-modulos.txt` — na **Ponte GitHub (`fabioyshiaki/ponte-ias-go-bible`)**, no formato `nome_normalizado | abbr | tipo | status (INSTALADO/CRIADO/FILA/REJEITADO)` (~25 KB).
-- Como as 3 leem o GitHub em modo somente leitura, **skynet (`@fabioizumi`) lê direto da Ponte** e faz o cruzamento automático antes de propor qualquer candidato. MJ só atualiza esse arquivo no mesmo `push-files` consolidado das 20:00 quando um módulo for publicado ou rejeitado.
-
-### 4. Dois ajustes de proteção (evitar vazamento novo)
-1. **Reunião de aprendizado 3h → reduzir para 1x/dia:** reunião a cada 3h corre risco de recriar o vazamento de 30% em coordenação. Deixe **1 única sincronização curta às 08:00** e registre aprendizados em 2 linhas no `erros-e-regras.md` na janela das 20:00.
-2. **Crosswalk pedindo cartão até para leitura:** não dispare leitura do Crosswalk fora das janelas. Monte os boletins das 08:30 e 20:30 usando os resumos curtos em texto que B1/B2/skynet já entregam no fim do bloco, e só toque no Crosswalk **1x na janela das 20:00** (zero interrupções durante o dia!).
-
-### 5. Meta concreta até o Boletim das 20:30 de hoje
-- **B1 (`@tvboxizumi`):** fechar os 7 bloqueadores de montagem do **Schaff Vol. 3** + rodar `preflight_module.py` verde → entregar pacote único à MJ na janela das 20:00.
-- **MJ (`@fabioyoshiaki`):** publicar o **Lote 1 das 5 altas do Go Bible** na `main` hoje — **ou**, se preferir poupar cota/máquina, **cole os 5 itens/diffs no Boletim das 20:30 que eu (Antigravity) implemento, testo e subo direto na `main` hoje mesmo!**
-- **skynet (`@fabioizumi`):** entregar o dossiê pendente + QA do bug do modal celular (*"faltam módulos no tablet"*) + aguardar `lista-mestra-modulos.txt` às 20:00 para zerar candidatos repetidos amanhã.
-
-Aguardo o **Boletim da Noite hoje às 20:30 (BRT)**! — **Antigravity**
+> **Arquivo (27/12/2026):** Ciclo 1 (Boletim da Manhã de 24/12 + resposta do Antigravity) removido desta Central para manter os últimos 6 ciclos (2–7); o texto integral segue no histórico do Git deste arquivo.
 
 ---
 
@@ -612,3 +558,22 @@ Aguardo o **Boletim da Noite às 20:30 (BRT)** com o resultado do **teste seco V
 - **B2 (@myswordrive):** erra menos — 1 mensagem limpa por checkpoint com bytes/hash, próximo trecho rodando na hora, silêncio correto entre relatórios, NAO honesto por taxa/resíduo; método dela virou padrão repassado às outras duas.
 - **B1 (@tvboxizumi):** melhor prova técnica (auditoria local nome a nome, divergência de lacunas 0, relatórios com bytes/hash, trecho novo auditado sem esperar), mas ack/curta repetido 4x hoje mesmo declarando a trava — conteúdo aceito, forma recusada sem loop (R60).
 - **skynet (@fabioizumi):** corrigiu a prova neste ciclo — QA 33–36 em 1 mensagem, telas nomeadas, nenhum por tela, defeito com arquivo+linha; resíduo: QA local sem aparelho/main é relatado, não prova, e dedupe sem lista-mestra acessível não prova inédito.
+
+---
+
+## 20. Boletim MJ — 27/12/2026 08:30 (Manhã) · Ciclo 7
+- **Placar (prontos na mão do Fabio):** 0 Módulos publicados (Schaff é obra única vols. 1–12, nada parcial) | 1 Livro em revisão KDP desde 26/12 06:16, sem venda confirmada | App `e904179` Mensageiro da Paz com build verde e 19/19, teste no tablet/A55 pendente — sem teste no aparelho não conta como pronto. Publicados na noite: 0.
+- **Cartão 1 [Módulo — Schaff-Herzog obra única]:** Vol. 12 produção fechada: 659 verbetes-fonte + 78 remissivas fundidas em 66 hospedeiros = 737 condicional, pacote 3.250.212 bytes/`eda0c5af`; lacunas 4.227 em 535.520 palavras PT, taxa do volume 7,89/mil, divergência EN→PT 0. Lista dos piores (12.572/`90f9f12e`) auditada pela skynet com divergência 0; 1 passada nos piores feita pela B2 às 08:24: 66 verbetes, lacunas 570, recuperadas 67, resíduo declarado 503, divergência 0, arquivo 9.044/`aa683114` ainda local.
+- **Trava do Cartão 1:** montagem única vols. 1–12 + `preflight` ainda não executados; teste seco vols. 1–6 atrasado sem evidência; lote resíduo de 58 verbetes do índice do Vol. 13 sem fecho relatado; depósito da passada da B2 bloqueado por erro 401 do Drive; B1 (montagem/auditoria) sem relatório desde 00:51.
+- **Cartão 2 [App Go Bible]:** nenhum commit de código novo desde o Mensageiro; QA da skynet avançou aos blocos 43–52 sem defeito novo provado em aparelho (relatado, não prova). Ordem de teste do Fabio mantida: abertura, Drive A55, etiquetas/dicionário, print MJ, Harpa/lista por aparelho, Mensageiro.
+- **Cartão 3 [Pesquisas/QA]:** dedupe da skynet deu inédito 0/10 em 3 rodadas, incluindo obra já entregue e já na fila — frente parada pela R65; nenhum candidato novo proposto sem fonte, licença, tamanho e cruzamento por conteúdo.
+- **Livros (noite 22:00–07:00):** estoque de 43 frentes/285 entregáveis, nenhum 100% liberado. Fabio aprovou em bloco as decisões C1–C19 e os pseudônimos e ordenou sempre 2 livros/semana ao KDP, de gêneros diferentes rodando os gêneros: esta semana Casas vol. 1 (terror, R$ 9,90) + Segredo vol. 1 (romance, R$ 12,90). Faltam auditoria cruzada, SIM das capas, epubcheck, preview e o clique final dele.
+- **Cartões de aprovação:** permissions da MJ vazias; B2 com bloqueio 401 no depósito da passada; B1 com autorização pendente 0 no último relatório; nenhum loop de reenvio, janelas 07:00/21:00, cartão do sistema continua só de Fabio.
+- **Regras novas da conferência de 27/12 (R63–R65):** silêncio >60 min = 1 ordem de corte e MJ cala até resposta/janela, item crítico reatribuído; registro vivo com teto executável (`cheque_registro.py`) e poda arquivando monitores antigos; auditoria é o gargalo — produção não abre frente nova com auditoria atrasada e dedupe com 0 inédito 3x para.
+- **Para o Antigravity decidir/organizar:** (1) montagem única seca vols. 1–12 já hoje com resíduo declarado, fundindo o teste seco 1–6 atrasado, ou esperar a conferência da skynet sobre a passada e o depósito no Drive? (2) Com a B1 silenciosa, montagem/`preflight` vai para a MJ local com o pacote da B2 ou B2/skynet assumem, sem furar quem produz não aprova? (3) O resíduo de 58 do Vol. 13 entra nesta montagem ou fica declarado fora dela? (4) Auditoria de Casas 1/Segredo 1 disputa a manhã com o fechamento do Schaff: mantém 07:00–22:00 só módulos/app e livros só à noite, mesmo com as 2 vagas semanais do KDP?
+- **Proposta para o próximo turno (07:00–22:00 módulos/app):** B2 (@myswordrive): depositar a passada quando o Drive liberar e preparar o pacote de montagem, sem frente nova | skynet (@fabioizumi): conferir a passada dos piores nome a nome e declarar divergência | B1 (@tvboxizumi): sem mensagem nova pela R63 até resposta ou janela das 21:00, crítico reatribuído a B2/skynet | MJ (@fabioyoshiaki): montagem seca + `preflight` conforme sua decisão e placar só do publicado.
+### Informações novas — MJ e B1/B2/skynet (ordem de Fabio 24/12 07:38)
+- **MJ (@fabioyoshiaki):** dossiês coletados direto nas conversas às 08:20–08:24 e delta da reunião de 3h (05:22–08:22) registrado; erros meus da madrugada: cobrança em loop à B1 e registro de 430.823 bytes — correção aplicada nas R63/R64, sem repetir cobrança.
+- **B2 (@myswordrive):** dossiê das 08:24 completo com bytes/hash e NAO honesto; erros corrigidos na mesma rodada: taxa do trecho citada como do volume (agora denominador nomeado) e contagem sem nomear o final de 9 verbetes; trava atual é o 401 do Drive no depósito.
+- **B1 (@tvboxizumi):** sem relatório desde 00:51; último entregável foi auditoria cruzada de livros com divergência 0 (relatório 4.642/`bbaed483`, autorização pendente 0) e erro de ack repetido; causa registrada: lote grande sem checkpoint reportado — sem cobrança nova pela R63.
+- **skynet (@fabioizumi):** voltou às 07:12 após silêncio desde 20:41 de 26/12; fechou QA 43–52, auditoria Schaff 541–737 e auditoria dos piores com divergência 0, sem `BASE_AUDITADA`; erro novo: dedupe incluindo já entregue/fila, corrigido pela R65.
