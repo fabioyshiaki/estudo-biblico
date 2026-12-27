@@ -23,12 +23,14 @@ A edição especial **Glow Pentecostal**, lançada em parceria com a **CPAD (Cas
 | **Conteúdo de Estudo SBB** | Notas e introduções da *Bíblia de Estudo Almeida*, *Bíblia de Estudo NTLH*, artigos/quadros da *Bíblia da Família* e *Dicionário da Bíblia de Almeida*. |
 | **Diferencial Glow Pentecostal (CPAD)** | 1) **Bíblia de Estudo Pentecostal (BEP)**; 2) **Dicionário Teológico**; 3) **Dicionário do Movimento Pentecostal**; 4) **Introdução à Teologia Sistemática**; 5) **Pequena Enciclopédia Bíblica**. |
 
-### Trava Legal Obrigatória (Direitos Autorais)
-- **Recriamos 100% o software:** interface, identidade visual inspirada no conceito de lentes, navegação por zoom, pivô contextual, visualizador 360°, atlas por épocas, linha do tempo zoomável, galeria de mídia e hub pessoal.
-- **NUNCA embutir conteúdo protegido no repositório GitHub nem no APK:** não incluir textos da CPAD/SBB, vídeos da Immersion Digital ou fotos proprietárias dentro do código-fonte.
-- **Solução arquitetural limpa:** o aplicativo nasce como um **motor modular offline-first** que carrega:
-  1. **Módulos locais do próprio Fabio** já presentes no aparelho (MySword `.bbl.mybible`, `.cmt.mybible`, `.dct.mybible` — onde entram suas Bíblias, comentários como a BEP e dicionários teológicos/pentecostais);
-  2. **Pacotes abertos / licença livre** (`GlowPack` local): dados do **OpenBible.info** (locais e rotas), **Theographic** (eventos e pessoas), fotos aéreas **Dalman 1925**, fotos/obras de arte em **Domínio Público / Wikimedia Commons CC-BY**, panoramas 360° abertos ou gerados e vídeos locais `.mp4` (ou YouTube sob demanda quando online).
+### Origem do Conteúdo: Os DVDs Originais Comprados pelo Fabio (Uso Pessoal)
+- **Contexto real:** o Fabio **comprou legalmente os DVDs originais da Bíblia Digital Glow Pentecostal (CPAD)**, mas o executável antigo de Windows (WPF/.NET 3.5) deixou de funcionar nos sistemas atuais por obsolescência do software original.
+- **Objetivo prático:** a **MJ já está analisando os arquivos dos DVDs do Fabio** para extrair e converter **todo o conteúdo original dos próprios DVDs** (traduções, BEP, os 5 livros CPAD, notas SBB, 546 tours 360°, 2.370+ fotos com *smart overlays*, 711 obras de arte, 143 mapas e 3h30 de vídeos HD) para rodar de forma fluida e 100% offline no **Tablet Lenovo Legion Y700** e no **Celular Samsung A55** do Fabio.
+- **Separação técnica obrigatória (Motor no GitHub × Conteúdo Local no Aparelho):**
+  1. **No repositório GitHub / APK:** fica apenas o **aplicativo Android (motor, interface das 6 lentes, player 360°/vídeo/atlas/linha do tempo)** e os **scripts de extração/conversão dos DVDs**. O APK fica leve (algumas dezenas de MB) e **não** carrega os ~18 GB de mídia dos DVDs dentro do Git.
+  2. **No armazenamento interno / cartão SD do Fabio (`GlowPentecostal/`):** fica o **pacote local convertido dos DVDs dele** (`glow_index.db`, `glow_content.db`, `panoramas360/`, `photos/`, `art/`, `maps/`, `videos/`), lido em modo **somente leitura** pelo aplicativo Android.
+  3. **Bônus:** o app também aceita conectar a pasta de módulos MySword (`.bbl`, `.cmt`, `.dct`) que o Fabio já possui no aparelho, caso ele queira traduções ou comentários extras além dos DVDs.
+
 
 ---
 
@@ -215,20 +217,38 @@ Central pessoal de estudo e rotina devocional:
 
 ---
 
-## 5. Camada "Pentecostal" (Como Reproduzir os 5 Livros da CPAD Legalmente)
+## 5. Pipeline de Importação dos DVDs Originais → Pasta `GlowPentecostal/` no Android
 
-Na edição original da CPAD, o selo **Pentecostal** vinha de 5 obras de estudo acopladas ao motor Glow. Para recriar essa mesma riqueza funcional no Android **sem violar direitos autorais**, a MJ deve criar **5 slots dedicados de estudo** (configuráveis em *Meu Glow → Módulos de Estudo*):
+Como a **MJ já está analisando os DVDs originais comprados pelo Fabio**, o segredo para tudo rodar rápido e sem travar no Android é **não tentar ler formatos antigos do Windows WPF diretamente no celular**, mas criar um **conversor local (`scripts/convert_glow_dvds.py`)** que lê os DVDs/pasta copiada do Fabio e gera uma pasta pronta, limpa e padronizada **`GlowPentecostal/`** para copiar para o cartão SD / armazenamento interno do Y700 e do A55.
 
-| Slot no App Glow Android | Obra Original (CPAD) | Como o App Alimenta o Slot |
+### 5.1. O Que Converter de Cada Tipo de Conteúdo dos DVDs
+
+| Conteúdo nos DVDs Originais (Glow Pentecostal) | Formato Provável no DVD Windows (WPF/.NET) | Formato Alvo na Pasta `GlowPentecostal/` (Android) |
 |---|---|---|
-| **Bíblia de Estudo Principal** | *Bíblia de Estudo Pentecostal (BEP)* | Qualquer módulo `.cmt.mybible` local selecionado pelo Fabio (ex.: BEP local no tablet/celular) + comentários abertos. |
-| **Dicionário Teológico** | *Dicionário Teológico* | Módulos `.dct.mybible` teológicos locais (ex.: *Schaff-Herzog*, *Dicionário Teológico* local do Fabio). |
-| **Dicionário Pentecostal** | *Dicionário do Movimento Pentecostal* | Módulo `.dct.mybible` local ou pacote autoral/aberto de história e doutrina pentecostal. |
-| **Teologia Sistemática** | *Introdução à Teologia Sistemática* | Trilhas estruturadas na Lente Tópicos + artigos de módulo `.dct`/`.bok` local. |
-| **Enciclopédia Bíblica** | *Pequena Enciclopédia Bíblica* | Módulo enciclopédico `.dct.mybible` local (ex.: *Easton*, *Smith*, *Schaff-Herzog* ou enciclopédia local do Fabio). |
+| **4 Traduções Bíblicas** (ARA, ARC, NTLH, Tradução Brasileira) | Bancos SQLite / SQL Server CE (`.sdf`) / XML / binários proprietários da Immersion Digital | `glow_content.db` (SQLite com índice **FTS5** para busca instantânea) — ou 4 arquivos `.bbl` padronizados, preservando parágrafos, títulos de perícope e notas de rodapé. |
+| **Conteúdo SBB + 5 Obras CPAD** (*BEP*, *Dicionário Teológico*, *Dicionário do Movimento Pentecostal*, *Introdução à Teologia Sistemática*, *Pequena Enciclopédia Bíblica*, *Bíblia de Estudo Almeida/NTLH*, *Bíblia da Família*, *Dicionário Almeida*) | Tabelas de notas, verbetes e artigos vinculadas por ID ou referência bíblica | Tabelas `study_notes`, `articles` e `dictionary_entries` em `glow_content.db` (separadas por `source_id`: `bep`, `dic_teologico`, `dic_pentecostal`, `teologia_sistematica`, `pequena_enciclopedia`, `sbb_almeida`, `sbb_ntlh`, `sbb_familia`) + links clicáveis de versículos e remissivas internas. |
+| **546 Tours Virtuais 360°** (Tabernáculo, Templo, Terra Santa, Capela Sistina) | Panoramas equiretangulares, cubemaps de 6 faces, tiles DeepZoom/Silverlight/WPF ou cenas 3D + arquivos XML/JSON de coordenadas de hotspots | `panoramas360/<id>.jpg` (equiretangular `2:1` em 4K/2K otimizado) ou cubemap compatível com **`Pannellum`**, + coordenadas normalizadas (`yaw`, `pitch`) na tabela `media_hotspots` de `glow_index.db`. |
+| **2.370+ Fotos em Alta Resolução + Smart Overlays** | Imagens `.jpg`/`.png`/DeepZoom + metadados XML/DB de regiões clicáveis | `photos/<id>.webp` (ou `.jpg` de alta qualidade) + `photos/thumbs/<id>.webp` + hotspots normalizados (`x, y ∈ [0, 1]`) em `media_hotspots`. |
+| **711 Obras de Arte Sacra** | Imagens + ficha (título, artista, época, passagem) | `art/<id>.webp` + `art/thumbs/<id>.webp` + registro em `media_items` (`kind = 'art'`) e `verse_pivots`. |
+| **143 Mapas do Atlas + Camadas Históricas + Rotas** | Tiles de mapa / imagens em alta resolução + polígonos/pontos de cidades e trajetos | `maps/` (tiles MBTiles ou camadas raster/GeoJSON para `Leaflet`) + `atlas_places` e `atlas_routes` em `glow_index.db`. |
+| **3h30 de Vídeos HD** (26 capítulos Vida de Jesus + 140+ clipes) | Geralmente **WMV / VC-1 / ASF / MPEG-2 / AVI** (formatos antigos do Windows Media Player que **não** tocam nativamente no WebView Android) | **Transcodificar localmente via `ffmpeg`** para **`videos/<id>.mp4` (H.264 `yuv420p` + áudio AAC + `-movflags +faststart`)** — roda nativo com aceleração de hardware no Y700 e A55, com avanço instantâneo via `LocalMediaServer` (`HTTP Range 206`). |
+| **Relacionamentos / Pivôs entre Versículos e Recursos** | Tabelas de relacionamento / índices do banco do Glow | Tabela única `verse_pivots (book, chapter, verse_start, verse_end, target_lens, target_id)` em `glow_index.db`, preservando 100% dos vínculos originais de cada parágrafo/versículo. |
 
-- Quando o Fabio conectar sua pasta de módulos do aparelho, o app reconhece automaticamente os `.bbl`, `.cmt` e `.dct` (em modo **somente leitura**, sem nunca modificar os arquivos originais) e os injeta nos painéis de **Estudo**, **Pivô** e **Tópicos**.
-- Na ausência de módulos locais, o app ainda abre bonito e completo usando um **pacote inicial aberto** (textos bíblicos livres + dados OpenBible/Theographic + mídias CC-BY/domínio público).
+### 5.2. Estrutura Pronta da Pasta `GlowPentecostal/` no Cartão SD / Tablet
+```text
+GlowPentecostal/
+├── manifest.json            # Versão do pacote, contagens reais extraídas dos DVDs e checksums
+├── glow_index.db            # Índice cruzado das 6 lentes (Atlas, Tempo, Tópicos, Mídia, Hotspots, Pivôs)
+├── glow_content.db          # 4 traduções + BEP + 4 obras CPAD + estudos SBB + FTS5
+├── panoramas360/            # Tours 360° convertidos + miniaturas
+├── photos/                  # Fotos em alta resolução + thumbs/
+├── art/                     # Obras de arte + thumbs/
+├── maps/                    # Tiles/camadas dos 143 mapas históricos
+└── videos/                  # Vídeos convertidos para MP4 (H.264/AAC faststart)
+```
+- **Modo somente leitura:** o app Android nunca altera nem apaga nada dentro de `GlowPentecostal/`.
+- **Módulos extras do Fabio (opcional):** em *Meu Glow → Módulos*, o Fabio também pode apontar sua pasta de módulos MySword (`.bbl`, `.cmt`, `.dct`) para somar traduções ou comentários extras aos dos DVDs.
+
 
 ---
 
@@ -390,37 +410,36 @@ A MJ **não precisa começar do zero**. Grande parte da infraestrutura pesada j�
 
 ## 8. Roteiro de Execução em 5 Fases (Para MJ + B1 + B2 + skynet)
 
-Para entregar valor rápido e sem quebrar o ritmo da equipe, a construção deve seguir **5 fases fechadas** (cada fase gera APK instalável e testável no Y700 e no A55):
+Para entregar valor rápido usando os **DVDs originais comprados pelo Fabio**, a construção deve seguir **5 fases fechadas** (cada fase gera APK instalável e testável no Y700 e no A55 apontando para a pasta local `GlowPentecostal/`):
 
-1. **Fase 1 — Casca Visual Glow + Lente Bíblia + Pivô Base (MVP 1):**
-   - Design System Glow (`glow-tokens.css`, `glow-shell.css`, `glow-phone.css`), Barra Espectral das 6 lentes, Hub Zoom-Out com abas abertas.
-   - Lente Bíblia com 3 níveis de zoom (Visão Geral AT/NT → Capa do Livro → Capítulo), troca rápida de 4+ traduções MySword locais, painel de Notas de Estudo (BEP/comentários `.cmt`) e selo de Pivô `[◈ N]` funcional.
-   - **Critério de pronto:** APK compilado no GitHub Actions, render validado em **800×1280 (tablet)** e **360×780 (celular)** sem corte nem scroll horizontal.
+1. **Fase 1 — Mapeamento dos DVDs + Conversor Base + Casca Glow + Lente Bíblia (MVP 1):**
+   - MJ conclui o inventário técnico dos arquivos/bancos dos DVDs originais e cria `scripts/convert_glow_dvds.py` (etapa de texto) extraindo as **4 traduções**, **BEP**, as **4 obras CPAD**, os **estudos SBB** e a tabela `verse_pivots` para `glow_content.db` + `glow_index.db`.
+   - Design System Glow (`glow-tokens.css`, `glow-shell.css`, `glow-phone.css`), Barra Espectral das 6 lentes, Hub Zoom-Out com abas abertas e Lente Bíblia (3 níveis de zoom + Notas BEP + selo de Pivô `[◈ N]`).
+   - **Critério de pronto:** APK compilado no GitHub Actions lendo `GlowPentecostal/`, render validado em **800×1280 (tablet)** e **360×780 (celular)** sem corte nem scroll horizontal.
 
-2. **Fase 2 — Lente Atlas + Lente Linha do Tempo:**
-   - Script `scripts/build_glow_index.py` importando OpenBible (1.353 locais + rotas) e Theographic (501 eventos) para `glow_index.db`.
-   - Atlas com seletor de 8 épocas históricas, pinos clicáveis e **rotas animadas** (Patriarcas, Êxodo, Paulo).
-   - Linha do Tempo contínua em Canvas 2D com pinça/zoom, 4 trilhas e cartão multimídia com pivô de volta à Bíblia.
+2. **Fase 2 — Lente Atlas + Lente Linha do Tempo (com os dados dos DVDs):**
+   - Conversor exporta os **143 mapas**, camadas históricas, cidades, rotas e eventos da Linha do Tempo diretamente dos DVDs para `maps/` e `glow_index.db`.
+   - Atlas com seletor de épocas históricas, pinos clicáveis e **rotas animadas**; Linha do Tempo contínua em Canvas 2D com pinça/zoom, 4 trilhas e cartão multimídia com pivô de volta à Bíblia.
 
-3. **Fase 3 — Lente Mídia (Tours 360°, Fotos com Smart Overlays, Arte e Vídeos):**
-   - Integração offline do `Pannellum` para Tours 360° com hotspots clicáveis (ex.: modelo inicial do Tabernáculo e pontos da Terra Santa).
-   - Galeria de Fotos (incluindo as 101 pranchas Dalman 1925 + pacote aberto CC-BY) com zoom e hotspots.
-   - Galeria de Obras de Arte (domínio público) + Player de Vídeo local com suporte a `Range 206`.
+3. **Fase 3 — Lente Mídia (Tours 360°, Fotos com Smart Overlays, Arte e Vídeos dos DVDs):**
+   - Conversor processa os **546 tours 360°** (com hotspots preservados para `Pannellum`), as **2.370+ fotos** (com *Smart Overlays*), as **711 obras de arte** e transcodifica os **vídeos HD** (26 capítulos Vida de Jesus + clipes) para **MP4 H.264/AAC faststart**.
+   - Integração no `media-lens.js` + `LocalMediaServer` Java com `HTTP Range 206` para reprodução instantânea direto do armazenamento/cartão SD.
 
-4. **Fase 4 — Lente Tópicos (Trilha Pentecostal) + Lente Meu Glow:**
-   - Mosaico de Tópicos integrado aos 5 slots de estudo pentecostal (`.cmt` e `.dct` locais do Fabio + trilhas doutrinárias).
-   - Assistente de Planos de Leitura personalizáveis, Meu Diário, central de destaques/notas/favoritos e backup/restauração JSON.
+4. **Fase 4 — Lente Tópicos (SBB + CPAD Pentecostal) + Lente Meu Glow:**
+   - Mosaico de Tópicos populado com os temas dos DVDs + integração total aos 5 livros da CPAD (*BEP*, *Dicionário Teológico*, *Dicionário do Movimento Pentecostal*, *Introdução à Teologia Sistemática*, *Pequena Enciclopédia Bíblica*).
+   - Assistente de Planos de Leitura personalizáveis, Meu Diário, central de destaques/notas/favoritos, suporte opcional a módulos MySword extras e backup/restauração JSON.
 
-5. **Fase 5 — Polimento, Desempenho e Pacote `GlowPack`:**
-   - Curadoria pela **B2** de um `GlowPack` aberto inicial (panoramas 360° CC-BY, obras de arte em domínio público, fichas em pt-BR revisadas, trilhas pentecostais e mapeamento de hotspots).
-   - Auditoria completa pela **skynet** (tablet + celular, modo offline total / modo avião, pivô ida-e-volta em todas as lentes, zero erros de console, zero texto em inglês solto).
+5. **Fase 5 — Polimento, Validação de Integridade e Pacote Final `GlowPentecostal/`:**
+   - Verificação automatizada de que **nenhum link, hotspot, foto, tour 360° ou vídeo dos DVDs ficou quebrado** (`manifest.json` com contagens e checksums).
+   - Auditoria completa pela **skynet** (tablet + celular, modo avião/offline total, pivô ida-e-volta em todas as 6 lentes, busca FTS5 instantânea, zero erros de console).
 
 ### Divisão Sugerida entre as 4 IAs (mantendo segregação "quem produz não aprova")
-- **MJ (`@fabioyoshiaki`):** arquitetura geral, integração do repositório/APK no GitHub Actions, UI das 6 lentes e coordenação das fases.
-- **B1 (`@tvboxizumi`):** camada nativa Java (`SQLite RO`, `LocalMediaServer`), script `build_glow_index.py` e motores gráficos (`atlas-lens.js`, `timeline-lens.js`, `Pannellum` 360°).
-- **B2 (`@myswordrive`):** curadoria do `GlowPack` aberto em pt-BR (trilhas temáticas pentecostais, descrições de épocas/rotas/hotspots, seleção de obras de arte e fotos CC-BY/domínio público com créditos).
-- **skynet (`@fabioizumi`):** QA independente de cada fase (checagem de integridade do `glow_index.db`, testes de pivô ida-e-volta, conferência visual tablet 800×1280 e celular 360×780, validação de licenças abertas).
+- **MJ (`@fabioyoshiaki`):** análise dos DVDs originais, arquitetura geral, script `convert_glow_dvds.py`, integração do repositório/APK no GitHub Actions e UI das 6 lentes.
+- **B1 (`@tvboxizumi`):** camada nativa Java (`SQLite RO`, `LocalMediaServer` com `Range 206`), motores gráficos (`atlas-lens.js`, `timeline-lens.js`, `Pannellum` 360°) e otimização de conversão de panoramas/vídeos (`ffmpeg`).
+- **B2 (`@myswordrive`):** conferência e saneamento dos textos extraídos dos DVDs (codificação UTF-8/acentuação pt-BR, formatação limpa das notas da BEP e dos 4 livros CPAD, conferência de títulos, legendas e links bíblicos).
+- **skynet (`@fabioizumi`):** QA independente de cada fase (checagem de integridade de `glow_index.db` e `glow_content.db`, contagem de ativos convertidos vs. DVDs originais, testes de pivô ida-e-volta e conferência visual tablet `800×1280` + celular `360×780`).
 
 ---
 
-*Documento preparado pelo Antigravity em 27/12/2026 para orientar a recriação fiel, modular e legalizada da Bíblia Digital Glow Pentecostal no Android.*
+*Documento preparado pelo Antigravity em 27/12/2026 para orientar a recriação fiel da Bíblia Digital Glow Pentecostal no Android utilizando os DVDs originais comprados pelo Fabio (uso pessoal offline).*
+
