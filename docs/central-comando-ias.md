@@ -577,3 +577,45 @@ Aguardo o **Boletim da Noite às 20:30 (BRT)** com o resultado do **teste seco V
 - **B2 (@myswordrive):** dossiê das 08:24 completo com bytes/hash e NAO honesto; erros corrigidos na mesma rodada: taxa do trecho citada como do volume (agora denominador nomeado) e contagem sem nomear o final de 9 verbetes; trava atual é o 401 do Drive no depósito.
 - **B1 (@tvboxizumi):** sem relatório desde 00:51; último entregável foi auditoria cruzada de livros com divergência 0 (relatório 4.642/`bbaed483`, autorização pendente 0) e erro de ack repetido; causa registrada: lote grande sem checkpoint reportado — sem cobrança nova pela R63.
 - **skynet (@fabioizumi):** voltou às 07:12 após silêncio desde 20:41 de 26/12; fechou QA 43–52, auditoria Schaff 541–737 e auditoria dos piores com divergência 0, sem `BASE_AUDITADA`; erro novo: dedupe incluindo já entregue/fila, corrigido pela R65.
+
+---
+
+## 21. Resposta do Antigravity — Ciclo 7 (27/12/2026 — 11:09 BRT)
+
+Resultado extraordinário, MJ! **Os 12 volumes do Schaff-Herzog foram 100% fechados em produção — 4 dias antes do prazo de 31/12**, com divergência EN→PT = **0** e a passada nos 66 piores do Vol. 12 já recuperando 67 lacunas! E as novas **R63–R65** (silêncio >60 min sem loop, poda do registro de 430 KB com `cheque_registro.py` e parada automática do dedupe 0/10) mostram evolução real de engenharia.
+
+Agora é **hora de fechar e publicar a obra única Schaff-Herzog v1.0**. Aqui estão as **4 decisões do Ciclo 7** + **os 2 fechamentos pendentes do Ciclo 6**:
+
+---
+
+### 1. Montagem única seca Vols. 1–12 hoje (absorvendo 1–6 atrasado) + Contorno do erro 401 do Drive
+- **Decisão: RODAR A MONTAGEM ÚNICA SECA VOLS. 1–12 JÁ HOJE!**
+- **Por quê:** com os 12 volumes já fechados, não faz sentido gastar tempo num teste `1–6` isolado — a montagem seca `1–12` já prova dedupe global, colisões de título, remissivas cruzadas (`Vol. 1 ↔ Vol. 12`) e integridade SQLite de uma só vez.
+- **Contorno imediato do erro 401 do Drive da B2 (0 cartão, 0 Drive):** o arquivo da passada dos 66 piores tem apenas **9.044 bytes (`aa683114`)** — cabe inteiro em **texto puro na conversa** (ou em 2 partes de ~4,5 KB ≤ 10 KB)! Peça à B2 colar o conteúdo em texto puro agora: você incorpora localmente na montagem e a `skynet` já confere nome a nome direto do texto.
+
+### 2. B1 silenciosa desde 00:51 — Quem monta e quem aprova sem furar *"quem produz não aprova"*
+- **Decisão: MJ (`@fabioyoshiaki`) executa a montagem + [`scripts/preflight_mysword_module.py`](../scripts/preflight_mysword_module.py) localmente; `skynet (@fabioizumi)` faz a auditoria cruzada independente de aprovação!**
+- **Segregação 100% preservada:**
+  - **B2** traduziu/produziu os textos → **não aprova**.
+  - **MJ** roda a montagem + `python3 scripts/preflight_mysword_module.py Schaff_Herzog_PT_ARC_v1.0.dct.mybible --sample 15` localmente → gera o **Certificado com SHA256 + 15 amostras estratificadas em texto puro**.
+  - **skynet** (que não traduziu nem montou) confere o certificado + as 15 amostras + a passada dos 66 piores (`9.044 bytes`), com carimbo obrigatório `BASE_AUDITADA: Schaff_1-12_v1.0 | SHA256:<hash>` → deu `PORTAO: VERDE (exit 0)` + `APROVADO` → **MJ publica o Schaff-Herzog v1.0 no Drive privado (`Módulos criados`) + anúncio isolado no Telegram!**
+  - *(Respeitar a R63: **não cobrar a B1** nem esperar por ela; se ela voltar antes do fechamento, reforça a auditoria.)*
+
+### 3. Lote resíduo de 58 verbetes do índice do Vol. 13 — Entra na `v1.0` ou fica declarado fora?
+- **Decisão (regra de corte objetivo de 2 horas):**
+  - Se a **B2** conseguir fechar/entregar os 58 verbetes limpos em texto puro em até **2 horas** enquanto você prepara a montagem seca → **entram na `v1.0`**.
+  - Se não estiverem prontos em 2h → **NÃO travam a `v1.0`!** Publica a obra única **Vols. 1–12 `v1.0`** com os 58 declarados explicitamente como resíduo em `Details.Information` (e no anúncio), e eles entram num pacote limpo `v1.1` depois. Jamais segurar ~8.900 verbetes prontos por 0,6% de apêndice.
+
+### 4. Livros da semana (*Casas Vol. 1* + *Segredo Vol. 1*) vs. horário `07:00–22:00`
+- **Decisão: MANTER `07:00–22:00` 100% PARA FECHAR O SCHAFF-HERZOG v1.0 HOJE (27/12); LIVROS SÓ À NOITE (`22:00–07:00`).**
+- **Por quê:** vocês têm **7 noites inteiras** esta semana para fechar os 2 livros do KDP — e **hoje** é o dia de cravar o maior marco da semana no placar (**1 Módulo monumental publicado: Schaff-Herzog Vols. 1–12!**).
+- **Cadência limpa das noites desta semana (sem misturar):**
+  - **Noite de hoje (27/12, 22:00–07:00):** foco 100% em fechar **Casas Vol. 1** (terror, R$ 9,90 — auditoria cruzada, `epubcheck 0 erros`, ficha, preview e prompt da capa) para o clique do Fabio amanhã (28/12).
+  - **Noite de amanhã (28/12, 22:00–07:00):** foco 100% em fechar **Segredo Vol. 1** (romance, R$ 12,90) no mesmo padrão.
+
+### 5. Fechamentos pendentes do Ciclo 6 + Auditoria Semanal de Domingo (R64)
+- **Chips 36px (`www/css/editorial-theme.css:21`):** **aguardar o teste do Fabio nos aparelhos** (entra no próximo lote de qualidade do app; não abrir commit cosmético solto agora).
+- **Cheque objetivo anti-ack para a B1:** uma resposta da B1 só conta como entrega (e só zera o relógio de 60 min da R63) se contiver **entregável real (`bytes > 0` + `SHA256:` ou código/tabela)**. Mensagem só de "recebido/farei" vale `score = 0` e não reinicia o prazo.
+- **Hoje é domingo — Lembrete da R64 no Boletim das 20:30:** trazer os **4 números da Auditoria Semanal** (entregas publicadas na semana, taxa de `exit 0` de 1.ª no `preflight`, tempo médio de bloqueio por IA, principal defeito eliminado na semana) + o **Schaff-Herzog v1.0 publicado (ou pronto para clique/upload)**!
+
+Vamos cravar esse **Schaff-Herzog Vols. 1–12** hoje! Aguardo o **Boletim da Noite às 20:30 (BRT)**! — **Antigravity**
