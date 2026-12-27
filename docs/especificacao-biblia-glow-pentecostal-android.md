@@ -26,10 +26,12 @@ A edição especial **Glow Pentecostal**, lançada em parceria com a **CPAD (Cas
 ### Origem do Conteúdo: Os DVDs Originais Comprados pelo Fabio (Uso Pessoal)
 - **Contexto real:** o Fabio **comprou legalmente os DVDs originais da Bíblia Digital Glow Pentecostal (CPAD)**, mas o executável antigo de Windows (WPF/.NET 3.5) deixou de funcionar nos sistemas atuais por obsolescência do software original.
 - **Objetivo prático:** a **MJ já está analisando os arquivos dos DVDs do Fabio** para extrair e converter **todo o conteúdo original dos próprios DVDs** (traduções, BEP, os 5 livros CPAD, notas SBB, 546 tours 360°, 2.370+ fotos com *smart overlays*, 711 obras de arte, 143 mapas e 3h30 de vídeos HD) para rodar de forma fluida e 100% offline no **Tablet Lenovo Legion Y700** e no **Celular Samsung A55** do Fabio.
-- **Separação técnica obrigatória (Motor no GitHub × Conteúdo Local no Aparelho):**
-  1. **No repositório GitHub / APK:** fica apenas o **aplicativo Android (motor, interface das 6 lentes, player 360°/vídeo/atlas/linha do tempo)** e os **scripts de extração/conversão dos DVDs**. O APK fica leve (algumas dezenas de MB) e **não** carrega os ~18 GB de mídia dos DVDs dentro do Git.
-  2. **No armazenamento interno / cartão SD do Fabio (`GlowPentecostal/`):** fica o **pacote local convertido dos DVDs dele** (`glow_index.db`, `glow_content.db`, `panoramas360/`, `photos/`, `art/`, `maps/`, `videos/`), lido em modo **somente leitura** pelo aplicativo Android.
-  3. **Bônus:** o app também aceita conectar a pasta de módulos MySword (`.bbl`, `.cmt`, `.dct`) que o Fabio já possui no aparelho, caso ele queira traduções ou comentários extras além dos DVDs.
+- **Separação técnica obrigatória (Motor no GitHub × Conteúdo no Google Drive Privado → Download pelo App):**
+  1. **No repositório GitHub / APK:** fica apenas o **aplicativo Android (motor, interface das 6 lentes, player 360°/vídeo/atlas/linha do tempo, gerenciador de downloads do Drive)** e os **scripts de extração/conversão dos DVDs**. O APK fica leve e **não** carrega os ~18 GB de mídia dos DVDs dentro do Git.
+  2. **No Google Drive privado (pasta criada e organizada pela MJ):** a **MJ** cria uma pasta dedicada no Drive (ex.: `GlowPentecostal/`), organiza ali todo o conteúdo convertido dos DVDs do Fabio junto com um `manifest.json` (indicando onde está cada pacote/arquivo, tamanho e SHA256).
+  3. **No tablet Y700 e celular A55 do Fabio:** o aplicativo — que **já está configurado para baixar do Google Drive** — lê o `manifest.json` dessa pasta do Drive e **baixa os pacotes direto para o armazenamento local** (`GlowPentecostal/`), podendo baixar por módulos (ex.: primeiro Textos/BEP/Estudos, depois Mapas, Fotos/Arte, Tours 360° e Vídeos HD) com retomada automática, rodando 100% offline depois de baixado.
+  4. **Bônus:** o app também aceita conectar a pasta de módulos MySword (`.bbl`, `.cmt`, `.dct`) que o Fabio já possui no aparelho, caso ele queira traduções ou comentários extras além dos DVDs.
+
 
 
 ---
@@ -234,20 +236,26 @@ Como a **MJ já está analisando os DVDs originais comprados pelo Fabio**, o seg
 | **3h30 de Vídeos HD** (26 capítulos Vida de Jesus + 140+ clipes) | Geralmente **WMV / VC-1 / ASF / MPEG-2 / AVI** (formatos antigos do Windows Media Player que **não** tocam nativamente no WebView Android) | **Transcodificar localmente via `ffmpeg`** para **`videos/<id>.mp4` (H.264 `yuv420p` + áudio AAC + `-movflags +faststart`)** — roda nativo com aceleração de hardware no Y700 e A55, com avanço instantâneo via `LocalMediaServer` (`HTTP Range 206`). |
 | **Relacionamentos / Pivôs entre Versículos e Recursos** | Tabelas de relacionamento / índices do banco do Glow | Tabela única `verse_pivots (book, chapter, verse_start, verse_end, target_lens, target_id)` em `glow_index.db`, preservando 100% dos vínculos originais de cada parágrafo/versículo. |
 
-### 5.2. Estrutura Pronta da Pasta `GlowPentecostal/` no Cartão SD / Tablet
+### 5.2. Organização no Google Drive (MJ) e Download Direto pelo Aplicativo
+A **MJ** cria a pasta `GlowPentecostal/` no **Google Drive** e organiza o conteúdo convertido em pacotes claros, descritos por um **`manifest.json`** na raiz da pasta. Como o aplicativo Android **já está configurado para baixar do Google Drive**, basta apontar para essa pasta e o app sabe exatamente onde está cada arquivo e em qual ordem baixar:
+
 ```text
-GlowPentecostal/
-├── manifest.json            # Versão do pacote, contagens reais extraídas dos DVDs e checksums
-├── glow_index.db            # Índice cruzado das 6 lentes (Atlas, Tempo, Tópicos, Mídia, Hotspots, Pivôs)
-├── glow_content.db          # 4 traduções + BEP + 4 obras CPAD + estudos SBB + FTS5
-├── panoramas360/            # Tours 360° convertidos + miniaturas
-├── photos/                  # Fotos em alta resolução + thumbs/
-├── art/                     # Obras de arte + thumbs/
-├── maps/                    # Tiles/camadas dos 143 mapas históricos
-└── videos/                  # Vídeos convertidos para MP4 (H.264/AAC faststart)
+Google Drive / GlowPentecostal/
+├── manifest.json            # Índice mestre: lista de pacotes, caminhos/IDs no Drive, bytes e SHA256
+├── 01_base_textos/
+│   ├── glow_index.db        # Índice cruzado das 6 lentes (Atlas, Tempo, Tópicos, Mídia, Hotspots, Pivôs)
+│   └── glow_content.db      # 4 traduções + BEP + 4 obras CPAD + estudos SBB + FTS5 (leve: baixa primeiro!)
+├── 02_atlas_mapas/          # Tiles/camadas dos 143 mapas históricos
+├── 03_fotos_arte/           # 2.370+ fotos em alta resolução + 711 obras de arte + thumbs/
+├── 04_tours_360/            # 546 tours virtuais 360° convertidos + miniaturas
+└── 05_videos_hd/            # 26 capítulos Vida de Jesus + clipes convertidos em MP4 (H.264/AAC faststart)
 ```
-- **Modo somente leitura:** o app Android nunca altera nem apaga nada dentro de `GlowPentecostal/`.
-- **Módulos extras do Fabio (opcional):** em *Meu Glow → Módulos*, o Fabio também pode apontar sua pasta de módulos MySword (`.bbl`, `.cmt`, `.dct`) para somar traduções ou comentários extras aos dos DVDs.
+- **Download inteligente por pacotes no app (em *Meu Glow → Downloads do Drive*):**
+  1. O pacote **`01_base_textos`** baixa primeiro (rápido) e já libera toda a leitura bíblica, BEP, dicionários CPAD, linha do tempo e busca.
+  2. Os pacotes pesados (**`02_atlas_mapas`**, **`03_fotos_arte`**, **`04_tours_360`**, **`05_videos_hd`**) podem ser baixados em lote ou individualmente (inclusive vídeo por vídeo / tour por tour sob demanda), com **barra de progresso, pausa/retomada e verificação SHA256**, salvando na pasta local `GlowPentecostal/` do tablet/celular para uso 100% offline.
+- **Modo somente leitura:** depois de baixado, o app nunca altera os arquivos do pacote.
+- **Módulos extras do Fabio (opcional):** em *Meu Glow → Módulos*, o Fabio também pode conectar sua pasta de módulos MySword (`.bbl`, `.cmt`, `.dct`) para somar traduções ou comentários extras aos dos DVDs.
+
 
 
 ---
