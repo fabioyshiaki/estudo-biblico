@@ -427,6 +427,24 @@ function openPrintSheet() {
     + 'box-sizing:border-box;font-family:inherit';
   overlay.appendChild(sheet);
 
+  // Teclado não pode ficar por cima do campo de digitar (print
+  // do Fabio 27/12): a caixinha acompanha a área visível real
+  // (visualViewport) e encolhe acima do teclado, com rolagem
+  // interna; ao focar o campo, ele rola para dentro da vista.
+  function fitAboveKeyboard() {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    overlay.style.top = `${vv.offsetTop}px`;
+    overlay.style.height = `${vv.height}px`;
+    overlay.style.bottom = 'auto';
+    sheet.style.maxHeight = `${Math.max(240, vv.height - 12)}px`;
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', fitAboveKeyboard);
+    window.visualViewport.addEventListener('scroll', fitAboveKeyboard);
+    fitAboveKeyboard();
+  }
+
   const title = document.createElement('div');
   title.style.cssText = 'font-size:19px;font-weight:700;margin-bottom:6px';
   sheet.appendChild(title);
@@ -450,6 +468,12 @@ function openPrintSheet() {
   textarea.style.cssText = 'width:100%;box-sizing:border-box;font-size:16px;'
     + 'padding:12px;border-radius:12px;border:1px solid var(--border,#c8d2dc);'
     + 'background:var(--surface,#fff);color:inherit;resize:vertical;margin-bottom:12px';
+  textarea.addEventListener('focus', () => {
+    fitAboveKeyboard();
+    window.setTimeout(() => {
+      try { textarea.scrollIntoView({ block: 'center' }); } catch (err) { /* rolagem manual */ }
+    }, 250);
+  });
   textarea.addEventListener('input', () => {
     draft.texto = textarea.value;
     saveDraft(draft);
@@ -731,6 +755,10 @@ function openPrintSheet() {
   });
 
   function closeSheet() {
+    if (window.visualViewport) {
+      window.visualViewport.removeEventListener('resize', fitAboveKeyboard);
+      window.visualViewport.removeEventListener('scroll', fitAboveKeyboard);
+    }
     window.removeEventListener('gobible:mj-print', latePrintHandler);
     stopStream();
     overlay.remove();

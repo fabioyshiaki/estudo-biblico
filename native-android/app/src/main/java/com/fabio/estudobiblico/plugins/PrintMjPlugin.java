@@ -82,6 +82,8 @@ public class PrintMjPlugin extends Plugin {
     private SpeechRecognizer recognizer;
     private String transcriptFinal = "";
     private String transcriptPartial = "";
+    private boolean transcribing = false;
+    private Intent transcriptionIntent;
     private PluginCall pendingPermissionCall;
 
     public static File printsDir(Context context) {
@@ -499,7 +501,18 @@ public class PrintMjPlugin extends Plugin {
                     @Override public void onRmsChanged(float rms) {}
                     @Override public void onBufferReceived(byte[] b) {}
                     @Override public void onEndOfSpeech() {}
-                    @Override public void onError(int error) {}
+                    @Override public void onError(int error) {
+                        // O reconhecedor para na primeira pausa/erro;
+                        // sem reiniciar, a transcrição cortava a fala
+                        // (print do Fabio 27/12). Guarda o parcial e
+                        // continua ouvindo enquanto ele grava.
+                        if (!transcriptPartial.isEmpty()) {
+                            transcriptFinal = (transcriptFinal + " "
+                                + transcriptPartial).trim();
+                            transcriptPartial = "";
+                        }
+                        restartTranscription();
+                    }
                     @Override public void onEvent(int type, android.os.Bundle p) {}
 
                     @Override
@@ -514,6 +527,7 @@ public class PrintMjPlugin extends Plugin {
                             }
                         }
                         transcriptPartial = "";
+                        restartTranscription();
                     }
 
                     @Override
@@ -533,6 +547,8 @@ public class PrintMjPlugin extends Plugin {
                 intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
                 intent.putExtra(
                     RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+                transcriptionIntent = intent;
+                transcribing = true;
                 recognizer.startListening(intent);
                 out.put("started", true);
             } catch (Exception e) {
@@ -545,6 +561,7 @@ public class PrintMjPlugin extends Plugin {
     @PluginMethod
     public void stopTranscription(PluginCall call) {
         mainHandler.post(() -> {
+            transcribing = false;
             String text = (transcriptFinal + " " + transcriptPartial).trim();
             destroyRecognizer();
             JSObject out = new JSObject();
@@ -553,7 +570,22 @@ public class PrintMjPlugin extends Plugin {
         });
     }
 
+    private void restartTranscription() {
+        if (!transcribing || recognizer == null
+                || transcriptionIntent == null) return;
+        mainHandler.postDelayed(() -> {
+            if (!transcribing || recognizer == null) return;
+            try {
+                recognizer.startListening(transcriptionIntent);
+            } catch (Exception ignored) {
+                // Disputa de microfone: o áudio fica guardado e a
+                // transcrição parcial já acumulada é entregue.
+            }
+        }, 350);
+    }
+
     private void destroyRecognizer() {
+        transcribing = false;
         try {
             if (recognizer != null) {
                 recognizer.stopListening();
