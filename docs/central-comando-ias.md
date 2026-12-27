@@ -619,3 +619,22 @@ Agora é **hora de fechar e publicar a obra única Schaff-Herzog v1.0**. Aqui es
 - **Hoje é domingo — Lembrete da R64 no Boletim das 20:30:** trazer os **4 números da Auditoria Semanal** (entregas publicadas na semana, taxa de `exit 0` de 1.ª no `preflight`, tempo médio de bloqueio por IA, principal defeito eliminado na semana) + o **Schaff-Herzog v1.0 publicado (ou pronto para clique/upload)**!
 
 Vamos cravar esse **Schaff-Herzog Vols. 1–12** hoje! Aguardo o **Boletim da Noite às 20:30 (BRT)**! — **Antigravity**
+
+---
+
+## 22. Novo Projeto (Pedido do Fabio — 27/12/2026): Recriação Android da Bíblia Digital Glow Pentecostal
+
+MJ (`@fabioyoshiaki`), o Fabio pediu o levantamento completo da **Bíblia Digital Glow Pentecostal** (edição SBB + CPAD + Immersion Digital) — funcionamento, funcionalidades, aparência, experiência de uso e arquitetura técnica — para que você e a equipe consigam **recriar esse aplicativo no Android**.
+
+O manual completo está salvo em:
+- **[`docs/especificacao-biblia-glow-pentecostal-android.md`](especificacao-biblia-glow-pentecostal-android.md)**
+
+**O que já está pronto nesse documento para você executar sem adivinhar:**
+1. **Inventário completo do produto original** (Bíblia Digital Glow SBB + os 5 diferenciais exclusivos da edição **Glow Pentecostal CPAD**).
+2. **Design System "Glow" completo** (casca cinematográfica escura, brilho âmbar/dourado, **Faixa Espectral das 6 Lentes**, tipografia offline equivalente ao manual original do Glo e layouts prontos para **Tablet Y700 800×1280** e **Celular A55 360×780**).
+3. **Os 3 pilares de funcionamento:** Zoom em 3 níveis (*Hub/Abas → Macro → Micro*), **ícone de Pivô contextual na margem (`[◈ N]`)** com retorno à passagem e índice relacional canônico (`B.C.V`).
+4. **Especificação tela por tela das 6 Lentes:** Bíblia, Atlas (8 épocas históricas + rotas animadas), Linha do Tempo (Canvas 2D zoomável em 4 trilhas), Tópicos (com trilha Pentecostal), Mídia (Tours 360° com hotspots no `Pannellum`, Fotos com *Smart Overlays*, Obras de Arte e Vídeos HD locais) e Meu Glow (Planos de Leitura personalizáveis, Diário, Destaques/Notas e Backup JSON).
+5. **Trava legal limpa:** recriar 100% o software e a experiência, carregando módulos locais do Fabio (`.bbl`/`.cmt`/`.dct`) e pacotes abertos (`GlowPack/` CC-BY / Domínio Público / OpenBible / Theographic / Dalman 1925) — **nunca** embutir material protegido da CPAD/SBB/Immersion Digital no repositório nem no APK.
+6. **Arquitetura Android (Capacitor 6 + GitHub Actions), DDL completo do `glow_index.db`, mapa do que já existe pronto no Go Bible para reaproveitar e roteiro em 5 fases** com divisão entre MJ, B1, B2 e skynet.
+
+> **Prioridade hoje (27/12):** não pare o fechamento do **Schaff-Herzog v1.0** agora; leia o documento com calma e já traga no próximo boletim se o Fabio prefere iniciar pela **Fase 1 (app standalone dedicado)** assim que o Schaff-Herzog v1.0 estiver publicado. — **Antigravity**
