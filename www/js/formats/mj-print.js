@@ -212,17 +212,56 @@ function buildDocument(item) {
   return lines.filter((line) => line !== '').join('\n') + '\n';
 }
 
+/**
+ * Estado da fila para a tela de Fontes (Fabio, 27/12/2026: os
+ * prints não chegavam e nada dizia por quê). Aguardando nunca é
+ * silêncio: contagem, motivo da última tentativa em pt-BR e se
+ * falta reconectar/autorizar o envio do Drive.
+ */
+export function mjPrintQueueStatus() {
+  const queue = loadQueue();
+  const prints = queue.reduce((sum, item) => sum + itemPrints(item).length, 0);
+  const failed = queue.find((item) => item && item.ultimoErro) || null;
+  return {
+    pending: queue.length,
+    prints,
+    lastError: failed ? String(failed.ultimoErro) : '',
+    needsReconnect: queue.some((item) => item && item.precisaReconectar),
+    lastAttemptAt: failed && failed.ultimaTentativaEm
+      ? String(failed.ultimaTentativaEm) : ''
+  };
+}
+
+function markPrintFailure(item, message, needsReconnect) {
+  item.ultimoErro = redactSecrets(String(message || '')).trim().slice(0, 500)
+    || 'O envio ao Drive não concluiu; o print continua guardado neste aparelho.';
+  item.precisaReconectar = Boolean(needsReconnect);
+  item.ultimaTentativaEm = new Date().toISOString();
+  item.tentativas = (Number(item.tentativas) || 0) + 1;
+  return item.ultimoErro;
+}
+
 /** Sobe a fila de prints guardados; silêncio se nada pendente. */
 export async function flushMjPrintQueue() {
-  if (flushing) return { sent: 0, pending: loadQueue().length };
+  if (flushing) {
+    const status = mjPrintQueueStatus();
+    return { sent: 0, pending: status.pending, lastError: status.lastError,
+      needsReconnect: status.needsReconnect };
+  }
   const drive = plugins().GoogleDriveBackup;
   const queue = loadQueue();
-  if (!queue.length) return { sent: 0, pending: 0 };
+  if (!queue.length) return { sent: 0, pending: 0, lastError: '', needsReconnect: false };
   if (!drive || typeof drive.uploadMjPrint !== 'function') {
-    return { sent: 0, pending: queue.length };
+    const message = 'O envio de prints ao Drive só funciona no aplicativo '
+      + 'Android atualizado; os prints continuam guardados neste aparelho.';
+    queue.forEach((item) => markPrintFailure(item, message, false));
+    saveQueue(queue);
+    return { sent: 0, pending: queue.length, lastError: message, needsReconnect: false };
   }
   flushing = true;
   let sent = 0;
+  let lastError = '';
+  let needsReconnect = false;
   const remaining = [];
   try {
     for (const item of queue) {
@@ -244,9 +283,26 @@ export async function flushMjPrintQueue() {
             try { await print.discardFiles({ paths }); } catch (err) { /* fila interna limpa depois */ }
           }
         } else {
+          // Motivo real do nativo (ex.: falta autorizar o envio)
+          // fica guardado na fila e aparece em Fontes — nunca
+          // descartar em silêncio (Fabio, 27/12/2026).
+          const message = res && res.message
+            ? String(res.message)
+            : res && res.folderMissing
+              ? 'Não achei a pasta Módulos criados no seu Drive; '
+                + 'o print continua guardado e sobe sozinho quando ela existir.'
+              : 'O envio ao Drive não concluiu; o print continua '
+                + 'guardado neste aparelho e sobe sozinho depois.';
+          lastError = markPrintFailure(item, message,
+            Boolean(res && res.needsReconnect));
+          needsReconnect = needsReconnect || Boolean(res && res.needsReconnect);
           remaining.push(item);
         }
       } catch (err) {
+        const raw = String((err && err.message) || err || '');
+        lastError = markPrintFailure(item,
+          raw || 'Falha ao enviar o print ao Drive; ele continua guardado '
+            + 'neste aparelho e sobe sozinho depois.', false);
         remaining.push(item);
       }
     }
@@ -254,10 +310,10 @@ export async function flushMjPrintQueue() {
     saveQueue(remaining);
     flushing = false;
   }
-  return { sent, pending: remaining.length };
+  return { sent, pending: remaining.length, lastError, needsReconnect };
 }
 
-function toast(message) {
+function toast(message, durationMs) {
   try {
     const el = document.createElement('div');
     el.textContent = message;
@@ -267,7 +323,7 @@ function toast(message) {
       + 'padding:12px 18px;border-radius:999px;font-size:15px;max-width:92vw;'
       + 'text-align:center;box-shadow:0 6px 24px rgba(0,0,0,.3)';
     document.body.appendChild(el);
-    window.setTimeout(() => el.remove(), 4200);
+    window.setTimeout(() => el.remove(), durationMs || 4200);
   } catch (err) { /* aviso visual é só cortesia */ }
 }
 
@@ -462,7 +518,14 @@ function openPrintSheet() {
     title.textContent = total > 1
       ? `Enviar prints para a MJ (${total} prints)`
       : 'Enviar print para a MJ';
-    contextLine.textContent = `Aparelho: ${device} · `
+    const queueStatus = mjPrintQueueStatus();
+    contextLine.textContent = (queueStatus.pending
+      ? `Aguardando envio ao Drive: ${queueStatus.prints} print(s) `
+        + `em ${queueStatus.pending} remessa(s).`
+        + (queueStatus.lastError ? ` Motivo: ${queueStatus.lastError}` : '')
+        + ' Estado e caminho em Configurações → Fontes → Caixa da MJ. '
+      : '')
+      + `Aparelho: ${device} · `
       + (total > 1
         ? `${total} prints anexados, na ordem em que foram tirados. `
         : '')
@@ -722,11 +785,17 @@ function openPrintSheet() {
     setDraft(null);
     closeSheet();
     const result = await flushMjPrintQueue();
-    toast(result.sent > 0
-      ? (prints.length > 1
+    if (result.sent > 0) {
+      toast(prints.length > 1
         ? `${prints.length} prints enviados para a MJ pelo Drive.`
-        : 'Print enviado para a MJ pelo Drive.')
-      : 'Prints guardados: sobem sozinhos para a MJ quando houver rede e autorização do Drive.');
+        : 'Print enviado para a MJ pelo Drive.');
+    } else {
+      // Não enviado nunca é silêncio nem promessa vaga: motivo
+      // real, onde ver o estado e o caminho que existe.
+      toast((result.lastError
+        || 'Print guardado neste aparelho, aguardando envio ao Drive.')
+        + ' Estado em Configurações → Fontes → Caixa da MJ.', 9000);
+    }
   });
 
   document.body.appendChild(overlay);

@@ -30,6 +30,10 @@ import {
   syncMjDriveBox,
   setUsageLearningEnabled
 } from '../formats/mj-drive-box.js';
+import {
+  mjPrintQueueStatus,
+  flushMjPrintQueue
+} from '../formats/mj-print.js';
 
 // Mesmo sinal da aba Dados & Offline: autorização expirada/revogada
 // sobrevive ao fechar o aplicativo e manda na tela.
@@ -190,6 +194,7 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
     const autoDownload = isAutoDownloadEnabled();
     const inventory = moduleInventoryStatus();
     const mj = mjBoxStatus();
+    const printQueue = mjPrintQueueStatus();
     const inventoryLine = inventory.sentAt
       ? `Lista dos módulos instalados neste ${inventory.deviceLabel}: <strong>${escapeHtml(inventory.path)}</strong> (${inventory.total} módulo(s), enviada em ${escapeHtml(formatDateBr(inventory.sentAt))}${inventory.pending ? '; há mudança aguardando envio, sobe sozinha na próxima verificação' : ''}). Sem mudança, não reenvia.`
       : `A lista dos módulos instalados neste ${inventory.deviceLabel} fica em <strong>${escapeHtml(inventory.path)}</strong> no Drive e sobe sozinha na primeira verificação com o envio autorizado; depois só quando um módulo entrar, sair ou atualizar.`;
@@ -276,6 +281,17 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
         Drive é executado e nenhuma IA é gasta dentro do aplicativo por isto.
         ${mj.pending.length ? `Aguardando envio: ${escapeHtml(mj.pending.join(', '))} — sobe sozinho na próxima verificação.` : ''}
       </p>
+      ${printQueue.pending ? `
+      <div class="browser-path" style="margin:0 0 9px;border-color:#b45309;color:#b45309;font-weight:600;">
+        <div>Prints para a MJ aguardando envio ao Drive: ${printQueue.prints} print(s) em ${printQueue.pending} remessa(s), guardados neste aparelho — ainda não chegaram à MJ.</div>
+        ${printQueue.lastError ? `<div style="margin-top:4px;">Motivo: ${escapeHtml(printQueue.lastError)}</div>` : ''}
+        ${printQueue.needsReconnect && !canWrite ? `<div style="margin-top:4px;">Toque no botão Reconectar e autorizar leitura e envio do Drive, acima nesta mesma tela, e autorize uma vez; os prints sobem sozinhos depois.</div>` : ''}
+        <div class="browser-actions" style="margin:8px 0 0;">
+          <button type="button" class="primary-btn" id="cfg-mj-prints-send" ${busy ? 'disabled' : ''}>
+            Enviar prints aguardando agora
+          </button>
+        </div>
+      </div>` : ''}
       <div style="margin:0 0 8px;">
         <label for="cfg-mj-request" style="display:block;font-size:13px;margin:0 0 4px;">Pedir ajuda ou melhoria à MJ, de dentro do aplicativo</label>
         <textarea id="cfg-mj-request" rows="3" style="width:100%;box-sizing:border-box;" placeholder="Escreva o pedido ou a pergunta para a MJ"></textarea>
@@ -344,6 +360,18 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
           uploadPendingCount: 0
         };
         eventBus.emit(EVENTS.TOAST, result.message);
+        if (ok) {
+          // Autorizou o envio: o que aguardava (prints para a MJ e
+          // caixa) sobe sozinho, sem esperar a próxima abertura.
+          try {
+            const flushed = await flushMjPrintQueue();
+            if (flushed.sent > 0) {
+              eventBus.emit(EVENTS.TOAST,
+                'Prints aguardando foram enviados para a MJ pelo Drive.');
+            }
+          } catch (err) { /* estado continua visível em Fontes */ }
+          try { await syncMjDriveBox(); } catch (err) { /* idem */ }
+        }
       } catch (err) {
         connectError = userErrorMessage(err, 'Falha ao conectar com o Google Drive.');
         eventBus.emit(EVENTS.TOAST, connectError);
@@ -380,6 +408,24 @@ export function createDriveModulesSection({ modal, isModalOpen, isTabActive, rer
       eventBus.emit(EVENTS.TOAST, 'Pedido guardado. Enviando para a caixa da MJ no Drive...');
       try { await syncMjDriveBox(); } catch (err) { /* fica aguardando envio */ }
       if (isModalOpen() && isTabActive('sources')) rerender();
+    });
+
+    modal.body.querySelector('#cfg-mj-prints-send')?.addEventListener('click', async () => {
+      if (busy) return;
+      busy = true;
+      busyLabel = 'Enviando prints aguardando para a MJ pelo Drive...';
+      rerender();
+      try {
+        const flushed = await flushMjPrintQueue();
+        eventBus.emit(EVENTS.TOAST, flushed.sent > 0
+          ? 'Prints enviados para a MJ pelo Drive.'
+          : (flushed.lastError
+            || 'Os prints continuam guardados neste aparelho, aguardando envio.'));
+      } finally {
+        busy = false;
+        busyLabel = '';
+        if (isModalOpen() && isTabActive('sources')) rerender();
+      }
     });
 
     modal.body.querySelector('#cfg-drive-modules-check')?.addEventListener('click', async () => {
