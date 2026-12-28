@@ -357,3 +357,31 @@ html.gb-phone body .dct-terms-item {
 html.gb-phone body .dct-terms-item-badge {
   font-size: 12px !important;
 }
+
+/* Comentários no celular (vistoria 26/12, B1 propôs, skynet avaliou,
+   B2 auditou): chips e mini-botões com alvo de dedo de 44px, mesma
+   pílula e mesmo layout. Só celular; tablet intacto. */
+html.gb-phone body .cmt-mini-btn,
+html.gb-phone body .cmt-section-chip {
+  min-height: 44px !important;
+}
+
+/* Dicionários no celular (vistoria 27/12, skynet propôs, B2 avaliou,
+   B1 auditou): controles/chips restantes com alvo de dedo de 44px,
+   mesmo layout. O alternador cresce junto com o contêiner para não
+   estourar a pílula. Só celular; tablet intacto. */
+html.gb-phone body .dct-seg-btn,
+html.gb-phone body .dct-opt-chip,
+html.gb-phone body .lookup-fab-btn {
+  min-height: 44px !important;
+}
+html.gb-phone body .lookup-fab-btn {
+  height: 44px !important;
+}
+html.gb-phone body .mode-switch {
+  height: 50px !important;
+}
+html.gb-phone body .mode-switch-btn {
+  height: 44px !important;
+  min-height: 44px !important;
+}
