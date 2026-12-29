@@ -71,6 +71,15 @@ RE_MERGED_HEADWORD = re.compile(
 RE_IMG_TAG = re.compile(r"<img\b([^>]*)>", re.IGNORECASE)
 RE_IMG_SRC = re.compile(r"\bsrc\s*=\s*(?:'([^']*)'|\"([^\"]*)\"|([^\s>]+))", re.IGNORECASE)
 
+# Regras 78-80 (R66): títulos fragmento/subseção numerada e parágrafos só com número/pontuação
+RE_FRAGMENT_TITLE = re.compile(r"^(?:\.{2,}|…|[-–—,:;)\]])")
+RE_NUMERIC_SUBSECTION_TITLE = re.compile(
+    r"^(?:\d{1,4}[.)]?|[IVXLCDM]{1,5}\.|[a-z]\))\s*$"
+)
+RE_PARAGRAPH_SPLIT = re.compile(r"(?:</p\s*>|<br\s*/?>|\r?\n)+", re.IGNORECASE)
+RE_NUMERIC_ONLY_PARAGRAPH = re.compile(r"^[\d\s.,;:()\[\]\-–—/]+$")
+
+
 
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
@@ -200,6 +209,7 @@ def audit_text_payloads(
     en_phrase_hits: List[str] = []
     merged_suspects: List[str] = []
     bad_img_keys: List[str] = []
+    numeric_only_para_hits: List[str] = []
     total_images = 0
 
     for key, raw_body in records:
@@ -212,6 +222,13 @@ def audit_text_payloads(
 
         if is_dictionary and len(plain) < 12 and not RE_PT_REDIRECT.search(body):
             short_stubs.append(f"{key} ({len(plain)} chars: {plain!r})")
+
+        if is_dictionary:
+            for chunk in RE_PARAGRAPH_SPLIT.split(body):
+                p_txt = strip_plain(chunk)
+                if p_txt and RE_NUMERIC_ONLY_PARAGRAPH.match(p_txt):
+                    numeric_only_para_hits.append(f"{key} ({p_txt!r})")
+                    break
 
         if RE_CONTROL_CHARS.search(body):
             control_char_keys.append(key)
@@ -276,6 +293,11 @@ def audit_text_payloads(
                 f"ex.: {', '.join(en_ref_hits[:4])}."
             )
 
+    if numeric_only_para_hits:
+        blockers.append(
+            f"{len(numeric_only_para_hits)} verbete(s) com parágrafo composto só por número/pontuação (Regra 80 — ex.: "
+            f"{', '.join(numeric_only_para_hits[:5])})."
+        )
     if short_stubs:
         warnings.append(f"{len(short_stubs)} verbete(s) muito curto(s) sem remissão explícita (ex.: {', '.join(short_stubs[:4])}).")
     if merged_suspects:
@@ -284,6 +306,7 @@ def audit_text_payloads(
     return {
         "emptyCount": len(empty_keys),
         "shortStubsCount": len(short_stubs),
+        "numericOnlyParagraphsCount": len(numeric_only_para_hits),
         "mojibakeCount": len(mojibake_keys),
         "controlCharCount": len(control_char_keys),
         "unbalancedTagCount": len(tag_issue_keys),
@@ -375,6 +398,7 @@ def audit_dictionary(
     blank_word_rows = 0
     norm_seen: Dict[str, str] = {}
     duplicates: List[str] = []
+    fragment_titles: List[str] = []
     records: List[Tuple[str, str]] = []
 
     for idx, r in enumerate(rows):
@@ -383,6 +407,8 @@ def audit_dictionary(
         if not w:
             blank_word_rows += 1
             continue
+        if RE_FRAGMENT_TITLE.match(w) or RE_NUMERIC_SUBSECTION_TITLE.match(w):
+            fragment_titles.append(repr(w))
         norm_w = re.sub(r"\s+", " ", w).casefold()
         if norm_w in norm_seen:
             duplicates.append(f"{w!r} (colide com {norm_seen[norm_w]!r})")
@@ -392,8 +418,20 @@ def audit_dictionary(
 
     if blank_word_rows > 0:
         blockers.append(f"{blank_word_rows} linha(s) com título do verbete ({word_col}) vazio/nulo.")
+    if fragment_titles:
+        blockers.append(
+            f"{len(fragment_titles)} título(s) fragmento ou subseção numerada na abertura (Regra 78/80 — ex.: "
+            f"{', '.join(fragment_titles[:8])})."
+        )
     if duplicates:
         blockers.append(f"{len(duplicates)} título(s) duplicado(s) em {table}.{word_col} (ex.: {', '.join(duplicates[:5])}).")
+
+    opening_rows = conn.execute(
+        f"SELECT {quote_ident(word_col)} AS w FROM {quote_ident(table)} "
+        f"WHERE {quote_ident(word_col)} IS NOT NULL AND TRIM({quote_ident(word_col)}) <> '' "
+        f"ORDER BY {quote_ident(word_col)} COLLATE NOCASE ASC LIMIT 10"
+    ).fetchall()
+    app_opening_top10 = [str(r["w"]).strip() for r in opening_rows]
 
     valid_entries = len(records)
     if valid_entries == 0:
@@ -432,6 +470,8 @@ def audit_dictionary(
         "validEntries": valid_entries,
         "distinctNormalizedKeys": len(norm_seen),
         "duplicateKeysCount": len(duplicates),
+        "fragmentTitlesCount": len(fragment_titles),
+        "appOpeningTop10": app_opening_top10,
         **text_stats,
     }
     return stats, records
@@ -670,8 +710,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             f"| Version={details_meta.get('version')!r}"
         )
     if content_stats:
-        summary_pairs = [f"{k}={v}" for k, v in content_stats.items()]
+        summary_pairs = [f"{k}={v}" for k, v in content_stats.items() if k != "appOpeningTop10"]
         print("CONTAGENS: " + " | ".join(summary_pairs))
+        opening_top10 = content_stats.get("appOpeningTop10")
+        if opening_top10:
+            print("ABERTURA NO APP (10 primeiros — Regra 78): " + " | ".join(opening_top10))
     if blockers:
         print("BLOQUEADORES:")
         for i, b in enumerate(blockers, 1):
