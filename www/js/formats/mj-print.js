@@ -421,44 +421,65 @@ function openPrintSheet() {
     + 'background:rgba(10,18,28,.55);display:flex;align-items:flex-end;'
     + 'justify-content:center';
   const sheet = document.createElement('div');
+  // Coluna flexível: título/contexto no topo, prévia encolhível
+  // no meio e campo+áudio+botões num rodapé que nunca sai da
+  // vista. Sem rolagem da caixinha inteira: quem encolhe é a
+  // prévia, não o campo de digitar.
   sheet.style.cssText = 'background:var(--surface,#fff);color:var(--text,#16222e);'
-    + 'width:min(640px,100vw);max-height:92vh;overflow:auto;'
+    + 'width:min(640px,100vw);max-height:92vh;overflow:hidden;'
+    + 'display:flex;flex-direction:column;'
     + 'border-radius:20px 20px 0 0;padding:18px 18px 22px;'
     + 'box-sizing:border-box;font-family:inherit';
   overlay.appendChild(sheet);
 
-  // Teclado não pode ficar por cima do campo de digitar (print
-  // do Fabio 27/12): a caixinha acompanha a área visível real
-  // (visualViewport) e encolhe acima do teclado, com rolagem
-  // interna; ao focar o campo, ele rola para dentro da vista.
+  // Teclado não pode ficar por cima do campo de digitar (prints
+  // do Fabio 27/12 e 02/01, tablet com SwiftKey). O aplicativo
+  // usa adjustPan (teclado por cima, janela sem redimensionar),
+  // então deslocar a caixinha pelo offsetTop da área visível a
+  // empurrava para baixo do teclado. Correção: a caixinha fica
+  // ancorada no topo da área visível, a altura dela é a altura
+  // visível real (visualViewport) e a prévia encolhe — campo e
+  // botões ficam sempre dentro da área acima do teclado.
+  let keyboardOpen = false;
   function fitAboveKeyboard() {
     const vv = window.visualViewport;
-    if (!vv) return;
-    overlay.style.top = `${vv.offsetTop}px`;
-    overlay.style.height = `${vv.height}px`;
+    const visibleHeight = vv ? vv.height : window.innerHeight;
+    const layoutHeight = window.innerHeight || visibleHeight;
+    keyboardOpen = layoutHeight - visibleHeight > 120;
+    overlay.style.top = '0px';
+    overlay.style.height = `${visibleHeight}px`;
     overlay.style.bottom = 'auto';
-    sheet.style.maxHeight = `${Math.max(240, vv.height - 12)}px`;
+    overlay.style.alignItems = keyboardOpen ? 'flex-start' : 'flex-end';
+    sheet.style.maxHeight = `${Math.max(240, visibleHeight - 8)}px`;
+    sheet.style.borderRadius = keyboardOpen ? '0 0 20px 20px' : '20px 20px 0 0';
+    previewWrap.style.flex = keyboardOpen ? '0 1 auto' : '0 1 auto';
+    previewWrap.style.minHeight = '0';
+    previewWrap.style.overflow = 'hidden';
+    previewWrap.querySelectorAll('img').forEach((img) => {
+      img.style.maxHeight = keyboardOpen ? '15vh' : '34vh';
+    });
+    contextLine.style.display = keyboardOpen ? 'none' : '';
   }
   if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', fitAboveKeyboard);
     window.visualViewport.addEventListener('scroll', fitAboveKeyboard);
-    fitAboveKeyboard();
   }
+  window.addEventListener('resize', fitAboveKeyboard);
 
   const title = document.createElement('div');
-  title.style.cssText = 'font-size:19px;font-weight:700;margin-bottom:6px';
+  title.style.cssText = 'font-size:19px;font-weight:700;margin-bottom:6px;flex:none';
   sheet.appendChild(title);
 
   const contextLine = document.createElement('div');
-  contextLine.style.cssText = 'font-size:14px;opacity:.78;margin-bottom:12px;line-height:1.45';
+  contextLine.style.cssText = 'font-size:14px;opacity:.78;margin-bottom:12px;line-height:1.45;flex:none';
   sheet.appendChild(contextLine);
 
   const previewWrap = document.createElement('div');
-  previewWrap.style.cssText = 'margin-bottom:12px';
+  previewWrap.style.cssText = 'margin-bottom:12px;flex:0 1 auto;min-height:0;overflow:hidden';
   sheet.appendChild(previewWrap);
 
   const status = document.createElement('div');
-  status.style.cssText = 'font-size:14px;line-height:1.45;margin-bottom:10px';
+  status.style.cssText = 'font-size:14px;line-height:1.45;margin-bottom:10px;flex:none';
   sheet.appendChild(status);
 
   const textarea = document.createElement('textarea');
@@ -467,12 +488,19 @@ function openPrintSheet() {
   textarea.value = draft.texto || '';
   textarea.style.cssText = 'width:100%;box-sizing:border-box;font-size:16px;'
     + 'padding:12px;border-radius:12px;border:1px solid var(--border,#c8d2dc);'
-    + 'background:var(--surface,#fff);color:inherit;resize:vertical;margin-bottom:12px';
+    + 'background:var(--surface,#fff);color:inherit;resize:vertical;margin-bottom:12px;flex:none';
   textarea.addEventListener('focus', () => {
-    fitAboveKeyboard();
-    window.setTimeout(() => {
-      try { textarea.scrollIntoView({ block: 'center' }); } catch (err) { /* rolagem manual */ }
-    }, 250);
+    // O teclado (SwiftKey e outros) abre animado e pode mudar
+    // de altura depois: reajustar em alguns instantes garante
+    // campo e botões acima dele quando a animação termina.
+    [0, 150, 350, 650].forEach((delay) => {
+      window.setTimeout(fitAboveKeyboard, delay);
+    });
+  });
+  textarea.addEventListener('blur', () => {
+    [0, 250].forEach((delay) => {
+      window.setTimeout(fitAboveKeyboard, delay);
+    });
   });
   textarea.addEventListener('input', () => {
     draft.texto = textarea.value;
@@ -485,7 +513,7 @@ function openPrintSheet() {
     + 'background:var(--surface,#fff);color:inherit;cursor:pointer';
 
   const audioLine = document.createElement('div');
-  audioLine.style.cssText = 'display:flex;gap:10px;align-items:center;'
+  audioLine.style.cssText = 'display:flex;gap:10px;align-items:center;flex:none;'
     + 'flex-wrap:wrap;margin-bottom:14px';
   const recordButton = document.createElement('button');
   recordButton.type = 'button';
@@ -505,7 +533,7 @@ function openPrintSheet() {
   sheet.appendChild(audioLine);
 
   const actions = document.createElement('div');
-  actions.style.cssText = 'display:flex;gap:10px;justify-content:flex-end;'
+  actions.style.cssText = 'display:flex;gap:10px;justify-content:flex-end;flex:none;'
     + 'flex-wrap:wrap';
   const addButton = document.createElement('button');
   addButton.type = 'button';
@@ -645,10 +673,12 @@ function openPrintSheet() {
           + 'os demais já podem ser enviados juntos.';
       }
     }
+    fitAboveKeyboard();
     sendButton.disabled = !ready;
     sendButton.style.opacity = ready ? '1' : '.5';
   }
   showPreviews();
+  fitAboveKeyboard();
 
   // Print novo (ou lido depois da permissão) chega pelo mesmo
   // evento e entra na mesma remessa, sem duplicar arquivo.
@@ -759,6 +789,7 @@ function openPrintSheet() {
       window.visualViewport.removeEventListener('resize', fitAboveKeyboard);
       window.visualViewport.removeEventListener('scroll', fitAboveKeyboard);
     }
+    window.removeEventListener('resize', fitAboveKeyboard);
     window.removeEventListener('gobible:mj-print', latePrintHandler);
     stopStream();
     overlay.remove();
