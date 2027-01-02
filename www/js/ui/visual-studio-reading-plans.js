@@ -83,15 +83,10 @@ function ensurePlanStyles() {
       border:1.5px solid var(--accent); border-radius:999px; padding:2px 10px;
       flex:0 0 auto; }
     .rp-switch-row { display:flex; align-items:center; gap:12px;
-      padding:12px 2px 4px; border-top:1px solid var(--border); margin-top:8px; }
-    .rp-switch { width:54px; height:32px; border-radius:999px; flex:0 0 auto;
-      border:2px solid var(--text-muted); background:var(--bg-app);
-      position:relative; cursor:pointer; padding:0; }
-    .rp-switch .rp-switch-knob { display:block; position:absolute; top:3px; left:4px; width:22px;
-      height:22px; border-radius:50%; background:var(--text-muted);
-      transition:left .2s; }
-    .rp-switch.is-on { background:var(--accent); border-color:var(--accent); }
-    .rp-switch.is-on .rp-switch-knob { left:24px; background:#fff; }
+      padding:12px 2px 4px; border-top:1px solid var(--border); margin-top:8px;
+      min-height:44px; box-sizing:border-box; cursor:pointer; }
+    .rp-switch-row .cfg-switch { flex:0 0 auto; }
+    .rp-switch-row .rp-switch-text { flex:1 1 auto; min-width:0; }
     .rp-more-wrap { position:relative; }
     .rp-more-menu { position:absolute; right:0; top:calc(100% + 6px); z-index:5;
       background:var(--bg-app); border:1px solid var(--border);
@@ -309,14 +304,13 @@ export function renderReadingPlansTab(container, opts = {}) {
   }
 
   function markSwitchHtml() {
-    return `<div class="rp-switch-row">
-      <button type="button" class="rp-switch${state.markInBible ? ' is-on' : ''}"
-        data-rp-mark-bible="1" role="switch" aria-checked="${state.markInBible}"
-        aria-label="Marcar na Bíblia"><span class="rp-switch-knob"></span></button>
-      <div><strong>Marcar na Bíblia</strong>
-        <div class="ev-muted">Os capítulos que faltam ler ficam marcados em
-          qualquer versão; ao marcar como lido, a marcação desativa.</div></div>
-    </div>`;
+    return `<label class="rp-switch-row">
+      <input type="checkbox" class="cfg-switch" data-rp-mark-bible="1"
+        ${state.markInBible ? 'checked' : ''} aria-label="Marcar na Bíblia">
+      <span class="rp-switch-text"><strong>Marcar na Bíblia</strong>
+        <span class="ev-muted" style="display:block;">Os capítulos que faltam ler ficam marcados em
+          qualquer versão; ao marcar como lido, a marcação desativa.</span></span>
+    </label>`;
   }
 
   function extraHtml() {
@@ -940,8 +934,8 @@ export function renderReadingPlansTab(container, opts = {}) {
           + `acrescentada ao Dia ${day.n}.`;
         render();
       });
-      root.querySelector('[data-rp-mark-bible]')?.addEventListener('click', () => {
-        state.markInBible = !state.markInBible;
+      root.querySelector('[data-rp-mark-bible]')?.addEventListener('change', (ev) => {
+        state.markInBible = ev.target.checked;
         persist();
         render();
       });
