@@ -667,8 +667,10 @@ export function renderReadingPlansTab(container, opts = {}) {
       }));
     } else {
       parts.push(activePlansHtml());
-      parts.push(timelineHtml(plan));
+      // Progresso primeiro (Fabio, 02/01/2027): no fim da linha do tempo
+      // o cartão ficava escondido atrás de centenas de dias de rolagem.
       parts.push(progressHtml(plan));
+      parts.push(timelineHtml(plan));
     }
     parts.push(createFormHtml());
     parts.push(renderSourceLicenseFooter([
