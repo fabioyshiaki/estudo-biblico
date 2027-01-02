@@ -1992,6 +1992,41 @@ export function createExegesisMarkupController({
     }
   };
 
+  // Começa a sessão de marcação de texto na palavra sob o ponto.
+  // Devolve false se o ponto não está sobre palavra nenhuma.
+  function tryStartTextSession(rootEl, clientX, clientY, layer, hex, opacity) {
+    const { nodes } = collectValidTextNodes(rootEl);
+    if (!nodes.length) return false;
+    const flatText = nodes.map((n) => n.node.nodeValue || '').join('');
+    const hitOff = findFlatOffsetAtPoint(rootEl, nodes, clientX, clientY);
+    const wb = expandToWordBounds(flatText, hitOff, nodes);
+    if (!wb) return false;
+    penSession = {
+      mode: 'text',
+      rootEl,
+      targetKey: rootEl.getAttribute('data-exg-target-key') || '',
+      nodes,
+      flatText,
+      anchorStart: wb.start,
+      anchorEnd: wb.end,
+      curStart: wb.start,
+      curEnd: wb.end,
+      layer,
+      hex,
+      opacity
+    };
+    applyExegesisMarksToElement(rootEl, [], {
+      id: 'preview',
+      startOffset: wb.start,
+      endOffset: wb.end,
+      layer,
+      hex,
+      opacity,
+      updatedAt: Date.now()
+    });
+    return true;
+  }
+
   const onPointerDown = (ev) => {
     if (destroyed) return;
     if (ev.button && ev.button !== 0 && ev.button !== 5 && ev.button !== 2) return;
@@ -2070,39 +2105,31 @@ export function createExegesisMarkupController({
         && (phoneTouchMarkup() || (st.highlightMode || 'text') === 'text'))
       || (dockTool === 'pen' && ['underline', 'box', 'text'].includes(textAction));
 
-    if (wantsTextLayer && rootEl) {
-      const { nodes } = collectValidTextNodes(rootEl);
-      if (nodes.length) {
-        const flatText = nodes.map((n) => n.node.nodeValue || '').join('');
-        const hitOff = findFlatOffsetAtPoint(rootEl, nodes, ev.clientX, ev.clientY);
-        const wb = expandToWordBounds(flatText, hitOff, nodes);
-        if (wb) {
-          const textLayer = dockTool === 'highlighter' ? 'highlight' : textAction;
-          penSession = {
-            mode: 'text',
-            rootEl,
-            targetKey: rootEl.getAttribute('data-exg-target-key') || '',
-            nodes,
-            flatText,
-            anchorStart: wb.start,
-            anchorEnd: wb.end,
-            curStart: wb.start,
-            curEnd: wb.end,
-            layer: textLayer,
-            hex: st.colorHex,
-            opacity: dockTool === 'highlighter' ? (st.opacity ?? 0.36) : 1
-          };
-          applyExegesisMarksToElement(rootEl, [], {
-            id: 'preview',
-            startOffset: wb.start,
-            endOffset: wb.end,
-            layer: textLayer,
-            hex: st.colorHex,
-            opacity: penSession.opacity,
-            updatedAt: Date.now()
-          });
-          return;
-        }
+    if (wantsTextLayer) {
+      const textLayer = dockTool === 'highlighter' ? 'highlight' : textAction;
+      const opacity = dockTool === 'highlighter' ? (st.opacity ?? 0.36) : 1;
+      const started = rootEl && tryStartTextSession(
+        rootEl, ev.clientX, ev.clientY, textLayer, st.colorHex, opacity
+      );
+      if (started) return;
+      // A função escolhida trava o gesto (Fabio, 02/01/2027):
+      // em sublinhar/contornar/cor da letra (e marca-texto
+      // seguindo o texto), começar fora de uma palavra NUNCA
+      // vira mão livre. O gesto espera, sem desenhar nada, até
+      // encostar numa palavra — aí marca só na camada escolhida.
+      // Exceção única: marca-texto sobre página de PDF (sem
+      // camada de texto) continua desenhando o realce na página.
+      const overPdfPage = canvasHost
+        && canvasHost.classList
+        && canvasHost.classList.contains('exg-pdf-page-box');
+      if (!(dockTool === 'highlighter' && overPdfPage)) {
+        penSession = {
+          mode: 'text-wait',
+          layer: textLayer,
+          hex: st.colorHex,
+          opacity
+        };
+        return;
       }
     }
 
@@ -2307,6 +2334,19 @@ export function createExegesisMarkupController({
             drawLiveStrokeSession(sessRef);
           }
         }, 380);
+      }
+      return;
+    }
+
+    if (penSession.mode === 'text-wait') {
+      // Gesto travado na função escolhida: só começa quando
+      // encosta numa palavra; fora do texto, não desenha nada.
+      const { rootEl } = findTargetsUnderPoint(ev.clientX, ev.clientY);
+      if (rootEl) {
+        tryStartTextSession(
+          rootEl, ev.clientX, ev.clientY,
+          penSession.layer, penSession.hex, penSession.opacity
+        );
       }
       return;
     }
