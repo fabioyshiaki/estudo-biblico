@@ -103,6 +103,7 @@ export function renderReadingPlansTab(container, opts = {}) {
   const state = {
     plans: loaded.plans,
     activeId: loaded.activeId,
+    markInBible: loaded.markInBible !== false,
     loadError: loaded.error,
     saveError: '',
     notice: '',
@@ -147,7 +148,7 @@ export function renderReadingPlansTab(container, opts = {}) {
   }
 
   function persist() {
-    const ok = saveReadingPlans(state.plans, state.activeId);
+    const ok = saveReadingPlans(state.plans, state.activeId, state.markInBible);
     state.saveError = ok ? ''
       : 'Não foi possível salvar os planos neste aparelho agora. '
         + 'O que está na tela continua visível, mas pode não ficar guardado.';
@@ -190,6 +191,9 @@ export function renderReadingPlansTab(container, opts = {}) {
         data-rp-compact-days="1" aria-pressed="${state.compactDays}">Visão compacta dos dias</button>
       <button type="button" class="ev-chip${state.compactToday ? ' is-active' : ''}"
         data-rp-compact-today="1" aria-pressed="${state.compactToday}">Leitura de hoje compacta</button>
+      <button type="button" class="ev-chip${state.markInBible ? ' is-active' : ''}"
+        data-rp-mark-bible="1" aria-pressed="${state.markInBible}"
+        title="Os capítulos que faltam ler ficam marcados na Bíblia, em qualquer versão; ao marcar como lido, a marcação some">Marcar na Bíblia</button>
     </div>`;
   }
 
@@ -215,10 +219,16 @@ export function renderReadingPlansTab(container, opts = {}) {
       state.compactToday = !state.compactToday;
       render();
     });
+    root.querySelector('[data-rp-mark-bible]')?.addEventListener('click', () => {
+      state.markInBible = !state.markInBible;
+      persist();
+      render();
+    });
     root.querySelector('[data-rp-refresh]')?.addEventListener('click', () => {
       const fresh = loadReadingPlans();
       state.plans = fresh.plans;
       state.activeId = fresh.activeId;
+      state.markInBible = fresh.markInBible !== false;
       state.loadError = fresh.error;
       state.visibleDays = PAGE_SIZE;
       render();
@@ -1113,6 +1123,7 @@ export function renderReadingPlansTab(container, opts = {}) {
         const fresh = loadReadingPlans();
         state.plans = fresh.plans;
         state.activeId = fresh.activeId;
+        state.markInBible = fresh.markInBible !== false;
         state.loadError = fresh.error;
         render();
       }

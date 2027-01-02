@@ -510,9 +510,12 @@ export function loadReadingPlans() {
   try {
     raw = window.localStorage.getItem(READING_PLANS_KEY);
   } catch (err) {
-    return { plans: [], activeId: '', error: String((err && err.message) || err) };
+    return {
+      plans: [], activeId: '', markInBible: true,
+      error: String((err && err.message) || err)
+    };
   }
-  if (!raw) return { plans: [], activeId: '', error: '' };
+  if (!raw) return { plans: [], activeId: '', markInBible: true, error: '' };
   try {
     const parsed = JSON.parse(raw);
     const plans = (Array.isArray(parsed && parsed.plans) ? parsed.plans : [])
@@ -520,25 +523,103 @@ export function loadReadingPlans() {
     const activeId = plans.some((p) => p.id === (parsed && parsed.activeId))
       ? String(parsed.activeId)
       : (plans[0] ? plans[0].id : '');
-    return { plans, activeId, error: '' };
+    return {
+      plans, activeId,
+      // Marcação dos textos do plano na Bíblia (Fabio, 02/01/2027):
+      // ligada por padrão; só desliga se ele desligar na tela do plano.
+      markInBible: !(parsed && parsed.markInBible === false),
+      error: ''
+    };
   } catch (err) {
     return {
-      plans: [], activeId: '',
+      plans: [], activeId: '', markInBible: true,
       error: `Os planos salvos não puderam ser lidos (${String((err && err.message) || err)}). Nada foi apagado.`
     };
   }
 }
 
-export function saveReadingPlans(plans, activeId) {
+export function saveReadingPlans(plans, activeId, markInBible) {
   try {
+    // Quem salva sem dizer a preferência não apaga a escolha guardada.
+    let mark = markInBible;
+    if (typeof mark !== 'boolean') {
+      try {
+        const prev = JSON.parse(
+          window.localStorage.getItem(READING_PLANS_KEY) || 'null');
+        mark = !(prev && prev.markInBible === false);
+      } catch (err) { mark = true; }
+    }
     window.localStorage.setItem(READING_PLANS_KEY, JSON.stringify({
       plans: Array.isArray(plans) ? plans : [],
-      activeId: String(activeId || '')
+      activeId: String(activeId || ''),
+      markInBible: mark
     }));
     return true;
   } catch (err) {
     return false;
   }
+}
+
+// ---------------------------------------------------------------------
+// Marcação na Bíblia dos textos que faltam ler (Fabio, 02/01/2027)
+// Ligada à referência (livro/capítulo), nunca à versão: aparece em
+// qualquer Bíblia instalada. Marcam-se os capítulos ainda não lidos
+// com data até hoje; se nenhum estiver vencido, os do próximo dia
+// com leitura. Ao marcar como lido, a marcação desativa sozinha.
+// ---------------------------------------------------------------------
+
+export function dueReadingPlanEntries(plans, todayIso = toIsoDate()) {
+  const entries = [];
+  for (const plan of Array.isArray(plans) ? plans : []) {
+    const days = plan && Array.isArray(plan.days) ? plan.days : [];
+    const collect = (day) => {
+      day.items.forEach((item, idx) => {
+        if (item.done) return;
+        entries.push({
+          planId: plan.id, planTitle: plan.title,
+          dayN: day.n, date: day.date, idx,
+          book: item.book, chapter: item.chapter
+        });
+      });
+    };
+    const dueDays = days.filter((d) => d.date && d.date <= todayIso
+      && d.items.some((it) => !it.done));
+    if (dueDays.length) {
+      dueDays.forEach(collect);
+    } else {
+      const next = days.find((d) => d.items.some((it) => !it.done));
+      if (next) collect(next);
+    }
+  }
+  return entries;
+}
+
+/** Ocorrências devidas de um capítulo, em todos os planos. */
+export function readingPlanEntriesForChapter(plans, book, chapter,
+  todayIso = toIsoDate()) {
+  return dueReadingPlanEntries(plans, todayIso)
+    .filter((e) => e.book === Number(book) && e.chapter === Number(chapter));
+}
+
+/**
+ * Marca/desmarca ocorrências exatas (plano + dia + posição), sem
+ * tocar em repetição futura do mesmo capítulo. Devolve planos novos.
+ */
+export function setReadingPlanEntriesDone(plans, entries, done) {
+  const wanted = new Set((Array.isArray(entries) ? entries : [])
+    .map((e) => `${e.planId}|${e.dayN}|${e.idx}`));
+  if (!wanted.size) return Array.isArray(plans) ? plans : [];
+  return (Array.isArray(plans) ? plans : []).map((plan) => ({
+    ...plan,
+    days: plan.days.map((day) => ({
+      ...day,
+      items: day.items.map((item, idx) => (
+        wanted.has(`${plan.id}|${day.n}|${idx}`)
+          ? { ...item, done: Boolean(done) }
+          : item
+      ))
+    }))
+  }));
 }
 
 // ---------------------------------------------------------------------

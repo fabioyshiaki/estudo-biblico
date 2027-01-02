@@ -139,6 +139,54 @@
   background: var(--accent-soft);
 }
 
+/* Plano de leitura (Fabio, 02/01/2027): capítulo que falta ler ganha
+   faixa discreta à esquerda em qualquer versão; marcado como lido,
+   a faixa some. Barra no cabeçalho com o botão de marcar/desfazer. */
+.verse-item.is-reading-plan {
+  border-left: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  border-radius: 6px;
+}
+
+.rp-bible-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.rp-bible-bar.is-done {
+  border-left-color: var(--border);
+  color: var(--text-muted);
+}
+
+.rp-bible-bar span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.rp-bible-btn {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--accent);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 .verse-num {
   display: inline-block;
   margin-right: 7px;

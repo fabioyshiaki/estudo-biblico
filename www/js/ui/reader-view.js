@@ -98,6 +98,10 @@ import {
 } from './verse-actions-menu.js';
 import { enrichChapterWithEpigraphs } from '../formats/epigraphs-service.js';
 import {
+  loadReadingPlans, saveReadingPlans,
+  readingPlanEntriesForChapter, setReadingPlanEntriesDone
+} from '../formats/reading-plans-service.js';
+import {
   getSupplementalBooksForBible,
   getSupplementalChaptersForBook,
   enrichChapterWithDeuterocanon
@@ -607,6 +611,39 @@ export function initReaderView(opts = {}) {
 
   container.addEventListener('click', (ev) => {
     if (store.getActiveMode() !== 'bible') return;
+
+    // Plano de leitura: marcar o capítulo como lido desativa a marcação
+    const planDoneBtn = ev.target.closest('[data-rp-bible-done]');
+    const planUndoBtn = ev.target.closest('[data-rp-bible-undo]');
+    if (planDoneBtn || planUndoBtn) {
+      ev.stopPropagation();
+      const curState = store.getState();
+      const loaded = loadReadingPlans();
+      if (!loaded.error && loaded.plans.length) {
+        if (planDoneBtn) {
+          const entries = readingPlanEntriesForChapter(
+            loaded.plans, curState.book, curState.chapter);
+          if (entries.length) {
+            const next = setReadingPlanEntriesDone(loaded.plans, entries, true);
+            if (saveReadingPlans(next, loaded.activeId, loaded.markInBible)) {
+              lastPlanMarkUndo = {
+                book: Number(curState.book),
+                chapter: Number(curState.chapter),
+                entries
+              };
+            }
+          }
+        } else if (lastPlanMarkUndo) {
+          const next = setReadingPlanEntriesDone(
+            loaded.plans, lastPlanMarkUndo.entries, false);
+          if (saveReadingPlans(next, loaded.activeId, loaded.markInBible)) {
+            lastPlanMarkUndo = null;
+          }
+        }
+      }
+      rerenderReaderPreservingScroll();
+      return;
+    }
 
     // Botão ⋮ ao final de cada versículo
     const moreBtn = ev.target.closest('.verse-more-btn');
@@ -1330,12 +1367,62 @@ function renderEmptyState({ title, message, primaryLabel, primaryAction, seconda
   `;
 }
 
+// Marcação do plano de leitura (Fabio, 02/01/2027): capítulo que falta
+// ler ganha faixa discreta nos versículos e barra no cabeçalho para
+// marcar como lido; marcado, a marcação desativa. Ligada à referência,
+// aparece em qualquer versão. Desfazer guarda as ocorrências exatas.
+let lastPlanMarkUndo = null;
+let planMarkCacheRaw = null;
+let planMarkCacheLoaded = null;
+
+function readingPlanMarkFor(book, chapter) {
+  try {
+    // Capítulo redesenha muito: só relê os planos se o salvo mudou.
+    const raw = window.localStorage.getItem('gobible_reading_plans_v1');
+    if (raw !== planMarkCacheRaw || !planMarkCacheLoaded) {
+      planMarkCacheRaw = raw;
+      planMarkCacheLoaded = loadReadingPlans();
+    }
+    const loaded = planMarkCacheLoaded;
+    if (loaded.error || !loaded.markInBible || !loaded.plans.length) {
+      return { entries: [], loaded };
+    }
+    return {
+      entries: readingPlanEntriesForChapter(loaded.plans, book, chapter),
+      loaded
+    };
+  } catch (err) {
+    return { entries: [], loaded: null };
+  }
+}
+
+function buildReadingPlanBarHtml(book, chapter, entries) {
+  const undoHere = lastPlanMarkUndo
+    && lastPlanMarkUndo.book === Number(book)
+    && lastPlanMarkUndo.chapter === Number(chapter)
+    && lastPlanMarkUndo.entries.length;
+  if (!entries.length && !undoHere) return '';
+  if (!entries.length && undoHere) {
+    return `<div class="rp-bible-bar is-done">
+      <span>Plano de leitura · ${escapeHtml(getBookName(book))} ${chapter} marcado como lido.</span>
+      <button type="button" class="rp-bible-btn" data-rp-bible-undo="1">Desfazer</button>
+    </div>`;
+  }
+  const plansLabel = [...new Set(entries.map((e) => e.planTitle))].join(' · ');
+  const daysLabel = [...new Set(entries.map((e) => `Dia ${e.dayN}`))].join(', ');
+  return `<div class="rp-bible-bar">
+    <span><strong>Plano de leitura</strong> · ${escapeHtml(daysLabel)} · ${escapeHtml(plansLabel)}</span>
+    <button type="button" class="rp-bible-btn" data-rp-bible-done="1">Marcar como lido</button>
+  </div>`;
+}
+
 function buildVerseItemHtml(v, {
   editRec = null,
   hasMacula = false,
   hasOrigSources = false,
   showSpeakers = false,
-  showSpeakerNames = false
+  showSpeakerNames = false,
+  inReadingPlan = false
 } = {}) {
   if (editRec) {
     v.editedText = editRec.text;
@@ -1387,6 +1474,7 @@ function buildVerseItemHtml(v, {
     hasBlockContent ? 'has-block-content' : '',
     hasRtlContent ? 'has-rtl-content' : '',
     deepestSpk ? 'has-speaker-stripe' : '',
+    inReadingPlan ? 'is-reading-plan' : '',
     selectedVerseNum === v.verse ? 'is-selected' : ''
   ].filter(Boolean).join(' ');
 
@@ -1453,10 +1541,14 @@ function buildFullChapterHtml(targetBook, targetChapter, verses, chapterEditsMap
   const showSpeakers = Boolean(prefs.showSpeakers);
   const showSpeakerNames = Boolean(prefs.showSpeakerNames);
 
+  const planMark = readingPlanMarkFor(targetBook, targetChapter);
+  const inReadingPlan = planMark.entries.length > 0;
+
   const parts = [];
   parts.push(`
     <header class="chapter-header">
       <h1 class="chapter-title">${escapeHtml(getBookName(targetBook))} ${targetChapter}</h1>
+      ${buildReadingPlanBarHtml(targetBook, targetChapter, planMark.entries)}
     </header>
     ${buildBookIntroCardHtml(targetBook, targetChapter)}
     ${buildChapterStudyBarHtml(currentChapterStudyNotes)}
@@ -1469,7 +1561,8 @@ function buildFullChapterHtml(targetBook, targetChapter, verses, chapterEditsMap
       hasMacula,
       hasOrigSources,
       showSpeakers,
-      showSpeakerNames
+      showSpeakerNames,
+      inReadingPlan
     }));
   }
 
